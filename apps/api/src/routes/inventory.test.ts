@@ -41,6 +41,10 @@ const INVENTORY = [
   '├── /v1/auth/verify (POST)',
   '├── /v1/account/me (GET, HEAD)',
   '├── /v1/account/profile (PATCH)',
+  // FC 080: the copy of one's data, the consent to marketing mail and the cancellation.
+  '├── /v1/account/privacy/export (GET, HEAD)',
+  '├── /v1/account/privacy/preferences (GET, HEAD, PATCH)',
+  '├── /v1/account/privacy/cancel-account (POST)',
   '├── /v1/account/payment-methods (GET, HEAD)',
   '│   ├── /setup (POST)',
   '│   ├── /settle (POST)',

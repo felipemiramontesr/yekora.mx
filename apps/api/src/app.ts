@@ -22,6 +22,7 @@ import { PERMISSIONS } from './lib/permissions';
 import { problem, PROBLEM_TYPE } from './lib/problem';
 import { registerAccountRoutes } from './routes/account';
 import { registerAccountFiscalRoutes } from './routes/accountFiscal';
+import { registerAccountPrivacyRoutes } from './routes/accountPrivacy';
 import { registerAccountSecurityRoutes } from './routes/accountSecurity';
 import { registerInvoiceRequestRoutes } from './routes/invoiceRequests';
 import { registerAdminInvoiceRoutes } from './routes/adminInvoices';
@@ -213,6 +214,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           piiKey: deps.config.payments.checkout?.piiKey ?? null,
           siteUrl: deps.config.payments.siteUrl,
           send: deps.sendMail ?? smtpSender(mail),
+          forgetCustomer: cards?.deleteCustomer,
           now,
           log: app.log,
         })
@@ -256,6 +258,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     now,
     auth: deps.config.auth,
     breach: (password) => breachVerdict(password, deps.pwnedFetch),
+  });
+  // FC 080: the copy of one's data, the consent to marketing mail and the cancellation.
+  registerAccountPrivacyRoutes(app, {
+    db: deps.db,
+    now,
+    auth: deps.config.auth,
+    piiKey: deps.config.payments.checkout?.piiKey ?? null,
   });
   registerAccountFiscalRoutes(app, {
     db: deps.db,

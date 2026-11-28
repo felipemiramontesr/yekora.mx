@@ -67,6 +67,17 @@ import {
   storePassword,
 } from './services/accountSecurity';
 import {
+  deleteAccount,
+  exportAccount,
+  exportsInTheLastHour,
+  hasStaffHistory,
+  isActiveAccount,
+  lockAccount,
+  pendingOperations,
+  readPreferences,
+  savePreferences,
+} from './services/accountPrivacy';
+import {
   listInvoiceRequests,
   orderInvoiceState,
   requestInvoice,
@@ -2145,6 +2156,7 @@ describe('the link to the Stripe customer of an account on real SQL (migration 0
         },
         listCards: async () => [],
         cardOwner: async () => null,
+        deleteCustomer: async () => undefined,
         detachCard: async () => undefined,
         createSetupSession: async () => 'https://checkout.stripe.com/c/x',
       },
@@ -3415,5 +3427,66 @@ describe('the second factor on real SQL (identity.ts, FC 079 F1)', () => {
       )
     ).toEqual([]);
     await db.query('DELETE FROM two_factor_auth WHERE user_id = ?', [id]);
+  });
+});
+
+describe('privacy of the account on real SQL (accountPrivacy.ts, FC 080 F1)', () => {
+  it('reads what keeps an account and deletes it, leaving the trace without an owner', async () => {
+    const id = 'f0800000-0000-4000-8000-000000000001';
+    await db.query(
+      'INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)',
+      [id, 'privacy-080@example.test', '$argon2id$real-sql', 'Privacy Real']
+    );
+    expect(await isActiveAccount(db, id)).toBe(true);
+    await db.transaction(async (tx) => {
+      expect((await lockAccount(tx, id))?.email).toBe(
+        'privacy-080@example.test'
+      );
+      await savePreferences(tx, {
+        userId: id,
+        marketingOptIn: true,
+        ip: '192.0.2.1',
+      });
+    });
+    const consent = await readPreferences(db, id);
+    expect(consent.marketingOptIn).toBe(true);
+    // Stored as UTC: read back, it is the moment it was given.
+    const given = new Date(consent.consentedAt as string).getTime();
+    expect(Math.abs(Date.now() - given)).toBeLessThan(60_000);
+    expect(await hasStaffHistory(db, id)).toBe(false);
+    expect(await pendingOperations(db, id)).toEqual({
+      hasActiveOrders: false,
+      hasOpenReturns: false,
+      hasPendingInvoices: false,
+    });
+    await recordAudit(db, {
+      userId: id,
+      action: 'PERSONAL_DATA_EXPORTED',
+      entityType: 'user',
+      entityId: id,
+      before: null,
+      after: null,
+      ip: null,
+    });
+    expect(await exportsInTheLastHour(db, id)).toBe(1);
+    const copy = await exportAccount(db, Buffer.alloc(32, 7), id, new Date());
+    expect(copy.orders).toEqual([]);
+    expect(copy.returns).toEqual([]);
+    expect(copy.invoices).toEqual([]);
+
+    await db.transaction((tx) => deleteAccount(tx, id));
+    expect(await isActiveAccount(db, id)).toBe(false);
+    expect(
+      await db.query(
+        'SELECT user_id FROM user_privacy_preferences WHERE user_id = ?',
+        [id]
+      )
+    ).toEqual([]);
+    const trace = await db.query<{ user_id: string | null }>(
+      'SELECT user_id FROM audit_log WHERE entity_id = ?',
+      [id]
+    );
+    expect(trace).toEqual([{ user_id: null }]);
+    await db.query('DELETE FROM audit_log WHERE entity_id = ?', [id]);
   });
 });

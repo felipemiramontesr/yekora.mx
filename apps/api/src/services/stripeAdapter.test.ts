@@ -805,3 +805,19 @@ describe('createRefund (FC 071 T2.4)', () => {
     ).rejects.toThrow('Stripe: unexpected refund answer');
   });
 });
+
+describe('deleting a customer (FC 080 T2.2)', () => {
+  it('deletes it, takes one already gone as done, and fails on anything else', async () => {
+    const mock = answering({ deleted: true });
+    await createStripeCards(SECRETS, mock).deleteCustomer('cus_123');
+    const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.stripe.com/v1/customers/cus_123');
+    expect(init.method).toBe('DELETE');
+    await expect(
+      createStripeCards(SECRETS, answering({}, 404)).deleteCustomer('cus_123')
+    ).resolves.toBeUndefined();
+    await expect(
+      createStripeCards(SECRETS, answering({}, 500)).deleteCustomer('cus_123')
+    ).rejects.toThrow('HTTP 500');
+  });
+});

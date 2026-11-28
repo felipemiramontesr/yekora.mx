@@ -266,6 +266,7 @@ describe('T1.2 · CardReconciliationGate(P, N): one card per account after a car
         return held;
       }),
       cardOwner: vi.fn(),
+      deleteCustomer: vi.fn(),
       detachCard: vi.fn(async (id: string) => {
         detached.push(id);
       }),

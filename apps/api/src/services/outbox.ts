@@ -47,6 +47,13 @@ export type MailEvent = (
       userId: string;
     }
   | {
+      /** The account was cancelled by its holder (FC 080, ARCO). */
+      type: 'ACCOUNT_CANCELLED';
+      userId: string;
+      /** `v1:` ciphertext of `{ email, name }`, bound to the id of the account that is gone. */
+      contact: string;
+    }
+  | {
       /** The 15-minute link of «¿Olvidaste tu contraseña?» (FC 042 T1.1). */
       type: 'PASSWORD_RESET';
       userId: string;
@@ -152,5 +159,25 @@ export async function enqueueMail(
   await tx.query(
     'INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)',
     [type, JSON.stringify(payload)]
+  );
+}
+
+/** The queued order to forget a customer at Stripe: not mail, but it shares the retries. */
+export const CUSTOMER_DELETION = 'STRIPE_CUSTOMER_DELETED';
+
+/**
+ * Queues, in the transaction that deletes an account, forgetting its customer at Stripe and the
+ * card it kept there (FC 080 T2.2): never a network call inside that transaction.
+ *
+ * @param tx - The transaction.
+ * @param customerId - Stripe's id of the customer (`cus_…`), which names no person.
+ */
+export async function enqueueCustomerDeletion(
+  tx: TxQuery,
+  customerId: string
+): Promise<void> {
+  await tx.query(
+    'INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)',
+    [CUSTOMER_DELETION, JSON.stringify({ customerId })]
   );
 }

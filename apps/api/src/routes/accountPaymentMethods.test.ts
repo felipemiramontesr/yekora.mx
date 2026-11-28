@@ -148,6 +148,7 @@ const cards: StripeCardsPort = {
       .filter((entry) => entry.customer === customerId)
       .map((entry) => ({ ...entry.card, created: entry.created }));
   },
+  async deleteCustomer() {},
   async cardOwner(paymentMethodId) {
     guard();
     return (

@@ -901,6 +901,7 @@ describe('T1.1 · CheckoutCustomerBindingGate(U, M) (FC 060)', () => {
       },
       listCards: vi.fn(),
       cardOwner: vi.fn(),
+      deleteCustomer: vi.fn(),
       detachCard: vi.fn(),
       createSetupSession: vi.fn(),
     };

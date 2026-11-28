@@ -31,7 +31,7 @@ import {
   pickMailLocale,
 } from './emailTemplate';
 import { emailOf } from './identity';
-import type { MailEvent } from './outbox';
+import { CUSTOMER_DELETION, type MailEvent } from './outbox';
 
 /** Where a mail tells the person to write when a change was not theirs (FC 042 Enmienda 3). */
 const SUPPORT_EMAIL = 'contacto@yekora.mx';
@@ -71,10 +71,13 @@ interface OutboxDispatcher {
   stop(): void;
 }
 
+/** The queued confirmation of a cancelled account. */
+type CancellationEvent = Extract<MailEvent, { type: 'ACCOUNT_CANCELLED' }>;
+
 /** A due row of `outbox_events`. */
 interface OutboxRow {
   id: number;
-  event_type: MailEvent['type'];
+  event_type: MailEvent['type'] | typeof CUSTOMER_DELETION;
   payload: string;
   retry_count: number;
   max_retries: number;
@@ -352,7 +355,7 @@ const COPY = {
  */
 function copyOf(
   keys: { totpKey: Buffer; siteUrl: string },
-  event: Exclude<MailEvent, OrderEvent | InvoiceEvent>,
+  event: Exclude<MailEvent, OrderEvent | InvoiceEvent | CancellationEvent>,
   locale: MailLocale
 ): Copy {
   switch (event.type) {
@@ -908,6 +911,47 @@ async function renderInvoice(
   };
 }
 
+/** The words of the mail that confirms a cancelled account (FC 080). */
+const CANCELLATION_COPY = {
+  'es-MX': (name: string): Copy => ({
+    subject: 'Tu cuenta de YĒKORA se canceló',
+    content: {
+      heading: 'Cuenta cancelada',
+      paragraphs: [
+        `Hola, ${name}. Cancelamos tu cuenta como lo pediste.`,
+        'Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados. Tus pedidos y facturas anteriores se conservan sellados, sin cuenta, por obligación fiscal.',
+      ],
+      notice: `Si no fuiste tú, escríbenos de inmediato a ${SUPPORT_EMAIL}.`,
+    },
+  }),
+  en: (name: string): Copy => ({
+    subject: 'Your YĒKORA account was cancelled',
+    content: {
+      heading: 'Account cancelled',
+      paragraphs: [
+        `Hello, ${name}. We cancelled your account as you asked.`,
+        'We deleted your sign-in data, your addresses, your preferences and your saved tax data. Your past orders and invoices are kept sealed, without an account, as the tax law requires.',
+      ],
+      notice: `If this was not you, write to ${SUPPORT_EMAIL} right away.`,
+    },
+  }),
+} as const;
+
+/** The mail of a cancelled account: its address is opened from the queue, there is no row left. */
+function renderCancellation(
+  keys: { totpKey: Buffer; siteUrl: string },
+  event: CancellationEvent
+): MailMessage {
+  const { email, name } = JSON.parse(
+    decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
+  ) as { email: string; name: string };
+  const locale = pickMailLocale(event.locale);
+  const { subject, content } = CANCELLATION_COPY[locale](name);
+  const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text);
+  return { to: email, subject, text, html };
+}
+
 /**
  * The message of one queued event: both bodies, in one language, addressed to the account's
  * current e-mail.
@@ -922,6 +966,8 @@ async function render(
     ...JSON.parse(row.payload),
   } as MailEvent;
   if (event.type === 'INVOICE_DELIVERED') return renderInvoice(db, keys, event);
+  if (event.type === 'ACCOUNT_CANCELLED')
+    return renderCancellation(keys, event);
   if ('orderId' in event) return renderOrder(db, keys, event);
   const to = await emailOf(db, event.userId);
   // FC 067 T1.1: what the event asked for, then the account's preference.
@@ -951,6 +997,8 @@ export function createOutboxDispatcher(deps: {
   piiKey: Buffer | null;
   siteUrl: string;
   send: SendMail;
+  /** Forgets a customer at Stripe; absent while Stripe has no key (FC 080). */
+  forgetCustomer?: (customerId: string) => Promise<void>;
   now: () => Date;
   log: { error(details: object, message: string): void };
   wait?: (ms: number) => Promise<void>;
@@ -962,6 +1010,17 @@ export function createOutboxDispatcher(deps: {
   let again = false;
   let timer: NodeJS.Timeout | undefined;
 
+  /** Sends the mail of a row, or does the one thing queued that is not mail. */
+  async function carryOut(row: OutboxRow): Promise<void> {
+    if (row.event_type !== CUSTOMER_DELETION) {
+      await deps.send(await render(db, deps, row));
+      return;
+    }
+    if (!deps.forgetCustomer) throw new Error('STRIPE_NOT_CONFIGURED');
+    const { customerId } = JSON.parse(row.payload) as { customerId: string };
+    await deps.forgetCustomer(customerId);
+  }
+
   async function deliver(row: OutboxRow): Promise<void> {
     const now = deps.now();
     const claim: unknown = await db.query(
@@ -971,7 +1030,7 @@ export function createOutboxDispatcher(deps: {
     // Another run took it first.
     if ((claim as { affectedRows: number }).affectedRows !== 1) return;
     try {
-      await deps.send(await render(db, deps, row));
+      await carryOut(row);
       await db.query(
         "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
         [now, row.id]

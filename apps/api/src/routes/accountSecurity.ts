@@ -82,12 +82,11 @@ import {
   savePendingTotp,
   type SessionUser,
   totpOf,
-  useBackupCode,
 } from '../services/identity';
 import { enqueueMail } from '../services/outbox';
 import { hashPassword, verifyPassword } from '../services/passwords';
 import type { BreachVerdict } from '../services/pwnedPasswords';
-import { verifyStepUpTotp } from '../services/totpStepUp';
+import { verifySecondFactor, verifyStepUpTotp } from '../services/totpStepUp';
 import { refuse } from './catalogMutation';
 
 type PasswordChange = z.infer<typeof passwordChangeRequestSchema>;
@@ -361,17 +360,6 @@ async function disableSecondFactor(
   if (!totp?.enabled) {
     return refuse(reply, 409, 'It is not on', 'TOTP_NOT_ENABLED');
   }
-  const secret = decryptTotpSecret(auth.totpKey, userId, totp.encrypted);
-  // The second factor: six digits of the authenticator, or a backup code spent here.
-  const passes = async (tx: TxQuery) =>
-    code.length === 6
-      ? verifyTotp(secret, code, deps.now())
-      : useBackupCode(
-          tx as Db,
-          userId,
-          codeHash(auth.secret, code),
-          deps.now()
-        );
   const turnOff = async (tx: TxQuery) => {
     await disableTotp(tx, userId);
     await forgetAllDevices(tx, userId);
@@ -379,7 +367,13 @@ async function disableSecondFactor(
     await audit(tx, request, 'TOTP_DISABLED');
   };
   const done = await deps.db.transaction(async (tx) => {
-    const passed = await passes(tx);
+    const passed = await verifySecondFactor(tx, {
+      userId,
+      code,
+      encrypted: totp.encrypted,
+      auth,
+      now: deps.now(),
+    });
     if (passed) await turnOff(tx);
     return passed;
   });

@@ -447,6 +447,12 @@ export interface StripeCardsPort {
    */
   cardOwner(paymentMethodId: string): Promise<string | null>;
   /**
+   * Deletes a customer and the cards it keeps (FC 080). One already gone counts as done.
+   *
+   * @param customerId - `cus_…`.
+   */
+  deleteCustomer(customerId: string): Promise<void>;
+  /**
    * Detaches a card from its customer.
    *
    * @param paymentMethodId - Stripe id of the card.
@@ -498,6 +504,18 @@ export function createStripeCards(
         throw new PaymentProcessorError('Stripe: unexpected customer answer');
       }
       return id;
+    },
+
+    async deleteCustomer(customerId) {
+      try {
+        await call(`/customers/${encodeURIComponent(customerId)}`, {
+          method: 'DELETE',
+        });
+      } catch (error) {
+        const gone =
+          error instanceof PaymentProcessorError && error.status === 404;
+        if (!gone) throw error;
+      }
     },
 
     async listCards(customerId) {

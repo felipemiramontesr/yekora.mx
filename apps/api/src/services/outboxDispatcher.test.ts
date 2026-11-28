@@ -1197,3 +1197,82 @@ describe('the mail of an invoice (FC 077 T2.6)', () => {
     expect(errors).toHaveLength(1);
   });
 });
+
+describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
+  const GONE = 'f0000000-0000-4000-8000-00000000000a';
+  const cancelled = (locale: string) =>
+    row(1, {
+      event_type: 'ACCOUNT_CANCELLED',
+      payload: JSON.stringify({
+        userId: GONE,
+        contact: encryptTotpSecret(
+          KEY,
+          GONE,
+          Buffer.from(
+            JSON.stringify({ email: 'gone@example.test', name: 'Ana' })
+          )
+        ),
+        locale,
+      }),
+    });
+
+  it.each([
+    ['es-MX', 'Tu cuenta de YĒKORA se canceló', 'Hola, Ana.'],
+    ['en', 'Your YĒKORA account was cancelled', 'Hello, Ana.'],
+  ])(
+    'writes to the sealed address in %s, with no account left to read',
+    async (locale, subject, greeting) => {
+      const { db, sql } = outboxDb([[cancelled(locale)]], { users: false });
+      const { outbox, send } = dispatcher(db);
+      outbox.kick();
+      await outbox.drain();
+      const [message] = send.mock.calls[0];
+      expect(message.to).toBe('gone@example.test');
+      expect(message.subject).toBe(subject);
+      expect(message.text).toContain(greeting);
+      expect(sql.filter(({ text }) => text.startsWith('SELECT email'))).toEqual(
+        []
+      );
+    }
+  );
+
+  const deletion = () =>
+    row(2, {
+      event_type: 'STRIPE_CUSTOMER_DELETED',
+      payload: JSON.stringify({ customerId: 'cus_123' }),
+    });
+
+  async function run(forgetCustomer?: (id: string) => Promise<void>) {
+    const { db, updates } = outboxDb([[deletion()]]);
+    const send = vi.fn(async () => undefined);
+    const outbox = createOutboxDispatcher({
+      db,
+      totpKey: KEY,
+      piiKey: PII_KEY,
+      siteUrl: 'https://yekora.mx',
+      send,
+      forgetCustomer,
+      now: () => NOW,
+      log,
+      wait: async () => undefined,
+    });
+    outbox.kick();
+    await outbox.drain();
+    return { send, updates };
+  }
+
+  it('forgets the customer at Stripe without sending any mail', async () => {
+    const forget = vi.fn(async () => undefined);
+    const { send, updates } = await run(forget);
+    expect(forget).toHaveBeenCalledWith('cus_123');
+    expect(send).not.toHaveBeenCalled();
+    expect(updates("UPDATE outbox_events SET status = 'SENT'")).toHaveLength(1);
+  });
+
+  it('keeps it for later while Stripe has no key', async () => {
+    const { updates } = await run();
+    expect(updates('UPDATE outbox_events SET status = ?')[0]).toEqual(
+      expect.arrayContaining(['PENDING', 'STRIPE_NOT_CONFIGURED'])
+    );
+  });
+});

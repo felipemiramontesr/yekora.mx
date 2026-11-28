@@ -58,6 +58,15 @@ import {
   sessionParams,
 } from '../../../lib/account/securityTypes';
 import {
+  accountCancelledSchema,
+  cancelAccountRequestSchema,
+  pendingOperationsSchema,
+  preferencesSavedSchema,
+  preferencesUpdateSchema,
+  privacyExportSchema,
+  privacyPreferencesSchema,
+} from '../../../lib/account/privacyTypes';
+import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
   invoiceParams,
@@ -398,6 +407,11 @@ const invoiceFile = (
   binary: [`application/${kind}`],
 });
 
+/** A refused cancellation; with something still open it says what (FC 080 T2.7). */
+const cancellationProblemSchema = problemSchema.extend(
+  pendingOperationsSchema.partial().shape
+);
+
 /** Every route the API serves, in registration order (app.ts). */
 export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
@@ -731,6 +745,57 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/privacy/export',
+    summary:
+      'A copy of everything the store keeps of the account, five an hour (FC 080)',
+    permission: 'account:self',
+    request: {},
+    responses: {
+      200: privacyExportSchema,
+      429: problemSchema,
+      500: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/privacy/preferences',
+    summary: 'The consent of the account to marketing mail (FC 080)',
+    permission: 'account:self',
+    request: {},
+    responses: {
+      200: privacyPreferencesSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/account/privacy/preferences',
+    summary: 'Gives or takes back the consent to marketing mail (FC 080)',
+    permission: 'account:self',
+    request: { body: preferencesUpdateSchema },
+    responses: {
+      200: preferencesSavedSchema,
+      400: problemSchema,
+      500: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/account/privacy/cancel-account',
+    summary:
+      'Cancels the account of the session, keeping its orders for the tax law (FC 080)',
+    permission: 'account:self',
+    request: { body: cancelAccountRequestSchema },
+    responses: {
+      200: accountCancelledSchema,
+      400: cancellationProblemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
