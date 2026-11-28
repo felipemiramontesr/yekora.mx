@@ -102,6 +102,15 @@ const AccountInvoicesConsole = dynamic<{
   { ssr: false }
 );
 
+/** «Seguridad» of the account, in its own chunk (FC 079): most visits never open it. */
+const AccountSecurity = dynamic<{
+  messages: Messages['account'];
+  locale: Locale;
+  user: MeResponse;
+}>(() => import('./AccountSecurity').then((module) => module.AccountSecurity), {
+  ssr: false,
+});
+
 /** The point of sale, in its own chunk (FC 076): only the counter staff opens it. */
 const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
   () =>
@@ -537,16 +546,33 @@ function Dashboard({
         </p>
       </div>
       {tab === 'profile' && (
-        <a
-          href={accountPath(area, { tab: 'fiscal', orderNumber: null })}
-          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-            event.preventDefault();
-            onNavigate({ tab: 'fiscal', orderNumber: null });
-          }}
-          className="tap-target self-start underline underline-offset-4"
-        >
-          {texts.account.fiscal.title}
-        </a>
+        // The two sections of «Mi información» that have an address of their own (FC 077, FC 079).
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {(
+            [
+              ['fiscal', texts.account.fiscal.title],
+              ['security', texts.account.security.title],
+            ] as const
+          ).map(([section, label]) => {
+            const target = { tab: section, orderNumber: null };
+            return (
+              <a
+                key={section}
+                href={accountPath(area, target)}
+                onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                  event.preventDefault();
+                  onNavigate(target);
+                }}
+                className="tap-target underline underline-offset-4"
+              >
+                {label}
+              </a>
+            );
+          })}
+        </div>
+      )}
+      {tab === 'security' && (
+        <AccountSecurity messages={texts.account} locale={locale} user={user} />
       )}
       {tab === 'fiscal' && (
         <AccountFiscalProfile

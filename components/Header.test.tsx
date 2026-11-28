@@ -125,7 +125,11 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
   'components/account/AccountApp.tsx': {
     count: 1,
     reason:
-      'the link to «Datos para factura» (FC 077): its own path (Apache fallback, no export), changed without a reload',
+      'the links to «Datos para factura» and «Seguridad» (FC 077, FC 079): their own paths (Apache fallback, no export), changed without a reload',
+  },
+  'components/account/AccountSecurity.tsx': {
+    count: 1,
+    reason: 'otpauth:// URI for the authenticator app, not a page',
   },
   'components/ui/Breadcrumbs.tsx': {
     count: 1,

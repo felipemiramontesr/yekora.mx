@@ -100,6 +100,15 @@ vi.mock('@/lib/api/invoiceClient', async (original) => ({
     data: { items: [], total: 0, page: 1, pageSize: 50 },
   })),
 }));
+vi.mock('@/lib/api/accountSecurityClient', () => {
+  // The section reads its three lists on opening; here it only has to appear.
+  const nothing = async () => ({ ok: false, reason: 'offline' });
+  return {
+    listSessions: nothing,
+    listDevices: nothing,
+    readTwoFactor: nothing,
+  };
+});
 vi.mock('@/lib/api/posClient', () => ({
   readShift: vi.fn(),
   openTill: vi.fn(),
@@ -2056,6 +2065,26 @@ describe('point of sale in the area (FC 076 F4)', () => {
     renderApp();
     await screen.findByText(/Hola, /);
     expect(readShift).not.toHaveBeenCalled();
+  });
+});
+
+describe('security in the area (FC 079 F3)', () => {
+  it('goes from the data of the account to «Seguridad» without reloading', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    fireEvent.click(
+      await screen.findByRole('link', { name: account.security.title })
+    );
+    expect(globalThis.location.pathname).toBe('/cuenta/seguridad/');
+    await screen.findByRole('region', {
+      name: account.security.password.title,
+    });
+    expect(
+      screen
+        .getByText(account.dashboard.security, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
   });
 });
 
