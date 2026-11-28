@@ -324,7 +324,7 @@ export async function hasStaffHistory(
 ): Promise<boolean> {
   const [row] = await tx.query<{ n: number }>(
     'SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?)) AS n',
-    Array<string>(11).fill(userId)
+    Array.from({ length: 11 }, () => userId)
   );
   return Number(row.n) === 1;
 }
@@ -348,7 +348,7 @@ export async function pendingOperations(
     invoices: number;
   }>(
     "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (o.user_id = ? OR r.requested_by = ?) AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
-    Array<string>(5).fill(userId)
+    Array.from({ length: 5 }, () => userId)
   );
   return {
     hasActiveOrders: Number(row.orders) === 1,
