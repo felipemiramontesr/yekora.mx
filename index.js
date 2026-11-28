@@ -75530,17 +75530,17 @@ var require_query2 = __commonJS({
           }
           return this.done();
         }
-        let row4;
+        let row5;
         try {
-          row4 = this._rowParser.next(packet, this._currentFields, this.options);
+          row5 = this._rowParser.next(packet, this._currentFields, this.options);
         } catch (err) {
           this._localStreamError = err;
           return this.doneInsert(null);
         }
         if (this.onResult) {
-          this._currentRows.push(row4);
+          this._currentRows.push(row5);
         } else {
-          this.emit("result", row4, this._resultIndex);
+          this.emit("result", row5, this._resultIndex);
         }
         return _Query.prototype.row;
       }
@@ -75564,12 +75564,12 @@ var require_query2 = __commonJS({
             stream.emit("end");
           }
         });
-        const onResult = (row4, index) => {
+        const onResult = (row5, index) => {
           if (stream.destroyed) return;
-          if (!stream.push(row4)) {
+          if (!stream.push(row5)) {
             this._connection && this._connection.pause();
           }
-          stream.emit("result", row4, index);
+          stream.emit("result", row5, index);
         };
         const onFields = (fields2) => {
           if (stream.destroyed) return;
@@ -77945,10 +77945,10 @@ var require_connection = __commonJS({
       }
       writeTextResult(rows, columns, binary = false) {
         this.writeColumns(columns);
-        rows.forEach((row4) => {
+        rows.forEach((row5) => {
           const arrayRow = new Array(columns.length);
           columns.forEach((column) => {
-            arrayRow.push(row4[column.name]);
+            arrayRow.push(row5[column.name]);
           });
           if (binary) {
             this.writeBinaryRow(arrayRow);
@@ -99646,6 +99646,49 @@ var recover2faRequestSchema = external_exports.strictObject({
   ownerTotpCode: external_exports.string().max(10)
 });
 
+// ../../lib/account/privacyTypes.ts
+var CANCELLATION_PHRASE = "ELIMINAR MI CUENTA";
+var privacyPreferencesSchema = external_exports.object({
+  marketingOptIn: external_exports.boolean(),
+  consentedAt: external_exports.string().nullable()
+});
+var preferencesUpdateSchema = external_exports.strictObject({
+  marketingOptIn: external_exports.boolean()
+});
+var preferencesSavedSchema = privacyPreferencesSchema.extend({
+  success: external_exports.literal(true)
+});
+var row = external_exports.record(external_exports.string(), external_exports.unknown());
+var privacyExportSchema = external_exports.object({
+  generatedAt: external_exports.string(),
+  profile: row,
+  addresses: external_exports.array(row),
+  preferences: privacyPreferencesSchema,
+  fiscal: row.nullable(),
+  orders: external_exports.array(row),
+  returns: external_exports.array(row),
+  invoices: external_exports.array(row),
+  security: external_exports.object({
+    twoFactorEnabled: external_exports.boolean(),
+    openSessions: external_exports.number().int(),
+    rememberedDevices: external_exports.number().int()
+  })
+});
+var cancelAccountRequestSchema = external_exports.strictObject({
+  currentPassword: external_exports.string().min(1).max(200),
+  totpCode: external_exports.string().regex(/^(?:\d{6}|\d{8})$/).optional(),
+  confirmationPhrase: external_exports.string().max(40)
+});
+var accountCancelledSchema = external_exports.object({
+  success: external_exports.literal(true),
+  message: external_exports.literal("ACCOUNT_CANCELLED_SUCCESSFULLY")
+});
+var pendingOperationsSchema = external_exports.object({
+  hasActiveOrders: external_exports.boolean(),
+  hasOpenReturns: external_exports.boolean(),
+  hasPendingInvoices: external_exports.boolean()
+});
+
 // ../../lib/cart/cartTypes.ts
 var MAX_LINES = 50;
 var MAX_QUANTITY = 99;
@@ -100567,8 +100610,8 @@ function stockStatus(stock) {
   if (stock <= 0) return "out_of_stock";
   return stock < LOW_STOCK ? "low_stock" : "available";
 }
-function quoteLine(line, row4, lang) {
-  if (!row4) {
+function quoteLine(line, row5, lang) {
+  if (!row5) {
     return {
       quoted: {
         sku: line.sku,
@@ -100586,8 +100629,8 @@ function quoteLine(line, row4, lang) {
       warning: "unavailable"
     };
   }
-  const unit = Number(row4.price_mxn_cents);
-  const stock = Number(row4.stock);
+  const unit = Number(row5.price_mxn_cents);
+  const stock = Number(row5.stock);
   const total = unit * line.quantity;
   const { base: base2, tax } = splitVat(total);
   const status2 = stockStatus(stock);
@@ -100597,9 +100640,9 @@ function quoteLine(line, row4, lang) {
   else if (!purchasable) warning = "insufficient_stock";
   return {
     quoted: {
-      sku: row4.sku,
-      slug: row4.slug,
-      name: lang === "en" ? row4.name_en : row4.name_es,
+      sku: row5.sku,
+      slug: row5.slug,
+      name: lang === "en" ? row5.name_en : row5.name_es,
       quantity: line.quantity,
       unitPriceMxnCents: unit,
       lineTotalMxnCents: total,
@@ -100614,7 +100657,7 @@ function quoteLine(line, row4, lang) {
   };
 }
 function buildQuote(lines, rows, rate, lang, shipping = null) {
-  const bySku = new Map(rows.map((row4) => [row4.sku, row4]));
+  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
   const items = [];
   const warnings = [];
   const summary2 = {
@@ -100679,19 +100722,19 @@ async function quoteCartToDestination(db, lines, rate, lang, destination, provid
   if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
     return { ok: false, code: "EMPTY_OR_UNAVAILABLE_CART" };
   }
-  const bySku = new Map(rows.map((row4) => [row4.sku, row4]));
+  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
   const shipment = await provider.quote({
     stateCode: destination.stateCode,
     itemsTotalMxnCents: products.summary.itemsTotalMxnCents,
     lines: lines.map((line) => {
-      const row4 = bySku.get(line.sku);
+      const row5 = bySku.get(line.sku);
       return {
         quantity: line.quantity,
-        weightGrams: Number(row4.weight_grams),
-        lengthMm: Number(row4.length_mm),
-        widthMm: Number(row4.width_mm),
-        heightMm: Number(row4.height_mm),
-        classId: Number(row4.shipping_class_id)
+        weightGrams: Number(row5.weight_grams),
+        lengthMm: Number(row5.length_mm),
+        widthMm: Number(row5.width_mm),
+        heightMm: Number(row5.height_mm),
+        classId: Number(row5.shipping_class_id)
       };
     })
   });
@@ -100820,30 +100863,30 @@ var catalogListQuery = external_exports.object({
 var catalogItemParams = external_exports.object({ slug: slug2 });
 function presentProperties(rows, language) {
   const english = language === "en";
-  return rows.map((row4) => ({
-    groupCode: row4.group_code,
-    groupName: english ? row4.group_name_en : row4.group_name_es,
-    valueCode: row4.value_code,
-    valueName: english ? row4.value_en : row4.value_es,
-    isFilterable: Number(row4.is_filterable) === 1
+  return rows.map((row5) => ({
+    groupCode: row5.group_code,
+    groupName: english ? row5.group_name_en : row5.group_name_es,
+    valueCode: row5.value_code,
+    valueName: english ? row5.value_en : row5.value_es,
+    isFilterable: Number(row5.is_filterable) === 1
   }));
 }
-function present(row4, language, fix, properties) {
+function present(row5, language, fix, properties) {
   const english = language === "en";
   return {
-    sku: row4.sku,
-    slug: row4.slug,
-    name: english ? row4.name_en : row4.name_es,
-    description: english ? row4.description_en : row4.description_es,
-    discipline: row4.discipline,
-    disciplineName: english ? row4.discipline_name_en : row4.discipline_name_es,
-    brand: row4.brand,
-    brandName: row4.brand_name,
+    sku: row5.sku,
+    slug: row5.slug,
+    name: english ? row5.name_en : row5.name_es,
+    description: english ? row5.description_en : row5.description_es,
+    discipline: row5.discipline,
+    disciplineName: english ? row5.discipline_name_en : row5.discipline_name_es,
+    brand: row5.brand,
+    brandName: row5.brand_name,
     properties: presentProperties(properties, language),
-    priceMxnCents: Number(row4.price_mxn_cents),
-    priceUsdCents: usdCents(Number(row4.price_mxn_cents), fix),
-    inStock: Number(row4.stock) > 0,
-    allowsReturn: Number(row4.allows_return) === 1
+    priceMxnCents: Number(row5.price_mxn_cents),
+    priceUsdCents: usdCents(Number(row5.price_mxn_cents), fix),
+    inStock: Number(row5.stock) > 0,
+    allowsReturn: Number(row5.allows_return) === 1
   };
 }
 function registerCatalogRoutes(app, deps) {
@@ -100862,11 +100905,11 @@ function registerCatalogRoutes(app, deps) {
     ]);
     const fix = rate ? Number(rate.rate) : null;
     const properties = await Promise.all(
-      items.map((row4) => findProductProperties(deps.db, row4.slug))
+      items.map((row5) => findProductProperties(deps.db, row5.slug))
     );
     return {
       items: items.map(
-        (row4, index) => present(row4, query.lang, fix, properties[index])
+        (row5, index) => present(row5, query.lang, fix, properties[index])
       ),
       page: query.page,
       pageSize: query.pageSize,
@@ -100991,22 +101034,22 @@ ${key}`).digest("hex");
 function runIdempotent(db, request2, work) {
   const hash2 = keyHash(request2.userId, request2.key);
   return db.transaction(async (tx) => {
-    const [row4] = await tx.query(
+    const [row5] = await tx.query(
       "SELECT route, request_hash, response_status, response_body, expires_at FROM idempotency_keys WHERE key_hash = ? FOR UPDATE",
       [hash2]
     );
-    if (row4 && new Date(row4.expires_at) > request2.now) {
-      if (row4.route !== request2.route || row4.request_hash !== request2.requestHash)
+    if (row5 && new Date(row5.expires_at) > request2.now) {
+      if (row5.route !== request2.route || row5.request_hash !== request2.requestHash)
         return { code: "IDEMP_PAYLOAD_MISMATCH" };
       return {
         code: "IDEMP_REPLAY_SUCCESS",
         answer: {
-          status: Number(row4.response_status),
-          body: JSON.parse(row4.response_body)
+          status: Number(row5.response_status),
+          body: JSON.parse(row5.response_body)
         }
       };
     }
-    if (row4) {
+    if (row5) {
       await tx.query("DELETE FROM idempotency_keys WHERE key_hash = ?", [hash2]);
     }
     const answer = await work(tx);
@@ -101229,11 +101272,11 @@ async function storeMedia(tx, bytes, verdict) {
   return true;
 }
 async function readMedia(db, sha2563) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT mime_type, media_data FROM media_blobs WHERE sha256 = ?",
     [sha2563]
   );
-  return row4 ? { mimeType: row4.mime_type, data: row4.media_data } : null;
+  return row5 ? { mimeType: row5.mime_type, data: row5.media_data } : null;
 }
 function matchesDigest(data, sha2563) {
   return (0, import_node_crypto2.createHash)("sha256").update(data).digest("hex") === sha2563;
@@ -101340,25 +101383,25 @@ function sealed(key, userId, addressId, content) {
     JSON.stringify(content)
   );
 }
-function opened(key, userId, row4) {
+function opened(key, userId, row5) {
   return addressContentSchema.parse(
     JSON.parse(
       decryptPii(
         key,
-        subjectOf(userId, row4.id),
+        subjectOf(userId, row5.id),
         "user_address",
-        row4.address_enc
+        row5.address_enc
       )
     )
   );
 }
-function viewOf(key, userId, row4, defaultId) {
-  const content = opened(key, userId, row4);
+function viewOf(key, userId, row5, defaultId) {
+  const content = opened(key, userId, row5);
   return {
-    id: row4.id,
-    isDefault: row4.id === defaultId,
-    isComplete: Number(row4.is_complete) === 1,
-    stateCode: row4.state_code,
+    id: row5.id,
+    isDefault: row5.id === defaultId,
+    isComplete: Number(row5.is_complete) === 1,
+    stateCode: row5.state_code,
     postalCode: content.postalCode,
     label: content.label ?? null,
     name: content.name ?? null,
@@ -101381,28 +101424,28 @@ async function listAddresses(db, key, userId) {
     [userId]
   );
   return rows.map(
-    (row4) => viewOf(key, userId, row4, owner?.default_address_id ?? null)
+    (row5) => viewOf(key, userId, row5, owner?.default_address_id ?? null)
   );
 }
 async function accountDelivery(db, key, userId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT u.phone_enc, u.preferred_locale, a.id AS address_id, a.state_code, a.address_enc FROM users u LEFT JOIN user_addresses a ON a.id = u.default_address_id AND a.user_id = u.id WHERE u.id = ?",
     [userId]
   );
-  const preferredLocale = row4.preferred_locale;
+  const preferredLocale = row5.preferred_locale;
   if (key === null) {
     return { phone: null, postalCode: null, stateCode: null, preferredLocale };
   }
-  const address = row4.address_enc ? opened(key, userId, {
-    id: row4.address_id,
-    state_code: row4.state_code,
+  const address = row5.address_enc ? opened(key, userId, {
+    id: row5.address_id,
+    state_code: row5.state_code,
     is_complete: 0,
-    address_enc: row4.address_enc
+    address_enc: row5.address_enc
   }) : null;
   return {
-    phone: row4.phone_enc ? decryptPii(key, userId, "user_phone", row4.phone_enc) : null,
+    phone: row5.phone_enc ? decryptPii(key, userId, "user_phone", row5.phone_enc) : null,
     postalCode: address?.postalCode ?? null,
-    stateCode: address ? row4.state_code : null,
+    stateCode: address ? row5.state_code : null,
     preferredLocale
   };
 }
@@ -101466,11 +101509,11 @@ async function updateAddress(tx, key, userId, addressId, change) {
       ]
     );
   } else {
-    const [row4] = await tx.query(
+    const [row5] = await tx.query(
       "SELECT is_complete FROM user_addresses WHERE id = ? AND user_id = ?",
       [addressId, userId]
     );
-    isComplete = Number(row4.is_complete) === 1;
+    isComplete = Number(row5.is_complete) === 1;
   }
   if (isDefault) {
     await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
@@ -101521,14 +101564,21 @@ async function enqueueMail(tx, event) {
     [type, JSON.stringify(payload)]
   );
 }
+var CUSTOMER_DELETION = "STRIPE_CUSTOMER_DELETED";
+async function enqueueCustomerDeletion(tx, customerId) {
+  await tx.query(
+    "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
+    [CUSTOMER_DELETION, JSON.stringify({ customerId })]
+  );
+}
 
 // src/services/stripeCustomer.ts
 async function linkedCustomer(db, userId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT stripe_customer_id FROM user_stripe_customers WHERE user_id = ?",
     [userId]
   );
-  return row4?.stripe_customer_id ?? null;
+  return row5?.stripe_customer_id ?? null;
 }
 async function ensureCustomer(db, cards, userId) {
   const existing = await linkedCustomer(db, userId);
@@ -101565,7 +101615,7 @@ async function expireOverdueOrders(db, now) {
       [now]
     );
     if (overdue.length === 0) return 0;
-    const ids = overdue.map((row4) => row4.id);
+    const ids = overdue.map((row5) => row5.id);
     await tx.query(
       "UPDATE products p JOIN (SELECT product_id, SUM(quantity) AS units FROM order_items WHERE order_id IN (?) GROUP BY product_id) r ON r.product_id = p.id SET p.reserved_stock = p.reserved_stock - r.units",
       [ids]
@@ -101590,11 +101640,11 @@ async function reserveLines(tx, lines) {
         [line.quantity, line.sku, line.quantity]
       );
       if (affected(result) !== 1) return null;
-      const [row4] = await tx.query(
+      const [row5] = await tx.query(
         "SELECT id FROM products WHERE sku = ?",
         [line.sku]
       );
-      return [line.sku, row4.id];
+      return [line.sku, row5.id];
     })
   );
   if (reserved.includes(null)) throw new InsufficientStock();
@@ -101819,18 +101869,18 @@ async function createCheckout(deps, body, lang, userId = null) {
 
 // src/services/orderReads.ts
 var iso = (date5) => new Date(date5).toISOString();
-function summary(row4) {
+function summary(row5) {
   return {
-    orderNumber: row4.order_number,
-    ...splitStatus(row4.status),
-    method: row4.method,
-    itemsTotalMxnCents: Number(row4.items_total_mxn_cents),
-    shippingTotalMxnCents: Number(row4.shipping_total_mxn_cents),
-    totalMxnCents: Number(row4.total_mxn_cents),
-    createdAt: iso(row4.created_at),
-    expiresAt: iso(row4.expires_at),
-    paidAt: row4.paid_at === null ? null : iso(row4.paid_at),
-    isTest: Number(row4.is_test) === 1
+    orderNumber: row5.order_number,
+    ...splitStatus(row5.status),
+    method: row5.method,
+    itemsTotalMxnCents: Number(row5.items_total_mxn_cents),
+    shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
+    totalMxnCents: Number(row5.total_mxn_cents),
+    createdAt: iso(row5.created_at),
+    expiresAt: iso(row5.expires_at),
+    paidAt: row5.paid_at === null ? null : iso(row5.paid_at),
+    isTest: Number(row5.is_test) === 1
   };
 }
 async function listOrders(db, scope, paging2) {
@@ -101858,30 +101908,30 @@ async function listOrders(db, scope, paging2) {
   return { items: rows.map(summary), total: Number(count.n) };
 }
 async function findOrder(db, orderNumber) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
     [orderNumber]
   );
-  if (row4 === void 0) return null;
+  if (row5 === void 0) return null;
   const [lines, events] = await Promise.all([
     db.query(
       "SELECT i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return ORDER BY i.id",
-      [row4.id]
+      [row5.id]
     ),
     db.query(
       "SELECT p.code AS processor, e.event_type, e.processor_status, e.amount_mxn_cents, r.code AS resulting_status, e.is_alert, e.received_at FROM payment_events e JOIN payment_processors p ON p.id = e.processor_id LEFT JOIN order_statuses r ON r.id = e.resulting_status_id WHERE e.order_id = ? ORDER BY e.received_at, e.id",
-      [row4.id]
+      [row5.id]
     )
   ]);
   return {
-    ownerId: row4.user_id,
+    ownerId: row5.user_id,
     order: {
-      ...summary(row4),
-      carrier: row4.carrier,
-      trackingNumber: row4.tracking_number,
-      trackingUrl: row4.tracking_url,
-      shippedAt: row4.shipped_at === null ? null : iso(row4.shipped_at),
-      deliveredAt: row4.delivered_at === null ? null : iso(row4.delivered_at),
+      ...summary(row5),
+      carrier: row5.carrier,
+      trackingNumber: row5.tracking_number,
+      trackingUrl: row5.tracking_url,
+      shippedAt: row5.shipped_at === null ? null : iso(row5.shipped_at),
+      deliveredAt: row5.delivered_at === null ? null : iso(row5.delivered_at),
       lines: lines.map((line) => ({
         sku: line.sku,
         quantity: Number(line.quantity),
@@ -101943,27 +101993,27 @@ function registerOrderRoutes(app, deps) {
       if (!ORDER_NUMBER.test(orderNumber) || token === void 0)
         return notFound2();
       await expireOverdueOrders(deps.db, deps.now());
-      const [row4] = await deps.db.query(
+      const [row5] = await deps.db.query(
         "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
         [orderNumber]
       );
-      if (row4 === void 0 || !(0, import_node_crypto5.timingSafeEqual)(
-        Buffer.from(row4.access_token_hash),
+      if (row5 === void 0 || !(0, import_node_crypto5.timingSafeEqual)(
+        Buffer.from(row5.access_token_hash),
         tokenHash(secrets.tokenPepper, token)
       )) {
         return notFound2();
       }
-      const { status: status2, fulfillment } = splitStatus(row4.status);
+      const { status: status2, fulfillment } = splitStatus(row5.status);
       return orderViewSchema.parse({
-        orderNumber: row4.order_number,
+        orderNumber: row5.order_number,
         status: status2,
         fulfillment,
-        method: row4.method,
-        itemsTotalMxnCents: Number(row4.items_total_mxn_cents),
-        shippingTotalMxnCents: Number(row4.shipping_total_mxn_cents),
-        totalMxnCents: Number(row4.total_mxn_cents),
-        expiresAt: new Date(row4.expires_at).toISOString(),
-        paidAt: row4.paid_at === null ? null : new Date(row4.paid_at).toISOString()
+        method: row5.method,
+        itemsTotalMxnCents: Number(row5.items_total_mxn_cents),
+        shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
+        totalMxnCents: Number(row5.total_mxn_cents),
+        expiresAt: new Date(row5.expires_at).toISOString(),
+        paidAt: row5.paid_at === null ? null : new Date(row5.paid_at).toISOString()
       });
     }
   );
@@ -102082,6 +102132,9 @@ var invoiceFile = (kind, reader) => ({
   },
   binary: [`application/${kind}`]
 });
+var cancellationProblemSchema = problemSchema.extend(
+  pendingOperationsSchema.partial().shape
+);
 var ROUTE_CONTRACTS = [
   {
     method: "GET",
@@ -102405,6 +102458,55 @@ var ROUTE_CONTRACTS = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/account/privacy/export",
+    summary: "A copy of everything the store keeps of the account, five an hour (FC 080)",
+    permission: "account:self",
+    request: {},
+    responses: {
+      200: privacyExportSchema,
+      429: problemSchema,
+      500: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/account/privacy/preferences",
+    summary: "The consent of the account to marketing mail (FC 080)",
+    permission: "account:self",
+    request: {},
+    responses: {
+      200: privacyPreferencesSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/account/privacy/preferences",
+    summary: "Gives or takes back the consent to marketing mail (FC 080)",
+    permission: "account:self",
+    request: { body: preferencesUpdateSchema },
+    responses: {
+      200: preferencesSavedSchema,
+      400: problemSchema,
+      500: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/account/privacy/cancel-account",
+    summary: "Cancels the account of the session, keeping its orders for the tax law (FC 080)",
+    permission: "account:self",
+    request: { body: cancelAccountRequestSchema },
+    responses: {
+      200: accountCancelledSchema,
+      400: cancellationProblemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -103295,18 +103397,18 @@ function clientFacts(ip, userAgent) {
   return { ip: ip || null, userAgent: userAgent?.slice(0, 500) ?? null };
 }
 async function findUserByEmail(db, email3) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT id, email, password_hash, full_name, is_active FROM users WHERE email = ? AND is_active = 1",
     [email3]
   );
-  return row4 ?? null;
+  return row5 ?? null;
 }
 async function emailOf(db, userId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT email FROM users WHERE id = ?",
     [userId]
   );
-  return row4.email;
+  return row5.email;
 }
 function createCustomer(db, user) {
   return db.transaction(async (tx) => {
@@ -103349,10 +103451,10 @@ async function capabilitiesOf(db, userId) {
     [userId]
   );
   return {
-    roles: [...new Set(rows.map((row4) => row4.role_id))].sort(byName),
+    roles: [...new Set(rows.map((row5) => row5.role_id))].sort(byName),
     permissions: [
       ...new Set(
-        rows.flatMap((row4) => row4.permission_id ? [row4.permission_id] : [])
+        rows.flatMap((row5) => row5.permission_id ? [row5.permission_id] : [])
       )
     ].sort(byName),
     totpEnabled: Number(totp?.is_totp_enabled ?? 0) === 1
@@ -103385,16 +103487,16 @@ async function markEmailVerified(db, userId, now) {
   );
 }
 async function liveChallenge(db, id, now) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT id, user_id, challenge_type, code_hash, attempts FROM two_factor_challenges WHERE id = ? AND expires_at > ? AND attempts < ?",
     [id, now, MAX_ATTEMPTS]
   );
-  return row4 ? {
-    id: row4.id,
-    userId: row4.user_id,
-    type: row4.challenge_type,
-    codeHash: row4.code_hash,
-    attempts: Number(row4.attempts)
+  return row5 ? {
+    id: row5.id,
+    userId: row5.user_id,
+    type: row5.challenge_type,
+    codeHash: row5.code_hash,
+    attempts: Number(row5.attempts)
   } : null;
 }
 async function failChallenge(db, id) {
@@ -103404,14 +103506,14 @@ async function failChallenge(db, id) {
   );
 }
 async function totpOf(db, userId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT totp_secret_encrypted, is_totp_enabled FROM two_factor_auth WHERE user_id = ?",
     [userId]
   );
-  if (!row4?.totp_secret_encrypted) return null;
+  if (!row5?.totp_secret_encrypted) return null;
   return {
-    encrypted: row4.totp_secret_encrypted,
-    enabled: Number(row4.is_totp_enabled) === 1
+    encrypted: row5.totp_secret_encrypted,
+    enabled: Number(row5.is_totp_enabled) === 1
   };
 }
 async function savePendingTotp(db, userId, encrypted) {
@@ -103467,17 +103569,17 @@ async function openSession(tx, input2) {
   return { token, maxAgeSeconds: lifetime / 1e3 };
 }
 async function sessionUser(db, token, now) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT s.id, s.user_id, u.email, u.full_name FROM user_sessions s JOIN users u ON u.id = s.user_id AND u.is_active = 1 WHERE s.id = ? AND s.expires_at > ?",
     [tokenHash2(token), now]
   );
-  if (!row4) return null;
-  const capabilities = await capabilitiesOf(db, row4.user_id);
+  if (!row5) return null;
+  const capabilities = await capabilitiesOf(db, row5.user_id);
   return {
-    sessionId: row4.id,
-    userId: row4.user_id,
-    email: row4.email,
-    fullName: row4.full_name,
+    sessionId: row5.id,
+    userId: row5.user_id,
+    email: row5.email,
+    fullName: row5.full_name,
     ...capabilities
   };
 }
@@ -103514,11 +103616,11 @@ async function rememberDevice(db, device) {
   return token;
 }
 async function isTrustedDevice(db, token, userId, now) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT id FROM user_trusted_devices WHERE device_token_hash = ? AND user_id = ? AND expires_at > ?",
     [tokenHash2(token), userId, now]
   );
-  return row4 !== void 0;
+  return row5 !== void 0;
 }
 async function forgetDevice(db, token, userId) {
   await db.query(
@@ -103571,15 +103673,15 @@ var TITLES = {
 };
 function permissionGuard(deps) {
   return (permission) => async (request2, reply) => {
-    const refuse4 = (status2, code2) => reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, TITLES[code2], code2));
-    if (deps.auth === null) return refuse4(503, "AUTH_UNAVAILABLE");
+    const refuse5 = (status2, code2) => reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, TITLES[code2], code2));
+    if (deps.auth === null) return refuse5(503, "AUTH_UNAVAILABLE");
     const token = readSessionToken(request2.headers.cookie);
     const user = token ? await sessionUser(deps.db, token, deps.now()) : null;
-    if (user === null) return refuse4(401, "SESSION_INVALID_OR_EXPIRED");
+    if (user === null) return refuse5(401, "SESSION_INVALID_OR_EXPIRED");
     if (!secondFactorSatisfied(user))
-      return refuse4(403, "SECOND_FACTOR_REQUIRED");
+      return refuse5(403, "SECOND_FACTOR_REQUIRED");
     if (!user.permissions.includes(permission))
-      return refuse4(
+      return refuse5(
         403,
         permission === "catalog:write" ? "CAT_FORBIDDEN" : "PERMISSION_DENIED"
       );
@@ -104055,22 +104157,22 @@ function registerAccountRoutes(app, deps) {
 
 // src/services/fiscalProfiles.ts
 async function readFiscalProfile(db, key, userId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT rfc, legal_name_enc, tax_system, postal_code_enc, default_cfdi_use FROM customer_fiscal_profiles WHERE user_id = ?",
     [userId]
   );
-  if (row4 === void 0) return null;
+  if (row5 === void 0) return null;
   return {
-    rfc: row4.rfc,
-    legalName: decryptPii(key, userId, "fiscal_legal_name", row4.legal_name_enc),
-    taxSystem: row4.tax_system,
+    rfc: row5.rfc,
+    legalName: decryptPii(key, userId, "fiscal_legal_name", row5.legal_name_enc),
+    taxSystem: row5.tax_system,
     postalCode: decryptPii(
       key,
       userId,
       "fiscal_postal_code",
-      row4.postal_code_enc
+      row5.postal_code_enc
     ),
-    defaultCfdiUse: row4.default_cfdi_use
+    defaultCfdiUse: row5.default_cfdi_use
   };
 }
 async function saveFiscalProfile(tx, key, userId, profile) {
@@ -104147,6 +104249,568 @@ function registerAccountFiscalRoutes(app, deps) {
       };
     });
   });
+}
+
+// src/services/accountSecurity.ts
+var REVOCATION_REFUSALS = {
+  SESSION_NOT_FOUND: [404, "Not found"],
+  CANNOT_REVOKE_CURRENT_SESSION: [400, "Sign out to close this session"],
+  SESSION_FORBIDDEN: [403, "The session belongs to another account"],
+  DEVICE_NOT_FOUND: [404, "Not found"],
+  DEVICE_FORBIDDEN: [403, "The device belongs to another account"]
+};
+var originOf = (row5) => ({
+  ip: row5.ip_address,
+  userAgent: row5.user_agent,
+  createdAt: row5.created_at.toISOString()
+});
+async function listSessions(db, userId, current, now) {
+  const rows = await db.query(
+    "SELECT id, ip_address, user_agent, created_at FROM user_sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC, id ASC",
+    [userId, now]
+  );
+  return rows.map((row5) => ({
+    id: row5.id,
+    isCurrent: row5.id === current,
+    ...originOf(row5)
+  }));
+}
+async function listDevices(db, userId, now) {
+  const rows = await db.query(
+    "SELECT id, ip_address, user_agent, created_at, expires_at FROM user_trusted_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC, id DESC",
+    [userId, now]
+  );
+  return rows.map((row5) => ({
+    id: Number(row5.id),
+    expiresAt: row5.expires_at.toISOString(),
+    ...originOf(row5)
+  }));
+}
+async function closeOneSession(tx, input2) {
+  const { id, userId, current, now } = input2;
+  const [row5] = await tx.query(
+    "SELECT user_id FROM user_sessions WHERE id = ? AND expires_at > ? FOR UPDATE",
+    [id, now]
+  );
+  if (row5 === void 0) return "SESSION_NOT_FOUND";
+  if (id === current) return "CANNOT_REVOKE_CURRENT_SESSION";
+  if (row5.user_id !== userId) return "SESSION_FORBIDDEN";
+  await tx.query("DELETE FROM user_sessions WHERE id = ? AND user_id = ?", [
+    id,
+    userId
+  ]);
+  return null;
+}
+async function closeOtherSessions(tx, userId, current) {
+  await tx.query("DELETE FROM user_sessions WHERE user_id = ? AND id <> ?", [
+    userId,
+    current
+  ]);
+}
+async function forgetAllDevices(tx, userId) {
+  await tx.query("DELETE FROM user_trusted_devices WHERE user_id = ?", [
+    userId
+  ]);
+}
+async function forgetOneDevice(tx, id, userId) {
+  const [row5] = await tx.query(
+    "SELECT user_id FROM user_trusted_devices WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  if (row5 === void 0) return "DEVICE_NOT_FOUND";
+  if (row5.user_id !== userId) return "DEVICE_FORBIDDEN";
+  await tx.query(
+    "DELETE FROM user_trusted_devices WHERE id = ? AND user_id = ?",
+    [id, userId]
+  );
+  return null;
+}
+async function passwordHashOf(db, userId) {
+  const [row5] = await db.query(
+    "SELECT password_hash FROM users WHERE id = ?",
+    [userId]
+  );
+  return row5.password_hash;
+}
+async function storePassword(tx, input2) {
+  await tx.query("UPDATE users SET password_hash = ? WHERE id = ?", [
+    input2.hash,
+    input2.userId
+  ]);
+  await closeOtherSessions(tx, input2.userId, input2.current);
+  await forgetAllDevices(tx, input2.userId);
+}
+
+// src/services/accountPrivacy.ts
+async function lockAccount(tx, userId) {
+  const [row5] = await tx.query(
+    "SELECT email, full_name, password_hash, preferred_locale, is_active FROM users WHERE id = ? FOR UPDATE",
+    [userId]
+  );
+  return row5 ?? null;
+}
+async function isActiveAccount(db, userId) {
+  const [row5] = await db.query(
+    "SELECT is_active FROM users WHERE id = ?",
+    [userId]
+  );
+  return Number(row5?.is_active) === 1;
+}
+async function readPreferences(db, userId) {
+  const [row5] = await db.query(
+    "SELECT marketing_opt_in, marketing_consent_at FROM user_privacy_preferences WHERE user_id = ?",
+    [userId]
+  );
+  return {
+    marketingOptIn: Number(row5?.marketing_opt_in ?? 0) === 1,
+    consentedAt: row5?.marketing_consent_at?.toISOString() ?? null
+  };
+}
+async function savePreferences(tx, answer) {
+  await tx.query(
+    "INSERT INTO user_privacy_preferences (user_id, marketing_opt_in, marketing_consent_at, marketing_consent_ip) VALUES (?, ?, UTC_TIMESTAMP(), ?) ON DUPLICATE KEY UPDATE marketing_opt_in = VALUES(marketing_opt_in), marketing_consent_at = UTC_TIMESTAMP(), marketing_consent_ip = VALUES(marketing_consent_ip)",
+    [answer.userId, answer.marketingOptIn ? 1 : 0, answer.ip]
+  );
+}
+async function exportsInTheLastHour(db, userId) {
+  const [row5] = await db.query(
+    "SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action = 'PERSONAL_DATA_EXPORTED' AND created_at > NOW() - INTERVAL 1 HOUR",
+    [userId]
+  );
+  return Number(row5.n);
+}
+async function ordersOf(db, key, userId) {
+  const rows = await db.query(
+    "SELECT o.order_number, s.code AS status, o.currency, o.total_mxn_cents, o.created_at, o.paid_at, o.customer_name_enc, o.customer_email_enc, o.customer_phone_enc, o.shipping_address_enc FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? ORDER BY o.id",
+    [userId]
+  );
+  const items = await db.query(
+    "SELECT o.order_number, i.sku, i.quantity, i.line_total_mxn_cents FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_id = ? ORDER BY i.id",
+    [userId]
+  );
+  return rows.map((order2) => {
+    const open2 = (field, sealed2) => decryptPii(key, order2.order_number, field, sealed2);
+    return {
+      orderNumber: order2.order_number,
+      status: order2.status,
+      currency: order2.currency,
+      totalMxnCents: order2.total_mxn_cents,
+      createdAt: order2.created_at.toISOString(),
+      paidAt: order2.paid_at?.toISOString() ?? null,
+      name: open2("customer_name", order2.customer_name_enc),
+      email: open2("customer_email", order2.customer_email_enc),
+      phone: open2("customer_phone", order2.customer_phone_enc),
+      shippingAddress: JSON.parse(
+        open2("shipping_address", order2.shipping_address_enc)
+      ),
+      items: items.filter((item) => item.order_number === order2.order_number).map((item) => ({
+        sku: item.sku,
+        quantity: item.quantity,
+        totalMxnCents: item.line_total_mxn_cents
+      }))
+    };
+  });
+}
+async function invoicesOf(db, key, userId) {
+  const rows = await db.query(
+    "SELECT o.order_number, r.status, r.rfc, r.tax_system, r.cfdi_use, r.legal_name_enc, r.postal_code_enc, r.email_for_invoice_enc, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE r.user_id = ? OR o.user_id = ? ORDER BY r.id",
+    [userId, userId]
+  );
+  return rows.map((request2) => ({
+    orderNumber: request2.order_number,
+    status: request2.status,
+    rfc: request2.rfc,
+    taxSystem: request2.tax_system,
+    cfdiUse: request2.cfdi_use,
+    legalName: decryptPii(
+      key,
+      request2.order_number,
+      "fiscal_legal_name",
+      request2.legal_name_enc
+    ),
+    postalCode: decryptPii(
+      key,
+      request2.order_number,
+      "fiscal_postal_code",
+      request2.postal_code_enc
+    ),
+    email: decryptPii(
+      key,
+      request2.order_number,
+      "invoice_email",
+      request2.email_for_invoice_enc
+    ),
+    requestedAt: request2.requested_at.toISOString()
+  }));
+}
+async function returnsOf(db, userId) {
+  const rows = await db.query(
+    "SELECT o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.created_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? OR r.requested_by = ? ORDER BY r.id",
+    [userId, userId]
+  );
+  return rows.map((returned) => ({
+    orderNumber: returned.order_number,
+    status: returned.status,
+    reason: returned.reason,
+    comment: returned.comment,
+    refundMxnCents: returned.refund_mxn_cents,
+    createdAt: returned.created_at.toISOString()
+  }));
+}
+async function profileOf(db, key, userId) {
+  const [row5] = await db.query(
+    "SELECT email, full_name, phone_enc, preferred_locale, created_at, updated_at FROM users WHERE id = ?",
+    [userId]
+  );
+  return {
+    id: userId,
+    email: row5.email,
+    fullName: row5.full_name,
+    phone: row5.phone_enc ? decryptPii(key, userId, "user_phone", row5.phone_enc) : null,
+    preferredLocale: row5.preferred_locale,
+    createdAt: row5.created_at.toISOString(),
+    updatedAt: row5.updated_at.toISOString()
+  };
+}
+async function exportAccount(db, key, userId, now) {
+  const [sessions, devices, totp] = await Promise.all([
+    listSessions(db, userId, "", now),
+    listDevices(db, userId, now),
+    totpOf(db, userId)
+  ]);
+  return {
+    generatedAt: now.toISOString(),
+    profile: await profileOf(db, key, userId),
+    addresses: await listAddresses(db, key, userId),
+    preferences: await readPreferences(db, userId),
+    fiscal: await readFiscalProfile(db, key, userId),
+    orders: await ordersOf(db, key, userId),
+    returns: await returnsOf(db, userId),
+    invoices: await invoicesOf(db, key, userId),
+    security: {
+      twoFactorEnabled: totp?.enabled ?? false,
+      openSessions: sessions.length,
+      rememberedDevices: devices.length
+    }
+  };
+}
+async function hasStaffHistory(tx, userId) {
+  const [row5] = await tx.query(
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?)) AS n",
+    Array.from({ length: 11 }, () => userId)
+  );
+  return Number(row5.n) === 1;
+}
+async function pendingOperations(tx, userId) {
+  const [row5] = await tx.query(
+    "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (o.user_id = ? OR r.requested_by = ?) AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
+    Array.from({ length: 5 }, () => userId)
+  );
+  return {
+    hasActiveOrders: Number(row5.orders) === 1,
+    hasOpenReturns: Number(row5.returns) === 1,
+    hasPendingInvoices: Number(row5.invoices) === 1
+  };
+}
+async function deleteAccount(tx, userId) {
+  await tx.query("DELETE FROM users WHERE id = ?", [userId]);
+}
+
+// src/services/passwords.ts
+var import_node_crypto9 = require("node:crypto");
+var import_hash_wasm = __toESM(require_index_umd(), 1);
+var PARAMETERS = {
+  memorySize: 19456,
+  iterations: 2,
+  parallelism: 1,
+  hashLength: 32
+};
+function hashPassword(password2) {
+  return (0, import_hash_wasm.argon2id)({
+    ...PARAMETERS,
+    password: password2,
+    salt: (0, import_node_crypto9.randomBytes)(16),
+    outputType: "encoded"
+  });
+}
+async function verifyPassword(hash2, password2) {
+  try {
+    return await (0, import_hash_wasm.argon2Verify)({ hash: hash2, password: password2 });
+  } catch {
+    return false;
+  }
+}
+function unmatchableHash() {
+  return hashPassword((0, import_node_crypto9.randomBytes)(64).toString("hex"));
+}
+var decoy;
+function decoyHash() {
+  decoy ??= hashPassword((0, import_node_crypto9.randomBytes)(32).toString("base64url"));
+  return decoy;
+}
+
+// src/services/paymentGates.ts
+function decideModeSwitch(inputs) {
+  if (!inputs.challenge) return "SWITCH_CHALLENGE_INVALID";
+  if (!inputs.phrase) return "SWITCH_PHRASE_MISMATCH";
+  if (!inputs.totp) return "SWITCH_TOTP_FAILED";
+  return inputs.owner ? "SWITCH_PERMITTED" : "SWITCH_OWNER_REQUIRED";
+}
+function decideStepUp(inputs) {
+  if (!inputs.active) return "STEP_UP_UNAUTHORIZED_401";
+  if (!inputs.enrolled) return "STEP_UP_NOT_ENROLLED_403";
+  return inputs.valid ? "STEP_UP_GRANTED_200" : "STEP_UP_CODE_INVALID_403";
+}
+
+// src/services/totpStepUp.ts
+async function verifyStepUpTotp(db, check2) {
+  const stored = await totpOf(db, check2.userId);
+  if (!stored?.enabled) {
+    return decideStepUp({ active: true, enrolled: false, valid: false });
+  }
+  const secret = decryptTotpSecret(
+    check2.totpKey,
+    check2.userId,
+    stored.encrypted
+  );
+  return decideStepUp({
+    active: true,
+    enrolled: true,
+    valid: verifyTotp(secret, check2.code, check2.now)
+  });
+}
+async function verifySecondFactor(tx, check2) {
+  const { userId, code: code2, auth: auth2, now } = check2;
+  return code2.length === 6 ? verifyTotp(
+    decryptTotpSecret(auth2.totpKey, userId, check2.encrypted),
+    code2,
+    now
+  ) : useBackupCode(tx, userId, codeHash(auth2.secret, code2), now);
+}
+
+// src/routes/accountPrivacy.ts
+var LIMITED = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+var CANCEL_LIMITED = {
+  config: { rateLimit: { max: 5, timeWindow: "1 minute" } }
+};
+var EXPORTS_PER_HOUR = 5;
+var CATEGORIES = [
+  "profile",
+  "addresses",
+  "preferences",
+  "fiscal",
+  "orders",
+  "returns",
+  "invoices"
+];
+var userOf = (request2) => request2.user;
+var refuse3 = (reply, status2, title, code2, more = {}) => reply.code(status2).type(PROBLEM_TYPE).send({ ...problem(status2, title, code2), ...more });
+var inactive = (reply) => refuse3(reply, 403, "The account is not active", "INACTIVE_ACCOUNT");
+var audit = (db, request2, action, after = null) => {
+  const { userId } = userOf(request2);
+  return recordAudit(db, {
+    userId,
+    action,
+    entityType: "user",
+    entityId: userId,
+    before: null,
+    after,
+    ip: request2.ip
+  });
+};
+async function download(deps, request2, reply) {
+  const { userId } = userOf(request2);
+  if (!await isActiveAccount(deps.db, userId)) return inactive(reply);
+  if (await exportsInTheLastHour(deps.db, userId) >= EXPORTS_PER_HOUR) {
+    return refuse3(
+      reply,
+      429,
+      "Too many downloads this hour",
+      "EXPORT_RATE_LIMIT_EXCEEDED"
+    );
+  }
+  let copy;
+  try {
+    copy = privacyExportSchema.parse(
+      await exportAccount(deps.db, deps.piiKey, userId, deps.now())
+    );
+  } catch (error63) {
+    request2.log.error({ err: error63 }, "account export failed");
+    return refuse3(
+      reply,
+      500,
+      "The copy could not be built",
+      "EXPORT_ASSEMBLY_FAILED"
+    );
+  }
+  await audit(deps.db, request2, "PERSONAL_DATA_EXPORTED", {
+    format: "json",
+    data_categories: CATEGORIES
+  });
+  return reply.header(
+    "content-disposition",
+    `attachment; filename="yekora-datos-personales-${userId}.json"`
+  ).header("cache-control", "no-store").send(copy);
+}
+async function answerMarketing(deps, request2, reply) {
+  const { userId } = userOf(request2);
+  if (!await isActiveAccount(deps.db, userId)) return inactive(reply);
+  const body = preferencesUpdateSchema.safeParse(request2.body);
+  if (!body.success) {
+    return refuse3(reply, 400, "Invalid", "INVALID_PREFERENCE_PAYLOAD");
+  }
+  const { marketingOptIn } = body.data;
+  try {
+    const saved = await deps.db.transaction(async (tx) => {
+      await savePreferences(tx, { userId, marketingOptIn, ip: request2.ip });
+      await audit(tx, request2, "PRIVACY_PREFERENCES_UPDATED", {
+        marketingOptIn
+      });
+      return readPreferences(tx, userId);
+    });
+    return preferencesSavedSchema.parse({ success: true, ...saved });
+  } catch (error63) {
+    request2.log.error({ err: error63 }, "privacy preference not stored");
+    return refuse3(
+      reply,
+      500,
+      "Your answer could not be stored",
+      "PREFERENCE_PERSISTENCE_FAILED"
+    );
+  }
+}
+var Refusal = class extends Error {
+  constructor(status2, title, code2, more = {}) {
+    super(code2);
+    this.status = status2;
+    this.title = title;
+    this.code = code2;
+    this.more = more;
+  }
+};
+async function assertEligible(tx, request2) {
+  const { userId, roles } = userOf(request2);
+  if (isPrivileged(roles) || await hasStaffHistory(tx, userId)) {
+    throw new Refusal(
+      403,
+      "A staff account is not cancelled here",
+      "STAFF_ACCOUNT_CANCELLATION_FORBIDDEN"
+    );
+  }
+  const open2 = await pendingOperations(tx, userId);
+  if (Object.values(open2).some(Boolean)) {
+    throw new Refusal(
+      400,
+      "Something of this account is still open",
+      "PENDING_OPERATIONS_ACTIVE",
+      open2
+    );
+  }
+}
+async function assertConfirmed(tx, deps, userId, account, asked) {
+  if (!await verifyPassword(account.password_hash, asked.currentPassword)) {
+    throw new Refusal(
+      400,
+      "The current password is not correct",
+      "INVALID_CURRENT_PASSWORD"
+    );
+  }
+  const totp = await totpOf(tx, userId);
+  if (totp?.enabled) {
+    const passed = asked.totpCode !== void 0 && await verifySecondFactor(tx, {
+      userId,
+      code: asked.totpCode,
+      encrypted: totp.encrypted,
+      auth: deps.auth,
+      now: deps.now()
+    });
+    if (!passed) {
+      throw new Refusal(400, "Invalid code", "INVALID_2FA_CODE");
+    }
+  }
+  if (asked.confirmationPhrase !== CANCELLATION_PHRASE) {
+    throw new Refusal(
+      400,
+      "The confirmation words do not match",
+      "INVALID_CONFIRMATION_PHRASE"
+    );
+  }
+}
+async function applyCancellation(tx, deps, request2, asked) {
+  const { userId } = userOf(request2);
+  const account = await lockAccount(tx, userId);
+  if (account === null || Number(account.is_active) !== 1) {
+    throw new Refusal(403, "The account is not active", "INACTIVE_ACCOUNT");
+  }
+  await assertEligible(tx, request2);
+  await assertConfirmed(tx, deps, userId, account, asked);
+  const { totpKey } = deps.auth;
+  await enqueueMail(tx, {
+    type: "ACCOUNT_CANCELLED",
+    userId,
+    contact: encryptTotpSecret(
+      totpKey,
+      userId,
+      Buffer.from(
+        JSON.stringify({ email: account.email, name: account.full_name })
+      )
+    ),
+    locale: account.preferred_locale
+  });
+  await audit(tx, request2, "ACCOUNT_CANCELLED_ARCO", {
+    reason: "ARCO_CANCELLATION"
+  });
+  const customer = await linkedCustomer(tx, userId);
+  if (customer !== null) await enqueueCustomerDeletion(tx, customer);
+  await deleteAccount(tx, userId);
+}
+async function cancelAccount(deps, request2, reply) {
+  const body = cancelAccountRequestSchema.safeParse(request2.body);
+  if (!body.success) {
+    return refuse3(reply, 400, "Invalid request", "INVALID_REQUEST");
+  }
+  try {
+    await deps.db.transaction(
+      (tx) => applyCancellation(tx, deps, request2, body.data)
+    );
+  } catch (error63) {
+    if (!(error63 instanceof Refusal)) throw error63;
+    if (error63.code === "INVALID_CURRENT_PASSWORD") {
+      await audit(deps.db, request2, "ACCOUNT_CANCELLATION_REFUSED");
+    }
+    return refuse3(reply, error63.status, error63.title, error63.code, error63.more);
+  }
+  request2.outboxQueued = true;
+  return reply.header("set-cookie", [clearedSessionCookie(), clearedDeviceCookie()]).send(
+    accountCancelledSchema.parse({
+      success: true,
+      message: "ACCOUNT_CANCELLED_SUCCESSFULLY"
+    })
+  );
+}
+function registerAccountPrivacyRoutes(app, deps) {
+  app.get(
+    "/v1/account/privacy/export",
+    LIMITED,
+    (request2, reply) => download(deps, request2, reply)
+  );
+  app.get("/v1/account/privacy/preferences", async (request2, reply) => {
+    const { userId } = userOf(request2);
+    if (!await isActiveAccount(deps.db, userId)) return inactive(reply);
+    return privacyPreferencesSchema.parse(
+      await readPreferences(deps.db, userId)
+    );
+  });
+  app.patch(
+    "/v1/account/privacy/preferences",
+    LIMITED,
+    (request2, reply) => answerMarketing(deps, request2, reply)
+  );
+  app.post(
+    "/v1/account/privacy/cancel-account",
+    CANCEL_LIMITED,
+    (request2, reply) => cancelAccount(deps, request2, reply)
+  );
 }
 
 // src/routes/accountSecurity.ts
@@ -104260,168 +104924,14 @@ var PASSWORD_PROBLEMS = {
   common: "PASSWORD_COMMON"
 };
 
-// src/services/accountSecurity.ts
-var REVOCATION_REFUSALS = {
-  SESSION_NOT_FOUND: [404, "Not found"],
-  CANNOT_REVOKE_CURRENT_SESSION: [400, "Sign out to close this session"],
-  SESSION_FORBIDDEN: [403, "The session belongs to another account"],
-  DEVICE_NOT_FOUND: [404, "Not found"],
-  DEVICE_FORBIDDEN: [403, "The device belongs to another account"]
-};
-var originOf = (row4) => ({
-  ip: row4.ip_address,
-  userAgent: row4.user_agent,
-  createdAt: row4.created_at.toISOString()
-});
-async function listSessions(db, userId, current, now) {
-  const rows = await db.query(
-    "SELECT id, ip_address, user_agent, created_at FROM user_sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC, id ASC",
-    [userId, now]
-  );
-  return rows.map((row4) => ({
-    id: row4.id,
-    isCurrent: row4.id === current,
-    ...originOf(row4)
-  }));
-}
-async function listDevices(db, userId, now) {
-  const rows = await db.query(
-    "SELECT id, ip_address, user_agent, created_at, expires_at FROM user_trusted_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC, id DESC",
-    [userId, now]
-  );
-  return rows.map((row4) => ({
-    id: Number(row4.id),
-    expiresAt: row4.expires_at.toISOString(),
-    ...originOf(row4)
-  }));
-}
-async function closeOneSession(tx, input2) {
-  const { id, userId, current, now } = input2;
-  const [row4] = await tx.query(
-    "SELECT user_id FROM user_sessions WHERE id = ? AND expires_at > ? FOR UPDATE",
-    [id, now]
-  );
-  if (row4 === void 0) return "SESSION_NOT_FOUND";
-  if (id === current) return "CANNOT_REVOKE_CURRENT_SESSION";
-  if (row4.user_id !== userId) return "SESSION_FORBIDDEN";
-  await tx.query("DELETE FROM user_sessions WHERE id = ? AND user_id = ?", [
-    id,
-    userId
-  ]);
-  return null;
-}
-async function closeOtherSessions(tx, userId, current) {
-  await tx.query("DELETE FROM user_sessions WHERE user_id = ? AND id <> ?", [
-    userId,
-    current
-  ]);
-}
-async function forgetAllDevices(tx, userId) {
-  await tx.query("DELETE FROM user_trusted_devices WHERE user_id = ?", [
-    userId
-  ]);
-}
-async function forgetOneDevice(tx, id, userId) {
-  const [row4] = await tx.query(
-    "SELECT user_id FROM user_trusted_devices WHERE id = ? FOR UPDATE",
-    [id]
-  );
-  if (row4 === void 0) return "DEVICE_NOT_FOUND";
-  if (row4.user_id !== userId) return "DEVICE_FORBIDDEN";
-  await tx.query(
-    "DELETE FROM user_trusted_devices WHERE id = ? AND user_id = ?",
-    [id, userId]
-  );
-  return null;
-}
-async function passwordHashOf(db, userId) {
-  const [row4] = await db.query(
-    "SELECT password_hash FROM users WHERE id = ?",
-    [userId]
-  );
-  return row4.password_hash;
-}
-async function storePassword(tx, input2) {
-  await tx.query("UPDATE users SET password_hash = ? WHERE id = ?", [
-    input2.hash,
-    input2.userId
-  ]);
-  await closeOtherSessions(tx, input2.userId, input2.current);
-  await forgetAllDevices(tx, input2.userId);
-}
-
-// src/services/passwords.ts
-var import_node_crypto9 = require("node:crypto");
-var import_hash_wasm = __toESM(require_index_umd(), 1);
-var PARAMETERS = {
-  memorySize: 19456,
-  iterations: 2,
-  parallelism: 1,
-  hashLength: 32
-};
-function hashPassword(password2) {
-  return (0, import_hash_wasm.argon2id)({
-    ...PARAMETERS,
-    password: password2,
-    salt: (0, import_node_crypto9.randomBytes)(16),
-    outputType: "encoded"
-  });
-}
-async function verifyPassword(hash2, password2) {
-  try {
-    return await (0, import_hash_wasm.argon2Verify)({ hash: hash2, password: password2 });
-  } catch {
-    return false;
-  }
-}
-function unmatchableHash() {
-  return hashPassword((0, import_node_crypto9.randomBytes)(64).toString("hex"));
-}
-var decoy;
-function decoyHash() {
-  decoy ??= hashPassword((0, import_node_crypto9.randomBytes)(32).toString("base64url"));
-  return decoy;
-}
-
-// src/services/paymentGates.ts
-function decideModeSwitch(inputs) {
-  if (!inputs.challenge) return "SWITCH_CHALLENGE_INVALID";
-  if (!inputs.phrase) return "SWITCH_PHRASE_MISMATCH";
-  if (!inputs.totp) return "SWITCH_TOTP_FAILED";
-  return inputs.owner ? "SWITCH_PERMITTED" : "SWITCH_OWNER_REQUIRED";
-}
-function decideStepUp(inputs) {
-  if (!inputs.active) return "STEP_UP_UNAUTHORIZED_401";
-  if (!inputs.enrolled) return "STEP_UP_NOT_ENROLLED_403";
-  return inputs.valid ? "STEP_UP_GRANTED_200" : "STEP_UP_CODE_INVALID_403";
-}
-
-// src/services/totpStepUp.ts
-async function verifyStepUpTotp(db, check2) {
-  const stored = await totpOf(db, check2.userId);
-  if (!stored?.enabled) {
-    return decideStepUp({ active: true, enrolled: false, valid: false });
-  }
-  const secret = decryptTotpSecret(
-    check2.totpKey,
-    check2.userId,
-    stored.encrypted
-  );
-  return decideStepUp({
-    active: true,
-    enrolled: true,
-    valid: verifyTotp(secret, check2.code, check2.now)
-  });
-}
-
 // src/routes/accountSecurity.ts
-var LIMITED = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
-var userOf = (request2) => request2.user;
-var audit = (db, request2, action) => recordAudit(db, {
-  userId: userOf(request2).userId,
+var LIMITED2 = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+var userOf2 = (request2) => request2.user;
+var audit2 = (db, request2, action) => recordAudit(db, {
+  userId: userOf2(request2).userId,
   action,
   entityType: "users",
-  entityId: userOf(request2).userId,
+  entityId: userOf2(request2).userId,
   before: null,
   after: null,
   ip: request2.ip
@@ -104434,10 +104944,10 @@ var refused = (code2, title) => ({
 });
 async function applyPassword(tx, deps, request2, body) {
   const { currentPassword, newPassword, confirmPassword } = body;
-  const { userId, sessionId, email: email3, fullName } = userOf(request2);
+  const { userId, sessionId, email: email3, fullName } = userOf2(request2);
   const stored = await passwordHashOf(tx, userId);
   if (!await verifyPassword(stored, currentPassword)) {
-    await audit(tx, request2, "PASSWORD_CHANGE_REFUSED");
+    await audit2(tx, request2, "PASSWORD_CHANGE_REFUSED");
     return refused(
       "INVALID_CURRENT_PASSWORD",
       "The current password is not correct"
@@ -104471,7 +104981,7 @@ async function applyPassword(tx, deps, request2, body) {
   const hash2 = await hashPassword(newPassword);
   await storePassword(tx, { userId, hash: hash2, current: sessionId });
   await enqueueMail(tx, { type: "PASSWORD_CHANGED", userId });
-  await audit(tx, request2, "PASSWORD_CHANGED");
+  await audit2(tx, request2, "PASSWORD_CHANGED");
   request2.outboxQueued = true;
   return { status: 200, body: DONE };
 }
@@ -104480,7 +104990,7 @@ async function oncePerKey(deps, request2, reply, asked, work) {
   const outcome = await runIdempotent(
     deps.db,
     {
-      userId: userOf(request2).userId,
+      userId: userOf2(request2).userId,
       key: asked.key,
       route: asked.route,
       requestHash: requestHash(
@@ -104516,7 +105026,7 @@ async function changePassword(deps, request2, reply) {
   );
 }
 async function setupTotp(deps, request2, reply) {
-  const { userId, email: email3 } = userOf(request2);
+  const { userId, email: email3 } = userOf2(request2);
   const { totpKey } = deps.auth;
   if ((await totpOf(deps.db, userId))?.enabled) {
     return refuse(reply, 409, "Already on", "TOTP_ALREADY_ENABLED");
@@ -104541,7 +105051,7 @@ async function enableSecondFactor(deps, request2, reply) {
   if (!body.success) {
     return refuse(reply, 400, "Invalid code", "INVALID_TOTP_CODE");
   }
-  const { userId } = userOf(request2);
+  const { userId } = userOf2(request2);
   const auth2 = deps.auth;
   const totp = await totpOf(deps.db, userId);
   if (totp === null) {
@@ -104559,13 +105069,13 @@ async function enableSecondFactor(deps, request2, reply) {
     await enableTotp(tx, userId, hashes);
     await forgetAllDevices(tx, userId);
     await enqueueMail(tx, { type: "TOTP_ENABLED", userId });
-    await audit(tx, request2, "TOTP_ENROLLED");
+    await audit2(tx, request2, "TOTP_ENROLLED");
   });
   request2.outboxQueued = true;
   return confirmResponseSchema.parse({ backupCodes: codes });
 }
 var wrongPassword = async (deps, request2, reply, action) => {
-  await audit(deps.db, request2, action);
+  await audit2(deps.db, request2, action);
   return refuse(
     reply,
     400,
@@ -104574,7 +105084,7 @@ var wrongPassword = async (deps, request2, reply, action) => {
   );
 };
 async function disableSecondFactor(deps, request2, reply) {
-  const { userId, roles } = userOf(request2);
+  const { userId, roles } = userOf2(request2);
   if (isPrivileged(roles)) {
     return refuse(
       reply,
@@ -104597,26 +105107,25 @@ async function disableSecondFactor(deps, request2, reply) {
   if (!totp?.enabled) {
     return refuse(reply, 409, "It is not on", "TOTP_NOT_ENABLED");
   }
-  const secret = decryptTotpSecret(auth2.totpKey, userId, totp.encrypted);
-  const passes = async (tx) => code2.length === 6 ? verifyTotp(secret, code2, deps.now()) : useBackupCode(
-    tx,
-    userId,
-    codeHash(auth2.secret, code2),
-    deps.now()
-  );
   const turnOff = async (tx) => {
     await disableTotp(tx, userId);
     await forgetAllDevices(tx, userId);
     await enqueueMail(tx, { type: "TOTP_DISABLED", userId });
-    await audit(tx, request2, "TOTP_DISABLED");
+    await audit2(tx, request2, "TOTP_DISABLED");
   };
   const done = await deps.db.transaction(async (tx) => {
-    const passed = await passes(tx);
+    const passed = await verifySecondFactor(tx, {
+      userId,
+      code: code2,
+      encrypted: totp.encrypted,
+      auth: auth2,
+      now: deps.now()
+    });
     if (passed) await turnOff(tx);
     return passed;
   });
   if (!done) {
-    await audit(deps.db, request2, "TOTP_DISABLE_REFUSED");
+    await audit2(deps.db, request2, "TOTP_DISABLE_REFUSED");
     return refuse(reply, 400, "Invalid code", "INVALID_2FA_CODE");
   }
   request2.outboxQueued = true;
@@ -104627,7 +105136,7 @@ async function regenerateCodes(deps, request2, reply) {
   if (!body.success) {
     return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
   }
-  const { userId } = userOf(request2);
+  const { userId } = userOf2(request2);
   const stored = await passwordHashOf(deps.db, userId);
   if (!await verifyPassword(stored, body.data.password)) {
     return wrongPassword(deps, request2, reply, "BACKUP_CODES_REFUSED");
@@ -104639,7 +105148,7 @@ async function regenerateCodes(deps, request2, reply) {
   await deps.db.transaction(async (tx) => {
     await enableTotp(tx, userId, hashes);
     await enqueueMail(tx, { type: "TOTP_BACKUP_CODES_REGENERATED", userId });
-    await audit(tx, request2, "BACKUP_CODES_REGENERATED");
+    await audit2(tx, request2, "BACKUP_CODES_REGENERATED");
   });
   request2.outboxQueued = true;
   return confirmResponseSchema.parse({ backupCodes: codes });
@@ -104650,7 +105159,7 @@ var recoveryRefused = (status2, code2, title) => ({
   body: problem(status2, title, code2)
 });
 async function applyRecovery(tx, deps, request2, body) {
-  const owner = userOf(request2).userId;
+  const owner = userOf2(request2).userId;
   const step = await verifyStepUpTotp(tx, {
     userId: owner,
     code: body.ownerTotpCode,
@@ -104721,11 +105230,11 @@ async function recoverSecondFactor(deps, request2, reply) {
 function registerAccountSecurityRoutes(app, deps) {
   app.post(
     "/v1/account/password",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => changePassword(deps, request2, reply)
   );
   app.get("/v1/account/sessions", async (request2) => {
-    const { userId, sessionId } = userOf(request2);
+    const { userId, sessionId } = userOf2(request2);
     return sessionListSchema.parse({
       items: await listSessions(deps.db, userId, sessionId, deps.now())
     });
@@ -104733,7 +105242,7 @@ function registerAccountSecurityRoutes(app, deps) {
   app.delete("/v1/account/sessions/:id", async (request2, reply) => {
     const params = sessionParams.safeParse(request2.params);
     if (!params.success) return refusalOf2(reply, "SESSION_NOT_FOUND");
-    const { userId, sessionId } = userOf(request2);
+    const { userId, sessionId } = userOf2(request2);
     const refused3 = await deps.db.transaction(async (tx) => {
       const why = await closeOneSession(tx, {
         id: params.data.id,
@@ -104741,21 +105250,21 @@ function registerAccountSecurityRoutes(app, deps) {
         current: sessionId,
         now: deps.now()
       });
-      if (why === null) await audit(tx, request2, "SESSION_REVOKED");
+      if (why === null) await audit2(tx, request2, "SESSION_REVOKED");
       return why;
     });
     return refused3 === null ? DONE : refusalOf2(reply, refused3);
   });
   app.delete("/v1/account/sessions", async (request2) => {
-    const { userId, sessionId } = userOf(request2);
+    const { userId, sessionId } = userOf2(request2);
     await deps.db.transaction(async (tx) => {
       await closeOtherSessions(tx, userId, sessionId);
-      await audit(tx, request2, "OTHER_SESSIONS_REVOKED");
+      await audit2(tx, request2, "OTHER_SESSIONS_REVOKED");
     });
     return DONE;
   });
   app.get("/v1/account/2fa", async (request2) => {
-    const { userId, roles } = userOf(request2);
+    const { userId, roles } = userOf2(request2);
     const totp = await totpOf(deps.db, userId);
     return twoFactorStateSchema.parse({
       enabled: totp?.enabled ?? false,
@@ -104764,33 +105273,33 @@ function registerAccountSecurityRoutes(app, deps) {
   });
   app.post(
     "/v1/account/2fa/totp/setup",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => setupTotp(deps, request2, reply)
   );
   app.post(
     "/v1/account/2fa/totp/enable",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => enableSecondFactor(deps, request2, reply)
   );
   app.post(
     "/v1/account/2fa/totp/disable",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => disableSecondFactor(deps, request2, reply)
   );
   app.post(
     "/v1/account/2fa/backup-codes/regenerate",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => regenerateCodes(deps, request2, reply)
   );
   app.post(
     "/v1/admin/users/recover-2fa",
-    LIMITED,
+    LIMITED2,
     async (request2, reply) => recoverSecondFactor(deps, request2, reply)
   );
   app.get(
     "/v1/account/devices",
     async (request2) => deviceListSchema.parse({
-      items: await listDevices(deps.db, userOf(request2).userId, deps.now())
+      items: await listDevices(deps.db, userOf2(request2).userId, deps.now())
     })
   );
   app.delete("/v1/account/devices/:id", async (request2, reply) => {
@@ -104800,17 +105309,17 @@ function registerAccountSecurityRoutes(app, deps) {
       const why = await forgetOneDevice(
         tx,
         params.data.id,
-        userOf(request2).userId
+        userOf2(request2).userId
       );
-      if (why === null) await audit(tx, request2, "DEVICE_FORGOTTEN");
+      if (why === null) await audit2(tx, request2, "DEVICE_FORGOTTEN");
       return why;
     });
     return refused3 === null ? DONE : refusalOf2(reply, refused3);
   });
   app.delete("/v1/account/devices", async (request2) => {
     await deps.db.transaction(async (tx) => {
-      await forgetAllDevices(tx, userOf(request2).userId);
-      await audit(tx, request2, "DEVICES_FORGOTTEN");
+      await forgetAllDevices(tx, userOf2(request2).userId);
+      await audit2(tx, request2, "DEVICES_FORGOTTEN");
     });
     return DONE;
   });
@@ -104834,11 +105343,11 @@ var INVOICE_REFUSALS = {
 };
 var within = (since, length, now) => since !== null && now.getTime() - since.getTime() <= length;
 async function invoicableCents(tx, orderId, totalCents) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT COALESCE(SUM(refund_mxn_cents), 0) AS n FROM order_returns WHERE order_id = ? AND status IN ('REFUNDING', 'REFUNDED')",
     [orderId]
   );
-  return totalCents - Number(row4.n);
+  return totalCents - Number(row5.n);
 }
 async function requestInvoice(tx, input2, context) {
   const { orderNumber, ownerId, data, now } = input2;
@@ -104891,14 +105400,14 @@ async function requestInvoice(tx, input2, context) {
   return { id: Number(insertId), status: "PENDING" };
 }
 async function orderInvoiceState(db, orderNumber, ownerId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT r.status, r.rejection_reason, r.cancellation_reason FROM orders o LEFT JOIN invoice_requests r ON r.order_id = o.id WHERE o.order_number = ? AND o.user_id = ? ORDER BY r.id DESC LIMIT 1",
     [orderNumber, ownerId]
   );
-  if (row4 === void 0) return null;
+  if (row5 === void 0) return null;
   return {
-    status: row4.status,
-    reason: row4.cancellation_reason ?? row4.rejection_reason
+    status: row5.status,
+    reason: row5.cancellation_reason ?? row5.rejection_reason
   };
 }
 async function listInvoiceRequests(db, piiKey, filter) {
@@ -104923,36 +105432,36 @@ async function listInvoiceRequests(db, piiKey, filter) {
     )
   ]);
   return {
-    items: rows.map((row4) => ({
-      id: row4.id,
-      orderNumber: row4.order_number,
-      channel: row4.channel,
-      totalMxnCents: row4.total_mxn_cents,
-      invoicableMxnCents: row4.total_mxn_cents - Number(row4.returned),
-      status: row4.status,
-      rfc: row4.rfc,
+    items: rows.map((row5) => ({
+      id: row5.id,
+      orderNumber: row5.order_number,
+      channel: row5.channel,
+      totalMxnCents: row5.total_mxn_cents,
+      invoicableMxnCents: row5.total_mxn_cents - Number(row5.returned),
+      status: row5.status,
+      rfc: row5.rfc,
       legalName: decryptPii(
         piiKey,
-        row4.order_number,
+        row5.order_number,
         "fiscal_legal_name",
-        row4.legal_name_enc
+        row5.legal_name_enc
       ),
-      taxSystem: row4.tax_system,
+      taxSystem: row5.tax_system,
       postalCode: decryptPii(
         piiKey,
-        row4.order_number,
+        row5.order_number,
         "fiscal_postal_code",
-        row4.postal_code_enc
+        row5.postal_code_enc
       ),
-      cfdiUse: row4.cfdi_use,
+      cfdiUse: row5.cfdi_use,
       email: decryptPii(
         piiKey,
-        row4.order_number,
+        row5.order_number,
         "invoice_email",
-        row4.email_for_invoice_enc
+        row5.email_for_invoice_enc
       ),
-      reason: row4.cancellation_reason ?? row4.rejection_reason,
-      requestedAt: row4.requested_at.toISOString()
+      reason: row5.cancellation_reason ?? row5.rejection_reason,
+      requestedAt: row5.requested_at.toISOString()
     })),
     total: Number(count.n),
     page: filter.page,
@@ -109350,11 +109859,11 @@ function readFiles(files) {
   return { pdf, xml, cfdi };
 }
 async function lockRequest(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT r.order_id, o.order_number, r.status, r.rfc, o.total_mxn_cents FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
-  return row4;
+  return row5;
 }
 async function uploadInvoice(tx, id, files, context) {
   const request2 = await lockRequest(tx, id);
@@ -109454,11 +109963,11 @@ async function closeInvoiceRequest(tx, id, how) {
   return { id, status: to };
 }
 async function readInvoiceFile(db, orderNumber, kind, ownerId) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT IF(? = 'xml', i.xml_filename, i.pdf_filename) AS filename, IF(? = 'xml', i.xml_data, i.pdf_data) AS data FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? AND i.status = 'ACTIVE' AND (? IS NULL OR o.user_id = ?)",
     [kind, kind, orderNumber, ownerId, ownerId]
   );
-  return row4 ?? null;
+  return row5 ?? null;
 }
 
 // src/routes/adminInvoices.ts
@@ -109559,7 +110068,7 @@ async function privilegedUsers(db) {
   const rows = await db.query(
     "SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id WHERE u.is_active = 1 AND ur.role_id IN ('owner', 'admin')"
   );
-  return rows.map((row4) => row4.id);
+  return rows.map((row5) => row5.id);
 }
 async function alertModeApproved(tx, targetMode) {
   await Promise.all(
@@ -109569,11 +110078,11 @@ async function alertModeApproved(tx, targetMode) {
   );
 }
 async function countSince(db, action, entityId, since) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT COUNT(*) AS n FROM audit_log WHERE entity_type = 'payments' AND action = ? AND entity_id = ? AND created_at >= ?",
     [action, entityId, since]
   );
-  return Number(row4.n);
+  return Number(row5.n);
 }
 function note(db, action, entityId, ip) {
   return recordAudit(db, {
@@ -109914,12 +110423,12 @@ async function posProducts(db, search) {
     [like, like, like]
   );
   return {
-    items: rows.map((row4) => ({
-      sku: row4.sku,
-      nameEs: row4.name_es,
-      nameEn: row4.name_en,
-      priceMxnCents: Number(row4.price_mxn_cents),
-      available: Number(row4.available)
+    items: rows.map((row5) => ({
+      sku: row5.sku,
+      nameEs: row5.name_es,
+      nameEn: row5.name_en,
+      priceMxnCents: Number(row5.price_mxn_cents),
+      available: Number(row5.available)
     }))
   };
 }
@@ -109929,28 +110438,28 @@ async function priced(tx, sale, shiftOpen) {
     "SELECT id, sku, price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
     [skus]
   );
-  const found = new Map(rows.map((row4) => [row4.sku, row4]));
+  const found = new Map(rows.map((row5) => [row5.sku, row5]));
   const lines = [];
   for (const item of sale.items) {
-    const row4 = found.get(item.sku);
-    if (row4 === void 0) return "POS_PRODUCT_UNKNOWN";
-    const stock = Number(row4.stock);
+    const row5 = found.get(item.sku);
+    if (row5 === void 0) return "POS_PRODUCT_UNKNOWN";
+    const stock = Number(row5.stock);
     const decision = decideSaleStock({
       stock: stock >= item.quantity,
-      unreserved: stock - Number(row4.reserved_stock) >= item.quantity,
+      unreserved: stock - Number(row5.reserved_stock) >= item.quantity,
       shiftOpen
     });
     if (decision !== "SALE_PERMITTED") return decision;
-    const unit = Number(row4.price_mxn_cents);
+    const unit = Number(row5.price_mxn_cents);
     const total = unit * item.quantity;
     lines.push({
-      productId: Number(row4.id),
-      sku: row4.sku,
+      productId: Number(row5.id),
+      sku: row5.sku,
       quantity: item.quantity,
       unit,
       total,
       ...splitVat(total),
-      allowsReturn: Number(row4.allows_return)
+      allowsReturn: Number(row5.allows_return)
     });
   }
   return lines;
@@ -110081,7 +110590,7 @@ async function sellAtCounter(tx, sale, context) {
 // src/services/posReceipt.ts
 var COLUMNS = { 80: 42, 58: 32 };
 var money = (cents4) => `$${(Number(cents4) / 100).toFixed(2)}`;
-function row(left, right, width) {
+function row2(left, right, width) {
   const room = Math.max(1, width - right.length - 1);
   return `${left.slice(0, room).padEnd(room)} ${right}`;
 }
@@ -110089,8 +110598,8 @@ var centered = (text3, width) => `${" ".repeat(Math.max(0, Math.floor((width - t
 function payment(order2, width) {
   if (order2.pos_terminal_last_four === null) {
     return [
-      row("Efectivo recibido", money(order2.pos_tendered_mxn_cents), width),
-      row("Cambio", money(order2.pos_change_mxn_cents), width)
+      row2("Efectivo recibido", money(order2.pos_tendered_mxn_cents), width),
+      row2("Cambio", money(order2.pos_change_mxn_cents), width)
     ];
   }
   return [
@@ -110129,16 +110638,16 @@ async function posReceipt(db, orderNumber, widthMm) {
       rule,
       ...items.flatMap((item) => [
         item.name_es.slice(0, width),
-        row(
+        row2(
           `${item.quantity} x ${item.sku}`,
           money(item.line_total_mxn_cents),
           width
         )
       ]),
       rule,
-      row("Subtotal", money(order2.items_base_mxn_cents), width),
-      row("IVA 16%", money(order2.items_tax_mxn_cents), width),
-      row("TOTAL", money(order2.total_mxn_cents), width),
+      row2("Subtotal", money(order2.items_base_mxn_cents), width),
+      row2("IVA 16%", money(order2.items_tax_mxn_cents), width),
+      row2("TOTAL", money(order2.total_mxn_cents), width),
       rule,
       ...payment(order2, width),
       rule,
@@ -110151,14 +110660,14 @@ async function posReceipt(db, orderNumber, widthMm) {
 // src/services/posShifts.ts
 var CASH_METHOD_ID = 5;
 async function currentShift(db) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT id, cashier_user_id, opened_at, opening_cash_mxn_cents FROM pos_shifts WHERE status = 'OPEN'"
   );
-  return row4 ? {
-    id: Number(row4.id),
-    cashierUserId: row4.cashier_user_id,
-    openedAt: new Date(row4.opened_at).toISOString(),
-    openingCashMxnCents: Number(row4.opening_cash_mxn_cents)
+  return row5 ? {
+    id: Number(row5.id),
+    cashierUserId: row5.cashier_user_id,
+    openedAt: new Date(row5.opened_at).toISOString(),
+    openingCashMxnCents: Number(row5.opening_cash_mxn_cents)
   } : null;
 }
 async function openShift(tx, openingCashMxnCents, actor) {
@@ -110184,11 +110693,11 @@ async function openShift(tx, openingCashMxnCents, actor) {
   return shift;
 }
 async function lockShift(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, cashier_user_id, status, opening_cash_mxn_cents FROM pos_shifts WHERE id = ? FOR UPDATE",
     [id]
   );
-  return row4;
+  return row5;
 }
 async function drawerCash(tx, shift) {
   const [sales] = await tx.query(
@@ -110579,14 +111088,14 @@ var flag = (value) => value === void 0 ? null : Number(value);
 function breaksMatrix(roleId2, permissions) {
   return !permissions.includes("account:self") || permissions.includes("roles:manage") || permissions.includes("users:manage") && roleId2 !== "admin" || permissions.some((permission) => !CATALOG_SET.has(permission));
 }
-var toRoleView = (row4) => ({
-  id: row4.id,
-  name: row4.name,
-  description: row4.description,
-  isActive: Number(row4.is_active) === 1,
-  isSystem: Number(row4.is_system) === 1,
-  assignableByAdmin: Number(row4.assignable_by_admin) === 1,
-  permissions: row4.permissions === null ? [] : row4.permissions.split(",")
+var toRoleView = (row5) => ({
+  id: row5.id,
+  name: row5.name,
+  description: row5.description,
+  isActive: Number(row5.is_active) === 1,
+  isSystem: Number(row5.is_system) === 1,
+  assignableByAdmin: Number(row5.assignable_by_admin) === 1,
+  permissions: row5.permissions === null ? [] : row5.permissions.split(",")
 });
 async function listRoles(db) {
   const rows = await db.query(
@@ -110595,11 +111104,11 @@ async function listRoles(db) {
   return { items: rows.map(toRoleView), catalog: [...CATALOG] };
 }
 async function roleOf(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT r.id, r.name, r.description, r.is_active, r.is_system, r.assignable_by_admin, GROUP_CONCAT(rp.permission_id ORDER BY rp.permission_id) AS permissions FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id WHERE r.id = ? GROUP BY r.id, r.name, r.description, r.is_active, r.is_system, r.assignable_by_admin",
     [id]
   );
-  return toRoleView(row4);
+  return toRoleView(row5);
 }
 function gate(actor, notSystem) {
   return decideRoleMutation({
@@ -110844,21 +111353,21 @@ async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
     "SELECT ri.return_id, i.sku, ri.quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
-    [rows.map((row4) => row4.id)]
+    [rows.map((row5) => row5.id)]
   );
-  return rows.map((row4) => ({
-    id: row4.id,
-    orderNumber: row4.order_number,
-    status: row4.status,
-    reason: row4.reason,
-    comment: row4.comment,
-    items: lines.filter((line) => line.return_id === row4.id).map((line) => ({ sku: line.sku, quantity: Number(line.quantity) })),
-    refundMxnCents: row4.refund_mxn_cents === null ? null : Number(row4.refund_mxn_cents),
-    restock: row4.restock === null ? null : Number(row4.restock) === 1,
-    createdAt: iso3(row4.created_at),
-    preparedAt: iso3(row4.prepared_at),
-    confirmedAt: iso3(row4.confirmed_at),
-    counter: row4.channel === "pos"
+  return rows.map((row5) => ({
+    id: row5.id,
+    orderNumber: row5.order_number,
+    status: row5.status,
+    reason: row5.reason,
+    comment: row5.comment,
+    items: lines.filter((line) => line.return_id === row5.id).map((line) => ({ sku: line.sku, quantity: Number(line.quantity) })),
+    refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
+    restock: row5.restock === null ? null : Number(row5.restock) === 1,
+    createdAt: iso3(row5.created_at),
+    preparedAt: iso3(row5.prepared_at),
+    confirmedAt: iso3(row5.confirmed_at),
+    counter: row5.channel === "pos"
   }));
 }
 async function viewOf2(db, id) {
@@ -110941,48 +111450,48 @@ async function listReturns(db, status2) {
   return { items: await withLines(db, rows), total: Number(count.n) };
 }
 async function committedCents(tx, orderId, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT COALESCE(SUM(refund_mxn_cents), 0) AS n FROM order_returns WHERE order_id = ? AND id <> ? AND status IN ('REFUNDING', 'REFUNDED')",
     [orderId, id]
   );
-  return Number(row4.n);
+  return Number(row5.n);
 }
 async function outsideRefundedCents(tx, orderId, processorRefundedCents) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT COALESCE(SUM(refund_mxn_cents), 0) AS n FROM order_returns WHERE order_id = ? AND status = 'REFUNDED'",
     [orderId]
   );
-  return Math.max(0, processorRefundedCents - Number(row4.n));
+  return Math.max(0, processorRefundedCents - Number(row5.n));
 }
 async function readProcessorRefunded(deps, id) {
-  const [row4] = await deps.db.query(
+  const [row5] = await deps.db.query(
     "SELECT p.code AS processor_code, o.payment_resource_id FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
     [id]
   );
-  const processor = row4?.processor_code === "STRIPE" ? deps.processors.STRIPE : void 0;
-  if (processor?.fetchRefundedTotal === void 0 || row4.payment_resource_id === null) {
+  const processor = row5?.processor_code === "STRIPE" ? deps.processors.STRIPE : void 0;
+  if (processor?.fetchRefundedTotal === void 0 || row5.payment_resource_id === null) {
     return 0;
   }
   try {
-    return await processor.fetchRefundedTotal(row4.payment_resource_id);
+    return await processor.fetchRefundedTotal(row5.payment_resource_id);
   } catch (error63) {
     if (!(error63 instanceof PaymentProcessorError)) throw error63;
     return "REFUND_PROCESSOR_ERROR";
   }
 }
 async function prepareReturn(tx, id, input2, actor, now) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT r.order_id, r.status, o.total_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
-  if (row4 === void 0) return "RETURN_NOT_FOUND";
-  if (row4.status !== "REQUESTED") return "RETURN_STATUS_CONFLICT";
-  const committed = await committedCents(tx, row4.order_id, id) + await outsideRefundedCents(
+  if (row5 === void 0) return "RETURN_NOT_FOUND";
+  if (row5.status !== "REQUESTED") return "RETURN_STATUS_CONFLICT";
+  const committed = await committedCents(tx, row5.order_id, id) + await outsideRefundedCents(
     tx,
-    row4.order_id,
+    row5.order_id,
     input2.processorRefundedCents
   );
-  if (committed + input2.refundMxnCents > Number(row4.total_mxn_cents)) {
+  if (committed + input2.refundMxnCents > Number(row5.total_mxn_cents)) {
     return "INVALID_REFUND_AMOUNT_REJECT";
   }
   await tx.query(
@@ -111005,28 +111514,28 @@ async function prepareReturn(tx, id, input2, actor, now) {
   return viewOf2(tx, id);
 }
 async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
-  if (row4 === void 0) return { kind: "refusal", code: "RETURN_NOT_FOUND" };
-  if (row4.status === "REFUNDED") return { kind: "done" };
-  const refundCents = Number(row4.refund_mxn_cents ?? 0);
-  const outside = row4.status === "PREPARED" ? await outsideRefundedCents(tx, row4.order_id, processorRefundedCents) : 0;
-  const committed = await committedCents(tx, row4.order_id, id) + outside;
+  if (row5 === void 0) return { kind: "refusal", code: "RETURN_NOT_FOUND" };
+  if (row5.status === "REFUNDED") return { kind: "done" };
+  const refundCents = Number(row5.refund_mxn_cents ?? 0);
+  const outside = row5.status === "PREPARED" ? await outsideRefundedCents(tx, row5.order_id, processorRefundedCents) : 0;
+  const committed = await committedCents(tx, row5.order_id, id) + outside;
   const verdict = decideConfirmation({
-    prepared: row4.status === "PREPARED" || row4.status === "REFUNDING",
+    prepared: row5.status === "PREPARED" || row5.status === "REFUNDING",
     authorized: confirmer.canConfirm,
-    samePerson: row4.prepared_by === confirmer.userId,
-    amountOk: refundCents > 0 && committed + refundCents <= Number(row4.total_mxn_cents)
+    samePerson: row5.prepared_by === confirmer.userId,
+    amountOk: refundCents > 0 && committed + refundCents <= Number(row5.total_mxn_cents)
   });
   if (verdict !== "REFUND_CONFIRMED_EXECUTE") {
     return { kind: "refusal", code: verdict };
   }
-  if (row4.processor_code === "MERCADO_PAGO" && !confirmer.hasManualReference) {
+  if (row5.processor_code === "MERCADO_PAGO" && !confirmer.hasManualReference) {
     return { kind: "refusal", code: "MANUAL_REFERENCE_REQUIRED" };
   }
-  if (row4.processor_code === "LOCAL") {
+  if (row5.processor_code === "LOCAL") {
     if (confirmer.refundMethod === null) {
       return { kind: "refusal", code: "REFUND_METHOD_REQUIRED" };
     }
@@ -111043,7 +111552,7 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
     action: "RETURN_REFUND_INTENT",
     entityType: "order_returns",
     entityId: String(id),
-    before: { status: row4.status },
+    before: { status: row5.status },
     after: { status: "REFUNDING", refundCents },
     ip
   });
@@ -111051,10 +111560,10 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
     kind: "go",
     intent: {
       returnId: id,
-      orderId: row4.order_id,
-      orderNumber: row4.order_number,
-      processor: row4.processor_code,
-      paymentResourceId: row4.payment_resource_id,
+      orderId: row5.order_id,
+      orderNumber: row5.order_number,
+      processor: row5.processor_code,
+      paymentResourceId: row5.payment_resource_id,
       refundMxnCents: refundCents
     }
   };
@@ -111081,11 +111590,11 @@ async function payFromDrawer(tx, intent, userId) {
   return null;
 }
 async function finishRefund(tx, intent, reference, confirmer, processorRefundedCents) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT status, restock FROM order_returns WHERE id = ? FOR UPDATE",
     [intent.returnId]
   );
-  if (row4.status !== "REFUNDING") return viewOf2(tx, intent.returnId);
+  if (row5.status !== "REFUNDING") return viewOf2(tx, intent.returnId);
   const counter = intent.processor === "LOCAL";
   if (counter && reference.refundMethod === "CASH") {
     const refused3 = await payFromDrawer(tx, intent, confirmer.userId);
@@ -111100,7 +111609,7 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
       intent.returnId
     ]
   );
-  if (Number(row4.restock) === 1) {
+  if (Number(row5.restock) === 1) {
     await tx.query(
       "UPDATE products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id SET p.stock = p.stock + ri.quantity WHERE ri.return_id = ?",
       [intent.returnId]
@@ -111137,7 +111646,7 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
     after: {
       status: "REFUNDED",
       refundCents: intent.refundMxnCents,
-      restocked: Number(row4.restock) === 1,
+      restocked: Number(row5.restock) === 1,
       orderRefunded: settles
     },
     ip: confirmer.ip
@@ -111364,15 +111873,15 @@ function decoyReset(totpKey) {
   );
 }
 async function liveReset(db, token, now) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT t.id, t.user_id, u.email, u.full_name FROM password_reset_tokens t JOIN users u ON u.id = t.user_id AND u.is_active = 1 WHERE t.token_hash = ? AND t.consumed_at IS NULL AND t.expires_at > ?",
     [tokenHash2(token), now]
   );
-  return row4 ? {
-    id: Number(row4.id),
-    userId: row4.user_id,
-    email: row4.email,
-    fullName: row4.full_name
+  return row5 ? {
+    id: Number(row5.id),
+    userId: row5.user_id,
+    email: row5.email,
+    fullName: row5.full_name
   } : null;
 }
 function completeReset(db, reset, passwordHash, now, ip) {
@@ -111411,14 +111920,14 @@ function completeReset(db, reset, passwordHash, now, ip) {
 }
 
 // src/services/staffUsers.ts
-var toStaffUser = (row4) => ({
-  id: row4.id,
-  email: row4.email,
-  fullName: row4.full_name,
-  roles: row4.roles.split(","),
-  isActive: Number(row4.is_active) === 1,
-  totpEnabled: Number(row4.totp_enabled) === 1,
-  createdAt: row4.created_at.toISOString()
+var toStaffUser = (row5) => ({
+  id: row5.id,
+  email: row5.email,
+  fullName: row5.full_name,
+  roles: row5.roles.split(","),
+  isActive: Number(row5.is_active) === 1,
+  totpEnabled: Number(row5.totp_enabled) === 1,
+  createdAt: row5.created_at.toISOString()
 });
 async function listStaff(db, asOwner) {
   const rows = asOwner ? await db.query(
@@ -111429,18 +111938,18 @@ async function listStaff(db, asOwner) {
   return rows.map(toStaffUser);
 }
 async function accountOf(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at",
     [id]
   );
-  return toStaffUser(row4);
+  return toStaffUser(row5);
 }
 async function lockedRoles(tx, userId) {
   const rows = await tx.query(
     "SELECT role_id FROM user_roles WHERE user_id = ? FOR UPDATE",
     [userId]
   );
-  return rows.map((row4) => row4.role_id);
+  return rows.map((row5) => row5.role_id);
 }
 var OUT_OF_BAND = /* @__PURE__ */ new Set(["owner", "customer"]);
 async function checkRoles(tx, requested, asOwner) {
@@ -111448,10 +111957,10 @@ async function checkRoles(tx, requested, asOwner) {
   const rows = await tx.query("SELECT id, is_active, assignable_by_admin FROM roles WHERE id IN (?)", [
     wanted
   ]);
-  const active = rows.filter((row4) => Number(row4.is_active) === 1);
+  const active = rows.filter((row5) => Number(row5.is_active) === 1);
   return {
     found: active.length === wanted.length,
-    permitted: asOwner ? wanted.every((id) => !OUT_OF_BAND.has(id)) : active.every((row4) => Number(row4.assignable_by_admin) === 1)
+    permitted: asOwner ? wanted.every((id) => !OUT_OF_BAND.has(id)) : active.every((row5) => Number(row5.assignable_by_admin) === 1)
   };
 }
 function refusalOf8(code2, asOwner) {
@@ -111668,13 +112177,13 @@ function registerStaffUserRoutes(app, deps) {
 
 // src/services/shippingAdmin.ts
 async function readConfig(db) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT active_strategy_id, is_free_shipping_active, free_shipping_threshold_mxn_cents FROM shipping_configs WHERE id = 1"
   );
   return {
-    strategyId: row4?.active_strategy_id ?? ZONE_RATE_STRATEGY_ID,
-    isFreeShippingActive: Number(row4?.is_free_shipping_active ?? 0) === 1,
-    freeShippingThresholdMxnCents: row4?.free_shipping_threshold_mxn_cents ?? null
+    strategyId: row5?.active_strategy_id ?? ZONE_RATE_STRATEGY_ID,
+    isFreeShippingActive: Number(row5?.is_free_shipping_active ?? 0) === 1,
+    freeShippingThresholdMxnCents: row5?.free_shipping_threshold_mxn_cents ?? null
   };
 }
 async function readRules(db) {
@@ -111684,9 +112193,9 @@ async function readRules(db) {
      GROUP BY zone_id ORDER BY zone_id`,
     [ZONE_RATE_STRATEGY_ID]
   );
-  return rows.map((row4) => ({
-    zoneId: row4.zone_id,
-    rateMxnCents: Number(row4.rate_mxn_cents)
+  return rows.map((row5) => ({
+    zoneId: row5.zone_id,
+    rateMxnCents: Number(row5.rate_mxn_cents)
   }));
 }
 async function readShippingAdmin(db) {
@@ -111705,24 +112214,24 @@ async function readShippingAdmin(db) {
   ]);
   return {
     config: config2,
-    strategies: strategies.map((row4) => ({
-      id: row4.id,
-      code: row4.code,
-      nameEs: row4.name_es,
-      nameEn: row4.name_en,
-      administrable: row4.id === ZONE_RATE_STRATEGY_ID
+    strategies: strategies.map((row5) => ({
+      id: row5.id,
+      code: row5.code,
+      nameEs: row5.name_es,
+      nameEn: row5.name_en,
+      administrable: row5.id === ZONE_RATE_STRATEGY_ID
     })),
-    classes: classes.map((row4) => ({
-      id: row4.id,
-      slug: row4.slug,
-      nameEs: row4.name_es,
-      nameEn: row4.name_en
+    classes: classes.map((row5) => ({
+      id: row5.id,
+      slug: row5.slug,
+      nameEs: row5.name_es,
+      nameEn: row5.name_en
     })),
-    zones: zones.map((row4) => ({
-      id: row4.id,
-      code: row4.code,
-      nameEs: row4.name_es,
-      nameEn: row4.name_en
+    zones: zones.map((row5) => ({
+      id: row5.id,
+      code: row5.code,
+      nameEs: row5.name_es,
+      nameEn: row5.name_en
     })),
     rules
   };
@@ -111941,32 +112450,32 @@ var TITLES2 = {
   PASSWORD_COMMON: "The password is too common",
   PASSWORD_BREACHED: "The password appears in a known data breach"
 };
-function refuse3(reply, status2, code2) {
+function refuse4(reply, status2, code2) {
   return reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, TITLES2[code2], code2));
 }
 async function strongEnough(password2, context, reply, breach) {
   const broken = passwordViolation(password2, context);
   if (broken !== null) {
-    void refuse3(reply, 400, PASSWORD_PROBLEMS[broken]);
+    void refuse4(reply, 400, PASSWORD_PROBLEMS[broken]);
     return false;
   }
   if (await breach(password2) !== "breached") return true;
-  void refuse3(reply, 400, "PASSWORD_BREACHED");
+  void refuse4(reply, 400, "PASSWORD_BREACHED");
   return false;
 }
-var LIMITED2 = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+var LIMITED3 = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
 var CHALLENGE_LIMIT = {
   config: { rateLimit: { max: 30, timeWindow: "1 minute" } }
 };
 function registerAuthRoutes(app, deps) {
   function parse4(schema2, request2, reply) {
     if (deps.auth === null) {
-      void refuse3(reply, 503, "AUTH_UNAVAILABLE");
+      void refuse4(reply, 503, "AUTH_UNAVAILABLE");
       return null;
     }
     const body = schema2.safeParse(request2.body);
     if (!body.success) {
-      void refuse3(reply, 400, "INVALID_REQUEST");
+      void refuse4(reply, 400, "INVALID_REQUEST");
       return null;
     }
     return { auth: deps.auth, body: body.data };
@@ -111974,19 +112483,19 @@ function registerAuthRoutes(app, deps) {
   async function challengeOf(challengeId, types, reply) {
     const challenge = await liveChallenge(deps.db, challengeId, deps.now());
     if (challenge && types.includes(challenge.type)) return challenge;
-    void refuse3(reply, 401, "INVALID_CHALLENGE");
+    void refuse4(reply, 401, "INVALID_CHALLENGE");
     return null;
   }
   async function passMailedCode(request2, reply, auth2, challenge, code2, remember) {
     if (!sameHash(challenge.codeHash, codeHash(auth2.secret, code2))) {
       await failChallenge(deps.db, challenge.id);
-      return refuse3(reply, 401, "INVALID_CODE");
+      return refuse4(reply, 401, "INVALID_CODE");
     }
     await markEmailVerified(deps.db, challenge.userId, deps.now());
     const { roles } = await capabilitiesOf(deps.db, challenge.userId);
     if (isPrivileged(roles)) {
       await passEmailChallenge(deps.db, auth2.secret, challenge.id);
-      return refuse3(reply, 409, "TOTP_NOT_ENROLLED");
+      return refuse4(reply, 409, "TOTP_NOT_ENROLLED");
     }
     await signIn(request2, reply, challenge, roles, remember);
     return signedInSchema.parse({ status: "signed_in" });
@@ -112021,7 +112530,7 @@ function registerAuthRoutes(app, deps) {
       deps.now()
     );
     if (outcome === "passed") return true;
-    void refuse3(reply, 400, outcome);
+    void refuse4(reply, 400, outcome);
     return false;
   }
   const wait = deps.wait ?? import_promises.setTimeout;
@@ -112044,14 +112553,14 @@ function registerAuthRoutes(app, deps) {
     "/v1/auth/bot-challenge",
     CHALLENGE_LIMIT,
     async (_request, reply) => {
-      if (deps.auth === null) return refuse3(reply, 503, "AUTH_UNAVAILABLE");
+      if (deps.auth === null) return refuse4(reply, 503, "AUTH_UNAVAILABLE");
       reply.header("Cache-Control", "no-store");
       return issueChallenge(deps.auth.secret, deps.now());
     }
   );
-  app.post("/v1/auth/register", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/register", LIMITED3, async (request2, reply) => {
     if (unsupportedLocale(request2.body, "preferredLocale")) {
-      return refuse3(reply, 400, "LOCALE_INPUT_UNSUPPORTED");
+      return refuse4(reply, 400, "LOCALE_INPUT_UNSUPPORTED");
     }
     const parsed = parse4(registerRequestSchema, request2, reply);
     if (parsed === null) return reply;
@@ -112068,7 +112577,7 @@ function registerAuthRoutes(app, deps) {
     });
     return reply.code(202).send(registeredSchema.parse({ status: "accepted" }));
   });
-  app.post("/v1/auth/forgot-password", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/forgot-password", LIMITED3, async (request2, reply) => {
     const started = deps.now().getTime();
     const parsed = parse4(forgotPasswordRequestSchema, request2, reply);
     if (parsed === null) return reply;
@@ -112076,9 +112585,9 @@ function registerAuthRoutes(app, deps) {
     if (!await botCheck(auth2, body.altcha, reply)) return reply;
     const email3 = canonicalEmail(body.email);
     if (!underEmailLimit(email3, started)) {
-      return refuse3(reply, 429, "RATE_LIMITED");
+      return refuse4(reply, 429, "RATE_LIMITED");
     }
-    if (!deps.mailReady) return refuse3(reply, 503, "MAIL_UNAVAILABLE");
+    if (!deps.mailReady) return refuse4(reply, 503, "MAIL_UNAVAILABLE");
     const user = await findUserByEmail(deps.db, email3);
     if (user) {
       await deps.db.transaction(
@@ -112092,23 +112601,23 @@ function registerAuthRoutes(app, deps) {
     await wait(Math.max(0, RESET_REQUEST_FLOOR_MS - elapsed));
     return forgotPasswordResponseSchema.parse(RESET_REQUEST_ANSWER);
   });
-  app.post("/v1/auth/reset-password/check", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/reset-password/check", LIMITED3, async (request2, reply) => {
     reply.header("Cache-Control", "no-store");
     const parsed = parse4(resetCheckRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const reset = await liveReset(deps.db, parsed.body.token, deps.now());
-    if (reset === null) return refuse3(reply, 400, "RESET_TOKEN_INVALID");
+    if (reset === null) return refuse4(reply, 400, "RESET_TOKEN_INVALID");
     return resetCheckResponseSchema.parse({
       email: reset.email,
       fullName: reset.fullName
     });
   });
-  app.post("/v1/auth/reset-password", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/reset-password", LIMITED3, async (request2, reply) => {
     const parsed = parse4(resetPasswordRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const { body } = parsed;
     const reset = await liveReset(deps.db, body.token, deps.now());
-    if (reset === null) return refuse3(reply, 400, "RESET_TOKEN_INVALID");
+    if (reset === null) return refuse4(reply, 400, "RESET_TOKEN_INVALID");
     if (!await strongEnough(body.password, reset, reply, deps.breach)) {
       return reply;
     }
@@ -112119,11 +112628,11 @@ function registerAuthRoutes(app, deps) {
       deps.now(),
       clientFacts(request2.ip, void 0).ip
     );
-    if (!changed) return refuse3(reply, 400, "RESET_TOKEN_INVALID");
+    if (!changed) return refuse4(reply, 400, "RESET_TOKEN_INVALID");
     request2.outboxQueued = true;
     return reply.header("Set-Cookie", clearedSessionCookie()).send(resetPasswordResponseSchema.parse({ ok: true }));
   });
-  app.post("/v1/auth/login", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/login", LIMITED3, async (request2, reply) => {
     const parsed = parse4(loginRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const { auth: auth2, body } = parsed;
@@ -112134,7 +112643,7 @@ function registerAuthRoutes(app, deps) {
       body.password
     );
     if (user === null || !valid) {
-      return refuse3(reply, 401, "INVALID_CREDENTIALS");
+      return refuse4(reply, 401, "INVALID_CREDENTIALS");
     }
     const device = readDeviceToken(request2.headers.cookie);
     if (device !== null) {
@@ -112158,7 +112667,7 @@ function registerAuthRoutes(app, deps) {
         channel: "authenticator"
       });
     }
-    if (!deps.mailReady) return refuse3(reply, 503, "MAIL_UNAVAILABLE");
+    if (!deps.mailReady) return refuse4(reply, 503, "MAIL_UNAVAILABLE");
     const code2 = newEmailCode();
     const challengeId = await deps.db.transaction(async (tx) => {
       const id = await openChallenge(
@@ -112183,14 +112692,14 @@ function registerAuthRoutes(app, deps) {
       channel: "email"
     });
   });
-  app.post("/v1/auth/totp/enroll", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/totp/enroll", LIMITED3, async (request2, reply) => {
     const parsed = parse4(challengeRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const { auth: auth2, body } = parsed;
     const challenge = await challengeOf(body.challengeId, ["TOTP"], reply);
     if (challenge === null) return reply;
     if ((await totpOf(deps.db, challenge.userId))?.enabled) {
-      return refuse3(reply, 409, "TOTP_ALREADY_ENABLED");
+      return refuse4(reply, 409, "TOTP_ALREADY_ENABLED");
     }
     const email3 = await emailOf(deps.db, challenge.userId);
     const secret = newTotpSecret();
@@ -112204,15 +112713,15 @@ function registerAuthRoutes(app, deps) {
       otpauthUri: otpauthUri(email3, secret)
     });
   });
-  app.post("/v1/auth/totp/confirm", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/totp/confirm", LIMITED3, async (request2, reply) => {
     const parsed = parse4(codeRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const { auth: auth2, body } = parsed;
     const challenge = await challengeOf(body.challengeId, ["TOTP"], reply);
     if (challenge === null) return reply;
     const totp = await totpOf(deps.db, challenge.userId);
-    if (totp === null) return refuse3(reply, 409, "TOTP_NOT_ENROLLED");
-    if (totp.enabled) return refuse3(reply, 409, "TOTP_ALREADY_ENABLED");
+    if (totp === null) return refuse4(reply, 409, "TOTP_NOT_ENROLLED");
+    if (totp.enabled) return refuse4(reply, 409, "TOTP_ALREADY_ENABLED");
     const secret = decryptTotpSecret(
       auth2.totpKey,
       challenge.userId,
@@ -112220,7 +112729,7 @@ function registerAuthRoutes(app, deps) {
     );
     if (!verifyTotp(secret, body.code, deps.now())) {
       await failChallenge(deps.db, challenge.id);
-      return refuse3(reply, 401, "INVALID_CODE");
+      return refuse4(reply, 401, "INVALID_CODE");
     }
     const backupCodes = newBackupCodes();
     await deps.db.transaction(async (tx) => {
@@ -112236,7 +112745,7 @@ function registerAuthRoutes(app, deps) {
     await signIn(request2, reply, challenge, roles);
     return confirmResponseSchema.parse({ backupCodes });
   });
-  app.post("/v1/auth/verify", LIMITED2, async (request2, reply) => {
+  app.post("/v1/auth/verify", LIMITED3, async (request2, reply) => {
     const parsed = parse4(verifyRequestSchema, request2, reply);
     if (parsed === null) return reply;
     const { auth: auth2, body } = parsed;
@@ -112258,7 +112767,7 @@ function registerAuthRoutes(app, deps) {
       );
     }
     const totp = await totpOf(deps.db, challenge.userId);
-    if (!totp?.enabled) return refuse3(reply, 409, "TOTP_NOT_ENROLLED");
+    if (!totp?.enabled) return refuse4(reply, 409, "TOTP_NOT_ENROLLED");
     const passed = await (body.code.length === 6 ? Promise.resolve(
       verifyTotp(
         decryptTotpSecret(auth2.totpKey, challenge.userId, totp.encrypted),
@@ -112273,7 +112782,7 @@ function registerAuthRoutes(app, deps) {
     ));
     if (!passed) {
       await failChallenge(deps.db, challenge.id);
-      return refuse3(reply, 401, "INVALID_CODE");
+      return refuse4(reply, 401, "INVALID_CODE");
     }
     const { roles } = await capabilitiesOf(deps.db, challenge.userId);
     await signIn(request2, reply, challenge, roles, remember);
@@ -112282,12 +112791,12 @@ function registerAuthRoutes(app, deps) {
 }
 
 // src/services/catalogAdmin.ts
-var brandOf = (row4) => ({
-  id: Number(row4.id),
-  slug: row4.slug,
-  name: row4.name,
-  website: row4.website,
-  isActive: Number(row4.is_active) === 1
+var brandOf = (row5) => ({
+  id: Number(row5.id),
+  slug: row5.slug,
+  name: row5.name,
+  website: row5.website,
+  isActive: Number(row5.is_active) === 1
 });
 async function listBrands(db) {
   const rows = await db.query(
@@ -112296,11 +112805,11 @@ async function listBrands(db) {
   return rows.map(brandOf);
 }
 async function lockBrand(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, slug, name, website, is_active FROM brands WHERE id = ? FOR UPDATE",
     [id]
   );
-  return row4 ? brandOf(row4) : null;
+  return row5 ? brandOf(row5) : null;
 }
 async function createBrand(tx, input2) {
   await tx.query("INSERT INTO brands (slug, name, website) VALUES (?, ?, ?)", [
@@ -112308,11 +112817,11 @@ async function createBrand(tx, input2) {
     input2.name,
     input2.website
   ]);
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, slug, name, website, is_active FROM brands WHERE slug = ?",
     [input2.slug]
   );
-  return { before: null, after: brandOf(row4) };
+  return { before: null, after: brandOf(row5) };
 }
 async function updateBrand(tx, id, patch) {
   const before = await lockBrand(tx, id);
@@ -112325,25 +112834,25 @@ async function updateBrand(tx, id, patch) {
   return { before, after };
 }
 var flag2 = (value) => Number(value) === 1;
-var groupOf = (row4, values = []) => ({
-  id: Number(row4.id),
-  code: row4.code,
-  nameEs: row4.name_es,
-  nameEn: row4.name_en,
-  isRequired: flag2(row4.is_required),
-  isOrdered: flag2(row4.is_ordered),
-  isFilterable: flag2(row4.is_filterable),
-  showOnLanding: flag2(row4.show_on_landing),
-  isActive: flag2(row4.is_active),
-  sortOrder: Number(row4.sort_order),
+var groupOf = (row5, values = []) => ({
+  id: Number(row5.id),
+  code: row5.code,
+  nameEs: row5.name_es,
+  nameEn: row5.name_en,
+  isRequired: flag2(row5.is_required),
+  isOrdered: flag2(row5.is_ordered),
+  isFilterable: flag2(row5.is_filterable),
+  showOnLanding: flag2(row5.show_on_landing),
+  isActive: flag2(row5.is_active),
+  sortOrder: Number(row5.sort_order),
   values
 });
-var valueOf = (row4) => ({
-  id: Number(row4.id),
-  code: row4.code,
-  valueEs: row4.value_es,
-  valueEn: row4.value_en,
-  sortOrder: Number(row4.sort_order)
+var valueOf = (row5) => ({
+  id: Number(row5.id),
+  code: row5.code,
+  valueEs: row5.value_es,
+  valueEn: row5.value_en,
+  sortOrder: Number(row5.sort_order)
 });
 async function listFacets(db) {
   const groups = await db.query(
@@ -112360,11 +112869,11 @@ async function listFacets(db) {
   );
 }
 async function lockGroup(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE id = ? FOR UPDATE",
     [id]
   );
-  return row4 ? groupOf(row4) : null;
+  return row5 ? groupOf(row5) : null;
 }
 async function createFacetGroup(tx, input2) {
   await tx.query(
@@ -112380,11 +112889,11 @@ async function createFacetGroup(tx, input2) {
       input2.sortOrder
     ]
   );
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE code = ?",
     [input2.code]
   );
-  return { before: null, after: groupOf(row4) };
+  return { before: null, after: groupOf(row5) };
 }
 async function updateFacetGroup(tx, id, patch) {
   const before = await lockGroup(tx, id);
@@ -112413,19 +112922,19 @@ async function createFacetValue(tx, groupId, input2) {
     "INSERT INTO product_facet_values (group_id, code, value_es, value_en, sort_order) VALUES (?, ?, ?, ?, ?)",
     [groupId, input2.code, input2.valueEs, input2.valueEn, input2.sortOrder]
   );
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE group_id = ? AND code = ?",
     [groupId, input2.code]
   );
-  return { before: null, after: valueOf(row4) };
+  return { before: null, after: valueOf(row5) };
 }
 async function updateFacetValue(tx, id, patch) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE id = ? FOR UPDATE",
     [id]
   );
-  if (!row4) return "CAT_NOT_FOUND";
-  const before = valueOf(row4);
+  if (!row5) return "CAT_NOT_FOUND";
+  const before = valueOf(row5);
   const after = { ...before, ...patch };
   await tx.query(
     "UPDATE product_facet_values SET value_es = ?, value_en = ?, sort_order = ? WHERE id = ?",
@@ -112487,27 +112996,27 @@ function registerCatalogEntityRoutes(app, deps) {
 }
 
 // src/services/catalogProducts.ts
-var productOf = (row4, facetValueIds = [], gallery = []) => ({
-  id: Number(row4.id),
-  sku: row4.sku,
-  slug: row4.slug,
-  nameEs: row4.name_es,
-  nameEn: row4.name_en,
-  descriptionEs: row4.description_es,
-  descriptionEn: row4.description_en,
-  priceMxnCents: Number(row4.price_mxn_cents),
-  stock: Number(row4.stock),
-  reservedStock: Number(row4.reserved_stock),
-  discipline: row4.discipline,
-  brandId: row4.brand_id === null ? null : Number(row4.brand_id),
-  shippingClass: row4.shipping_class,
-  weightGrams: Number(row4.weight_grams),
-  lengthMm: Number(row4.length_mm),
-  widthMm: Number(row4.width_mm),
-  heightMm: Number(row4.height_mm),
-  allowsReturn: Number(row4.allows_return) === 1,
-  isActive: Number(row4.is_active) === 1,
-  isTest: Number(row4.is_test) === 1,
+var productOf = (row5, facetValueIds = [], gallery = []) => ({
+  id: Number(row5.id),
+  sku: row5.sku,
+  slug: row5.slug,
+  nameEs: row5.name_es,
+  nameEn: row5.name_en,
+  descriptionEs: row5.description_es,
+  descriptionEn: row5.description_en,
+  priceMxnCents: Number(row5.price_mxn_cents),
+  stock: Number(row5.stock),
+  reservedStock: Number(row5.reserved_stock),
+  discipline: row5.discipline,
+  brandId: row5.brand_id === null ? null : Number(row5.brand_id),
+  shippingClass: row5.shipping_class,
+  weightGrams: Number(row5.weight_grams),
+  lengthMm: Number(row5.length_mm),
+  widthMm: Number(row5.width_mm),
+  heightMm: Number(row5.height_mm),
+  allowsReturn: Number(row5.allows_return) === 1,
+  isActive: Number(row5.is_active) === 1,
+  isTest: Number(row5.is_test) === 1,
   facetValueIds,
   gallery
 });
@@ -112519,15 +113028,15 @@ async function listAdminProducts(db, paging2) {
     "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id ORDER BY p.name_es ASC, p.id ASC LIMIT ? OFFSET ?",
     [paging2.pageSize, (paging2.page - 1) * paging2.pageSize]
   );
-  const items = await Promise.all(rows.map((row4) => fullProduct(db, row4)));
+  const items = await Promise.all(rows.map((row5) => fullProduct(db, row5)));
   return { items, total: Number(total) };
 }
 async function productRow(tx, id) {
-  const [row4] = await tx.query(
+  const [row5] = await tx.query(
     "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE p.id = ?",
     [id]
   );
-  return row4;
+  return row5;
 }
 async function lockedProduct(tx, id) {
   const [found] = await tx.query(
@@ -112536,17 +113045,17 @@ async function lockedProduct(tx, id) {
   );
   return found ? productRow(tx, id) : void 0;
 }
-async function fullProduct(tx, row4) {
+async function fullProduct(tx, row5) {
   const values = await tx.query(
     "SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC",
-    [row4.id]
+    [row5.id]
   );
   const images = await tx.query(
     "SELECT media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id = ? AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC",
-    [row4.id]
+    [row5.id]
   );
   return productOf(
-    row4,
+    row5,
     values.map((value) => Number(value.value_id)),
     images.map((image) => ({
       sha256: image.media_sha256,
@@ -112558,8 +113067,8 @@ async function fullProduct(tx, row4) {
   );
 }
 async function readAdminProduct(db, id) {
-  const row4 = await productRow(db, id);
-  return row4 ? fullProduct(db, row4) : null;
+  const row5 = await productRow(db, id);
+  return row5 ? fullProduct(db, row5) : null;
 }
 async function references(tx, fields2) {
   const [category] = await tx.query(
@@ -112640,13 +113149,13 @@ async function createProduct(tx, input2) {
   await Promise.all(
     input2.images.map((image, index) => placeImage(tx, id, image, index))
   );
-  const row4 = await productRow(tx, id);
-  return { before: null, after: await fullProduct(tx, row4) };
+  const row5 = await productRow(tx, id);
+  return { before: null, after: await fullProduct(tx, row5) };
 }
 async function updateProduct(tx, id, patch) {
-  const row4 = await lockedProduct(tx, id);
-  if (!row4) return "CAT_NOT_FOUND";
-  const before = await fullProduct(tx, row4);
+  const row5 = await lockedProduct(tx, id);
+  if (!row5) return "CAT_NOT_FOUND";
+  const before = await fullProduct(tx, row5);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
   if (facets === "CAT_REFERENCE_INVALID") return facets;
   const { facetValueIds, isActive, ...fields2 } = patch;
@@ -112713,10 +113222,10 @@ async function placeImage(tx, productId, image, index) {
   }
 }
 async function replaceGallery(tx, id, images) {
-  const row4 = await lockedProduct(tx, id);
-  if (!row4) return "CAT_NOT_FOUND";
+  const row5 = await lockedProduct(tx, id);
+  if (!row5) return "CAT_NOT_FOUND";
   if (!await checkedBlobs(tx, images)) return "CAT_REFERENCE_INVALID";
-  const before = await fullProduct(tx, row4);
+  const before = await fullProduct(tx, row5);
   await tx.query(
     "UPDATE product_media SET is_active = 0, is_primary = 0 WHERE product_id = ?",
     [id]
@@ -112724,7 +113233,7 @@ async function replaceGallery(tx, id, images) {
   await Promise.all(
     images.map((image, index) => placeImage(tx, id, image, index))
   );
-  return { before, after: await fullProduct(tx, row4) };
+  return { before, after: await fullProduct(tx, row5) };
 }
 
 // src/routes/catalogProducts.ts
@@ -113000,19 +113509,19 @@ async function applyRefund(tx, orderId, orderNumber, outcome) {
 }
 
 // src/services/settlement.ts
-var row2 = (code2, nextStatusId, alert, sellsStock = false) => ({
+var row3 = (code2, nextStatusId, alert, sellsStock = false) => ({
   code: code2,
   httpStatus: code2 === "STATE_CONFLICT_ANOMALY" ? 500 : 200,
   nextStatusId,
   alert,
   sellsStock
 });
-var CONFLICT = row2("STATE_CONFLICT_ANOMALY", null, true);
+var CONFLICT = row3("STATE_CONFLICT_ANOMALY", null, true);
 var T1_4 = {
-  "100": row2("ORDER_PAID", 2, false, true),
-  "010": row2("ALREADY_PAID", null, false),
-  "001": row2("LATE_PAYMENT_NEEDS_REVIEW", 6, true),
-  "000": row2("PAYMENT_NEEDS_REVIEW_ALERT", null, true),
+  "100": row3("ORDER_PAID", 2, false, true),
+  "010": row3("ALREADY_PAID", null, false),
+  "001": row3("LATE_PAYMENT_NEEDS_REVIEW", 6, true),
+  "000": row3("PAYMENT_NEEDS_REVIEW_ALERT", null, true),
   "110": CONFLICT,
   "101": CONFLICT,
   "011": CONFLICT,
@@ -113166,33 +113675,33 @@ function settleOrder(deps, base2, order2) {
       [order2.id]
     );
     const status2 = Number(current.status_id);
-    const row4 = settle2(
+    const row5 = settle2(
       status2 === STATUS.PENDING,
       status2 === STATUS.PAID && current.payment_resource_id === resourceId,
       status2 === STATUS.EXPIRED || status2 === STATUS.CANCELLED
     );
     const recorded = await recordEvent(tx, {
       ...base2,
-      resultingStatusId: row4.nextStatusId ?? status2,
-      alert: row4.alert
+      resultingStatusId: row5.nextStatusId ?? status2,
+      alert: row5.alert
     });
     if (!recorded) return { status: 200, code: "IDEMPOTENT_IGNORED" };
-    if (row4.nextStatusId !== null) {
+    if (row5.nextStatusId !== null) {
       await tx.query(
         "UPDATE orders SET status_id = ?, paid_at = ?, payment_resource_id = ? WHERE id = ?",
-        [row4.nextStatusId, deps.now(), resourceId, order2.id]
+        [row5.nextStatusId, deps.now(), resourceId, order2.id]
       );
     }
-    if (row4.sellsStock) {
+    if (row5.sellsStock) {
       await tx.query(
         "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity, p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
         [order2.id]
       );
     }
-    if (status2 === STATUS.PENDING && row4.nextStatusId === STATUS.PAID) {
+    if (status2 === STATUS.PENDING && row5.nextStatusId === STATUS.PAID) {
       await enqueueMail(tx, { type: "ORDER_CONFIRMED", orderId: order2.id });
     }
-    return { status: row4.httpStatus, code: row4.code };
+    return { status: row5.httpStatus, code: row5.code };
   });
 }
 async function keepOneCard(deps, orderId) {
@@ -126858,7 +127367,7 @@ function button(label2, url2) {
 function fallbackLink(intro, url2) {
   return `<p style="margin:0 0 24px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${escapeHtml(intro)}<br><a href="${escapeHtml(url2)}" style="color:${PETROLEO};word-break:break-all;">${escapeHtml(url2)}</a></p>`;
 }
-function row3(cells, opts = {}) {
+function row4(cells, opts = {}) {
   const weight = opts.head || opts.strong ? "bold" : "normal";
   const tag = opts.head ? "th" : "td";
   return `<tr>${cells.map(
@@ -126876,7 +127385,7 @@ function orderHtml(order2, words) {
     ]
   ];
   const lines = order2.lines.map(
-    (line) => row3([
+    (line) => row4([
       `${line.name} (${line.sku})`,
       String(line.quantity),
       line.unitPrice,
@@ -126887,8 +127396,8 @@ function orderHtml(order2, words) {
     [words.items, order2.itemsTotal],
     [words.shipping, order2.shipping],
     [words.tax, order2.tax]
-  ].map(([label2, value]) => row3([label2, "", "", value]));
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${summary2.map(([label2, value]) => row3([label2, value])).join("")}</table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${row3([words.product, words.quantity, words.unit, words.amount], { head: true })}${lines.join("")}${totals.join("")}${row3([words.total, "", "", order2.total], { strong: true })}</table><p style="margin:0 0 4px 0;font-family:${SANS};font-size:14px;line-height:20px;font-weight:bold;color:${PETROLEO};">${escapeHtml(words.address)}</p><p style="margin:0 0 24px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${order2.address.map(escapeHtml).join("<br>")}</p>`;
+  ].map(([label2, value]) => row4([label2, "", "", value]));
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${summary2.map(([label2, value]) => row4([label2, value])).join("")}</table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${row4([words.product, words.quantity, words.unit, words.amount], { head: true })}${lines.join("")}${totals.join("")}${row4([words.total, "", "", order2.total], { strong: true })}</table><p style="margin:0 0 4px 0;font-family:${SANS};font-size:14px;line-height:20px;font-weight:bold;color:${PETROLEO};">${escapeHtml(words.address)}</p><p style="margin:0 0 24px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${order2.address.map(escapeHtml).join("<br>")}</p>`;
 }
 function orderText(order2, words) {
   return [
@@ -127616,12 +128125,48 @@ async function renderInvoice(db, keys, event) {
     ]
   };
 }
-async function render(db, keys, row4) {
+var CANCELLATION_COPY = {
+  "es-MX": (name2) => ({
+    subject: "Tu cuenta de Y\u0112KORA se cancel\xF3",
+    content: {
+      heading: "Cuenta cancelada",
+      paragraphs: [
+        `Hola, ${name2}. Cancelamos tu cuenta como lo pediste.`,
+        "Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados. Tus pedidos y facturas anteriores se conservan sellados, sin cuenta, por obligaci\xF3n fiscal."
+      ],
+      notice: `Si no fuiste t\xFA, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
+    }
+  }),
+  en: (name2) => ({
+    subject: "Your Y\u0112KORA account was cancelled",
+    content: {
+      heading: "Account cancelled",
+      paragraphs: [
+        `Hello, ${name2}. We cancelled your account as you asked.`,
+        "We deleted your sign-in data, your addresses, your preferences and your saved tax data. Your past orders and invoices are kept sealed, without an account, as the tax law requires."
+      ],
+      notice: `If this was not you, write to ${SUPPORT_EMAIL2} right away.`
+    }
+  })
+};
+function renderCancellation(keys, event) {
+  const { email: email3, name: name2 } = JSON.parse(
+    decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
+  );
+  const locale = pickMailLocale(event.locale);
+  const { subject, content } = CANCELLATION_COPY[locale](name2);
+  const { html, text: text3 } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text3);
+  return { to: email3, subject, text: text3, html };
+}
+async function render(db, keys, row5) {
   const event = {
-    type: row4.event_type,
-    ...JSON.parse(row4.payload)
+    type: row5.event_type,
+    ...JSON.parse(row5.payload)
   };
   if (event.type === "INVOICE_DELIVERED") return renderInvoice(db, keys, event);
+  if (event.type === "ACCOUNT_CANCELLED")
+    return renderCancellation(keys, event);
   if ("orderId" in event) return renderOrder(db, keys, event);
   const to = await emailOf(db, event.userId);
   const [account] = await db.query(
@@ -127640,33 +128185,42 @@ function createOutboxDispatcher(deps) {
   let running = null;
   let again = false;
   let timer;
-  async function deliver(row4) {
+  async function carryOut(row5) {
+    if (row5.event_type !== CUSTOMER_DELETION) {
+      await deps.send(await render(db, deps, row5));
+      return;
+    }
+    if (!deps.forgetCustomer) throw new Error("STRIPE_NOT_CONFIGURED");
+    const { customerId } = JSON.parse(row5.payload);
+    await deps.forgetCustomer(customerId);
+  }
+  async function deliver(row5) {
     const now = deps.now();
     const claim2 = await db.query(
       "UPDATE outbox_events SET status = 'PROCESSING', next_retry_at = ? WHERE id = ? AND status = 'PENDING'",
-      [new Date(now.getTime() + LEASE_MS), row4.id]
+      [new Date(now.getTime() + LEASE_MS), row5.id]
     );
     if (claim2.affectedRows !== 1) return;
     try {
-      await deps.send(await render(db, deps, row4));
+      await carryOut(row5);
       await db.query(
         "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
-        [now, row4.id]
+        [now, row5.id]
       );
     } catch (error63) {
-      const attempts = Number(row4.retry_count) + 1;
+      const attempts = Number(row5.retry_count) + 1;
       const reason = error63 instanceof Error ? error63.message : String(error63);
       await db.query(
         "UPDATE outbox_events SET status = ?, retry_count = ?, next_retry_at = ?, error_message = ? WHERE id = ?",
         [
-          attempts >= Number(row4.max_retries) ? "FAILED" : "PENDING",
+          attempts >= Number(row5.max_retries) ? "FAILED" : "PENDING",
           attempts,
           new Date(now.getTime() + retryDelaySeconds(attempts) * 1e3),
           reason.slice(0, 500),
-          row4.id
+          row5.id
         ]
       );
-      deps.log.error({ outboxId: row4.id, attempts }, "outbox send failed");
+      deps.log.error({ outboxId: row5.id, attempts }, "outbox send failed");
     }
   }
   async function runOnce2() {
@@ -127683,7 +128237,7 @@ function createOutboxDispatcher(deps) {
       [now, BATCH]
     );
     await due.reduce(
-      (previous, row4, index) => previous.then(() => index === 0 ? void 0 : wait(GAP_MS)).then(() => deliver(row4)),
+      (previous, row5, index) => previous.then(() => index === 0 ? void 0 : wait(GAP_MS)).then(() => deliver(row5)),
       Promise.resolve()
     );
     return due.length;
@@ -127836,16 +128390,16 @@ function evaluateShipping(config2, rules, facts) {
 }
 
 // src/services/shippingRates.ts
-function toRule(row4) {
+function toRule(row5) {
   return {
-    id: row4.id,
-    zoneId: row4.zone_id,
-    classId: row4.shipping_class_id,
-    minWeightGrams: row4.min_weight_grams,
-    maxWeightGrams: row4.max_weight_grams,
-    minItemsTotalMxnCents: row4.min_items_total_mxn_cents,
-    maxItemsTotalMxnCents: row4.max_items_total_mxn_cents,
-    rateMxnCents: row4.rate_mxn_cents
+    id: row5.id,
+    zoneId: row5.zone_id,
+    classId: row5.shipping_class_id,
+    minWeightGrams: row5.min_weight_grams,
+    maxWeightGrams: row5.max_weight_grams,
+    minItemsTotalMxnCents: row5.min_items_total_mxn_cents,
+    maxItemsTotalMxnCents: row5.max_items_total_mxn_cents,
+    rateMxnCents: row5.rate_mxn_cents
   };
 }
 function createTableRateProvider(db) {
@@ -127857,20 +128411,20 @@ function createTableRateProvider(db) {
       );
       if (zone === void 0)
         return { serviceable: false, code: "INVALID_DESTINATION" };
-      const [row4] = await db.query(
+      const [row5] = await db.query(
         `SELECT s.id AS strategy_id, s.code AS strategy, c.is_free_shipping_active,
            c.free_shipping_threshold_mxn_cents
          FROM shipping_configs c
          JOIN shipping_strategies s ON s.id = c.active_strategy_id
          WHERE c.id = 1 AND s.is_active = 1`
       );
-      if (row4 === void 0) {
+      if (row5 === void 0) {
         return { serviceable: false, code: "UNSERVICEABLE_DESTINATION" };
       }
       const config2 = {
-        strategy: row4.strategy,
-        freeShippingActive: row4.is_free_shipping_active === 1,
-        freeShippingThresholdMxnCents: row4.free_shipping_threshold_mxn_cents
+        strategy: row5.strategy,
+        freeShippingActive: row5.is_free_shipping_active === 1,
+        freeShippingThresholdMxnCents: row5.free_shipping_threshold_mxn_cents
       };
       const [classes, rules] = await Promise.all([
         db.query(
@@ -127880,7 +128434,7 @@ function createTableRateProvider(db) {
           `SELECT id, zone_id, shipping_class_id, min_weight_grams, max_weight_grams,
              min_items_total_mxn_cents, max_items_total_mxn_cents, rate_mxn_cents
            FROM shipping_rules WHERE strategy_id = ? AND is_active = 1`,
-          [row4.strategy_id]
+          [row5.strategy_id]
         )
       ]);
       return evaluateShipping(config2, rules.map(toRule), {
@@ -128156,14 +128710,24 @@ function createStripeCards(secrets, fetchImpl = fetch) {
       }
       return id;
     },
+    async deleteCustomer(customerId) {
+      try {
+        await call(`/customers/${encodeURIComponent(customerId)}`, {
+          method: "DELETE"
+        });
+      } catch (error63) {
+        const gone = error63 instanceof PaymentProcessorError && error63.status === 404;
+        if (!gone) throw error63;
+      }
+    },
     async listCards(customerId) {
       const body = await call(
         `/customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=100`,
         { method: "GET" }
       );
       const rows = Array.isArray(body.data) ? body.data : [];
-      return rows.flatMap((row4) => {
-        const method = row4;
+      return rows.flatMap((row5) => {
+        const method = row5;
         const id = textOrNull(method.id);
         const brand = textOrNull(method.card?.brand);
         const last4 = textOrNull(method.card?.last4);
@@ -128320,6 +128884,7 @@ async function buildApp(deps) {
     piiKey: deps.config.payments.checkout?.piiKey ?? null,
     siteUrl: deps.config.payments.siteUrl,
     send: deps.sendMail ?? smtpSender(mail),
+    forgetCustomer: cards?.deleteCustomer,
     now,
     log: app.log
   }) : null;
@@ -128358,6 +128923,12 @@ async function buildApp(deps) {
     now,
     auth: deps.config.auth,
     breach: (password2) => breachVerdict(password2, deps.pwnedFetch)
+  });
+  registerAccountPrivacyRoutes(app, {
+    db: deps.db,
+    now,
+    auth: deps.config.auth,
+    piiKey: deps.config.payments.checkout?.piiKey ?? null
   });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
@@ -128670,15 +129241,15 @@ async function fetchLatestFix(token, fetchImpl = fetch, timeoutMs = 3e3) {
 // src/services/exchangeRate.ts
 var REFRESH_MS = 60 * 60 * 1e3;
 async function latestStored(db) {
-  const [row4] = await db.query(
+  const [row5] = await db.query(
     "SELECT DATE_FORMAT(determination_date, '%Y-%m-%d') AS determination_date, rate_decimal, fetched_at FROM exchange_rates WHERE series_id = ? ORDER BY determination_date DESC LIMIT 1",
     [FIX_SERIES]
   );
-  return row4;
+  return row5;
 }
 async function currentRate(db, token, now = /* @__PURE__ */ new Date(), fetchFix = fetchLatestFix) {
-  let row4 = await latestStored(db);
-  const stale = !row4 || now.getTime() - new Date(row4.fetched_at).getTime() > REFRESH_MS;
+  let row5 = await latestStored(db);
+  const stale = !row5 || now.getTime() - new Date(row5.fetched_at).getTime() > REFRESH_MS;
   if (token && stale) {
     try {
       const fix = await fetchFix(token);
@@ -128686,14 +129257,14 @@ async function currentRate(db, token, now = /* @__PURE__ */ new Date(), fetchFix
         "INSERT INTO exchange_rates (series_id, determination_date, rate_decimal, fetched_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE rate_decimal = VALUES(rate_decimal), fetched_at = VALUES(fetched_at)",
         [FIX_SERIES, fix.date, fix.rate, now]
       );
-      row4 = await latestStored(db);
+      row5 = await latestStored(db);
     } catch {
     }
   }
-  return row4 ? {
+  return row5 ? {
     series: FIX_SERIES,
-    date: row4.determination_date,
-    rate: String(row4.rate_decimal)
+    date: row5.determination_date,
+    rate: String(row5.rate_decimal)
   } : null;
 }
 
@@ -128757,7 +129328,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "ba28f85b5fb3f202f6959a00545faa948f720867" : void 0;
+var sha = true ? "2fd8c191f073a2be6caff39d4d3c3b412b67da9f" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
