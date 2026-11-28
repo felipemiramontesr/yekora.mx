@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -141,7 +142,8 @@ function Modal({
 }>) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // A layout effect: its cleanup runs while the dialog is still in the page.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     // Closing, rather than only removing it, gives the focus back to what opened it.
@@ -657,6 +659,7 @@ function TwoFactorCard({
   };
 
   async function start() {
+    if (busy) return;
     setBusy(true);
     say('');
     const result = await setupTotp();
@@ -692,11 +695,12 @@ function TwoFactorCard({
               )}
             </div>
           ) : (
+            // Never `disabled`: a disabled button loses the focus the dialog gives back.
             <button
               type="button"
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => void start()}
-              className={BUTTON}
+              className={`${BUTTON} aria-disabled:opacity-60`}
             >
               {words.enable}
             </button>

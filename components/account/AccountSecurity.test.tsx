@@ -311,6 +311,15 @@ describe('the second factor card (FC 079 T1.3, T1.4, T0.4)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('asks for the secret once while the first request is still out', async () => {
+    api.setupTotp.mockReturnValue(new Promise(() => {}) as never);
+    await open();
+    await screen.findByText(words().off);
+    press(words().enable);
+    press(words().enable);
+    expect(api.setupTotp).toHaveBeenCalledOnce();
+  });
+
   it('turns it off with the password and a code', async () => {
     on();
     api.disableTotp.mockResolvedValueOnce(no('INVALID_2FA_CODE'));

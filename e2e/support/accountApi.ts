@@ -542,6 +542,138 @@ export const E2E_BACKUP_CODES = [
   '10000008',
 ];
 
+/** The password the emulated account has until it is changed (FC 079). */
+export const E2E_TYPED = 'Ruta-Nevado7#Sur';
+
+/** The security of the emulated account (FC 079); two pages given the same one share it. */
+export interface E2eSecurity {
+  password: string;
+  /** Ids of the open sessions: two phones of the same person. */
+  sessions: string[];
+  devices: number[];
+  twoFactor: boolean;
+  /** True while the eight backup codes shown last still work. */
+  codes: boolean;
+}
+
+/** The two sessions an emulated account starts with. */
+export const E2E_SESSIONS = ['a'.repeat(64), 'b'.repeat(64)] as const;
+
+/**
+ * A fresh security state: two sessions, one remembered device and the second factor off.
+ *
+ * @returns The state.
+ */
+export function e2eSecurity(): E2eSecurity {
+  return {
+    password: E2E_TYPED,
+    sessions: [...E2E_SESSIONS],
+    devices: [7],
+    twoFactor: false,
+    codes: false,
+  };
+}
+
+const SECURITY_PATH = /^\/v1\/account\/(password|sessions|devices|2fa)(\/|$)/;
+
+const OPENED = '2026-11-20T18:00:00.000Z';
+
+/** The second factor of the section: its state, its linking, its codes and turning it off. */
+function answerSecondFactor(route: Route, path: string, security: E2eSecurity) {
+  const request = route.request();
+  if (request.method() === 'GET') {
+    return json(route, 200, {
+      enabled: security.twoFactor,
+      mandatory: false,
+    });
+  }
+  const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+  if (path.endsWith('/setup')) {
+    return json(route, 200, {
+      secret: 'JBSWY3DPEHPK3PXP',
+      otpauthUri: 'otpauth://totp/Yekora:ana?secret=JBSWY3DPEHPK3PXP',
+    });
+  }
+  if (path.endsWith('/enable')) {
+    if (body.code !== E2E_CODE) {
+      return problem(route, 400, 'INVALID_TOTP_CODE');
+    }
+    security.twoFactor = true;
+    security.codes = true;
+    security.devices = [];
+    return json(route, 200, { backupCodes: E2E_BACKUP_CODES });
+  }
+  if (body.password !== security.password) {
+    return problem(route, 400, 'INVALID_CURRENT_PASSWORD');
+  }
+  if (path.endsWith('/regenerate')) {
+    return json(route, 200, { backupCodes: E2E_BACKUP_CODES });
+  }
+  const backup = security.codes && body.code === E2E_BACKUP_CODES[0];
+  if (body.code !== E2E_CODE && !backup) {
+    return problem(route, 400, 'INVALID_2FA_CODE');
+  }
+  security.twoFactor = false;
+  security.codes = false;
+  return json(route, 200, { success: true });
+}
+
+/** Answers the section «Seguridad» for the session of this page (FC 079). */
+function answerSecurity(route: Route, security: E2eSecurity, current: string) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  const method = request.method();
+  const id = path.split('/')[4];
+  if (path.startsWith('/v1/account/2fa')) {
+    return answerSecondFactor(route, path, security);
+  }
+  if (path === '/v1/account/password') {
+    if (!request.headers()['idempotency-key']) {
+      return problem(route, 400, 'IDEMP_KEY_MISSING');
+    }
+    const body = request.postDataJSON() as Record<string, string>;
+    if (body.currentPassword !== security.password) {
+      return problem(route, 400, 'INVALID_CURRENT_PASSWORD');
+    }
+    security.password = body.newPassword;
+    security.sessions = [current];
+    security.devices = [];
+    return json(route, 200, { success: true });
+  }
+  const sessions = path.startsWith('/v1/account/sessions');
+  if (method === 'DELETE') {
+    if (sessions) {
+      security.sessions = security.sessions.filter(
+        (open) => open === current || (id !== undefined && open !== id)
+      );
+    } else {
+      security.devices = security.devices.filter(
+        (device) => id !== undefined && String(device) !== id
+      );
+    }
+    return json(route, 200, { success: true });
+  }
+  const origin = { ip: '192.0.2.10', createdAt: OPENED };
+  return json(route, 200, {
+    items: sessions
+      ? security.sessions.map((open) => ({
+          ...origin,
+          id: open,
+          isCurrent: open === current,
+          userAgent:
+            open === E2E_SESSIONS[0]
+              ? 'Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537'
+              : 'Mozilla/5.0 (iPhone) Version/18.0 Safari/605',
+        }))
+      : security.devices.map((device) => ({
+          ...origin,
+          id: device,
+          userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/131',
+          expiresAt: '2026-12-20T18:00:00.000Z',
+        })),
+  });
+}
+
 /** One saved card as the API shows it: brand, last four digits and expiry, nothing else (FC 054). */
 export interface E2eCard {
   id: string;
@@ -715,6 +847,10 @@ export async function mockAccountApi(
     delivered?: boolean;
     /** The board of returns starts with a request to prepare and one prepared by someone else (FC 073). */
     seedReturns?: boolean;
+    /** The security of the account, shared by the pages given the same object (FC 079). */
+    security?: E2eSecurity;
+    /** Which of its sessions this page is; closing it elsewhere signs the page out. */
+    session?: string;
   } = {}
 ): Promise<void> {
   let user: Persona | null = options.signedIn ?? null;
@@ -733,6 +869,8 @@ export async function mockAccountApi(
   const fulfillment = newFulfillment(options.delivered ? 'DELIVERED' : null);
   const returns = newReturns(options.seedReturns === true);
   const till: Till = { opening: null, cash: 0 };
+  const security = options.security ?? e2eSecurity();
+  const session = options.session ?? E2E_SESSIONS[0];
   const invoicing: Invoicing = { profile: null, request: null, status: null };
   const shippingStates = SHIPPING_STATES.map((state) => ({ ...state }));
   const shippingConfig: { free: boolean; threshold: number | null } = {
@@ -781,6 +919,11 @@ export async function mockAccountApi(
     withCors(async (route) => {
       if (options.latencyMs) {
         await new Promise((resolve) => setTimeout(resolve, options.latencyMs));
+      }
+      if (user !== null && !security.sessions.includes(session)) user = null;
+      const path = new URL(route.request().url()).pathname;
+      if (user !== null && SECURITY_PATH.test(path)) {
+        return answerSecurity(route, security, session);
       }
       return answerAccount(
         route,
