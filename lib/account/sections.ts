@@ -24,6 +24,7 @@ type AccountSection =
   | 'returns'
   | 'pos'
   | 'fiscal'
+  | 'security'
   | 'invoicing'
   | 'shipping';
 
@@ -60,6 +61,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   profile: () => true,
   'payment-methods': () => true,
   fiscal: () => true,
+  security: () => true,
   admin: (user) =>
     ACCESS.panel(user) ||
     ACCESS.catalog(user) ||

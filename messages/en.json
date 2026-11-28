@@ -941,6 +941,7 @@
       "breadcrumb": "Where you are in your account",
       "profile": "My information",
       "admin": "Administration",
+      "security": "Security",
       "payment-methods": "Payment methods"
     },
     "orders": {
@@ -2114,6 +2115,112 @@
         "timeout": "The server took too long. Check the sale before repeating it.",
         "invalid": "The answer of the server could not be read.",
         "unknown": "Something failed. Try again."
+      }
+    },
+    "security": {
+      "title": "Security",
+      "loading": "Loading…",
+      "working": "One moment…",
+      "cancel": "Cancel",
+      "unknownDevice": "Unnamed device",
+      "since": "Since {date}",
+      "password": {
+        "title": "Password",
+        "intro": "Changing it closes the sessions open elsewhere and forgets the remembered devices.",
+        "current": "Current password",
+        "showCurrent": "Show the current password",
+        "hideCurrent": "Hide the current password",
+        "new": "New password",
+        "repeat": "Repeat the new password",
+        "submit": "Change password",
+        "done": "Your password changed."
+      },
+      "sessions": {
+        "title": "Open sessions",
+        "intro": "The places where your account is open. If you do not recognize one, close it and change your password.",
+        "current": "Current session",
+        "close": "Close session",
+        "closed": "We closed that session.",
+        "closeOthers": "Close all the others",
+        "closedOthers": "We closed the other sessions."
+      },
+      "devices": {
+        "title": "Remembered devices",
+        "intro": "On these devices we do not ask for the code when you sign in.",
+        "empty": "There are no remembered devices.",
+        "until": "Remembered until {date}",
+        "forget": "Forget",
+        "forgotten": "We forgot that device.",
+        "forgetAll": "Forget all",
+        "forgottenAll": "We forgot all your devices."
+      },
+      "twoFactor": {
+        "title": "Two-step verification",
+        "on": "It is on.",
+        "off": "It is off.",
+        "mandatory": "Your account has access to the panel: two-step verification is mandatory.",
+        "remembered": "On a device you remembered we will not ask for the code for 30 days.",
+        "lost": "If you lost your authenticator device and your backup codes, write to contacto@yekora.mx to recover your account.",
+        "enable": "Turn on",
+        "enableTitle": "Turn on two-step verification",
+        "disable": {
+          "open": "Turn off",
+          "title": "Turn off two-step verification",
+          "text": "Your account will be protected by the password only.",
+          "code": "Code of your app or backup code",
+          "submit": "Yes, turn off",
+          "done": "We turned off two-step verification."
+        },
+        "codes": {
+          "open": "Create new backup codes",
+          "title": "New backup codes",
+          "text": "The codes you have now will stop working.",
+          "submit": "Create new codes"
+        }
+      },
+      "fields": {
+        "code": {
+          "description": "The 6 digits your authenticator app shows.",
+          "example": "123456"
+        },
+        "secondFactor": {
+          "description": "The 6 digits of your app, or one of your 8-digit backup codes.",
+          "example": "123456"
+        }
+      },
+      "errors": {
+        "PASSWORD_LENGTH": "The password needs 12 to 128 characters.",
+        "PASSWORD_UPPERCASE": "The password needs an upper-case letter.",
+        "PASSWORD_LOWERCASE": "The password needs a lower-case letter.",
+        "PASSWORD_DIGIT": "The password needs a digit.",
+        "PASSWORD_SYMBOL": "The password needs a symbol.",
+        "PASSWORD_PERSONAL": "The password cannot contain your e-mail or name.",
+        "PASSWORD_COMMON": "That password is too common. Choose another.",
+        "PASSWORD_BREACHED": "That password appears in known data breaches. Choose another.",
+        "INVALID_CURRENT_PASSWORD": "The current password is not correct.",
+        "PASSWORD_CONFIRMATION_MISMATCH": "The two new passwords do not match.",
+        "PASSWORD_IDENTICAL_TO_CURRENT": "The new password must differ from the current one.",
+        "SESSION_NOT_FOUND": "That session was already closed.",
+        "SESSION_FORBIDDEN": "That session is not of your account.",
+        "CANNOT_REVOKE_CURRENT_SESSION": "To close this session use “Sign out” in the menu.",
+        "DEVICE_NOT_FOUND": "That device was no longer remembered.",
+        "DEVICE_FORBIDDEN": "That device is not of your account.",
+        "TOTP_ALREADY_ENABLED": "Two-step verification is already on.",
+        "TOTP_NOT_ENROLLED": "Start the setup again.",
+        "TOTP_NOT_ENABLED": "Two-step verification is not on.",
+        "INVALID_TOTP_CODE": "The code is not correct. Check it and try again.",
+        "INVALID_2FA_CODE": "The code is not correct or was already used.",
+        "STAFF_TOTP_MANDATORY_REJECT": "Your account cannot turn off two-step verification.",
+        "INVALID_REQUEST": "Check your details: a field does not have the right format.",
+        "AUTH_UNAVAILABLE": "Accounts are not available right now. Try again later.",
+        "SECOND_FACTOR_REQUIRED": "Your account needs two-step verification. Sign in again to turn it on.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "rate_limited": "Too many attempts. Wait a minute and try again.",
+        "offline": "You are offline. Check your connection and try again.",
+        "timeout": "The server took too long to answer. Try again.",
+        "server": "Something went wrong. Try again.",
+        "invalid": "Something went wrong. Try again.",
+        "unknown": "Something went wrong. Try again."
       }
     },
     "sessionLoading": "Confirming your session…",

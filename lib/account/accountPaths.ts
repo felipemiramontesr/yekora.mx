@@ -15,6 +15,8 @@
  * - `{area}usuarios/` the panel of users and roles (FC 072 F2, the owner and the administrators);
  * - `{area}pos/` the point of sale (FC 076, `pos:sell` or `pos:shift`);
  * - `{area}datos-fiscales/` the fiscal data of the account, to be invoiced (FC 077);
+ * - `{area}seguridad/` the security of the account: password, sessions, devices and second factor
+ *   (FC 079);
  * - `{area}facturacion/` the queue of invoice requests (FC 077, `invoices:read`);
  * - `{area}devoluciones/` the board of returns (FC 073, `returns:view`): the requests of the buyers and the
  *   refunds an operator prepares and another confirms;
@@ -41,6 +43,7 @@ export interface AccountView {
     | 'returns'
     | 'pos'
     | 'fiscal'
+    | 'security'
     | 'invoicing'
     | 'shipping';
   /** The open order, or null for the list. */
@@ -67,6 +70,7 @@ export const ACCOUNT_SEGMENTS = {
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',
+  security: 'seguridad',
 } as const satisfies Partial<Record<AccountView['tab'], string>>;
 
 /** The tabs of the catalog console that have an address of their own (FC 052 T1.1). */

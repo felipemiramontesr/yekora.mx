@@ -941,6 +941,7 @@
       "breadcrumb": "Dónde estás en tu cuenta",
       "profile": "Mi información",
       "admin": "Administración",
+      "security": "Seguridad",
       "payment-methods": "Métodos de pago"
     },
     "orders": {
@@ -2114,6 +2115,112 @@
         "timeout": "El servidor tardó demasiado. Revisa la venta antes de repetirla.",
         "invalid": "La respuesta del servidor no se pudo leer.",
         "unknown": "Algo falló. Inténtalo de nuevo."
+      }
+    },
+    "security": {
+      "title": "Seguridad",
+      "loading": "Cargando…",
+      "working": "Un momento…",
+      "cancel": "Cancelar",
+      "unknownDevice": "Dispositivo sin nombre",
+      "since": "Desde el {date}",
+      "password": {
+        "title": "Contraseña",
+        "intro": "Al cambiarla cerraremos tus sesiones abiertas en otros lugares y olvidaremos los dispositivos recordados.",
+        "current": "Contraseña actual",
+        "showCurrent": "Mostrar la contraseña actual",
+        "hideCurrent": "Ocultar la contraseña actual",
+        "new": "Contraseña nueva",
+        "repeat": "Repetir contraseña nueva",
+        "submit": "Cambiar contraseña",
+        "done": "Tu contraseña cambió."
+      },
+      "sessions": {
+        "title": "Sesiones abiertas",
+        "intro": "Los lugares donde tu cuenta está abierta. Si no reconoces alguno, ciérralo y cambia tu contraseña.",
+        "current": "Sesión actual",
+        "close": "Cerrar sesión",
+        "closed": "Cerramos esa sesión.",
+        "closeOthers": "Cerrar todas las demás",
+        "closedOthers": "Cerramos las demás sesiones."
+      },
+      "devices": {
+        "title": "Dispositivos recordados",
+        "intro": "En estos dispositivos no te pedimos el código al entrar.",
+        "empty": "No hay dispositivos recordados.",
+        "until": "Recordado hasta el {date}",
+        "forget": "Olvidar",
+        "forgotten": "Olvidamos ese dispositivo.",
+        "forgetAll": "Olvidar todos",
+        "forgottenAll": "Olvidamos todos tus dispositivos."
+      },
+      "twoFactor": {
+        "title": "Verificación en dos pasos",
+        "on": "Está activada.",
+        "off": "Está desactivada.",
+        "mandatory": "Tu cuenta tiene acceso al panel: la verificación en dos pasos es obligatoria.",
+        "remembered": "En un dispositivo que recordaste no te pediremos el código durante 30 días.",
+        "lost": "Si perdiste tu dispositivo autenticador y tus códigos de respaldo, contáctanos a contacto@yekora.mx para recuperar tu cuenta.",
+        "enable": "Activar",
+        "enableTitle": "Activa la verificación en dos pasos",
+        "disable": {
+          "open": "Desactivar",
+          "title": "Desactivar la verificación en dos pasos",
+          "text": "Tu cuenta quedará protegida solo con la contraseña.",
+          "code": "Código de tu app o código de respaldo",
+          "submit": "Sí, desactivar",
+          "done": "Desactivamos la verificación en dos pasos."
+        },
+        "codes": {
+          "open": "Generar códigos de respaldo nuevos",
+          "title": "Códigos de respaldo nuevos",
+          "text": "Los códigos que tienes ahora dejarán de servir.",
+          "submit": "Generar códigos nuevos"
+        }
+      },
+      "fields": {
+        "code": {
+          "description": "Los 6 dígitos que muestra tu app de autenticación.",
+          "example": "123456"
+        },
+        "secondFactor": {
+          "description": "Los 6 dígitos de tu app, o uno de tus códigos de respaldo de 8 dígitos.",
+          "example": "123456"
+        }
+      },
+      "errors": {
+        "PASSWORD_LENGTH": "La contraseña necesita entre 12 y 128 caracteres.",
+        "PASSWORD_UPPERCASE": "La contraseña necesita una letra mayúscula.",
+        "PASSWORD_LOWERCASE": "La contraseña necesita una letra minúscula.",
+        "PASSWORD_DIGIT": "La contraseña necesita un número.",
+        "PASSWORD_SYMBOL": "La contraseña necesita un símbolo.",
+        "PASSWORD_PERSONAL": "La contraseña no puede incluir tu correo ni tu nombre.",
+        "PASSWORD_COMMON": "Esa contraseña es demasiado común. Elige otra.",
+        "PASSWORD_BREACHED": "Esa contraseña aparece en filtraciones de datos conocidas. Elige otra.",
+        "INVALID_CURRENT_PASSWORD": "La contraseña actual no es correcta.",
+        "PASSWORD_CONFIRMATION_MISMATCH": "Las dos contraseñas nuevas no coinciden.",
+        "PASSWORD_IDENTICAL_TO_CURRENT": "La contraseña nueva debe ser distinta de la actual.",
+        "SESSION_NOT_FOUND": "Esa sesión ya estaba cerrada.",
+        "SESSION_FORBIDDEN": "Esa sesión no es de tu cuenta.",
+        "CANNOT_REVOKE_CURRENT_SESSION": "Para cerrar esta sesión usa «Cerrar sesión» del menú.",
+        "DEVICE_NOT_FOUND": "Ese dispositivo ya no estaba recordado.",
+        "DEVICE_FORBIDDEN": "Ese dispositivo no es de tu cuenta.",
+        "TOTP_ALREADY_ENABLED": "La verificación en dos pasos ya está activada.",
+        "TOTP_NOT_ENROLLED": "Vuelve a empezar la activación.",
+        "TOTP_NOT_ENABLED": "La verificación en dos pasos no está activada.",
+        "INVALID_TOTP_CODE": "El código no es correcto. Revísalo e intenta de nuevo.",
+        "INVALID_2FA_CODE": "El código no es correcto o ya se usó.",
+        "STAFF_TOTP_MANDATORY_REJECT": "Tu cuenta no puede desactivar la verificación en dos pasos.",
+        "INVALID_REQUEST": "Revisa los datos: algún campo no tiene el formato correcto.",
+        "AUTH_UNAVAILABLE": "Las cuentas no están disponibles en este momento. Intenta más tarde.",
+        "SECOND_FACTOR_REQUIRED": "Tu cuenta necesita la verificación en dos pasos. Entra de nuevo para activarla.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Entra de nuevo.",
+        "rate_limited": "Demasiados intentos. Espera un minuto e intenta de nuevo.",
+        "offline": "Sin conexión. Revisa tu internet e intenta de nuevo.",
+        "timeout": "El servidor tardó demasiado en responder. Intenta de nuevo.",
+        "server": "Algo salió mal. Intenta de nuevo.",
+        "invalid": "Algo salió mal. Intenta de nuevo.",
+        "unknown": "Algo salió mal. Intenta de nuevo."
       }
     },
     "sessionLoading": "Confirmando tu sesión…",
