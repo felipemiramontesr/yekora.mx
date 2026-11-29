@@ -147,6 +147,23 @@ never builds: what runs is always a bundle certified by CI.
 - **RTO:** measured only locally so far (F1 rehearsal, `scripts/restoreDbBackup.ts`). The production
   measurement is pending (K-12).
 
+## Procedure F — personal data breach notification (LFPDPPP Art. 19)
+
+When a security incident compromises personal data (unauthorized access, exfiltration, destruction or alteration) and significantly affects the moral or property rights of data subjects:
+
+1. **Assess Impact Immediately:**
+   - Determine the categories of data compromised and the approximate number of affected individuals.
+   - Evaluate risks to financial, identity, or privacy interests of the users.
+2. **Notify Affected Titulares:**
+   - Send prompt transactional notifications via email to affected users describing:
+     a) Nature of the breach.
+     b) Personal data compromised.
+     c) Preventive and corrective measures implemented by YĒKORA.
+     d) Recommended actions the user can take (e.g., password reset, 2FA credential rotation).
+     e) Dedicated contact channel (`contacto@yekora.mx`) for questions.
+3. **Evaluate Regulatory Steps:**
+   - Evaluate with legal counsel whether notification to the data protection authority is warranted under applicable statutory provisions.
+
 ## After an incident (SEV-1 and SEV-2)
 
 Within two days, write a short note in the local governance workspace (`protocols/analysis/`):
