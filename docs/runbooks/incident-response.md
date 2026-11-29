@@ -125,16 +125,25 @@ fails (keeping the previous site online) when it cannot.
 reverted bundle to `api-release` and the smoke test checks that `/health` reports its SHA. Hostinger
 never builds: what runs is always a bundle certified by CI.
 
-## Procedure E — production database (FC 008)
+## Procedure E — production database (FC 008, FC 044)
 
 - **Migrations** only run through `db-migrations.yml`: Ω starts the `yekora-db` runner
   (`C:\actions-runner-yekora\run.cmd`), dispatches the workflow with the migration file name and
   approves `production-db`. Every run first takes an encrypted backup (artifact, 7 days).
+- **Out-of-band operator scripts and Hostinger Remote MySQL IPv4 allowlist (FC 044 F2):**
+  Hostinger's Remote MySQL allowlist only authorizes the operator's IPv4 address. When running
+  out-of-band database scripts from a dual-stack PC with IPv6 enabled (such as
+  `scripts/provisionOwner.ts` for owner provisioning or `--recover` out-of-band recovery),
+  connecting to the remote database hostname (`<remote-db-host>`) resolves to IPv6 and fails with
+  `ER_ACCESS_DENIED_ERROR`. Set `DB_HOST=<remote-db-ipv4>` (the direct IPv4 address of the database
+  server) in the local operator environment — never committed to the repository — so the TCP
+  connection uses the allowlisted IPv4 route.
 - **Restore a backup** (Ω only, the key never leaves Ω's password manager):
   1. Download the artifact `backup_pre_<migration>_<time>.sql.gz.enc` from the run.
   2. Decrypt and restore it into a scratch database first, never straight into production:
      `openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_BACKUP_ENCRYPTION_KEY -in <file> | gunzip > dump.sql`
-  3. Check the row counts, then load it into production from the whitelisted PC.
+  3. Check the row counts, then load it into production from the whitelisted PC (using
+     `DB_HOST=<remote-db-ipv4>`).
 - **RTO:** measured only locally so far (F1 rehearsal, `scripts/restoreDbBackup.ts`). The production
   measurement is pending (K-12).
 
