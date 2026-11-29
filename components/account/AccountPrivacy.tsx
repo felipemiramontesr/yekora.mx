@@ -399,10 +399,9 @@ export function AccountPrivacy({
   if (cancelled) {
     return (
       <Card title={texts.cancel.doneTitle}>
-        <p role="status">{texts.cancel.done}</p>
+        <output className="block">{texts.cancel.done}</output>
         <button
           type="button"
-          autoFocus
           onClick={() =>
             globalThis.location.assign(locale === 'en' ? '/en/' : '/')
           }
