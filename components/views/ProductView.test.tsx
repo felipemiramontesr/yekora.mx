@@ -49,6 +49,13 @@ describe('ProductView', () => {
     expect(show('en', false)).toContain('Final sale');
     expect(show('es-MX', true)).toContain('Acepta devolución');
     expect(show('es-MX', false)).toContain('Venta final');
+    // FC 082 T2.6: final sale closes the voluntary return, never the warranty for a defect.
+    expect(show('es-MX', false)).toContain(
+      'no admite cambio ni devolución voluntaria (tu garantía por defecto de fábrica se conserva)'
+    );
+    expect(show('en', false)).toContain(
+      'no voluntary return or exchange (statutory warranty for manufacturing defects applies)'
+    );
   });
 
   it('shows the gallery in order, the first photo eager and the rest lazy', () => {

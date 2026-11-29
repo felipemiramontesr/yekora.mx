@@ -548,7 +548,7 @@
       "outOfStock": "Agotado",
       "addToCart": "Agregar a la mochila",
       "returnable": "Acepta devolución dentro de 60 días naturales desde la entrega.",
-      "finalSale": "Venta final: no admite devolución.",
+      "finalSale": "Venta final: no admite cambio ni devolución voluntaria (tu garantía por defecto de fábrica se conserva).",
       "sku": "SKU",
       "brand": "Marca"
     },
@@ -1265,7 +1265,7 @@
             "example": "120"
           },
           "allowsReturn": {
-            "description": "Márcala si quien compra puede devolverlo dentro de 60 días naturales desde la entrega. Quítala en productos de venta final. Cambiarla no afecta lo que ya se vendió.",
+            "description": "Quítala solo en productos de venta final por motivos de higiene, uso íntimo, primera capa térmica, limpieza o personalización.",
             "example": "Marcada"
           }
         },

@@ -548,7 +548,7 @@
       "outOfStock": "Out of stock",
       "addToCart": "Add to pack",
       "returnable": "Accepts returns within 60 calendar days of delivery.",
-      "finalSale": "Final sale: it does not accept returns.",
+      "finalSale": "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       "sku": "SKU",
       "brand": "Brand"
     },
@@ -1265,7 +1265,7 @@
             "example": "120"
           },
           "allowsReturn": {
-            "description": "Tick it if the buyer may return it within 60 calendar days of delivery. Untick it for final-sale products. Changing it does not affect what was already sold.",
+            "description": "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, or customization.",
             "example": "Ticked"
           }
         },

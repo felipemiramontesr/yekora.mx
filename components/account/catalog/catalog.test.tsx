@@ -1509,3 +1509,35 @@ describe('the English halves of the bilingual fields (FC 078 F3, T1.3, T2.7)', (
     expect(container.querySelector('details')).toBeNull();
   });
 });
+
+describe('the help of «¿Acepta devolución?» (FC 082 T2.5)', () => {
+  it.each([
+    [
+      'es-MX',
+      [
+        'higiene',
+        'uso íntimo',
+        'primera capa térmica',
+        'limpieza',
+        'personalización',
+      ],
+    ],
+    [
+      'en',
+      [
+        'hygiene',
+        'intimate wear',
+        'thermal base layers',
+        'cleaning',
+        'customization',
+      ],
+    ],
+  ] as const)(
+    'names the only reasons a product may be final sale (%s)',
+    (locale, reasons) => {
+      const { description } =
+        getMessages(locale).account.catalog.products.fields.allowsReturn;
+      for (const reason of reasons) expect(description).toContain(reason);
+    }
+  );
+});
