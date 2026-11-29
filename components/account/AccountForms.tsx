@@ -26,6 +26,7 @@ import {
   verify,
 } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
+import { routeFor } from '@/lib/routes';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
 import {
@@ -306,6 +307,20 @@ export function RegisterForm({
         texts={messages.password}
         exampleLabel={messages.exampleLabel}
       />
+      {/* FC 081 (LFPDPPP 16-II): the simplified notice, before the data are sent. It opens in a
+          new tab so what was typed stays. */}
+      <p className="text-sm text-petroleo/80">
+        {messages.register.privacyNotice.before}
+        <a
+          href={routeFor('privacy', locale)}
+          target="_blank"
+          rel="noopener"
+          className="underline"
+        >
+          {messages.register.privacyNotice.link}
+        </a>
+        {messages.register.privacyNotice.after}
+      </p>
       <button type="submit" disabled={busy || !ready} className={BUTTON}>
         {busy ? messages.register.submitting : messages.register.submit}
       </button>

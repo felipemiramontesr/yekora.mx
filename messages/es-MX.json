@@ -838,7 +838,12 @@
       "submit": "Crear cuenta",
       "submitting": "Creando tu cuenta… puede tardar unos segundos",
       "toSignIn": "¿Ya tienes cuenta? Entra",
-      "accepted": "Listo. Si el correo no tenía cuenta, ya la tiene: entra con él y tu contraseña."
+      "accepted": "Listo. Si el correo no tenía cuenta, ya la tiene: entra con él y tu contraseña.",
+      "privacyNotice": {
+        "before": "Ana Karen Flores Baca (YĒKORA), con domicilio en Av. Barones 209, col. Las Américas, C.P. 98612, Guadalupe, Zacatecas, trata tu nombre y correo para crear tu cuenta, gestionar tus compras y darte soporte (finalidades primarias). Opcionalmente puedes autorizar promociones en tu cuenta (finalidad secundaria). Puedes limitar el uso de tus datos y ejercer tus derechos ARCO en Mi cuenta › Privacidad o enviando una solicitud a contacto@yekora.mx. Consulta el ",
+        "link": "Aviso de privacidad",
+        "after": "."
+      }
     },
     "password": {
       "show": "Mostrar contraseña",

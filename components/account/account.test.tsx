@@ -44,6 +44,7 @@ import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
 import { AccountApp } from './AccountApp';
+import { RegisterForm } from './AccountForms';
 
 vi.mock('@/lib/api/accountClient', () => ({
   register: vi.fn(),
@@ -351,6 +352,65 @@ describe('account area · session cache (FC 053 F2)', () => {
     );
     expect(localStorage.getItem('yekora_session_first_name_v1')).toBeNull();
   });
+});
+
+describe('the simplified notice at sign-up (FC 081 F1, T2.3)', () => {
+  it.each([
+    [
+      'es-MX',
+      '/privacidad/',
+      [
+        'Ana Karen Flores Baca (YĒKORA), con domicilio en Av. Barones 209',
+        'C.P. 98612, Guadalupe, Zacatecas',
+        'trata tu nombre y correo',
+        'finalidades primarias',
+        'finalidad secundaria',
+        'Mi cuenta › Privacidad',
+        'contacto@yekora.mx',
+      ],
+    ],
+    [
+      'en',
+      '/en/privacy/',
+      [
+        'Ana Karen Flores Baca (YĒKORA), located at Av. Barones 209',
+        '98612 Guadalupe, Zacatecas',
+        'processes your name and email',
+        'primary purposes',
+        'secondary purpose',
+        'My account › Privacy',
+        'contacto@yekora.mx',
+      ],
+    ],
+  ] as const)(
+    'says who is responsible, what for and how to limit it, with the whole notice one link away, before sending (%s)',
+    (locale, href, said) => {
+      const texts = getMessages(locale).account;
+      render(
+        <RegisterForm
+          messages={texts}
+          locale={locale}
+          onRegistered={vi.fn()}
+          onSignIn={vi.fn()}
+        />
+      );
+      const link = screen.getByRole('link', {
+        name: texts.register.privacyNotice.link,
+      });
+      expect(link.getAttribute('href')).toBe(href);
+      // In a new tab, so what was typed stays.
+      expect(link.getAttribute('target')).toBe('_blank');
+      const notice = link.parentElement as HTMLElement;
+      for (const phrase of said) expect(notice.textContent).toContain(phrase);
+      const submit = screen.getByRole('button', {
+        name: texts.register.submit,
+      });
+      expect(
+        notice.compareDocumentPosition(submit) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+  );
 });
 
 describe('account area · signing in (FC 028 F2)', () => {

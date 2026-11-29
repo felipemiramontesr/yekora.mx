@@ -162,8 +162,9 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
       'order links inside the account area, same in-area router, and the carrier’s own tracking link, which leaves the site (FC 068)',
   },
   'components/account/AccountForms.tsx': {
-    count: 1,
-    reason: 'otpauth:// URI for the authenticator app, not a page',
+    count: 2,
+    reason:
+      'the otpauth:// URI for the authenticator app, and the privacy notice of the sign-up, in a new tab so the form keeps what was typed (FC 081)',
   },
 };
 
