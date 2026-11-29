@@ -3,35 +3,88 @@ import { describe, expect, it } from 'vitest';
 import { ShippingReturnsView } from './ShippingReturnsView';
 
 describe('ShippingReturnsView', () => {
-  it('states the Spanish policy Ω approved (K-08)', () => {
-    const html = renderToStaticMarkup(<ShippingReturnsView locale="es-MX" />);
+  const show = (locale: 'es-MX' | 'en') =>
+    renderToStaticMarkup(<ShippingReturnsView locale={locale} />);
+
+  it('states the Spanish policy Ω approved (K-08, FC 082)', () => {
+    const html = show('es-MX');
     expect(html).toMatch(/<h1[^>]*>Envíos y devoluciones<\/h1>/);
     expect(html).toContain('a toda la República Mexicana');
-    expect(html).toContain('30 días naturales a partir de la entrega');
     expect(html).toContain('hasta 10 días hábiles a partir de que recibimos');
-    expect(html).toContain('garantía oficial de su fabricante');
     expect(html).toContain('contacto@yekora.mx');
     expect(html).toContain('492 942 1780');
   });
 
-  // T1.1: TiendaPaga ⟺ D (damaged, defective or wrong); ClientePaga ⟺ ¬D ∧ O (change of mind).
+  it.each([
+    [
+      'es-MX',
+      [
+        // T2.1 and T2.2: sixty days, the five of a purchase online and what is final sale.
+        'Tienes 60 días naturales a partir de la entrega para devolver un producto',
+        'dentro de los 5 días hábiles siguientes a la entrega física',
+        'corriendo a tu cargo los gastos de flete de retorno',
+        'salvo en los artículos de venta final',
+        'artículos de cuidado personal',
+        'primera capa térmica de contacto directo',
+        'productos de limpieza y mantenimiento técnico',
+        'artículos personalizados o hechos a medida',
+        'siempre que se informe antes de comprar',
+        'no anula tu garantía',
+        // T2.3: ninety days, the transport and the way after day sixty.
+        'garantía legal no menor a 90 días naturales',
+        'cubre los costos de transporte necesarios',
+        'a partir del día 61',
+        'para artículos de venta final con defecto de fábrica',
+      ],
+      ['30 días naturales', 'garantía oficial de su fabricante'],
+    ],
+    [
+      'en',
+      [
+        'You have 60 calendar days from delivery to return a product',
+        'within 5 business days following physical delivery',
+        'return shipping costs borne by you',
+        'except for final sale items',
+        'personal care products',
+        'direct-contact thermal base layers',
+        'technical cleaning and maintenance supplies',
+        'customized items',
+        'disclosed prior to purchase',
+        'does not waive your warranty',
+        'warranty of no less than 90 calendar days',
+        'covers necessary transportation costs',
+        'from day 61',
+        'final sale items with manufacturing defects',
+      ],
+      ['30 calendar days', 'official warranty. '],
+    ],
+  ] as const)(
+    'states the windows, the final sale and the warranty (FC 082 T2.1–T2.3): %s',
+    (locale, said, gone) => {
+      const html = show(locale);
+      for (const phrase of said) expect(html).toContain(phrase);
+      for (const phrase of gone) expect(html).not.toContain(phrase);
+    }
+  );
+
+  // T1.1: the store pays when the product failed or under warranty; the buyer when they changed
+  // their mind or used the five days.
   it('assigns the return shipping cost as truth table T1.1 says', () => {
-    const html = renderToStaticMarkup(<ShippingReturnsView locale="es-MX" />);
+    const html = show('es-MX');
     expect(html).toContain(
-      'Si el producto llegó dañado, defectuoso o no es el que pediste, YĒKORA cubre el envío de devolución'
+      'o se tramita bajo garantía, YĒKORA cubre íntegramente el transporte'
     );
     expect(html).toContain(
-      'Si lo devuelves por cambio de opinión, de preferencia o de talla, el envío de devolución corre por tu cuenta'
+      'por revocación legal de 5 días o por cambio voluntario de opinión, preferencia o talla, el envío de devolución corre por tu cuenta'
     );
   });
 
   it('is translated to English with the same rules', () => {
-    const html = renderToStaticMarkup(<ShippingReturnsView locale="en" />);
+    const html = show('en');
     expect(html).toMatch(/<h1[^>]*>Shipping and returns<\/h1>/);
-    expect(html).toContain('30 calendar days from delivery');
     expect(html).toContain(
       'within 10 business days after we receive the return'
     );
-    expect(html).toContain('YĒKORA covers the return shipping');
+    expect(html).toContain('YĒKORA fully covers transportation');
   });
 });

@@ -215,18 +215,20 @@ test('the shipping and returns policy is one footer click away in both languages
   await context.addCookies([
     { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
   ]);
-  for (const [home, link, path, heading] of [
+  for (const [home, link, path, heading, window] of [
     [
       '/',
       'Envíos y devoluciones',
       /\/envios-y-devoluciones\/$/,
       'Envíos y devoluciones',
+      '60 días naturales',
     ],
     [
       '/en/',
       'Shipping and returns',
       /\/en\/shipping-and-returns\/$/,
       'Shipping and returns',
+      '60 calendar days',
     ],
   ] as const) {
     await page.goto(home);
@@ -236,7 +238,8 @@ test('the shipping and returns policy is one footer click away in both languages
       .click();
     await expect(page).toHaveURL(path);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-    await expect(page.locator('main')).toContainText('30');
+    // FC 082: the return window the page states is the one the store applies.
+    await expect(page.locator('main')).toContainText(window);
   }
 });
 
