@@ -115,6 +115,7 @@ describe('the sections of invoicing (FC 077)', () => {
   it('opens «Datos para factura» to everyone and the queue only with invoices:read', () => {
     expect(canOpen(buyer, 'fiscal')).toBe(true);
     expect(canOpen(buyer, 'security')).toBe(true);
+    expect(canOpen(buyer, 'privacy')).toBe(true);
     expect(canOpen(buyer, 'invoicing')).toBe(false);
     const staff = { roles: ['staff_orders'], permissions: ['invoices:read'] };
     expect(canOpen(staff, 'invoicing')).toBe(true);

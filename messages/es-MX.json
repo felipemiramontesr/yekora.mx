@@ -942,6 +942,7 @@
       "profile": "Mi información",
       "admin": "Administración",
       "security": "Seguridad",
+      "privacy": "Privacidad",
       "payment-methods": "Métodos de pago"
     },
     "orders": {
@@ -2211,6 +2212,89 @@
         "INVALID_TOTP_CODE": "El código no es correcto. Revísalo e intenta de nuevo.",
         "INVALID_2FA_CODE": "El código no es correcto o ya se usó.",
         "STAFF_TOTP_MANDATORY_REJECT": "Tu cuenta no puede desactivar la verificación en dos pasos.",
+        "INVALID_REQUEST": "Revisa los datos: algún campo no tiene el formato correcto.",
+        "AUTH_UNAVAILABLE": "Las cuentas no están disponibles en este momento. Intenta más tarde.",
+        "SECOND_FACTOR_REQUIRED": "Tu cuenta necesita la verificación en dos pasos. Entra de nuevo para activarla.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Entra de nuevo.",
+        "rate_limited": "Demasiados intentos. Espera un minuto e intenta de nuevo.",
+        "offline": "Sin conexión. Revisa tu internet e intenta de nuevo.",
+        "timeout": "El servidor tardó demasiado en responder. Intenta de nuevo.",
+        "server": "Algo salió mal. Intenta de nuevo.",
+        "invalid": "Algo salió mal. Intenta de nuevo.",
+        "unknown": "Algo salió mal. Intenta de nuevo."
+      }
+    },
+    "privacy": {
+      "title": "Privacidad",
+      "loading": "Cargando…",
+      "working": "Un momento…",
+      "copy": {
+        "title": "Tus datos",
+        "intro": "Descarga un archivo con lo que guardamos de ti: perfil, domicilios, preferencias, datos fiscales, pedidos, devoluciones y facturas. No incluye contraseñas ni códigos.",
+        "button": "Descargar mis datos personales",
+        "preparing": "Preparando tu archivo…",
+        "done": "Tu archivo se descargó.",
+        "fileName": "yekora-datos-personales.json"
+      },
+      "consent": {
+        "title": "Correos de promoción",
+        "intro": "Los avisos de tus pedidos y de tu seguridad llegan siempre. Las promociones y novedades, solo si las activas.",
+        "label": "Recibir promociones y novedades",
+        "on": "Aceptaste recibirlas.",
+        "off": "No las recibes.",
+        "since": "Respuesta del {date}."
+      },
+      "correction": {
+        "title": "Corregir tus datos",
+        "intro": "Puedes corregir tus datos cuando quieras. El correo de la cuenta no se cambia.",
+        "profile": "Mi información y domicilios",
+        "fiscal": "Datos para factura"
+      },
+      "cancel": {
+        "title": "Cancelar mi cuenta",
+        "intro": "Borra tu cuenta de forma definitiva. Antes puedes descargar tus datos.",
+        "deleted": "Se borran tu acceso, tus domicilios, tus preferencias, tu tarjeta guardada y tus datos fiscales guardados. No se puede deshacer.",
+        "kept": "Tus pedidos y facturas anteriores se conservan durante 5 años por obligación fiscal, con tu nombre, correo y domicilio cifrados y sin cuenta.",
+        "staff": "Las cuentas del personal de la tienda no se cancelan aquí.",
+        "open": "Cancelar mi cuenta",
+        "dialogTitle": "¿Cancelar tu cuenta para siempre?",
+        "password": "Contraseña actual",
+        "showPassword": "Mostrar la contraseña actual",
+        "hidePassword": "Ocultar la contraseña actual",
+        "code": "Código de tu app o código de respaldo",
+        "phrase": "Escribe ELIMINAR MI CUENTA",
+        "confirm": "Sí, cancelar mi cuenta",
+        "keep": "Conservar mi cuenta",
+        "doneTitle": "Cuenta cancelada",
+        "done": "Cancelamos tu cuenta y te enviamos un correo de confirmación.",
+        "home": "Ir al inicio",
+        "fields": {
+          "code": {
+            "description": "Los 6 dígitos de tu app, o uno de tus códigos de respaldo de 8 dígitos.",
+            "example": "123456"
+          },
+          "phrase": {
+            "description": "En mayúsculas, para confirmar que quieres cancelarla.",
+            "example": "ELIMINAR MI CUENTA"
+          }
+        }
+      },
+      "stillOpen": {
+        "intro": "Todavía no se puede cancelar: tienes {list}. Cuando terminen, vuelve a intentarlo o escríbenos a contacto@yekora.mx.",
+        "orders": "pedidos sin entregar",
+        "returns": "una devolución abierta",
+        "invoices": "una factura pendiente"
+      },
+      "errors": {
+        "INACTIVE_ACCOUNT": "Tu cuenta no está activa.",
+        "EXPORT_RATE_LIMIT_EXCEEDED": "Ya descargaste tus datos 5 veces en la última hora. Intenta más tarde.",
+        "EXPORT_ASSEMBLY_FAILED": "No pudimos preparar tu archivo. Intenta más tarde.",
+        "INVALID_PREFERENCE_PAYLOAD": "Revisa los datos: algún campo no tiene el formato correcto.",
+        "PREFERENCE_PERSISTENCE_FAILED": "No pudimos guardar tu respuesta. Intenta de nuevo.",
+        "STAFF_ACCOUNT_CANCELLATION_FORBIDDEN": "Las cuentas del personal de la tienda no se cancelan aquí.",
+        "INVALID_CURRENT_PASSWORD": "La contraseña actual no es correcta.",
+        "INVALID_2FA_CODE": "El código no es correcto o ya se usó.",
+        "INVALID_CONFIRMATION_PHRASE": "Escribe ELIMINAR MI CUENTA tal como aparece.",
         "INVALID_REQUEST": "Revisa los datos: algún campo no tiene el formato correcto.",
         "AUTH_UNAVAILABLE": "Las cuentas no están disponibles en este momento. Intenta más tarde.",
         "SECOND_FACTOR_REQUIRED": "Tu cuenta necesita la verificación en dos pasos. Entra de nuevo para activarla.",

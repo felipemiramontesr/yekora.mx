@@ -942,6 +942,7 @@
       "profile": "My information",
       "admin": "Administration",
       "security": "Security",
+      "privacy": "Privacy",
       "payment-methods": "Payment methods"
     },
     "orders": {
@@ -2211,6 +2212,89 @@
         "INVALID_TOTP_CODE": "The code is not correct. Check it and try again.",
         "INVALID_2FA_CODE": "The code is not correct or was already used.",
         "STAFF_TOTP_MANDATORY_REJECT": "Your account cannot turn off two-step verification.",
+        "INVALID_REQUEST": "Check your details: a field does not have the right format.",
+        "AUTH_UNAVAILABLE": "Accounts are not available right now. Try again later.",
+        "SECOND_FACTOR_REQUIRED": "Your account needs two-step verification. Sign in again to turn it on.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "rate_limited": "Too many attempts. Wait a minute and try again.",
+        "offline": "You are offline. Check your connection and try again.",
+        "timeout": "The server took too long to answer. Try again.",
+        "server": "Something went wrong. Try again.",
+        "invalid": "Something went wrong. Try again.",
+        "unknown": "Something went wrong. Try again."
+      }
+    },
+    "privacy": {
+      "title": "Privacy",
+      "loading": "Loading…",
+      "working": "One moment…",
+      "copy": {
+        "title": "Your data",
+        "intro": "Download a file with what we keep about you: profile, addresses, preferences, tax data, orders, returns and invoices. It holds no passwords or codes.",
+        "button": "Download my personal data",
+        "preparing": "Preparing your file…",
+        "done": "Your file was downloaded.",
+        "fileName": "yekora-personal-data.json"
+      },
+      "consent": {
+        "title": "Promotional e-mail",
+        "intro": "Notices about your orders and your security always arrive. Promotions and news only if you turn them on.",
+        "label": "Receive promotions and news",
+        "on": "You agreed to receive them.",
+        "off": "You do not receive them.",
+        "since": "Answered on {date}."
+      },
+      "correction": {
+        "title": "Correct your data",
+        "intro": "You can correct your data at any time. The e-mail of the account does not change.",
+        "profile": "My details and addresses",
+        "fiscal": "Invoice data"
+      },
+      "cancel": {
+        "title": "Cancel my account",
+        "intro": "Deletes your account for good. You can download your data first.",
+        "deleted": "Your sign-in, your addresses, your preferences, your saved card and your saved tax data are deleted. This cannot be undone.",
+        "kept": "Your past orders and invoices are kept for 5 years as the tax law requires, with your name, e-mail and address encrypted and without an account.",
+        "staff": "Accounts of the store staff are not cancelled here.",
+        "open": "Cancel my account",
+        "dialogTitle": "Cancel your account for good?",
+        "password": "Current password",
+        "showPassword": "Show the current password",
+        "hidePassword": "Hide the current password",
+        "code": "Code of your app or backup code",
+        "phrase": "Type ELIMINAR MI CUENTA",
+        "confirm": "Yes, cancel my account",
+        "keep": "Keep my account",
+        "doneTitle": "Account cancelled",
+        "done": "We cancelled your account and sent you a confirmation e-mail.",
+        "home": "Go to the home page",
+        "fields": {
+          "code": {
+            "description": "The 6 digits of your app, or one of your 8-digit backup codes.",
+            "example": "123456"
+          },
+          "phrase": {
+            "description": "In capital letters, to confirm you want to cancel it.",
+            "example": "ELIMINAR MI CUENTA"
+          }
+        }
+      },
+      "stillOpen": {
+        "intro": "It cannot be cancelled yet: you have {list}. When they are done, try again or write to contacto@yekora.mx.",
+        "orders": "orders not delivered yet",
+        "returns": "an open return",
+        "invoices": "a pending invoice"
+      },
+      "errors": {
+        "INACTIVE_ACCOUNT": "Your account is not active.",
+        "EXPORT_RATE_LIMIT_EXCEEDED": "You downloaded your data 5 times in the last hour. Try later.",
+        "EXPORT_ASSEMBLY_FAILED": "We could not prepare your file. Try later.",
+        "INVALID_PREFERENCE_PAYLOAD": "Check your details: a field does not have the right format.",
+        "PREFERENCE_PERSISTENCE_FAILED": "We could not store your answer. Try again.",
+        "STAFF_ACCOUNT_CANCELLATION_FORBIDDEN": "Accounts of the store staff are not cancelled here.",
+        "INVALID_CURRENT_PASSWORD": "The current password is not correct.",
+        "INVALID_2FA_CODE": "The code is not correct or was already used.",
+        "INVALID_CONFIRMATION_PHRASE": "Type ELIMINAR MI CUENTA exactly as shown.",
         "INVALID_REQUEST": "Check your details: a field does not have the right format.",
         "AUTH_UNAVAILABLE": "Accounts are not available right now. Try again later.",
         "SECOND_FACTOR_REQUIRED": "Your account needs two-step verification. Sign in again to turn it on.",

@@ -180,6 +180,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
       fiscal: 'datos-fiscales',
       invoicing: 'facturacion',
       security: 'seguridad',
+      privacy: 'privacidad',
     });
     expect(CATALOG_SECTIONS).toEqual([
       'productos',

@@ -99,6 +99,8 @@ test('every sub-path of the account area answers its own page', async ({
     ['/cuenta/datos/', 'Mi cuenta'],
     ['/cuenta/seguridad/', 'Mi cuenta'],
     ['/en/account/seguridad/', 'My account'],
+    ['/cuenta/privacidad/', 'Mi cuenta'],
+    ['/en/account/privacidad/', 'My account'],
     ['/cuenta/metodos-pago/', 'Mi cuenta'],
     ['/cuenta/administracion/', 'Mi cuenta'],
     ['/cuenta/usuarios/', 'Mi cuenta'],
