@@ -92,6 +92,14 @@ export async function syncHeaderUser(): Promise<void> {
  */
 export async function signOutFromHeader(): Promise<void> {
   await logout();
+  forgetSession();
+}
+
+/**
+ * Forgets who was signed in, when the session already ended at the API (a cancelled account,
+ * FC 080): every control falls back to the signed-out state at once.
+ */
+export function forgetSession(): void {
   clearSessionFirstName();
   publish(null);
 }

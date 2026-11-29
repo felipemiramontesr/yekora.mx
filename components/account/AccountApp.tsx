@@ -111,6 +111,16 @@ const AccountSecurity = dynamic<{
   ssr: false,
 });
 
+/** «Privacidad» of the account, in its own chunk (FC 080). */
+const AccountPrivacy = dynamic<{
+  messages: Messages['account'];
+  locale: Locale;
+  area: string;
+  onNavigate: (view: AccountView) => void;
+}>(() => import('./AccountPrivacy').then((module) => module.AccountPrivacy), {
+  ssr: false,
+});
+
 /** The point of sale, in its own chunk (FC 076): only the counter staff opens it. */
 const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
   () =>
@@ -546,12 +556,13 @@ function Dashboard({
         </p>
       </div>
       {tab === 'profile' && (
-        // The two sections of «Mi información» that have an address of their own (FC 077, FC 079).
+        // The sections of «Mi información» with an address of their own (FC 077, FC 079, FC 080).
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           {(
             [
               ['fiscal', texts.account.fiscal.title],
               ['security', texts.account.security.title],
+              ['privacy', texts.account.privacy.title],
             ] as const
           ).map(([section, label]) => {
             const target = { tab: section, orderNumber: null };
@@ -573,6 +584,14 @@ function Dashboard({
       )}
       {tab === 'security' && (
         <AccountSecurity messages={texts.account} locale={locale} user={user} />
+      )}
+      {tab === 'privacy' && (
+        <AccountPrivacy
+          messages={texts.account}
+          locale={locale}
+          area={area}
+          onNavigate={onNavigate}
+        />
       )}
       {tab === 'fiscal' && (
         <AccountFiscalProfile

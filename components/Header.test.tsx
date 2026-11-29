@@ -125,7 +125,12 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
   'components/account/AccountApp.tsx': {
     count: 1,
     reason:
-      'the links to «Datos para factura» and «Seguridad» (FC 077, FC 079): their own paths (Apache fallback, no export), changed without a reload',
+      'the links to «Datos para factura», «Seguridad» and «Privacidad» (FC 077, FC 079, FC 080): their own paths (Apache fallback, no export), changed without a reload',
+  },
+  'components/account/AccountPrivacy.tsx': {
+    count: 1,
+    reason:
+      'the links to where each datum is corrected (FC 080): inside the area, changed without a reload',
   },
   'components/account/AccountSecurity.tsx': {
     count: 1,

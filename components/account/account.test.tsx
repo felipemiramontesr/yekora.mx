@@ -109,6 +109,10 @@ vi.mock('@/lib/api/accountSecurityClient', () => {
     readTwoFactor: nothing,
   };
 });
+vi.mock('@/lib/api/accountPrivacyClient', () => ({
+  // The section reads the consent on opening; here it only has to appear.
+  readPreferences: async () => ({ ok: false, reason: 'offline' }),
+}));
 vi.mock('@/lib/api/posClient', () => ({
   readShift: vi.fn(),
   openTill: vi.fn(),
@@ -2065,6 +2069,24 @@ describe('point of sale in the area (FC 076 F4)', () => {
     renderApp();
     await screen.findByText(/Hola, /);
     expect(readShift).not.toHaveBeenCalled();
+  });
+});
+
+describe('privacy in the area (FC 080 F3)', () => {
+  it('goes from the data of the account to «Privacidad» without reloading', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    fireEvent.click(
+      await screen.findByRole('link', { name: account.privacy.title })
+    );
+    expect(globalThis.location.pathname).toBe('/cuenta/privacidad/');
+    await screen.findByRole('region', { name: account.privacy.copy.title });
+    expect(
+      screen
+        .getByText(account.dashboard.privacy, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
   });
 });
 

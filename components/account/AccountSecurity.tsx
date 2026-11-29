@@ -2,13 +2,10 @@
 
 import qrcode from 'qrcode-generator';
 import {
-  type ReactNode,
   type SubmitEvent,
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
-  useRef,
   useState,
 } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -31,11 +28,13 @@ import {
 } from '@/lib/api/accountSecurityClient';
 import { fill } from '@/lib/catalog/format';
 import { TextField } from '../ui/TextField';
+import { FormAlert } from './AccountForms';
 import {
   NewPasswordFields,
   newPasswordReady,
   PasswordField,
 } from './PasswordFields';
+import { Card, Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 
 /** `account.security` texts. */
 type Texts = Messages['account']['security'];
@@ -66,10 +65,6 @@ interface CardContext {
   say: (text: string) => void;
   fail: (reason: SecurityFailure) => void;
 }
-
-const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60';
-const LINK = 'tap-target self-start underline underline-offset-4';
 
 /** The browsers and systems a `User-Agent` is named by; the first match wins. */
 const BROWSERS = [
@@ -103,77 +98,6 @@ function moment(value: string, locale: Locale): string {
     timeStyle: 'short',
     timeZone: 'America/Mexico_City',
   }).format(new Date(value));
-}
-
-/** One card of the section, named by its heading. */
-function Card({
-  title,
-  children,
-}: Readonly<{ title: string; children: ReactNode }>) {
-  const id = useId();
-  return (
-    <section
-      aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-4 rounded-lg border border-petroleo/20 p-4"
-    >
-      <h2 id={id} className="text-lg font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-/**
- * A native modal `<dialog>` (WCAG 2.1 AA, FC 079 T0.5): the browser traps the focus inside and
- * returns it on closing, and Escape closes it, except where closing would lose what is shown once.
- */
-function Modal({
-  title,
-  onClose,
-  keep,
-  children,
-}: Readonly<{
-  title: string;
-  onClose: () => void;
-  /** True while Escape must not close it (the backup codes). */
-  keep?: boolean;
-  children: ReactNode;
-}>) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  // A layout effect: its cleanup runs while the dialog is still in the page.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    // Closing, rather than only removing it, gives the focus back to what opened it.
-    return () => element?.close();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!keep) onClose();
-      }}
-      className="m-auto max-h-[calc(100%-2rem)] w-[min(28rem,calc(100%-2rem))] flex-col gap-4 overflow-y-auto rounded-lg border border-petroleo/30 bg-white p-5 text-petroleo open:flex backdrop:bg-petroleo/60"
-    >
-      <h3 id={id} className="text-lg font-semibold">
-        {title}
-      </h3>
-      {children}
-    </dialog>
-  );
-}
-
-/** A refusal inside a form or a dialog, announced at once. */
-function Alert({ text }: Readonly<{ text: string | null }>) {
-  return text ? (
-    <p role="alert" className="font-medium text-red-800">
-      {text}
-    </p>
-  ) : null;
 }
 
 /** Card 1: the change of password, with the live list of the rules (FC 042). */
@@ -224,7 +148,7 @@ function PasswordCard({
     <Card title={texts.password.title}>
       <p className="text-petroleo/80">{texts.password.intro}</p>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <Alert text={error} />
+        <FormAlert text={error} />
         <PasswordField
           id={`${base}-current`}
           label={texts.password.current}
@@ -253,7 +177,11 @@ function PasswordCard({
           texts={messages.password}
           exampleLabel={messages.exampleLabel}
         />
-        <button type="submit" disabled={!ready || busy} className={BUTTON}>
+        <button
+          type="submit"
+          disabled={!ready || busy}
+          className={SECTION_BUTTON}
+        >
           {busy ? texts.working : texts.password.submit}
         </button>
       </form>
@@ -346,7 +274,7 @@ function SessionsCard({
                     )
                   }
                   aria-label={`${texts.sessions.close}: ${deviceName(session.userAgent, texts.unknownDevice)}, ${moment(session.createdAt, context.locale)}`}
-                  className={LINK}
+                  className={SECTION_LINK}
                 >
                   {texts.sessions.close}
                 </button>
@@ -362,7 +290,7 @@ function SessionsCard({
           onClick={() =>
             void run(closeOtherSessions, texts.sessions.closedOthers)
           }
-          className={BUTTON}
+          className={SECTION_BUTTON}
         >
           {texts.sessions.closeOthers}
         </button>
@@ -408,7 +336,7 @@ function DevicesCard({
                 void run(() => forgetDevice(device.id), texts.devices.forgotten)
               }
               aria-label={`${texts.devices.forget}: ${deviceName(device.userAgent, texts.unknownDevice)}, ${moment(device.createdAt, locale)}`}
-              className={LINK}
+              className={SECTION_LINK}
             >
               {texts.devices.forget}
             </button>
@@ -420,7 +348,7 @@ function DevicesCard({
           type="button"
           disabled={busy}
           onClick={() => void run(forgetAllDevices, texts.devices.forgottenAll)}
-          className={BUTTON}
+          className={SECTION_BUTTON}
         >
           {texts.devices.forgetAll}
         </button>
@@ -458,7 +386,7 @@ function Codes({
           </li>
         ))}
       </ul>
-      <button type="button" onClick={onClose} className={BUTTON}>
+      <button type="button" onClick={onClose} className={SECTION_BUTTON}>
         {backup.continue}
       </button>
     </Modal>
@@ -507,11 +435,11 @@ function EnableDialog({
       <code className="rounded-md bg-arena/40 px-3 py-2 font-mono break-all">
         {secret.secret}
       </code>
-      <a href={secret.otpauthUri} className={LINK}>
+      <a href={secret.otpauthUri} className={SECTION_LINK}>
         {messages.enroll.openApp}
       </a>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <Alert text={error} />
+        <FormAlert text={error} />
         <TextField
           id={`${base}-code`}
           label={messages.enroll.label}
@@ -529,11 +457,11 @@ function EnableDialog({
           <button
             type="submit"
             disabled={busy || !/^\d{6}$/.test(code)}
-            className={BUTTON}
+            className={SECTION_BUTTON}
           >
             {busy ? texts.working : messages.enroll.submit}
           </button>
-          <button type="button" onClick={onClose} className={LINK}>
+          <button type="button" onClick={onClose} className={SECTION_LINK}>
             {texts.cancel}
           </button>
         </div>
@@ -589,7 +517,7 @@ function ConfirmDialog({
     <Modal title={words.title} onClose={onClose}>
       <p>{words.text}</p>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <Alert text={error} />
+        <FormAlert text={error} />
         <PasswordField
           id={`${base}-password`}
           label={texts.password.current}
@@ -619,10 +547,14 @@ function ConfirmDialog({
           />
         )}
         <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={busy || !ready} className={BUTTON}>
+          <button
+            type="submit"
+            disabled={busy || !ready}
+            className={SECTION_BUTTON}
+          >
             {busy ? texts.working : words.submit}
           </button>
-          <button type="button" onClick={onClose} className={LINK}>
+          <button type="button" onClick={onClose} className={SECTION_LINK}>
             {texts.cancel}
           </button>
         </div>
@@ -680,7 +612,7 @@ function TwoFactorCard({
               <button
                 type="button"
                 onClick={() => setOpen({ kind: 'codes' })}
-                className={BUTTON}
+                className={SECTION_BUTTON}
               >
                 {words.codes.open}
               </button>
@@ -688,7 +620,7 @@ function TwoFactorCard({
                 <button
                   type="button"
                   onClick={() => setOpen({ kind: 'disable' })}
-                  className={LINK}
+                  className={SECTION_LINK}
                 >
                   {words.disable.open}
                 </button>
@@ -700,7 +632,7 @@ function TwoFactorCard({
               type="button"
               aria-disabled={busy}
               onClick={() => void start()}
-              className={`${BUTTON} aria-disabled:opacity-60`}
+              className={`${SECTION_BUTTON} aria-disabled:opacity-60`}
             >
               {words.enable}
             </button>
