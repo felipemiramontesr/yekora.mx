@@ -92,7 +92,7 @@
   },
   "legal": {
     "updatedLabel": "Last updated",
-    "updated": "November 27, 2026",
+    "updated": "November 28, 2026",
     "privacy": {
       "metaTitle": "Privacy notice | YĒKORA",
       "title": "Privacy notice and personal data handling",
@@ -115,7 +115,7 @@
           "title": "Purposes",
           "paragraphs": [
             "Primary purposes, needed for our relationship with you: process, charge and deliver your order; contact you about it; handle exchanges, returns and warranties; meet legal and tax obligations; show you the content in the language of the page you visit; remember that you read the cookie notice; keep the products you add to your pack in your browser, and protect the site against misuse.",
-            "Secondary purposes: none. We do not use your data for advertising, commercial profiling or analytics."
+            "Secondary purposes: sending commercial communications, promotions and news about our products, entirely optional and subject to your express opt-in consent, which you can grant or withdraw at any time in My account › Privacy (where it remains disabled by default) or by sending a request to contacto@yekora.mx. It does not condition your purchases or the provision of our services. We do not use your data for commercial profiling or analytics."
           ]
         },
         {
@@ -130,15 +130,16 @@
           "title": "Security and retention",
           "paragraphs": [
             "We store your name, email, phone and address encrypted (AES-256-GCM) in our database, with keys used only for that purpose. To find your orders we use a cryptographic fingerprint of your email, not the readable email.",
-            "We keep each order's data for as long as needed to fulfill it, handle warranties and returns and meet our legal and tax obligations; after that we delete it."
+            "We keep the books, records, correspondence, contracts and vouchers of each commercial transaction for a minimum statutory period of 10 years pursuant to Articles 38, 46 and 49 of the Mexican Commercial Code and Article 30 of the Federal Fiscal Code, to handle warranties, inquiries and legal requirements; after that they will be deleted."
           ]
         },
         {
           "title": "ARCO rights and withdrawal of consent",
           "paragraphs": [
-            "You can exercise your rights of Access, Rectification, Cancellation and Opposition, withdraw your consent or limit the use of your data by sending a request to contacto@yekora.mx.",
-            "Your request must include your name, a way to reply to you, a document proving your identity or that of your representative, and a clear description of the data and the right you want to exercise. We will reply within the time limits set by law.",
-            "For a saved card, you can unlink it yourself in My account › Payment methods or ask us by email to delete the link to your customer at Stripe. Your previous orders are kept for our tax obligations."
+            "You may exercise your rights of Access, Rectification, Cancellation, and Opposition (ARCO), limit the use or disclosure of your data, or withdraw your consent directly from your account or by email request.",
+            "From your account: in the section My account › Privacy you can download a structured copy of your primary data in JSON format (Access, subject to a technical limit of up to 5 downloads per hour), toggle promotional communications (Opposition), access guided links to update your contact and billing details (Rectification), or request the permanent and irreversible cancellation of your account and erasure of data (Cancellation), provided there are no active in-progress orders, open returns, or pending invoices. Account cancellation does not apply to staff or administrative accounts with operational records in the system.",
+            "By email: you can submit a formal request to contacto@yekora.mx providing your full name, reply contact details, proof of identity or legal representation, and a clear description of the right you wish to exercise. In compliance with the law, we will respond within a maximum of 20 business days and, if applicable, execute the request within the following 15 business days.",
+            "Saved card and transaction records: you can unlink your saved card at any time in My account › Payment methods; furthermore, cancelling your account automatically deletes your customer record at Stripe in the background. Previous order and invoice records are kept encrypted and without an account for the mandatory statutory retention period."
           ]
         },
         {
@@ -2254,7 +2255,7 @@
         "title": "Cancel my account",
         "intro": "Deletes your account for good. You can download your data first.",
         "deleted": "Your sign-in, your addresses, your preferences, your saved card and your saved tax data are deleted. This cannot be undone.",
-        "kept": "Your past orders and invoices are kept for 5 years as the tax law requires, with your name, e-mail and address encrypted and without an account.",
+        "kept": "Your past orders and invoices are kept for at least 10 years as required by commercial and tax laws, with your name, e-mail and address encrypted and without an account.",
         "staff": "Accounts of the store staff are not cancelled here.",
         "open": "Cancel my account",
         "dialogTitle": "Cancel your account for good?",

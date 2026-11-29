@@ -18,6 +18,50 @@ describe('LegalView', () => {
     expect(html).not.toContain('<table');
   });
 
+  it.each([
+    [
+      'es-MX',
+      [
+        'Finalidades secundarias: envío de comunicaciones comerciales',
+        'enteramente voluntario',
+        'permanece desactivado por defecto',
+        'No usamos tus datos para perfiles comerciales ni analítica',
+        'por un plazo mínimo de 10 años',
+        'artículos 38, 46 y 49 del Código de Comercio',
+        'Mi cuenta › Privacidad',
+        '20 días hábiles',
+        '15 días hábiles',
+        '28 de noviembre de 2026',
+      ],
+      ['Finalidades secundarias: ninguna', '5 años', 'después los eliminamos'],
+    ],
+    [
+      'en',
+      [
+        'Secondary purposes: sending commercial communications',
+        'entirely optional',
+        'remains disabled by default',
+        'We do not use your data for commercial profiling or analytics',
+        'minimum statutory period of 10 years',
+        'Articles 38, 46 and 49 of the Mexican Commercial Code',
+        'My account › Privacy',
+        '20 business days',
+        '15 business days',
+        'November 28, 2026',
+      ],
+      ['Secondary purposes: none', '5 years', 'after that we delete it'],
+    ],
+  ] as const)(
+    'privacy notice states the optional purpose, the self-service rights and ten years (FC 081 T2.1, T2.2): %s',
+    (locale, said, gone) => {
+      const html = renderToStaticMarkup(
+        <LegalView locale={locale} document="privacy" />
+      );
+      for (const phrase of said) expect(html).toContain(phrase);
+      for (const phrase of gone) expect(html).not.toContain(phrase);
+    }
+  );
+
   it('cookie policy lists exactly the technical cookies the site sets', () => {
     const html = renderToStaticMarkup(
       <LegalView locale="es-MX" document="cookies" />

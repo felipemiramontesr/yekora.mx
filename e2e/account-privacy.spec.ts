@@ -74,7 +74,9 @@ test('cancels the account and leaves the person signed out (FC 080 T1.3b)', asyn
   await mockAccountApi(page, { signedIn: 'buyer' });
   await openPrivacy(page);
   const dialog = await fillCancellation(page);
-  await expect(dialog.getByText(/se conservan durante 5 años/)).toBeVisible();
+  await expect(
+    dialog.getByText(/se conservan durante al menos 10 años/)
+  ).toBeVisible();
   await dialog.getByRole('button', { name: 'Sí, cancelar mi cuenta' }).click();
   await expect(
     page.getByText('Cancelamos tu cuenta y te enviamos un correo')

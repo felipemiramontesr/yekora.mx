@@ -92,7 +92,7 @@
   },
   "legal": {
     "updatedLabel": "Última actualización",
-    "updated": "27 de noviembre de 2026",
+    "updated": "28 de noviembre de 2026",
     "privacy": {
       "metaTitle": "Aviso de privacidad | YĒKORA",
       "title": "Aviso de privacidad y manejo de datos personales",
@@ -115,7 +115,7 @@
           "title": "Finalidades",
           "paragraphs": [
             "Finalidades primarias, necesarias para la relación contigo: procesar, cobrar y entregar tu pedido; contactarte sobre él; atender cambios, devoluciones y garantías; cumplir obligaciones legales y fiscales; mostrarte el contenido en el idioma de la página que visitas; recordar que ya leíste el aviso de cookies; conservar en tu navegador los productos que agregas a tu mochila, y proteger el sitio frente a usos indebidos.",
-            "Finalidades secundarias: ninguna. No usamos tus datos para publicidad, perfiles comerciales ni analítica."
+            "Finalidades secundarias: envío de comunicaciones comerciales, promociones y novedades sobre nuestros productos, enteramente voluntario y sujeto a tu consentimiento expreso (opt-in), el cual puedes otorgar o revocar en cualquier momento desde Mi cuenta › Privacidad (donde permanece desactivado por defecto) o enviando una solicitud a contacto@yekora.mx. No condiciona tus compras ni la prestación del servicio. No usamos tus datos para perfiles comerciales ni analítica."
           ]
         },
         {
@@ -130,15 +130,16 @@
           "title": "Seguridad y conservación",
           "paragraphs": [
             "Guardamos tu nombre, correo, teléfono y dirección cifrados (AES-256-GCM) en nuestra base de datos, con llaves exclusivas para ese fin. Para localizar tus pedidos usamos una huella criptográfica de tu correo, no el correo legible.",
-            "Conservamos los datos de cada pedido el tiempo necesario para cumplirlo, atender garantías y devoluciones y cumplir nuestras obligaciones legales y fiscales; después los eliminamos."
+            "Conservamos los libros, registros, correspondencia, contratos y comprobantes de cada operación mercantil por un plazo mínimo de 10 años conforme a los artículos 38, 46 y 49 del Código de Comercio y al artículo 30 del Código Fiscal de la Federación, para atender garantías, aclaraciones y requerimientos legales; concluido dicho plazo legal, se eliminan."
           ]
         },
         {
           "title": "Derechos ARCO y revocación del consentimiento",
           "paragraphs": [
-            "Puedes ejercer tus derechos de Acceso, Rectificación, Cancelación y Oposición, revocar tu consentimiento o limitar el uso de tus datos enviando una solicitud a contacto@yekora.mx.",
-            "Tu solicitud debe incluir tu nombre, un medio para responderte, el documento que acredite tu identidad o la de tu representante, una descripción clara de los datos y del derecho que quieres ejercer. Te responderemos en los plazos que establece la ley.",
-            "Para una tarjeta guardada, puedes desvincularla tú mismo en Mi cuenta › Métodos de pago o pedirnos por correo que eliminemos el vínculo con tu cliente en Stripe. Tus pedidos anteriores se conservan por nuestras obligaciones fiscales."
+            "Puedes ejercer tus derechos de Acceso, Rectificación, Cancelación y Oposición (ARCO), limitar el uso o divulgación de tus datos o revocar tu consentimiento directamente desde tu cuenta o mediante solicitud por correo electrónico.",
+            "Desde tu cuenta: en la sección Mi cuenta › Privacidad puedes descargar en formato JSON una copia estructurada de tus datos principales (Acceso, con un límite técnico de hasta 5 descargas por hora), activar o revocar las promociones (Oposición), acceder a los enlaces guiados para corregir tu información de contacto y fiscal (Rectificación), o solicitar la cancelación definitiva e irreversible de tu cuenta y supresión de datos (Cancelación), siempre que no mantengas pedidos en curso, devoluciones abiertas ni facturas pendientes. La cancelación de cuenta no aplica al personal administrativo u operativo con historial en el sistema.",
+            "Por correo electrónico: puedes enviar una solicitud formal a contacto@yekora.mx indicando tu nombre completo, medio de contacto para responderte, documento que acredite tu identidad o representación legal, y la descripción clara del derecho que deseas ejercer. Conforme a la ley, responderemos en un plazo máximo de 20 días hábiles y, de ser procedente, haremos efectiva la solicitud dentro de los 15 días hábiles siguientes.",
+            "Tarjeta guardada y comprobantes de operaciones: puedes desvincular tu tarjeta guardada en cualquier momento en Mi cuenta › Métodos de pago; además, cancelar tu cuenta elimina automáticamente tu registro de cliente en Stripe en segundo plano. Los registros de pedidos y facturas anteriores se conservan cifrados y sin cuenta durante el plazo legal obligatorio."
           ]
         },
         {
@@ -2254,7 +2255,7 @@
         "title": "Cancelar mi cuenta",
         "intro": "Borra tu cuenta de forma definitiva. Antes puedes descargar tus datos.",
         "deleted": "Se borran tu acceso, tus domicilios, tus preferencias, tu tarjeta guardada y tus datos fiscales guardados. No se puede deshacer.",
-        "kept": "Tus pedidos y facturas anteriores se conservan durante 5 años por obligación fiscal, con tu nombre, correo y domicilio cifrados y sin cuenta.",
+        "kept": "Tus pedidos y facturas anteriores se conservan durante al menos 10 años por obligación legal y mercantil, con tu nombre, correo y domicilio cifrados y sin cuenta.",
         "staff": "Las cuentas del personal de la tienda no se cancelan aquí.",
         "open": "Cancelar mi cuenta",
         "dialogTitle": "¿Cancelar tu cuenta para siempre?",
