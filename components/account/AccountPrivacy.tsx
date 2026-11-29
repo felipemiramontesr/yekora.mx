@@ -375,7 +375,9 @@ function CancelCard({
 /**
  * «Privacidad» of the account area (FC 080 F3, T0.5): the copy of one's data, the consent to
  * marketing mail, where to correct a datum and the cancellation of the account. Once cancelled,
- * the page forgets who was signed in and only offers the way back to the store.
+ * the page says so and only offers the way back to the store; who was signed in is forgotten on
+ * leaving that message, because forgetting it at once would swap the area for the sign-in form
+ * before the person read anything.
  *
  * @param messages - `account` texts.
  * @param locale - Language of the page.
@@ -396,15 +398,19 @@ export function AccountPrivacy({
   const texts = messages.privacy;
   const [cancelled, setCancelled] = useState(false);
 
+  // Leaving the message by any way inside the page also forgets who was signed in.
+  useEffect(() => (cancelled ? forgetSession : undefined), [cancelled]);
+
   if (cancelled) {
     return (
       <Card title={texts.cancel.doneTitle}>
         <output className="block">{texts.cancel.done}</output>
         <button
           type="button"
-          onClick={() =>
-            globalThis.location.assign(locale === 'en' ? '/en/' : '/')
-          }
+          onClick={() => {
+            forgetSession();
+            globalThis.location.assign(locale === 'en' ? '/en/' : '/');
+          }}
           className={SECTION_BUTTON}
         >
           {texts.cancel.home}
@@ -418,13 +424,7 @@ export function AccountPrivacy({
       <CopyCard texts={texts} />
       <ConsentCard texts={texts} locale={locale} />
       <CorrectionCard texts={texts} area={area} onNavigate={onNavigate} />
-      <CancelCard
-        messages={messages}
-        onCancelled={() => {
-          setCancelled(true);
-          forgetSession();
-        }}
-      />
+      <CancelCard messages={messages} onCancelled={() => setCancelled(true)} />
     </div>
   );
 }

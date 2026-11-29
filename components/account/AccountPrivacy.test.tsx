@@ -228,9 +228,14 @@ describe('cancelling the account (FC 080 T1.3b, T2.7)', () => {
       currentPassword: TYPED,
       confirmationPhrase: PHRASE,
     });
-    expect(forgetSession).toHaveBeenCalledOnce();
+    // Not yet: forgetting it now would swap the area for the sign-in form.
+    expect(forgetSession).not.toHaveBeenCalled();
     press(cancel().home);
+    expect(forgetSession).toHaveBeenCalledOnce();
     expect(assign).toHaveBeenCalledWith('/');
+    // Leaving the message any other way forgets it too.
+    cleanup();
+    expect(forgetSession).toHaveBeenCalledTimes(2);
   });
 
   it('asks the second factor of an account that has it, and goes home in English', async () => {

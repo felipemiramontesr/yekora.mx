@@ -674,6 +674,74 @@ function answerSecurity(route: Route, security: E2eSecurity, current: string) {
   });
 }
 
+/** What can keep an emulated account from being cancelled (FC 080). */
+export interface E2eStillOpen {
+  hasActiveOrders: boolean;
+  hasOpenReturns: boolean;
+  hasPendingInvoices: boolean;
+}
+
+/** The privacy of the emulated account (FC 080). */
+interface Privacy {
+  consentedAt: string | null;
+  marketingOptIn: boolean;
+  stillOpen: E2eStillOpen | null;
+}
+
+/** The section «Privacidad»: the copy, the consent and the cancellation, which ends the session. */
+function answerPrivacy(route: Route, privacy: Privacy, security: E2eSecurity) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  const { marketingOptIn, consentedAt } = privacy;
+  const preferences = { marketingOptIn, consentedAt };
+  if (path.endsWith('/export')) {
+    return json(route, 200, {
+      generatedAt: OPENED,
+      profile: { email: 'ana@example.test', fullName: 'Ana E2E' },
+      addresses: [],
+      preferences,
+      fiscal: null,
+      orders: [{ orderNumber: E2E_ORDER }],
+      returns: [],
+      invoices: [],
+      security: {
+        twoFactorEnabled: security.twoFactor,
+        openSessions: security.sessions.length,
+        rememberedDevices: security.devices.length,
+      },
+    });
+  }
+  if (path.endsWith('/preferences')) {
+    if (request.method() === 'GET') return json(route, 200, preferences);
+    const body = request.postDataJSON() as { marketingOptIn: boolean };
+    privacy.marketingOptIn = body.marketingOptIn;
+    privacy.consentedAt = OPENED;
+    return json(route, 200, {
+      success: true,
+      marketingOptIn: privacy.marketingOptIn,
+      consentedAt: OPENED,
+    });
+  }
+  if (privacy.stillOpen !== null) {
+    return json(route, 400, {
+      type: 'about:blank',
+      title: 'Something of this account is still open',
+      status: 400,
+      detail: 'PENDING_OPERATIONS_ACTIVE',
+      ...privacy.stillOpen,
+    });
+  }
+  const body = request.postDataJSON() as { currentPassword: string };
+  if (body.currentPassword !== security.password) {
+    return problem(route, 400, 'INVALID_CURRENT_PASSWORD');
+  }
+  security.sessions = [];
+  return json(route, 200, {
+    success: true,
+    message: 'ACCOUNT_CANCELLED_SUCCESSFULLY',
+  });
+}
+
 /** One saved card as the API shows it: brand, last four digits and expiry, nothing else (FC 054). */
 export interface E2eCard {
   id: string;
@@ -851,6 +919,8 @@ export async function mockAccountApi(
     security?: E2eSecurity;
     /** Which of its sessions this page is; closing it elsewhere signs the page out. */
     session?: string;
+    /** What keeps the account from being cancelled; nothing by default (FC 080). */
+    stillOpen?: E2eStillOpen;
   } = {}
 ): Promise<void> {
   let user: Persona | null = options.signedIn ?? null;
@@ -871,6 +941,11 @@ export async function mockAccountApi(
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
+  const privacy: Privacy = {
+    marketingOptIn: false,
+    consentedAt: null,
+    stillOpen: options.stillOpen ?? null,
+  };
   const invoicing: Invoicing = { profile: null, request: null, status: null };
   const shippingStates = SHIPPING_STATES.map((state) => ({ ...state }));
   const shippingConfig: { free: boolean; threshold: number | null } = {
@@ -922,6 +997,9 @@ export async function mockAccountApi(
       }
       if (user !== null && !security.sessions.includes(session)) user = null;
       const path = new URL(route.request().url()).pathname;
+      if (user !== null && path.startsWith('/v1/account/privacy/')) {
+        return answerPrivacy(route, privacy, security);
+      }
       if (user !== null && SECURITY_PATH.test(path)) {
         return answerSecurity(route, security, session);
       }
