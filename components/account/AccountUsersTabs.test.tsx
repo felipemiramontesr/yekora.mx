@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { recoverCustomer2fa } from '@/lib/api/accountSecurityClient';
 import type { RoleView } from '@/lib/account/staffTypes';
 import {
   createStaffRole,
@@ -27,7 +28,12 @@ vi.mock('@/lib/api/staffClient', () => ({
   updateStaffRole: vi.fn(),
 }));
 
+vi.mock('@/lib/api/accountSecurityClient', () => ({
+  recoverCustomer2fa: vi.fn(),
+}));
+
 const api = {
+  recover: vi.mocked(recoverCustomer2fa),
   users: vi.mocked(listStaffUsers),
   roles: vi.mocked(listStaffRoles),
   create: vi.mocked(createStaffRole),
@@ -98,7 +104,14 @@ async function open(owner: boolean, tab?: string) {
   if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }));
 }
 
+// jsdom has no <dialog> methods: they only open and close it, as the browser does.
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   vi.clearAllMocks();
 });
 afterEach(cleanup);
@@ -409,5 +422,178 @@ describe('the matrix tab', () => {
         'ghost:power'
       )
     ).toBeTruthy();
+  });
+});
+
+describe('the recovery of a second factor (FC 083)', () => {
+  const r = texts.recovery;
+  const done = ok({ success: true as const });
+  const VALID = {
+    targetEmail: 'cliente@ejemplo.com',
+    reason: 'Perdió el teléfono',
+    ownerTotpCode: '123456',
+  };
+  const LABELS = {
+    targetEmail: r.fields.email,
+    reason: r.fields.reason,
+    ownerTotpCode: r.fields.ownerCode,
+  };
+
+  const write = (field: keyof typeof VALID, value: string) =>
+    fireEvent.change(screen.getByLabelText(LABELS[field]), {
+      target: { value },
+    });
+  const valueOf = (field: keyof typeof VALID) =>
+    (screen.getByLabelText(LABELS[field]) as HTMLInputElement).value;
+  const submit = () => screen.getByRole('button', { name: r.submit });
+  const accept = () => screen.getByRole('button', { name: r.confirm.accept });
+  const keys = () => api.recover.mock.calls.map((call) => call[1]);
+
+  async function filled() {
+    await open(true, r.tab);
+    write('targetEmail', ` ${VALID.targetEmail} `);
+    write('reason', VALID.reason);
+    write('ownerTotpCode', VALID.ownerTotpCode);
+  }
+
+  /** Submits the form and accepts the confirmation. */
+  async function send() {
+    fireEvent.click(submit());
+    fireEvent.click(accept());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+
+  it('is not there for an administrator (T2.1)', async () => {
+    await open(false);
+    expect(screen.queryByRole('tab', { name: r.tab })).toBeNull();
+    expect(screen.queryByText(r.title)).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+  });
+
+  it('is the fourth tab of the owner, with its warning and its three required fields (T2.2)', async () => {
+    await open(true, r.tab);
+    expect(screen.getByRole('heading', { name: r.title })).toBeTruthy();
+    expect(screen.getByText(r.description)).toBeTruthy();
+    expect(
+      screen.getByText(r.fields.reasonHelp, { exact: false })
+    ).toBeTruthy();
+    for (const label of Object.values(LABELS))
+      expect((screen.getByLabelText(label) as HTMLInputElement).required).toBe(
+        true
+      );
+  });
+
+  it.each<[keyof typeof VALID, string]>([
+    ['targetEmail', 'cliente'],
+    ['targetEmail', `${'a'.repeat(250)}@ejemplo.com`],
+    ['reason', 'corto'],
+    ['reason', 'escribir a ana@ejemplo.com'],
+    ['reason', 'su teléfono es 5512345'],
+    ['reason', 'x'.repeat(256)],
+    ['ownerTotpCode', '12345'],
+    ['ownerTotpCode', '12345a'],
+  ])(
+    'keeps the button locked while %s is «%s» (T2.3)',
+    async (field, value) => {
+      await filled();
+      expect(submit().hasAttribute('disabled')).toBe(false);
+      write(field, value);
+      expect(submit().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  it('sends nothing without the confirmation, which can be cancelled', async () => {
+    await filled();
+    fireEvent.click(submit());
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(r.confirm.message)).toBeTruthy();
+    expect(within(dialog).getByText(VALID.targetEmail)).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: r.confirm.cancel })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(submit());
+    fireEvent(screen.getByRole('dialog'), new Event('cancel'));
+    expect(api.recover).not.toHaveBeenCalled();
+  });
+
+  it('says it was done and empties the form (T2.7)', async () => {
+    api.recover.mockResolvedValue(done);
+    await filled();
+    await send();
+    expect(await screen.findByText(r.success)).toBeTruthy();
+    expect(api.recover).toHaveBeenCalledWith(VALID, expect.any(String));
+    expect(valueOf('targetEmail')).toBe('');
+  });
+
+  it('locks the confirmation while the request is on its way (T2.9)', async () => {
+    let answer: (value: typeof done) => void = () => {};
+    api.recover.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    await filled();
+    fireEvent.click(submit());
+    expect(accept().getAttribute('aria-busy')).toBe('false');
+    fireEvent.click(accept());
+    const busy = screen.getByRole('button', { name: r.submitting });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.hasAttribute('disabled')).toBe(true);
+    expect(
+      screen
+        .getByRole('button', { name: r.confirm.cancel })
+        .hasAttribute('disabled')
+    ).toBe(true);
+    fireEvent.click(busy);
+    expect(api.recover).toHaveBeenCalledTimes(1);
+    answer(done);
+    expect(await screen.findByText(r.success)).toBeTruthy();
+  });
+
+  it.each([
+    ['INVALID_OWNER_STEPUP_OR_REASON', r.errors.INVALID_OWNER_STEPUP_OR_REASON],
+    ['USER_NOT_FOUND', r.errors.USER_NOT_FOUND],
+    ['STAFF_2FA_CANNOT_BE_RECOVERED', r.errors.STAFF_2FA_CANNOT_BE_RECOVERED],
+    ['TOTP_NOT_ENABLED', r.errors.TOTP_NOT_ENABLED],
+    ['rate_limited', r.errors.rateLimit],
+    ['offline', r.errors.network],
+    ['timeout', r.errors.network],
+    ['INVALID_REQUEST', r.errors.generic],
+    ['SESSION_INVALID_OR_EXPIRED', r.errors.generic],
+    ['unknown', r.errors.generic],
+  ])(
+    'words %s and keeps the form to try again (T2.6, T2.8, T2.10)',
+    async (reason, text) => {
+      api.recover.mockResolvedValue(no(reason));
+      await filled();
+      await send();
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(valueOf('reason')).toBe(VALID.reason);
+      expect(submit().hasAttribute('disabled')).toBe(false);
+    }
+  );
+
+  it.each(['offline', 'timeout'])(
+    'repeats the key only to send again what got no answer (%s) (T2.5)',
+    async (reason) => {
+      api.recover.mockResolvedValue(no(reason));
+      await filled();
+      await send();
+      await send();
+      expect(keys()[1]).toBe(keys()[0]);
+      write('ownerTotpCode', '654321');
+      await send();
+      expect(keys()[2]).not.toBe(keys()[1]);
+    }
+  );
+
+  it('takes a new key after any answer (T2.5)', async () => {
+    api.recover.mockResolvedValueOnce(no('USER_NOT_FOUND'));
+    api.recover.mockResolvedValue(done);
+    await filled();
+    await send();
+    await send();
+    expect(keys()[1]).not.toBe(keys()[0]);
   });
 });

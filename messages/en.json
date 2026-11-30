@@ -1568,6 +1568,40 @@
           "shipping:manage": "Edit rates and free shipping",
           "users:manage": "Administer user accounts"
         }
+      },
+      "recovery": {
+        "tab": "Recover 2FA",
+        "title": "Customer second factor recovery",
+        "description": "Only the Owner can disable the second factor of a customer who lost access to their authenticator and backup codes. This action will terminate all active sessions.",
+        "fields": {
+          "email": "Customer email",
+          "reason": "Reason for recovery",
+          "reasonHelp": "Minimum 10 characters. Do not include emails, phone numbers, or card numbers.",
+          "ownerCode": "Your authenticator code (Owner)",
+          "emailHelp": "The e-mail the customer signs in with, written in full.",
+          "emailExample": "customer@example.com",
+          "reasonExample": "Lost the phone and the backup codes",
+          "ownerCodeHelp": "The 6 digits your authenticator app shows right now.",
+          "ownerCodeExample": "123456"
+        },
+        "submit": "Disable customer 2FA",
+        "submitting": "Disabling second factor...",
+        "confirm": {
+          "title": "Disable second factor for this account?",
+          "message": "This action is irreversible: the customer's second factor will be removed, all active sessions on any device will be revoked, and an email notice will be sent.",
+          "accept": "Yes, disable 2FA",
+          "cancel": "Cancel"
+        },
+        "errors": {
+          "INVALID_OWNER_STEPUP_OR_REASON": "Your authenticator code or the reason is not valid.",
+          "USER_NOT_FOUND": "No account found with that email.",
+          "STAFF_2FA_CANNOT_BE_RECOVERED": "Staff account second factors cannot be recovered via this route.",
+          "TOTP_NOT_ENABLED": "This account does not have a second factor enabled.",
+          "rateLimit": "Too many attempts. Please wait a moment before trying again.",
+          "network": "Network error processing the request. Check your connection or verify if the action was already applied.",
+          "generic": "An error occurred processing the recovery. Check your inputs or your session."
+        },
+        "success": "The second factor was successfully disabled and all account sessions have been revoked."
       }
     },
     "exampleLabel": "Example",

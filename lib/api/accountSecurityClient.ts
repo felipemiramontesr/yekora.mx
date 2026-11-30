@@ -245,3 +245,54 @@ export function regenerateBackupCodes(
     { method: 'POST', body: { password } }
   );
 }
+
+/** The refusals of a recovery that the panel of the owner words by name (FC 083). */
+const RECOVERY_CODES = [
+  'INVALID_OWNER_STEPUP_OR_REASON',
+  'USER_NOT_FOUND',
+  'STAFF_2FA_CANNOT_BE_RECOVERED',
+  'TOTP_NOT_ENABLED',
+] as const;
+
+/** The refusal of a recovery: one of its four codes, or what any other request would say. */
+function recoveryRefusal(status: number, body: unknown) {
+  const detail = (body as { detail?: unknown } | undefined)?.detail;
+  return (
+    RECOVERY_CODES.find((code) => code === detail) ?? refusal(status, body)
+  );
+}
+
+/**
+ * Turns off the second factor of a customer who lost it (FC 083, K-94); only the owner may, with
+ * the code of its own authenticator, and every session of that customer ends.
+ *
+ * The key is the caller's to keep: sent again with the same body after a request that got no
+ * answer, a recovery already applied answers its success again.
+ *
+ * @param body - The customer's e-mail, the reason that is audited and the owner's code.
+ * @param idempotencyKey - A UUIDv4; a new one when none is given.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns Whether it was turned off, or why not.
+ */
+export function recoverCustomer2fa(
+  body: { targetEmail: string; reason: string; ownerTotpCode: string },
+  idempotencyKey: string = crypto.randomUUID(),
+  fetchImpl: typeof fetch = fetch
+) {
+  return sessionRequest(
+    fetchImpl,
+    '/v1/admin/users/recover-2fa',
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body,
+    },
+    TIMEOUT_MS,
+    securityDoneSchema,
+    recoveryRefusal
+  );
+}

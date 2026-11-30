@@ -1568,6 +1568,40 @@
           "shipping:manage": "Editar tarifas y envío gratis",
           "users:manage": "Administrar cuentas de usuarios"
         }
+      },
+      "recovery": {
+        "tab": "Recuperar 2FA",
+        "title": "Recuperación de segundo factor de cliente",
+        "description": "Solo el Dueño puede desactivar el segundo factor de un cliente que haya perdido el acceso a su autenticador y a sus códigos de respaldo. Esta acción cerrará todas sus sesiones activas.",
+        "fields": {
+          "email": "Correo electrónico del cliente",
+          "reason": "Motivo de la recuperación",
+          "reasonHelp": "Mínimo 10 caracteres. No incluyas correos, teléfonos ni datos de tarjetas.",
+          "ownerCode": "Código de tu autenticador (Dueño)",
+          "emailHelp": "El correo con el que el cliente entra a su cuenta, escrito completo.",
+          "emailExample": "cliente@ejemplo.com",
+          "reasonExample": "Perdió el teléfono y sus códigos de respaldo",
+          "ownerCodeHelp": "Los 6 dígitos que muestra ahora tu aplicación de autenticación.",
+          "ownerCodeExample": "123456"
+        },
+        "submit": "Desactivar 2FA del cliente",
+        "submitting": "Desactivando segundo factor...",
+        "confirm": {
+          "title": "¿Desactivar el segundo factor de esta cuenta?",
+          "message": "Esta acción es irreversible: se eliminará el segundo factor del cliente, se cerrarán todas sus sesiones abiertas en cualquier dispositivo y se le notificará por correo.",
+          "accept": "Sí, desactivar 2FA",
+          "cancel": "Cancelar"
+        },
+        "errors": {
+          "INVALID_OWNER_STEPUP_OR_REASON": "El código de tu autenticador o el motivo no es válido.",
+          "USER_NOT_FOUND": "No existe una cuenta registrada con ese correo.",
+          "STAFF_2FA_CANNOT_BE_RECOVERED": "El segundo factor de cuentas del personal no puede recuperarse por esta vía.",
+          "TOTP_NOT_ENABLED": "Esta cuenta no tiene segundo factor activado.",
+          "rateLimit": "Demasiados intentos. Espera un momento antes de volver a intentar.",
+          "network": "Error de conexión al procesar la solicitud. Comprueba tu conexión o verifica si la acción ya se aplicó.",
+          "generic": "Ocurrió un error al procesar la recuperación. Revisa los datos o tu sesión."
+        },
+        "success": "El segundo factor fue desactivado exitosamente y todas las sesiones de la cuenta han sido revocadas."
       }
     },
     "exampleLabel": "Ejemplo",

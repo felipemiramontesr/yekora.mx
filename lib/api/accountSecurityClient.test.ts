@@ -14,6 +14,7 @@ import {
   listDevices,
   listSessions,
   readTwoFactor,
+  recoverCustomer2fa,
   regenerateBackupCodes,
   setupTotp,
 } from './accountSecurityClient';
@@ -180,4 +181,61 @@ describe('the security client (FC 079 F2)', () => {
     expect(mock).toHaveBeenCalledTimes(12);
     vi.unstubAllGlobals();
   });
+});
+
+describe('the recovery of a second factor by the owner (FC 083)', () => {
+  const BODY = {
+    targetEmail: 'cliente@ejemplo.com',
+    reason: 'Perdió el teléfono',
+    ownerTotpCode: '123456',
+  };
+  const UUID_V4 =
+    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+
+  it('posts the body to the admin route with the key it is given (T2.4)', async () => {
+    const mock = answering(200, DONE);
+    const key = '0b6f6c1e-2d3a-4c55-9a43-6a4b3f3f7d10';
+    expect((await recoverCustomer2fa(BODY, key, mock)).ok).toBe(true);
+    const request = sent(mock);
+    expect(request.path).toBe('/v1/admin/users/recover-2fa');
+    expect(request.method).toBe('POST');
+    expect(request.credentials).toBe('include');
+    expect(request.headers['Idempotency-Key']).toBe(key);
+    expect(JSON.parse(request.body ?? '')).toEqual(BODY);
+  });
+
+  it('makes a UUIDv4 and uses the fetch of the browser when none is given (T2.4)', async () => {
+    const mock = answering(200, DONE);
+    vi.stubGlobal('fetch', mock);
+    await recoverCustomer2fa(BODY);
+    expect(sent(mock).headers['Idempotency-Key']).toMatch(UUID_V4);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    'INVALID_OWNER_STEPUP_OR_REASON',
+    'USER_NOT_FOUND',
+    'STAFF_2FA_CANNOT_BE_RECOVERED',
+    'TOTP_NOT_ENABLED',
+  ])('names the refusal %s', async (detail) => {
+    const mock = answering(422, { detail });
+    expect(await recoverCustomer2fa(BODY, undefined, mock)).toMatchObject({
+      ok: false,
+      reason: detail,
+    });
+  });
+
+  it.each([
+    [429, '{}', 'rate_limited'],
+    [500, 'not json', 'unknown'],
+  ])(
+    'names a %i answer like any other request does',
+    async (status, body, reason) => {
+      const mock = vi.fn(async () => new Response(body, { status }));
+      expect(await recoverCustomer2fa(BODY, undefined, mock)).toMatchObject({
+        ok: false,
+        reason,
+      });
+    }
+  );
 });

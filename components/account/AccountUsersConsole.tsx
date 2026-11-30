@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/staffClient';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../ui/Field';
+import { Account2faRecoveryPanel } from './Account2faRecoveryPanel';
 import { AccountMatrixPanel } from './AccountMatrixPanel';
 import { AccountRolesPanel } from './AccountRolesPanel';
 import { FIELD, failureText, type Note, type UsersTexts } from './usersShared';
@@ -19,6 +20,9 @@ export type { UsersTexts } from './usersShared';
 
 /** The tabs of the panel, in order. */
 const TABS = ['staff', 'roles', 'matrix'] as const;
+
+/** A tab of the panel; `recovery` exists only for the owner (FC 083). */
+type Tab = (typeof TABS)[number] | 'recovery';
 
 /** The roles an account of the staff never receives through this panel. */
 const OUT_OF_BAND = new Set(['owner', 'customer']);
@@ -47,8 +51,9 @@ function grantableRoles(roles: readonly RoleView[], owner: boolean) {
 }
 
 /**
- * The panel of users and roles of `/cuenta/usuarios` (FC 072 F2, F3): three tabs, the staff, the
- * roles and the matrix of permissions. It is shown to the owner and to an administrator, and only
+ * The panel of users and roles of `/cuenta/usuarios` (FC 072 F2, F3): the tabs of the staff, the
+ * roles and the matrix of permissions, and for the owner alone the recovery of a customer's second
+ * factor (FC 083). It is shown to the owner and to an administrator, and only
  * as a convenience, since the API decides by the hierarchy: the owner edits the roles and the
  * matrix, an administrator reads them. The roles are read once here and shared by the three tabs.
  *
@@ -59,7 +64,7 @@ export function AccountUsersConsole({
   texts,
   owner,
 }: Readonly<{ texts: UsersTexts; owner: boolean }>) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('staff');
+  const [tab, setTab] = useState<Tab>('staff');
   const [roles, setRoles] = useState<RoleView[]>([]);
   const [catalog, setCatalog] = useState<string[]>([]);
 
@@ -75,10 +80,16 @@ export function AccountUsersConsole({
     void loadRoles();
   }, [loadRoles]);
 
+  const tabs: readonly Tab[] = owner ? [...TABS, 'recovery'] : TABS;
+
   return (
     <div className="flex flex-col gap-6">
-      <div role="tablist" aria-label={texts.tabs.label} className="flex gap-2">
-        {TABS.map((name) => (
+      <div
+        role="tablist"
+        aria-label={texts.tabs.label}
+        className="flex flex-wrap gap-2"
+      >
+        {tabs.map((name) => (
           <button
             key={name}
             type="button"
@@ -89,7 +100,7 @@ export function AccountUsersConsole({
             onClick={() => setTab(name)}
             className={`tap-target rounded-lg px-4 ${tab === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
           >
-            {texts.tabs[name]}
+            {name === 'recovery' ? texts.recovery.tab : texts.tabs[name]}
           </button>
         ))}
       </div>
@@ -109,6 +120,7 @@ export function AccountUsersConsole({
             onChanged={loadRoles}
           />
         )}
+        {tab === 'recovery' && <Account2faRecoveryPanel texts={texts} />}
         {tab === 'matrix' && (
           <AccountMatrixPanel
             texts={texts}
