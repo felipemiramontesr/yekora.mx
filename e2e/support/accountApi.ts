@@ -337,6 +337,39 @@ function answerStaff(route: Route, accounts: StaffAccount[]) {
   return json(route, 200, account);
 }
 
+/**
+ * The recovery of a second factor (FC 083), judged in the order of the API: the owner's code, an
+ * account of the staff, the account itself and that its factor is on. Turning it off ends every
+ * session and remembered device of the customer.
+ */
+function answerRecovery(
+  route: Route,
+  customer: E2eSecurity,
+  staff: readonly StaffAccount[]
+) {
+  const request = route.request();
+  if (!request.headers()['idempotency-key']) {
+    return problem(route, 400, 'IDEMP_KEY_MISSING');
+  }
+  const body = request.postDataJSON() as Record<string, string>;
+  if (body.ownerTotpCode !== E2E_CODE) {
+    return problem(route, 400, 'INVALID_OWNER_STEPUP_OR_REASON');
+  }
+  const email = body.targetEmail.toLowerCase();
+  if (staff.some((account) => account.email === email)) {
+    return problem(route, 400, 'STAFF_2FA_CANNOT_BE_RECOVERED');
+  }
+  if (email !== 'ana@example.test') {
+    return problem(route, 404, 'USER_NOT_FOUND');
+  }
+  if (!customer.twoFactor) return problem(route, 400, 'TOTP_NOT_ENABLED');
+  customer.twoFactor = false;
+  customer.codes = false;
+  customer.sessions = [];
+  customer.devices = [];
+  return json(route, 200, { success: true });
+}
+
 /** One state of the shipping console (FC 061) with its rate in cents. */
 interface ShippingState {
   id: number;
@@ -917,6 +950,8 @@ export async function mockAccountApi(
     seedReturns?: boolean;
     /** The security of the account, shared by the pages given the same object (FC 079). */
     security?: E2eSecurity;
+    /** The security of the buyer whose second factor the owner recovers from this page (FC 083). */
+    customer?: E2eSecurity;
     /** Which of its sessions this page is; closing it elsewhere signs the page out. */
     session?: string;
     /** What keeps the account from being cancelled; nothing by default (FC 080). */
@@ -941,6 +976,15 @@ export async function mockAccountApi(
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
+  const customer = options.customer ?? e2eSecurity();
+  // The buyer is asked for the authenticator only while it has one.
+  const channel = () =>
+    persona === 'buyer' && security.twoFactor ? 'authenticator' : 'email';
+  // Signing in again after every session ended opens this page's one anew.
+  const signIn = () => {
+    user = persona;
+    if (!security.sessions.includes(session)) security.sessions.push(session);
+  };
   const privacy: Privacy = {
     marketingOptIn: false,
     consentedAt: null,
@@ -963,13 +1007,13 @@ export async function mockAccountApi(
           return problem(route, 400, 'BOT_CHALLENGE_REQUIRED');
         }
         if (trusted) {
-          user = persona;
+          signIn();
           return json(route, 201, { status: 'signed_in' });
         }
         return json(route, 200, {
           challengeId: CHALLENGE,
           next: 'verify',
-          channel: 'email',
+          channel: channel(),
         });
       }
       const password = PASSWORD_ROUTES[path];
@@ -977,7 +1021,7 @@ export async function mockAccountApi(
       if (path === '/v1/auth/verify') {
         if (body.code !== E2E_CODE) return problem(route, 401, 'INVALID_CODE');
         if (!enrolled) return problem(route, 403, 'TOTP_NOT_ENROLLED');
-        user = persona;
+        signIn();
         trusted = trusted || body.rememberDevice === true;
         return json(route, 200, { status: 'signed_in' });
       }
@@ -1019,6 +1063,10 @@ export async function mockAccountApi(
       const path = new URL(route.request().url()).pathname;
       // The consoles of the owner; anyone else gets 403, as the API does.
       const consoles: [string, () => unknown][] = [
+        [
+          '/v1/admin/users/recover-2fa',
+          () => answerRecovery(route, customer, staffRows),
+        ],
         ['/v1/admin/users', () => answerStaff(route, staffRows)],
         ['/v1/admin/roles', () => answerRoles(route, roleRows)],
         [

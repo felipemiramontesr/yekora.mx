@@ -33,6 +33,32 @@ async function openSecurity(page: Page) {
 const card = (page: Page, name: string) =>
   page.getByRole('region', { name, exact: true });
 
+/** What axe finds against WCAG 2.1 AA: nothing, or the rule and where. */
+const violations = async (page: Page) =>
+  (
+    await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
+  ).violations.map((found) => ({
+    rule: found.id,
+    targets: found.nodes.slice(0, 3).map((node) => node.target.join(' ')),
+  }));
+
+/** How many pixels the page scrolls sideways. */
+const overflow = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+
+/** Sends e-mail and password, as far as the step that asks for the code. */
+async function enterPassword(page: Page) {
+  await page.getByLabel('Correo electrónico').fill('ana@example.test');
+  await page.getByLabel('Contraseña', { exact: true }).fill(E2E_TYPED);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+}
+
 test('changes the password, and the other phone is signed out (FC 079 T2.1)', async ({
   page,
   context,
@@ -134,29 +160,77 @@ test('meets WCAG 2.1 AA, with and without a dialog, and never scrolls sideways (
 }) => {
   await mockAccountApi(page, { signedIn: 'buyer' });
   await openSecurity(page);
-  const violations = async () =>
-    (
-      await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze()
-    ).violations.map((found) => ({
-      rule: found.id,
-      targets: found.nodes.slice(0, 3).map((node) => node.target.join(' ')),
-    }));
-  const overflow = () =>
-    page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth
-    );
-  expect(await violations()).toEqual([]);
-  expect(await overflow()).toBeLessThanOrEqual(0);
+  expect(await violations(page)).toEqual([]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
   await card(page, 'Verificación en dos pasos')
     .getByRole('button', { name: 'Activar', exact: true })
     .click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  expect(await violations()).toEqual([]);
-  expect(await overflow()).toBeLessThanOrEqual(0);
+  expect(await violations(page)).toEqual([]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('the owner turns off the second factor of a customer, who then signs in without it (FC 083)', async ({
+  page,
+  browser,
+}) => {
+  const factor = { ...e2eSecurity(), twoFactor: true, codes: true };
+  // Three devices, each with its own browser: the customer's phone, another one and the owner's.
+  const phone = await (await browser.newContext()).newPage();
+  await mockAccountApi(phone, { signedIn: 'buyer', security: factor });
+  await phone.goto('/cuenta/');
+  await expect(phone.getByRole('main').getByText(/^Hola, /)).toBeVisible();
+  // Before the recovery, signing in asks for the authenticator.
+  const other = await (await browser.newContext()).newPage();
+  await mockAccountApi(other, { security: factor });
+  await other.goto('/cuenta/');
+  await enterPassword(other);
+  await expect(
+    other.getByRole('heading', { name: 'Abre tu app de autenticación' })
+  ).toBeVisible();
+
+  await mockAccountApi(page, { signedIn: 'owner', customer: factor });
+  await page.goto('/cuenta/');
+  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
+  await page.evaluate(() => {
+    globalThis.history.pushState(null, '', '/cuenta/usuarios/');
+    globalThis.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await page.getByRole('tab', { name: 'Recuperar 2FA' }).click();
+  await page
+    .getByLabel('Correo electrónico del cliente')
+    .fill('ana@example.test');
+  await page
+    .getByLabel('Motivo de la recuperación')
+    .fill('Perdió el teléfono y sus códigos');
+  await page.getByLabel('Código de tu autenticador (Dueño)').fill(E2E_CODE);
+  expect(await violations(page)).toEqual([]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page
+    .getByRole('button', { name: 'Desactivar 2FA del cliente' })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await dialog.getByRole('button', { name: 'Sí, desactivar 2FA' }).click();
+  await expect(
+    page.getByText(/^El segundo factor fue desactivado/)
+  ).toBeVisible();
+  expect(factor).toMatchObject({ twoFactor: false, sessions: [] });
+
+  // The customer's phone was signed out, and now signs in with the mailed code alone.
+  await phone.reload();
+  await expect(
+    phone.getByRole('main').getByRole('heading', { name: 'Entrar' })
+  ).toBeVisible();
+  await enterPassword(phone);
+  await expect(
+    phone.getByRole('heading', { name: 'Revisa tu correo' })
+  ).toBeVisible();
+  await phone.getByLabel('Código', { exact: true }).fill(E2E_CODE);
+  await phone.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(phone.getByRole('main').getByText(/^Hola, /)).toBeVisible();
 });
 
 test('has the section in English at its address (FC 079 T2.5)', async ({
