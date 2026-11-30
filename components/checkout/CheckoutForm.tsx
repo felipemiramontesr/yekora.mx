@@ -411,6 +411,19 @@ export function CheckoutForm({
             </p>
           </div>
         )}
+        {/* FC 082 (LFPDPPP 16-II): the simplified notice, before accepting and paying. */}
+        <p className="text-sm text-petroleo/80">
+          {messages.privacyNotice.before}
+          <a
+            href={routeFor('privacy', locale)}
+            target="_blank"
+            rel="noopener"
+            className="underline"
+          >
+            {messages.privacyNotice.link}
+          </a>
+          {messages.privacyNotice.after}
+        </p>
         <div className="flex flex-col gap-1">
           <div className="flex items-start gap-3">
             <input

@@ -109,8 +109,9 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
       'its click opens the cart drawer; the href is the no-script fallback',
   },
   'components/checkout/CheckoutForm.tsx': {
-    count: 2,
-    reason: 'legal texts open in a new tab (target="_blank")',
+    count: 3,
+    reason:
+      'legal texts open in a new tab (target="_blank"), the one of the simplified notice too (FC 082)',
   },
   'components/AccountMenu.tsx': {
     count: 3,

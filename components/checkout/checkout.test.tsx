@@ -164,6 +164,56 @@ describe('CheckoutForm with nothing to buy (FC 062 T1.1, T2.1)', () => {
   });
 });
 
+describe('the simplified notice at payment (FC 082 T2.4)', () => {
+  it.each([
+    [
+      'es-MX',
+      '/privacidad/',
+      [
+        'Ana Karen Flores Baca (YĒKORA), con domicilio en Av. Barones 209',
+        'C.P. 98612, Guadalupe, Zacatecas',
+        'tus datos de contacto, entrega y facturación',
+        'si la solicitas, emitir tu factura fiscal',
+        'No recabamos datos de tarjetas bancarias',
+        'Mi cuenta › Privacidad',
+        'contacto@yekora.mx',
+      ],
+    ],
+    [
+      'en',
+      '/en/privacy/',
+      [
+        'Ana Karen Flores Baca (YĒKORA), located at Av. Barones 209',
+        '98612, Guadalupe, Zacatecas',
+        'your contact, delivery, and tax data',
+        'upon request, issue your tax invoice',
+        'We do not collect payment card data',
+        'My account › Privacy',
+        'contacto@yekora.mx',
+      ],
+    ],
+  ] as const)(
+    'says who is responsible, what for and where to limit it, before accepting (%s)',
+    (locale, href, said) => {
+      renderForm(locale);
+      const { privacyNotice } = getMessages(locale).checkout;
+      const link = screen
+        .getAllByRole('link', { name: privacyNotice.link })
+        .find((found) =>
+          found.parentElement?.textContent?.startsWith('Ana Karen')
+        ) as HTMLElement;
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      const notice = link.parentElement as HTMLElement;
+      for (const phrase of said) expect(notice.textContent).toContain(phrase);
+      expect(
+        notice.compareDocumentPosition(screen.getByRole('checkbox')) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+  );
+});
+
 describe('CheckoutForm', () => {
   it('pays: validates, opens the session, keeps the access in this tab and goes to the processor', async () => {
     submit.mockResolvedValue({ ok: true, session: SESSION });

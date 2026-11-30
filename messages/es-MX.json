@@ -675,6 +675,11 @@
         }
       }
     },
+    "privacyNotice": {
+      "before": "Ana Karen Flores Baca (YĒKORA), con domicilio en Av. Barones 209, col. Las Américas, C.P. 98612, Guadalupe, Zacatecas, tratará tus datos de contacto, entrega y facturación para procesar tu pedido, cobrarlo, despacharlo y, si la solicitas, emitir tu factura fiscal. No recabamos datos de tarjetas bancarias; el cobro se realiza directamente a través de pasarelas seguras (Stripe / Mercado Pago). Puedes ejercer tus derechos ARCO en Mi cuenta › Privacidad o en contacto@yekora.mx. Consulta el ",
+      "link": "Aviso de Privacidad",
+      "after": "."
+    },
     "consent": {
       "before": "He leído y acepto el ",
       "privacy": "Aviso de privacidad",

@@ -675,6 +675,11 @@
         }
       }
     },
+    "privacyNotice": {
+      "before": "Ana Karen Flores Baca (YĒKORA), located at Av. Barones 209, col. Las Américas, C.P. 98612, Guadalupe, Zacatecas, will process your contact, delivery, and tax data to process, charge, and fulfill your order and, upon request, issue your tax invoice. We do not collect payment card data; payments are processed directly via secure gateways (Stripe / Mercado Pago). You may exercise your ARCO rights at My account › Privacy or by emailing contacto@yekora.mx. Read our ",
+      "link": "Privacy Notice",
+      "after": "."
+    },
     "consent": {
       "before": "I have read and accept the ",
       "privacy": "Privacy notice",
