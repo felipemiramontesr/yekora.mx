@@ -7,10 +7,15 @@ import { ROUTE_CONTRACTS } from '../../apps/api/src/contract';
 import { problemSchema } from '../../apps/api/src/lib/problem';
 import type { Db, Transactional } from '../../apps/api/src/services/db';
 import {
+  addedBreakEntries,
   breakingChanges,
+  breakMismatches,
   buildOpenApi,
+  type BreakEntry,
   type ContractEntry,
+  judgeContract,
   type OpenApiDocument,
+  parseBreakLog,
   schemaChanges,
 } from './contractValidation';
 
@@ -330,5 +335,219 @@ describe('schemaChanges (direction of compatibility)', () => {
     expect(schemaChanges(before, after, 'response', 'items')).toEqual([
       'items[].sku: removed',
     ]);
+  });
+});
+
+describe('the log of declared breaks (FC 084 F2)', () => {
+  const entry = (patch: Partial<BreakEntry> = {}): BreakEntry => ({
+    fc: '084_FC',
+    date: '2026-12-01',
+    reason: 'Keyset pagination replaces pages',
+    breaks: ['GET /v1/things/{id} query page: removed'],
+    ...patch,
+  });
+  const document = (contract: ContractEntry) =>
+    JSON.parse(
+      JSON.stringify(buildOpenApi([contract], problem, INFO))
+    ) as OpenApiDocument;
+  const old = document(route());
+  const NO_PAGE = route({
+    request: { ...route().request, query: z.object({}) },
+  });
+  const dropped = document(NO_PAGE);
+  const BREAK = 'GET /v1/things/{id} query page: removed';
+  const OTHER = 'GET /v1/other query page: removed';
+
+  describe('parseBreakLog', () => {
+    it('takes a missing file as an empty log and a good one as it is', () => {
+      expect(parseBreakLog(undefined)).toEqual({ entries: [], errors: [] });
+      expect(parseBreakLog([entry()])).toEqual({
+        entries: [entry()],
+        errors: [],
+      });
+    });
+
+    it.each([
+      ['not a list', {}],
+      ['an unknown field', [{ ...entry(), note: 'x' }]],
+      ['a malformed FC', [entry({ fc: '84' })]],
+      ['a malformed date', [entry({ date: '1 December' })]],
+      ['a short reason', [entry({ reason: 'short' })]],
+      ['no breaks', [entry({ breaks: [] })]],
+      ['a break twice', [entry({ breaks: [BREAK, BREAK] })]],
+    ])('refuses %s', (_case, raw) => {
+      const { entries, errors } = parseBreakLog(raw);
+      expect(entries).toEqual([]);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors[0]).toContain('contract-breaks.json');
+    });
+  });
+
+  describe('breakMismatches', () => {
+    it('is empty when the same breaks happen and are declared', () => {
+      expect(breakMismatches(['a', 'b'], ['b', 'a'])).toEqual([]);
+      expect(breakMismatches([], [])).toEqual([]);
+    });
+
+    it('names a break nobody declared, and a declared one that did not happen', () => {
+      expect(breakMismatches(['a', 'b'], ['b'])).toEqual([
+        'undeclared breaking change: a',
+      ]);
+      expect(breakMismatches(['a'], ['a', 'c'])).toEqual([
+        'dead break entry (it does not happen): c',
+      ]);
+    });
+  });
+
+  describe('addedBreakEntries', () => {
+    it('returns what the change adds, and nothing when it adds nothing', () => {
+      const first = entry();
+      const second = entry({ fc: '085_FC' });
+      expect(addedBreakEntries([], [])).toEqual({ added: [], errors: [] });
+      expect(addedBreakEntries([first], [first])).toEqual({
+        added: [],
+        errors: [],
+      });
+      expect(addedBreakEntries([first], [first, second])).toEqual({
+        added: [second],
+        errors: [],
+      });
+    });
+
+    it('refuses an entry that was edited or removed: the log only grows', () => {
+      const first = entry();
+      for (const head of [[], [entry({ reason: 'Edited afterwards, no' })]]) {
+        const verdict = addedBreakEntries([first], head);
+        expect(verdict.added).toEqual([]);
+        expect(verdict.errors).toEqual([
+          'a registered break entry was edited or removed: the log only grows',
+        ]);
+      }
+    });
+  });
+
+  describe('judgeContract', () => {
+    const judge = (patch: Partial<Parameters<typeof judgeContract>[0]>) =>
+      judgeContract({
+        before: old,
+        next: old,
+        log: [],
+        write: false,
+        base: null,
+        ...patch,
+      });
+
+    it('has no exception on a run of the same tree: a break fails, declared or not', () => {
+      for (const log of [[], [entry()]]) {
+        expect(judge({ next: dropped, log })).toEqual({
+          failures: [`b) breaking: ${BREAK}`],
+          rewrite: false,
+        });
+      }
+    });
+
+    it('is quiet when the document and the contract agree', () => {
+      expect(judge({})).toEqual({ failures: [], rewrite: false });
+    });
+
+    it('asks for --write on a compatible change, and on a missing document', () => {
+      const widened = document(
+        route({
+          responses: {
+            200: z.object({
+              id: z.string(),
+              color: z.enum(['red', 'blue']),
+              extra: z.string().optional(),
+            }),
+            404: problem,
+          },
+        })
+      );
+      expect(judge({ next: widened }).failures).toEqual([
+        'c) apps/api/openapi.json is stale: run with --write and commit it',
+      ]);
+      expect(judge({ next: widened, write: true })).toEqual({
+        failures: [],
+        rewrite: true,
+      });
+      expect(judge({ before: null }).failures).toEqual([
+        'a) apps/api/openapi.json is missing: run with --write and commit it',
+      ]);
+      expect(judge({ before: null, write: true })).toEqual({
+        failures: [],
+        rewrite: true,
+      });
+    });
+
+    it('lets --write cross a break only when it equals the last entry, one for one', () => {
+      expect(judge({ next: dropped, write: true, log: [entry()] })).toEqual({
+        failures: [],
+        rewrite: true,
+      });
+      expect(judge({ next: dropped, write: true, log: [] })).toEqual({
+        failures: [`b) undeclared breaking change: ${BREAK}`],
+        rewrite: false,
+      });
+      const dead = entry({ breaks: [BREAK, OTHER] });
+      expect(judge({ next: dropped, write: true, log: [dead] })).toEqual({
+        failures: [`b) dead break entry (it does not happen): ${OTHER}`],
+        rewrite: false,
+      });
+      // Only the last entry counts: an old one never excuses a new break.
+      expect(
+        judge({
+          next: dropped,
+          write: true,
+          log: [entry(), entry({ breaks: [OTHER] })],
+        }).rewrite
+      ).toBe(false);
+    });
+
+    describe('against the base', () => {
+      const base = { document: old, log: [] as BreakEntry[] };
+
+      it('passes a change that declares what it breaks, and one that breaks nothing', () => {
+        expect(
+          judge({ next: dropped, before: dropped, log: [entry()], base })
+        ).toEqual({ failures: [], rewrite: false });
+        expect(judge({ base })).toEqual({ failures: [], rewrite: false });
+      });
+
+      it('refuses a rewritten document with no entry: the log cannot be skipped', () => {
+        expect(
+          judge({ next: dropped, before: dropped, log: [], base })
+        ).toEqual({
+          failures: [
+            `e) against the base: undeclared breaking change: ${BREAK}`,
+          ],
+          rewrite: false,
+        });
+      });
+
+      it('refuses an entry that declares a break that does not happen', () => {
+        expect(judge({ log: [entry()], base })).toEqual({
+          failures: [
+            `e) against the base: dead break entry (it does not happen): ${BREAK}`,
+          ],
+          rewrite: false,
+        });
+      });
+
+      it('counts only the entries the change adds, so an old one is not dead later', () => {
+        expect(
+          judge({ log: [entry()], base: { document: old, log: [entry()] } })
+        ).toEqual({ failures: [], rewrite: false });
+      });
+
+      it('refuses a change that edits an entry already registered', () => {
+        const failures = judge({
+          log: [entry({ reason: 'Edited afterwards, no' })],
+          base: { document: old, log: [entry()] },
+        }).failures;
+        expect(failures).toEqual([
+          'e) a registered break entry was edited or removed: the log only grows',
+        ]);
+      });
+    });
   });
 });

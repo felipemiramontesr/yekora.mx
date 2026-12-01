@@ -297,6 +297,25 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
       ],
     ],
     [
+      'a contract check that no longer compares with the base',
+      (w: string) =>
+        w.replace('--base $RUNNER_TEMP/base-openapi.json', '--no-base'),
+      [
+        'the backend-validation job must run: --base $RUNNER_TEMP/base-openapi.json',
+      ],
+    ],
+    [
+      'a contract check that ignores the log of the base',
+      (w: string) =>
+        w.replace(
+          'git show "$BASE_SHA:apps/api/contract-breaks.json"',
+          'git show "$BASE_SHA:apps/api/other.json"'
+        ),
+      [
+        'the backend-validation job must run: git show "$BASE_SHA:apps/api/contract-breaks.json"',
+      ],
+    ],
+    [
       'a workflow that cancels runs of main too',
       (w: string) =>
         w.replace(

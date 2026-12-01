@@ -180,9 +180,25 @@ jobs:
       - name: Build API bundle (apps/api, esbuild → dist/index.js)
         # Proves the Hostinger entry point bundles; api-release publishes the same build.
         run: bun run --cwd apps/api build
-      - name: Q03 API contract (OpenAPI 3.1 in sync, no breaking change, every route with a permission)
+      - name: Q03 API contract (OpenAPI 3.1 in sync, every break declared, every route with a permission)
         # FC 027 T2.2/T2.6: apps/api/src/contract.ts against the committed apps/api/openapi.json.
-        run: bun scripts/checkApiContract.ts
+        # FC 084 F2: and against the document and the log (apps/api/contract-breaks.json) of the base of
+        # the change, which is the base commit of a pull request or the previous head of main on a
+        # push: a break cannot be made by rewriting the document without declaring it, one for one.
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -uo pipefail
+          BASE_ARGS=""
+          if [ -n "${BASE_SHA:-}" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git fetch --quiet --depth=1 origin "$BASE_SHA" \
+            && git show "$BASE_SHA:apps/api/openapi.json" > "$RUNNER_TEMP/base-openapi.json" 2> /dev/null; then
+            git show "$BASE_SHA:apps/api/contract-breaks.json" > "$RUNNER_TEMP/base-breaks.json" 2> /dev/null || echo '[]' > "$RUNNER_TEMP/base-breaks.json"
+            BASE_ARGS="--base $RUNNER_TEMP/base-openapi.json $RUNNER_TEMP/base-breaks.json"
+          else
+            echo "No document in the base (new branch, manual run or first publication): the comparison with the base is skipped."
+          fi
+          bun scripts/checkApiContract.ts $BASE_ARGS
       - name: API unit tests (100 % coverage of apps/api, no database)
         id: api_tests
         run: bunx vitest run --config vitest.backend.config.ts --coverage

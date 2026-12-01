@@ -154,6 +154,9 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
     'bun run --cwd apps/api build',
     // FC 027 T2.2/T2.6 (Q03): OpenAPI in sync, no breaking change, every route guarded.
     'bun scripts/checkApiContract.ts',
+    // FC 084 F2: and compared with the document and the log of the base of the change.
+    'git show "$BASE_SHA:apps/api/contract-breaks.json"',
+    '--base $RUNNER_TEMP/base-openapi.json',
     'vitest run --config vitest.backend.config.ts --coverage',
   ],
   'database-validation': [

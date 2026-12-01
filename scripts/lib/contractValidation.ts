@@ -9,8 +9,13 @@
  * value, becomes nullable). Adding optional inputs, new operations, new answer properties or
  * wider request bounds is compatible. Pure: the CLI is scripts/checkApiContract.ts.
  *
+ * A break the owner signed in a Feature Contract (FC 084 F2) is written in the append-only log
+ * apps/api/contract-breaks.json. The log never excuses a run of the same tree: it only lets a
+ * change that was declared, one for one, differ from the contract of the branch it started from.
+ *
  * @module
  */
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 /** A JSON Schema node, as `z.toJSONSchema` writes it. */
@@ -400,4 +405,192 @@ export function breakingChanges(
     }
   }
   return changes;
+}
+
+/** One deliberate break of the contract, signed in a Feature Contract. */
+const breakEntrySchema = z
+  .strictObject({
+    /** The Feature Contract that signed it, e.g. `084_FC`. */
+    fc: z.string().regex(/^\d{3}_FC$/),
+    /** The day it was signed, `YYYY-MM-DD`. */
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** Why the clients may break, in at least ten characters. */
+    reason: z.string().min(10),
+    /** The exact messages of {@link breakingChanges} the change causes. */
+    breaks: z.array(z.string().min(1)).min(1),
+  })
+  .refine((entry) => new Set(entry.breaks).size === entry.breaks.length, {
+    message: 'a break is named twice',
+  });
+
+/** One entry of apps/api/contract-breaks.json. */
+export type BreakEntry = z.infer<typeof breakEntrySchema>;
+
+/**
+ * Reads apps/api/contract-breaks.json: a list of entries, each with its Feature Contract, day,
+ * reason and the exact breaks it declares.
+ *
+ * @param raw - The parsed JSON, or undefined when the file does not exist (an empty log).
+ * @returns The entries and, when the file is not well formed, one message per fault.
+ */
+export function parseBreakLog(raw: unknown): {
+  entries: BreakEntry[];
+  errors: string[];
+} {
+  if (raw === undefined) return { entries: [], errors: [] };
+  const parsed = z.array(breakEntrySchema).safeParse(raw);
+  if (parsed.success) return { entries: parsed.data, errors: [] };
+  return {
+    entries: [],
+    errors: parsed.error.issues.map(
+      (issue) =>
+        `contract-breaks.json ${issue.path.join('.')}: ${issue.message}`
+    ),
+  };
+}
+
+/**
+ * Compares the breaks a change causes with those it declares: they must be the same set.
+ *
+ * @param actual - What {@link breakingChanges} found.
+ * @param declared - What the log names for this change.
+ * @returns One message per break nobody declared and per declared break that did not happen.
+ */
+export function breakMismatches(
+  actual: readonly string[],
+  declared: readonly string[]
+): string[] {
+  return [
+    ...actual
+      .filter((change) => !declared.includes(change))
+      .map((change) => `undeclared breaking change: ${change}`),
+    ...declared
+      .filter((change) => !actual.includes(change))
+      .map((change) => `dead break entry (it does not happen): ${change}`),
+  ];
+}
+
+/**
+ * The entries a change adds to the log. The log only grows: what the base already held must
+ * come back untouched and in the same order.
+ *
+ * @param base - The log of the branch the change started from.
+ * @param head - The log of the change.
+ * @returns The entries it adds, and one message when it edited or removed a registered one.
+ */
+export function addedBreakEntries(
+  base: readonly BreakEntry[],
+  head: readonly BreakEntry[]
+): { added: BreakEntry[]; errors: string[] } {
+  const kept = base.every((entry, index) =>
+    isDeepStrictEqual(entry, head[index])
+  );
+  return kept
+    ? { added: head.slice(base.length), errors: [] }
+    : {
+        added: [],
+        errors: [
+          'a registered break entry was edited or removed: the log only grows',
+        ],
+      };
+}
+
+/** What the gate judges: the committed document, the contract of the tree, the log and the base. */
+interface ContractCase {
+  /** The committed apps/api/openapi.json, or null when it does not exist. */
+  before: OpenApiDocument | null;
+  /** The document built from the registry now, as JSON (so `undefined` fields are absent). */
+  next: OpenApiDocument;
+  /** The log of the tree. */
+  log: readonly BreakEntry[];
+  /** Whether the run may rewrite the document (`--write`). */
+  write: boolean;
+  /** The document and the log of the branch the change started from, or null without one. */
+  base: { document: OpenApiDocument; log: readonly BreakEntry[] } | null;
+}
+
+/** The committed document against the contract of the same tree, with the one exception `--write` has. */
+function judgeDocument(input: Omit<ContractCase, 'base'>): {
+  failures: string[];
+  rewrite: boolean;
+} {
+  const { before, next, log, write } = input;
+  if (before === null) {
+    return write
+      ? { failures: [], rewrite: true }
+      : {
+          failures: [
+            'a) apps/api/openapi.json is missing: run with --write and commit it',
+          ],
+          rewrite: false,
+        };
+  }
+  const actual = breakingChanges(before, next);
+  if (actual.length === 0) {
+    if (isDeepStrictEqual(before, next))
+      return { failures: [], rewrite: false };
+    return write
+      ? { failures: [], rewrite: true }
+      : {
+          failures: [
+            'c) apps/api/openapi.json is stale: run with --write and commit it',
+          ],
+          rewrite: false,
+        };
+  }
+  if (!write) {
+    return {
+      failures: actual.map((change) => `b) breaking: ${change}`),
+      rewrite: false,
+    };
+  }
+  const mismatches = breakMismatches(actual, log.at(-1)?.breaks ?? []);
+  return {
+    failures: mismatches.map((message) => `b) ${message}`),
+    rewrite: mismatches.length === 0,
+  };
+}
+
+/** The breaks from the document of the base against the entries the change adds to the log. */
+function judgeBase(
+  base: NonNullable<ContractCase['base']>,
+  next: OpenApiDocument,
+  log: readonly BreakEntry[]
+): string[] {
+  const { added, errors } = addedBreakEntries(base.log, log);
+  return [
+    ...errors.map((message) => `e) ${message}`),
+    ...breakMismatches(
+      breakingChanges(base.document, next),
+      added.flatMap((entry) => entry.breaks)
+    ).map((message) => `e) against the base: ${message}`),
+  ];
+}
+
+/**
+ * The verdict of the contract gate (Q03).
+ *
+ * - A run of the same tree has no exceptions: any break between the committed document and the
+ *   contract fails, as it always did.
+ * - `--write` may rewrite the document across a break only if it equals, one for one, the last
+ *   entry of the log.
+ * - With a base, the breaks from the base document to the contract must equal, one for one, the
+ *   entries the change adds to the log: rewriting the document without declaring it fails.
+ *
+ * @param input - The document, the contract, the log, whether to write and the base.
+ * @returns The failures and whether the document must be rewritten.
+ */
+export function judgeContract(input: ContractCase): {
+  failures: string[];
+  rewrite: boolean;
+} {
+  const { base, next, log } = input;
+  const verdict = judgeDocument(input);
+  return {
+    failures: [
+      ...verdict.failures,
+      ...(base === null ? [] : judgeBase(base, next, log)),
+    ],
+    rewrite: verdict.rewrite,
+  };
 }
