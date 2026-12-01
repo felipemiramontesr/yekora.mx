@@ -75,12 +75,15 @@ export function CatalogConsole({
   texts,
   locale,
   open,
+  inventoryHref,
   hrefOf,
   onOpen,
 }: Readonly<{
   texts: CatalogTexts;
   locale: Locale;
   open: CatalogSection | null;
+  /** Address of the inventory, or null when the account may not open it (FC 084). */
+  inventoryHref: string | null;
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
 }>) {
@@ -112,7 +115,11 @@ export function CatalogConsole({
         {section === 'brands' && <BrandsPanel texts={texts} />}
         {section === 'facets' && <FacetsPanel texts={texts} />}
         {section === 'products' && (
-          <ProductsPanel texts={texts} locale={locale} />
+          <ProductsPanel
+            texts={texts}
+            locale={locale}
+            inventoryHref={inventoryHref}
+          />
         )}
         {section === 'publish' && <PublishPanel texts={texts} />}
       </div>

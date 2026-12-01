@@ -23,6 +23,7 @@ import type {
   WebhookInput,
 } from './paymentPort';
 import { settleSavedCards } from './accountPaymentMethods';
+import { lockOrderProducts, recordSale } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import { applyRefund, decideRefund } from './refundFsm';
 import { isReturnRefund } from './returnsService';
@@ -309,10 +310,16 @@ function settleOrder(
       );
     }
     if (row.sellsStock) {
+      await lockOrderProducts(tx, order.id);
       await tx.query(
         'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity, p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
         [order.id]
       );
+      await recordSale(tx, {
+        orderId: order.id,
+        type: 'ONLINE_SALE',
+        actorId: null,
+      });
     }
     // FC 066 T1.2: a recorded event that moves a pending order to PAID queues its confirmation, in
     // this same transaction (T2.4). A repeated delivery returned above, so it queues nothing (T2.1).

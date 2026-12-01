@@ -18,6 +18,7 @@
  */
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
+import { lockOrderProducts, recordRefundRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 
 /** The codes of T1.2 and T1.3 of FC 069. */
@@ -67,10 +68,12 @@ export async function applyRefund(
     orderId,
   ]);
   if (restock) {
+    await lockOrderProducts(tx, orderId);
     await tx.query(
       'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity WHERE i.order_id = ?',
       [orderId]
     );
+    await recordRefundRestock(tx, orderId);
   }
   await enqueueMail(tx, { type: 'ORDER_REFUNDED', orderId });
   await recordAudit(tx, {

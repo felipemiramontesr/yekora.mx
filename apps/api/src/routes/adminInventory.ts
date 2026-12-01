@@ -1,0 +1,147 @@
+/**
+ * The inventory API (FC 084): `/v1/admin/inventory/*`.
+ *
+ * The guard of app.ts checks the session, the authenticator and the permission first (T1.1 P:
+ * `inventory:read` to look, `inventory:write` to record). Then:
+ *
+ * - `GET /v1/admin/inventory/summary` lists the stock of every product, by name, by cursor.
+ * - `GET /v1/admin/inventory/movements` lists the ledger, newest first, by cursor (T1.3).
+ * - `POST /v1/admin/inventory/movements` records a movement by hand, once per UUIDv4 `Idempotency-Key`,
+ *   in the order key, payload, reason, balance (T1.1, T1.2).
+ * - Every write method on a recorded movement answers 405: the ledger is append-only (T2.2).
+ *
+ * @module
+ */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  acceptableMovementReason,
+  movementQuerySchema,
+  movementRequestSchema,
+  stockQuerySchema,
+} from '../../../../lib/account/inventoryTypes';
+import {
+  judgeListQuery,
+  nameCursorSchema,
+  timeCursorSchema,
+} from '../lib/keyset';
+import { problem, PROBLEM_TYPE } from '../lib/problem';
+import type { Db, Transactional } from '../services/db';
+import {
+  listMovements,
+  listStock,
+  type MovementRefusal,
+  recordManualMovement,
+} from '../services/inventoryLedger';
+import { refuse, runOnce } from './catalogMutation';
+
+/** Dependencies of the inventory. */
+interface AdminInventoryDeps {
+  /** Database with transactions. */
+  db: Db & Transactional;
+  /** Clock. */
+  now: () => Date;
+}
+
+/** Status and title of each refusal of a movement. */
+const REFUSALS: Readonly<Record<MovementRefusal, readonly [number, string]>> = {
+  INV_PRODUCT_NOT_FOUND: [404, 'Not found'],
+  INV_STOCK_NEGATIVE_REJECT: [409, 'Stock cannot go below zero'],
+  INV_STOCK_BELOW_RESERVED: [409, 'Stock below reserved units'],
+  INV_STOCK_CAP_EXCEEDED: [400, 'Stock above the maximum'],
+};
+
+/** The paths of the ledger that refuse a change, each with the methods it does answer. */
+const IMMUTABLE_PATHS = [
+  { url: '/v1/admin/inventory/movements', allow: 'GET, HEAD, POST' },
+  { url: '/v1/admin/inventory/movements/:id', allow: 'OPTIONS' },
+] as const;
+
+/** The key of a movement (T1.1 K): a UUIDv4, so two attempts cannot collide by accident. */
+const movementKey = z.uuidv4();
+
+/**
+ * Registers the inventory routes.
+ *
+ * @param app - Fastify instance.
+ * @param deps - Database and clock.
+ */
+export function registerAdminInventoryRoutes(
+  app: FastifyInstance,
+  deps: AdminInventoryDeps
+): void {
+  app.get('/v1/admin/inventory/summary', async (request, reply) => {
+    const query = judgeListQuery(request.query, {
+      query: stockQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: nameCursorSchema,
+    });
+    if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    return listStock(deps.db, {
+      q: query.filters.q,
+      lowStockOnly: query.filters.lowStockOnly === 'true',
+      limit: query.limit,
+      cursor: query.cursor,
+    });
+  });
+
+  app.get('/v1/admin/inventory/movements', async (request, reply) => {
+    const query = judgeListQuery(request.query, {
+      query: movementQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    return listMovements(deps.db, {
+      productId: query.filters.productId,
+      sku: query.filters.sku,
+      movementType: query.filters.movementType,
+      limit: query.limit,
+      cursor: query.cursor,
+    });
+  });
+
+  app.post('/v1/admin/inventory/movements', async (request, reply) => {
+    const key = movementKey.safeParse(request.headers['idempotency-key']);
+    if (!key.success) {
+      return refuse(
+        reply,
+        400,
+        'Idempotency-Key required',
+        'IDEMP_KEY_INVALID'
+      );
+    }
+    const body = movementRequestSchema.safeParse(request.body);
+    if (!body.success) {
+      return refuse(reply, 400, 'Invalid request', 'INV_VALIDATION_ERROR');
+    }
+    if (!acceptableMovementReason(body.data.reason)) {
+      return refuse(reply, 400, 'Invalid reason', 'INV_REASON_INVALID');
+    }
+    return runOnce(deps, request, reply, key.data, async (tx, userId) => {
+      const outcome = await recordManualMovement(tx, body.data, {
+        userId,
+        ip: request.ip,
+      });
+      if (typeof outcome !== 'string') return { status: 201, body: outcome };
+      const [status, title] = REFUSALS[outcome];
+      return { status, body: problem(status, title, outcome) };
+    });
+  });
+
+  // Public on purpose, like the writes on orders: the refusal holds for anyone and says nothing.
+  for (const { url, allow } of IMMUTABLE_PATHS) {
+    app.route({
+      method: ['PUT', 'PATCH', 'DELETE'],
+      url,
+      handler: (_request, reply) =>
+        reply
+          .code(405)
+          .header('Allow', allow)
+          .type(PROBLEM_TYPE)
+          .send(problem(405, 'Method not allowed', 'INV_LEDGER_IMMUTABLE')),
+    });
+  }
+}

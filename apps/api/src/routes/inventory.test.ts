@@ -117,6 +117,10 @@ const INVENTORY = [
   '│   └── /:id/cancel (POST)',
   '├── /v1/admin/invoices/:order_number/download/xml (GET, HEAD)',
   '├── /v1/admin/invoices/:order_number/download/pdf (GET, HEAD)',
+  // FC 084: the stock and its ledger (inventory:*); every change of a movement is a 405.
+  '├── /v1/admin/inventory/summary (GET, HEAD)',
+  '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
+  '│   └── /:id (PUT, PATCH, DELETE)',
   // FC 061: the shipping console (shipping:manage).
   '├── /v1/admin/shipping (GET, HEAD)',
   '│   ├── /config (PUT)',
@@ -323,6 +327,9 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/xml (GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/pdf (GET, HEAD)',
+      // FC 084: the stock and its append-only ledger.
+      '├── /v1/admin/inventory/summary (GET, HEAD)',
+      '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/shipping (GET, HEAD)',
       '├── /v1/admin/catalog/media (POST)',
       '├── /v1/admin/catalog/brands (GET, HEAD, POST)',

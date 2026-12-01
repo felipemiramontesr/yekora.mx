@@ -29,6 +29,7 @@ import {
   tokenHash,
 } from './checkoutCrypto';
 import type { TxQuery } from './db';
+import { recordSale } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
   decidePayment,
@@ -288,6 +289,11 @@ export async function sellAtCounter(
       ])
     )
   );
+  await recordSale(tx, {
+    orderId: order.id,
+    type: 'POS_SALE',
+    actorId: actor.userId,
+  });
   await recordAudit(tx, {
     userId: actor.userId,
     action: 'POS_SALE',

@@ -6,8 +6,8 @@
  *   with `is_active = 0` (T2.3c). The SKU and the slug never change once created: orders and
  *   published URLs name them.
  * - Discipline, shipping class and brand must exist and be active (CAT_REFERENCE_INVALID); the
- *   stock never drops below what pending orders reserved (CAT_STOCK_BELOW_RESERVED, the CHECK of
- *   migration 003).
+ *   stock of an existing product is changed only by an inventory movement (FC 084:
+ *   INV_DIRECT_STOCK_EDIT_FORBIDDEN), and creating one with units opens its ledger.
  * - A product's properties are the values of the groups it is linked to; each must belong to an
  *   active group (CAT_REFERENCE_INVALID). There is no level (FC 048): it is not a field, nor a
  *   group of its own.
@@ -21,13 +21,14 @@
  */
 import type { CatalogRefusal, Change } from './catalogAdmin';
 import type { Db, TxQuery } from './db';
+import { recordInitialStock } from './inventoryLedger';
 
 /** Why a product write was refused, besides the generic catalog refusals. */
 export type ProductRefusal =
   | CatalogRefusal
   | 'CAT_VALIDATION_ERROR'
   | 'CAT_REFERENCE_INVALID'
-  | 'CAT_STOCK_BELOW_RESERVED';
+  | 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
 
 /** One image to place in a gallery: an uploaded digest and its alt texts. */
 interface GalleryInput {
@@ -322,12 +323,14 @@ async function relinkFacets(
  *
  * @param tx - The transaction of the request.
  * @param input - Every field, the SKU, the slug, the property values and the photos.
+ * @param userId - Who creates it, for the opening movement of its stock (FC 084 T2.1).
  * @returns The new product, or the refusal.
  * @throws The driver's ER_DUP_ENTRY when the SKU or the slug is taken.
  */
 export async function createProduct(
   tx: TxQuery,
-  input: ProductCreate
+  input: ProductCreate,
+  userId: string
 ): Promise<Change<AdminProduct> | ProductRefusal> {
   const facets = await checkedFacets(tx, input.facetValueIds);
   if (facets === 'CAT_REFERENCE_INVALID') return facets;
@@ -359,6 +362,7 @@ export async function createProduct(
     'SELECT id FROM products WHERE sku = ?',
     [input.sku]
   );
+  await recordInitialStock(tx, id, input.stock, userId);
   await relinkFacets(tx, id, facets);
   await Promise.all(
     input.images.map((image, index) => placeImage(tx, id, image, index))
@@ -392,11 +396,12 @@ export async function updateProduct(
     ...fields,
     isActive: isActive ?? before.isActive,
   };
-  if (next.stock < before.reservedStock) return 'CAT_STOCK_BELOW_RESERVED';
+  // FC 084 T2.1: the stock of an existing product moves only through the inventory ledger.
+  if (next.stock !== before.stock) return 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
   const refs = await references(tx, next);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   await tx.query(
-    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, stock = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?',
+    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?',
     [
       refs.category,
       next.brandId,
@@ -405,7 +410,6 @@ export async function updateProduct(
       next.descriptionEs,
       next.descriptionEn,
       next.priceMxnCents,
-      next.stock,
       next.weightGrams,
       next.lengthMm,
       next.widthMm,

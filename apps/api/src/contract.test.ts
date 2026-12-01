@@ -97,12 +97,19 @@ function deskPermission(route: { path: string; method: string }) {
 const posPermission = (path: string) =>
   path.startsWith('/v1/admin/pos/shifts') ? 'pos:shift' : 'pos:sell';
 
+/** Shipping is one permission; the inventory reads with one and records with another. */
+function warehousePermission(route: { path: string; method: string }) {
+  if (route.path.startsWith('/v1/admin/shipping')) return 'shipping:manage';
+  return route.method === 'GET' ? 'inventory:read' : 'inventory:write';
+}
+
 function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (Object.keys(route.responses).join() === '405') return 'public';
   if (route.path.startsWith('/v1/account/')) return 'account:self';
   if (route.path.startsWith('/v1/admin/catalog')) return 'catalog:write';
-  // FC 061: the shipping console.
-  if (route.path.startsWith('/v1/admin/shipping')) return 'shipping:manage';
+  // FC 061, FC 084: the shipping console and the inventory.
+  if (/^\/v1\/admin\/(shipping|inventory)\b/.test(route.path))
+    return warehousePermission(route);
   // FC 068: the three steps of the fulfillment of an order.
   if (
     /^\/v1\/admin\/orders\/:order_number\/(prepare|ship|deliver)$/.test(

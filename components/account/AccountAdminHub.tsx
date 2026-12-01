@@ -4,6 +4,7 @@ import {
   ClipboardList,
   FileText,
   Package,
+  Boxes,
   RotateCcw,
   ScanBarcode,
   ShieldCheck,
@@ -24,6 +25,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   returns: RotateCcw,
   pos: ScanBarcode,
   invoices: FileText,
+  inventory: Boxes,
 };
 
 /** The view a card opens. */

@@ -41,16 +41,22 @@ describe('applyRefund', () => {
       sql.map(({ text }) => text.split(' ').slice(0, 2).join(' '))
     ).toEqual([
       'UPDATE orders',
+      'SELECT p.id',
       'UPDATE products',
+      'INSERT INTO',
       'INSERT INTO',
       'INSERT INTO',
     ]);
     expect(sql[0].params).toEqual([5, 7]);
-    expect(sql[1].text).toContain('p.stock = p.stock + i.quantity');
-    expect(sql[3].params[0]).toBeNull();
-    expect(sql[3].params[1]).toBe('ORDER_REFUNDED');
-    expect(sql[3].params[3]).toBe('YEK-2026-AB12CD34');
-    expect(sql[3].params[5]).toContain('"restocked":true');
+    // FC 084 T2.1: the products are locked first, and the movements read what the update left.
+    expect(sql[1].text).toContain('ORDER BY p.id FOR UPDATE');
+    expect(sql[2].text).toContain('p.stock = p.stock + i.quantity');
+    expect(sql[3].text).toContain("'ORDER_REFUND_RESTOCK'");
+    expect(sql[3].params).toEqual([7]);
+    expect(sql[5].params[0]).toBeNull();
+    expect(sql[5].params[1]).toBe('ORDER_REFUNDED');
+    expect(sql[5].params[3]).toBe('YEK-2026-AB12CD34');
+    expect(sql[5].params[5]).toContain('"restocked":true');
   });
 
   it('with the units gone: no stock statement at all', async () => {

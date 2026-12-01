@@ -39,6 +39,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
         'sellers:manage',
         'pos:sell',
         'invoices:read',
+        'inventory:read',
       ],
     });
     expect(screen.getByRole('heading', { name: texts.title })).toBeTruthy();
@@ -47,7 +48,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       expect(screen.getByText(card.name)).toBeTruthy();
       expect(screen.getByText(card.description)).toBeTruthy();
     }
-    expect(screen.getAllByText(texts.open)).toHaveLength(7);
+    expect(screen.getAllByText(texts.open)).toHaveLength(8);
   });
 
   it.each([
@@ -62,6 +63,11 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       'shipping:manage',
       { ...none, permissions: ['shipping:manage'] },
       ['Envíos'],
+    ],
+    [
+      'inventory:read',
+      { ...none, permissions: ['inventory:read'] },
+      ['Inventario y Kardex'],
     ],
     ['pos:sell', { ...none, permissions: ['pos:sell'] }, ['Punto de venta']],
     ['pos:shift', { ...none, permissions: ['pos:shift'] }, ['Punto de venta']],

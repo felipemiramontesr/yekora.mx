@@ -48,6 +48,8 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
     } as OrderState,
     events: [] as EventRow[],
     sold: [] as unknown[],
+    /** The movements of the ledger the receiver wrote (FC 084): the parameters of each. */
+    movements: [] as unknown[][],
     /** Orders whose units went back to the stock (FC 069). */
     restocked: [] as unknown[],
     /** The audit entries the receiver wrote (FC 069): their action. */
@@ -140,6 +142,15 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
     [
       "SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ? AND status = 'REFUNDING'",
       () => [{ n: state.returns.inFlight }],
+    ],
+    // FC 084: the lock of the products of the order, and the movements of the ledger.
+    ['SELECT p.id FROM products p JOIN order_items i', () => []],
+    [
+      'INSERT INTO inventory_movements',
+      (p) => {
+        state.movements.push([...p]);
+        return { affectedRows: 1 };
+      },
     ],
     [
       'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity',
@@ -488,6 +499,10 @@ describe('T1.4 applied to the order (V ∧ N ∧ R)', () => {
       paidAt: NOW,
     });
     expect(state.sold).toEqual([7]);
+    // FC 084 T2.1: the sale of order 7 is recorded in the ledger, with no person behind it.
+    expect(state.movements).toEqual([
+      ['ONLINE_SALE', 'Venta en línea', null, 7],
+    ]);
     // FC 066 T1.2, T2.4: the confirmation is queued in the same transaction, with only the id.
     expect(state.outbox).toEqual([
       { type: 'ORDER_CONFIRMED', payload: { orderId: 7 } },
@@ -648,6 +663,7 @@ describe('FC 069 · a refunded charge (T1.1, T1.2, T1.3)', () => {
       expect(state.order.status).toBe(5);
       expect(state.order.paidAt).toBe(paidAt);
       expect(state.restocked).toEqual([7]);
+      expect(state.movements).toEqual([[7]]);
       expect(state.outbox).toEqual([
         { type: 'ORDER_REFUNDED', payload: { orderId: 7 } },
       ]);

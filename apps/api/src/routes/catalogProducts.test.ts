@@ -52,6 +52,7 @@ interface Row {
 
 const model = {
   products: [] as Row[],
+  movements: [] as unknown[][],
   links: [] as [number, number][],
   media: [] as {
     id: number;
@@ -144,6 +145,13 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
+    'INSERT INTO inventory_movements',
+    (p) => {
+      model.movements.push([...p]);
+      return [];
+    },
+  ],
+  [
     'SELECT COUNT(*) AS total FROM products',
     () => [{ total: model.products.length }],
   ],
@@ -215,15 +223,14 @@ const HANDLERS: [string, Handler][] = [
   [
     'UPDATE products SET',
     (p) => {
-      const row = model.products.find((r) => r.id === p[15]) as Row;
+      const row = model.products.find((r) => r.id === p[14]) as Row;
       Object.assign(row, {
         category_id: p[0],
         brand_id: p[1],
-        fields: [p[2], p[3], p[4], p[5], p[6], p[8], p[9], p[10], p[11]],
-        stock: p[7],
-        shipping_class_id: p[12],
-        allows_return: p[13],
-        is_active: p[14],
+        fields: [p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10]],
+        shipping_class_id: p[11],
+        allows_return: p[12],
+        is_active: p[13],
       });
       return [];
     },
@@ -347,6 +354,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   model.products.length = 0;
+  model.movements.length = 0;
   model.links = [];
   model.media.length = 0;
   model.blobs = new Set([sha('a'), sha('b'), sha('c')]);
@@ -550,14 +558,30 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     expect(cleared.json()).toMatchObject({ facetValueIds: [] });
   });
 
-  it('keeps the stock at or above the reserved units (409 CAT_STOCK_BELOW_RESERVED)', async () => {
+  it('opens the ledger with the units a product is born with, and none without units (FC 084 T2.1)', async () => {
     await create();
-    model.products[0].reserved_stock = 3;
+    await create({ sku: 'PACK-0', slug: 'mochila-0', stock: 0 });
+    expect(model.movements).toEqual([
+      [1, model.products[0].stock, model.products[0].stock, expect.any(String)],
+    ]);
+  });
+
+  it('never changes the stock of an existing product, but takes the same figure (409 INV_DIRECT_STOCK_EDIT_FORBIDDEN, FC 084 T2.1)', async () => {
+    await create();
+    const { stock } = model.products[0];
     const res = await write('PATCH', '/v1/admin/catalog/products/1', {
-      stock: 2,
+      stock: stock + 1,
     });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ detail: 'CAT_STOCK_BELOW_RESERVED' });
+    expect(res.json()).toMatchObject({
+      detail: 'INV_DIRECT_STOCK_EDIT_FORBIDDEN',
+    });
+    const same = await write('PATCH', '/v1/admin/catalog/products/1', {
+      stock,
+    });
+    expect(same.statusCode).toBe(200);
+    expect(model.products[0].stock).toBe(stock);
+    expect(model.movements).toHaveLength(1);
   });
 
   it.each([
@@ -665,10 +689,13 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     expect(
       res.json().items.map((p: { isActive: boolean }) => p.isActive)
     ).toEqual([true, false]);
-    const restocked = await write('PATCH', '/v1/admin/catalog/products/1', {
-      stock: 9,
+    const priced = await write('PATCH', '/v1/admin/catalog/products/1', {
+      priceMxnCents: 99000,
     });
-    expect(restocked.json()).toMatchObject({ stock: 9, isActive: true });
+    expect(priced.json()).toMatchObject({
+      priceMxnCents: 99000,
+      isActive: true,
+    });
     const detail = await read('/v1/admin/catalog/products/1');
     expect(detail.json()).toMatchObject({ sku: 'PACK-30', facetValueIds: [] });
     // The list carries each product's properties and stored gallery too (T2.2).

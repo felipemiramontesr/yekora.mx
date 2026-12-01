@@ -162,6 +162,11 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
     reason:
       'order links inside the account area, same in-area router, and the carrier’s own tracking link, which leaves the site (FC 068)',
   },
+  'components/account/catalog/ProductForm.tsx': {
+    count: 1,
+    reason:
+      'the link to the inventory of the account area (FC 084): its own path (Apache fallback, no export)',
+  },
   'components/account/AccountForms.tsx': {
     count: 2,
     reason:

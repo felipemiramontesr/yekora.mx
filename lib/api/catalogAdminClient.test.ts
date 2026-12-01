@@ -306,12 +306,8 @@ describe('product console client (FC 029 F3c)', () => {
       updateProduct(7, {}, answering(422, { detail: 'CAT_REFERENCE_INVALID' }))
     ).resolves.toEqual({ ok: false, reason: 'CAT_REFERENCE_INVALID' });
     await expect(
-      updateProduct(
-        7,
-        {},
-        answering(409, { detail: 'CAT_STOCK_BELOW_RESERVED' })
-      )
-    ).resolves.toEqual({ ok: false, reason: 'CAT_STOCK_BELOW_RESERVED' });
+      updateProduct(7, {}, answering(409, { detail: 'CAT_CONFLICT' }))
+    ).resolves.toEqual({ ok: false, reason: 'CAT_CONFLICT' });
   });
 
   it('uses the global fetch by default', async () => {

@@ -84,7 +84,40 @@ interface Options {
   groups: FacetGroup[];
 }
 
-/** What a product form carries besides SKU and slug, read from its fields. */
+/**
+ * The stock of an existing product, to read only: it changes through inventory movements (FC 084
+ * T2.1), so the form never sends it.
+ */
+function StockNote({
+  texts,
+  product,
+  inventoryHref,
+}: Readonly<{
+  texts: CatalogTexts;
+  product: AdminProduct;
+  inventoryHref: string | null;
+}>) {
+  const t = texts.products;
+  return (
+    <div className="flex flex-col gap-1">
+      <p>
+        <span className="font-semibold">{t.stockField}: </span>
+        {product.stock}
+      </p>
+      <p className="text-sm">
+        {fill(t.reservedNote, { n: String(product.reservedStock) })}
+      </p>
+      <p className="text-sm">{t.stockReadOnlyNote}</p>
+      {inventoryHref && (
+        <a href={inventoryHref} className="tap-target self-start underline">
+          {t.openInventory}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** What a product form carries besides SKU, slug and stock, read from its fields. */
 function fieldsOf(data: FormData) {
   const brand = textOf(data, 'brandId');
   return {
@@ -94,7 +127,6 @@ function fieldsOf(data: FormData) {
     descriptionEn: textOf(data, 'descriptionEn'),
     // Pesos with cents as typed (4850.10), kept in whole cents like the API.
     priceMxnCents: Math.round(Number(textOf(data, 'price')) * 100),
-    stock: Number(textOf(data, 'stock')),
     discipline: textOf(data, 'discipline'),
     brandId: brand === '' ? null : Number(brand),
     shippingClass: textOf(data, 'shippingClass'),
@@ -140,22 +172,26 @@ function guided(
  * The price is typed in pesos and sent in cents; the properties are the values of the groups of
  * product properties. A new product is created with its photos (FC 049 T2.3): from 1 to 5,
  * cropped and uploaded here; an existing one keeps arranging them in its gallery editor.
+ * A new product states its units; an existing one only shows them (FC 084).
  *
  * @param texts - `account.catalog` texts.
  * @param product - The product to edit, or null for a new one.
  * @param onSaved - Called with the confirmation once the API accepted the write.
  * @param onCancel - Called to go back to the list.
+ * @param inventoryHref - Address of the inventory, or none when the account may not open it.
  */
 export function ProductForm({
   texts,
   product,
   onSaved,
   onCancel,
+  inventoryHref = null,
 }: Readonly<{
   texts: CatalogTexts;
   product: AdminProduct | null;
   onSaved: (message: string) => void;
   onCancel: () => void;
+  inventoryHref?: string | null;
 }>) {
   const t = texts.products;
   const submitText =
@@ -186,6 +222,7 @@ export function ProductForm({
             sku: textOf(data, 'sku'),
             slug: textOf(data, 'slug'),
             ...fields,
+            stock: Number(textOf(data, 'stock')),
             images: imagesOf(photos),
           })
         : await updateProduct(product.id, fields);
@@ -317,22 +354,25 @@ export function ProductForm({
               className={FIELD}
             />
           ))}
-          {guided(texts, 'stockField', t.stockField, (control) => (
-            <input
-              {...control}
-              name="stock"
-              type="number"
-              required
-              min={0}
-              step={1}
-              defaultValue={product?.stock ?? 0}
-              className={FIELD}
+          {product === null ? (
+            guided(texts, 'stockField', t.stockField, (control) => (
+              <input
+                {...control}
+                name="stock"
+                type="number"
+                required
+                min={0}
+                step={1}
+                defaultValue={0}
+                className={FIELD}
+              />
+            ))
+          ) : (
+            <StockNote
+              texts={texts}
+              product={product}
+              inventoryHref={inventoryHref}
             />
-          ))}
-          {product && (
-            <p className="text-sm">
-              {fill(t.reservedNote, { n: String(product.reservedStock) })}
-            </p>
           )}
           {guided(texts, 'discipline', t.discipline, (control) => (
             <SlugSelect

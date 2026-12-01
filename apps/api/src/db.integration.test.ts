@@ -6,6 +6,12 @@
  * The payment processors are stand-ins: they live outside the database, and what is under test
  * is the SQL around them. The tests share one database and run in order.
  */
+import {
+  listMovements,
+  listStock,
+  recordManualMovement,
+} from './services/inventoryLedger';
+import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -269,6 +275,14 @@ async function addProduct(sku: string, slug: string, stock: number) {
     "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT ?, ?, c.id, 'Mochila de prueba', 'Test backpack', 'Producto de la suite de SQL real.', 'Real-SQL suite product.', ?, ?, 1200, 500, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = 'senderismo'",
     [sku, slug, PRICE, stock]
   );
+}
+
+/** The oldest account of the suite, for the writes that record who acted. */
+async function anyUserId(): Promise<string> {
+  const [user] = await db.query<{ id: string }>(
+    'SELECT id FROM users ORDER BY created_at LIMIT 1'
+  );
+  return user.id;
 }
 
 beforeAll(async () => {
@@ -1470,6 +1484,7 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     allowsReturn: true,
   };
   it('creates a product with its property values, replaces them, and retires it (T2.6, T2.3c)', async () => {
+    const actor = await anyUserId();
     const material = await db.transaction((tx) =>
       createFacetGroup(tx, {
         code: 'itest-tela',
@@ -1492,16 +1507,20 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     );
     if (typeof nylon === 'string') throw new Error(nylon);
     const created = await db.transaction((tx) =>
-      createProduct(tx, {
-        ...fields,
-        sku: 'ITEST-ARNES',
-        slug: 'itest-arnes',
-        facetValueIds: [nylon.after.id],
-        images: [
-          { sha256: sha('a'), altEs: 'Frente', altEn: null },
-          { sha256: sha('b'), altEs: null, altEn: null },
-        ],
-      })
+      createProduct(
+        tx,
+        {
+          ...fields,
+          sku: 'ITEST-ARNES',
+          slug: 'itest-arnes',
+          facetValueIds: [nylon.after.id],
+          images: [
+            { sha256: sha('a'), altEs: 'Frente', altEn: null },
+            { sha256: sha('b'), altEs: null, altEn: null },
+          ],
+        },
+        actor
+      )
     );
     if (typeof created === 'string') throw new Error(created);
     const id = created.after.id;
@@ -1518,16 +1537,20 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     // A photo never uploaded refuses the whole creation: no product, no link, no media (FC 049).
     await expect(
       db.transaction((tx) =>
-        createProduct(tx, {
-          ...fields,
-          sku: 'ITEST-SINFOTO',
-          slug: 'itest-sinfoto',
-          facetValueIds: [],
-          images: [
-            { sha256: sha('a'), altEs: null, altEn: null },
-            { sha256: sha('e'), altEs: null, altEn: null },
-          ],
-        })
+        createProduct(
+          tx,
+          {
+            ...fields,
+            sku: 'ITEST-SINFOTO',
+            slug: 'itest-sinfoto',
+            facetValueIds: [],
+            images: [
+              { sha256: sha('a'), altEs: null, altEn: null },
+              { sha256: sha('e'), altEs: null, altEn: null },
+            ],
+          },
+          actor
+        )
       )
     ).resolves.toBe('CAT_REFERENCE_INVALID');
     await expect(
@@ -1541,21 +1564,29 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     expect(moved).toMatchObject({
       after: { facetValueIds: [], isActive: false },
     });
+    // FC 084 T2.1: its stock opened the ledger, and the catalog no longer changes it.
     await expect(
       db.transaction((tx) => updateProduct(tx, id, { stock: 0 }))
-    ).resolves.toMatchObject({ after: { stock: 0 } });
+    ).resolves.toBe('INV_DIRECT_STOCK_EDIT_FORBIDDEN');
+    await expect(
+      db.transaction((tx) => updateProduct(tx, id, { stock: 3 }))
+    ).resolves.toMatchObject({ after: { stock: 3 } });
     await expect(
       db.transaction((tx) => updateProduct(tx, id, { discipline: 'buceo' }))
     ).resolves.toBe('CAT_REFERENCE_INVALID');
     await expect(
       db.transaction((tx) =>
-        createProduct(tx, {
-          ...fields,
-          sku: 'ITEST-ARNES',
-          slug: 'otro',
-          facetValueIds: [],
-          images: [{ sha256: sha('a'), altEs: null, altEn: null }],
-        })
+        createProduct(
+          tx,
+          {
+            ...fields,
+            sku: 'ITEST-ARNES',
+            slug: 'otro',
+            facetValueIds: [],
+            images: [{ sha256: sha('a'), altEs: null, altEn: null }],
+          },
+          actor
+        )
       )
     ).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
 
@@ -3490,5 +3521,122 @@ describe('privacy of the account on real SQL (accountPrivacy.ts, FC 080 F1)', ()
     );
     expect(trace).toEqual([{ user_id: null }]);
     await db.query('DELETE FROM audit_log WHERE entity_id = ?', [id]);
+  });
+});
+
+describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)', () => {
+  const idOf = async () =>
+    (
+      await db.query<{ id: number }>(
+        "SELECT id FROM products WHERE sku = 'ITEST-KARDEX'"
+      )
+    )[0].id;
+  const sumOf = async (id: number) =>
+    Number(
+      (
+        await db.query<{ total: string }>(
+          'SELECT IFNULL(SUM(quantity_delta), 0) AS total FROM inventory_movements WHERE product_id = ?',
+          [id]
+        )
+      )[0].total
+    );
+
+  it('keeps stock and ledger together, refuses what does not add up, and pages by cursor', async () => {
+    const actorId = await anyUserId();
+    await addProduct('ITEST-KARDEX', 'itest-kardex', 0);
+    const id = await idOf();
+    const move = (
+      movementType: 'STOCK_IN' | 'SHRINKAGE',
+      quantityDelta: number
+    ) =>
+      db.transaction((tx) =>
+        recordManualMovement(
+          tx,
+          {
+            productId: id,
+            movementType,
+            quantityDelta,
+            reason: 'Conteo de la suite',
+          },
+          { userId: actorId, ip: null }
+        )
+      );
+
+    await expect(move('STOCK_IN', 10)).resolves.toMatchObject({
+      stockBefore: 0,
+      stockAfter: 10,
+    });
+    await expect(move('SHRINKAGE', -3)).resolves.toMatchObject({
+      stockAfter: 7,
+    });
+    await expect(move('SHRINKAGE', -8)).resolves.toBe(
+      'INV_STOCK_NEGATIVE_REJECT'
+    );
+    await db.query('UPDATE products SET reserved_stock = 5 WHERE id = ?', [id]);
+    await expect(move('SHRINKAGE', -3)).resolves.toBe(
+      'INV_STOCK_BELOW_RESERVED'
+    );
+    await expect(sumOf(id)).resolves.toBe(7);
+    await expect(
+      db.query(
+        "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES (?, 'STOCK_IN', 1, 7, 9)",
+        [id]
+      )
+    ).rejects.toThrow('ck_inventory_movements_balance');
+    await expect(
+      db.query(
+        "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES (?, 'STOCK_IN', -1, 7, 6)",
+        [id]
+      )
+    ).rejects.toThrow('ck_inventory_movements_delta_sign');
+    await expect(
+      db.transaction((tx) => hasStaffHistory(tx, actorId))
+    ).resolves.toBe(true);
+
+    const first = await listMovements(db, {
+      productId: id,
+      limit: 1,
+      cursor: null,
+    });
+    expect(first.items.map((row) => row.quantityDelta)).toEqual([-3]);
+    expect(first.hasMore).toBe(true);
+    const next = await listMovements(db, {
+      productId: id,
+      limit: 1,
+      cursor: JSON.parse(
+        Buffer.from(first.nextCursor as string, 'base64url').toString()
+      ) as { t: string; i: number },
+    });
+    expect(next.items.map((row) => row.quantityDelta)).toEqual([10]);
+    expect(next.hasMore).toBe(false);
+
+    const stock = await listStock(db, {
+      q: 'ITEST-KARDEX',
+      lowStockOnly: true,
+      limit: 50,
+      cursor: null,
+    });
+    expect(stock.items).toMatchObject([{ stock: 7, reservedStock: 5 }]);
+  });
+
+  it('squares a stock that moved without a row, once (migration 024, T2.9)', async () => {
+    const id = await idOf();
+    await db.query('UPDATE products SET stock = 12 WHERE id = ?', [id]);
+    const name = readdirSync('migrations').find((file) =>
+      file.startsWith('024_V')
+    ) as string;
+    const reconcile = readFileSync(`migrations/${name}`, 'utf8');
+    const rows = async () =>
+      (
+        await db.query(
+          'SELECT id FROM inventory_movements WHERE product_id = ?',
+          [id]
+        )
+      ).length;
+    await db.query(reconcile);
+    await expect(sumOf(id)).resolves.toBe(12);
+    const written = await rows();
+    await db.query(reconcile);
+    await expect(rows()).resolves.toBe(written);
   });
 });

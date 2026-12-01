@@ -21,11 +21,17 @@ import { ProductForm } from './ProductForm';
  *
  * @param texts - `account.catalog` texts.
  * @param locale - Language of the page, for the prices.
+ * @param inventoryHref - Address of the inventory, offered while editing a product.
  */
 export function ProductsPanel({
   texts,
   locale,
-}: Readonly<{ texts: CatalogTexts; locale: Locale }>) {
+  inventoryHref,
+}: Readonly<{
+  texts: CatalogTexts;
+  locale: Locale;
+  inventoryHref?: string | null;
+}>) {
   const t = texts.products;
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ProductPage | null>(null);
@@ -86,6 +92,7 @@ export function ProductsPanel({
       <ProductForm
         texts={texts}
         product={form.product}
+        inventoryHref={inventoryHref}
         onCancel={() => setForm(null)}
         onSaved={(message) => {
           setForm(null);

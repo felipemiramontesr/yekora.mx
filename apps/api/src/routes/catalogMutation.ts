@@ -51,7 +51,10 @@ const REFUSALS: Readonly<Record<ProductRefusal, readonly [number, string]>> = {
   CAT_NOT_FOUND: [404, 'Not found'],
   CAT_VALIDATION_ERROR: [400, 'Invalid catalog data'],
   CAT_REFERENCE_INVALID: [422, 'Unknown or retired reference'],
-  CAT_STOCK_BELOW_RESERVED: [409, 'Stock below reserved units'],
+  INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
+    409,
+    'Stock changes through inventory movements',
+  ],
 };
 
 /**
@@ -140,7 +143,7 @@ interface MutationRoute<Params, Body> {
   /** The write; a refusal names why nothing changed. */
   run: (
     tx: TxQuery,
-    input: { params: Params; body: Body }
+    input: { params: Params; body: Body; userId: string }
   ) => Promise<Change<{ id: number }> | ProductRefusal>;
 }
 
@@ -180,6 +183,7 @@ export function mutationRoute<Params, Body>(
           change = await route.run(tx, {
             params: params.data as Params,
             body: body.data,
+            userId,
           });
         } catch (error) {
           if (!isDuplicate(error)) throw error;

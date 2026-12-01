@@ -63,6 +63,7 @@ const CatalogConsole = dynamic<{
   texts: CatalogTexts;
   locale: Locale;
   open: CatalogSection | null;
+  inventoryHref: string | null;
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
 }>(
@@ -140,6 +141,24 @@ const ReturnsConsole = dynamic<{
 }>(() => import('./ReturnsConsole').then((module) => module.ReturnsConsole), {
   ssr: false,
 });
+
+/**
+ * The inventory, in its own chunk (FC 084): only an account with `inventory:read` opens it.
+ */
+const InventoryConsole = dynamic<{
+  texts: Messages['account']['inventory'];
+  pager: Messages['account']['cursorPager'];
+  exampleLabel: string;
+  loading: string;
+  locale: Locale;
+  canWrite: boolean;
+}>(
+  () =>
+    import('./AccountInventoryConsole').then(
+      (module) => module.AccountInventoryConsole
+    ),
+  { ssr: false }
+);
 
 /**
  * The shipping console, in its own chunk (FC 061): only an account with `shipping:manage` opens
@@ -456,6 +475,7 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
   if (view.tab === 'invoicing') return cards.invoices.name;
   if (view.tab === 'fiscal') return texts.fiscal.title;
   if (view.tab === 'shipping') return cards.shipping.name;
+  if (view.tab === 'inventory') return cards.inventory.name;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -533,6 +553,7 @@ function Dashboard({
     tab === 'returns' ||
     tab === 'pos' ||
     tab === 'invoicing' ||
+    tab === 'inventory' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -633,6 +654,11 @@ function Dashboard({
           texts={texts.account.catalog}
           locale={locale}
           open={view.section ?? null}
+          inventoryHref={
+            canOpen(user, 'inventory')
+              ? accountPath(area, { tab: 'inventory', orderNumber: null })
+              : null
+          }
           hrefOf={(section) =>
             accountPath(area, { tab: 'catalog', orderNumber: null, section })
           }
@@ -656,6 +682,16 @@ function Dashboard({
           locale={locale}
           canPrepare={user.permissions.includes('returns:prepare')}
           canConfirm={user.permissions.includes('returns:confirm')}
+        />
+      )}
+      {tab === 'inventory' && (
+        <InventoryConsole
+          texts={texts.account.inventory}
+          pager={texts.account.cursorPager}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          loading={texts.account.catalog.loading}
+          locale={locale}
+          canWrite={user.permissions.includes('inventory:write')}
         />
       )}
       {tab === 'shipping' && (

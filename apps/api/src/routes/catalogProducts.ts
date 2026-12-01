@@ -74,7 +74,7 @@ export function registerCatalogProductRoutes(
     url: '/v1/admin/catalog/products',
     entityType: 'products',
     body: productCreate,
-    run: (tx, { body }) => createProduct(tx, body),
+    run: (tx, { body, userId }) => createProduct(tx, body, userId),
   });
   mutationRoute(app, deps, {
     method: 'PATCH',

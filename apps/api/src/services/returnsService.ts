@@ -24,6 +24,7 @@ import { problem } from '../lib/problem';
 import { recordAudit } from './audit';
 import type { ProcessorCode } from './checkout';
 import type { Db, Transactional, TxQuery } from './db';
+import { lockOrderProducts, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
   PaymentProcessorError,
@@ -596,10 +597,16 @@ async function finishRefund(
     ]
   );
   if (Number(row.restock) === 1) {
+    await lockOrderProducts(tx, intent.orderId);
     await tx.query(
       'UPDATE products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id SET p.stock = p.stock + ri.quantity WHERE ri.return_id = ?',
       [intent.returnId]
     );
+    await recordReturnRestock(tx, {
+      returnId: intent.returnId,
+      orderId: intent.orderId,
+      actorId: confirmer.userId,
+    });
   }
   const [order] = await tx.query<{
     status_id: number;

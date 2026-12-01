@@ -67,6 +67,14 @@ import {
   privacyPreferencesSchema,
 } from '../../../lib/account/privacyTypes';
 import {
+  movementPageSchema,
+  movementQuerySchema,
+  movementRecordedSchema,
+  movementRequestSchema,
+  stockPageSchema,
+  stockQuerySchema,
+} from '../../../lib/account/inventoryTypes';
+import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
   invoiceParams,
@@ -1403,6 +1411,62 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       ...SIGNED_IN_REFUSALS,
     },
   },
+  // FC 084 F1: the stock and its ledger. Reading needs inventory:read, recording inventory:write.
+  {
+    method: 'GET',
+    path: '/v1/admin/inventory/summary',
+    summary:
+      'One page of the stock of every product by name, continued by cursor',
+    permission: 'inventory:read',
+    request: { query: stockQuerySchema },
+    responses: {
+      200: stockPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/inventory/movements',
+    summary:
+      'One page of the inventory ledger, newest first, continued by cursor',
+    permission: 'inventory:read',
+    request: { query: movementQuerySchema },
+    responses: {
+      200: movementPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/inventory/movements',
+    summary:
+      'Record a stock-in, shrinkage or adjustment (once per key, audited)',
+    permission: 'inventory:write',
+    request: { headers: mutationHeaders, body: movementRequestSchema },
+    responses: {
+      201: movementRecordedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 084 T2.2: the ledger is append-only, so every change of it is refused.
+  ...[
+    '/v1/admin/inventory/movements',
+    '/v1/admin/inventory/movements/:id',
+  ].flatMap((path) =>
+    (['PUT', 'PATCH', 'DELETE'] as const).map((method): RouteContract => ({
+      method,
+      path,
+      summary: 'Refused: a recorded movement is never changed',
+      permission: 'public',
+      request: {},
+      responses: { 405: problemSchema },
+    }))
+  ),
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: 'GET',

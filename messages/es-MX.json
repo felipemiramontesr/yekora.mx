@@ -956,7 +956,8 @@
       "admin": "Administración",
       "security": "Seguridad",
       "privacy": "Privacidad",
-      "payment-methods": "Métodos de pago"
+      "payment-methods": "Métodos de pago",
+      "inventory": "Inventario"
     },
     "orders": {
       "loading": "Cargando pedidos…",
@@ -1292,7 +1293,9 @@
         "photos": {
           "title": "Fotos (de 1 a 5)",
           "help": "Todo producto lleva de 1 a 5 fotos cuadradas. La primera es la principal. Recórtala, súbela y ponle su texto alternativo."
-        }
+        },
+        "stockReadOnlyNote": "Las existencias de un producto ya creado se modifican mediante movimientos en Inventario y Kardex para conservar el historial.",
+        "openInventory": "Ir a Inventario y Kardex"
       },
       "media": {
         "title": "Galería de {name}",
@@ -1366,7 +1369,6 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo.",
         "CAT_REFERENCE_INVALID": "La disciplina, la clase de envío, la marca, una propiedad o una foto no existen o están retiradas.",
-        "CAT_STOCK_BELOW_RESERVED": "Las existencias no pueden quedar por debajo de lo que ya apartaron los pedidos pendientes.",
         "MEDIA_UNSAFE_TYPE": "Ese tipo de imagen no se acepta. Usa una foto JPG, PNG o WebP.",
         "MEDIA_SIZE_EXCEEDED": "La foto pesa más de 2 MB. Elige un tamaño menor.",
         "MEDIA_DIMENSIONS_INVALID": "Las dimensiones de la foto no son válidas."
@@ -1862,6 +1864,10 @@
         "invoices": {
           "name": "Facturación",
           "description": "Solicitudes de factura: subir PDF y XML, rechazar o anular."
+        },
+        "inventory": {
+          "name": "Inventario y Kardex",
+          "description": "Existencias por producto, entradas, mermas, ajustes e historial inmutable de movimientos."
         }
       }
     },
@@ -2624,6 +2630,112 @@
       "previous": "Anterior",
       "next": "Siguiente",
       "page": "Página {page} de {pages}"
+    },
+    "inventory": {
+      "title": "Inventario y Kardex",
+      "intro": "Consulta las existencias físicas, reservadas y disponibles de cada producto, y registra entradas, mermas o ajustes con historial inmutable.",
+      "tabs": {
+        "summary": "Existencias",
+        "kardex": "Kardex"
+      },
+      "filters": {
+        "searchLabel": "Buscar producto o SKU",
+        "searchDescription": "Filtra por código SKU o nombre del producto.",
+        "searchExample": "YEK-MOCH-01",
+        "lowStockOnly": "Solo stock bajo (menos de 5 disponibles)",
+        "skuLabel": "Filtrar por SKU",
+        "skuDescription": "Escribe el SKU exacto para ver solo su historial.",
+        "skuExample": "YEK-MOCH-01",
+        "typeLabel": "Tipo de movimiento",
+        "typeDescription": "Muestra todos los movimientos o un tipo específico.",
+        "typeExample": "Entrada de mercancía",
+        "allTypes": "Todos los tipos",
+        "apply": "Filtrar",
+        "clear": "Limpiar"
+      },
+      "summary": {
+        "caption": "Existencias por producto",
+        "empty": "No hay productos que coincidan con el filtro.",
+        "sku": "SKU",
+        "product": "Producto",
+        "physical": "Físico",
+        "reserved": "Reservado",
+        "available": "Disponible",
+        "status": "Estado",
+        "actions": "Acciones",
+        "lowStockBadge": "Stock bajo",
+        "outOfStockBadge": "Agotado",
+        "okBadge": "Disponible",
+        "retired": "Retirado",
+        "viewKardex": "Ver Kardex",
+        "recordMovement": "Registrar movimiento"
+      },
+      "kardex": {
+        "caption": "Historial inmutable de movimientos de inventario",
+        "empty": "No hay movimientos registrados para este criterio.",
+        "date": "Fecha",
+        "product": "Producto",
+        "type": "Tipo",
+        "delta": "Cambio",
+        "balance": "Antes → Después",
+        "reason": "Motivo",
+        "reference": "Referencia",
+        "openOrder": "Pedido {orderNumber}",
+        "returnRef": "Devolución #{id}"
+      },
+      "types": {
+        "INITIAL_STOCK": "Inventario inicial",
+        "STOCK_IN": "Entrada de mercancía",
+        "SHRINKAGE": "Merma",
+        "MANUAL_ADJUSTMENT": "Ajuste de inventario",
+        "ONLINE_SALE": "Venta en línea",
+        "POS_SALE": "Venta en mostrador",
+        "ORDER_REFUND_RESTOCK": "Reintegro por reembolso",
+        "RETURN_RESTOCK": "Reintegro por devolución"
+      },
+      "form": {
+        "title": "Registrar movimiento de inventario",
+        "back": "Volver a existencias",
+        "productLabel": "Producto seleccionado",
+        "currentStock": "Existencias actuales: {stock} físicas · {reserved} reservadas · {available} disponibles",
+        "typeLabel": "Tipo de movimiento",
+        "typeDescription": "Elige si es entrada de mercancía, merma o ajuste por conteo físico.",
+        "typeExample": "Entrada de mercancía",
+        "quantityLabelIn": "Unidades que entran",
+        "quantityDescriptionIn": "Número entero positivo de piezas que ingresan al almacén.",
+        "quantityExampleIn": "10",
+        "quantityLabelOut": "Unidades de merma",
+        "quantityDescriptionOut": "Número entero positivo de piezas dañadas o extraviadas que salen del almacén.",
+        "quantityExampleOut": "2",
+        "quantityLabelAdj": "Ajuste de unidades (+ o -)",
+        "quantityDescriptionAdj": "Número entero distinto de cero: positivo suma existencias, negativo las resta.",
+        "quantityExampleAdj": "-3",
+        "reasonLabel": "Motivo del movimiento",
+        "reasonDescription": "Describe el soporte operativo (5 a 255 caracteres). No incluyas correos ni números telefónicos.",
+        "reasonExample": "Recepción de pedido de proveedor factura F-104",
+        "preview": "Saldo proyectado: {before} → {after} piezas (reservadas: {reserved})",
+        "submit": "Registrar movimiento",
+        "submitting": "Registrando…",
+        "success": "Movimiento registrado. Nuevo saldo físico: {after} piezas."
+      },
+      "errors": {
+        "INV_FORBIDDEN": "No tienes permiso para realizar esta acción en inventario.",
+        "INV_PRODUCT_NOT_FOUND": "El producto seleccionado no existe.",
+        "INV_STOCK_NEGATIVE_REJECT": "El movimiento dejaría las existencias por debajo de cero.",
+        "INV_STOCK_BELOW_RESERVED": "El nuevo saldo no puede quedar por debajo de las unidades reservadas en pedidos pendientes.",
+        "INV_STOCK_CAP_EXCEEDED": "El saldo resultante supera el máximo permitido de 1,000,000 unidades.",
+        "INV_REASON_INVALID": "El motivo debe tener entre 5 y 255 caracteres y no incluir correos ni secuencias de 7 dígitos.",
+        "INV_VALIDATION_ERROR": "Revisa el tipo de movimiento y la cantidad ingresada.",
+        "INVALID_CURSOR": "El cursor de paginación no es válido. Volvimos al inicio de la lista.",
+        "RATE_LIMITED": "Demasiadas solicitudes en un minuto. Espera un momento e inténtalo de nuevo.",
+        "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
+        "GENERIC": "No fue posible completar la operación de inventario. Inténtalo de nuevo."
+      }
+    },
+    "cursorPager": {
+      "pageNumber": "Página {page}",
+      "previous": "Anterior",
+      "next": "Siguiente"
     }
   },
   "breadcrumbs": {

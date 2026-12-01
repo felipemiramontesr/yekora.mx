@@ -956,7 +956,8 @@
       "admin": "Administration",
       "security": "Security",
       "privacy": "Privacy",
-      "payment-methods": "Payment methods"
+      "payment-methods": "Payment methods",
+      "inventory": "Inventory"
     },
     "orders": {
       "loading": "Loading orders…",
@@ -1292,7 +1293,9 @@
         "photos": {
           "title": "Photos (1 to 5)",
           "help": "Every product has from 1 to 5 square photos. The first one is the primary. Crop it, upload it and give it its alt text."
-        }
+        },
+        "stockReadOnlyNote": "Stock for an existing product is updated through Inventory & Ledger movements to preserve its audit trail.",
+        "openInventory": "Go to Inventory & Ledger"
       },
       "media": {
         "title": "Gallery of {name}",
@@ -1366,7 +1369,6 @@
         "timeout": "The server took too long. Try again.",
         "unknown": "Something went wrong. Try again.",
         "CAT_REFERENCE_INVALID": "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
-        "CAT_STOCK_BELOW_RESERVED": "Stock cannot drop below what pending orders have already reserved.",
         "MEDIA_UNSAFE_TYPE": "That image type is not accepted. Use a JPG, PNG or WebP photo.",
         "MEDIA_SIZE_EXCEEDED": "The photo is over 2 MB. Choose a smaller size.",
         "MEDIA_DIMENSIONS_INVALID": "The photo dimensions are not valid."
@@ -1862,6 +1864,10 @@
         "invoices": {
           "name": "Invoicing",
           "description": "Invoice requests: upload PDF and XML, reject or void."
+        },
+        "inventory": {
+          "name": "Inventory & Ledger",
+          "description": "Stock per product, stock-ins, shrinkage, adjustments, and immutable movement ledger."
         }
       }
     },
@@ -2624,6 +2630,112 @@
       "previous": "Previous",
       "next": "Next",
       "page": "Page {page} of {pages}"
+    },
+    "inventory": {
+      "title": "Inventory & Ledger",
+      "intro": "Check physical, reserved, and available stock per product, and record stock-ins, shrinkage, or adjustments in the immutable ledger.",
+      "tabs": {
+        "summary": "Stock",
+        "kardex": "Ledger"
+      },
+      "filters": {
+        "searchLabel": "Search product or SKU",
+        "searchDescription": "Filter by SKU code or product name.",
+        "searchExample": "YEK-PACK-01",
+        "lowStockOnly": "Low stock only (fewer than 5 available)",
+        "skuLabel": "Filter by SKU",
+        "skuDescription": "Enter the exact SKU to view only its history.",
+        "skuExample": "YEK-PACK-01",
+        "typeLabel": "Movement type",
+        "typeDescription": "Show all movements or a single type.",
+        "typeExample": "Stock-in",
+        "allTypes": "All types",
+        "apply": "Filter",
+        "clear": "Clear"
+      },
+      "summary": {
+        "caption": "Stock per product",
+        "empty": "No products match this filter.",
+        "sku": "SKU",
+        "product": "Product",
+        "physical": "Physical",
+        "reserved": "Reserved",
+        "available": "Available",
+        "status": "Status",
+        "actions": "Actions",
+        "lowStockBadge": "Low stock",
+        "outOfStockBadge": "Out of stock",
+        "okBadge": "Available",
+        "retired": "Retired",
+        "viewKardex": "View ledger",
+        "recordMovement": "Record movement"
+      },
+      "kardex": {
+        "caption": "Immutable inventory movement ledger",
+        "empty": "No movements recorded for these criteria.",
+        "date": "Date",
+        "product": "Product",
+        "type": "Type",
+        "delta": "Change",
+        "balance": "Before → After",
+        "reason": "Reason",
+        "reference": "Reference",
+        "openOrder": "Order {orderNumber}",
+        "returnRef": "Return #{id}"
+      },
+      "types": {
+        "INITIAL_STOCK": "Initial stock",
+        "STOCK_IN": "Stock-in",
+        "SHRINKAGE": "Shrinkage",
+        "MANUAL_ADJUSTMENT": "Inventory adjustment",
+        "ONLINE_SALE": "Online sale",
+        "POS_SALE": "Counter sale",
+        "ORDER_REFUND_RESTOCK": "Refund restock",
+        "RETURN_RESTOCK": "Return restock"
+      },
+      "form": {
+        "title": "Record inventory movement",
+        "back": "Back to stock",
+        "productLabel": "Selected product",
+        "currentStock": "Current stock: {stock} physical · {reserved} reserved · {available} available",
+        "typeLabel": "Movement type",
+        "typeDescription": "Choose stock-in, shrinkage, or physical count adjustment.",
+        "typeExample": "Stock-in",
+        "quantityLabelIn": "Units received",
+        "quantityDescriptionIn": "Positive whole number of units entering the warehouse.",
+        "quantityExampleIn": "10",
+        "quantityLabelOut": "Shrinkage units",
+        "quantityDescriptionOut": "Positive whole number of damaged or lost units leaving the warehouse.",
+        "quantityExampleOut": "2",
+        "quantityLabelAdj": "Unit adjustment (+ or -)",
+        "quantityDescriptionAdj": "Non-zero whole number: positive adds stock, negative subtracts stock.",
+        "quantityExampleAdj": "-3",
+        "reasonLabel": "Movement reason",
+        "reasonDescription": "Describe the operational justification (5 to 255 characters). Do not include emails or phone numbers.",
+        "reasonExample": "Supplier shipment received invoice F-104",
+        "preview": "Projected balance: {before} → {after} units (reserved: {reserved})",
+        "submit": "Record movement",
+        "submitting": "Recording…",
+        "success": "Movement recorded. New physical balance: {after} units."
+      },
+      "errors": {
+        "INV_FORBIDDEN": "You do not have permission to perform this inventory action.",
+        "INV_PRODUCT_NOT_FOUND": "The selected product does not exist.",
+        "INV_STOCK_NEGATIVE_REJECT": "This movement would drop stock below zero.",
+        "INV_STOCK_BELOW_RESERVED": "The new balance cannot drop below units reserved by pending orders.",
+        "INV_STOCK_CAP_EXCEEDED": "The resulting balance exceeds the maximum allowed of 1,000,000 units.",
+        "INV_REASON_INVALID": "The reason must be between 5 and 255 characters and must not contain emails or 7-digit sequences.",
+        "INV_VALIDATION_ERROR": "Check the movement type and quantity entered.",
+        "INVALID_CURSOR": "The pagination cursor is invalid. Returned to the first page.",
+        "RATE_LIMITED": "Too many requests in one minute. Wait a moment and try again.",
+        "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
+        "GENERIC": "Could not complete the inventory operation. Please try again."
+      }
+    },
+    "cursorPager": {
+      "pageNumber": "Page {page}",
+      "previous": "Previous",
+      "next": "Next"
     }
   },
   "breadcrumbs": {

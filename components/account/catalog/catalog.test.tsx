@@ -116,13 +116,16 @@ const EDITOR = {
 };
 
 /** The console as the area drives it: the open tab lives above it, in the address (FC 052). */
-function Console() {
+function Console({
+  inventoryHref = null,
+}: Readonly<{ inventoryHref?: string | null }>) {
   const [open, setOpen] = useState<CatalogSection | null>('marcas');
   return (
     <CatalogConsole
       texts={t}
       locale="es-MX"
       open={open}
+      inventoryHref={inventoryHref}
       hrefOf={(section) => `/cuenta/catalogo/${section}/`}
       onOpen={setOpen}
     />
@@ -806,6 +809,27 @@ describe('products (FC 029 F3c)', () => {
     expect(await screen.findByText('Página 1 de 3')).toBeTruthy();
   });
 
+  it('shows the stock of an existing product read-only, with the way to the inventory, and never sends it (FC 084 T2.8)', async () => {
+    api.updateProduct.mockResolvedValue(ok(TRAIL));
+    api.listProducts.mockResolvedValue(pageOf([TRAIL]));
+    api.listBrands.mockResolvedValue(ok([CUMBRE]));
+    api.listFacets.mockResolvedValue(ok([COLORS]));
+    render(<Console inventoryHref="/cuenta/inventario/" />);
+    fireEvent.click(screen.getByRole('tab', { name: t.sections.products }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: `${p.edit}: Tenis trail` })
+    );
+    const form = await screen.findByRole('form', { name: p.titleEdit });
+    expect(form.querySelector('[name="stock"]')).toBeNull();
+    expect(screen.getByText(p.stockReadOnlyNote)).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: p.openInventory }).getAttribute('href')
+    ).toBe('/cuenta/inventario/');
+    fireEvent.submit(form);
+    await screen.findByText(p.saved);
+    expect(api.updateProduct.mock.calls[0][1]).not.toHaveProperty('stock');
+  });
+
   it('retires and reactivates a product, and names a refusal', async () => {
     api.updateProduct.mockResolvedValue(ok(TRAIL));
     await openProducts(TRAIL, OLD_TEST);
@@ -1092,16 +1116,14 @@ describe('products (FC 029 F3c)', () => {
   });
 
   it('names a refused write and keeps the form', async () => {
-    api.updateProduct.mockResolvedValue(no('CAT_STOCK_BELOW_RESERVED'));
+    api.updateProduct.mockResolvedValue(no('CAT_CONFLICT'));
     await openProducts(TRAIL);
     fireEvent.click(
       screen.getByRole('button', { name: `${p.edit}: Tenis trail` })
     );
     await screen.findByRole('form', { name: p.titleEdit });
     fireEvent.submit(screen.getByRole('form', { name: p.titleEdit }));
-    expect(
-      await screen.findByText(t.errors.CAT_STOCK_BELOW_RESERVED)
-    ).toBeTruthy();
+    expect(await screen.findByText(t.errors.CAT_CONFLICT)).toBeTruthy();
     expect(screen.getByRole('form', { name: p.titleEdit })).toBeTruthy();
   });
 
