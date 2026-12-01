@@ -99298,6 +99298,18 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// ../../lib/account/cursorPage.ts
+var cursorPage = (item) => external_exports.object({
+  items: external_exports.array(item),
+  nextCursor: external_exports.string().nullable(),
+  hasMore: external_exports.boolean(),
+  limit: external_exports.number().int().positive()
+});
+var cursorFields = (maxLimit) => ({
+  limit: external_exports.coerce.number().int().min(1).max(maxLimit).optional(),
+  cursor: external_exports.string().optional()
+});
+
 // ../../lib/catalog/adminTypes.ts
 var SHA256_HEX = /^[0-9a-f]{64}$/;
 var SAFE_IMAGE_TYPES = [
@@ -99447,10 +99459,7 @@ var productPatch = external_exports.strictObject({
   facetValueIds: facetIds.optional()
 });
 var galleryPatch = external_exports.strictObject({ images: galleryImages });
-var productListQuery = external_exports.object({
-  page: external_exports.coerce.number().int().min(1).max(1e3).default(1),
-  pageSize: external_exports.coerce.number().int().min(1).max(100).default(50)
-});
+var productListQuery = external_exports.strictObject(cursorFields(100));
 var adminProductSchema = external_exports.object({
   id: external_exports.number().int().positive(),
   sku: external_exports.string(),
@@ -99483,12 +99492,7 @@ var adminProductSchema = external_exports.object({
     })
   )
 });
-var adminProductPageSchema = external_exports.object({
-  items: external_exports.array(adminProductSchema),
-  total: external_exports.number().int().nonnegative(),
-  page: external_exports.number().int().positive(),
-  pageSize: external_exports.number().int().positive()
-});
+var adminProductPageSchema = cursorPage(adminProductSchema);
 var publishRequestedSchema = external_exports.object({
   code: external_exports.literal("CAT_PUBLISH_REQUESTED"),
   workflow: external_exports.literal("deploy.yml"),
@@ -99817,18 +99821,9 @@ var movementRowSchema = external_exports.object({
   orderNumber: external_exports.string().nullable(),
   returnId: external_exports.number().int().positive().nullable()
 });
-var cursorPage = (item) => external_exports.object({
-  items: external_exports.array(item),
-  nextCursor: external_exports.string().nullable(),
-  hasMore: external_exports.boolean(),
-  limit: external_exports.number().int().positive()
-});
 var stockPageSchema = cursorPage(stockRowSchema);
 var movementPageSchema = cursorPage(movementRowSchema);
-var paging = {
-  limit: external_exports.coerce.number().int().min(1).max(100).optional(),
-  cursor: external_exports.string().optional()
-};
+var paging = cursorFields(100);
 var stockQuerySchema = external_exports.strictObject({
   ...paging,
   q: external_exports.string().max(200).optional(),
@@ -100059,7 +100054,7 @@ var invoiceQueueQuery = external_exports.strictObject({
   status: status.optional(),
   /** An order number or an RFC, exactly. */
   search: external_exports.string().trim().toUpperCase().min(1).max(20).optional(),
-  page: external_exports.coerce.number().int().min(1).max(1e3).default(1)
+  ...cursorFields(100)
 });
 var queuedSchema = external_exports.object({
   id: external_exports.number().int(),
@@ -100077,12 +100072,7 @@ var queuedSchema = external_exports.object({
   reason: external_exports.string().nullable(),
   requestedAt: external_exports.string()
 });
-var invoiceQueueSchema = external_exports.object({
-  items: external_exports.array(queuedSchema),
-  total: external_exports.number().int(),
-  page: external_exports.number().int(),
-  pageSize: external_exports.number().int()
-});
+var invoiceQueueSchema = cursorPage(queuedSchema);
 var invoiceParams = external_exports.strictObject({
   id: external_exports.coerce.number().int().min(1)
 });
@@ -100433,12 +100423,7 @@ var orderSummarySchema = orderViewSchema.extend({
   /** True for sandbox purchases (purged before go-live). */
   isTest: external_exports.boolean()
 });
-var orderPageSchema = external_exports.object({
-  items: external_exports.array(orderSummarySchema),
-  page: external_exports.number().int().positive(),
-  pageSize: external_exports.number().int().positive(),
-  total: external_exports.number().int().nonnegative()
-});
+var orderPageSchema = cursorPage(orderSummarySchema);
 var orderLineSchema = external_exports.object({
   sku: external_exports.string(),
   quantity: external_exports.number().int().positive(),
@@ -100472,10 +100457,7 @@ var orderDetailSchema = orderSummarySchema.extend({
   shippedAt: external_exports.string().nullable(),
   deliveredAt: external_exports.string().nullable()
 });
-var paging2 = {
-  page: external_exports.coerce.number().int().min(1).max(1e3).default(1),
-  pageSize: external_exports.coerce.number().int().min(1).max(50).default(20)
-};
+var paging2 = cursorFields(50);
 var accountOrdersQuery = external_exports.strictObject(paging2);
 var adminOrdersQuery = external_exports.strictObject({
   ...paging2,
@@ -100649,12 +100631,10 @@ var returnSchema = external_exports.strictObject({
   /** True for the return of a counter sale, paid back in cash or on the terminal (FC 076). */
   counter: external_exports.boolean()
 });
-var returnListSchema = external_exports.strictObject({
-  items: external_exports.array(returnSchema),
-  total: external_exports.number().int().min(0)
-});
+var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
-  status: external_exports.enum(RETURN_STATUSES).optional()
+  status: external_exports.enum(RETURN_STATUSES).optional(),
+  ...cursorFields(100)
 });
 var returnPrepareRequestSchema = external_exports.strictObject({
   refundMxnCents: external_exports.number().int().min(1).max(1e8),
@@ -102023,6 +102003,57 @@ async function createCheckout(deps, body, lang, userId = null) {
   }
 }
 
+// src/lib/keyset.ts
+var CURSOR_MAX = 1200;
+var timeCursorSchema = external_exports.strictObject({
+  t: external_exports.iso.datetime(),
+  i: external_exports.number().int().positive()
+});
+var nameCursorSchema = external_exports.strictObject({
+  k: external_exports.string().max(200),
+  i: external_exports.number().int().positive()
+});
+function encodeCursor(key) {
+  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
+}
+function decodeCursor(schema2, raw) {
+  if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
+  try {
+    const text3 = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = schema2.safeParse(JSON.parse(text3));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+function judgeListQuery(raw, rules) {
+  const parsed = rules.query.safeParse(raw);
+  const issues = parsed.success ? [] : parsed.error.issues;
+  if (issues.some(({ path: path3 }) => path3[0] !== "limit")) {
+    return { ok: false, code: "INVALID_QUERY_PARAMS" };
+  }
+  const given = raw;
+  const limit = Number(given.limit ?? rules.defaultLimit);
+  if (!parsed.success || limit > rules.maxLimit) {
+    return { ok: false, code: "INVALID_LIMIT" };
+  }
+  const cursor = given.cursor === void 0 ? null : decodeCursor(rules.cursor, given.cursor);
+  if (given.cursor !== void 0 && cursor === null) {
+    return { ok: false, code: "INVALID_CURSOR" };
+  }
+  return { ok: true, filters: parsed.data, limit, cursor };
+}
+function pageOf(rows, limit, keyOf) {
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return {
+    rows: page,
+    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1))) : null,
+    hasMore,
+    limit
+  };
+}
+
 // src/services/orderReads.ts
 var iso = (date5) => new Date(date5).toISOString();
 function summary(row5) {
@@ -102040,28 +102071,20 @@ function summary(row5) {
   };
 }
 async function listOrders(db, scope, paging3) {
-  const { page, pageSize } = paging3;
-  const offset = (page - 1) * pageSize;
-  const [rows, [count]] = "userId" in scope ? await Promise.all([
-    db.query(
-      "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
-      [scope.userId, pageSize, offset]
-    ),
-    db.query(
-      "SELECT COUNT(*) AS n FROM orders WHERE user_id = ?",
-      [scope.userId]
-    )
-  ]) : await Promise.all([
-    db.query(
-      "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
-      [scope.status, scope.status, pageSize, offset]
-    ),
-    db.query(
-      "SELECT COUNT(*) AS n FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE (? IS NULL OR s.code = ?)",
-      [scope.status, scope.status]
-    )
-  ]);
-  return { items: rows.map(summary), total: Number(count.n) };
+  const at = paging3.cursor === null ? null : new Date(paging3.cursor.t);
+  const id = paging3.cursor?.i ?? null;
+  const rows = "userId" in scope ? await db.query(
+    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
+    [scope.userId, at, at, at, id, paging3.limit + 1]
+  ) : await db.query(
+    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
+    [scope.status, scope.status, at, at, at, id, paging3.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
+    t: iso(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(summary), ...rest };
 }
 async function findOrder(db, orderNumber) {
   const [row5] = await db.query(
@@ -104341,17 +104364,23 @@ function registerAccountRoutes(app, deps) {
     return reply.header("Set-Cookie", clearedSessionCookie()).code(204).send();
   });
   app.get("/v1/account/orders", async (request2, reply) => {
-    const query = accountOrdersQuery.safeParse(request2.query);
-    if (!query.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", "INVALID_REQUEST"));
+    const query = judgeListQuery(request2.query, {
+      query: accountOrdersQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
     await expireOverdueOrders(deps.db, deps.now());
-    const { items, total } = await listOrders(
-      deps.db,
-      { userId: request2.user.userId },
-      query.data
+    return orderPageSchema.parse(
+      await listOrders(
+        deps.db,
+        { userId: request2.user.userId },
+        { limit: query.limit, cursor: query.cursor }
+      )
     );
-    return orderPageSchema.parse({ items, total, ...query.data });
   });
   app.get("/v1/account/orders/:order_number", async (request2, reply) => {
     const { order_number: orderNumber } = request2.params;
@@ -105541,7 +105570,6 @@ var INVOICEABLE_STATUSES = /* @__PURE__ */ new Set([2, 7, 8, 9]);
 var DAY_MS = 24 * 60 * 60 * 1e3;
 var WINDOW_AFTER_PAYMENT_MS = 30 * DAY_MS;
 var WINDOW_AFTER_REFUSAL_MS = 7 * DAY_MS;
-var PAGE_SIZE = 50;
 var INVOICE_REFUSALS = {
   ORDER_NOT_FOUND: [404, "Not found"],
   ORDER_BELONGS_TO_ACCOUNT_REJECT: [
@@ -105624,24 +105652,16 @@ async function orderInvoiceState(db, orderNumber, ownerId) {
 async function listInvoiceRequests(db, piiKey, filter) {
   const status2 = filter.status ?? null;
   const search = filter.search ?? null;
-  const [rows, [count]] = await Promise.all([
-    db.query(
-      "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?",
-      [
-        status2,
-        status2,
-        search,
-        search,
-        search,
-        PAGE_SIZE,
-        (filter.page - 1) * PAGE_SIZE
-      ]
-    ),
-    db.query(
-      "SELECT COUNT(*) AS n FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?)",
-      [status2, status2, search, search, search]
-    )
-  ]);
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id = filter.cursor?.i ?? null;
+  const found = await db.query(
+    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
+    [status2, status2, search, search, search, at, at, at, id, filter.limit + 1]
+  );
+  const { rows, ...rest } = pageOf(found, filter.limit, (row5) => ({
+    t: new Date(row5.requested_at).toISOString(),
+    i: Number(row5.id)
+  }));
   return {
     items: rows.map((row5) => ({
       id: row5.id,
@@ -105674,9 +105694,7 @@ async function listInvoiceRequests(db, piiKey, filter) {
       reason: row5.cancellation_reason ?? row5.rejection_reason,
       requestedAt: row5.requested_at.toISOString()
     })),
-    total: Number(count.n),
-    page: filter.page,
-    pageSize: PAGE_SIZE
+    ...rest
   };
 }
 
@@ -105752,11 +105770,21 @@ function registerInvoiceRequestRoutes(app, deps) {
     return file2(deps, request2, reply, { orderNumber, data, byOwner: false });
   });
   app.get("/v1/admin/invoices/requests", async (request2, reply) => {
-    const query = invoiceQueueQuery.safeParse(request2.query);
-    if (!query.success) return invalid(reply);
+    const query = judgeListQuery(request2.query, {
+      query: invoiceQueueQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     if (deps.secrets === null) return unavailable2(reply);
     return invoiceQueueSchema.parse(
-      await listInvoiceRequests(deps.db, deps.secrets.piiKey, query.data)
+      await listInvoiceRequests(deps.db, deps.secrets.piiKey, {
+        status: query.filters.status,
+        search: query.filters.search,
+        limit: query.limit,
+        cursor: query.cursor
+      })
     );
   });
 }
@@ -110367,18 +110395,23 @@ async function readPaymentsHealth(mode2, processors) {
 // src/routes/admin.ts
 function registerAdminRoutes(app, deps) {
   app.get("/v1/admin/orders", async (request2, reply) => {
-    const query = adminOrdersQuery.safeParse(request2.query);
-    if (!query.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", "INVALID_REQUEST"));
+    const query = judgeListQuery(request2.query, {
+      query: adminOrdersQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
-    const { status: status2, ...paging3 } = query.data;
     await expireOverdueOrders(deps.db, deps.now());
-    const { items, total } = await listOrders(
-      deps.db,
-      { status: status2 ?? null },
-      paging3
+    return orderPageSchema.parse(
+      await listOrders(
+        deps.db,
+        { status: query.filters.status ?? null },
+        { limit: query.limit, cursor: query.cursor }
+      )
     );
-    return orderPageSchema.parse({ items, total, ...paging3 });
   });
   app.get("/v1/admin/payments/health", async (request2) => {
     const health = paymentsHealthSchema.parse(
@@ -110588,57 +110621,6 @@ function registerAdminPaymentRoutes(app, deps) {
 
 // src/services/posCheckout.ts
 var import_node_crypto13 = require("node:crypto");
-
-// src/lib/keyset.ts
-var CURSOR_MAX = 1200;
-var timeCursorSchema = external_exports.strictObject({
-  t: external_exports.iso.datetime(),
-  i: external_exports.number().int().positive()
-});
-var nameCursorSchema = external_exports.strictObject({
-  k: external_exports.string().max(200),
-  i: external_exports.number().int().positive()
-});
-function encodeCursor(key) {
-  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
-}
-function decodeCursor(schema2, raw) {
-  if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
-  try {
-    const text3 = Buffer.from(raw, "base64url").toString("utf8");
-    const parsed = schema2.safeParse(JSON.parse(text3));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-function judgeListQuery(raw, rules) {
-  const parsed = rules.query.safeParse(raw);
-  const issues = parsed.success ? [] : parsed.error.issues;
-  if (issues.some(({ path: path3 }) => path3[0] !== "limit")) {
-    return { ok: false, code: "INVALID_QUERY_PARAMS" };
-  }
-  const given = raw;
-  const limit = Number(given.limit ?? rules.defaultLimit);
-  if (!parsed.success || limit > rules.maxLimit) {
-    return { ok: false, code: "INVALID_LIMIT" };
-  }
-  const cursor = given.cursor === void 0 ? null : decodeCursor(rules.cursor, given.cursor);
-  if (given.cursor !== void 0 && cursor === null) {
-    return { ok: false, code: "INVALID_CURSOR" };
-  }
-  return { ok: true, filters: parsed.data, limit, cursor };
-}
-function pageOf(rows, limit, keyOf) {
-  const hasMore = rows.length > limit;
-  const page = rows.slice(0, limit);
-  return {
-    rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1))) : null,
-    hasMore,
-    limit
-  };
-}
 
 // src/services/inventoryLedger.ts
 async function recordInitialStock(tx, productId, stock, userId) {
@@ -111874,18 +111856,18 @@ async function requestReturn(tx, input2, actor) {
   });
   return viewOf2(tx, insertId);
 }
-async function listReturns(db, status2) {
-  const [rows, [count]] = await Promise.all([
-    db.query(
-      "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) ORDER BY r.created_at DESC, r.id DESC LIMIT 200",
-      [status2, status2]
-    ),
-    db.query(
-      "SELECT COUNT(*) AS n FROM order_returns WHERE (? IS NULL OR status = ?)",
-      [status2, status2]
-    )
-  ]);
-  return { items: await withLines(db, rows), total: Number(count.n) };
+async function listReturns(db, filter) {
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id = filter.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    [filter.status, filter.status, at, at, at, id, filter.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, (row5) => ({
+    t: new Date(row5.created_at).toISOString(),
+    i: Number(row5.id)
+  }));
+  return { items: await withLines(db, page), ...rest };
 }
 async function committedCents(tx, orderId, id) {
   const [row5] = await tx.query(
@@ -112228,11 +112210,18 @@ function registerReturnRoutes(app, deps) {
     });
   });
   app.get("/v1/admin/returns", async (request2, reply) => {
-    const query = returnListQuery.safeParse(request2.query);
-    if (!query.success) {
-      return refuse(reply, 400, "Invalid filter", "RETURN_PAYLOAD_INVALID");
-    }
-    return listReturns(deps.db, query.data.status ?? null);
+    const query = judgeListQuery(request2.query, {
+      query: returnListQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listReturns(deps.db, {
+      status: query.filters.status ?? null,
+      limit: query.limit,
+      cursor: query.cursor
+    });
   });
   app.post("/v1/admin/returns/:id/prepare", async (request2, reply) => {
     const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
@@ -113545,15 +113534,17 @@ var productOf = (row5, facetValueIds = [], gallery = []) => ({
   gallery
 });
 async function listAdminProducts(db, paging3) {
-  const [{ total }] = await db.query(
-    "SELECT COUNT(*) AS total FROM products"
-  );
+  const name2 = paging3.cursor?.k ?? null;
+  const id = paging3.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id ORDER BY p.name_es ASC, p.id ASC LIMIT ? OFFSET ?",
-    [paging3.pageSize, (paging3.page - 1) * paging3.pageSize]
+    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
+    [name2, name2, name2, id, paging3.limit + 1]
   );
-  const items = await Promise.all(rows.map((row5) => fullProduct(db, row5)));
-  return { items, total: Number(total) };
+  const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
+    k: row5.name_es,
+    i: Number(row5.id)
+  }));
+  return { items: await fullProducts(db, page), ...rest };
 }
 async function productRow(tx, id) {
   const [row5] = await tx.query(
@@ -113569,6 +113560,13 @@ async function lockedProduct(tx, id) {
   );
   return found ? productRow(tx, id) : void 0;
 }
+var galleryOf = (images) => images.map((image) => ({
+  sha256: image.media_sha256,
+  altEs: image.alt_text_es,
+  altEn: image.alt_text_en,
+  sortOrder: Number(image.sort_order),
+  isPrimary: Number(image.is_primary) === 1
+}));
 async function fullProduct(tx, row5) {
   const values = await tx.query(
     "SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC",
@@ -113581,13 +113579,30 @@ async function fullProduct(tx, row5) {
   return productOf(
     row5,
     values.map((value) => Number(value.value_id)),
-    images.map((image) => ({
-      sha256: image.media_sha256,
-      altEs: image.alt_text_es,
-      altEn: image.alt_text_en,
-      sortOrder: Number(image.sort_order),
-      isPrimary: Number(image.is_primary) === 1
-    }))
+    galleryOf(images)
+  );
+}
+async function fullProducts(db, rows) {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row5) => row5.id);
+  const [values, images] = await Promise.all([
+    db.query(
+      "SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC",
+      [ids]
+    ),
+    db.query(
+      "SELECT product_id, media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id IN (?) AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC",
+      [ids]
+    )
+  ]);
+  return rows.map(
+    (row5) => productOf(
+      row5,
+      values.filter((value) => Number(value.product_id) === Number(row5.id)).map((value) => Number(value.value_id)),
+      galleryOf(
+        images.filter((image) => Number(image.product_id) === Number(row5.id))
+      )
+    )
   );
 }
 async function readAdminProduct(db, id) {
@@ -113763,11 +113778,19 @@ async function replaceGallery(tx, id, images) {
 // src/routes/catalogProducts.ts
 function registerCatalogProductRoutes(app, deps) {
   app.get("/v1/admin/catalog/products", async (request2, reply) => {
-    const query = productListQuery.safeParse(request2.query);
-    if (!query.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid catalog data", "CAT_VALIDATION_ERROR"));
+    const query = judgeListQuery(request2.query, {
+      query: productListQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: nameCursorSchema
+    });
+    if (!query.ok) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
-    return { ...await listAdminProducts(deps.db, query.data), ...query.data };
+    return listAdminProducts(deps.db, {
+      limit: query.limit,
+      cursor: query.cursor
+    });
   });
   app.get("/v1/admin/catalog/products/:id", async (request2, reply) => {
     const params = idParams.safeParse(request2.params);
@@ -129861,7 +129884,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "a40430343bfb3dc4c95e2a5d028cbe37319cded4" : void 0;
+var sha = true ? "ec6c95d24a43edff1c9ed27faf2cf178bdbbda33" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
