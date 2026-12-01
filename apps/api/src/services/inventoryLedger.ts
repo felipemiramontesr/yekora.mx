@@ -205,9 +205,14 @@ export async function recordManualMovement(
   };
 }
 
+/** A character `LIKE` reads as a wildcard or an escape. */
+const LIKE_SPECIAL = /[\\%_]/g;
+/** The backslash that makes the matched character plain text. */
+const ESCAPED = String.raw`\$&`;
+
 /** The `LIKE` pattern that finds `text` anywhere, with its wildcards taken literally. */
 const contains = (text: string | undefined) =>
-  text === undefined ? null : `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+  text === undefined ? null : `%${text.replace(LIKE_SPECIAL, ESCAPED)}%`;
 
 /**
  * One page of the stock of every product, active or retired, by Spanish name.

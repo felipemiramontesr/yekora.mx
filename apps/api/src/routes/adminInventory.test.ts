@@ -373,7 +373,7 @@ describe('the two lists by cursor (T2.6)', () => {
   it('pages the stock by name and hands back where to go on', async () => {
     store.stockRows = [product(1), product(2)];
     const res = await get(
-      '/v1/admin/inventory/summary?limit=1&q=100%25_&lowStockOnly=true'
+      '/v1/admin/inventory/summary?limit=1&q=100%25_%5C&lowStockOnly=true'
     );
     expect(res.json()).toEqual({
       items: [
@@ -391,8 +391,8 @@ describe('the two lists by cursor (T2.6)', () => {
       hasMore: true,
       limit: 1,
     });
-    // The wildcards the person typed are searched as text.
-    expect(store.lastList[0]).toBe('%100\\%\\_%');
+    // The wildcards and the backslash the person typed are searched as text.
+    expect(store.lastList[0]).toBe('%100\\%\\_\\\\%');
     expect(store.lastList[4]).toBe(1);
     await get(
       `/v1/admin/inventory/summary?cursor=${res.json().nextCursor as string}`

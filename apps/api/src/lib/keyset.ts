@@ -126,7 +126,7 @@ export function pageOf<Row>(
   const page = rows.slice(0, limit);
   return {
     rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf(page[page.length - 1])) : null,
+    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1) as Row)) : null,
     hasMore,
     limit,
   };
