@@ -99689,6 +99689,95 @@ var pendingOperationsSchema = external_exports.object({
   hasPendingInvoices: external_exports.boolean()
 });
 
+// ../../lib/account/inventoryTypes.ts
+var MANUAL_MOVEMENT_TYPES = [
+  "STOCK_IN",
+  "SHRINKAGE",
+  "MANUAL_ADJUSTMENT"
+];
+var MOVEMENT_TYPES = [
+  "INITIAL_STOCK",
+  ...MANUAL_MOVEMENT_TYPES,
+  "ONLINE_SALE",
+  "POS_SALE",
+  "ORDER_REFUND_RESTOCK",
+  "RETURN_RESTOCK"
+];
+var MAX_STOCK = 1e6;
+var LOW_STOCK_BELOW = 5;
+var REASON_MIN = 5;
+var REASON_MAX = 255;
+function acceptableMovementReason(reason) {
+  const text3 = reason.trim();
+  return text3.length >= REASON_MIN && text3.length <= REASON_MAX && !text3.includes("@") && !/\d{7,}/.test(text3);
+}
+function signFits(type, delta) {
+  if (type === "STOCK_IN") return delta > 0;
+  if (type === "SHRINKAGE") return delta < 0;
+  return delta !== 0;
+}
+var movementRequestSchema = external_exports.strictObject({
+  productId: external_exports.number().int().positive(),
+  movementType: external_exports.enum(MANUAL_MOVEMENT_TYPES),
+  quantityDelta: external_exports.number().int().min(-MAX_STOCK).max(MAX_STOCK),
+  reason: external_exports.string()
+}).refine((body) => signFits(body.movementType, body.quantityDelta));
+var movementRecordedSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  productId: external_exports.number().int().positive(),
+  movementType: external_exports.enum(MANUAL_MOVEMENT_TYPES),
+  quantityDelta: external_exports.number().int(),
+  stockBefore: external_exports.number().int().nonnegative(),
+  stockAfter: external_exports.number().int().nonnegative()
+});
+var stockRowSchema = external_exports.object({
+  productId: external_exports.number().int().positive(),
+  sku: external_exports.string(),
+  nameEs: external_exports.string(),
+  nameEn: external_exports.string(),
+  stock: external_exports.number().int().nonnegative(),
+  reservedStock: external_exports.number().int().nonnegative(),
+  isActive: external_exports.boolean()
+});
+var movementRowSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  createdAt: external_exports.string(),
+  productId: external_exports.number().int().positive(),
+  sku: external_exports.string(),
+  nameEs: external_exports.string(),
+  nameEn: external_exports.string(),
+  movementType: external_exports.enum(MOVEMENT_TYPES),
+  quantityDelta: external_exports.number().int(),
+  stockBefore: external_exports.number().int().nonnegative(),
+  stockAfter: external_exports.number().int().nonnegative(),
+  reason: external_exports.string().nullable(),
+  orderNumber: external_exports.string().nullable(),
+  returnId: external_exports.number().int().positive().nullable()
+});
+var cursorPage = (item) => external_exports.object({
+  items: external_exports.array(item),
+  nextCursor: external_exports.string().nullable(),
+  hasMore: external_exports.boolean(),
+  limit: external_exports.number().int().positive()
+});
+var stockPageSchema = cursorPage(stockRowSchema);
+var movementPageSchema = cursorPage(movementRowSchema);
+var paging = {
+  limit: external_exports.coerce.number().int().min(1).max(100).optional(),
+  cursor: external_exports.string().optional()
+};
+var stockQuerySchema = external_exports.strictObject({
+  ...paging,
+  q: external_exports.string().max(200).optional(),
+  lowStockOnly: external_exports.enum(["true", "false"]).optional()
+});
+var movementQuerySchema = external_exports.strictObject({
+  ...paging,
+  productId: external_exports.coerce.number().int().positive().optional(),
+  sku: external_exports.string().max(64).optional(),
+  movementType: external_exports.enum(MOVEMENT_TYPES).optional()
+});
+
 // ../../lib/cart/cartTypes.ts
 var MAX_LINES = 50;
 var MAX_QUANTITY = 99;
@@ -100320,13 +100409,13 @@ var orderDetailSchema = orderSummarySchema.extend({
   shippedAt: external_exports.string().nullable(),
   deliveredAt: external_exports.string().nullable()
 });
-var paging = {
+var paging2 = {
   page: external_exports.coerce.number().int().min(1).max(1e3).default(1),
   pageSize: external_exports.coerce.number().int().min(1).max(50).default(20)
 };
-var accountOrdersQuery = external_exports.strictObject(paging);
+var accountOrdersQuery = external_exports.strictObject(paging2);
 var adminOrdersQuery = external_exports.strictObject({
-  ...paging,
+  ...paging2,
   status: external_exports.enum(ORDER_STATUS_CODES).optional()
 });
 
@@ -101081,7 +101170,10 @@ var REFUSALS = {
   CAT_NOT_FOUND: [404, "Not found"],
   CAT_VALIDATION_ERROR: [400, "Invalid catalog data"],
   CAT_REFERENCE_INVALID: [422, "Unknown or retired reference"],
-  CAT_STOCK_BELOW_RESERVED: [409, "Stock below reserved units"]
+  INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
+    409,
+    "Stock changes through inventory movements"
+  ]
 };
 function refuse(reply, status2, title, code2) {
   return reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, title, code2));
@@ -101134,7 +101226,8 @@ function mutationRoute(app, deps, route) {
         try {
           change = await route.run(tx, {
             params: params.data,
-            body: body.data
+            body: body.data,
+            userId
           });
         } catch (error63) {
           if (!isDuplicate(error63)) throw error63;
@@ -101883,8 +101976,8 @@ function summary(row5) {
     isTest: Number(row5.is_test) === 1
   };
 }
-async function listOrders(db, scope, paging2) {
-  const { page, pageSize } = paging2;
+async function listOrders(db, scope, paging3) {
+  const { page, pageSize } = paging3;
   const offset = (page - 1) * pageSize;
   const [rows, [count]] = "userId" in scope ? await Promise.all([
     db.query(
@@ -103087,6 +103180,59 @@ var ROUTE_CONTRACTS = [
       ...SIGNED_IN_REFUSALS
     }
   },
+  // FC 084 F1: the stock and its ledger. Reading needs inventory:read, recording inventory:write.
+  {
+    method: "GET",
+    path: "/v1/admin/inventory/summary",
+    summary: "One page of the stock of every product by name, continued by cursor",
+    permission: "inventory:read",
+    request: { query: stockQuerySchema },
+    responses: {
+      200: stockPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/inventory/movements",
+    summary: "One page of the inventory ledger, newest first, continued by cursor",
+    permission: "inventory:read",
+    request: { query: movementQuerySchema },
+    responses: {
+      200: movementPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/inventory/movements",
+    summary: "Record a stock-in, shrinkage or adjustment (once per key, audited)",
+    permission: "inventory:write",
+    request: { headers: mutationHeaders, body: movementRequestSchema },
+    responses: {
+      201: movementRecordedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  // FC 084 T2.2: the ledger is append-only, so every change of it is refused.
+  ...[
+    "/v1/admin/inventory/movements",
+    "/v1/admin/inventory/movements/:id"
+  ].flatMap(
+    (path3) => ["PUT", "PATCH", "DELETE"].map((method) => ({
+      method,
+      path: path3,
+      summary: "Refused: a recorded movement is never changed",
+      permission: "public",
+      request: {},
+      responses: { 405: problemSchema }
+    }))
+  ),
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: "GET",
@@ -104498,8 +104644,8 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?)) AS n",
-    Array.from({ length: 11 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?)) AS n",
+    Array.from({ length: 12 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
@@ -110162,14 +110308,14 @@ function registerAdminRoutes(app, deps) {
     if (!query.success) {
       return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", "INVALID_REQUEST"));
     }
-    const { status: status2, ...paging2 } = query.data;
+    const { status: status2, ...paging3 } = query.data;
     await expireOverdueOrders(deps.db, deps.now());
     const { items, total } = await listOrders(
       deps.db,
       { status: status2 ?? null },
-      paging2
+      paging3
     );
-    return orderPageSchema.parse({ items, total, ...paging2 });
+    return orderPageSchema.parse({ items, total, ...paging3 });
   });
   app.get("/v1/admin/payments/health", async (request2) => {
     const health = paymentsHealthSchema.parse(
@@ -110380,6 +110526,228 @@ function registerAdminPaymentRoutes(app, deps) {
 // src/services/posCheckout.ts
 var import_node_crypto13 = require("node:crypto");
 
+// src/lib/keyset.ts
+var CURSOR_MAX = 1200;
+var timeCursorSchema = external_exports.strictObject({
+  t: external_exports.iso.datetime(),
+  i: external_exports.number().int().positive()
+});
+var nameCursorSchema = external_exports.strictObject({
+  k: external_exports.string().max(200),
+  i: external_exports.number().int().positive()
+});
+function encodeCursor(key) {
+  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
+}
+function decodeCursor(schema2, raw) {
+  if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
+  try {
+    const text3 = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = schema2.safeParse(JSON.parse(text3));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+function judgeListQuery(raw, rules) {
+  const parsed = rules.query.safeParse(raw);
+  const issues = parsed.success ? [] : parsed.error.issues;
+  if (issues.some(({ path: path3 }) => path3[0] !== "limit")) {
+    return { ok: false, code: "INVALID_QUERY_PARAMS" };
+  }
+  const given = raw;
+  const limit = Number(given.limit ?? rules.defaultLimit);
+  if (!parsed.success || limit > rules.maxLimit) {
+    return { ok: false, code: "INVALID_LIMIT" };
+  }
+  const cursor = given.cursor === void 0 ? null : decodeCursor(rules.cursor, given.cursor);
+  if (given.cursor !== void 0 && cursor === null) {
+    return { ok: false, code: "INVALID_CURSOR" };
+  }
+  return { ok: true, filters: parsed.data, limit, cursor };
+}
+function pageOf(rows, limit, keyOf) {
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return {
+    rows: page,
+    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1))) : null,
+    hasMore,
+    limit
+  };
+}
+
+// src/services/inventoryLedger.ts
+async function recordInitialStock(tx, productId, stock, userId) {
+  if (stock === 0) return;
+  await tx.query(
+    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, 'INITIAL_STOCK', ?, 0, ?, 'Alta de producto', ?, UTC_TIMESTAMP())",
+    [productId, stock, stock, userId]
+  );
+}
+async function lockOrderProducts(tx, orderId) {
+  await tx.query(
+    "SELECT p.id FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ? ORDER BY p.id FOR UPDATE",
+    [orderId]
+  );
+}
+async function recordSale(tx, sale) {
+  await tx.query(
+    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, actor_user_id, created_at) SELECT p.id, ?, -CAST(i.quantity AS SIGNED), p.stock + i.quantity, p.stock, ?, i.order_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?",
+    [
+      sale.type,
+      sale.type === "POS_SALE" ? "Venta en mostrador" : "Venta en l\xEDnea",
+      sale.actorId,
+      sale.orderId
+    ]
+  );
+}
+async function recordRefundRestock(tx, orderId) {
+  await tx.query(
+    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, created_at) SELECT p.id, 'ORDER_REFUND_RESTOCK', i.quantity, p.stock - i.quantity, p.stock, 'Reembolso antes del env\xEDo', i.order_id, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?",
+    [orderId]
+  );
+}
+async function recordReturnRestock(tx, back) {
+  await tx.query(
+    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, reference_return_id, actor_user_id, created_at) SELECT p.id, 'RETURN_RESTOCK', ri.quantity, p.stock - ri.quantity, p.stock, 'Devoluci\xF3n confirmada', ?, ri.return_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id WHERE ri.return_id = ?",
+    [back.orderId, back.actorId, back.returnId]
+  );
+}
+function balanceRefusal(after, reserved) {
+  if (after < 0) return "INV_STOCK_NEGATIVE_REJECT";
+  if (after < reserved) return "INV_STOCK_BELOW_RESERVED";
+  if (after > MAX_STOCK) return "INV_STOCK_CAP_EXCEEDED";
+  return null;
+}
+async function recordManualMovement(tx, request2, actor) {
+  const [product] = await tx.query(
+    "SELECT stock, reserved_stock FROM products WHERE id = ? FOR UPDATE",
+    [request2.productId]
+  );
+  if (!product) return "INV_PRODUCT_NOT_FOUND";
+  const stockBefore = Number(product.stock);
+  const stockAfter = stockBefore + request2.quantityDelta;
+  const refused3 = balanceRefusal(stockAfter, Number(product.reserved_stock));
+  if (refused3 !== null) return refused3;
+  const reason = request2.reason.trim();
+  await tx.query("UPDATE products SET stock = ? WHERE id = ?", [
+    stockAfter,
+    request2.productId
+  ]);
+  const inserted = await tx.query(
+    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
+    [
+      request2.productId,
+      request2.movementType,
+      request2.quantityDelta,
+      stockBefore,
+      stockAfter,
+      reason,
+      actor.userId
+    ]
+  );
+  const { insertId } = inserted;
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "INVENTORY_MOVEMENT",
+    entityType: "inventory",
+    entityId: String(request2.productId),
+    before: { stock: stockBefore },
+    after: { stock: stockAfter, type: request2.movementType, reason },
+    ip: actor.ip
+  });
+  return {
+    id: insertId,
+    productId: request2.productId,
+    movementType: request2.movementType,
+    quantityDelta: request2.quantityDelta,
+    stockBefore,
+    stockAfter
+  };
+}
+var LIKE_SPECIAL = /[\\%_]/g;
+var ESCAPED = String.raw`\$&`;
+var contains = (text3) => text3 === void 0 ? null : `%${text3.replace(LIKE_SPECIAL, ESCAPED)}%`;
+async function listStock(db, query) {
+  const like = contains(query.q);
+  const name2 = query.cursor?.k ?? null;
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? OR p.name_es LIKE ? OR p.name_en LIKE ?) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
+    [
+      like,
+      like,
+      like,
+      like,
+      query.lowStockOnly ? 1 : 0,
+      LOW_STOCK_BELOW,
+      name2,
+      name2,
+      name2,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    k: row5.name_es,
+    i: Number(row5.id)
+  }));
+  const items = page.map((row5) => ({
+    productId: Number(row5.id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    stock: Number(row5.stock),
+    reservedStock: Number(row5.reserved_stock),
+    isActive: Number(row5.is_active) === 1
+  }));
+  return { items, ...rest };
+}
+async function listMovements(db, query) {
+  const productId = query.productId ?? null;
+  const sku = query.sku ?? null;
+  const type = query.movementType ?? null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
+    [
+      productId,
+      productId,
+      sku,
+      sku,
+      type,
+      type,
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: new Date(row5.created_at).toISOString(),
+    i: Number(row5.id)
+  }));
+  const items = page.map((row5) => ({
+    id: Number(row5.id),
+    createdAt: new Date(row5.created_at).toISOString(),
+    productId: Number(row5.product_id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    movementType: row5.movement_type,
+    quantityDelta: Number(row5.quantity_delta),
+    stockBefore: Number(row5.stock_before),
+    stockAfter: Number(row5.stock_after),
+    reason: row5.reason,
+    orderNumber: row5.order_number,
+    returnId: row5.reference_return_id === null ? null : Number(row5.reference_return_id)
+  }));
+  return { items, ...rest };
+}
+
 // src/services/posGates.ts
 var SUPERVISOR_DIFF_CENTS = 1e4;
 var SUPERVISOR_WITHDRAWAL_CENTS = 2e5;
@@ -110569,6 +110937,11 @@ async function sellAtCounter(tx, sale, context) {
       ])
     )
   );
+  await recordSale(tx, {
+    orderId: order2.id,
+    type: "POS_SALE",
+    actorId: actor.userId
+  });
   await recordAudit(tx, {
     userId: actor.userId,
     action: "POS_SALE",
@@ -111612,10 +111985,16 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
     ]
   );
   if (Number(row5.restock) === 1) {
+    await lockOrderProducts(tx, intent.orderId);
     await tx.query(
       "UPDATE products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id SET p.stock = p.stock + ri.quantity WHERE ri.return_id = ?",
       [intent.returnId]
     );
+    await recordReturnRestock(tx, {
+      returnId: intent.returnId,
+      orderId: intent.orderId,
+      actorId: confirmer.userId
+    });
   }
   const [order2] = await tx.query("SELECT status_id, total_mxn_cents FROM orders WHERE id = ? FOR UPDATE", [
     intent.orderId
@@ -112359,6 +112738,86 @@ function registerAdminShippingRoutes(app, deps) {
   });
 }
 
+// src/routes/adminInventory.ts
+var REFUSALS8 = {
+  INV_PRODUCT_NOT_FOUND: [404, "Not found"],
+  INV_STOCK_NEGATIVE_REJECT: [409, "Stock cannot go below zero"],
+  INV_STOCK_BELOW_RESERVED: [409, "Stock below reserved units"],
+  INV_STOCK_CAP_EXCEEDED: [400, "Stock above the maximum"]
+};
+var IMMUTABLE_PATHS = [
+  { url: "/v1/admin/inventory/movements", allow: "GET, HEAD, POST" },
+  { url: "/v1/admin/inventory/movements/:id", allow: "OPTIONS" }
+];
+var movementKey = external_exports.uuidv4();
+function registerAdminInventoryRoutes(app, deps) {
+  app.get("/v1/admin/inventory/summary", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: stockQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: nameCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listStock(deps.db, {
+      q: query.filters.q,
+      lowStockOnly: query.filters.lowStockOnly === "true",
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.get("/v1/admin/inventory/movements", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: movementQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listMovements(deps.db, {
+      productId: query.filters.productId,
+      sku: query.filters.sku,
+      movementType: query.filters.movementType,
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.post("/v1/admin/inventory/movements", async (request2, reply) => {
+    const key = movementKey.safeParse(request2.headers["idempotency-key"]);
+    if (!key.success) {
+      return refuse(
+        reply,
+        400,
+        "Idempotency-Key required",
+        "IDEMP_KEY_INVALID"
+      );
+    }
+    const body = movementRequestSchema.safeParse(request2.body);
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid request", "INV_VALIDATION_ERROR");
+    }
+    if (!acceptableMovementReason(body.data.reason)) {
+      return refuse(reply, 400, "Invalid reason", "INV_REASON_INVALID");
+    }
+    return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
+      const outcome = await recordManualMovement(tx, body.data, {
+        userId,
+        ip: request2.ip
+      });
+      if (typeof outcome !== "string") return { status: 201, body: outcome };
+      const [status2, title] = REFUSALS8[outcome];
+      return { status: status2, body: problem(status2, title, outcome) };
+    });
+  });
+  for (const { url: url2, allow } of IMMUTABLE_PATHS) {
+    app.route({
+      method: ["PUT", "PATCH", "DELETE"],
+      url: url2,
+      handler: (_request, reply) => reply.code(405).header("Allow", allow).type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "INV_LEDGER_IMMUTABLE"))
+    });
+  }
+}
+
 // src/routes/auth.ts
 var import_promises = require("node:timers/promises");
 
@@ -113022,13 +113481,13 @@ var productOf = (row5, facetValueIds = [], gallery = []) => ({
   facetValueIds,
   gallery
 });
-async function listAdminProducts(db, paging2) {
+async function listAdminProducts(db, paging3) {
   const [{ total }] = await db.query(
     "SELECT COUNT(*) AS total FROM products"
   );
   const rows = await db.query(
     "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id ORDER BY p.name_es ASC, p.id ASC LIMIT ? OFFSET ?",
-    [paging2.pageSize, (paging2.page - 1) * paging2.pageSize]
+    [paging3.pageSize, (paging3.page - 1) * paging3.pageSize]
   );
   const items = await Promise.all(rows.map((row5) => fullProduct(db, row5)));
   return { items, total: Number(total) };
@@ -113116,7 +113575,7 @@ async function relinkFacets(tx, productId, ids) {
     )
   );
 }
-async function createProduct(tx, input2) {
+async function createProduct(tx, input2, userId) {
   const facets = await checkedFacets(tx, input2.facetValueIds);
   if (facets === "CAT_REFERENCE_INVALID") return facets;
   const refs = await references(tx, input2);
@@ -113147,6 +113606,7 @@ async function createProduct(tx, input2) {
     "SELECT id FROM products WHERE sku = ?",
     [input2.sku]
   );
+  await recordInitialStock(tx, id, input2.stock, userId);
   await relinkFacets(tx, id, facets);
   await Promise.all(
     input2.images.map((image, index) => placeImage(tx, id, image, index))
@@ -113166,11 +113626,11 @@ async function updateProduct(tx, id, patch) {
     ...fields2,
     isActive: isActive ?? before.isActive
   };
-  if (next.stock < before.reservedStock) return "CAT_STOCK_BELOW_RESERVED";
+  if (next.stock !== before.stock) return "INV_DIRECT_STOCK_EDIT_FORBIDDEN";
   const refs = await references(tx, next);
   if (refs === null) return "CAT_REFERENCE_INVALID";
   await tx.query(
-    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, stock = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?",
+    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?",
     [
       refs.category,
       next.brandId,
@@ -113179,7 +113639,6 @@ async function updateProduct(tx, id, patch) {
       next.descriptionEs,
       next.descriptionEn,
       next.priceMxnCents,
-      next.stock,
       next.weightGrams,
       next.lengthMm,
       next.widthMm,
@@ -113267,7 +113726,7 @@ function registerCatalogProductRoutes(app, deps) {
     url: "/v1/admin/catalog/products",
     entityType: "products",
     body: productCreate,
-    run: (tx, { body }) => createProduct(tx, body)
+    run: (tx, { body, userId }) => createProduct(tx, body, userId)
   });
   mutationRoute(app, deps, {
     method: "PATCH",
@@ -113493,10 +113952,12 @@ async function applyRefund(tx, orderId, orderNumber, outcome) {
     orderId
   ]);
   if (restock) {
+    await lockOrderProducts(tx, orderId);
     await tx.query(
       "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity WHERE i.order_id = ?",
       [orderId]
     );
+    await recordRefundRestock(tx, orderId);
   }
   await enqueueMail(tx, { type: "ORDER_REFUNDED", orderId });
   await recordAudit(tx, {
@@ -113695,10 +114156,16 @@ function settleOrder(deps, base2, order2) {
       );
     }
     if (row5.sellsStock) {
+      await lockOrderProducts(tx, order2.id);
       await tx.query(
         "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity, p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
         [order2.id]
       );
+      await recordSale(tx, {
+        orderId: order2.id,
+        type: "ONLINE_SALE",
+        actorId: null
+      });
     }
     if (status2 === STATUS.PENDING && row5.nextStatusId === STATUS.PAID) {
       await enqueueMail(tx, { type: "ORDER_CONFIRMED", orderId: order2.id });
@@ -128969,6 +129436,7 @@ async function buildApp(deps) {
     fiscalRfc: deps.config.fiscalRfc
   });
   registerAdminShippingRoutes(app, { db: deps.db, now });
+  registerAdminInventoryRoutes(app, { db: deps.db, now });
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
@@ -129330,7 +129798,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "51ffa8770450ee5967add2c7d6d8ac0b3db44a76" : void 0;
+var sha = true ? "36fea17995d810d6456abb57d9d7cd11a1f10a75" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
