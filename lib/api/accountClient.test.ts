@@ -281,22 +281,31 @@ describe('account client (FC 028 F2)', () => {
   });
 
   it('lists the buyer’s orders or the panel’s by status, and reads one', async () => {
-    const page = { items: [summary], page: 2, pageSize: 20, total: 21 };
+    const page = {
+      items: [summary],
+      nextCursor: 'next-page',
+      hasMore: true,
+      limit: 20,
+    };
+    const first = answer(200, page);
+    expect(await listOrders('account', {}, { fetchImpl: first })).toEqual({
+      ok: true,
+      data: page,
+    });
+    expect(sent(first)[0]).toBe('https://apiv1.yekora.mx/v1/account/orders');
     const mine = answer(200, page);
-    expect(
-      await listOrders('account', { page: 2 }, { fetchImpl: mine })
-    ).toEqual({ ok: true, data: page });
+    await listOrders('account', { cursor: 'abc' }, { fetchImpl: mine });
     expect(sent(mine)[0]).toBe(
-      'https://apiv1.yekora.mx/v1/account/orders?page=2'
+      'https://apiv1.yekora.mx/v1/account/orders?cursor=abc'
     );
     const panel = answer(200, page);
     await listOrders(
       'admin',
-      { page: 1, status: 'PAID' },
+      { cursor: 'abc', status: 'PAID' },
       { fetchImpl: panel }
     );
     expect(sent(panel)[0]).toBe(
-      'https://apiv1.yekora.mx/v1/admin/orders?page=1&status=PAID'
+      'https://apiv1.yekora.mx/v1/admin/orders?cursor=abc&status=PAID'
     );
     const detail = {
       ...summary,
@@ -325,7 +334,7 @@ describe('account client (FC 028 F2)', () => {
     await verify({ challengeId: CHALLENGE, code: '123456' });
     await logout();
     await me();
-    await listOrders('account', { page: 1 });
+    await listOrders('account', {});
     await readOrder('account', ORDER);
     await register({ email: 'a@b.mx', password: 'p', fullName: 'A' });
     await login({ email: 'a@b.mx', password: 'p' });

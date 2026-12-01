@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fill } from '@/lib/catalog/format';
 import { getMessages, type Locale } from '@/app/i18n';
 import type { ReturnView } from '@/lib/account/returnTypes';
 import {
@@ -52,10 +53,12 @@ const request = (overrides: Partial<ReturnView> = {}): ReturnView => ({
 
 const ok = (data: ReturnView) => ({ ok: true as const, data });
 const no = (reason: string) => ({ ok: false as const, reason }) as never;
-const page = (items: ReturnView[]) => ({
+const page = (items: ReturnView[], nextCursor: string | null = null) => ({
   ok: true as const,
-  data: { items, total: items.length },
+  data: { items, nextCursor, hasMore: nextCursor !== null, limit: 50 },
 });
+
+const PAGER = getMessages('es-MX').account.cursorPager;
 
 const BOTH = { canPrepare: true, canConfirm: true };
 
@@ -68,16 +71,16 @@ const open = async (
   render(
     <ReturnsConsole
       texts={getMessages(locale).account.returns}
+      pager={getMessages(locale).account.cursorPager}
       locale={locale}
       {...grants}
     />
   );
-  await screen.findByText(
-    getMessages(locale).account.returns.total.replace(
-      '{n}',
-      String(items.length)
-    )
-  );
+  if (items.length === 0) {
+    await screen.findByText(getMessages(locale).account.returns.empty);
+  } else {
+    await screen.findAllByRole('listitem');
+  }
 };
 
 beforeEach(() => {
@@ -116,33 +119,42 @@ describe('board of returns (FC 073 F1)', () => {
 
   it('says so when there are no requests, and why when the board cannot load', async () => {
     api.list.mockResolvedValue(page([]));
-    render(<ReturnsConsole texts={t} locale="es-MX" {...BOTH} />);
+    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
     expect(await screen.findByText(t.empty)).toBeTruthy();
     cleanup();
     api.list.mockResolvedValue(no('PERMISSION_DENIED'));
-    render(<ReturnsConsole texts={t} locale="es-MX" {...BOTH} />);
+    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
     expect(await screen.findByText(t.errors.PERMISSION_DENIED)).toBeTruthy();
     cleanup();
     api.list.mockResolvedValue(no('SOMETHING_NEW'));
-    render(<ReturnsConsole texts={t} locale="es-MX" {...BOTH} />);
+    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
     expect(await screen.findByText(t.errors.unknown)).toBeTruthy();
   });
 
   it('asks the API for one stage when the filter changes, and for all again', async () => {
     await open([request()]);
-    expect(api.list).toHaveBeenLastCalledWith(undefined);
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: undefined,
+      cursor: undefined,
+    });
     api.list.mockResolvedValue(page([]));
     fireEvent.change(screen.getByLabelText(t.filterLabel), {
       target: { value: 'PREPARED' },
     });
     await screen.findByText(t.empty);
-    expect(api.list).toHaveBeenLastCalledWith('PREPARED');
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: 'PREPARED',
+      cursor: undefined,
+    });
     api.list.mockResolvedValue(page([request()]));
     fireEvent.change(screen.getByLabelText(t.filterLabel), {
       target: { value: '' },
     });
     await screen.findByText('Pedido YEK-2026-AAAA0001');
-    expect(api.list).toHaveBeenLastCalledWith(undefined);
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: undefined,
+      cursor: undefined,
+    });
   });
 
   it('offers a step only to whoever holds its permission, by stage (T1.2a, T1.2b)', async () => {
@@ -329,6 +341,36 @@ describe('board of returns (FC 073 F1)', () => {
     expect(screen.getByText(/\$485\.00 MXN will be refunded/)).toBeTruthy();
   });
 
+  it('walks the board by cursor and starts again from its first page when the stage changes (FC 084 T2.6)', async () => {
+    api.list.mockResolvedValue(page([request()], 'second'));
+    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    await screen.findByText(fill(PAGER.pageNumber, { page: 1 }));
+    expect(
+      (
+        screen.getByRole('button', {
+          name: PAGER.previous,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    api.list.mockResolvedValue(page([request({ id: 8 })]));
+    fireEvent.click(screen.getByRole('button', { name: PAGER.next }));
+    await screen.findByText(fill(PAGER.pageNumber, { page: 2 }));
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: undefined,
+      cursor: 'second',
+    });
+    expect(screen.queryByText(/Solicitudes en esta vista/)).toBeNull();
+    api.list.mockResolvedValue(page([request()], 'second'));
+    fireEvent.change(screen.getByLabelText(t.filterLabel), {
+      target: { value: 'REQUESTED' },
+    });
+    await screen.findByText(fill(PAGER.pageNumber, { page: 1 }));
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: 'REQUESTED',
+      cursor: undefined,
+    });
+  });
+
   it('ignores the answer of a filter that is no longer the open one', async () => {
     let late: (value: ReturnType<typeof page>) => void = vi.fn();
     api.list.mockReturnValueOnce(
@@ -337,7 +379,7 @@ describe('board of returns (FC 073 F1)', () => {
       })
     );
     const { unmount } = render(
-      <ReturnsConsole texts={t} locale="es-MX" {...BOTH} />
+      <ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />
     );
     unmount();
     late(page([request()]));
@@ -350,7 +392,9 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
   /** The board with no requests yet. */
   const openEmpty = async (grants = BOTH) => {
     api.list.mockResolvedValue(page([]));
-    render(<ReturnsConsole texts={t} locale="es-MX" {...grants} />);
+    render(
+      <ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...grants} />
+    );
     await screen.findByText(t.empty);
   };
 

@@ -30,7 +30,6 @@ interface Scenario {
   lines: Record<string, unknown>[];
   row: Record<string, unknown> | null;
   rows: Record<string, unknown>[];
-  total: number;
   committed: number;
   /** What the requests already REFUNDED here add up to (the part of the processor's total that is ours). */
   ours: number;
@@ -70,7 +69,6 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
     ],
     row: VIEW_ROW,
     rows: [VIEW_ROW],
-    total: 1,
     committed: 0,
     ours: 0,
     target: { processor_code: 'STRIPE', payment_resource_id: 'cs_test_1' },
@@ -109,10 +107,6 @@ function fakeDb(s: Scenario) {
         if (p.length !== 1) return s.rows;
         return s.row ? [s.row] : [];
       },
-    ],
-    [
-      'SELECT COUNT(*) AS n FROM order_returns WHERE (? IS NULL',
-      () => [{ n: s.total }],
     ],
     [
       "SELECT COALESCE(SUM(refund_mxn_cents), 0) AS n FROM order_returns WHERE order_id = ? AND status = 'REFUNDED'",
@@ -371,7 +365,7 @@ describe('requestReturn (T1.1 on every line)', () => {
 });
 
 describe('listReturns', () => {
-  it('lists the requests with their lines and the total of the filter', async () => {
+  it('lists the requests with their lines, a page at a time', async () => {
     const { db, log } = fakeDb(
       scenario({
         rows: [
@@ -391,11 +385,18 @@ describe('listReturns', () => {
             confirmed_at: NOW,
           },
         ],
-        total: 2,
       })
     );
-    const board = await listReturns(db, 'PREPARED');
-    expect(board.total).toBe(2);
+    const board = await listReturns(db, {
+      status: 'PREPARED',
+      limit: 50,
+      cursor: null,
+    });
+    expect(board).toMatchObject({
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
     expect(board.items.map((item) => [item.id, item.items])).toEqual([
       [5, [{ sku: 'TENT', quantity: 1 }]],
       [6, [{ sku: 'LAMP', quantity: 1 }]],
@@ -406,14 +407,54 @@ describe('listReturns', () => {
       preparedAt: NOW.toISOString(),
     });
     expect(board.items[1]).toMatchObject({ comment: 'nota', restock: false });
-    expect(log[0].params).toEqual(['PREPARED', 'PREPARED']);
+    expect(log[0].params).toEqual([
+      'PREPARED',
+      'PREPARED',
+      null,
+      null,
+      null,
+      null,
+      51,
+    ]);
+  });
+
+  it('hands back where to go on when one more request came, and asks after it with the cursor (FC 084 T2.6)', async () => {
+    const rows = [5, 6, 7].map((id) => ({ ...VIEW_ROW, id }));
+    const { db, log } = fakeDb(scenario({ rows }));
+    const board = await listReturns(db, {
+      status: null,
+      limit: 2,
+      cursor: null,
+    });
+    expect(board.items.map((item) => item.id)).toEqual([5, 6]);
+    expect(board.hasMore).toBe(true);
+    expect(
+      JSON.parse(
+        Buffer.from(board.nextCursor as string, 'base64url').toString()
+      )
+    ).toEqual({ t: NOW.toISOString(), i: 6 });
+    await listReturns(db, {
+      status: null,
+      limit: 2,
+      cursor: { t: NOW.toISOString(), i: 6 },
+    });
+    const lists = log.filter(
+      (entry) =>
+        entry.sql.startsWith('SELECT r.id, o.order_number') &&
+        entry.params.length > 1
+    );
+    expect(lists[1].params.slice(-5)).toEqual([NOW, NOW, NOW, 6, 3]);
   });
 
   it('answers an empty board without asking for lines', async () => {
-    const { db, log } = fakeDb(scenario({ rows: [], total: 0 }));
-    await expect(listReturns(db, null)).resolves.toEqual({
+    const { db, log } = fakeDb(scenario({ rows: [] }));
+    await expect(
+      listReturns(db, { status: null, limit: 50, cursor: null })
+    ).resolves.toEqual({
       items: [],
-      total: 0,
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
     });
     expect(
       log.some((entry) => entry.sql.startsWith('SELECT ri.return_id'))

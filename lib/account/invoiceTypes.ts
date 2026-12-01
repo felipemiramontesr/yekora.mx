@@ -8,6 +8,7 @@
  * @module
  */
 import { z } from 'zod';
+import { cursorFields, cursorPage } from './cursorPage';
 import { customerSchema } from '../checkout/checkoutTypes';
 import { capitalsSchema, fiscalDataShape } from './fiscalTypes';
 
@@ -48,7 +49,7 @@ export const invoiceQueueQuery = z.strictObject({
   status: status.optional(),
   /** An order number or an RFC, exactly. */
   search: z.string().trim().toUpperCase().min(1).max(20).optional(),
-  page: z.coerce.number().int().min(1).max(1000).default(1),
+  ...cursorFields(100),
 });
 
 /** What the staff reads of one request: what the external system needs to stamp it. */
@@ -69,13 +70,8 @@ const queuedSchema = z.object({
   requestedAt: z.string(),
 });
 
-/** One page of the queue. */
-export const invoiceQueueSchema = z.object({
-  items: z.array(queuedSchema),
-  total: z.number().int(),
-  page: z.number().int(),
-  pageSize: z.number().int(),
-});
+/** One page of the queue, newest first, continued by cursor (FC 084). */
+export const invoiceQueueSchema = cursorPage(queuedSchema);
 
 /** One page of the queue of requests. */
 export type InvoiceQueue = z.infer<typeof invoiceQueueSchema>;

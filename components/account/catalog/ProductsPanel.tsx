@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { Locale } from '@/app/i18n';
+import type { Locale, Messages } from '@/app/i18n';
 import {
   type AdminProduct,
   listProducts,
@@ -9,6 +9,7 @@ import {
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import type { Note } from './formHelpers';
 import { GalleryEditor } from './GalleryEditor';
@@ -21,19 +22,22 @@ import { ProductForm } from './ProductForm';
  *
  * @param texts - `account.catalog` texts.
  * @param locale - Language of the page, for the prices.
+ * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
  * @param inventoryHref - Address of the inventory, offered while editing a product.
  */
 export function ProductsPanel({
   texts,
   locale,
+  pager,
   inventoryHref,
 }: Readonly<{
   texts: CatalogTexts;
   locale: Locale;
+  pager: Messages['account']['cursorPager'];
   inventoryHref?: string | null;
 }>) {
   const t = texts.products;
-  const [page, setPage] = useState(1);
+  const stack = useCursorStack();
   const [data, setData] = useState<ProductPage | null>(null);
   const [form, setForm] = useState<{ product: AdminProduct | null } | null>(
     null
@@ -42,15 +46,16 @@ export function ProductsPanel({
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
 
+  const { cursor } = stack;
   const load = useCallback(async () => {
-    const result = await listProducts(page);
+    const result = await listProducts(cursor);
     if (result.ok) setData(result.data);
     else
       setNote({
         kind: 'error',
         text: catalogFailureText(texts, result.reason),
       });
-  }, [page, texts]);
+  }, [cursor, texts]);
 
   useEffect(() => {
     void load();
@@ -103,7 +108,6 @@ export function ProductsPanel({
     );
   }
 
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
     <section className="flex flex-col gap-6">
       {note && (
@@ -185,27 +189,7 @@ export function ProductsPanel({
         </div>
       )}
       {data && (
-        <nav className="flex items-center gap-4">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-            className="tap-target underline disabled:opacity-40"
-          >
-            {t.previous}
-          </button>
-          <span>
-            {fill(t.pageOf, { page: String(page), pages: String(pages) })}
-          </span>
-          <button
-            type="button"
-            disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
-            className="tap-target underline disabled:opacity-40"
-          >
-            {t.next}
-          </button>
-        </nav>
+        <CursorPager texts={pager} stack={stack} nextCursor={data.nextCursor} />
       )}
     </section>
   );

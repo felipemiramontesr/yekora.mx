@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { cursorFields, cursorPage } from '../account/cursorPage';
 
 /** A SHA-256 digest as `media_blobs` stores it: 64 lowercase hex characters. */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -238,11 +239,8 @@ export const productPatch = z.strictObject({
 /** Body of `PATCH /v1/admin/catalog/products/:id/media`: the gallery, in order, first primary. */
 export const galleryPatch = z.strictObject({ images: galleryImages });
 
-/** Paging of the product list. */
-export const productListQuery = z.object({
-  page: z.coerce.number().int().min(1).max(1000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(50),
-});
+/** Paging of the product list: 50 a page by default, 100 at most (the route sets the default). */
+export const productListQuery = z.strictObject(cursorFields(100));
 
 /** A product as the backoffice answers it. */
 export const adminProductSchema = z.object({
@@ -278,13 +276,8 @@ export const adminProductSchema = z.object({
   ),
 });
 
-/** One page of the product list. */
-export const adminProductPageSchema = z.object({
-  items: z.array(adminProductSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-});
+/** One page of the product list, by Spanish name, continued by cursor (FC 084). */
+export const adminProductPageSchema = cursorPage(adminProductSchema);
 
 /* ---------- publishing ---------- */
 

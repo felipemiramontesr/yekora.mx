@@ -18,6 +18,7 @@ import {
 } from '../../../../lib/account/orderTypes';
 import { paymentsHealthSchema } from '../../../../lib/account/paymentsHealthTypes';
 import type { PaymentsConfig } from '../config';
+import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import { type CheckoutDeps, expireOverdueOrders } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
@@ -49,21 +50,26 @@ export function registerAdminRoutes(
   deps: AdminDeps
 ): void {
   app.get('/v1/admin/orders', async (request, reply) => {
-    const query = adminOrdersQuery.safeParse(request.query);
-    if (!query.success) {
+    const query = judgeListQuery(request.query, {
+      query: adminOrdersQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) {
       return reply
         .code(400)
         .type(PROBLEM_TYPE)
-        .send(problem(400, 'Invalid query', 'INVALID_REQUEST'));
+        .send(problem(400, 'Invalid query', query.code));
     }
-    const { status, ...paging } = query.data;
     await expireOverdueOrders(deps.db, deps.now());
-    const { items, total } = await listOrders(
-      deps.db,
-      { status: status ?? null },
-      paging
+    return orderPageSchema.parse(
+      await listOrders(
+        deps.db,
+        { status: query.filters.status ?? null },
+        { limit: query.limit, cursor: query.cursor }
+      )
     );
-    return orderPageSchema.parse({ items, total, ...paging });
   });
 
   // FC 070 T2.2: reachability of the processors, behind the session, the authenticator and

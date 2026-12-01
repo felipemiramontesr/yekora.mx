@@ -28,7 +28,9 @@ describe('e2eStackSeed (FC 026 T1.3)', () => {
   });
 
   it('upserts every fixture product with both languages and the stock the suites expect', () => {
-    const products = statements.slice(5);
+    const products = statements
+      .slice(5)
+      .filter(({ sql }) => sql.startsWith('INSERT INTO products'));
     expect(products.map((s) => s.params[0])).toEqual(Object.keys(E2E_STOCK));
     expect(products[1].params).toEqual([
       'E2E-0002',
@@ -41,6 +43,25 @@ describe('e2eStackSeed (FC 026 T1.3)', () => {
       2,
       'senderismo',
     ]);
+  });
+
+  it('opens the ledger of each product with its stock, once and in UTC (FC 084 T2.9)', () => {
+    const ledger = statements.filter(({ sql }) =>
+      sql.startsWith('INSERT INTO inventory_movements')
+    );
+    expect(ledger.map((s) => s.params)).toEqual(
+      Object.keys(E2E_STOCK).map((sku) => [sku])
+    );
+    for (const { sql } of ledger) {
+      expect(sql).toContain("'INITIAL_STOCK', p.stock, 0, p.stock");
+      expect(sql).toContain('UTC_TIMESTAMP()');
+      expect(sql).toContain('NOT EXISTS');
+    }
+    // Each ledger row comes after the product it opens.
+    const kinds = statements.slice(5).map(({ sql }) => sql.split(' ')[2]);
+    expect(kinds).toEqual(
+      Object.keys(E2E_STOCK).flatMap(() => ['products', 'inventory_movements'])
+    );
   });
 
   it('keeps every value out of the SQL text', () => {

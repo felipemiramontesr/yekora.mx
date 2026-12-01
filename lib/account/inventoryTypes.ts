@@ -9,6 +9,7 @@
  * @module
  */
 import { z } from 'zod';
+import { cursorFields, cursorPage } from './cursorPage';
 
 /** The movements a person may record by hand. */
 export const MANUAL_MOVEMENT_TYPES = [
@@ -138,15 +139,6 @@ const movementRowSchema = z.object({
 /** One line of the ledger. */
 export type MovementRow = z.infer<typeof movementRowSchema>;
 
-/** A page of a list that moves by cursor: no total, only whether there is more. */
-const cursorPage = <T extends z.ZodType>(item: T) =>
-  z.object({
-    items: z.array(item),
-    nextCursor: z.string().nullable(),
-    hasMore: z.boolean(),
-    limit: z.number().int().positive(),
-  });
-
 /** One page of the stock list. */
 export const stockPageSchema = cursorPage(stockRowSchema);
 
@@ -154,10 +146,7 @@ export const stockPageSchema = cursorPage(stockRowSchema);
 export const movementPageSchema = cursorPage(movementRowSchema);
 
 /** Paging of both lists, as the contract documents it. */
-const paging = {
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  cursor: z.string().optional(),
-};
+const paging = cursorFields(100);
 
 /** Query of `GET /v1/admin/inventory/summary`. */
 export const stockQuerySchema = z.strictObject({

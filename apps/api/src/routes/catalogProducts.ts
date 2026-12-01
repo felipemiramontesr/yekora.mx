@@ -13,6 +13,7 @@ import {
   productListQuery,
   productPatch,
 } from '../../../../lib/catalog/adminTypes';
+import { judgeListQuery, nameCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import {
   createProduct,
@@ -38,14 +39,22 @@ export function registerCatalogProductRoutes(
   deps: CatalogAdminDeps
 ): void {
   app.get('/v1/admin/catalog/products', async (request, reply) => {
-    const query = productListQuery.safeParse(request.query);
-    if (!query.success) {
+    const query = judgeListQuery(request.query, {
+      query: productListQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: nameCursorSchema,
+    });
+    if (!query.ok) {
       return reply
         .code(400)
         .type(PROBLEM_TYPE)
-        .send(problem(400, 'Invalid catalog data', 'CAT_VALIDATION_ERROR'));
+        .send(problem(400, 'Invalid query', query.code));
     }
-    return { ...(await listAdminProducts(deps.db, query.data)), ...query.data };
+    return listAdminProducts(deps.db, {
+      limit: query.limit,
+      cursor: query.cursor,
+    });
   });
 
   app.get('/v1/admin/catalog/products/:id', async (request, reply) => {

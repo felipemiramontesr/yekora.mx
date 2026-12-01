@@ -112,19 +112,26 @@ export function requestReturn(
 }
 
 /**
- * The board: up to 200 requests, newest first, every stage or just one.
+ * The board: one page of requests, newest first, every stage or just one.
  *
- * @param status - One stage to show, or undefined for all of them.
+ * @param filter - One stage to show (or none for all) and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
- * @returns The requests and the total of the filter, or why there are none.
+ * @returns The requests and the cursor of the next page, or why there are none.
  */
 export function listReturns(
-  status: z.infer<typeof returnSchema>['status'] | undefined,
+  filter: {
+    status?: z.infer<typeof returnSchema>['status'];
+    cursor?: string;
+  },
   fetchImpl: typeof fetch = fetch
 ) {
-  const query = status === undefined ? '' : `?status=${status}`;
+  const params = new URLSearchParams();
+  if (filter.status !== undefined) params.set('status', filter.status);
+  if (filter.cursor !== undefined) params.set('cursor', filter.cursor);
+  const text = params.toString();
+  const search = text === '' ? '' : `?${text}`;
   return request(
-    `/v1/admin/returns${query}`,
+    `/v1/admin/returns${search}`,
     returnListSchema,
     'GET',
     undefined,

@@ -971,9 +971,6 @@
       "open": "Ver detalle del pedido {number}",
       "filter": "Estado",
       "allStatuses": "Todos",
-      "previous": "Anterior",
-      "next": "Siguiente",
-      "page": "Página {page} de {pages}",
       "back": "Volver a la lista",
       "test": "Prueba",
       "detailTitle": "Pedido {number}",
@@ -1177,9 +1174,6 @@
         "edit": "Editar",
         "retire": "Retirar",
         "reactivate": "Reactivar",
-        "previous": "Anterior",
-        "next": "Siguiente",
-        "pageOf": "Página {page} de {pages}",
         "saved": "Cambios guardados.",
         "created": "Producto creado.",
         "titleNew": "Nuevo producto",
@@ -1895,7 +1889,6 @@
         "REFUNDED": "Reembolsada"
       },
       "empty": "No hay solicitudes con este filtro.",
-      "total": "Solicitudes en esta vista: {n}",
       "order": "Pedido {number}",
       "requestedAt": "Solicitada el {date}",
       "reasonLabel": "Motivo",
@@ -2626,10 +2619,7 @@
           "description": "La persona lo leerá. Al menos 10 letras.",
           "example": "El RFC no corresponde"
         }
-      },
-      "previous": "Anterior",
-      "next": "Siguiente",
-      "page": "Página {page} de {pages}"
+      }
     },
     "inventory": {
       "title": "Inventario y Kardex",

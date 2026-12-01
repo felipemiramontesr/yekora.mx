@@ -125,6 +125,7 @@ function Console({
       texts={t}
       locale="es-MX"
       open={open}
+      pager={getMessages('es-MX').account.cursorPager}
       inventoryHref={inventoryHref}
       hrefOf={(section) => `/cuenta/catalogo/${section}/`}
       onOpen={setOpen}
@@ -748,8 +749,8 @@ const OLD_TEST = {
   isTest: true,
   facetValueIds: [],
 };
-const pageOf = (items: AdminProduct[], total = items.length, page = 1) =>
-  ok({ items, total, page, pageSize: 50 });
+const pageOf = (items: AdminProduct[], nextCursor: string | null = null) =>
+  ok({ items, nextCursor, hasMore: nextCursor !== null, limit: 50 });
 
 describe('products (FC 029 F3c)', () => {
   const p = t.products;
@@ -790,23 +791,32 @@ describe('products (FC 029 F3c)', () => {
     expect(screen.getByText(t.loading)).toBeTruthy();
   });
 
-  it('pages through the list', async () => {
-    api.listProducts.mockImplementation(async (page = 1) =>
-      pageOf([TRAIL], 120, page)
+  it('pages through the list by cursor (FC 084 T2.6)', async () => {
+    const pager = getMessages('es-MX').account.cursorPager;
+    api.listProducts.mockImplementation(async (cursor) =>
+      pageOf([TRAIL], cursor === undefined ? 'second' : null)
     );
     api.listBrands.mockResolvedValue(ok([]));
     renderConsole();
     fireEvent.click(screen.getByRole('tab', { name: t.sections.products }));
-    expect(await screen.findByText('Página 1 de 3')).toBeTruthy();
+    expect(await screen.findByText('Página 1')).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: p.previous }) as HTMLButtonElement)
+      (
+        screen.getByRole('button', {
+          name: pager.previous,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: pager.next }));
+    expect(await screen.findByText('Página 2')).toBeTruthy();
+    expect(api.listProducts).toHaveBeenLastCalledWith('second');
+    expect(
+      (screen.getByRole('button', { name: pager.next }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: p.next }));
-    expect(await screen.findByText('Página 2 de 3')).toBeTruthy();
-    expect(api.listProducts).toHaveBeenLastCalledWith(2);
-    fireEvent.click(screen.getByRole('button', { name: p.previous }));
-    expect(await screen.findByText('Página 1 de 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: pager.previous }));
+    expect(await screen.findByText('Página 1')).toBeTruthy();
+    expect(api.listProducts).toHaveBeenLastCalledWith(undefined);
   });
 
   it('shows the stock of an existing product read-only, with the way to the inventory, and never sends it (FC 084 T2.8)', async () => {

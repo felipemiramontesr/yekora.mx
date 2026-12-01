@@ -49,6 +49,7 @@ import {
   orderPageSchema,
 } from '../../../../lib/account/orderTypes';
 import { unsupportedLocale } from '../lib/language';
+import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import {
   clearedDeviceCookie,
@@ -553,21 +554,27 @@ export function registerAccountRoutes(
   });
 
   app.get('/v1/account/orders', async (request, reply) => {
-    const query = accountOrdersQuery.safeParse(request.query);
-    if (!query.success) {
+    const query = judgeListQuery(request.query, {
+      query: accountOrdersQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) {
       return reply
         .code(400)
         .type(PROBLEM_TYPE)
-        .send(problem(400, 'Invalid query', 'INVALID_REQUEST'));
+        .send(problem(400, 'Invalid query', query.code));
     }
     // Lapsed reservations read EXPIRED, as on the buyer's return page.
     await expireOverdueOrders(deps.db, deps.now());
-    const { items, total } = await listOrders(
-      deps.db,
-      { userId: (request.user as SessionUser).userId },
-      query.data
+    return orderPageSchema.parse(
+      await listOrders(
+        deps.db,
+        { userId: (request.user as SessionUser).userId },
+        { limit: query.limit, cursor: query.cursor }
+      )
     );
-    return orderPageSchema.parse({ items, total, ...query.data });
   });
 
   app.get('/v1/account/orders/:order_number', async (request, reply) => {

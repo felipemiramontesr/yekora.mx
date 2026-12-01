@@ -190,19 +190,22 @@ export function askForBuyer(
 /**
  * One page of the queue.
  *
- * @param filter - Status and order number or RFC (empty for any), and the page.
+ * @param filter - Status and order number or RFC (empty for any), and where the previous page
+ *   ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why not.
  */
 export function listInvoiceQueue(
-  filter: { status: string; search: string; page: number },
+  filter: { status: string; search: string; cursor?: string },
   fetchImpl: typeof fetch = fetch
 ) {
-  const query = new URLSearchParams({ page: String(filter.page) });
+  const query = new URLSearchParams();
   if (filter.status !== '') query.set('status', filter.status);
   if (filter.search !== '') query.set('search', filter.search);
+  if (filter.cursor !== undefined) query.set('cursor', filter.cursor);
+  const text = query.toString();
   return request(
-    `${QUEUE}?${query.toString()}`,
+    text === '' ? QUEUE : `${QUEUE}?${text}`,
     invoiceQueueSchema,
     null,
     fetchImpl

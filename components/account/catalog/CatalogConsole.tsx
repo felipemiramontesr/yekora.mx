@@ -3,7 +3,7 @@
 import { FolderTree, Package, SlidersHorizontal, Upload } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { BrandsPanel } from './BrandsPanel';
-import type { Locale } from '@/app/i18n';
+import type { Locale, Messages } from '@/app/i18n';
 import type { CatalogSection } from '@/lib/account/accountPaths';
 import { FacetsPanel } from './FacetsPanel';
 import type { CatalogTexts } from './catalogTexts';
@@ -75,6 +75,7 @@ export function CatalogConsole({
   texts,
   locale,
   open,
+  pager,
   inventoryHref,
   hrefOf,
   onOpen,
@@ -82,6 +83,8 @@ export function CatalogConsole({
   texts: CatalogTexts;
   locale: Locale;
   open: CatalogSection | null;
+  /** The words of «Anterior» and «Siguiente» (`account.cursorPager`). */
+  pager: Messages['account']['cursorPager'];
   /** Address of the inventory, or null when the account may not open it (FC 084). */
   inventoryHref: string | null;
   hrefOf: (section: CatalogSection) => string;
@@ -118,6 +121,7 @@ export function CatalogConsole({
           <ProductsPanel
             texts={texts}
             locale={locale}
+            pager={pager}
             inventoryHref={inventoryHref}
           />
         )}

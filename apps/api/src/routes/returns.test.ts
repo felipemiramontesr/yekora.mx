@@ -158,10 +158,6 @@ const HANDLERS: [string, Handler][] = [
   ],
   ['SELECT ri.return_id', () => [{ return_id: 5, sku: 'TENT', quantity: 1 }]],
   ['SELECT r.id, o.order_number, r.status', () => [VIEW()]],
-  [
-    'SELECT COUNT(*) AS n FROM order_returns WHERE (? IS NULL',
-    () => [{ n: 1 }],
-  ],
   ['SELECT COALESCE(SUM', () => [{ n: 0 }]],
   [
     'SELECT r.order_id, r.status',
@@ -392,16 +388,26 @@ describe('GET /v1/admin/returns', () => {
     });
     expect(answer.statusCode).toBe(200);
     expect(answer.json()).toMatchObject({
-      total: 1,
       items: [{ id: 5, orderNumber: NUMBER, status: 'REQUESTED' }],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
     });
   });
 
   it('lists every stage without a filter and refuses one that does not exist', async () => {
     expect((await send('GET', '/v1/admin/returns')).statusCode).toBe(200);
-    const bad = await send('GET', '/v1/admin/returns?status=NOPE');
-    expect(bad.statusCode).toBe(400);
-    expect(bad.json().detail).toBe('RETURN_PAYLOAD_INVALID');
+    for (const [query, code] of [
+      ['status=NOPE', 'INVALID_QUERY_PARAMS'],
+      ['page=1', 'INVALID_QUERY_PARAMS'],
+      ['limit=0', 'INVALID_LIMIT'],
+      ['limit=101', 'INVALID_LIMIT'],
+      ['cursor=abc', 'INVALID_CURSOR'],
+    ]) {
+      const bad = await send('GET', `/v1/admin/returns?${query}`);
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().detail).toBe(code);
+    }
   });
 
   it('is closed to a buyer, a session without authenticator and no session', async () => {

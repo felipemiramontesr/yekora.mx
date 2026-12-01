@@ -264,7 +264,7 @@ beforeEach(() => {
   globalThis.history.replaceState(null, '', '/cuenta/');
   api.me.mockResolvedValue(no('SESSION_INVALID_OR_EXPIRED'));
   api.listOrders.mockResolvedValue(
-    ok({ items: [], page: 1, pageSize: 20, total: 0 })
+    ok({ items: [], nextCursor: null, hasMore: false, limit: 20 })
   );
 });
 
@@ -1089,7 +1089,7 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
   it('lets staff switch to the panel, filter, page, open an order and come back', async () => {
     api.me.mockResolvedValue(ok(STAFF));
     api.listOrders.mockResolvedValue(
-      ok({ items: [SUMMARY], page: 1, pageSize: 20, total: 41 })
+      ok({ items: [SUMMARY], nextCursor: 'second', hasMore: true, limit: 20 })
     );
     api.readOrder.mockResolvedValue(ok(DETAIL));
     renderApp();
@@ -1105,15 +1105,19 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     });
     await waitFor(() =>
       expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
-        page: 1,
+        cursor: undefined,
         status: 'PAID',
       })
     );
-    await screen.findByText('Página 1 de 3');
-    press(account.orders.next);
-    await screen.findByText('Página 2 de 3');
-    press(account.orders.previous);
-    await screen.findByText('Página 1 de 3');
+    await screen.findByText('Página 1');
+    press(account.cursorPager.next);
+    await screen.findByText('Página 2');
+    expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
+      cursor: 'second',
+      status: 'PAID',
+    });
+    press(account.cursorPager.previous);
+    await screen.findByText('Página 1');
     expect(screen.getByText(account.orders.test)).toBeTruthy();
     fireEvent.click(
       screen.getByRole('link', { name: `Ver detalle del pedido ${ORDER}` })
@@ -1162,7 +1166,7 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     renderApp();
     await screen.findByText(account.orders.empty);
     expect(api.listOrders).toHaveBeenCalledWith('account', {
-      page: 1,
+      cursor: undefined,
       status: '',
     });
   });
@@ -2060,7 +2064,7 @@ describe('returns in the area (FC 073)', () => {
     api.me.mockResolvedValue(ok(OPERATOR));
     vi.mocked(listReturns).mockResolvedValue({
       ok: true,
-      data: { items: [], total: 0 },
+      data: { items: [], nextCursor: null, hasMore: false, limit: 50 },
     });
     renderApp();
     await screen.findByText(account.returns.empty);
@@ -2069,7 +2073,10 @@ describe('returns in the area (FC 073)', () => {
         .getByText(account.adminHub.cards.returns.name, { selector: 'li' })
         .getAttribute('aria-current')
     ).toBe('page');
-    expect(listReturns).toHaveBeenCalledWith(undefined);
+    expect(listReturns).toHaveBeenCalledWith({
+      status: undefined,
+      cursor: undefined,
+    });
   });
 
   it('shows an account without the permission its orders instead', async () => {

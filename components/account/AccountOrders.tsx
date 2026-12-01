@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/accountClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ORDER_STATUS_CODES } from '@/lib/checkout/checkoutTypes';
+import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { FormAlert, failureText } from './AccountForms';
 import { OrderFulfillment } from './OrderFulfillment';
 import { OrderInvoiceRequest } from './OrderInvoiceRequest';
@@ -27,8 +28,6 @@ type Load<T> =
   | { kind: 'loading' }
   | { kind: 'ready'; data: T }
   | { kind: 'failed'; reason: AccountFailure };
-
-const PAGE_SIZE = 20;
 
 /** A date and time in Mexico City, where the store and its buyers are. */
 export function when(iso: string, locale: Locale): string {
@@ -88,16 +87,17 @@ export function OrderList({
 }>) {
   const base = useId();
   const { account } = texts;
-  const [page, setPage] = useState(1);
+  const stack = useCursorStack();
   const [status, setStatus] = useState('');
   const [load, setLoad] = useState<
-    Load<{ items: OrderSummary[]; total: number }>
+    Load<{ items: OrderSummary[]; nextCursor: string | null }>
   >({ kind: 'loading' });
+  const { cursor } = stack;
 
   useEffect(() => {
     let live = true;
     setLoad({ kind: 'loading' });
-    void listOrders(scope, { page, status }).then((result) => {
+    void listOrders(scope, { cursor, status }).then((result) => {
       if (!live) return;
       setLoad(
         result.ok
@@ -108,12 +108,8 @@ export function OrderList({
     return () => {
       live = false;
     };
-  }, [scope, page, status]);
+  }, [scope, cursor, status]);
 
-  const pages =
-    load.kind === 'ready'
-      ? Math.max(1, Math.ceil(load.data.total / PAGE_SIZE))
-      : 1;
   return (
     <section className="flex flex-col gap-4">
       {scope === 'admin' && (
@@ -126,7 +122,7 @@ export function OrderList({
             value={status}
             onChange={(event) => {
               setStatus(event.target.value);
-              setPage(1);
+              stack.reset();
             }}
             className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
           >
@@ -208,30 +204,11 @@ export function OrderList({
               </tbody>
             </table>
           </div>
-          <nav
-            aria-label={fill(account.orders.page, { page, pages })}
-            className="flex items-center gap-4"
-          >
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
-              className="tap-target underline underline-offset-4 disabled:no-underline disabled:opacity-50"
-            >
-              {account.orders.previous}
-            </button>
-            <span className="text-sm">
-              {fill(account.orders.page, { page, pages })}
-            </span>
-            <button
-              type="button"
-              disabled={page >= pages}
-              onClick={() => setPage(page + 1)}
-              className="tap-target underline underline-offset-4 disabled:no-underline disabled:opacity-50"
-            >
-              {account.orders.next}
-            </button>
-          </nav>
+          <CursorPager
+            texts={account.cursorPager}
+            stack={stack}
+            nextCursor={load.data.nextCursor}
+          />
         </>
       )}
     </section>

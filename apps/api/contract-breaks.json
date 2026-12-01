@@ -1,0 +1,29 @@
+[
+  {
+    "fc": "084_FC",
+    "date": "2026-12-01",
+    "reason": "Keyset pagination replaces page, pageSize and total in the five lists of the panel and the buyer; the only client is this repository and the store is not open to the public (084_FC Enmienda 4).",
+    "breaks": [
+      "GET /v1/account/orders query page: removed",
+      "GET /v1/account/orders query pageSize: removed",
+      "GET /v1/account/orders 200.page: removed",
+      "GET /v1/account/orders 200.pageSize: removed",
+      "GET /v1/account/orders 200.total: removed",
+      "GET /v1/admin/orders query page: removed",
+      "GET /v1/admin/orders query pageSize: removed",
+      "GET /v1/admin/orders 200.page: removed",
+      "GET /v1/admin/orders 200.pageSize: removed",
+      "GET /v1/admin/orders 200.total: removed",
+      "GET /v1/admin/returns 200.total: removed",
+      "GET /v1/admin/invoices/requests query page: removed",
+      "GET /v1/admin/invoices/requests 200.total: removed",
+      "GET /v1/admin/invoices/requests 200.page: removed",
+      "GET /v1/admin/invoices/requests 200.pageSize: removed",
+      "GET /v1/admin/catalog/products query page: removed",
+      "GET /v1/admin/catalog/products query pageSize: removed",
+      "GET /v1/admin/catalog/products 200.total: removed",
+      "GET /v1/admin/catalog/products 200.page: removed",
+      "GET /v1/admin/catalog/products 200.pageSize: removed"
+    ]
+  }
+]

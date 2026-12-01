@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { cursorFields, cursorPage } from './cursorPage';
 
 /** Why the buyer returns what they bought. */
 const RETURN_REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
@@ -55,15 +56,13 @@ export const returnSchema = z.strictObject({
 /** One request of the board, as a type. */
 export type ReturnView = z.infer<typeof returnSchema>;
 
-/** The board: every request, newest first, with the total of the filter. */
-export const returnListSchema = z.strictObject({
-  items: z.array(returnSchema),
-  total: z.number().int().min(0),
-});
+/** The board: every request, newest first, one page at a time, continued by cursor (FC 084). */
+export const returnListSchema = cursorPage(returnSchema);
 
-/** The filter of the board. */
+/** The filter of the board, and its paging: 50 a page by default, 100 at most. */
 export const returnListQuery = z.strictObject({
   status: z.enum(RETURN_STATUSES).optional(),
+  ...cursorFields(100),
 });
 
 /** What an operator sets when preparing: the amount to refund and whether the units go back. */

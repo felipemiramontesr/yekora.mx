@@ -12,6 +12,7 @@ import {
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -31,7 +32,7 @@ type Note = { kind: 'ok' | 'error'; text: string } | null;
 /** What loading the board gave. */
 type Load =
   | { kind: 'loading' }
-  | { kind: 'ready'; total: number }
+  | { kind: 'ready'; nextCursor: string | null }
   | { kind: 'failed'; reason: ReturnsFailure };
 
 /** An amount in pesos as typed: digits with up to two decimals. */
@@ -453,42 +454,50 @@ function CounterReturn({
 /**
  * The board of returns of `{area}devoluciones/` (FC 073 F1, K-80 second part): shown only to an
  * account with `returns:view`, and only as a convenience, since the API refuses everyone else.
- * It lists up to 200 requests, newest first, every stage or just one, and offers each its step to
+ * It lists the requests a page at a time, newest first, every stage or just one, and offers each its step to
  * whoever holds the permission: one person prepares the refund (the amount, and whether the
  * pieces go back to the inventory) and another confirms it. A refund made by hand at Mercado Pago
  * is confirmed with its reference.
  *
  * @param texts - `account.returns` texts.
+ * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
  * @param locale - Language of the page, for the dates and the amounts.
  * @param canPrepare - The session holds `returns:prepare`.
  * @param canConfirm - The session holds `returns:confirm`.
  */
 export function ReturnsConsole({
   texts,
+  pager,
   locale,
   canPrepare,
   canConfirm,
 }: Readonly<{
   texts: ReturnsTexts;
+  pager: Messages['account']['cursorPager'];
   locale: Locale;
   canPrepare: boolean;
   canConfirm: boolean;
 }>) {
   const filterId = useId();
   const [stage, setStage] = useState<ReturnView['status'] | ''>('');
+  const stack = useCursorStack();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [items, setItems] = useState<ReturnView[]>([]);
   // A counter request just created asks the board to be read again.
   const [reload, setReload] = useState(0);
+  const { cursor } = stack;
 
   useEffect(() => {
     let current = true;
     setLoad({ kind: 'loading' });
-    void listReturns(stage === '' ? undefined : stage).then((result) => {
+    void listReturns({
+      status: stage === '' ? undefined : stage,
+      cursor,
+    }).then((result) => {
       if (!current) return;
       if (result.ok) {
         setItems(result.data.items);
-        setLoad({ kind: 'ready', total: result.data.total });
+        setLoad({ kind: 'ready', nextCursor: result.data.nextCursor });
       } else {
         setLoad({ kind: 'failed', reason: result.reason });
       }
@@ -496,7 +505,7 @@ export function ReturnsConsole({
     return () => {
       current = false;
     };
-  }, [stage, reload]);
+  }, [stage, cursor, reload]);
 
   /** Shows a request as the API answered it after a step. */
   function replace(next: ReturnView) {
@@ -510,7 +519,11 @@ export function ReturnsConsole({
       {canPrepare && (
         <CounterReturn
           texts={texts}
-          onCreated={() => setReload((count) => count + 1)}
+          onCreated={() => {
+            // The new request is the newest: the board starts again from its first page.
+            stack.reset();
+            setReload((count) => count + 1);
+          }}
         />
       )}
       <div className="max-w-md">
@@ -524,9 +537,10 @@ export function ReturnsConsole({
             <select
               {...control}
               value={stage}
-              onChange={(event) =>
-                setStage(event.target.value as ReturnView['status'] | '')
-              }
+              onChange={(event) => {
+                setStage(event.target.value as ReturnView['status'] | '');
+                stack.reset();
+              }}
               className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
             >
               <option value="">{texts.filterAll}</option>
@@ -550,9 +564,6 @@ export function ReturnsConsole({
       {load.kind === 'ready' && items.length === 0 && <p>{texts.empty}</p>}
       {load.kind === 'ready' && items.length > 0 && (
         <>
-          <p className="text-sm text-petroleo/80">
-            {fill(texts.total, { n: load.total })}
-          </p>
           <ul className="flex flex-col gap-4">
             {items.map((item) => (
               <ReturnCard
@@ -565,6 +576,11 @@ export function ReturnsConsole({
               />
             ))}
           </ul>
+          <CursorPager
+            texts={pager}
+            stack={stack}
+            nextCursor={load.nextCursor}
+          />
         </>
       )}
     </section>

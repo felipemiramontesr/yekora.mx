@@ -14,10 +14,12 @@ import type {
   OrderDetail,
   OrderSummary,
 } from '../../../../lib/account/orderTypes';
+import { pageOf } from '../lib/keyset';
 import type { Db } from './db';
 
 /** Columns of an order row, as the summary reads them. */
 interface OrderRow {
+  id: number;
   order_number: string;
   status: string;
   method: string;
@@ -33,10 +35,10 @@ interface OrderRow {
 /** Who is listing: one buyer (their own orders), or the panel (every order, maybe one status). */
 type OrderScope = { userId: string } | { status: string | null };
 
-/** The page of a list. */
+/** The page of a list: its size and where the previous page ended. */
 interface Paging {
-  page: number;
-  pageSize: number;
+  limit: number;
+  cursor: { t: string; i: number } | null;
 }
 
 const iso = (date: Date) => new Date(date).toISOString();
@@ -57,43 +59,31 @@ function summary(row: OrderRow): OrderSummary {
 }
 
 /**
- * One page of orders, newest first.
+ * One page of orders, newest first, continued by cursor.
  *
  * @param db - Database port.
  * @param scope - A buyer (filtered by `user_id`) or the panel (optionally one status).
- * @param paging - Page number and size.
- * @returns The orders of the page and the total of the scope.
+ * @param paging - The page size and where the previous page ended.
+ * @returns The orders of the page and the cursor of the next one.
  */
-export async function listOrders(
-  db: Db,
-  scope: OrderScope,
-  paging: Paging
-): Promise<{ items: OrderSummary[]; total: number }> {
-  const { page, pageSize } = paging;
-  const offset = (page - 1) * pageSize;
-  const [rows, [count]] =
+export async function listOrders(db: Db, scope: OrderScope, paging: Paging) {
+  const at = paging.cursor === null ? null : new Date(paging.cursor.t);
+  const id = paging.cursor?.i ?? null;
+  const rows =
     'userId' in scope
-      ? await Promise.all([
-          db.query<OrderRow>(
-            'SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?',
-            [scope.userId, pageSize, offset]
-          ),
-          db.query<{ n: number }>(
-            'SELECT COUNT(*) AS n FROM orders WHERE user_id = ?',
-            [scope.userId]
-          ),
-        ])
-      : await Promise.all([
-          db.query<OrderRow>(
-            'SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?',
-            [scope.status, scope.status, pageSize, offset]
-          ),
-          db.query<{ n: number }>(
-            'SELECT COUNT(*) AS n FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE (? IS NULL OR s.code = ?)',
-            [scope.status, scope.status]
-          ),
-        ]);
-  return { items: rows.map(summary), total: Number(count.n) };
+      ? await db.query<OrderRow>(
+          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
+          [scope.userId, at, at, at, id, paging.limit + 1]
+        )
+      : await db.query<OrderRow>(
+          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
+          [scope.status, scope.status, at, at, at, id, paging.limit + 1]
+        );
+  const { rows: page, ...rest } = pageOf(rows, paging.limit, (row) => ({
+    t: iso(row.created_at),
+    i: Number(row.id),
+  }));
+  return { items: page.map(summary), ...rest };
 }
 
 /**

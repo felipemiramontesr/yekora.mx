@@ -24,6 +24,7 @@ import {
   orderInvoiceStateSchema,
   staffInvoiceRequestSchema,
 } from '../../../../lib/account/invoiceTypes';
+import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem } from '../lib/problem';
 import type { Db, Transactional } from '../services/db';
 import { checkIdempotencyKey } from '../services/idempotency';
@@ -158,11 +159,21 @@ export function registerInvoiceRequestRoutes(
   });
 
   app.get('/v1/admin/invoices/requests', async (request, reply) => {
-    const query = invoiceQueueQuery.safeParse(request.query);
-    if (!query.success) return invalid(reply);
+    const query = judgeListQuery(request.query, {
+      query: invoiceQueueQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     if (deps.secrets === null) return unavailable(reply);
     return invoiceQueueSchema.parse(
-      await listInvoiceRequests(deps.db, deps.secrets.piiKey, query.data)
+      await listInvoiceRequests(deps.db, deps.secrets.piiKey, {
+        status: query.filters.status,
+        search: query.filters.search,
+        limit: query.limit,
+        cursor: query.cursor,
+      })
     );
   });
 }

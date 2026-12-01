@@ -58,18 +58,24 @@ describe('client of the returns screens (FC 073 F0)', () => {
     expect(keyOf(fetchImpl.mock.calls[1][1])).not.toBe(keyOf(init));
   });
 
-  it('lists the board with no filter, or with one stage, and no key', async () => {
-    const fetchImpl = answering(200, { items: [RETURN], total: 1 });
-    await expect(listReturns(undefined, fetchImpl)).resolves.toEqual({
+  it('lists the board with no filter, or with one stage and a cursor, and no key', async () => {
+    const page = {
+      items: [RETURN],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    };
+    const fetchImpl = answering(200, page);
+    await expect(listReturns({}, fetchImpl)).resolves.toEqual({
       ok: true,
-      data: { items: [RETURN], total: 1 },
+      data: page,
     });
-    await listReturns('PREPARED', fetchImpl);
+    await listReturns({ status: 'PREPARED', cursor: 'abc' }, fetchImpl);
     expect(fetchImpl.mock.calls[0][0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/returns'
     );
     expect(fetchImpl.mock.calls[1][0]).toBe(
-      'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED'
+      'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED&cursor=abc'
     );
     const [, init] = fetchImpl.mock.calls[0];
     expect(keyOf(init)).toBeUndefined();
@@ -135,12 +141,12 @@ describe('client of the returns screens (FC 073 F0)', () => {
 
   it('calls an answer outside the contract invalid, and being offline offline', async () => {
     await expect(
-      listReturns(undefined, answering(200, { items: 'no' }))
+      listReturns({}, answering(200, { items: 'no' }))
     ).resolves.toEqual({ ok: false, reason: 'invalid' });
     const down = vi.fn<typeof fetch>(async () => {
       throw new TypeError('network');
     });
-    await expect(listReturns(undefined, down)).resolves.toEqual({
+    await expect(listReturns({}, down)).resolves.toEqual({
       ok: false,
       reason: 'offline',
     });

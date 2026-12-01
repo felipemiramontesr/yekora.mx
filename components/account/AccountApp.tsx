@@ -63,6 +63,7 @@ const CatalogConsole = dynamic<{
   texts: CatalogTexts;
   locale: Locale;
   open: CatalogSection | null;
+  pager: Messages['account']['cursorPager'];
   inventoryHref: string | null;
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
@@ -90,6 +91,7 @@ const AccountUsersConsole = dynamic<{ texts: UsersTexts; owner: boolean }>(
  */
 const AccountInvoicesConsole = dynamic<{
   texts: InvoicingTexts;
+  pager: Messages['account']['cursorPager'];
   fiscal: FiscalTexts;
   exampleLabel: string;
   locale: Locale;
@@ -135,6 +137,7 @@ const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
  */
 const ReturnsConsole = dynamic<{
   texts: ReturnsTexts;
+  pager: Messages['account']['cursorPager'];
   locale: Locale;
   canPrepare: boolean;
   canConfirm: boolean;
@@ -623,6 +626,7 @@ function Dashboard({
       {tab === 'invoicing' && (
         <AccountInvoicesConsole
           texts={texts.account.invoicing}
+          pager={texts.account.cursorPager}
           fiscal={texts.account.fiscal}
           exampleLabel={texts.account.exampleLabel}
           locale={locale}
@@ -654,6 +658,7 @@ function Dashboard({
           texts={texts.account.catalog}
           locale={locale}
           open={view.section ?? null}
+          pager={texts.account.cursorPager}
           inventoryHref={
             canOpen(user, 'inventory')
               ? accountPath(area, { tab: 'inventory', orderNumber: null })
@@ -679,6 +684,7 @@ function Dashboard({
       {tab === 'returns' && (
         <ReturnsConsole
           texts={texts.account.returns}
+          pager={texts.account.cursorPager}
           locale={locale}
           canPrepare={user.permissions.includes('returns:prepare')}
           canConfirm={user.permissions.includes('returns:confirm')}

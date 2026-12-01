@@ -27,6 +27,7 @@ import {
   returnPrepareRequestSchema,
   returnRequestSchema,
 } from '../../../../lib/account/returnTypes';
+import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import type { ProcessorCode } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
@@ -131,11 +132,18 @@ export function registerReturnRoutes(
   });
 
   app.get('/v1/admin/returns', async (request, reply) => {
-    const query = returnListQuery.safeParse(request.query);
-    if (!query.success) {
-      return refuse(reply, 400, 'Invalid filter', 'RETURN_PAYLOAD_INVALID');
-    }
-    return listReturns(deps.db, query.data.status ?? null);
+    const query = judgeListQuery(request.query, {
+      query: returnListQuery,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    return listReturns(deps.db, {
+      status: query.filters.status ?? null,
+      limit: query.limit,
+      cursor: query.cursor,
+    });
   });
 
   app.post('/v1/admin/returns/:id/prepare', async (request, reply) => {

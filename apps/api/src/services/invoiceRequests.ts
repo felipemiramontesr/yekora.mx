@@ -19,6 +19,7 @@ import type {
 } from '../../../../lib/account/invoiceTypes';
 import { recordAudit } from './audit';
 import { decryptPii, emailHmac, encryptPii } from './checkoutCrypto';
+import { pageOf } from '../lib/keyset';
 import type { Db, TxQuery } from './db';
 
 /** The statuses of an order that was paid and not cancelled or refunded: 2, 7, 8 and 9. */
@@ -26,8 +27,6 @@ const INVOICEABLE_STATUSES: ReadonlySet<number> = new Set([2, 7, 8, 9]);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WINDOW_AFTER_PAYMENT_MS = 30 * DAY_MS;
 const WINDOW_AFTER_REFUSAL_MS = 7 * DAY_MS;
-/** Requests one page of the queue holds. */
-const PAGE_SIZE = 50;
 
 /** Why a request for an invoice is refused. */
 type InvoiceRefusal =
@@ -223,39 +222,37 @@ interface QueueRow {
 }
 
 /**
- * One page of the queue of requests, newest first, opened for the staff.
+ * One page of the queue of requests, newest first, opened for the staff and continued by cursor.
  *
  * @param db - Database port.
  * @param piiKey - CHECKOUT_PII_KEY.
- * @param filter - The status and the order number or RFC to look for, and the page.
- * @returns The page and how many requests match.
+ * @param filter - The status and the order number or RFC to look for, the page size and where the
+ *   previous page ended.
+ * @returns The page and the cursor of the next one.
  * @throws When a stored value does not authenticate.
  */
 export async function listInvoiceRequests(
   db: Db,
   piiKey: Buffer,
-  filter: { status?: string; search?: string; page: number }
+  filter: {
+    status?: string;
+    search?: string;
+    limit: number;
+    cursor: { t: string; i: number } | null;
+  }
 ): Promise<InvoiceQueue> {
   const status = filter.status ?? null;
   const search = filter.search ?? null;
-  const [rows, [count]] = await Promise.all([
-    db.query<QueueRow>(
-      "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?",
-      [
-        status,
-        status,
-        search,
-        search,
-        search,
-        PAGE_SIZE,
-        (filter.page - 1) * PAGE_SIZE,
-      ]
-    ),
-    db.query<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?)',
-      [status, status, search, search, search]
-    ),
-  ]);
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id = filter.cursor?.i ?? null;
+  const found = await db.query<QueueRow>(
+    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
+    [status, status, search, search, search, at, at, at, id, filter.limit + 1]
+  );
+  const { rows, ...rest } = pageOf(found, filter.limit, (row) => ({
+    t: new Date(row.requested_at).toISOString(),
+    i: Number(row.id),
+  }));
   return {
     items: rows.map((row) => ({
       id: row.id,
@@ -288,8 +285,6 @@ export async function listInvoiceRequests(
       reason: row.cancellation_reason ?? row.rejection_reason,
       requestedAt: row.requested_at.toISOString(),
     })),
-    total: Number(count.n),
-    page: filter.page,
-    pageSize: PAGE_SIZE,
+    ...rest,
   };
 }

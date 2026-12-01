@@ -258,15 +258,16 @@ export function updateFacetValue(
 }
 
 /**
- * One page of products, active or retired.
+ * One page of products, active or retired, by name.
  *
- * @param page - Page number, from 1.
+ * @param cursor - Where the previous page ended; none for the first one.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
-export function listProducts(page = 1, fetchImpl: typeof fetch = fetch) {
+export function listProducts(cursor?: string, fetchImpl: typeof fetch = fetch) {
+  const search = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
   return request(
-    `/v1/admin/catalog/products?page=${page}`,
+    `/v1/admin/catalog/products${search}`,
     adminProductPageSchema,
     'GET',
     undefined,

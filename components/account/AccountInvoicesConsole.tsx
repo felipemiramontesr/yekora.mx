@@ -18,6 +18,7 @@ import {
   uploadInvoiceFiles,
 } from '@/lib/api/invoiceClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -395,6 +396,7 @@ type Load =
  * `invoices:request` the staff asks for an order that has no account.
  *
  * @param texts - `account.invoicing` texts.
+ * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
  * @param fiscal - `account.fiscal` texts.
  * @param exampleLabel - The word that introduces an example.
  * @param locale - Language of the page.
@@ -403,33 +405,37 @@ type Load =
  */
 export function AccountInvoicesConsole({
   texts,
+  pager,
   fiscal,
   exampleLabel,
   locale,
   canUpload,
   canRequest,
 }: Readonly<
-  Shared & { locale: Locale; canUpload: boolean; canRequest: boolean }
+  Shared & {
+    pager: Messages['account']['cursorPager'];
+    locale: Locale;
+    canUpload: boolean;
+    canRequest: boolean;
+  }
 >) {
   const base = useId();
-  const [filter, setFilter] = useState({
-    status: 'PENDING',
-    search: '',
-    page: 1,
-  });
+  const stack = useCursorStack();
+  const [filter, setFilter] = useState({ status: 'PENDING', search: '' });
   const [typed, setTyped] = useState('');
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [note, setNote] = useState<Note>(null);
   const shared = { texts, fiscal, exampleLabel };
 
+  const { cursor } = stack;
   const read = useCallback(async () => {
-    const result = await listInvoiceQueue(filter);
+    const result = await listInvoiceQueue({ ...filter, cursor });
     setLoad(
       result.ok
         ? { kind: 'ready', data: result.data }
         : { kind: 'failed', reason: result.reason }
     );
-  }, [filter]);
+  }, [filter, cursor]);
 
   useEffect(() => {
     void read();
@@ -445,13 +451,10 @@ export function AccountInvoicesConsole({
   function search(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setNote(null);
-    setFilter({ ...filter, search: typed.trim(), page: 1 });
+    stack.reset();
+    setFilter({ ...filter, search: typed.trim() });
   }
 
-  const pages =
-    load.kind === 'ready'
-      ? Math.max(1, Math.ceil(load.data.total / load.data.pageSize))
-      : 1;
   return (
     <section aria-label={texts.title} className="flex flex-col gap-4">
       <h2 className="text-xl font-semibold">{texts.title}</h2>
@@ -472,9 +475,10 @@ export function AccountInvoicesConsole({
             <select
               {...control}
               value={filter.status}
-              onChange={(event) =>
-                setFilter({ ...filter, status: event.target.value, page: 1 })
-              }
+              onChange={(event) => {
+                stack.reset();
+                setFilter({ ...filter, status: event.target.value });
+              }}
               className={CONTROL}
             >
               <option value="">{texts.allStatuses}</option>
@@ -528,31 +532,12 @@ export function AccountInvoicesConsole({
           ))}
         </ul>
       )}
-      {pages > 1 && (
-        <nav
-          aria-label={fill(texts.page, { page: filter.page, pages })}
-          className="flex items-center gap-4"
-        >
-          <button
-            type="button"
-            disabled={filter.page <= 1}
-            onClick={() => setFilter({ ...filter, page: filter.page - 1 })}
-            className="tap-target underline underline-offset-4 disabled:opacity-50"
-          >
-            {texts.previous}
-          </button>
-          <span className="text-sm">
-            {fill(texts.page, { page: filter.page, pages })}
-          </span>
-          <button
-            type="button"
-            disabled={filter.page >= pages}
-            onClick={() => setFilter({ ...filter, page: filter.page + 1 })}
-            className="tap-target underline underline-offset-4 disabled:opacity-50"
-          >
-            {texts.next}
-          </button>
-        </nav>
+      {load.kind === 'ready' && (
+        <CursorPager
+          texts={pager}
+          stack={stack}
+          nextCursor={load.data.nextCursor}
+        />
       )}
     </section>
   );

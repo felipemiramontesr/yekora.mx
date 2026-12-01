@@ -24,6 +24,7 @@ import { problem } from '../lib/problem';
 import { recordAudit } from './audit';
 import type { ProcessorCode } from './checkout';
 import type { Db, Transactional, TxQuery } from './db';
+import { pageOf } from '../lib/keyset';
 import { lockOrderProducts, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
@@ -262,27 +263,31 @@ export async function requestReturn(
 }
 
 /**
- * The board: every request, newest first, optionally of one stage.
+ * The board: every request, newest first, optionally of one stage, one page at a time.
  *
  * @param db - Database port.
- * @param status - Stage filter, or null for all.
- * @returns The requests (up to 200) and the total of the filter.
+ * @param filter - The stage (null for all), the page size and where the previous page ended.
+ * @returns The requests of the page and the cursor of the next one.
  */
 export async function listReturns(
   db: Db,
-  status: ReturnView['status'] | null
-): Promise<{ items: ReturnView[]; total: number }> {
-  const [rows, [count]] = await Promise.all([
-    db.query<ReturnRow>(
-      'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) ORDER BY r.created_at DESC, r.id DESC LIMIT 200',
-      [status, status]
-    ),
-    db.query<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM order_returns WHERE (? IS NULL OR status = ?)',
-      [status, status]
-    ),
-  ]);
-  return { items: await withLines(db, rows), total: Number(count.n) };
+  filter: {
+    status: ReturnView['status'] | null;
+    limit: number;
+    cursor: { t: string; i: number } | null;
+  }
+) {
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id = filter.cursor?.i ?? null;
+  const rows = await db.query<ReturnRow>(
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    [filter.status, filter.status, at, at, at, id, filter.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, (row) => ({
+    t: new Date(row.created_at).toISOString(),
+    i: Number(row.id),
+  }));
+  return { items: await withLines(db, page), ...rest };
 }
 
 /** What the orders already committed to refund, MXN cents, apart from the request `id`. */

@@ -44,7 +44,7 @@ const PROFILE = {
   defaultCfdiUse: 'G03',
 };
 const NUMBER = 'YEK-2026-AB12CD34';
-const PAGE = { items: [], total: 0, page: 1, pageSize: 50 };
+const PAGE = { items: [], nextCursor: null, hasMore: false, limit: 50 };
 
 describe('the invoicing client (FC 077 F4)', () => {
   it.each([
@@ -85,18 +85,20 @@ describe('the invoicing client (FC 077 F4)', () => {
     ],
     [
       'lists every request',
-      (f: typeof fetch) =>
-        listInvoiceQueue({ status: '', search: '', page: 1 }, f),
+      (f: typeof fetch) => listInvoiceQueue({ status: '', search: '' }, f),
       PAGE,
-      '/v1/admin/invoices/requests?page=1',
+      '/v1/admin/invoices/requests',
       'GET',
     ],
     [
       'lists a filtered page',
       (f: typeof fetch) =>
-        listInvoiceQueue({ status: 'PENDING', search: NUMBER, page: 2 }, f),
+        listInvoiceQueue(
+          { status: 'PENDING', search: NUMBER, cursor: 'abc' },
+          f
+        ),
       PAGE,
-      `/v1/admin/invoices/requests?page=2&status=PENDING&search=${NUMBER}`,
+      `/v1/admin/invoices/requests?status=PENDING&search=${NUMBER}&cursor=abc`,
       'GET',
     ],
     [
@@ -146,7 +148,7 @@ describe('the invoicing client (FC 077 F4)', () => {
     await readInvoiceState(NUMBER);
     await askForInvoice(NUMBER, DATA);
     await askForBuyer({ ...DATA, orderNumber: NUMBER });
-    await listInvoiceQueue({ status: '', search: '', page: 1 });
+    await listInvoiceQueue({ status: '', search: '' });
     await uploadInvoiceFiles(1, { xmlBase64: 'eA==', pdfBase64: 'eA==' });
     await closeRequest(1, 'cancel', 'Un motivo largo');
     expect(fetchImpl).toHaveBeenCalledTimes(8);

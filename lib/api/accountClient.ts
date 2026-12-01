@@ -353,18 +353,21 @@ export type OrderScope = 'account' | 'admin';
  * One page of orders, newest first.
  *
  * @param scope - The buyer's own orders, or the panel's.
- * @param query - Page, and for the panel an optional status.
+ * @param query - Where the previous page ended, and for the panel an optional status.
  * @param options - Injectable fetch.
  * @returns The page, or why not.
  */
 export function listOrders(
   scope: OrderScope,
-  query: { page: number; status?: string },
+  query: { cursor?: string; status?: string },
   options: ClientOptions = {}
 ) {
-  const params = new URLSearchParams({ page: String(query.page) });
+  const params = new URLSearchParams();
+  if (query.cursor) params.set('cursor', query.cursor);
   if (query.status) params.set('status', query.status);
-  return request(`/v1/${scope}/orders?${params}`, orderPageSchema, {}, options);
+  const text = params.toString();
+  const search = text === '' ? '' : `?${text}`;
+  return request(`/v1/${scope}/orders${search}`, orderPageSchema, {}, options);
 }
 
 /**

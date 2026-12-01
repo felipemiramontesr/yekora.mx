@@ -124,16 +124,28 @@ const seen = {
 
 type Handler = (params: readonly unknown[]) => unknown[];
 
-/** The orders a list or count statement selects: a buyer's, or the panel's by status. */
+/** The orders a list statement selects: a buyer's, or the panel's by status. */
 const listed = (text: string, params: readonly unknown[]) =>
-  text.includes('(? IS NULL')
+  text.includes('(? IS NULL OR s.code')
     ? ORDERS.filter((row) => params[0] === null || row.status === params[0])
     : ORDERS.filter((row) => row.user_id === params[0]);
 
-/** One page of a list statement, whose last two parameters are LIMIT and OFFSET. */
+/**
+ * One page of a list statement, newest first: its last parameters are the cursor (an instant,
+ * twice more, and an id) and the LIMIT.
+ */
 const paged = (text: string, params: readonly unknown[]) => {
-  const [limit, offset] = params.slice(-2) as number[];
-  return listed(text, params).slice(offset, offset + limit);
+  const [at, , , id, limit] = params.slice(-5) as [
+    Date | null,
+    unknown,
+    unknown,
+    number | null,
+    number,
+  ];
+  return listed(text, params)
+    .toSorted((a, b) => b.id - a.id)
+    .filter((row) => at === null || row.id < (id as number))
+    .slice(0, limit);
 };
 
 const HANDLERS: [string, Handler][] = [
@@ -210,10 +222,8 @@ const HANDLERS: [string, Handler][] = [
 const db: Db & Transactional = {
   async query<Row>(text: string, params: readonly unknown[] = []) {
     seen.sql.push({ text, params });
-    if (text.startsWith('SELECT o.order_number'))
+    if (text.startsWith('SELECT o.id, o.order_number'))
       return paged(text, params) as Row[];
-    if (text.startsWith('SELECT COUNT(*)'))
-      return [{ n: listed(text, params).length }] as Row[];
     const handler = HANDLERS.find(([start]) => text.startsWith(start));
     return (handler ? handler[1](params) : []) as Row[];
   },
@@ -300,24 +310,34 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
           fulfillment: null,
         },
       ],
-      page: 1,
-      pageSize: 20,
-      total: 1,
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
     });
     const list = seen.sql.find(({ text }) =>
-      text.startsWith('SELECT o.order_number')
+      text.startsWith('SELECT o.id, o.order_number')
     );
     expect(list?.text).toContain('WHERE o.user_id = ?');
-    expect(list?.params).toEqual([BUYER.id, 20, 0]);
+    expect(list?.params).toEqual([BUYER.id, null, null, null, null, 21]);
   });
 
-  it('OWASP-A01 · refuses a malformed page with 400', async () => {
-    const response = await app.inject({
-      url: '/v1/account/orders?page=0',
-      headers: cookie('b'),
-    });
-    expect(response.statusCode).toBe(400);
-  });
+  it.each([
+    ['page=2', 'INVALID_QUERY_PARAMS'],
+    ['pageSize=5', 'INVALID_QUERY_PARAMS'],
+    ['limit=0', 'INVALID_LIMIT'],
+    ['limit=51', 'INVALID_LIMIT'],
+    ['cursor=abc', 'INVALID_CURSOR'],
+  ])(
+    'OWASP-A01 · refuses %s with 400 %s (FC 084 T1.3)',
+    async (query, code) => {
+      const response = await app.inject({
+        url: `/v1/account/orders?${query}`,
+        headers: cookie('b'),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ detail: code });
+    }
+  );
 
   it('OWASP-A01 · shows the own order with its lines and payment events', async () => {
     const response = await app.inject({
@@ -415,24 +435,72 @@ describe('T1.2 the panel needs orders:read, and staff their authenticator (T2.1a
       url: '/v1/admin/orders',
       headers: cookie('s'),
     });
-    expect(all.json()).toMatchObject({ total: 3, page: 1, pageSize: 20 });
+    expect(all.json()).toMatchObject({
+      items: [
+        { orderNumber: GUEST },
+        { orderNumber: OTHER },
+        { orderNumber: OWN },
+      ],
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
+    });
     const paid = await app.inject({
-      url: '/v1/admin/orders?status=PAID&page=2&pageSize=5',
+      url: '/v1/admin/orders?status=PAID&limit=5',
       headers: cookie('s'),
     });
     expect(paid.json()).toMatchObject({
-      items: [],
-      total: 1,
-      page: 2,
-      pageSize: 5,
+      items: [{ orderNumber: OWN }],
+      hasMore: false,
+      limit: 5,
     });
     const list = seen.sql.filter(({ text }) =>
-      text.startsWith('SELECT o.order_number')
+      text.startsWith('SELECT o.id, o.order_number')
     );
     expect(list.map(({ params }) => params)).toEqual([
-      [null, null, 20, 0],
-      ['PAID', 'PAID', 5, 5],
+      [null, null, null, null, null, null, 21],
+      ['PAID', 'PAID', null, null, null, null, 6],
     ]);
+  });
+
+  it('OWASP-A01 · walks the panel by cursor, newest first, with no gap and no repeat (FC 084 T2.6)', async () => {
+    const first = await app.inject({
+      url: '/v1/admin/orders?limit=2',
+      headers: cookie('s'),
+    });
+    const page = first.json() as {
+      items: { orderNumber: string }[];
+      nextCursor: string;
+      hasMore: boolean;
+    };
+    expect(page.items.map((item) => item.orderNumber)).toEqual([GUEST, OTHER]);
+    expect(page.hasMore).toBe(true);
+    expect(
+      JSON.parse(Buffer.from(page.nextCursor, 'base64url').toString())
+    ).toEqual({ t: '2026-11-01T10:00:00.000Z', i: 2 });
+    const second = await app.inject({
+      url: `/v1/admin/orders?limit=2&cursor=${page.nextCursor}`,
+      headers: cookie('s'),
+    });
+    expect(second.json()).toMatchObject({
+      items: [{ orderNumber: OWN }],
+      nextCursor: null,
+      hasMore: false,
+    });
+  });
+
+  it.each([
+    ['page=1', 'INVALID_QUERY_PARAMS'],
+    ['status=NOPE', 'INVALID_QUERY_PARAMS'],
+    ['limit=51', 'INVALID_LIMIT'],
+    ['cursor=%00', 'INVALID_CURSOR'],
+  ])('OWASP-A01 · refuses %s on the panel with 400 %s', async (query, code) => {
+    const response = await app.inject({
+      url: `/v1/admin/orders?${query}`,
+      headers: cookie('s'),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ detail: code });
   });
 
   it('OWASP-A01 · shows any order to staff, a guest purchase included', async () => {

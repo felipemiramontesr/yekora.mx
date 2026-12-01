@@ -39,6 +39,8 @@ const store = {
   inserted: [] as unknown[],
   state: [] as Record<string, unknown>[],
   queueParams: [] as unknown[],
+  /** Whether the queue holds one more request than the page asks for. */
+  moreInQueue: false,
   audit: [] as unknown[],
   keys: new Map<string, Record<string, unknown>>(),
 };
@@ -98,28 +100,26 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     'SELECT r.id, o.order_number, o.channel',
     (p) => {
       store.queueParams = [...p];
-      return [
-        {
-          id: 12,
-          order_number: NUMBER,
-          channel: 'online',
-          total_mxn_cents: 200000,
-          returned: '45000',
-          status: 'PENDING',
-          rfc: store.inserted[2],
-          legal_name_enc: store.inserted[3],
-          tax_system: '612',
-          postal_code_enc: store.inserted[5],
-          cfdi_use: 'G03',
-          email_for_invoice_enc: store.inserted[7],
-          rejection_reason: null,
-          cancellation_reason: null,
-          requested_at: NOW,
-        },
-      ];
+      const row = {
+        id: 12,
+        order_number: NUMBER,
+        channel: 'online',
+        total_mxn_cents: 200000,
+        returned: '45000',
+        status: 'PENDING',
+        rfc: store.inserted[2],
+        legal_name_enc: store.inserted[3],
+        tax_system: '612',
+        postal_code_enc: store.inserted[5],
+        cfdi_use: 'G03',
+        email_for_invoice_enc: store.inserted[7],
+        rejection_reason: null,
+        cancellation_reason: null,
+        requested_at: NOW,
+      };
+      return store.moreInQueue ? [row, { ...row, id: 11 }] : [row];
     },
   ],
-  ['SELECT COUNT(*) AS n FROM invoice_requests', () => [{ n: 1 }]],
   [
     'INSERT INTO audit_log',
     (p) => {
@@ -197,6 +197,7 @@ beforeEach(() => {
   store.inserted = [];
   store.state = [];
   store.queueParams = [];
+  store.moreInQueue = false;
   store.audit = [];
   store.keys.clear();
 });
@@ -377,18 +378,18 @@ describe('the staff and the queue (FC 077 F2)', () => {
     expect((await send('GET', STAFF)).statusCode).toBe(403);
   });
 
-  it('reads the queue opened for the staff, filtered and paged', async () => {
+  it('reads the queue opened for the staff, filtered and by cursor', async () => {
     await ask();
     const answer = await send(
       'GET',
-      `${STAFF}?status=PENDING&search=xaxx010101000&page=2`,
+      `${STAFF}?status=PENDING&search=xaxx010101000&limit=10`,
       { who: 's' }
     );
     expect(answer.statusCode).toBe(200);
     expect(answer.json()).toMatchObject({
-      total: 1,
-      page: 2,
-      pageSize: 50,
+      nextCursor: null,
+      hasMore: false,
+      limit: 10,
       items: [
         {
           id: 12,
@@ -407,16 +408,52 @@ describe('the staff and the queue (FC 077 F2)', () => {
       'XAXX010101000',
       'XAXX010101000',
       'XAXX010101000',
-      50,
-      50,
+      null,
+      null,
+      null,
+      null,
+      11,
     ]);
     await send('GET', STAFF, { who: 's' });
     expect(store.queueParams.slice(0, 3)).toEqual([null, null, null]);
+    expect(store.queueParams.at(-1)).toBe(51);
   });
 
-  it('refuses an unknown filter, and answers 503 without the keys', async () => {
-    const odd = await send('GET', `${STAFF}?status=LOST`, { who: 's' });
-    expect(odd.statusCode).toBe(400);
+  it('continues after the last request it showed, and refuses a bad query (FC 084 T1.3)', async () => {
+    await ask();
+    const at = new Date('2026-11-26T12:00:00Z');
+    const cursor = Buffer.from(
+      JSON.stringify({ t: at.toISOString(), i: 12 })
+    ).toString('base64url');
+    const next = await send('GET', `${STAFF}?cursor=${cursor}`, { who: 's' });
+    expect(next.statusCode).toBe(200);
+    expect(store.queueParams.slice(-5)).toEqual([at, at, at, 12, 51]);
+    for (const [query, code] of [
+      ['status=LOST', 'INVALID_QUERY_PARAMS'],
+      ['page=2', 'INVALID_QUERY_PARAMS'],
+      ['limit=0', 'INVALID_LIMIT'],
+      ['limit=101', 'INVALID_LIMIT'],
+      ['cursor=abc', 'INVALID_CURSOR'],
+    ]) {
+      const odd = await send('GET', `${STAFF}?${query}`, { who: 's' });
+      expect(odd.statusCode).toBe(400);
+      expect(odd.json().detail).toBe(code);
+    }
+  });
+
+  it('hands back where the next page starts when the queue holds one more (FC 084 T2.6)', async () => {
+    await ask();
+    store.moreInQueue = true;
+    const answer = await send('GET', `${STAFF}?limit=1`, { who: 's' });
+    const page = answer.json();
+    expect(page).toMatchObject({ hasMore: true, limit: 1 });
+    expect(page.items).toHaveLength(1);
+    expect(
+      JSON.parse(Buffer.from(page.nextCursor, 'base64url').toString())
+    ).toEqual({ t: NOW.toISOString(), i: 12 });
+  });
+
+  it('answers 503 without the keys', async () => {
     const closed = await send('GET', STAFF, { who: 's', target: keyless });
     expect(closed.statusCode).toBe(503);
   });

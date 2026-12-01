@@ -99,6 +99,12 @@ export function e2eStackSeed(fixture: E2eFixture): SeedStatement[] {
         es.discipline,
       ],
     });
+    // FC 084: the stock opens its ledger, so the real stack is born squared. A product that
+    // already has movements keeps them.
+    statements.push({
+      sql: "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, created_at) SELECT p.id, 'INITIAL_STOCK', p.stock, 0, p.stock, 'Inventario inicial de la pila E2E', UTC_TIMESTAMP() FROM products p WHERE p.sku = ? AND p.stock > 0 AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.product_id = p.id)",
+      params: [es.sku],
+    });
   }
   return statements;
 }

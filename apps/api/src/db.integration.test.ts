@@ -277,6 +277,31 @@ async function addProduct(sku: string, slug: string, stock: number) {
   );
 }
 
+/**
+ * Every row of a list that moves by cursor, read one at a time: the page asked for, then the one
+ * its cursor points to, until there is none (FC 084 T2.6: no gap and no repeat).
+ */
+async function walk<Row, Key extends object>(
+  page: (
+    cursor: Key | null
+  ) => Promise<{ items: Row[]; nextCursor: string | null }>
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  let cursor: Key | null = null;
+  do {
+    const answer: { items: Row[]; nextCursor: string | null } =
+      await page(cursor);
+    rows.push(...answer.items);
+    cursor =
+      answer.nextCursor === null
+        ? null
+        : (JSON.parse(
+            Buffer.from(answer.nextCursor, 'base64url').toString()
+          ) as Key);
+  } while (cursor !== null);
+  return rows;
+}
+
 /** The oldest account of the suite, for the writes that record who acted. */
 async function anyUserId(): Promise<string> {
   const [user] = await db.query<{ id: string }>(
@@ -834,9 +859,10 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     const mine = await listOrders(
       db,
       { userId: owner },
-      { page: 1, pageSize: 20 }
+      { limit: 20, cursor: null }
     );
-    expect(mine.total).toBe(1);
+    expect(mine.items).toHaveLength(1);
+    expect(mine.hasMore).toBe(false);
     expect(mine.items.map((item) => item.orderNumber)).toEqual([paid]);
     const found = await findOrder(db, paid);
     expect(found?.ownerId).toBe(owner);
@@ -859,17 +885,26 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     const all = await listOrders(
       db,
       { status: null },
-      { page: 1, pageSize: 50 }
+      { limit: 50, cursor: null }
     );
     const onlyPaid = await listOrders(
       db,
       { status: 'PAID' },
-      { page: 1, pageSize: 50 }
+      { limit: 50, cursor: null }
     );
-    expect(onlyPaid.total).toBeGreaterThanOrEqual(1);
-    expect(all.total).toBeGreaterThan(onlyPaid.total);
+    expect(all.hasMore).toBe(false);
+    expect(onlyPaid.items.length).toBeGreaterThanOrEqual(1);
+    expect(all.items.length).toBeGreaterThan(onlyPaid.items.length);
     expect(new Set(onlyPaid.items.map((item) => item.status))).toEqual(
       new Set(['PAID'])
+    );
+    // One row a page walks the very same rows, newest first, with no gap and no repeat.
+    const oneByOne = await walk<
+      (typeof all.items)[number],
+      { t: string; i: number }
+    >((cursor) => listOrders(db, { status: null }, { limit: 1, cursor }));
+    expect(oneByOne.map((item) => item.orderNumber)).toEqual(
+      all.items.map((item) => item.orderNumber)
     );
   });
 
@@ -1590,14 +1625,22 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
       )
     ).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
 
-    const page = await listAdminProducts(db, { page: 1, pageSize: 100 });
+    const page = await listAdminProducts(db, { limit: 100, cursor: null });
+    expect(page.hasMore).toBe(false);
+    const productsOneByOne = await walk<
+      (typeof page.items)[number],
+      { k: string; i: number }
+    >((cursor) => listAdminProducts(db, { limit: 1, cursor }));
+    expect(productsOneByOne.map((p) => p.id)).toEqual(
+      page.items.map((p) => p.id)
+    );
     // The list carries the stored gallery and the property values of each product (FC 049 T2.2).
     expect(page.items.find((p) => p.id === id)).toMatchObject({
       isActive: false,
       facetValueIds: [],
       gallery: [{ sha256: sha('a') }, { sha256: sha('b') }],
     });
-    expect(page.total).toBeGreaterThanOrEqual(3);
+    expect(page.items.length).toBeGreaterThanOrEqual(3);
     await expect(readAdminProduct(db, id)).resolves.toMatchObject({
       sku: 'ITEST-ARNES',
     });
@@ -2821,8 +2864,19 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       status: 'REQUESTED',
       items: [{ sku: item.sku }],
     });
-    const board = await listReturns(db, 'REQUESTED');
+    const board = await listReturns(db, {
+      status: 'REQUESTED',
+      limit: 50,
+      cursor: null,
+    });
     expect(board.items.map((row) => row.id)).toContain(asked.id);
+    const boardOneByOne = await walk<
+      (typeof board.items)[number],
+      { t: string; i: number }
+    >((cursor) => listReturns(db, { status: 'REQUESTED', limit: 1, cursor }));
+    expect(boardOneByOne.map((row) => row.id)).toEqual(
+      board.items.map((row) => row.id)
+    );
     const prepared = await db.transaction((tx) =>
       prepareReturn(
         tx,
@@ -3221,9 +3275,11 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     const queue = await listInvoiceRequests(db, fiscal.piiKey, {
       status: 'PENDING',
       search: sale.orderNumber,
-      page: 1,
+      limit: 50,
+      cursor: null,
     });
-    expect(queue.total).toBe(1);
+    expect(queue.items).toHaveLength(1);
+    expect(queue.hasMore).toBe(false);
     expect(queue.items[0]).toMatchObject({
       id: filed.id,
       invoicableMxnCents: sale.totalMxnCents,

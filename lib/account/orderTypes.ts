@@ -10,6 +10,7 @@
  * @module
  */
 import { z } from 'zod';
+import { cursorFields, cursorPage } from './cursorPage';
 import { ORDER_STATUS_CODES, orderViewSchema } from '../checkout/checkoutTypes';
 
 /** One order in a list: the buyer's view plus when it was placed and whether it was a test. */
@@ -23,13 +24,8 @@ const orderSummarySchema = orderViewSchema.extend({
 /** A summary of one order. */
 export type OrderSummary = z.infer<typeof orderSummarySchema>;
 
-/** One page of orders, newest first. */
-export const orderPageSchema = z.object({
-  items: z.array(orderSummarySchema),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-  total: z.number().int().nonnegative(),
-});
+/** One page of orders, newest first, continued by cursor (FC 084). */
+export const orderPageSchema = cursorPage(orderSummarySchema);
 
 /** One line as sold: SKU and prices copied at purchase time. */
 const orderLineSchema = z.object({
@@ -73,11 +69,8 @@ export const orderDetailSchema = orderSummarySchema.extend({
 /** The detail of one order. */
 export type OrderDetail = z.infer<typeof orderDetailSchema>;
 
-/** Paging of an order list: 20 per page by default, 50 at most. */
-const paging = {
-  page: z.coerce.number().int().min(1).max(1000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20),
-};
+/** Paging of an order list: 20 per page by default, 50 at most (the route sets the default). */
+const paging = cursorFields(50);
 
 /** Query of `GET /v1/account/orders`. */
 export const accountOrdersQuery = z.strictObject(paging);

@@ -21,6 +21,7 @@
  */
 import type { CatalogRefusal, Change } from './catalogAdmin';
 import type { Db, TxQuery } from './db';
+import { pageOf } from '../lib/keyset';
 import { recordInitialStock } from './inventoryLedger';
 
 /** Why a product write was refused, besides the generic catalog refusals. */
@@ -158,27 +159,28 @@ const productOf = (
 });
 
 /**
- * One page of products, active or not, by Spanish name; facets and gallery come with the detail.
+ * One page of products, active or not, by Spanish name and continued by cursor; facets and
+ * gallery come with each product.
  *
  * @param db - Database port.
- * @param paging - 1-based page and its size.
- * @returns The page and the total.
+ * @param paging - The page size and where the previous page ended.
+ * @returns The page and the cursor of the next one.
  */
 export async function listAdminProducts(
   db: Db,
-  paging: { page: number; pageSize: number }
-): Promise<{ items: AdminProduct[]; total: number }> {
-  const [{ total }] = await db.query<{ total: number }>(
-    'SELECT COUNT(*) AS total FROM products'
-  );
+  paging: { limit: number; cursor: { k: string; i: number } | null }
+) {
+  const name = paging.cursor?.k ?? null;
+  const id = paging.cursor?.i ?? null;
   const rows = await db.query<ProductRow>(
-    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id ORDER BY p.name_es ASC, p.id ASC LIMIT ? OFFSET ?',
-    [paging.pageSize, (paging.page - 1) * paging.pageSize]
+    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?',
+    [name, name, name, id, paging.limit + 1]
   );
-  // Each product comes with its properties and its stored gallery, so «Edit» and «Gallery»
-  // open on what it has (FC 049 T2.2); older products need no migration to have them.
-  const items = await Promise.all(rows.map((row) => fullProduct(db, row)));
-  return { items, total: Number(total) };
+  const { rows: page, ...rest } = pageOf(rows, paging.limit, (row) => ({
+    k: row.name_es,
+    i: Number(row.id),
+  }));
+  return { items: await fullProducts(db, page), ...rest };
 }
 
 /** The product row, with its references by slug. */
@@ -205,6 +207,24 @@ async function lockedProduct(
   return found ? productRow(tx, id) : undefined;
 }
 
+/** A row of `product_media` as the gallery reads it. */
+interface ImageRow {
+  media_sha256: string;
+  alt_text_es: string | null;
+  alt_text_en: string | null;
+  sort_order: number;
+  is_primary: number;
+}
+
+const galleryOf = (images: readonly ImageRow[]): GalleryImage[] =>
+  images.map((image) => ({
+    sha256: image.media_sha256,
+    altEs: image.alt_text_es,
+    altEn: image.alt_text_en,
+    sortOrder: Number(image.sort_order),
+    isPrimary: Number(image.is_primary) === 1,
+  }));
+
 /** The product with its property values and its active gallery. */
 async function fullProduct(
   tx: TxQuery,
@@ -214,26 +234,47 @@ async function fullProduct(
     'SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC',
     [row.id]
   );
-  const images = await tx.query<{
-    media_sha256: string;
-    alt_text_es: string | null;
-    alt_text_en: string | null;
-    sort_order: number;
-    is_primary: number;
-  }>(
+  const images = await tx.query<ImageRow>(
     'SELECT media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id = ? AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC',
     [row.id]
   );
   return productOf(
     row,
     values.map((value) => Number(value.value_id)),
-    images.map((image) => ({
-      sha256: image.media_sha256,
-      altEs: image.alt_text_es,
-      altEn: image.alt_text_en,
-      sortOrder: Number(image.sort_order),
-      isPrimary: Number(image.is_primary) === 1,
-    }))
+    galleryOf(images)
+  );
+}
+
+/**
+ * The products of a page with their property values and galleries, two statements for all of
+ * them instead of two for each (FC 084 T2.6).
+ */
+async function fullProducts(
+  db: Db,
+  rows: readonly ProductRow[]
+): Promise<AdminProduct[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const [values, images] = await Promise.all([
+    db.query<{ product_id: number; value_id: number }>(
+      'SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC',
+      [ids]
+    ),
+    db.query<ImageRow & { product_id: number }>(
+      'SELECT product_id, media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id IN (?) AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC',
+      [ids]
+    ),
+  ]);
+  return rows.map((row) =>
+    productOf(
+      row,
+      values
+        .filter((value) => Number(value.product_id) === Number(row.id))
+        .map((value) => Number(value.value_id)),
+      galleryOf(
+        images.filter((image) => Number(image.product_id) === Number(row.id))
+      )
+    )
   );
 }
 

@@ -246,16 +246,21 @@ describe('product console client (FC 029 F3c)', () => {
     gallery: [],
   };
 
-  it('reads a page of products by its number, with the session cookie', async () => {
-    const page = { items: [PRODUCT], total: 1, page: 2, pageSize: 50 };
+  it('reads a page of products, from its cursor, with the session cookie', async () => {
+    const page = {
+      items: [PRODUCT],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    };
     const fetchImpl = answering(200, page);
-    await expect(listProducts(2, fetchImpl)).resolves.toEqual({
+    await expect(listProducts('a b', fetchImpl)).resolves.toEqual({
       ok: true,
       data: page,
     });
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(
-      'https://apiv1.yekora.mx/v1/admin/catalog/products?page=2'
+      'https://apiv1.yekora.mx/v1/admin/catalog/products?cursor=a%20b'
     );
     expect(init?.credentials).toBe('include');
     expect(init?.headers).not.toHaveProperty('Idempotency-Key');
@@ -318,7 +323,7 @@ describe('product console client (FC 029 F3c)', () => {
     await createProduct({} as never).catch(() => undefined);
     await updateProduct(1, {}).catch(() => undefined);
     expect(spy).toHaveBeenCalledTimes(3);
-    expect(spy.mock.calls[0][0]).toContain('/products?page=1');
+    expect(spy.mock.calls[0][0]).toMatch(/\/products$/);
     spy.mockRestore();
   });
 });

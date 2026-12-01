@@ -1160,11 +1160,12 @@ function answerInvoicing(route: Route, invoicing: Invoicing) {
   const shown = items.filter(
     (item) => wanted === null || item.status === wanted
   );
+  // FC 084: the queue goes by cursor; the emulated one always fits in a page.
   return json(route, 200, {
     items: shown,
-    total: shown.length,
-    page: 1,
-    pageSize: 50,
+    nextCursor: null,
+    hasMore: false,
+    limit: 50,
   });
 }
 
@@ -1269,9 +1270,9 @@ function answerOrders(
   if (path.endsWith('/orders')) {
     return json(route, 200, {
       items: [{ ...SUMMARY, fulfillment: parcel.step }],
-      page: 1,
-      pageSize: 20,
-      total: 1,
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
     });
   }
   const step = /\/(prepare|ship|deliver)$/.exec(path)?.[1];
@@ -1411,7 +1412,12 @@ function answerReturns(route: Route, returns: Returns, who: Persona) {
     const items = returns.rows.filter(
       (row) => status === null || row.status === status
     );
-    return json(route, 200, { items, total: items.length });
+    return json(route, 200, {
+      items,
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
   }
   const step = /\/returns\/(\d+)\/(prepare|confirm)$/.exec(path);
   const row = returns.rows.find((entry) => entry.id === Number(step?.[1]));
@@ -1647,9 +1653,9 @@ export async function mockCatalogApi(
       if (path.endsWith('/products') && request.method() === 'GET') {
         return json(route, 200, {
           items: [product],
-          total: 1,
-          page: 1,
-          pageSize: 50,
+          nextCursor: null,
+          hasMore: false,
+          limit: 50,
         });
       }
       if (path.endsWith('/catalog/media')) {

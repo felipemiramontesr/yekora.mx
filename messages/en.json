@@ -971,9 +971,6 @@
       "open": "See the details of order {number}",
       "filter": "Status",
       "allStatuses": "All",
-      "previous": "Previous",
-      "next": "Next",
-      "page": "Page {page} of {pages}",
       "back": "Back to the list",
       "test": "Test",
       "detailTitle": "Order {number}",
@@ -1177,9 +1174,6 @@
         "edit": "Edit",
         "retire": "Retire",
         "reactivate": "Reactivate",
-        "previous": "Previous",
-        "next": "Next",
-        "pageOf": "Page {page} of {pages}",
         "saved": "Changes saved.",
         "created": "Product created.",
         "titleNew": "New product",
@@ -1895,7 +1889,6 @@
         "REFUNDED": "Refunded"
       },
       "empty": "There are no requests with this filter.",
-      "total": "Requests in this view: {n}",
       "order": "Order {number}",
       "requestedAt": "Requested on {date}",
       "reasonLabel": "Reason",
@@ -2626,10 +2619,7 @@
           "description": "The buyer will read it. At least 10 letters.",
           "example": "The RFC does not match"
         }
-      },
-      "previous": "Previous",
-      "next": "Next",
-      "page": "Page {page} of {pages}"
+      }
     },
     "inventory": {
       "title": "Inventory & Ledger",

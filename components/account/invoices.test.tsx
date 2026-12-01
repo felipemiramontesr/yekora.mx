@@ -14,6 +14,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { fill } from '@/lib/catalog/format';
 import {
   askForBuyer,
   askForInvoice,
@@ -241,12 +242,14 @@ describe('the queue of the staff', () => {
     reason: null as string | null,
     requestedAt: '2026-11-27T18:00:00.000Z',
   };
-  const page = (items: unknown[], total = items.length) =>
-    ok({ items, total, page: 1, pageSize: 50 }) as never;
+  const page = (items: unknown[], nextCursor: string | null = null) =>
+    ok({ items, nextCursor, hasMore: nextCursor !== null, limit: 50 }) as never;
+  const pager = account.cursorPager;
   const show = (canUpload = true, canRequest = true) =>
     render(
       <AccountInvoicesConsole
         texts={t}
+        pager={pager}
         fiscal={fiscal}
         exampleLabel={account.exampleLabel}
         locale="es-MX"
@@ -362,8 +365,8 @@ describe('the queue of the staff', () => {
     expect(screen.queryByRole('button', { name: t.askForBuyer })).toBeNull();
   });
 
-  it('filters, searches and turns pages', async () => {
-    api.list.mockResolvedValue(page([], 0));
+  it('filters, searches and turns pages by cursor, going back to the first when it filters', async () => {
+    api.list.mockResolvedValue(page([]));
     show();
     expect(await screen.findByText(t.empty)).toBeTruthy();
     type(t.fields.search.label, ` ${NUMBER} `);
@@ -373,24 +376,29 @@ describe('the queue of the staff', () => {
       expect(api.list).toHaveBeenLastCalledWith({
         status: '',
         search: NUMBER,
-        page: 1,
+        cursor: undefined,
       })
     );
-    api.list.mockResolvedValue(page([ITEM], 120));
+    api.list.mockResolvedValue(page([ITEM], 'second'));
     type(t.fields.status.label, 'PENDING');
-    const next = await screen.findByRole('button', { name: t.next });
+    const next = await screen.findByRole('button', { name: pager.next });
     fireEvent.click(next);
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 2 })
+        expect.objectContaining({ cursor: 'second' })
       )
     );
-    fireEvent.click(screen.getByRole('button', { name: t.previous }));
+    fireEvent.click(screen.getByRole('button', { name: pager.previous }));
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1 })
+        expect.objectContaining({ cursor: undefined })
       )
     );
+    // Going to the second page and searching again starts from the first one.
+    fireEvent.click(await screen.findByRole('button', { name: pager.next }));
+    await screen.findByText(fill(pager.pageNumber, { page: 2 }));
+    submit(t.searchTitle);
+    await screen.findByText(fill(pager.pageNumber, { page: 1 }));
   });
 
   it('says why the queue cannot be read', async () => {

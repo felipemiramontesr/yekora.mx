@@ -213,11 +213,21 @@ const HANDLERS: [string, Handler][] = [
   [
     'SELECT p.id, p.sku',
     (p) => {
-      const rows =
-        p.length === 1
-          ? model.products.filter((r) => r.id === p[0])
-          : model.products;
-      return rows.map(rowOut);
+      if (p.length === 1)
+        return model.products.filter((r) => r.id === p[0]).map(rowOut);
+      // A page of the list: the cursor (a name, twice more, an id) and the LIMIT. Every product
+      // here has the same name, so the id decides.
+      const [name, , , id, limit] = p as [
+        string | null,
+        unknown,
+        unknown,
+        number,
+        number,
+      ];
+      return model.products
+        .filter((r) => name === null || r.id > id)
+        .slice(0, limit)
+        .map(rowOut);
     },
   ],
   [
@@ -261,6 +271,25 @@ const HANDLERS: [string, Handler][] = [
     (p) =>
       model.media
         .filter((m) => m.product_id === p[0] && m.is_active === 1)
+        .sort(
+          (a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order
+        ),
+  ],
+  [
+    // The facets and the gallery of a whole page, in one statement each (FC 084 T2.6).
+    'SELECT product_id, value_id FROM product_facet_links',
+    (p) =>
+      model.links
+        .filter(([pid]) => (p[0] as number[]).includes(pid))
+        .map(([pid, vid]) => ({ product_id: pid, value_id: vid })),
+  ],
+  [
+    'SELECT product_id, media_sha256',
+    (p) =>
+      model.media
+        .filter(
+          (m) => (p[0] as number[]).includes(m.product_id) && m.is_active === 1
+        )
         .sort(
           (a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order
         ),
@@ -317,8 +346,12 @@ const HANDLERS: [string, Handler][] = [
   ],
 ];
 
+/** The statements the fake database ran, in order. */
+const statements: string[] = [];
+
 const db: Db & Transactional = {
   async query<R>(text: string, params: readonly unknown[] = []) {
+    statements.push(text);
     const handler = HANDLERS.find(([start]) => text.startsWith(start));
     return (handler ? handler[1](params) : []) as R[];
   },
@@ -680,12 +713,17 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     ).toEqual([sha('a')]);
   });
 
-  it('lists every product, active or not, by page', async () => {
+  it('lists every product, active or not, a page at a time by cursor', async () => {
     await create();
     await create({ sku: 'PACK-40', slug: 'mochila-40' });
     await write('PATCH', '/v1/admin/catalog/products/2', { isActive: false });
-    const res = await read('/v1/admin/catalog/products?page=1&pageSize=10');
-    expect(res.json()).toMatchObject({ total: 2, page: 1, pageSize: 10 });
+    const res = await read('/v1/admin/catalog/products?limit=10');
+    expect(res.json()).toMatchObject({
+      nextCursor: null,
+      hasMore: false,
+      limit: 10,
+    });
+    expect(res.json().items).toHaveLength(2);
     expect(
       res.json().items.map((p: { isActive: boolean }) => p.isActive)
     ).toEqual([true, false]);
@@ -721,7 +759,70 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     ]);
     expect(old).toMatchObject({ sku: 'OLD-1', facetValueIds: [], gallery: [] });
     expect(
-      (await read('/v1/admin/catalog/products?pageSize=500')).statusCode
+      (await read('/v1/admin/catalog/products?limit=500')).statusCode
     ).toBe(400);
+  });
+
+  it('walks the list by cursor without a gap or a repeat, and refuses a bad query (FC 084 T1.3, T2.6)', async () => {
+    await create();
+    await create({ sku: 'PACK-40', slug: 'mochila-40' });
+    await create({ sku: 'PACK-50', slug: 'mochila-50' });
+    const first = (await read('/v1/admin/catalog/products?limit=2')).json();
+    expect(first.items.map((p: { id: number }) => p.id)).toEqual([1, 2]);
+    expect(first.hasMore).toBe(true);
+    const next = (
+      await read(
+        `/v1/admin/catalog/products?limit=2&cursor=${first.nextCursor}`
+      )
+    ).json();
+    expect(next).toMatchObject({ nextCursor: null, hasMore: false });
+    expect(next.items.map((p: { id: number }) => p.id)).toEqual([3]);
+    for (const [query, code] of [
+      ['page=1', 'INVALID_QUERY_PARAMS'],
+      ['pageSize=10', 'INVALID_QUERY_PARAMS'],
+      ['limit=0', 'INVALID_LIMIT'],
+      ['cursor=abc', 'INVALID_CURSOR'],
+    ]) {
+      const res = await read(`/v1/admin/catalog/products?${query}`);
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ detail: code });
+    }
+  });
+
+  it('answers an empty list without asking for facets or galleries (FC 084 T2.6)', async () => {
+    statements.length = 0;
+    const res = await read('/v1/admin/catalog/products');
+    expect(res.json()).toEqual({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
+    expect(
+      statements.filter(
+        (text) =>
+          text.includes('product_facet_links') || text.includes('product_media')
+      )
+    ).toEqual([]);
+  });
+
+  it('reads the facets and the galleries of a page in two statements, not two for each product (FC 084 T2.6)', async () => {
+    for (const n of [1, 2, 3, 4]) {
+      await create({
+        sku: `PACK-${n}`,
+        slug: `mochila-${n}`,
+        facetValueIds: [20],
+      });
+    }
+    statements.length = 0;
+    const res = await read('/v1/admin/catalog/products?limit=10');
+    expect(res.json().items).toHaveLength(4);
+    const ran = (table: string) =>
+      statements.filter((text) => text.includes(table)).length;
+    expect([
+      ran('FROM products p'),
+      ran('product_facet_links'),
+      ran('product_media'),
+    ]).toEqual([1, 1, 1]);
   });
 });
