@@ -20,8 +20,12 @@ export default defineConfig({
       // CI gate rules (scripts/lib) are tested too, but stay out of product coverage below.
       'scripts/**/*.{test,spec}.ts',
     ],
-    // FC 025: the real-SQL suite needs MariaDB, which only the Database job has (vitest.db.config.ts).
-    exclude: [...configDefaults.exclude, 'apps/api/src/db.integration.test.ts'],
+    // FC 025: the real-SQL suites need MariaDB, which only the Database job has (vitest.db.config.ts).
+    exclude: [
+      ...configDefaults.exclude,
+      'apps/api/src/db.integration.test.ts',
+      'apps/api/src/perf.db.test.ts',
+    ],
     // JUnit feeds the per-shard test report and the certification dashboard in CI.
     reporters: ['default', 'junit'],
     outputFile: { junit: 'test-results.xml' },

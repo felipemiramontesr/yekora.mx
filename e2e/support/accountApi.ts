@@ -158,6 +158,8 @@ const USERS: Record<Persona, object> = {
       'invoices:read',
       'invoices:upload',
       'invoices:request',
+      'inventory:read',
+      'inventory:write',
     ],
   },
 };
@@ -973,6 +975,7 @@ export async function mockAccountApi(
   const roleRows = staffRoles();
   const fulfillment = newFulfillment(options.delivered ? 'DELIVERED' : null);
   const returns = newReturns(options.seedReturns === true);
+  const inventory = newInventory();
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
@@ -1076,6 +1079,7 @@ export async function mockAccountApi(
         ['/v1/admin/pos/', () => answerPos(route, till)],
         ['/v1/admin/invoices/', () => answerInvoicing(route, invoicing)],
         ['/v1/admin/returns', () => answerReturns(route, returns, 'owner')],
+        ['/v1/admin/inventory/', () => answerInventory(route, inventory)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
       if (found) {
@@ -1397,6 +1401,207 @@ function newReturns(seed: boolean): Returns {
     returns.preparedBy.set(2, 'other');
   }
   return returns;
+}
+
+/** One product of the emulated stock (FC 084). */
+interface InventoryProduct {
+  productId: number;
+  sku: string;
+  nameEs: string;
+  nameEn: string;
+  stock: number;
+  reservedStock: number;
+  isActive: boolean;
+}
+
+/** One line of the emulated ledger, newest last until it is read. */
+interface InventoryMovement {
+  id: number;
+  createdAt: string;
+  productId: number;
+  sku: string;
+  nameEs: string;
+  nameEn: string;
+  movementType: string;
+  quantityDelta: number;
+  stockBefore: number;
+  stockAfter: number;
+  reason: string | null;
+  orderNumber: string | null;
+  returnId: number | null;
+}
+
+/** The stock and the ledger the inventory console talks to, and the keys it has already seen. */
+interface Inventory {
+  products: InventoryProduct[];
+  movements: InventoryMovement[];
+  answered: Map<string, unknown>;
+}
+
+/** How many rows the emulated lists give at a time, so that the cursor has somewhere to go. */
+export const E2E_INVENTORY_PAGE = 3;
+
+/**
+ * The inventory of the emulation (FC 084): a backpack with units reserved by a pending order, one
+ * product running low and one sold out, with the ledger that explains each of them.
+ */
+function newInventory(): Inventory {
+  const product = (
+    productId: number,
+    sku: string,
+    nameEs: string,
+    stock: number,
+    reservedStock: number
+  ): InventoryProduct => ({
+    productId,
+    sku,
+    nameEs,
+    nameEn: nameEs,
+    stock,
+    reservedStock,
+    isActive: true,
+  });
+  const products = [
+    product(1, 'E2E-0001', 'Mochila Nevado 28 L', 12, 2),
+    product(2, 'E2E-0002', 'Bastones Sierra', 3, 0),
+    product(3, 'E2E-0003', 'Gorra Cumbre', 0, 0),
+  ];
+  const line = (
+    id: number,
+    productId: number,
+    movementType: string,
+    quantityDelta: number,
+    stockBefore: number,
+    over: Partial<InventoryMovement> = {}
+  ): InventoryMovement => {
+    const owner = products[productId - 1];
+    return {
+      id,
+      createdAt: `2026-11-30T1${id}:00:00.000Z`,
+      productId,
+      sku: owner.sku,
+      nameEs: owner.nameEs,
+      nameEn: owner.nameEn,
+      movementType,
+      quantityDelta,
+      stockBefore,
+      stockAfter: stockBefore + quantityDelta,
+      reason: null,
+      orderNumber: null,
+      returnId: null,
+      ...over,
+    };
+  };
+  return {
+    products,
+    movements: [
+      line(1, 1, 'INITIAL_STOCK', 10, 0),
+      line(2, 2, 'INITIAL_STOCK', 3, 0),
+      line(3, 3, 'INITIAL_STOCK', 5, 0),
+      line(4, 1, 'STOCK_IN', 4, 10, { reason: 'Recepción de proveedor' }),
+      line(5, 3, 'SHRINKAGE', -5, 5, { reason: 'Lote dañado en bodega' }),
+      line(6, 1, 'ONLINE_SALE', -2, 14, { orderNumber: E2E_ORDER }),
+    ],
+    answered: new Map(),
+  };
+}
+
+/** The page of `rows` that a cursor (the offset of its first row, opaque to the page) points to. */
+function pageOfRows<Row>(rows: Row[], cursor: string | null) {
+  const start = cursor === null ? 0 : Number(atob(cursor));
+  const items = rows.slice(start, start + E2E_INVENTORY_PAGE);
+  const end = start + items.length;
+  return {
+    items,
+    nextCursor: end < rows.length ? btoa(String(end)) : null,
+    hasMore: end < rows.length,
+    limit: E2E_INVENTORY_PAGE,
+  };
+}
+
+/**
+ * Answers `/v1/admin/inventory/*` (FC 084): the stock and the ledger by cursor, with their filters,
+ * and a manual movement that needs its key, keeps the stock above zero and above what pending
+ * orders hold, and answers the same key with the same movement.
+ */
+function answerInventory(route: Route, inventory: Inventory) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (request.method() === 'GET') {
+    const given = url.searchParams;
+    const cursor = given.get('cursor');
+    if (url.pathname.endsWith('/summary')) {
+      const search = (given.get('q') ?? '').toLowerCase();
+      const rows = inventory.products
+        .filter((row) =>
+          `${row.sku} ${row.nameEs}`.toLowerCase().includes(search)
+        )
+        .filter(
+          (row) =>
+            given.get('lowStockOnly') !== 'true' ||
+            row.stock - row.reservedStock < 5
+        );
+      return json(route, 200, pageOfRows(rows, cursor));
+    }
+    const rows = inventory.movements
+      .filter((row) => !given.get('sku') || row.sku === given.get('sku'))
+      .filter(
+        (row) =>
+          !given.get('movementType') ||
+          row.movementType === given.get('movementType')
+      )
+      .toReversed();
+    return json(route, 200, pageOfRows(rows, cursor));
+  }
+  const key = request.headers()['idempotency-key'];
+  if (!key) return problem(route, 400, 'IDEMP_KEY_MISSING');
+  const seen = inventory.answered.get(key);
+  if (seen !== undefined) return json(route, 201, seen);
+  const body = request.postDataJSON() as {
+    productId: number;
+    movementType: string;
+    quantityDelta: number;
+    reason: string;
+  };
+  const owner = inventory.products.find(
+    (row) => row.productId === body.productId
+  );
+  if (owner === undefined) return problem(route, 404, 'INV_PRODUCT_NOT_FOUND');
+  if (body.reason.trim().length < 5) {
+    return problem(route, 400, 'INV_REASON_INVALID');
+  }
+  const after = owner.stock + body.quantityDelta;
+  if (after < 0) return problem(route, 409, 'INV_STOCK_NEGATIVE_REJECT');
+  if (after < owner.reservedStock) {
+    return problem(route, 409, 'INV_STOCK_BELOW_RESERVED');
+  }
+  const movement: InventoryMovement = {
+    id: inventory.movements.length + 1,
+    createdAt: new Date().toISOString(),
+    productId: owner.productId,
+    sku: owner.sku,
+    nameEs: owner.nameEs,
+    nameEn: owner.nameEn,
+    movementType: body.movementType,
+    quantityDelta: body.quantityDelta,
+    stockBefore: owner.stock,
+    stockAfter: after,
+    reason: body.reason,
+    orderNumber: null,
+    returnId: null,
+  };
+  owner.stock = after;
+  inventory.movements.push(movement);
+  const recorded = {
+    id: movement.id,
+    productId: movement.productId,
+    movementType: movement.movementType,
+    quantityDelta: movement.quantityDelta,
+    stockBefore: movement.stockBefore,
+    stockAfter: movement.stockAfter,
+  };
+  inventory.answered.set(key, recorded);
+  return json(route, 201, recorded);
 }
 
 /**

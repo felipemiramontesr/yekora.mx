@@ -2,15 +2,19 @@ import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 // FC 025: the Backend (API) job runs the API's unit tests, with no database, and holds apps/api
-// to 100 % coverage on its own. The real-SQL suite belongs to the Database job.
-const DB_SUITE = 'apps/api/src/db.integration.test.ts';
+// to 100 % coverage on its own. The real-SQL suites (and the p95 budget of FC 084) belong to
+// the Database job.
+const DB_SUITES = [
+  'apps/api/src/db.integration.test.ts',
+  'apps/api/src/perf.db.test.ts',
+];
 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./', import.meta.url)) } },
   test: {
     environment: 'node',
     include: ['apps/api/src/**/*.{test,spec}.ts'],
-    exclude: [...configDefaults.exclude, DB_SUITE],
+    exclude: [...configDefaults.exclude, ...DB_SUITES],
     reporters: ['default', 'junit'],
     outputFile: { junit: 'test-results.xml' },
     coverage: {

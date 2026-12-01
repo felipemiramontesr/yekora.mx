@@ -48,8 +48,11 @@ const EXTENSIONS: Category[] = [
 const resultsDir = process.argv[2] ?? 'all-results';
 const env = process.env;
 
-// The real-SQL suite lives under apps/api but belongs to the Database layer, not the Backend one.
-const DB_SUITE = 'apps/api/src/db.integration.test.ts';
+// The real-SQL suites live under apps/api but belong to the Database layer, not the Backend one.
+const DB_SUITES = new Set([
+  'apps/api/src/db.integration.test.ts',
+  'apps/api/src/perf.db.test.ts',
+]);
 
 const reports = existsSync(resultsDir)
   ? readdirSync(resultsDir).filter(
@@ -85,13 +88,13 @@ const modules: ModuleRow[] = [
   layerModule(
     '🛡️ Backend (API Fastify)',
     cases,
-    (file) => file.startsWith('apps/api/') && file !== DB_SUITE,
+    (file) => file.startsWith('apps/api/') && !DB_SUITES.has(file),
     env.BACKEND_RESULT
   ),
   layerModule(
     '🏛️ Database (MariaDB · migrations & SQL)',
     cases,
-    (file) => file === DB_SUITE,
+    (file) => DB_SUITES.has(file),
     env.DB_RESULT
   ),
   layerModule(

@@ -3,3 +3,7 @@ dist
 build
 .next
 coverage
+
+# Archivos de GrayMan sin commitear: ningun formateador debe tocarlos (incidente 769_AN)
+scripts/daoBallot.mjs
+docs/acceptance/
