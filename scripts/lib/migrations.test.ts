@@ -191,3 +191,34 @@ describe('verification counters (FC 015 §4)', () => {
     ).toBe('[VERIFY] 001 disciplines=5 levels=4 products=3');
   });
 });
+
+describe('023, the inventory ledger (FC 084 T2.9)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('023_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('can run twice: it only creates what is missing and skips a product with movements', () => {
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS inventory_movements');
+    expect(sql.match(/ADD INDEX(?! IF NOT EXISTS)/g)).toBeNull();
+    expect(sql.match(/INSERT INTO permissions|INSERT INTO role_/g)).toBeNull();
+    expect(sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.product_id = p.id)'
+    );
+    expect(sql).toContain('DROP INDEX IF EXISTS fk_orders_user');
+  });
+
+  it('dates the opening balance in UTC, whatever the time zone of who applies it', () => {
+    expect(sql).toMatch(/\(migracion 023\)', UTC_TIMESTAMP\(\)/);
+  });
+
+  it('gives the foreign key of the buyer its index back before rolling back', () => {
+    const down = readFileSync('migrations/023_down.sql', 'utf8');
+    expect(down.indexOf('ADD INDEX IF NOT EXISTS fk_orders_user')).toBeLessThan(
+      down.indexOf('DROP INDEX IF EXISTS ix_orders_user_created_id')
+    );
+  });
+});

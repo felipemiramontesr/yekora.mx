@@ -701,6 +701,8 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'account:self',
       'audit:read',
       'catalog:write',
+      'inventory:read',
+      'inventory:write',
       'invoices:read',
       'invoices:request',
       'invoices:upload',

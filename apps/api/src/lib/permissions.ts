@@ -2,7 +2,8 @@
  * The RBAC permission catalog (FC 028, 143_AN B1): the permissions migration 004 seeds, plus
  * `shipping:manage` of migration 014 (FC 061) and `orders:manage` of migration 016 (FC 068), the three `returns:*` of migration 017 (FC 071) and
  * `roles:manage` and `sellers:manage` of migration 018 (FC 072) and the three `pos:*` of migration
- * 020 (FC 076) and the three `invoices:*` of migration 021 (FC 077), as the API names them. Routes declare one of these in apps/api/src/contract.ts, and a test reads
+ * 020 (FC 076) and the three `invoices:*` of migration 021 (FC 077) and the two `inventory:*` of
+ * migration 023 (FC 084), as the API names them. Routes declare one of these in apps/api/src/contract.ts, and a test reads
  * migration 004 to prove this list and the database never drift apart.
  *
  * @module
@@ -28,6 +29,8 @@ export const PERMISSIONS = [
   'invoices:read',
   'invoices:upload',
   'invoices:request',
+  'inventory:read',
+  'inventory:write',
 ] as const;
 
 /** One permission of the catalog. */

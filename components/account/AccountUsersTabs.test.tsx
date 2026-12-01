@@ -307,6 +307,30 @@ describe('the roles tab', () => {
 });
 
 describe('the matrix tab', () => {
+  it('names the area and the two permissions of the inventory in both languages (FC 084 T2.5)', () => {
+    expect(
+      (['es-MX', 'en'] as const).map((locale) => {
+        const { modules, names } = getMessages(locale).account.users.matrixTab;
+        return [
+          modules.inventory,
+          names['inventory:read'],
+          names['inventory:write'],
+        ];
+      })
+    ).toEqual([
+      [
+        'Inventario',
+        'Consultar existencias e historial de inventario',
+        'Registrar movimientos de inventario',
+      ],
+      [
+        'Inventory',
+        'View stock and inventory history',
+        'Record inventory movements',
+      ],
+    ]);
+  });
+
   const cell = (permission: string, name: string) =>
     screen.getByRole('checkbox', {
       name: `${(m.names as Record<string, string>)[permission] ?? permission}: ${name}`,

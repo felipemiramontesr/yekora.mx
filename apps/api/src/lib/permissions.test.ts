@@ -20,6 +20,7 @@ const migration017 = migration('017');
 const migration018 = migration('018');
 const migration020 = migration('020');
 const migration021 = migration('021');
+const migration023 = migration('023');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -41,7 +42,8 @@ describe('permission catalog (FC 028)', () => {
           permission !== 'roles:manage' &&
           permission !== 'sellers:manage' &&
           !permission.startsWith('pos:') &&
-          !permission.startsWith('invoices:')
+          !permission.startsWith('invoices:') &&
+          !permission.startsWith('inventory:')
       ).sort()
     );
   });
@@ -77,6 +79,21 @@ describe('permission catalog (FC 028)', () => {
         'invoices:upload',
         'invoices:request',
       ])
+    );
+  });
+
+  it('opens the two inventory:* in migration 023: read also for staff_orders, write for the catalog staff (FC 084 T2.5)', () => {
+    for (const id of ['inventory:read', 'inventory:write']) {
+      expect(migration023).toContain(`('${id}', 'inventory', `);
+    }
+    expect(migration023).toMatch(
+      /SELECT r\.id, 'inventory:read' FROM roles r\s+WHERE r\.id IN \('owner', 'admin', 'staff_catalog', 'staff_orders'\)/
+    );
+    expect(migration023).toMatch(
+      /SELECT r\.id, 'inventory:write' FROM roles r WHERE r\.id IN \('owner', 'admin', 'staff_catalog'\)/
+    );
+    expect(PERMISSIONS).toEqual(
+      expect.arrayContaining(['inventory:read', 'inventory:write'])
     );
   });
 
