@@ -60,7 +60,7 @@
   "overrides": {
     "tinypool": "^2.1.2",
     "postcss": "^8.5.34",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.8",
     "cross-spawn": "^7.1.2"
   },
   "lint-staged": {
