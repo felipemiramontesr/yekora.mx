@@ -60,7 +60,8 @@
   "overrides": {
     "tinypool": "^2.1.2",
     "postcss": "^8.5.33",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.1",
+    "cross-spawn": "^7.1.2"
   },
   "lint-staged": {
     "*.{js,ts,tsx,vue,css,md,json}": "prettier --write",
