@@ -750,6 +750,8 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'pos:sell',
       'pos:shift',
       'pos:supervisor',
+      'pricing:read',
+      'pricing:write',
       'returns:confirm',
       'returns:prepare',
       'returns:view',
