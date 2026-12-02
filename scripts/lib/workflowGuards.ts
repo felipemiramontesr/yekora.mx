@@ -399,10 +399,48 @@ function boundedNetworkViolations(workflow: string): string[] {
     }
   }
   violations.push(...smokeProbeViolations(release));
+  violations.push(...adminProbeViolations(release));
   violations.push(
     ...siteGateViolations(blocks.get('hostinger-deployment') ?? [])
   );
   violations.push(...browserCacheViolations(code, blocks));
+  return violations;
+}
+
+/** FC 084 T2.10: the six keyset lists that every release proves mounted and closed. */
+const ADMIN_PROBES = [
+  'inventory/movements',
+  'inventory/summary',
+  'orders',
+  'catalog/products',
+  'returns',
+  'invoices/requests',
+] as const;
+
+/**
+ * FC 084 T2.10 (Enmienda 5): the release asks each of the six lists without a session and demands
+ * a 401 whose problem body says so. None of them may leave the loop, and neither the status nor
+ * the body check may go.
+ */
+function adminProbeViolations(release: readonly string[]): string[] {
+  const loop = release.find((line) => /^\s*for path in /.test(line)) ?? '';
+  const asked = new Set(
+    loop
+      .replace(/^\s*for path in /, '')
+      .replace(/;\s*do\s*$/, '')
+      .split(/\s+/)
+  );
+  const violations = ADMIN_PROBES.filter((path) => !asked.has(path)).map(
+    (path) => `the api-release smoke must ask without a session: ${path}`
+  );
+  for (const required of [
+    'probe "admin $path (no session)" 401 /tmp/admin.json "https://apiv1.yekora.mx/v1/admin/$path"',
+    "jq -e '.status == 401' /tmp/admin.json",
+  ]) {
+    if (!release.some((line) => line.includes(required))) {
+      violations.push(`the api-release smoke must check: ${required}`);
+    }
+  }
   return violations;
 }
 

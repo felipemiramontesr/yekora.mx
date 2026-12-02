@@ -1216,3 +1216,60 @@ describe('FC 043 T2.5 · the API smoke retries a cold-start 503 and keeps the bo
     expect(deployWorkflowViolations(tampered)).toEqual(expected);
   });
 });
+
+describe('FC 084 T2.10 · every release proves the six keyset lists mounted and closed', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const LOOP =
+    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests; do';
+
+  it('accepts the committed deploy.yml, which asks all six without a session', () => {
+    expect(lf).toContain(LOOP);
+    expect(deployWorkflowViolations(lf)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a list that leaves the loop',
+      (w: string) => w.replace(LOOP, LOOP.replace(' returns', '')),
+      ['the api-release smoke must ask without a session: returns'],
+    ],
+    [
+      'a smoke without the loop at all',
+      (w: string) => w.replace(LOOP, 'for path in health; do'),
+      [
+        'the api-release smoke must ask without a session: inventory/movements',
+        'the api-release smoke must ask without a session: inventory/summary',
+        'the api-release smoke must ask without a session: orders',
+        'the api-release smoke must ask without a session: catalog/products',
+        'the api-release smoke must ask without a session: returns',
+        'the api-release smoke must ask without a session: invoices/requests',
+      ],
+    ],
+    [
+      'a probe that accepts any status',
+      (w: string) =>
+        w.replace(
+          'probe "admin $path (no session)" 401',
+          'probe "admin $path (no session)" 200'
+        ),
+      [
+        'the api-release smoke must check: probe "admin $path (no session)" 401 /tmp/admin.json "https://apiv1.yekora.mx/v1/admin/$path"',
+      ],
+    ],
+    [
+      'a probe that no longer reads the problem body',
+      (w: string) =>
+        w.replace(
+          "jq -e '.status == 401' /tmp/admin.json",
+          "jq -e '.' /tmp/admin.json"
+        ),
+      [
+        "the api-release smoke must check: jq -e '.status == 401' /tmp/admin.json",
+      ],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(lf);
+    expect(tampered).not.toBe(lf);
+    expect(deployWorkflowViolations(tampered)).toEqual(expected);
+  });
+});
