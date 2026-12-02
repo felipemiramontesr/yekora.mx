@@ -18,7 +18,12 @@ import {
   type MovementType,
   stockPageSchema,
 } from '@/lib/account/inventoryTypes';
-import { sessionRequest, type TransportFailure, withQuery } from './http';
+import {
+  codedRefusal,
+  sessionList,
+  sessionRequest,
+  type TransportFailure,
+} from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -40,11 +45,7 @@ export type InventoryFailure =
   (typeof CODES)[number] | 'rate_limited' | 'unknown' | TransportFailure;
 
 /** The refusal of an answer, by its machine code or its status. */
-function refusal(status: number, body: unknown): InventoryFailure {
-  if (status === 429) return 'rate_limited';
-  const detail = (body as { detail?: unknown } | undefined)?.detail;
-  return CODES.find((code) => code === detail) ?? 'unknown';
-}
+const refusal = codedRefusal(CODES);
 
 /** One list request with the filters that were given. */
 function list<T>(
@@ -53,14 +54,7 @@ function list<T>(
   schema: z.ZodType<T>,
   fetchImpl: typeof fetch
 ) {
-  return sessionRequest(
-    fetchImpl,
-    withQuery(path, filters),
-    { method: 'GET', headers: { Accept: 'application/json' } },
-    TIMEOUT_MS,
-    schema,
-    refusal
-  );
+  return sessionList(fetchImpl, path, filters, TIMEOUT_MS, schema, refusal);
 }
 
 /**

@@ -122,7 +122,7 @@ export async function sessionRequest<T, R>(
  * @param filters - Each filter by name; undefined or empty when not given.
  * @returns The path, with `?…` only when some filter was given.
  */
-export function withQuery(
+function withQuery(
   path: string,
   filters: Record<string, string | undefined>
 ): string {
@@ -132,4 +132,48 @@ export function withQuery(
   return given.length > 0
     ? `${path}?${new URLSearchParams(given).toString()}`
     : path;
+}
+
+/**
+ * The refusal of an answer of the panel's consoles (FC 084, FC 085): the limit by itself, a code
+ * the console knows by name, or `unknown`.
+ *
+ * @param codes - The machine codes the console explains by name.
+ * @returns How an answer that is not 2xx reads.
+ */
+export function codedRefusal<Code extends string>(codes: readonly Code[]) {
+  return (status: number, body: unknown): Code | 'rate_limited' | 'unknown' => {
+    if (status === 429) return 'rate_limited';
+    const detail = (body as { detail?: unknown } | undefined)?.detail;
+    return codes.find((code) => code === detail) ?? 'unknown';
+  };
+}
+
+/**
+ * One list of a console, with the filters that were given (FC 084, FC 085).
+ *
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @param path - The path of the list.
+ * @param filters - Each filter by name; undefined or empty when not given.
+ * @param timeoutMs - How long to wait.
+ * @param schema - The page as the API answers it.
+ * @param refusal - How an answer that is not 2xx reads.
+ * @returns The page, or why there is none.
+ */
+export function sessionList<T, R>(
+  fetchImpl: typeof fetch,
+  path: string,
+  filters: Record<string, string | undefined>,
+  timeoutMs: number,
+  schema: z.ZodType<T>,
+  refusal: (status: number, body: unknown) => R
+) {
+  return sessionRequest(
+    fetchImpl,
+    withQuery(path, filters),
+    { method: 'GET', headers: { Accept: 'application/json' } },
+    timeoutMs,
+    schema,
+    refusal
+  );
 }
