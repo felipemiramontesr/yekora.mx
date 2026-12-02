@@ -52,7 +52,7 @@ export function normalizeCouponCode(typed: string): string {
 const zonedInstant = z.iso.datetime({ offset: true });
 
 /** Cents of a price: a positive integer up to 100 million pesos. */
-const priceCents = z.number().int().positive().max(10_000_000_00);
+const priceCents = z.number().int().positive().max(1_000_000_000);
 
 /** Body of `POST /v1/admin/pricing/promotions`. */
 export const promotionCreateSchema = z.strictObject({
@@ -118,7 +118,7 @@ export const couponCreateSchema = z
       .pipe(z.string().regex(COUPON_CODE_PATTERN)),
     discountType: z.enum(DISCOUNT_TYPES),
     discountValue: z.number().int().positive(),
-    minSubtotalMxnCents: z.number().int().nonnegative().max(10_000_000_00),
+    minSubtotalMxnCents: z.number().int().nonnegative().max(1_000_000_000),
     maxDiscountMxnCents: optionalLimit,
     maxUses: optionalLimit,
     maxUsesPerCustomer: optionalLimit,
@@ -139,7 +139,7 @@ export const couponPatchSchema = z
       .number()
       .int()
       .nonnegative()
-      .max(10_000_000_00)
+      .max(1_000_000_000)
       .optional(),
     maxDiscountMxnCents: optionalLimit.optional(),
     maxUses: optionalLimit.optional(),

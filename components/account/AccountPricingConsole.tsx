@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type ComponentType,
   type ReactNode,
   type SubmitEvent,
   useId,
@@ -630,7 +631,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
   canWrite,
   newLabel,
   empty,
-  facts,
+  Facts,
   toggle,
 }: Readonly<{
   words: Words;
@@ -638,7 +639,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
   canWrite: boolean;
   newLabel: string;
   empty: string;
-  facts: (row: Row) => ReactNode;
+  Facts: ComponentType<{ words: Words; row: Row }>;
   toggle: (
     row: Row,
     key: string
@@ -681,7 +682,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
       <ul className="flex flex-col gap-4">
         {tab.list.page?.items.map((row) => (
           <li key={row.id} className="border-t border-petroleo/20 pt-3">
-            {facts(row)}
+            <Facts words={words} row={row} />
             {canWrite && (
               <RowActions
                 texts={texts}
@@ -703,14 +704,81 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
   );
 }
 
+/** An amount of a card, or a dash when there is none. */
+const amountOf = (locale: Locale, cents: number | null) =>
+  cents === null ? '—' : formatMoney(cents, 'MXN', locale);
+
+/** The facts of an offer's card: its product, its price, the regular one and its window. */
+function PromotionFacts({
+  words,
+  row,
+}: Readonly<{ words: Words; row: Promotion }>) {
+  const { texts, locale } = words;
+  return (
+    <>
+      <Fact
+        name={texts.skuLabel}
+        value={`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
+      />
+      <Fact
+        name={texts.promoPriceLabel}
+        value={amountOf(locale, row.promoPriceMxnCents)}
+      />
+      <p>
+        {fill(texts.regularPrice, {
+          price: amountOf(locale, row.regularPriceMxnCents),
+        })}
+      </p>
+      <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
+      <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+    </>
+  );
+}
+
+/** The facts of a coupon's card: its code, its discount, its limits, its uses and its window. */
+function CouponFacts({ words, row }: Readonly<{ words: Words; row: Coupon }>) {
+  const { texts, locale } = words;
+  const money = (cents: number | null) => amountOf(locale, cents);
+  return (
+    <>
+      <Fact name={texts.codeLabel} value={row.code} />
+      <Fact
+        name={texts.valueLabel}
+        value={
+          row.discountType === 'PERCENT'
+            ? `${row.discountValue} % · ${texts.typePercent}`
+            : `${money(row.discountValue)} · ${texts.typeFixed}`
+        }
+      />
+      <Fact
+        name={texts.minSubtotalLabel}
+        value={money(row.minSubtotalMxnCents)}
+      />
+      <Fact
+        name={texts.maxDiscountLabel}
+        value={money(row.maxDiscountMxnCents)}
+      />
+      <Fact
+        name={texts.maxUsesLabel}
+        value={`${row.usedCount} / ${row.maxUses ?? '∞'}`}
+      />
+      <Fact
+        name={texts.maxUsesPerCustomerLabel}
+        value={row.maxUsesPerCustomer ?? '∞'}
+      />
+      <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
+      <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+    </>
+  );
+}
+
 /** «Ofertas con vigencia»: every offer, newest first, by cursor. */
 function PromotionsTab({
   words,
   canWrite,
 }: Readonly<{ words: Words; canWrite: boolean }>) {
-  const { texts, locale } = words;
+  const { texts } = words;
   const tab = useTab<Promotion>(texts, listPromotions);
-  const money = (cents: number) => formatMoney(cents, 'MXN', locale);
 
   if (tab.editing !== null) {
     return (
@@ -732,25 +800,7 @@ function PromotionsTab({
       toggle={(row, key) =>
         patchPromotion(row.id, { isActive: !row.isActive }, key)
       }
-      facts={(row) => (
-        <>
-          <Fact
-            name={texts.skuLabel}
-            value={`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
-          />
-          <Fact
-            name={texts.promoPriceLabel}
-            value={money(row.promoPriceMxnCents)}
-          />
-          <p>
-            {fill(texts.regularPrice, {
-              price: money(row.regularPriceMxnCents),
-            })}
-          </p>
-          <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
-          <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
-        </>
-      )}
+      Facts={PromotionFacts}
     />
   );
 }
@@ -760,10 +810,8 @@ function CouponsTab({
   words,
   canWrite,
 }: Readonly<{ words: Words; canWrite: boolean }>) {
-  const { texts, locale } = words;
+  const { texts } = words;
   const tab = useTab<Coupon>(texts, listCoupons);
-  const money = (cents: number | null) =>
-    cents === null ? '—' : formatMoney(cents, 'MXN', locale);
 
   if (tab.editing !== null) {
     return (
@@ -785,37 +833,7 @@ function CouponsTab({
       toggle={(row, key) =>
         patchCoupon(row.id, { isActive: !row.isActive }, key)
       }
-      facts={(row) => (
-        <>
-          <Fact name={texts.codeLabel} value={row.code} />
-          <Fact
-            name={texts.valueLabel}
-            value={
-              row.discountType === 'PERCENT'
-                ? `${row.discountValue} % · ${texts.typePercent}`
-                : `${money(row.discountValue)} · ${texts.typeFixed}`
-            }
-          />
-          <Fact
-            name={texts.minSubtotalLabel}
-            value={money(row.minSubtotalMxnCents)}
-          />
-          <Fact
-            name={texts.maxDiscountLabel}
-            value={money(row.maxDiscountMxnCents)}
-          />
-          <Fact
-            name={texts.maxUsesLabel}
-            value={`${row.usedCount} / ${row.maxUses ?? '∞'}`}
-          />
-          <Fact
-            name={texts.maxUsesPerCustomerLabel}
-            value={row.maxUsesPerCustomer ?? '∞'}
-          />
-          <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
-          <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
-        </>
-      )}
+      Facts={CouponFacts}
     />
   );
 }
