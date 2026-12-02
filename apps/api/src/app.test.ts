@@ -25,6 +25,8 @@ const tent: ProductRow = {
   description_es: 'Cuatro estaciones.',
   description_en: 'Four seasons.',
   price_mxn_cents: 485000,
+  effective_price_mxn_cents: 485000,
+  promo_ends_at: null,
   stock: 0,
   allows_return: 1,
   discipline: 'montana',
@@ -197,6 +199,8 @@ describe('GET /v1/catalog', () => {
           ],
           priceMxnCents: 485000,
           priceUsdCents: 26216,
+          regularPriceMxnCents: null,
+          promoEndsAt: null,
           inStock: false,
           allowsReturn: true,
         },
@@ -265,6 +269,23 @@ describe('GET /v1/catalog', () => {
 });
 
 describe('GET /v1/catalog/:slug', () => {
+  it('shows the offer in force: what the buyer pays now, the regular price and when it ends (FC 085)', async () => {
+    const offered = {
+      ...tent,
+      effective_price_mxn_cents: 399000,
+      promo_ends_at: new Date('2026-12-31T06:00:00Z'),
+    };
+    const res = await (
+      await makeApp(catalogDb([offered], gallery))
+    ).inject('/v1/catalog/tienda-expedicion');
+    expect(res.json()).toMatchObject({
+      priceMxnCents: 399000,
+      priceUsdCents: 21568,
+      regularPriceMxnCents: 485000,
+      promoEndsAt: '2026-12-31T06:00:00.000Z',
+    });
+  });
+
   it('returns the product in Spanish with its gallery by digest (FC 029 F1)', async () => {
     const res = await (
       await makeApp(catalogDb([tent], gallery))

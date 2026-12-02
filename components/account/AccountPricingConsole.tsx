@@ -1,0 +1,883 @@
+'use client';
+
+import {
+  type ReactNode,
+  type SubmitEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import type { Locale, Messages } from '@/app/i18n';
+import { listStock } from '@/lib/api/inventoryClient';
+import {
+  createCoupon,
+  createPromotion,
+  listCoupons,
+  listPromotions,
+  patchCoupon,
+  patchPromotion,
+  type PricingFailure,
+} from '@/lib/api/pricingClient';
+import { mexicoToUtc, utcToMexico } from '@/lib/account/mexicoTime';
+import {
+  type CouponDraft,
+  couponTermsOf,
+  pesosToCents,
+} from '@/lib/account/pricingForm';
+import {
+  type Coupon,
+  COUPON_CODE_PATTERN,
+  DISCOUNT_TYPES,
+  normalizeCouponCode,
+  type Promotion,
+} from '@/lib/account/pricingTypes';
+import { fill, formatMoney } from '@/lib/catalog/format';
+import { CursorPager, useCursorStack } from '../ui/CursorPager';
+import { Field } from '../ui/Field';
+import { ListState, useListPage } from './consoleParts';
+import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
+import { FIELD, type Note } from './usersShared';
+
+/** The words of the console (`account.pricing`). */
+type PricingTexts = Messages['account']['pricing'];
+
+/** What every part of the console reads. */
+interface Words {
+  texts: PricingTexts;
+  pager: Messages['account']['cursorPager'];
+  /** The word that introduces an example, and the one shown while a list arrives. */
+  exampleLabel: string;
+  loading: string;
+  locale: Locale;
+}
+
+/** The words of a refusal: by name, the network and the permission; the rest generic. */
+function failureText(texts: PricingTexts, reason: PricingFailure): string {
+  if (reason === 'offline' || reason === 'timeout') return texts.errors.NETWORK;
+  if (reason === 'PERMISSION_DENIED') return texts.errors.PRICING_FORBIDDEN;
+  return reason in texts.errors
+    ? texts.errors[reason as keyof PricingTexts['errors']]
+    : texts.errors.GENERIC;
+}
+
+/** How the lists of the console read a refusal, and the notice of a cursor gone stale. */
+const refusalsOf = (texts: PricingTexts) => ({
+  describe: (reason: PricingFailure) => failureText(texts, reason),
+  invalidCursor: texts.errors.INVALID_CURSOR,
+});
+
+/** A time of Mexico City as the console shows it: `2026-12-05 00:00`. */
+const shownTime = (iso: string) => utcToMexico(iso).replace('T', ' ');
+
+/**
+ * Sends a write once per request: the key is kept only to repeat exactly what got no answer, so
+ * nothing is created twice; any answer, or any edit, starts a new request (T2.7).
+ */
+function useWrite(texts: PricingTexts) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const unanswered = useRef<string | null>(null);
+  return {
+    error,
+    busy,
+    fail: (text: string) => setError(text),
+    edited: () => {
+      unanswered.current = null;
+    },
+    async send<T>(
+      run: (
+        key: string
+      ) => Promise<
+        { ok: true; data: T } | { ok: false; reason: PricingFailure }
+      >
+    ): Promise<T | null> {
+      setError(null);
+      setBusy(true);
+      const key = unanswered.current ?? crypto.randomUUID();
+      const result = await run(key);
+      setBusy(false);
+      const lost =
+        !result.ok &&
+        (result.reason === 'offline' || result.reason === 'timeout');
+      unanswered.current = lost ? key : null;
+      if (result.ok) return result.data;
+      setError(failureText(texts, result.reason));
+      return null;
+    },
+  };
+}
+
+/** One guided field of the console (FC 050): label, hint and example from its words. */
+function Guided({
+  words,
+  name,
+  children,
+}: Readonly<{
+  words: Words;
+  name:
+    | 'sku'
+    | 'promoPrice'
+    | 'startsAt'
+    | 'endsAt'
+    | 'code'
+    | 'type'
+    | 'value'
+    | 'minSubtotal'
+    | 'maxDiscount'
+    | 'maxUses'
+    | 'maxUsesPerCustomer';
+  children: Parameters<typeof Field>[0]['children'];
+}>) {
+  const base = useId();
+  const { texts } = words;
+  return (
+    <Field
+      id={`${base}-${name}`}
+      label={texts[`${name}Label`]}
+      description={texts[`${name}Description`]}
+      example={texts[`${name}Example`]}
+      exampleLabel={words.exampleLabel}
+    >
+      {children}
+    </Field>
+  );
+}
+
+/** The window of an offer or a coupon: two times of Mexico City, sent in UTC (T2.11). */
+function WindowFields({
+  words,
+  window,
+  onChange,
+}: Readonly<{
+  words: Words;
+  window: { startsAt: string; endsAt: string };
+  onChange: (next: { startsAt: string; endsAt: string }) => void;
+}>) {
+  return (
+    <>
+      {(['startsAt', 'endsAt'] as const).map((name) => (
+        <Guided key={name} words={words} name={name}>
+          {(control) => (
+            <input
+              {...control}
+              type="datetime-local"
+              value={window[name]}
+              onChange={(event) =>
+                onChange({ ...window, [name]: event.target.value })
+              }
+              className={FIELD}
+            />
+          )}
+        </Guided>
+      ))}
+    </>
+  );
+}
+
+/** The buttons of a form: save (busy while it waits) and cancel. */
+function FormButtons({
+  texts,
+  busy,
+  ready,
+  onCancel,
+}: Readonly<{
+  texts: PricingTexts;
+  busy: boolean;
+  ready: boolean;
+  onCancel: () => void;
+}>) {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <button
+        type="submit"
+        disabled={!ready || busy}
+        aria-busy={busy}
+        className={SECTION_BUTTON}
+      >
+        {busy ? texts.saving : texts.save}
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={busy}
+        className={SECTION_LINK}
+      >
+        {texts.cancel}
+      </button>
+    </div>
+  );
+}
+
+/** The SKU's product id, read from the stock list; null when no product has that exact SKU. */
+async function productIdOf(sku: string): Promise<number | null> {
+  const found = await listStock({ q: sku });
+  if (!found.ok) return null;
+  return found.data.items.find((row) => row.sku === sku)?.productId ?? null;
+}
+
+/**
+ * The form of an offer, new or changed (T1.1): the product by its SKU (fixed once the offer
+ * exists), the price in pesos and the window in Mexico City's time.
+ */
+function PromotionForm({
+  words,
+  current,
+  onSaved,
+  onCancel,
+}: Readonly<{
+  words: Words;
+  current: Promotion | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}>) {
+  const { texts } = words;
+  const write = useWrite(texts);
+  const [sku, setSku] = useState(current?.sku ?? '');
+  const [price, setPrice] = useState(
+    current ? String(current.promoPriceMxnCents / 100) : ''
+  );
+  const [window, setWindow] = useState({
+    startsAt: current ? utcToMexico(current.startsAt) : '',
+    endsAt: current ? utcToMexico(current.endsAt) : '',
+  });
+  const cents = pesosToCents(price);
+  const startsAt = mexicoToUtc(window.startsAt);
+  const endsAt = mexicoToUtc(window.endsAt);
+  const ready =
+    cents !== null && startsAt !== null && endsAt !== null && sku.trim() !== '';
+  const edit = (apply: () => void) => {
+    write.edited();
+    apply();
+  };
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const terms = {
+      promoPriceMxnCents: cents as number,
+      startsAt: startsAt as string,
+      endsAt: endsAt as string,
+    };
+    if (current !== null) {
+      const saved = await write.send((key) =>
+        patchPromotion(current.id, terms, key)
+      );
+      if (saved !== null) onSaved();
+      return;
+    }
+    const productId = await productIdOf(sku.trim());
+    if (productId === null) {
+      write.fail(texts.errors.PRODUCT_NOT_FOUND);
+      return;
+    }
+    const saved = await write.send((key) =>
+      createPromotion({ productId, ...terms }, key)
+    );
+    if (saved !== null) onSaved();
+  }
+
+  return (
+    <form
+      noValidate
+      aria-label={current ? texts.edit : texts.newPromo}
+      onSubmit={(event) => void submit(event)}
+      className="flex max-w-md flex-col gap-4"
+    >
+      {write.error && (
+        <p role="alert" className="text-red-800">
+          {write.error}
+        </p>
+      )}
+      <Guided words={words} name="sku">
+        {(control) => (
+          <input
+            {...control}
+            value={sku}
+            readOnly={current !== null}
+            maxLength={64}
+            onChange={(event) => edit(() => setSku(event.target.value))}
+            className={FIELD}
+          />
+        )}
+      </Guided>
+      <Guided words={words} name="promoPrice">
+        {(control) => (
+          <input
+            {...control}
+            inputMode="decimal"
+            value={price}
+            maxLength={12}
+            onChange={(event) => edit(() => setPrice(event.target.value))}
+            className={FIELD}
+          />
+        )}
+      </Guided>
+      <WindowFields
+        words={words}
+        window={window}
+        onChange={(next) => edit(() => setWindow(next))}
+      />
+      <FormButtons
+        texts={texts}
+        busy={write.busy}
+        ready={ready}
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+/** The draft of a coupon that exists, or of a new one. */
+function draftOf(current: Coupon | null): CouponDraft {
+  if (current === null) {
+    return {
+      code: '',
+      discountType: 'PERCENT',
+      value: '',
+      minSubtotal: '0',
+      maxDiscount: '',
+      maxUses: '',
+      maxUsesPerCustomer: '',
+    };
+  }
+  const pesos = (cents: number | null) =>
+    cents === null ? '' : String(cents / 100);
+  return {
+    code: current.code,
+    discountType: current.discountType,
+    value:
+      current.discountType === 'PERCENT'
+        ? String(current.discountValue)
+        : pesos(current.discountValue),
+    minSubtotal: pesos(current.minSubtotalMxnCents),
+    maxDiscount: pesos(current.maxDiscountMxnCents),
+    maxUses: current.maxUses === null ? '' : String(current.maxUses),
+    maxUsesPerCustomer:
+      current.maxUsesPerCustomer === null
+        ? ''
+        : String(current.maxUsesPerCustomer),
+  };
+}
+
+/** The form of a coupon, new or changed: every term, and the code only while it is new. */
+function CouponForm({
+  words,
+  current,
+  onSaved,
+  onCancel,
+}: Readonly<{
+  words: Words;
+  current: Coupon | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}>) {
+  const { texts } = words;
+  const write = useWrite(texts);
+  const [draft, setDraft] = useState(() => draftOf(current));
+  const [window, setWindow] = useState({
+    startsAt: current ? utcToMexico(current.startsAt) : '',
+    endsAt: current ? utcToMexico(current.endsAt) : '',
+  });
+  const terms = couponTermsOf(draft);
+  const code = normalizeCouponCode(draft.code);
+  const startsAt = mexicoToUtc(window.startsAt);
+  const endsAt = mexicoToUtc(window.endsAt);
+  const ready =
+    terms !== null &&
+    startsAt !== null &&
+    endsAt !== null &&
+    COUPON_CODE_PATTERN.test(code);
+  const set = (field: keyof CouponDraft, value: string) => {
+    write.edited();
+    setDraft((before) => ({ ...before, [field]: value }));
+  };
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = {
+      ...(terms as NonNullable<typeof terms>),
+      startsAt: startsAt as string,
+      endsAt: endsAt as string,
+    };
+    const saved = await write.send((key) =>
+      current === null
+        ? createCoupon({ code, ...body }, key)
+        : patchCoupon(current.id, body, key)
+    );
+    if (saved !== null) onSaved();
+  }
+
+  const text = (
+    name:
+      'value' | 'minSubtotal' | 'maxDiscount' | 'maxUses' | 'maxUsesPerCustomer'
+  ) => (
+    <Guided key={name} words={words} name={name}>
+      {(control) => (
+        <input
+          {...control}
+          inputMode="decimal"
+          value={draft[name]}
+          maxLength={12}
+          onChange={(event) => set(name, event.target.value)}
+          className={FIELD}
+        />
+      )}
+    </Guided>
+  );
+
+  return (
+    <form
+      noValidate
+      aria-label={current ? texts.edit : texts.newCoupon}
+      onSubmit={(event) => void submit(event)}
+      className="flex max-w-md flex-col gap-4"
+    >
+      {write.error && (
+        <p role="alert" className="text-red-800">
+          {write.error}
+        </p>
+      )}
+      <Guided words={words} name="code">
+        {(control) => (
+          <input
+            {...control}
+            value={draft.code}
+            readOnly={current !== null}
+            maxLength={32}
+            autoCapitalize="characters"
+            onChange={(event) => set('code', event.target.value)}
+            className={FIELD}
+          />
+        )}
+      </Guided>
+      <Guided words={words} name="type">
+        {(control) => (
+          <select
+            {...control}
+            value={draft.discountType}
+            onChange={(event) => set('discountType', event.target.value)}
+            className={FIELD}
+          >
+            {DISCOUNT_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type === 'PERCENT' ? texts.typePercent : texts.typeFixed}
+              </option>
+            ))}
+          </select>
+        )}
+      </Guided>
+      {text('value')}
+      {text('minSubtotal')}
+      {text('maxDiscount')}
+      {text('maxUses')}
+      {text('maxUsesPerCustomer')}
+      <WindowFields
+        words={words}
+        window={window}
+        onChange={(next) => {
+          write.edited();
+          setWindow(next);
+        }}
+      />
+      <FormButtons
+        texts={texts}
+        busy={write.busy}
+        ready={ready}
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+/** One fact of a card: its name and its value. */
+function Fact({ name, value }: Readonly<{ name: string; value: ReactNode }>) {
+  return (
+    <p>
+      <span className="font-semibold">{name}: </span>
+      {value}
+    </p>
+  );
+}
+
+/** Retires or reactivates an offer or a coupon, then reloads its list. */
+function ActiveToggle({
+  texts,
+  active,
+  toggle,
+  onDone,
+}: Readonly<{
+  texts: PricingTexts;
+  active: boolean;
+  toggle: (
+    key: string
+  ) => Promise<
+    { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
+  >;
+  onDone: (note: Note) => void;
+}>) {
+  const write = useWrite(texts);
+  return (
+    <>
+      <button
+        type="button"
+        disabled={write.busy}
+        aria-busy={write.busy}
+        onClick={() =>
+          void write.send(toggle).then((saved) => {
+            if (saved !== null) onDone({ kind: 'ok', text: texts.saved });
+          })
+        }
+        className={SECTION_LINK}
+      >
+        {active ? texts.retire : texts.reactivate}
+      </button>
+      {write.error && (
+        <span role="alert" className="text-red-800">
+          {write.error}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What a tab shows besides its list: the form being filled, if any. */
+type Editing<Row> = { row: Row | null } | null;
+
+/**
+ * The state of one tab: its filter, its open page by cursor, the form being filled and the note
+ * of the last change, which reloads the list.
+ */
+function useTab<Row>(
+  texts: PricingTexts,
+  ask: (filters: {
+    activeOnly: boolean;
+    cursor: string | undefined;
+  }) => ReturnType<typeof listPromotions | typeof listCoupons>
+) {
+  const [activeOnly, setActiveOnly] = useState(false);
+  const [editing, setEditing] = useState<Editing<Row>>(null);
+  const [note, setNote] = useState<Note>(null);
+  const stack = useCursorStack();
+  const list = useListPage<Row, PricingFailure>(
+    (cursor) =>
+      ask({ activeOnly, cursor }) as Promise<
+        | { ok: true; data: { items: Row[]; nextCursor: string | null } }
+        | { ok: false; reason: PricingFailure }
+      >,
+    stack,
+    refusalsOf(texts),
+    String(activeOnly)
+  );
+  return {
+    activeOnly,
+    stack,
+    list,
+    editing,
+    note,
+    edit: (row: Row | null) => setEditing({ row }),
+    close: () => setEditing(null),
+    filter: (next: boolean) => {
+      stack.reset();
+      setActiveOnly(next);
+    },
+    done: (next: Note) => {
+      setEditing(null);
+      setNote(next);
+      list.reload();
+    },
+  };
+}
+
+/** The actions of a row of either list: edit it, and retire or reactivate it. */
+function RowActions({
+  texts,
+  active,
+  onEdit,
+  toggle,
+  onDone,
+}: Readonly<{
+  texts: PricingTexts;
+  active: boolean;
+  onEdit: () => void;
+  toggle: (
+    key: string
+  ) => Promise<
+    { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
+  >;
+  onDone: (note: Note) => void;
+}>) {
+  return (
+    <span className="flex flex-wrap gap-3">
+      <button type="button" onClick={onEdit} className={SECTION_LINK}>
+        {texts.edit}
+      </button>
+      <ActiveToggle
+        texts={texts}
+        active={active}
+        toggle={toggle}
+        onDone={onDone}
+      />
+    </span>
+  );
+}
+
+/**
+ * One list of the console with what surrounds it: the note of the last change, the filter, «new»,
+ * the state of the list, its cards and its pager.
+ */
+function TabFrame<Row extends { id: number; isActive: boolean }>({
+  words,
+  tab,
+  canWrite,
+  newLabel,
+  empty,
+  facts,
+  toggle,
+}: Readonly<{
+  words: Words;
+  tab: ReturnType<typeof useTab<Row>>;
+  canWrite: boolean;
+  newLabel: string;
+  empty: string;
+  facts: (row: Row) => ReactNode;
+  toggle: (
+    row: Row,
+    key: string
+  ) => Promise<
+    { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
+  >;
+}>) {
+  const { texts } = words;
+  return (
+    <section className="flex flex-col gap-4">
+      <output aria-live="polite" className="block">
+        {tab.note?.text}
+      </output>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={tab.activeOnly}
+            onChange={(event) => tab.filter(event.target.checked)}
+            className="size-6"
+          />
+          {texts.activeOnly}
+        </label>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => tab.edit(null)}
+            className={SECTION_BUTTON}
+          >
+            {newLabel}
+          </button>
+        )}
+      </div>
+      <ListState
+        loading={words.loading}
+        empty={empty}
+        error={tab.list.error}
+        page={tab.list.page}
+      />
+      <ul className="flex flex-col gap-4">
+        {tab.list.page?.items.map((row) => (
+          <li key={row.id} className="border-t border-petroleo/20 pt-3">
+            {facts(row)}
+            {canWrite && (
+              <RowActions
+                texts={texts}
+                active={row.isActive}
+                onEdit={() => tab.edit(row)}
+                toggle={(key) => toggle(row, key)}
+                onDone={tab.done}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      <CursorPager
+        texts={words.pager}
+        stack={tab.stack}
+        nextCursor={tab.list.page?.nextCursor ?? null}
+      />
+    </section>
+  );
+}
+
+/** «Ofertas con vigencia»: every offer, newest first, by cursor. */
+function PromotionsTab({
+  words,
+  canWrite,
+}: Readonly<{ words: Words; canWrite: boolean }>) {
+  const { texts, locale } = words;
+  const tab = useTab<Promotion>(texts, listPromotions);
+  const money = (cents: number) => formatMoney(cents, 'MXN', locale);
+
+  if (tab.editing !== null) {
+    return (
+      <PromotionForm
+        words={words}
+        current={tab.editing.row}
+        onSaved={() => tab.done({ kind: 'ok', text: texts.saved })}
+        onCancel={tab.close}
+      />
+    );
+  }
+  return (
+    <TabFrame
+      words={words}
+      tab={tab}
+      canWrite={canWrite}
+      newLabel={texts.newPromo}
+      empty={texts.emptyPromos}
+      toggle={(row, key) =>
+        patchPromotion(row.id, { isActive: !row.isActive }, key)
+      }
+      facts={(row) => (
+        <>
+          <Fact
+            name={texts.skuLabel}
+            value={`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
+          />
+          <Fact
+            name={texts.promoPriceLabel}
+            value={money(row.promoPriceMxnCents)}
+          />
+          <p>
+            {fill(texts.regularPrice, {
+              price: money(row.regularPriceMxnCents),
+            })}
+          </p>
+          <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
+          <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+        </>
+      )}
+    />
+  );
+}
+
+/** «Cupones»: every coupon, newest first, by cursor. */
+function CouponsTab({
+  words,
+  canWrite,
+}: Readonly<{ words: Words; canWrite: boolean }>) {
+  const { texts, locale } = words;
+  const tab = useTab<Coupon>(texts, listCoupons);
+  const money = (cents: number | null) =>
+    cents === null ? '—' : formatMoney(cents, 'MXN', locale);
+
+  if (tab.editing !== null) {
+    return (
+      <CouponForm
+        words={words}
+        current={tab.editing.row}
+        onSaved={() => tab.done({ kind: 'ok', text: texts.saved })}
+        onCancel={tab.close}
+      />
+    );
+  }
+  return (
+    <TabFrame
+      words={words}
+      tab={tab}
+      canWrite={canWrite}
+      newLabel={texts.newCoupon}
+      empty={texts.emptyCoupons}
+      toggle={(row, key) =>
+        patchCoupon(row.id, { isActive: !row.isActive }, key)
+      }
+      facts={(row) => (
+        <>
+          <Fact name={texts.codeLabel} value={row.code} />
+          <Fact
+            name={texts.valueLabel}
+            value={
+              row.discountType === 'PERCENT'
+                ? `${row.discountValue} % · ${texts.typePercent}`
+                : `${money(row.discountValue)} · ${texts.typeFixed}`
+            }
+          />
+          <Fact
+            name={texts.minSubtotalLabel}
+            value={money(row.minSubtotalMxnCents)}
+          />
+          <Fact
+            name={texts.maxDiscountLabel}
+            value={money(row.maxDiscountMxnCents)}
+          />
+          <Fact
+            name={texts.maxUsesLabel}
+            value={`${row.usedCount} / ${row.maxUses ?? '∞'}`}
+          />
+          <Fact
+            name={texts.maxUsesPerCustomerLabel}
+            value={row.maxUsesPerCustomer ?? '∞'}
+          />
+          <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
+          <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+        </>
+      )}
+    />
+  );
+}
+
+/** The two tabs of the console. */
+const TABS = ['promotions', 'coupons'] as const;
+
+/**
+ * «Precios y promociones» of `/cuenta/promociones/` (FC 085 F1): scheduled offers per product and
+ * discount coupons. Creating, changing and retiring are offered only with `pricing:write`, as a
+ * convenience: the API decides. Times are typed and shown in Mexico City's time and sent in UTC
+ * (T2.11).
+ *
+ * @param canWrite - Whether the account may change offers and coupons.
+ * @param words - The texts (`account.pricing`, `account.cursorPager`, the word
+ *   that introduces an example and the one shown while a list arrives) and the language of the
+ *   page, for names and amounts.
+ */
+export function AccountPricingConsole({
+  canWrite,
+  ...words
+}: Readonly<Words & { canWrite: boolean }>) {
+  const { texts } = words;
+  const [tab, setTab] = useState<(typeof TABS)[number]>('promotions');
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xl font-semibold">{texts.title}</h2>
+        <p className="text-petroleo/80">{texts.intro}</p>
+      </div>
+      <div
+        role="tablist"
+        aria-label={texts.title}
+        className="flex flex-wrap gap-2"
+      >
+        {TABS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`pricing-tab-${name}`}
+            aria-selected={tab === name}
+            aria-controls={`pricing-panel-${name}`}
+            onClick={() => setTab(name)}
+            className={`tap-target rounded-lg px-4 ${tab === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
+          >
+            {texts.tabs[name]}
+          </button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        id={`pricing-panel-${tab}`}
+        aria-labelledby={`pricing-tab-${tab}`}
+      >
+        {tab === 'promotions' ? (
+          <PromotionsTab words={words} canWrite={canWrite} />
+        ) : (
+          <CouponsTab words={words} canWrite={canWrite} />
+        )}
+      </div>
+    </div>
+  );
+}

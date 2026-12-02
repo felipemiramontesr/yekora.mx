@@ -113,3 +113,23 @@ export async function sessionRequest<T, R>(
     ? { ok: true, data: parsed.data }
     : { ok: false, reason: 'invalid' };
 }
+
+/**
+ * A path with the filters that were given, as its query (FC 084, FC 085): an empty or absent
+ * filter is left out, so the API applies its own default.
+ *
+ * @param path - The path of the list.
+ * @param filters - Each filter by name; undefined or empty when not given.
+ * @returns The path, with `?…` only when some filter was given.
+ */
+export function withQuery(
+  path: string,
+  filters: Record<string, string | undefined>
+): string {
+  const given = Object.entries(filters).filter(
+    (entry): entry is [string, string] => Boolean(entry[1])
+  );
+  return given.length > 0
+    ? `${path}?${new URLSearchParams(given).toString()}`
+    : path;
+}

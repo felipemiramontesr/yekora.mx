@@ -100,7 +100,7 @@ export async function posProducts(
     price_mxn_cents: number | string;
     available: number | string;
   }>(
-    'SELECT sku, name_es, name_en, price_mxn_cents, stock - reserved_stock AS available FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100',
+    'SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100',
     [like, like, like]
   );
   return {
@@ -122,7 +122,7 @@ async function priced(
 ): Promise<Line[] | SaleRefusal> {
   const skus = sale.items.map((item) => item.sku);
   const rows = await tx.query<ProductRow>(
-    'SELECT id, sku, price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
+    'SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
     [skus]
   );
   const found = new Map(rows.map((row) => [row.sku, row]));

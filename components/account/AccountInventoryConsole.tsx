@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  type ReactNode,
-  type SubmitEvent,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+import { type SubmitEvent, useId, useRef, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
   type InventoryFailure,
@@ -29,12 +22,9 @@ import {
   type StockRow,
 } from '@/lib/account/inventoryTypes';
 import { fill } from '@/lib/catalog/format';
-import {
-  type CursorStack,
-  CursorPager,
-  useCursorStack,
-} from '../ui/CursorPager';
+import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
+import { ListState, RecordTable, useListPage } from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD, type Note } from './usersShared';
 
@@ -61,63 +51,11 @@ function failureText(texts: InventoryTexts, reason: InventoryFailure): string {
     : texts.errors.GENERIC;
 }
 
-/** A page of a list as the API answers it. */
-interface Page<Row> {
-  items: Row[];
-  nextCursor: string | null;
-}
-
-/** A page, or why there is none. */
-type Answer<Row> =
-  { ok: true; data: Page<Row> } | { ok: false; reason: InventoryFailure };
-
-/**
- * The open page of one list. It asks again when the filters or the cursor change, ignores an
- * answer that arrives after a newer question, and goes back to the first page when the cursor is
- * no longer valid.
- */
-function useListPage<Row>(
-  ask: (cursor: string | undefined) => Promise<Answer<Row>>,
-  stack: CursorStack,
-  texts: InventoryTexts,
-  filtersKey: string
-) {
-  const [page, setPage] = useState<Page<Row> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const latest = useRef(0);
-  const { cursor } = stack;
-
-  useEffect(() => {
-    latest.current += 1;
-    const mine = latest.current;
-    void ask(cursor).then((result) => {
-      if (mine !== latest.current) return;
-      if (result.ok) {
-        setPage(result.data);
-        // The notice that sent the list back to its first page stays with that page.
-        setError((shown) =>
-          shown === texts.errors.INVALID_CURSOR ? shown : null
-        );
-        return;
-      }
-      setError(failureText(texts, result.reason));
-      if (result.reason === 'INVALID_CURSOR') stack.reset();
-    });
-    // The question is named by its filters, its cursor and the reloads asked for, not by the
-    // functions that ask it, which are new on every render.
-  }, [filtersKey, cursor, round]);
-
-  return {
-    page,
-    error,
-    reload: () => setRound((value) => value + 1),
-    clear: () => {
-      setPage(null);
-      setError(null);
-    },
-  };
-}
+/** How the lists of the console read a refusal, and the notice of a cursor gone stale. */
+const refusalsOf = (texts: InventoryTexts) => ({
+  describe: (reason: InventoryFailure) => failureText(texts, reason),
+  invalidCursor: texts.errors.INVALID_CURSOR,
+});
 
 /** The projected balance of what is typed, or null while the form cannot be sent. */
 function deltaOf(type: ManualMovementType, quantity: string): number | null {
@@ -359,85 +297,6 @@ function FilterButtons({
   );
 }
 
-/** What a list says while it arrives, when it failed and when nothing matches. */
-function ListState({
-  loading,
-  empty,
-  error,
-  page,
-}: Readonly<{
-  loading: string;
-  empty: string;
-  error: string | null;
-  page: Page<unknown> | null;
-}>) {
-  return (
-    <>
-      {error && (
-        <p role="alert" className="text-red-800">
-          {error}
-        </p>
-      )}
-      {page === null && !error && <output className="block">{loading}</output>}
-      {page?.items.length === 0 && <p>{empty}</p>}
-    </>
-  );
-}
-
-/** One row of a {@link RecordTable}. */
-interface Line {
-  key: number;
-  /** One value for each column, in their order. */
-  cells: ReactNode[];
-}
-
-/**
- * A table of the console. From 1024 px it reads as a table; below, where its columns do not fit,
- * each row is a card that names every value, so nothing has to be scrolled sideways.
- */
-function RecordTable({
-  caption,
-  columns,
-  lines,
-}: Readonly<{
-  caption: string;
-  columns: readonly string[];
-  lines: readonly Line[];
-}>) {
-  return (
-    <table className="block w-full text-left text-sm lg:table">
-      <caption className="sr-only">{caption}</caption>
-      <thead className="hidden lg:table-header-group">
-        <tr>
-          {columns.map((column) => (
-            <th key={column} scope="col" className="p-2">
-              {column}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody className="block lg:table-row-group">
-        {lines.map((line) => (
-          <tr
-            key={line.key}
-            className="block border-t border-petroleo/20 py-2 lg:table-row"
-          >
-            {columns.map((column, index) => (
-              <td
-                key={column}
-                className="flex flex-wrap gap-2 px-2 py-1 break-words lg:table-cell"
-              >
-                <span className="font-semibold lg:hidden">{column}:</span>
-                <span>{line.cells[index]}</span>
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 /** «Existencias»: the stock of every product, and the way to its ledger and to a movement. */
 function StockTab({
   words,
@@ -454,10 +313,10 @@ function StockTab({
   const [chosen, setChosen] = useState<StockRow | null>(null);
   const [note, setNote] = useState<Note>(null);
   const stack = useCursorStack();
-  const list = useListPage<StockRow>(
+  const list = useListPage<StockRow, InventoryFailure>(
     (cursor) => listStock({ ...filters, cursor }),
     stack,
-    texts,
+    refusalsOf(texts),
     JSON.stringify(filters)
   );
 
@@ -622,7 +481,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
     type: '',
   });
   const stack = useCursorStack();
-  const list = useListPage<MovementRow>(
+  const list = useListPage<MovementRow, InventoryFailure>(
     (cursor) =>
       listMovements({
         sku: filters.sku,
@@ -630,7 +489,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
         cursor,
       }),
     stack,
-    texts,
+    refusalsOf(texts),
     JSON.stringify(filters)
   );
 

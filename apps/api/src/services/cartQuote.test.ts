@@ -468,3 +468,146 @@ describe('quoteCartToDestination (FC 011 · T1.1 in order V → D → R)', () =>
     );
   });
 });
+
+describe('offers and coupons in the quote (FC 085)', () => {
+  /** A catalog whose products may be on offer, and one coupon behind its code. */
+  function withPricing(rows: (Row & { regular_price_mxn_cents?: number })[]) {
+    const query = vi.fn(
+      async (sql: string, params: readonly unknown[] = []) => {
+        if (sql.startsWith('SELECT id, code')) {
+          return params[0] === 'VERANO10'
+            ? [
+                {
+                  id: 5,
+                  code: 'VERANO10',
+                  discount_type: 'PERCENT',
+                  discount_value: 10,
+                  min_subtotal_mxn_cents: 0,
+                  max_discount_mxn_cents: null,
+                  max_uses: null,
+                  max_uses_per_customer: 1,
+                  used_count: 0,
+                  is_active: 1,
+                  in_window: 1,
+                },
+              ]
+            : [];
+        }
+        const skus = new Set(params[0] as string[]);
+        return rows.filter((row) => skus.has(row.sku));
+      }
+    );
+    return {
+      db: { query, ping: vi.fn(), close: vi.fn() } as unknown as Db,
+      query,
+    };
+  }
+
+  it('prices a line at its offer and says which regular price it lowers; no offer, no field', async () => {
+    const { db, query } = withPricing([
+      { ...product('A', 149000, 5), regular_price_mxn_cents: 185000 },
+      { ...product('B', 1160, 5), regular_price_mxn_cents: 1160 },
+    ]);
+    const result = await quoteCart(
+      db,
+      [
+        { sku: 'A', quantity: 1 },
+        { sku: 'B', quantity: 1 },
+      ],
+      null,
+      'es-MX'
+    );
+    expect(result.items[0]).toMatchObject({
+      unitPriceMxnCents: 149000,
+      regularUnitPriceMxnCents: 185000,
+    });
+    expect(result.items[1]).not.toHaveProperty('regularUnitPriceMxnCents');
+    expect(result.summary).not.toHaveProperty('coupon');
+    // T2.2: the offer in force is read in the same statement as the product, in UTC.
+    expect(query.mock.calls[0][0]).toContain(
+      'pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP()'
+    );
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a coupon off the items and splits the VAT again: base + tax still equal the total (T2.1)', async () => {
+    const { db } = withPricing([product('A', 50000, 5)]);
+    const result = await quoteCart(
+      db,
+      [{ sku: 'A', quantity: 1 }],
+      null,
+      'es-MX',
+      ' verano10 '
+    );
+    expect(result.summary).toMatchObject({
+      itemsTotalMxnCents: 45000,
+      itemsBaseMxnCents: 38793,
+      itemsTaxMxnCents: 6207,
+      totalMxnCents: 45000,
+      discountMxnCents: 5000,
+      coupon: {
+        code: 'VERANO10',
+        refusal: null,
+        discountMxnCents: 5000,
+        clippedToFloor: false,
+      },
+    });
+  });
+
+  it('answers a coupon that does not apply with its reason and the full price (200, never a silent drop)', async () => {
+    const { db, query } = withPricing([product('A', 50000, 5)]);
+    const unknown = await quoteCart(
+      db,
+      [{ sku: 'A', quantity: 1 }],
+      null,
+      'es-MX',
+      'OTRO'
+    );
+    expect(unknown.summary).toMatchObject({
+      itemsTotalMxnCents: 50000,
+      discountMxnCents: 0,
+      coupon: { code: 'OTRO', refusal: 'COUPON_NOT_FOUND' },
+    });
+    // A code that cannot exist is not even looked up.
+    const before = query.mock.calls.length;
+    const odd = await quoteCart(
+      db,
+      [{ sku: 'A', quantity: 1 }],
+      null,
+      'es-MX',
+      'a b'
+    );
+    expect(odd.summary.coupon?.refusal).toBe('COUPON_NOT_FOUND');
+    expect(query.mock.calls.length - before).toBe(1);
+  });
+
+  it('judges free shipping on the items after the coupon', async () => {
+    const { db } = withPricing([product('A', 50000, 5)]);
+    const requests: ShipmentRequest[] = [];
+    const result = await quoteCartToDestination(
+      db,
+      [{ sku: 'A', quantity: 1 }],
+      null,
+      'es-MX',
+      { stateCode: 'ZAC' },
+      {
+        quote: async (request) => {
+          requests.push(request);
+          return {
+            serviceable: true,
+            code: 'STANDARD_RATE',
+            strategy: 'FLAT_RATE',
+            ruleId: 1,
+            totalMxnCents: 15000,
+            baseMxnCents: 12931,
+            taxMxnCents: 2069,
+            freeShippingRemainingMxnCents: null,
+          };
+        },
+      },
+      'VERANO10'
+    );
+    expect(requests[0].itemsTotalMxnCents).toBe(45000);
+    expect(result.ok && result.quote.summary.totalMxnCents).toBe(60000);
+  });
+});

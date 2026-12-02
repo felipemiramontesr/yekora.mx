@@ -16,6 +16,8 @@ const tent: ProductRow = {
   description_es: 'Cuatro estaciones.',
   description_en: 'Four seasons.',
   price_mxn_cents: 485000,
+  effective_price_mxn_cents: 485000,
+  promo_ends_at: null,
   stock: 3,
   allows_return: 1,
   discipline: 'montana',

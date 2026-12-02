@@ -1,0 +1,558 @@
+/**
+ * FC 085 evidence of the pricing engine: T1.2 and T1.3 row by row (judgeCoupon), the clipping
+ * to the $10.00 floor, the reservation, release and confirmation of a coupon (T2.3), and the
+ * console's writes in the order of T1.1 with their audit (T2.2, T2.4).
+ */
+import { describe, expect, it } from 'vitest';
+import type { Db, TxQuery } from './db';
+import {
+  commitCoupon,
+  type CouponRow,
+  createCoupon,
+  createPromotion,
+  judgeCoupon,
+  listCoupons,
+  listPromotions,
+  lockCoupon,
+  patchCoupon,
+  patchPromotion,
+  readCoupon,
+  releaseCoupons,
+  reserveCoupon,
+} from './pricing';
+
+const coupon = (over: Partial<CouponRow> = {}): CouponRow => ({
+  id: 5,
+  code: 'VERANO10',
+  discount_type: 'PERCENT',
+  discount_value: 10,
+  min_subtotal_mxn_cents: 0,
+  max_discount_mxn_cents: null,
+  max_uses: null,
+  max_uses_per_customer: null,
+  used_count: 0,
+  is_active: 1,
+  in_window: 1,
+  ...over,
+});
+
+/** A transaction that answers each statement by its opening words and records what it got. */
+function scripted(
+  answers: [string, (params: readonly unknown[]) => unknown][]
+) {
+  const sql: { text: string; params: readonly unknown[] }[] = [];
+  const tx: TxQuery & Db = {
+    async query<Row>(text: string, params: readonly unknown[] = []) {
+      sql.push({ text, params });
+      const answer = answers.find(([opening]) => text.startsWith(opening));
+      return (answer ? answer[1](params) : []) as Row[];
+    },
+    ping: async () => undefined,
+    close: async () => undefined,
+  };
+  return {
+    tx,
+    sql,
+    audits: () =>
+      sql.filter(({ text }) => text.startsWith('INSERT INTO audit_log')),
+  };
+}
+
+describe('T1.2 · CouponEligibilityGate(E, A, W, M), in order', () => {
+  it.each([
+    ['E ⊥', undefined, 'COUPON_NOT_FOUND'],
+    ['A ⊥', coupon({ is_active: 0, in_window: 0 }), 'COUPON_INACTIVE'],
+    [
+      'W ⊥',
+      coupon({ in_window: 0, min_subtotal_mxn_cents: 999_999 }),
+      'COUPON_EXPIRED_OR_NOT_STARTED',
+    ],
+    [
+      'M ⊥',
+      coupon({ min_subtotal_mxn_cents: 50_001 }),
+      'COUPON_MIN_SUBTOTAL_NOT_MET',
+    ],
+  ] as const)('%s refuses with %s', (_row, row, refusal) => {
+    expect(judgeCoupon(row, 50_000, 0)).toEqual({ ok: false, refusal });
+  });
+});
+
+describe('T1.3 · CouponCapacityAndFloorGate(G, C, F), in order', () => {
+  it('G ⊥: the global limit is spent', () => {
+    expect(
+      judgeCoupon(
+        coupon({ max_uses: 3, used_count: 3, max_uses_per_customer: 1 }),
+        50_000,
+        1
+      )
+    ).toEqual({ ok: false, refusal: 'COUPON_USAGE_LIMIT_REACHED' });
+  });
+
+  it('C ⊥: this buyer spent theirs, and C is not judged while the buyer is unknown (the cart)', () => {
+    const limited = coupon({ max_uses_per_customer: 1 });
+    expect(judgeCoupon(limited, 50_000, 1)).toEqual({
+      ok: false,
+      refusal: 'COUPON_CUSTOMER_LIMIT_REACHED',
+    });
+    expect(judgeCoupon(limited, 50_000, null)).toMatchObject({ ok: true });
+  });
+
+  it('F ⊥: the items are already at the floor, so the clipped discount is zero', () => {
+    expect(judgeCoupon(coupon(), 1000, 0)).toEqual({
+      ok: false,
+      refusal: 'COUPON_MIN_CHARGE_REJECT',
+    });
+  });
+
+  it('G ∧ C ∧ F: a percentage of the items, rounded to the cent', () => {
+    expect(judgeCoupon(coupon({ discount_value: 15 }), 33_333, 0)).toEqual({
+      ok: true,
+      couponId: 5,
+      code: 'VERANO10',
+      discountMxnCents: 5000,
+      clippedToFloor: false,
+    });
+  });
+
+  it('caps a discount at its ceiling, and a fixed amount is the amount', () => {
+    expect(
+      judgeCoupon(
+        coupon({ discount_value: 50, max_discount_mxn_cents: 3000 }),
+        50_000,
+        0
+      )
+    ).toMatchObject({ discountMxnCents: 3000, clippedToFloor: false });
+    expect(
+      judgeCoupon(
+        coupon({ discount_type: 'FIXED_MXN', discount_value: 20_000 }),
+        50_000,
+        0
+      )
+    ).toMatchObject({ discountMxnCents: 20_000, clippedToFloor: false });
+  });
+
+  it('clips a discount so the items keep $10.00, and says so (783_AN: 90 % of $15.00)', () => {
+    expect(judgeCoupon(coupon({ discount_value: 90 }), 1500, 0)).toEqual({
+      ok: true,
+      couponId: 5,
+      code: 'VERANO10',
+      discountMxnCents: 500,
+      clippedToFloor: true,
+    });
+  });
+});
+
+describe('a coupon in the cart and in the checkout (T2.3)', () => {
+  it('reads a coupon with its window judged by the database clock', async () => {
+    const { tx, sql } = scripted([['SELECT id, code', () => [coupon()]]]);
+    expect(await readCoupon(tx, 'VERANO10')).toEqual(coupon());
+    expect(sql[0].text).toContain(
+      'starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()'
+    );
+    expect(sql[0].params).toEqual(['VERANO10']);
+  });
+
+  it('locks a coupon and counts the uses of the buyer that are not released', async () => {
+    const { tx, sql } = scripted([
+      ['SELECT id, code', () => [coupon()]],
+      ['SELECT COUNT(*) AS n', () => [{ n: '2' }]],
+    ]);
+    expect(await lockCoupon(tx, 'VERANO10', 'ab')).toEqual({
+      row: coupon(),
+      customerUses: 2,
+    });
+    expect(sql[0].text).toMatch(/WHERE code = \? FOR UPDATE$/);
+    expect(sql[1].text).toContain("status IN ('RESERVED', 'COMMITTED')");
+    expect(sql[1].params).toEqual([5, 'ab']);
+  });
+
+  it('locks nothing more when the code does not exist', async () => {
+    const { tx, sql } = scripted([]);
+    expect(await lockCoupon(tx, 'NADA', 'ab')).toBeUndefined();
+    expect(sql).toHaveLength(1);
+  });
+
+  it('reserves a use, gives back the reserved ones and spends one when paid', async () => {
+    const { tx, sql } = scripted([]);
+    await reserveCoupon(tx, {
+      couponId: 5,
+      orderId: 9,
+      emailHmacHex: 'ab',
+      discountMxnCents: 500,
+    });
+    await releaseCoupons(tx, [9, 10]);
+    await commitCoupon(tx, 11);
+    expect(sql.map(({ params }) => params)).toEqual([
+      [5],
+      [5, 9, 'ab', 500],
+      [[9, 10]],
+      [[9, 10]],
+      [11],
+    ]);
+    expect(sql[1].text).toContain("'RESERVED')");
+    expect(sql[2].text).toContain('SET c.used_count = c.used_count - r.n');
+    expect(sql[3].text).toContain("SET status = 'RELEASED'");
+    expect(sql[4].text).toContain("SET status = 'COMMITTED'");
+  });
+});
+
+const CREATED = new Date('2026-12-02T18:00:00Z');
+const promotionRow = (over: Record<string, unknown> = {}) => ({
+  id: 3,
+  product_id: 7,
+  sku: 'YEK-MOCH-01',
+  name_es: 'Mochila',
+  name_en: 'Backpack',
+  price_mxn_cents: '185000',
+  promo_price_mxn_cents: '149000',
+  starts_at: new Date('2026-12-05T06:00:00Z'),
+  ends_at: new Date('2026-12-31T06:00:00Z'),
+  is_active: 1,
+  created_at: CREATED,
+  ...over,
+});
+const PROMOTION = {
+  id: 3,
+  productId: 7,
+  sku: 'YEK-MOCH-01',
+  nameEs: 'Mochila',
+  nameEn: 'Backpack',
+  regularPriceMxnCents: 185000,
+  promoPriceMxnCents: 149000,
+  startsAt: '2026-12-05T06:00:00.000Z',
+  endsAt: '2026-12-31T06:00:00.000Z',
+  isActive: true,
+  createdAt: '2026-12-02T18:00:00.000Z',
+};
+const ACTOR = { userId: 'staff', ip: '203.0.113.7' };
+const OFFER = {
+  productId: 7,
+  promoPriceMxnCents: 149000,
+  startsAt: '2026-12-05T00:00:00-06:00',
+  endsAt: '2026-12-31T00:00:00-06:00',
+};
+
+describe('the lists of the console go by cursor (T2.5)', () => {
+  it('lists offers with their filters, newest first, and hands the next cursor', async () => {
+    const { tx, sql } = scripted([
+      ['SELECT pp.id', () => [promotionRow(), promotionRow({ id: 2 })]],
+    ]);
+    const page = await listPromotions(tx, {
+      productId: 7,
+      activeOnly: true,
+      limit: 1,
+      cursor: { t: '2026-12-03T00:00:00.000Z', i: 9 },
+    });
+    expect(page.items).toEqual([PROMOTION]);
+    expect(page.hasMore).toBe(true);
+    expect(sql[0].text).not.toMatch(/OFFSET/);
+    expect(sql[0].params).toEqual([
+      7,
+      7,
+      1,
+      new Date('2026-12-03T00:00:00.000Z'),
+      new Date('2026-12-03T00:00:00.000Z'),
+      new Date('2026-12-03T00:00:00.000Z'),
+      9,
+      2,
+    ]);
+  });
+
+  it('starts the offers and the coupons at the top without a cursor or filters', async () => {
+    const { tx, sql } = scripted([]);
+    await listPromotions(tx, { activeOnly: false, limit: 50, cursor: null });
+    await listCoupons(tx, { activeOnly: false, limit: 50, cursor: null });
+    expect(sql[0].params).toEqual([null, null, 0, null, null, null, null, 51]);
+    expect(sql[1].params).toEqual([0, null, null, null, null, 51]);
+  });
+});
+
+describe('T1.1 · ProductPromotionAdmissionGate(P, W, L, O), in order', () => {
+  const product = (price: string | null) =>
+    [
+      'SELECT price_mxn_cents FROM products',
+      () => (price === null ? [] : [{ price_mxn_cents: price }]),
+    ] as [string, () => unknown];
+
+  it('P ⊥: an offer for a product that does not exist', async () => {
+    const { tx } = scripted([product(null)]);
+    expect(await createPromotion(tx, OFFER, ACTOR)).toBe('PRODUCT_NOT_FOUND');
+  });
+
+  it('W ⊥: a window that ends before it starts', async () => {
+    const { tx } = scripted([product('185000')]);
+    expect(
+      await createPromotion(tx, { ...OFFER, endsAt: OFFER.startsAt }, ACTOR)
+    ).toBe('INVALID_WINDOW');
+  });
+
+  it('L ⊥: an offer that is not below the regular price', async () => {
+    const { tx } = scripted([product('149000')]);
+    expect(await createPromotion(tx, OFFER, ACTOR)).toBe(
+      'PROMO_PRICE_NOT_LOWER'
+    );
+  });
+
+  it('O ⊥: an offer that overlaps another active one of the product, checked under lock', async () => {
+    const { tx, sql } = scripted([
+      product('185000'),
+      ['SELECT id FROM product_promotions', () => [{ id: 2 }]],
+    ]);
+    expect(await createPromotion(tx, OFFER, ACTOR)).toBe(
+      'PROMO_OVERLAP_REJECT'
+    );
+    expect(sql[0].text).toMatch(/WHERE id = \? FOR UPDATE$/);
+    expect(sql[1].text).toContain('starts_at < ? AND ends_at > ? FOR UPDATE');
+    expect(sql[1].params).toEqual([
+      7,
+      0,
+      new Date('2026-12-31T06:00:00Z'),
+      new Date('2026-12-05T06:00:00Z'),
+    ]);
+  });
+
+  it('P ∧ W ∧ L ∧ O: the offer is stored in UTC and audited, without who buys', async () => {
+    const { tx, sql, audits } = scripted([
+      product('185000'),
+      ['INSERT INTO product_promotions', () => ({ insertId: 3 })],
+      ['SELECT pp.id', () => [promotionRow()]],
+    ]);
+    expect(await createPromotion(tx, OFFER, ACTOR)).toEqual(PROMOTION);
+    const insert = sql.find(({ text }) =>
+      text.startsWith('INSERT INTO product_promotions')
+    );
+    expect(insert?.params).toEqual([
+      7,
+      149000,
+      new Date('2026-12-05T06:00:00Z'),
+      new Date('2026-12-31T06:00:00Z'),
+      'staff',
+    ]);
+    expect(audits()[0].params.slice(1, 4)).toEqual([
+      'PROMOTION_COMMITTED',
+      'pricing',
+      'promotion:3',
+    ]);
+  });
+});
+
+describe('changing an offer', () => {
+  const owned = [
+    'SELECT product_id FROM product_promotions',
+    () => [{ product_id: 7 }],
+  ] as [string, () => unknown];
+  const product = [
+    'SELECT price_mxn_cents FROM products',
+    () => [{ price_mxn_cents: '185000' }],
+  ] as [string, () => unknown];
+  const read = (over: Record<string, unknown> = {}) =>
+    ['SELECT pp.id', () => [promotionRow(over)]] as [string, () => unknown];
+
+  it('refuses an offer that does not exist', async () => {
+    const { tx } = scripted([]);
+    expect(await patchPromotion(tx, 3, { isActive: false }, ACTOR)).toBe(
+      'PROMOTION_NOT_FOUND'
+    );
+  });
+
+  it('judges an active offer again against the others, leaving itself out', async () => {
+    const { tx, sql } = scripted([
+      owned,
+      product,
+      read(),
+      ['SELECT id FROM product_promotions', () => [{ id: 2 }]],
+    ]);
+    expect(
+      await patchPromotion(tx, 3, { promoPriceMxnCents: 139000 }, ACTOR)
+    ).toBe('PROMO_OVERLAP_REJECT');
+    expect(sql[3].params.slice(0, 2)).toEqual([7, 3]);
+  });
+
+  it('retires an offer without judging the others, and audits it as retired', async () => {
+    const { tx, sql, audits } = scripted([owned, product, read()]);
+    expect(await patchPromotion(tx, 3, { isActive: false }, ACTOR)).toEqual(
+      PROMOTION
+    );
+    expect(
+      sql.some(({ text }) =>
+        text.startsWith('SELECT id FROM product_promotions')
+      )
+    ).toBe(false);
+    expect(
+      sql.find(({ text }) => text.startsWith('UPDATE product_promotions'))
+        ?.params
+    ).toEqual([
+      149000,
+      new Date('2026-12-05T06:00:00Z'),
+      new Date('2026-12-31T06:00:00Z'),
+      0,
+      3,
+    ]);
+    expect(audits()[0].params[1]).toBe('PROMOTION_RETIRED');
+  });
+
+  it('refuses a retired offer whose window ends before it starts', async () => {
+    const { tx } = scripted([owned, product, read()]);
+    expect(
+      await patchPromotion(
+        tx,
+        3,
+        { isActive: false, endsAt: '2026-12-01T00:00:00Z' },
+        ACTOR
+      )
+    ).toBe('INVALID_WINDOW');
+  });
+
+  it('changes an active offer that still fits', async () => {
+    const { tx, audits } = scripted([owned, product, read()]);
+    expect(
+      await patchPromotion(tx, 3, { endsAt: '2027-01-15T00:00:00Z' }, ACTOR)
+    ).toEqual(PROMOTION);
+    expect(audits()[0].params[1]).toBe('PROMOTION_COMMITTED');
+  });
+});
+
+const couponStored = (over: Record<string, unknown> = {}) => ({
+  id: 5,
+  code: 'VERANO10',
+  discount_type: 'PERCENT',
+  discount_value: '10',
+  min_subtotal_mxn_cents: '0',
+  max_discount_mxn_cents: null,
+  max_uses: '100',
+  max_uses_per_customer: '1',
+  used_count: '4',
+  starts_at: new Date('2026-12-05T06:00:00Z'),
+  ends_at: new Date('2026-12-31T06:00:00Z'),
+  is_active: 1,
+  created_at: CREATED,
+  ...over,
+});
+const COUPON = {
+  id: 5,
+  code: 'VERANO10',
+  discountType: 'PERCENT',
+  discountValue: 10,
+  minSubtotalMxnCents: 0,
+  maxDiscountMxnCents: null,
+  maxUses: 100,
+  maxUsesPerCustomer: 1,
+  usedCount: 4,
+  startsAt: '2026-12-05T06:00:00.000Z',
+  endsAt: '2026-12-31T06:00:00.000Z',
+  isActive: true,
+  createdAt: '2026-12-02T18:00:00.000Z',
+};
+const NEW_COUPON = {
+  code: 'VERANO10',
+  discountType: 'PERCENT' as const,
+  discountValue: 10,
+  minSubtotalMxnCents: 0,
+  maxDiscountMxnCents: 30000,
+  maxUses: 100,
+  maxUsesPerCustomer: 1,
+  startsAt: '2026-12-05T00:00:00-06:00',
+  endsAt: '2026-12-31T00:00:00-06:00',
+};
+
+describe('the coupons of the console', () => {
+  it('lists coupons by cursor', async () => {
+    const { tx, sql } = scripted([
+      ['SELECT id, code', () => [couponStored(), couponStored({ id: 4 })]],
+    ]);
+    const page = await listCoupons(tx, {
+      activeOnly: true,
+      limit: 1,
+      cursor: { t: '2026-12-03T00:00:00.000Z', i: 9 },
+    });
+    expect(page.items).toEqual([COUPON]);
+    expect(page.hasMore).toBe(true);
+    expect(sql[0].params[0]).toBe(1);
+  });
+
+  it('refuses a coupon whose window ends before it starts, or whose code is taken', async () => {
+    expect(
+      await createCoupon(
+        scripted([]).tx,
+        { ...NEW_COUPON, endsAt: NEW_COUPON.startsAt },
+        ACTOR
+      )
+    ).toBe('INVALID_WINDOW');
+    const { tx, sql } = scripted([
+      ['SELECT id FROM coupons', () => [{ id: 1 }]],
+    ]);
+    expect(await createCoupon(tx, NEW_COUPON, ACTOR)).toBe(
+      'COUPON_CODE_EXISTS'
+    );
+    expect(sql[0].text).toMatch(/FOR UPDATE$/);
+  });
+
+  it('creates a coupon in UTC, audited with its terms', async () => {
+    const { tx, sql, audits } = scripted([
+      ['INSERT INTO coupons', () => ({ insertId: 5 })],
+      ['SELECT id, code', () => [couponStored()]],
+    ]);
+    expect(await createCoupon(tx, NEW_COUPON, ACTOR)).toEqual(COUPON);
+    expect(
+      sql.find(({ text }) => text.startsWith('INSERT INTO coupons'))?.params
+    ).toEqual([
+      'VERANO10',
+      'PERCENT',
+      10,
+      0,
+      30000,
+      100,
+      1,
+      new Date('2026-12-05T06:00:00Z'),
+      new Date('2026-12-31T06:00:00Z'),
+      'staff',
+    ]);
+    expect(audits()[0].params.slice(1, 4)).toEqual([
+      'COUPON_CREATED',
+      'pricing',
+      'coupon:5',
+    ]);
+  });
+
+  it('refuses a change of a coupon that does not exist, that breaks its window, its value or its uses', async () => {
+    const stored = ['SELECT id, code', () => [couponStored()]] as [
+      string,
+      () => unknown,
+    ];
+    expect(
+      await patchCoupon(scripted([]).tx, 5, { isActive: false }, ACTOR)
+    ).toBe('COUPON_NOT_FOUND');
+    expect(
+      await patchCoupon(
+        scripted([stored]).tx,
+        5,
+        { endsAt: '2026-12-01T00:00:00Z' },
+        ACTOR
+      )
+    ).toBe('INVALID_WINDOW');
+    expect(
+      await patchCoupon(scripted([stored]).tx, 5, { discountValue: 95 }, ACTOR)
+    ).toBe('PRICING_VALIDATION_ERROR');
+    expect(
+      await patchCoupon(scripted([stored]).tx, 5, { maxUses: 3 }, ACTOR)
+    ).toBe('PRICING_VALIDATION_ERROR');
+  });
+
+  it('changes a coupon, and audits retiring it as retired', async () => {
+    const changed = scripted([['SELECT id, code', () => [couponStored()]]]);
+    expect(await patchCoupon(changed.tx, 5, { maxUses: null }, ACTOR)).toEqual(
+      COUPON
+    );
+    expect(changed.audits()[0].params[1]).toBe('COUPON_UPDATED');
+    const retired = scripted([
+      ['SELECT id, code', () => [couponStored({ is_active: 0 })]],
+    ]);
+    await patchCoupon(retired.tx, 5, { isActive: false }, ACTOR);
+    expect(retired.audits()[0].params[1]).toBe('COUPON_RETIRED');
+    expect(
+      retired.sql
+        .find(({ text }) => text.startsWith('UPDATE coupons'))
+        ?.params.at(-2)
+    ).toBe(0);
+  });
+});

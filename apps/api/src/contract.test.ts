@@ -19,6 +19,8 @@ const product = {
   description_es: 'Treinta litros.',
   description_en: 'Thirty liters.',
   price_mxn_cents: 185000,
+  effective_price_mxn_cents: 185000,
+  promo_ends_at: null,
   stock: 3,
   discipline: 'senderismo',
   discipline_name_es: 'Senderismo',
@@ -97,18 +99,24 @@ function deskPermission(route: { path: string; method: string }) {
 const posPermission = (path: string) =>
   path.startsWith('/v1/admin/pos/shifts') ? 'pos:shift' : 'pos:sell';
 
-/** Shipping is one permission; the inventory reads with one and records with another. */
+/**
+ * Shipping is one permission; the inventory (FC 084) and the offers and coupons (FC 085) read with
+ * one and write with another.
+ */
 function warehousePermission(route: { path: string; method: string }) {
   if (route.path.startsWith('/v1/admin/shipping')) return 'shipping:manage';
-  return route.method === 'GET' ? 'inventory:read' : 'inventory:write';
+  const area = route.path.startsWith('/v1/admin/pricing/')
+    ? 'pricing'
+    : 'inventory';
+  return route.method === 'GET' ? `${area}:read` : `${area}:write`;
 }
 
 function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (Object.keys(route.responses).join() === '405') return 'public';
   if (route.path.startsWith('/v1/account/')) return 'account:self';
   if (route.path.startsWith('/v1/admin/catalog')) return 'catalog:write';
-  // FC 061, FC 084: the shipping console and the inventory.
-  if (/^\/v1\/admin\/(shipping|inventory)\b/.test(route.path))
+  // FC 061, FC 084, FC 085: the shipping console, the inventory and the offers and coupons.
+  if (/^\/v1\/admin\/(shipping|inventory|pricing)\b/.test(route.path))
     return warehousePermission(route);
   // FC 068: the three steps of the fulfillment of an order.
   if (

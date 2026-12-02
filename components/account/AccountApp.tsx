@@ -164,6 +164,25 @@ const InventoryConsole = dynamic<{
 );
 
 /**
+ * The offers and the coupons, in their own chunk (FC 085): only an account with `pricing:read`
+ * opens them.
+ */
+const PricingConsole = dynamic<{
+  texts: Messages['account']['pricing'];
+  pager: Messages['account']['cursorPager'];
+  exampleLabel: string;
+  loading: string;
+  locale: Locale;
+  canWrite: boolean;
+}>(
+  () =>
+    import('./AccountPricingConsole').then(
+      (module) => module.AccountPricingConsole
+    ),
+  { ssr: false }
+);
+
+/**
  * The shipping console, in its own chunk (FC 061): only an account with `shipping:manage` opens
  * it, so nobody else downloads it with `/cuenta/`.
  */
@@ -479,6 +498,7 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
   if (view.tab === 'fiscal') return texts.fiscal.title;
   if (view.tab === 'shipping') return cards.shipping.name;
   if (view.tab === 'inventory') return cards.inventory.name;
+  if (view.tab === 'pricing') return cards.pricing.name;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -557,6 +577,7 @@ function Dashboard({
     tab === 'pos' ||
     tab === 'invoicing' ||
     tab === 'inventory' ||
+    tab === 'pricing' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -698,6 +719,16 @@ function Dashboard({
           loading={texts.account.catalog.loading}
           locale={locale}
           canWrite={user.permissions.includes('inventory:write')}
+        />
+      )}
+      {tab === 'pricing' && (
+        <PricingConsole
+          texts={texts.account.pricing}
+          pager={texts.account.cursorPager}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          loading={texts.account.catalog.loading}
+          locale={locale}
+          canWrite={user.permissions.includes('pricing:write')}
         />
       )}
       {tab === 'shipping' && (

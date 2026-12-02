@@ -23,6 +23,7 @@
  * - `{area}devoluciones/` the board of returns (FC 073, `returns:view`): the requests of the buyers and the
  *   refunds an operator prepares and another confirms;
  * - `{area}inventario/` the stock and its ledger (FC 084, `inventory:read`);
+ * - `{area}promociones/` scheduled offers and discount coupons (FC 085, `pricing:read`);
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
  *   rate of each state. The sub-path is the same in both languages.
  *
@@ -50,6 +51,7 @@ export interface AccountView {
     | 'privacy'
     | 'invoicing'
     | 'inventory'
+    | 'pricing'
     | 'shipping';
   /** The open order, or null for the list. */
   orderNumber: string | null;
@@ -73,6 +75,7 @@ export const ACCOUNT_SEGMENTS = {
   returns: 'devoluciones',
   shipping: 'envios',
   inventory: 'inventario',
+  pricing: 'promociones',
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',

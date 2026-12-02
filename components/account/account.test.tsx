@@ -42,6 +42,7 @@ import { listPaymentMethods } from '@/lib/api/paymentMethodsClient';
 import { readShift } from '@/lib/api/posClient';
 import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
+import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
 import { AccountApp } from './AccountApp';
@@ -136,6 +137,10 @@ vi.mock('@/lib/api/inventoryClient', () => ({
   listStock: vi.fn(),
   listMovements: vi.fn(),
   recordMovement: vi.fn(),
+}));
+vi.mock('@/lib/api/pricingClient', () => ({
+  listPromotions: vi.fn(),
+  listCoupons: vi.fn(),
 }));
 vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
@@ -2039,6 +2044,26 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
         .getAttribute('aria-current')
     ).toBe('page');
     expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+  });
+
+  it('opens /promociones/ under Administración with pricing:read, read-only without pricing:write (FC 085 T2.7)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/promociones/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'pricing:read'] })
+    );
+    vi.mocked(listPromotions).mockResolvedValue(
+      ok({ items: [], nextCursor: null, hasMore: false, limit: 50 })
+    );
+    renderApp();
+    await screen.findByText(account.pricing.emptyPromos);
+    expect(
+      screen
+        .getByText(account.adminHub.cards.pricing.name, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(
+      screen.queryByRole('button', { name: account.pricing.newPromo })
+    ).toBeNull();
   });
 
   it('shows an account without the permission its orders instead', async () => {

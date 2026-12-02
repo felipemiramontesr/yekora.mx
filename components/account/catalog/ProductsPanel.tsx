@@ -98,6 +98,7 @@ export function ProductsPanel({
         texts={texts}
         product={form.product}
         inventoryHref={inventoryHref}
+        locale={locale}
         onCancel={() => setForm(null)}
         onSaved={(message) => {
           setForm(null);

@@ -1,0 +1,169 @@
+'use client';
+
+/**
+ * The parts the panel's consoles share (FC 084 inventory, FC 085 pricing): the open page of a
+ * list that goes by cursor, what a list says while it arrives or fails, and a table that turns
+ * into cards where its columns do not fit.
+ *
+ * @module
+ */
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { CursorStack } from '../ui/CursorPager';
+
+/** A page of a list as the API answers it. */
+export interface Page<Row> {
+  items: Row[];
+  nextCursor: string | null;
+}
+
+/** A page, or why there is none. */
+type Answer<Row, Reason> =
+  { ok: true; data: Page<Row> } | { ok: false; reason: Reason };
+
+/** How a list reads a refusal, and the notice of a cursor that is no longer valid. */
+interface ListRefusals<Reason> {
+  describe: (reason: Reason) => string;
+  invalidCursor: string;
+}
+
+/**
+ * The open page of one list. It asks again when the filters or the cursor change, ignores an
+ * answer that arrives after a newer question, and goes back to the first page when the cursor is
+ * no longer valid, keeping the notice that says so.
+ *
+ * @param ask - Asks the API for the page after a cursor.
+ * @param stack - The cursors walked so far.
+ * @param refusals - How a refusal reads, and the notice of a stale cursor.
+ * @param filtersKey - The filters, as one string: a change asks again from the first page.
+ * @returns The page, the error and the ways to reload or clear it.
+ */
+export function useListPage<Row, Reason>(
+  ask: (cursor: string | undefined) => Promise<Answer<Row, Reason>>,
+  stack: CursorStack,
+  refusals: ListRefusals<Reason>,
+  filtersKey: string
+) {
+  const [page, setPage] = useState<Page<Row> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  const latest = useRef(0);
+  const { cursor } = stack;
+
+  useEffect(() => {
+    latest.current += 1;
+    const mine = latest.current;
+    void ask(cursor).then((result) => {
+      if (mine !== latest.current) return;
+      if (result.ok) {
+        setPage(result.data);
+        // The notice that sent the list back to its first page stays with that page.
+        setError((shown) => (shown === refusals.invalidCursor ? shown : null));
+        return;
+      }
+      setError(refusals.describe(result.reason));
+      if (result.reason === 'INVALID_CURSOR') stack.reset();
+    });
+    // The question is named by its filters, its cursor and the reloads asked for, not by the
+    // functions that ask it, which are new on every render.
+  }, [filtersKey, cursor, round]);
+
+  return {
+    page,
+    error,
+    reload: () => setRound((value) => value + 1),
+    clear: () => {
+      setPage(null);
+      setError(null);
+    },
+  };
+}
+
+/**
+ * What a list says while it arrives, when it failed and when nothing matches.
+ *
+ * @param loading - The words shown while it arrives.
+ * @param empty - The words of an empty list.
+ * @param error - Why it failed, or null.
+ * @param page - The page, or null while it arrives.
+ */
+export function ListState({
+  loading,
+  empty,
+  error,
+  page,
+}: Readonly<{
+  loading: string;
+  empty: string;
+  error: string | null;
+  page: Page<unknown> | null;
+}>) {
+  return (
+    <>
+      {error && (
+        <p role="alert" className="text-red-800">
+          {error}
+        </p>
+      )}
+      {page === null && !error && <output className="block">{loading}</output>}
+      {page?.items.length === 0 && <p>{empty}</p>}
+    </>
+  );
+}
+
+/** One row of a {@link RecordTable}. */
+export interface Line {
+  key: number;
+  /** One value for each column, in their order. */
+  cells: ReactNode[];
+}
+
+/**
+ * A table of a console. From 1024 px it reads as a table; below, where its columns do not fit,
+ * each row is a card that names every value, so nothing has to be scrolled sideways.
+ *
+ * @param caption - What the table holds, for screen readers.
+ * @param columns - The heading of each column.
+ * @param lines - The rows.
+ */
+export function RecordTable({
+  caption,
+  columns,
+  lines,
+}: Readonly<{
+  caption: string;
+  columns: readonly string[];
+  lines: readonly Line[];
+}>) {
+  return (
+    <table className="block w-full text-left text-sm lg:table">
+      <caption className="sr-only">{caption}</caption>
+      <thead className="hidden lg:table-header-group">
+        <tr>
+          {columns.map((column) => (
+            <th key={column} scope="col" className="p-2">
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="block lg:table-row-group">
+        {lines.map((line) => (
+          <tr
+            key={line.key}
+            className="block border-t border-petroleo/20 py-2 lg:table-row"
+          >
+            {columns.map((column, index) => (
+              <td
+                key={column}
+                className="flex flex-wrap gap-2 px-2 py-1 break-words lg:table-cell"
+              >
+                <span className="font-semibold lg:hidden">{column}:</span>
+                <span>{line.cells[index]}</span>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

@@ -75,6 +75,18 @@ import {
   stockQuerySchema,
 } from '../../../lib/account/inventoryTypes';
 import {
+  couponCreateSchema,
+  couponPageSchema,
+  couponPatchSchema,
+  couponQuerySchema,
+  couponSchema,
+  promotionCreateSchema,
+  promotionPageSchema,
+  promotionPatchSchema,
+  promotionQuerySchema,
+  promotionSchema,
+} from '../../../lib/account/pricingTypes';
+import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
   invoiceParams,
@@ -340,6 +352,9 @@ const auth = (
 
 /** Path parameter of every one-order route. */
 const orderParams = z.object({ order_number: z.string().regex(ORDER_NUMBER) });
+
+/** The id of an offer or a coupon (FC 085). */
+const pricingParams = z.object({ id: z.coerce.number().int().positive() });
 
 /** The 405 of every write on an order path (FC 028 T2.6a): orders are read-only. */
 const readOnly = (path: string): RouteContract[] =>
@@ -1467,6 +1482,98 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       responses: { 405: problemSchema },
     }))
   ),
+  // FC 085 F1: scheduled offers and coupons. Reading needs pricing:read, writing pricing:write.
+  ...(
+    [
+      ['promotions', promotionQuerySchema, promotionPageSchema, 'offers'],
+      ['coupons', couponQuerySchema, couponPageSchema, 'coupons'],
+    ] as const
+  ).map(([path, query, page, what]): RouteContract => ({
+    method: 'GET',
+    path: `/v1/admin/pricing/${path}`,
+    summary: `One page of the ${what}, newest first, continued by cursor`,
+    permission: 'pricing:read',
+    request: { query },
+    responses: { 200: page, 400: problemSchema, ...SIGNED_IN_REFUSALS },
+  })),
+  {
+    method: 'POST',
+    path: '/v1/admin/pricing/promotions',
+    summary:
+      'Create a scheduled offer below the regular price, not overlapping another (audited)',
+    permission: 'pricing:write',
+    request: { headers: mutationHeaders, body: promotionCreateSchema },
+    responses: {
+      201: promotionSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/pricing/promotions/:id',
+    summary: 'Change or retire a scheduled offer (audited)',
+    permission: 'pricing:write',
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: promotionPatchSchema,
+    },
+    responses: {
+      200: promotionSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/pricing/coupons',
+    summary: 'Create a discount coupon with a unique code (audited)',
+    permission: 'pricing:write',
+    request: { headers: mutationHeaders, body: couponCreateSchema },
+    responses: {
+      201: couponSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/pricing/coupons/:id',
+    summary:
+      'Change or retire a discount coupon; its code never changes (audited)',
+    permission: 'pricing:write',
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: couponPatchSchema,
+    },
+    responses: {
+      200: couponSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 085 T2.4: an offer or a coupon is retired, never erased.
+  ...[
+    '/v1/admin/pricing/promotions',
+    '/v1/admin/pricing/promotions/:id',
+    '/v1/admin/pricing/coupons',
+    '/v1/admin/pricing/coupons/:id',
+  ].map((path): RouteContract => ({
+    method: 'DELETE',
+    path,
+    summary: 'Refused: an offer or a coupon is retired, never erased',
+    permission: 'public',
+    request: {},
+    responses: { 405: problemSchema },
+  })),
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: 'GET',

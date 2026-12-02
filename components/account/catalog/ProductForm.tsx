@@ -16,10 +16,12 @@ import {
   listFacets,
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
+import type { Locale } from '@/app/i18n';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../../ui/Field';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
+import { PriceWithVat } from './PriceWithVat';
 import { FIELD, textOf } from './formHelpers';
 import { imagesOf, type Photo, PhotoList, photosInRange } from './PhotoList';
 
@@ -179,6 +181,7 @@ function guided(
  * @param onSaved - Called with the confirmation once the API accepted the write.
  * @param onCancel - Called to go back to the list.
  * @param inventoryHref - Address of the inventory, or none when the account may not open it.
+ * @param locale - Language of the page, for the VAT breakdown of the price (FC 085).
  */
 export function ProductForm({
   texts,
@@ -186,12 +189,14 @@ export function ProductForm({
   onSaved,
   onCancel,
   inventoryHref = null,
+  locale = 'es-MX',
 }: Readonly<{
   texts: CatalogTexts;
   product: AdminProduct | null;
   onSaved: (message: string) => void;
   onCancel: () => void;
   inventoryHref?: string | null;
+  locale?: Locale;
 }>) {
   const t = texts.products;
   const submitText =
@@ -342,18 +347,12 @@ export function ProductForm({
               </div>
             </EnglishDisclosure>
           </fieldset>
-          {guided(texts, 'priceMxn', t.priceMxn, (control) => (
-            <input
-              {...control}
-              name="price"
-              type="number"
-              required
-              min={0.01}
-              step={0.01}
-              defaultValue={product ? product.priceMxnCents / 100 : undefined}
-              className={FIELD}
-            />
-          ))}
+          <PriceWithVat
+            texts={texts}
+            label={t.priceMxn}
+            initialCents={product?.priceMxnCents}
+            locale={locale}
+          />
           {product === null ? (
             guided(texts, 'stockField', t.stockField, (control) => (
               <input

@@ -105,7 +105,7 @@ describe('judgeBatch (FC 027 T2.1: the batch is judged as a whole)', () => {
 });
 
 describe('purgeSandboxOrders (FC 027 T2.1)', () => {
-  it('locks every test order, then deletes children first: events, lines, orders', async () => {
+  it('locks every test order, then deletes children first: events, lines, the coupon uses back, orders', async () => {
     const fake = fakeDb([candidate(1), candidate(2)]);
     const outcome = await purgeSandboxOrders(
       fake.db,
@@ -135,6 +135,20 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
         params: [[1, 2]],
       },
     ]);
+    // FC 085 T2.3: before the orders go, their coupons get back every use they had, never below 0.
+    const back = fake.statements.findIndex(({ sql }) =>
+      sql.startsWith('UPDATE coupons c JOIN')
+    );
+    expect(fake.statements[back].params).toEqual([[1, 2]]);
+    expect(fake.statements[back].sql).toContain(
+      "status IN ('RESERVED', 'COMMITTED')"
+    );
+    expect(fake.statements[back].sql).toContain('GREATEST(0,');
+    expect(back).toBeLessThan(
+      fake.statements.findIndex(({ sql }) =>
+        sql.startsWith('DELETE FROM orders')
+      )
+    );
   });
 
   it('counts only the units of paid or refunded orders as sold', async () => {

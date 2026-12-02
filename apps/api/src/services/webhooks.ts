@@ -24,6 +24,7 @@ import type {
 } from './paymentPort';
 import { settleSavedCards } from './accountPaymentMethods';
 import { lockOrderProducts, recordSale } from './inventoryLedger';
+import { commitCoupon } from './pricing';
 import { enqueueMail } from './outbox';
 import { applyRefund, decideRefund } from './refundFsm';
 import { isReturnRefund } from './returnsService';
@@ -324,6 +325,8 @@ function settleOrder(
     // FC 066 T1.2: a recorded event that moves a pending order to PAID queues its confirmation, in
     // this same transaction (T2.4). A repeated delivery returned above, so it queues nothing (T2.1).
     if (status === STATUS.PENDING && row.nextStatusId === STATUS.PAID) {
+      // FC 085 T2.3: the coupon's use, reserved at checkout, is now spent for good.
+      await commitCoupon(tx, order.id);
       await enqueueMail(tx, { type: 'ORDER_CONFIRMED', orderId: order.id });
     }
     return { status: row.httpStatus, code: row.code };

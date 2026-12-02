@@ -557,6 +557,10 @@
       "currencyNote": "Prices in Mexican pesos (MXN).",
       "usdReference": "≈ {usd}",
       "fxNote": "US dollar reference at Banxico's FIX exchange rate of {date} ({rate} MXN per USD). You pay in Mexican pesos."
+    },
+    "offer": {
+      "badge": "Sale",
+      "regularPrice": "Regular price {price}"
     }
   },
   "cart": {
@@ -957,7 +961,8 @@
       "security": "Security",
       "privacy": "Privacy",
       "payment-methods": "Payment methods",
-      "inventory": "Inventory"
+      "inventory": "Inventory",
+      "pricing": "Promotions"
     },
     "orders": {
       "loading": "Loading orders…",
@@ -1185,6 +1190,13 @@
         "descriptionEs": "Description in Spanish",
         "descriptionEn": "Description in English",
         "priceMxn": "Price with VAT (MXN)",
+        "vatCalc": {
+          "breakdown": "Tax breakdown (16% VAT included): Base {base} + VAT {tax} = {total}",
+          "grossLabel": "Calculate from pre-VAT price (optional)",
+          "grossDescription": "Enter the price before VAT in MXN to compute the net price with 16% VAT.",
+          "grossExample": "1000",
+          "applyGross": "Apply net price ({net})"
+        },
         "stockField": "Stock",
         "reservedNote": "Reserved by pending orders: {n}. Stock cannot drop below it.",
         "discipline": "Discipline",
@@ -1865,6 +1877,10 @@
         "inventory": {
           "name": "Inventory & Ledger",
           "description": "Stock per product, stock-ins, shrinkage, adjustments, and immutable movement ledger."
+        },
+        "pricing": {
+          "name": "Pricing & promotions",
+          "description": "Scheduled product offers and discount coupons."
         }
       }
     },
@@ -2723,6 +2739,73 @@
         "RATE_LIMITED": "Too many requests in one minute. Wait a moment and try again.",
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
         "GENERIC": "Could not complete the inventory operation. Please try again."
+      }
+    },
+    "pricing": {
+      "title": "Pricing & promotions",
+      "intro": "Manage scheduled product offers and discount coupons.",
+      "tabs": {
+        "promotions": "Scheduled offers",
+        "coupons": "Coupons"
+      },
+      "activeOnly": "Active only",
+      "newPromo": "New offer",
+      "newCoupon": "New coupon",
+      "retire": "Retire",
+      "reactivate": "Reactivate",
+      "edit": "Edit",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "emptyPromos": "There are no offers yet.",
+      "emptyCoupons": "There are no coupons yet.",
+      "saved": "Changes saved.",
+      "skuLabel": "Product SKU",
+      "skuDescription": "Exact SKU code of the product on offer.",
+      "skuExample": "YEK-MOCH-01",
+      "promoPriceLabel": "Offer price (MXN with VAT)",
+      "promoPriceDescription": "Must be lower than the product's regular price.",
+      "promoPriceExample": "1490",
+      "regularPrice": "Regular price {price}",
+      "startsAtLabel": "Start date & time (Mexico City time)",
+      "startsAtDescription": "Start date and time in Mexico City time (stored in UTC).",
+      "startsAtExample": "2026-12-05T00:00",
+      "endsAtLabel": "End date & time (Mexico City time)",
+      "endsAtDescription": "Must be later than the start time (Mexico City time).",
+      "endsAtExample": "2026-12-31T23:59",
+      "codeLabel": "Coupon code",
+      "codeDescription": "Capital letters, digits, dash or underscore (3 to 32 characters).",
+      "codeExample": "WELCOME10",
+      "typeLabel": "Discount type",
+      "typeDescription": "Choose a percentage (1–90%) or a fixed amount in pesos.",
+      "typeExample": "Percentage",
+      "typePercent": "Percentage (%)",
+      "typeFixed": "Fixed amount (MXN)",
+      "valueLabel": "Discount value",
+      "valueDescription": "Whole percentage (1–90) or MXN pesos, by type.",
+      "valueExample": "10",
+      "minSubtotalLabel": "Minimum item purchase (MXN)",
+      "minSubtotalDescription": "0 if no minimum is required.",
+      "minSubtotalExample": "500",
+      "maxDiscountLabel": "Discount cap in MXN (optional)",
+      "maxDiscountDescription": "Leave empty for no cap.",
+      "maxDiscountExample": "300",
+      "maxUsesLabel": "Total usage limit (optional)",
+      "maxUsesDescription": "Leave empty for unlimited uses.",
+      "maxUsesExample": "100",
+      "maxUsesPerCustomerLabel": "Uses per customer (optional)",
+      "maxUsesPerCustomerDescription": "Leave empty to not limit per buyer.",
+      "maxUsesPerCustomerExample": "1",
+      "errors": {
+        "PRICING_FORBIDDEN": "You do not have permission to change pricing and promotions.",
+        "PROMO_PRICE_NOT_LOWER": "The offer price must be lower than the product's regular price.",
+        "PROMO_OVERLAP_REJECT": "Another active offer for this product overlaps those dates.",
+        "INVALID_WINDOW": "The end must be later than the start.",
+        "COUPON_CODE_EXISTS": "A coupon with that code already exists.",
+        "PRODUCT_NOT_FOUND": "No product has that SKU.",
+        "INVALID_CURSOR": "The pagination cursor is invalid. Returned to the first page.",
+        "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
+        "GENERIC": "The change could not be saved. Check the fields and try again."
       }
     },
     "cursorPager": {

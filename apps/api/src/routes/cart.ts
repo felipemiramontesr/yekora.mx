@@ -36,6 +36,8 @@ import type { ShippingRateProvider } from '../services/shippingPort';
 export const cartQuoteRequestSchema = z.strictObject({
   items: cartLinesSchema,
   destination: destinationSchema.optional(),
+  /** FC 085: a coupon to try on the items; a refused one comes back with its reason (200). */
+  couponCode: z.string().max(64).optional(),
 });
 
 /** Title of each T1.1 rejection; the code itself travels as the problem detail. */
@@ -84,11 +86,11 @@ export function registerCartRoutes(app: FastifyInstance, deps: CartDeps): void {
             )
           );
       }
-      const { items, destination } = body.data;
+      const { items, destination, couponCode } = body.data;
       const rate = await deps.rate();
       if (destination === undefined) {
         return cartQuoteSchema.parse(
-          await quoteCart(deps.db, items, rate, language.data)
+          await quoteCart(deps.db, items, rate, language.data, couponCode)
         );
       }
       const result = await quoteCartToDestination(
@@ -97,7 +99,8 @@ export function registerCartRoutes(app: FastifyInstance, deps: CartDeps): void {
         rate,
         language.data,
         destination,
-        deps.shipping
+        deps.shipping,
+        couponCode
       );
       if (!result.ok) {
         return reply

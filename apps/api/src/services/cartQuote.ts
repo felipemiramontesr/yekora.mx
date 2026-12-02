@@ -24,9 +24,15 @@
  *
  * @module
  */
+import {
+  type AppliedCoupon,
+  COUPON_CODE_PATTERN,
+  normalizeCouponCode,
+} from '../../../../lib/account/pricingTypes';
 import { splitVat, usdCents } from '../lib/money';
 import type { Db } from './db';
 import type { CurrentRate } from './exchangeRate';
+import { type CouponRow, judgeCoupon, readCoupon } from './pricing';
 import type { ShippingRateProvider } from './shippingPort';
 
 /** Stock below this is reported as low (FC 009 T1.2). */
@@ -46,7 +52,10 @@ interface QuoteRow {
   slug: string;
   name_es: string;
   name_en: string;
+  /** What the buyer pays now: the offer in force (FC 085), or the regular price. */
   price_mxn_cents: number;
+  /** The regular price; the same as the price without an offer. */
+  regular_price_mxn_cents?: number;
   stock: number;
   weight_grams: number;
   length_mm: number;
@@ -68,6 +77,8 @@ interface QuotedLine {
   name: string | null;
   quantity: number;
   unitPriceMxnCents: number | null;
+  /** FC 085: the regular price an offer in force lowers; absent without one. */
+  regularUnitPriceMxnCents?: number;
   lineTotalMxnCents: number | null;
   lineBaseMxnCents: number | null;
   lineTaxMxnCents: number | null;
@@ -115,6 +126,9 @@ interface CartQuote {
     totalMxnCents: number;
     /** Units across purchasable lines. */
     totalItems: number;
+    /** FC 085: present when a coupon was given. */
+    discountMxnCents?: number;
+    coupon?: AppliedCoupon;
     referenceUsdCents: number | null;
     exchangeRate: CurrentRate | null;
   };
@@ -155,6 +169,7 @@ function quoteLine(
     };
   }
   const unit = Number(row.price_mxn_cents);
+  const regular = Number(row.regular_price_mxn_cents ?? unit);
   const stock = Number(row.stock);
   const total = unit * line.quantity;
   const { base, tax } = splitVat(total);
@@ -170,6 +185,7 @@ function quoteLine(
       name: lang === 'en' ? row.name_en : row.name_es,
       quantity: line.quantity,
       unitPriceMxnCents: unit,
+      ...(regular > unit && { regularUnitPriceMxnCents: regular }),
       lineTotalMxnCents: total,
       lineBaseMxnCents: base,
       lineTaxMxnCents: tax,
@@ -182,14 +198,57 @@ function quoteLine(
   };
 }
 
+/** A coupon the buyer typed, with the row read for it (undefined when it does not exist). */
+interface TypedCoupon {
+  code: string;
+  row: CouponRow | undefined;
+}
+
+/**
+ * The items after a coupon (FC 085 T1.2, T1.3, T0.1): the discount comes off the items total,
+ * which is split again with the same VAT rule, so base + tax still equals the total.
+ */
+function withCoupon(
+  items: { base: number; tax: number; total: number },
+  coupon: TypedCoupon | undefined
+): {
+  items: { base: number; tax: number; total: number };
+  applied?: AppliedCoupon;
+} {
+  if (coupon === undefined) return { items };
+  const judgment = judgeCoupon(coupon.row, items.total, null);
+  if (!judgment.ok) {
+    return {
+      items,
+      applied: {
+        code: coupon.code,
+        refusal: judgment.refusal,
+        discountMxnCents: 0,
+        clippedToFloor: false,
+      },
+    };
+  }
+  const total = items.total - judgment.discountMxnCents;
+  return {
+    items: { ...splitVat(total), total },
+    applied: {
+      code: judgment.code,
+      refusal: null,
+      discountMxnCents: judgment.discountMxnCents,
+      clippedToFloor: judgment.clippedToFloor,
+    },
+  };
+}
+
 /**
  * Builds the quote from the products read (pure: no database).
  *
  * @param lines - Requested lines, in the browser's order.
- * @param rows - Active products found for those SKUs.
+ * @param rows - Active products found for those SKUs, at their effective price.
  * @param rate - Current FIX, or null.
  * @param lang - Language of the product names.
  * @param shipping - Priced shipment, or null without a destination.
+ * @param coupon - The coupon typed (FC 085), or undefined.
  * @returns Lines in request order, totals over purchasable lines plus shipping, and warnings.
  */
 function buildQuote(
@@ -197,7 +256,8 @@ function buildQuote(
   rows: readonly QuoteRow[],
   rate: CurrentRate | null,
   lang: 'es-MX' | 'en',
-  shipping: ShippingLine = null
+  shipping: ShippingLine = null,
+  coupon?: TypedCoupon
 ): CartQuote {
   const bySku = new Map(rows.map((row) => [row.sku, row]));
   const items: QuotedLine[] = [];
@@ -223,7 +283,15 @@ function buildQuote(
       summary.totalItems += quoted.quantity;
     }
   }
-  const totalMxnCents = summary.totalMxnCents + (shipping?.total ?? 0);
+  const { items: net, applied } = withCoupon(
+    {
+      base: summary.subtotalMxnCents,
+      tax: summary.taxMxnCents,
+      total: summary.totalMxnCents,
+    },
+    coupon
+  );
+  const totalMxnCents = net.total + (shipping?.total ?? 0);
   // An empty total has no reference: the cart shows nothing to convert.
   const fix = rate ? Number(rate.rate) : null;
   const referenceUsdCents =
@@ -231,19 +299,23 @@ function buildQuote(
   return {
     items,
     summary: {
-      itemsBaseMxnCents: summary.subtotalMxnCents,
-      itemsTaxMxnCents: summary.taxMxnCents,
-      itemsTotalMxnCents: summary.totalMxnCents,
+      itemsBaseMxnCents: net.base,
+      itemsTaxMxnCents: net.tax,
+      itemsTotalMxnCents: net.total,
       shippingCode: shipping?.code ?? null,
       shippingBaseMxnCents: shipping?.base ?? null,
       shippingTaxMxnCents: shipping?.tax ?? null,
       shippingTotalMxnCents: shipping?.total ?? null,
       serviceable: shipping?.code !== 'UNSERVICEABLE_DESTINATION',
       freeShippingRemainingMxnCents: shipping?.remaining ?? null,
-      subtotalMxnCents: summary.subtotalMxnCents + (shipping?.base ?? 0),
-      taxMxnCents: summary.taxMxnCents + (shipping?.tax ?? 0),
+      subtotalMxnCents: net.base + (shipping?.base ?? 0),
+      taxMxnCents: net.tax + (shipping?.tax ?? 0),
       totalMxnCents,
       totalItems: summary.totalItems,
+      ...(applied !== undefined && {
+        discountMxnCents: applied.discountMxnCents,
+        coupon: applied,
+      }),
       referenceUsdCents,
       exchangeRate: rate,
     },
@@ -258,28 +330,59 @@ async function readProducts(
 ): Promise<QuoteRow[]> {
   if (lines.length === 0) return [];
   return db.query<QuoteRow>(
-    'SELECT p.sku, p.slug, p.name_es, p.name_en, p.price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
+    'SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
     [lines.map((line) => line.sku)]
   );
 }
 
 /**
+ * Reads the coupon a buyer typed (FC 085). A code that cannot exist once normalized is not
+ * looked up: it reads as not found.
+ *
+ * @param db - Database port.
+ * @param typed - The code as typed, or undefined.
+ * @returns The coupon and its row, or undefined without a code.
+ */
+async function typedCoupon(
+  db: Pick<Db, 'query'>,
+  typed: string | undefined
+): Promise<TypedCoupon | undefined> {
+  if (typed === undefined) return undefined;
+  const code = normalizeCouponCode(typed);
+  return {
+    code,
+    row: COUPON_CODE_PATTERN.test(code)
+      ? await readCoupon(db, code)
+      : undefined,
+  };
+}
+
+/**
  * Quotes a cart against the catalog, products only (no destination: shipping null). Inactive
  * products, or products whose discipline is retired, read as unavailable, exactly as
- * the catalog hides them.
+ * the catalog hides them. Every line is at its effective price (FC 085).
  *
  * @param db - Database port.
  * @param lines - Validated lines (unique SKUs).
  * @param rate - Current FIX, or null.
  * @param lang - Language of the product names.
+ * @param couponCode - The coupon typed (FC 085), or undefined.
  */
 export async function quoteCart(
   db: Db,
   lines: readonly RequestedLine[],
   rate: CurrentRate | null,
-  lang: 'es-MX' | 'en'
+  lang: 'es-MX' | 'en',
+  couponCode?: string
 ): Promise<CartQuote> {
-  return buildQuote(lines, await readProducts(db, lines), rate, lang);
+  return buildQuote(
+    lines,
+    await readProducts(db, lines),
+    rate,
+    lang,
+    null,
+    await typedCoupon(db, couponCode)
+  );
 }
 
 /** Why a quote with a destination is refused (T1.1 rows with HTTP 400). */
@@ -296,6 +399,8 @@ type DestinationRejection = 'EMPTY_OR_UNAVAILABLE_CART' | 'INVALID_DESTINATION';
  * @param lang - Language of the product names.
  * @param destination - State code (ISO 3166-2:MX without MX-) and optional postal code.
  * @param provider - Source of shipping rates.
+ * @param couponCode - The coupon typed (FC 085), or undefined: free shipping is judged on the
+ *   items after it.
  * @returns The quote, or the T1.1 rejection when the cart or the state cannot be quoted.
  */
 export async function quoteCartToDestination(
@@ -304,12 +409,14 @@ export async function quoteCartToDestination(
   rate: CurrentRate | null,
   lang: 'es-MX' | 'en',
   destination: { stateCode: string; postalCode?: string },
-  provider: ShippingRateProvider
+  provider: ShippingRateProvider,
+  couponCode?: string
 ): Promise<
   { ok: true; quote: CartQuote } | { ok: false; code: DestinationRejection }
 > {
   const rows = await readProducts(db, lines);
-  const products = buildQuote(lines, rows, rate, lang);
+  const coupon = await typedCoupon(db, couponCode);
+  const products = buildQuote(lines, rows, rate, lang, null, coupon);
   // V: at least one line and every line purchasable now; checked before the destination.
   if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
     return { ok: false, code: 'EMPTY_OR_UNAVAILABLE_CART' };
@@ -349,5 +456,8 @@ export async function quoteCartToDestination(
         total: 0,
         remaining: null,
       };
-  return { ok: true, quote: buildQuote(lines, rows, rate, lang, shipping) };
+  return {
+    ok: true,
+    quote: buildQuote(lines, rows, rate, lang, shipping, coupon),
+  };
 }

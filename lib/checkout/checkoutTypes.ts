@@ -77,6 +77,11 @@ export const checkoutRequestSchema = z.strictObject({
   savePaymentMethod: z.boolean().optional(),
   /** Total with shipping the buyer saw, MXN cents: compared, never charged. */
   expectedTotalMxnCents: z.number().int().nonnegative(),
+  /**
+   * FC 085: the coupon the buyer applied in the cart, judged again here under lock. A coupon
+   * that no longer applies refuses the checkout with its reason: never a silent full price.
+   */
+  couponCode: z.string().max(64).optional(),
 });
 
 /** A validated checkout request. */

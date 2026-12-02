@@ -28,6 +28,7 @@ import {
   checkoutRequestSchema,
   PAYMENT_METHOD_CODES,
 } from '../../../../lib/checkout/checkoutTypes';
+import type { CouponRefusal } from '../../../../lib/account/pricingTypes';
 import { stateOfPostalCode } from '../../../../lib/cart/postalRanges';
 import type { CheckoutSecrets, PaymentsConfig } from '../config';
 import { createAddress } from './accountAddresses';
@@ -44,6 +45,12 @@ import type { Db, Transactional, TxQuery } from './db';
 import type { CurrentRate } from './exchangeRate';
 import { enqueueMail } from './outbox';
 import type { PaymentMethodCode, PaymentProcessorPort } from './paymentPort';
+import {
+  judgeCoupon,
+  lockCoupon,
+  releaseCoupons,
+  reserveCoupon,
+} from './pricing';
 import type { StripeCardsPort } from './stripeAdapter';
 import { ensureCustomer } from './stripeCustomer';
 import type { ShippingRateProvider } from './shippingPort';
@@ -86,7 +93,8 @@ type RefusalCode =
   | 'EMPTY_OR_UNAVAILABLE_CART'
   | 'UNSERVICEABLE_DESTINATION'
   | 'PRICE_CHANGED'
-  | 'INSUFFICIENT_STOCK';
+  | 'INSUFFICIENT_STOCK'
+  | CouponRefusal;
 
 /** Outcome of one checkout attempt. */
 type CheckoutOutcome =
@@ -113,8 +121,9 @@ function affected(result: unknown): number {
 }
 
 /**
- * Releases every pending reservation whose time is up: the orders become EXPIRED and their
- * units leave `reserved_stock`, in one transaction that locks exactly those orders.
+ * Releases every pending reservation whose time is up: the orders become EXPIRED, their units
+ * leave `reserved_stock` and their coupons give the use back (FC 085 T2.3), in one transaction
+ * that locks exactly those orders.
  *
  * @param db - Database with transactions.
  * @param now - Current time.
@@ -139,6 +148,7 @@ export async function expireOverdueOrders(
       'UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1',
       [ids]
     );
+    await releaseCoupons(tx, ids);
     // FC 066 T2.4: each expired order queues its notice in the same transaction as its change.
     await Promise.all(
       ids.map((orderId) => enqueueMail(tx, { type: 'ORDER_EXPIRED', orderId }))
@@ -149,6 +159,13 @@ export async function expireOverdueOrders(
 
 /** Reserves every line or none (T1.2 I); throws to roll the transaction back. */
 class InsufficientStock extends Error {}
+
+/** A coupon that no longer applies under lock (FC 085 T1.3); rolls the transaction back. */
+class CouponRefused extends Error {
+  constructor(readonly refusal: CouponRefusal | 'PRICE_CHANGED') {
+    super(refusal);
+  }
+}
 
 async function reserveLines(
   tx: TxQuery,
@@ -190,6 +207,7 @@ async function cancelOrder(db: Transactional, orderId: number): Promise<void> {
       'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
       [orderId]
     );
+    await releaseCoupons(tx, [orderId]);
     await enqueueMail(tx, { type: 'ORDER_CANCELLED', orderId });
   });
 }
@@ -257,7 +275,8 @@ async function price(
       stateCode: request.address.stateCode,
       postalCode: request.address.postalCode,
     },
-    deps.shipping
+    deps.shipping,
+    request.couponCode
   );
   if (!quoted.ok) {
     return refuse(
@@ -267,10 +286,12 @@ async function price(
         : 'INVALID_SHIPPING_ADDRESS'
     ) as Refusal;
   }
-  const { shippingCode, totalMxnCents } = quoted.quote.summary;
+  const { shippingCode, totalMxnCents, coupon } = quoted.quote.summary;
   if (shippingCode !== 'STANDARD_RATE' && shippingCode !== 'FREE_SHIPPING') {
     return refuse(400, 'UNSERVICEABLE_DESTINATION') as Refusal;
   }
+  // FC 085: a coupon that does not apply refuses with its reason, never a silent full price.
+  if (coupon?.refusal) return refuse(409, coupon.refusal) as Refusal;
   if (totalMxnCents !== request.expectedTotalMxnCents) {
     return refuse(409, 'PRICE_CHANGED') as Refusal;
   }
@@ -290,6 +311,40 @@ interface NewOrder {
   locale: 'es-MX' | 'en';
 }
 
+/**
+ * FC 085 T2.3: the coupon of a checkout, judged again under lock after the products, so two
+ * buyers racing for its last use cannot both have it. The discount must be the one quoted;
+ * otherwise the total changed under the buyer and the checkout is refused.
+ *
+ * @returns The coupon to reserve, or null without one.
+ */
+async function lockedCoupon(
+  tx: TxQuery,
+  quote: Quote,
+  emailHmacHex: string
+): Promise<{ couponId: number; code: string; discount: number } | null> {
+  const quoted = quote.summary.coupon;
+  if (quoted === undefined) return null;
+  // A quoted coupon carries its discount, and a coupon is never erased (T2.4): the code that
+  // was quoted is still there to lock.
+  const discount = quote.summary.discountMxnCents as number;
+  const locked = (await lockCoupon(
+    tx,
+    quoted.code,
+    emailHmacHex
+  )) as NonNullable<Awaited<ReturnType<typeof lockCoupon>>>;
+  const judgment = judgeCoupon(
+    locked.row,
+    quote.summary.itemsTotalMxnCents + discount,
+    locked.customerUses
+  );
+  if (!judgment.ok) throw new CouponRefused(judgment.refusal);
+  if (judgment.discountMxnCents !== discount) {
+    throw new CouponRefused('PRICE_CHANGED');
+  }
+  return { couponId: judgment.couponId, code: judgment.code, discount };
+}
+
 /** T1.2 I and the order itself, in one transaction: every line reserved, or nothing kept. */
 async function persist(
   deps: CheckoutDeps,
@@ -302,11 +357,20 @@ async function persist(
   const summary = quote.summary;
   const seal = (field: PiiField, value: string) =>
     encryptPii(secrets.piiKey, order.orderNumber, field, value);
+  const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
   try {
     return await deps.db.transaction(async (tx) => {
+      // FC 085 T2.3: with a coupon, the products are locked first, in one fixed order.
+      if (summary.coupon !== undefined) {
+        await tx.query(
+          'SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
+          [request.items.map((line) => line.sku)]
+        );
+      }
       const productIds = await reserveLines(tx, request.items);
+      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString('hex'));
       const inserted = await tx.query(
-        'INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?',
+        'INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?',
         [
           order.orderNumber,
           order.userId,
@@ -322,16 +386,27 @@ async function persist(
           seal('customer_email', customer.email),
           seal('customer_phone', customer.phone),
           seal('shipping_address', JSON.stringify(address)),
-          emailHmac(secrets.emailPepper, customer.email),
+          buyerHmac,
           tokenHash(secrets.tokenPepper, order.accessToken),
           order.now,
           order.expiresAt,
           deps.payments.mode === 'sandbox' ? 1 : 0,
           order.locale,
+          coupon?.couponId ?? null,
+          coupon?.code ?? null,
+          coupon?.discount ?? 0,
           address.stateCode,
         ]
       );
       const id = (inserted as unknown as { insertId: number }).insertId;
+      if (coupon !== null) {
+        await reserveCoupon(tx, {
+          couponId: coupon.couponId,
+          orderId: id,
+          emailHmacHex: buyerHmac.toString('hex'),
+          discountMxnCents: coupon.discount,
+        });
+      }
       // FC 051 T1.4: a signed-in buyer who asked to keep the address typed here gets it in their
       // book. The order keeps its own sealed copy either way (T2.5); a full book, or a postal code
       // that is not in the state it was typed with, saves nothing and never refuses the payment.
@@ -375,6 +450,9 @@ async function persist(
   } catch (error) {
     if (error instanceof InsufficientStock) {
       return refuse(409, 'INSUFFICIENT_STOCK') as Refusal;
+    }
+    if (error instanceof CouponRefused) {
+      return refuse(409, error.refusal) as Refusal;
     }
     throw error;
   }

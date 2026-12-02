@@ -100,6 +100,11 @@ const INVENTORY = [
   '├── /v1/admin/pos/products (GET, HEAD)',
   '├── /v1/admin/pos/checkout (POST)',
   '├── /v1/admin/pos/orders/:order_number/receipt (GET, HEAD)',
+  // FC 085: scheduled offers and coupons (pricing:*); erasing one is a 405.
+  '├── /v1/admin/pricing/promotions (GET, HEAD, POST, DELETE)',
+  '│   └── /:id (PATCH, DELETE)',
+  '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
+  '│   └── /:id (PATCH, DELETE)',
   // FC 072: the roles of the panel «Usuarios, roles y permisos».
   '├── /v1/admin/roles (GET, HEAD, POST)',
   '│   └── /:id (PATCH)',
@@ -322,6 +327,9 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/pos/products (GET, HEAD)',
       '├── /v1/admin/pos/checkout (POST)',
       '├── /v1/admin/pos/orders/:order_number/receipt (GET, HEAD)',
+      // FC 085: scheduled offers and coupons.
+      '├── /v1/admin/pricing/promotions (GET, HEAD, POST, DELETE)',
+      '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
       '├── /v1/admin/roles (GET, HEAD, POST)',
       '├── /v1/admin/returns (GET, HEAD)',
       '├── /v1/admin/invoices/requests (POST, GET, HEAD)',

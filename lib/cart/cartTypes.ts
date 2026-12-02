@@ -10,6 +10,7 @@
  * @module
  */
 import { z } from 'zod';
+import { appliedCouponSchema } from '../account/pricingTypes';
 
 /** localStorage key of the guest cart. Named in the privacy and cookie pages (FC 009). */
 export const CART_STORAGE_KEY = 'yekora_cart_v1';
@@ -65,6 +66,8 @@ export const cartQuoteSchema = z.object({
       name: z.string().nullable(),
       quantity: cents.min(1),
       unitPriceMxnCents: cents.positive().nullable(),
+      /** FC 085: the regular price an offer in force lowers; absent without an offer. */
+      regularUnitPriceMxnCents: cents.positive().optional(),
       lineTotalMxnCents: cents.nonnegative().nullable(),
       lineBaseMxnCents: cents.nonnegative().nullable(),
       lineTaxMxnCents: cents.nonnegative().nullable(),
@@ -96,6 +99,12 @@ export const cartQuoteSchema = z.object({
       taxMxnCents: cents.nonnegative(),
       totalMxnCents: cents.nonnegative(),
       totalItems: cents.nonnegative(),
+      /**
+       * FC 085: present when a coupon was given. The items total is already net of the discount
+       * (and keeps at least $10.00); the coupon says whether it applied and, if not, why.
+       */
+      discountMxnCents: cents.nonnegative().optional(),
+      coupon: appliedCouponSchema.optional(),
       referenceUsdCents: cents.nonnegative().nullable(),
       exchangeRate: z
         .object({ series: z.string(), date: z.string(), rate: z.string() })

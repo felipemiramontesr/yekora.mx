@@ -46,7 +46,8 @@ function counter(options: { shift?: boolean } = {}) {
     if (sql.startsWith("SELECT id FROM pos_shifts WHERE status = 'OPEN'")) {
       return options.shift === false ? [] : [{ id: 4 }];
     }
-    if (sql.startsWith('SELECT id, sku, price_mxn_cents')) {
+    // FC 085: the counter reads each product at its effective price (the offer in force).
+    if (sql.startsWith('SELECT id, sku, COALESCE(')) {
       return state.products.filter((x) => (p[0] as string[]).includes(x.sku));
     }
     if (sql.startsWith('SELECT sku, name_es, name_en')) {

@@ -557,6 +557,10 @@
       "currencyNote": "Precios en pesos mexicanos (MXN).",
       "usdReference": "≈ {usd}",
       "fxNote": "Referencia en dólares con el tipo de cambio FIX de Banxico del {date} ({rate} MXN por USD). El cobro se hace en pesos mexicanos."
+    },
+    "offer": {
+      "badge": "Oferta",
+      "regularPrice": "Precio regular {price}"
     }
   },
   "cart": {
@@ -957,7 +961,8 @@
       "security": "Seguridad",
       "privacy": "Privacidad",
       "payment-methods": "Métodos de pago",
-      "inventory": "Inventario"
+      "inventory": "Inventario",
+      "pricing": "Promociones"
     },
     "orders": {
       "loading": "Cargando pedidos…",
@@ -1185,6 +1190,13 @@
         "descriptionEs": "Descripción en español",
         "descriptionEn": "Descripción en inglés",
         "priceMxn": "Precio con IVA (MXN)",
+        "vatCalc": {
+          "breakdown": "Desglose fiscal (IVA 16% incluido): Base {base} + IVA {tax} = {total}",
+          "grossLabel": "Calcular desde precio sin IVA (opcional)",
+          "grossDescription": "Escribe el precio antes de IVA en pesos para calcular el precio neto con 16%.",
+          "grossExample": "1000",
+          "applyGross": "Aplicar precio neto ({net})"
+        },
         "stockField": "Existencias",
         "reservedNote": "Apartadas por pedidos pendientes: {n}. Las existencias no pueden quedar por debajo.",
         "discipline": "Disciplina",
@@ -1865,6 +1877,10 @@
         "inventory": {
           "name": "Inventario y Kardex",
           "description": "Existencias por producto, entradas, mermas, ajustes e historial inmutable de movimientos."
+        },
+        "pricing": {
+          "name": "Precios y promociones",
+          "description": "Ofertas con vigencia por producto y cupones de descuento."
         }
       }
     },
@@ -2723,6 +2739,73 @@
         "RATE_LIMITED": "Demasiadas solicitudes en un minuto. Espera un momento e inténtalo de nuevo.",
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
         "GENERIC": "No fue posible completar la operación de inventario. Inténtalo de nuevo."
+      }
+    },
+    "pricing": {
+      "title": "Precios y promociones",
+      "intro": "Administra ofertas con vigencia por producto y cupones de descuento.",
+      "tabs": {
+        "promotions": "Ofertas con vigencia",
+        "coupons": "Cupones"
+      },
+      "activeOnly": "Solo activas",
+      "newPromo": "Nueva oferta",
+      "newCoupon": "Nuevo cupón",
+      "retire": "Retirar",
+      "reactivate": "Reactivar",
+      "edit": "Editar",
+      "save": "Guardar",
+      "saving": "Guardando…",
+      "cancel": "Cancelar",
+      "emptyPromos": "No hay ofertas registradas.",
+      "emptyCoupons": "No hay cupones registrados.",
+      "saved": "Cambios guardados.",
+      "skuLabel": "SKU del producto",
+      "skuDescription": "Código SKU exacto del producto en oferta.",
+      "skuExample": "YEK-MOCH-01",
+      "promoPriceLabel": "Precio de oferta (MXN con IVA)",
+      "promoPriceDescription": "Debe ser menor al precio regular del producto.",
+      "promoPriceExample": "1490",
+      "regularPrice": "Precio regular {price}",
+      "startsAtLabel": "Inicio de vigencia (hora de México)",
+      "startsAtDescription": "Fecha y hora de inicio en hora de Ciudad de México (se guarda en UTC).",
+      "startsAtExample": "2026-12-05T00:00",
+      "endsAtLabel": "Fin de vigencia (hora de México)",
+      "endsAtDescription": "Debe ser posterior al inicio (hora de Ciudad de México).",
+      "endsAtExample": "2026-12-31T23:59",
+      "codeLabel": "Código del cupón",
+      "codeDescription": "Mayúsculas, números, guion o guion bajo (3 a 32 caracteres).",
+      "codeExample": "BIENVENIDA10",
+      "typeLabel": "Tipo de descuento",
+      "typeDescription": "Elige porcentaje (1–90%) o monto fijo en pesos.",
+      "typeExample": "Porcentaje",
+      "typePercent": "Porcentaje (%)",
+      "typeFixed": "Monto fijo (MXN)",
+      "valueLabel": "Valor del descuento",
+      "valueDescription": "Porcentaje entero (1–90) o pesos MXN según el tipo.",
+      "valueExample": "10",
+      "minSubtotalLabel": "Compra mínima en artículos (MXN)",
+      "minSubtotalDescription": "0 si no requiere monto mínimo.",
+      "minSubtotalExample": "500",
+      "maxDiscountLabel": "Tope de descuento en MXN (opcional)",
+      "maxDiscountDescription": "Déjalo vacío si no tiene tope.",
+      "maxDiscountExample": "300",
+      "maxUsesLabel": "Límite total de usos (opcional)",
+      "maxUsesDescription": "Déjalo vacío para usos ilimitados.",
+      "maxUsesExample": "100",
+      "maxUsesPerCustomerLabel": "Usos por cliente (opcional)",
+      "maxUsesPerCustomerDescription": "Déjalo vacío si no limita por comprador.",
+      "maxUsesPerCustomerExample": "1",
+      "errors": {
+        "PRICING_FORBIDDEN": "No tienes permiso para cambiar precios y promociones.",
+        "PROMO_PRICE_NOT_LOWER": "El precio de oferta debe ser menor al precio regular del producto.",
+        "PROMO_OVERLAP_REJECT": "Ya hay otra oferta activa de este producto en esas fechas.",
+        "INVALID_WINDOW": "El fin de la vigencia debe ser posterior a su inicio.",
+        "COUPON_CODE_EXISTS": "Ya existe un cupón con ese código.",
+        "PRODUCT_NOT_FOUND": "No hay un producto con ese SKU.",
+        "INVALID_CURSOR": "El cursor de paginación no es válido. Volvimos al inicio de la lista.",
+        "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
+        "GENERIC": "No fue posible guardar el cambio. Revisa los datos e inténtalo de nuevo."
       }
     },
     "cursorPager": {

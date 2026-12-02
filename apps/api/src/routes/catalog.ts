@@ -65,6 +65,24 @@ function presentProperties(
   }));
 }
 
+/**
+ * The price of a product as the store shows it (FC 085): what the buyer pays now and, while an
+ * offer is in force, the regular price it lowers and when it ends.
+ */
+function priceOf(row: ProductRow, fix: number | null) {
+  const price = Number(row.effective_price_mxn_cents);
+  const regular = Number(row.price_mxn_cents);
+  const onOffer = price < regular && row.promo_ends_at !== null;
+  return {
+    priceMxnCents: price,
+    priceUsdCents: usdCents(price, fix),
+    regularPriceMxnCents: onOffer ? regular : null,
+    promoEndsAt: onOffer
+      ? new Date(row.promo_ends_at as Date).toISOString()
+      : null,
+  };
+}
+
 /** Product as the API returns it, in one language. */
 function present(
   row: ProductRow,
@@ -83,8 +101,7 @@ function present(
     brand: row.brand,
     brandName: row.brand_name,
     properties: presentProperties(properties, language),
-    priceMxnCents: Number(row.price_mxn_cents),
-    priceUsdCents: usdCents(Number(row.price_mxn_cents), fix),
+    ...priceOf(row, fix),
     inStock: Number(row.stock) > 0,
     allowsReturn: Number(row.allows_return) === 1,
   };

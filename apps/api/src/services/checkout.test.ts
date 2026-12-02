@@ -52,11 +52,36 @@ interface Order {
   expiresAt: Date;
   reference: string | null;
 }
+/** The coupon of the in-memory store, as `coupons` holds it. */
+interface CouponState {
+  id: number;
+  code: string;
+  discount_type: 'PERCENT' | 'FIXED_MXN';
+  discount_value: number;
+  min_subtotal_mxn_cents: number;
+  max_discount_mxn_cents: number | null;
+  max_uses: number | null;
+  max_uses_per_customer: number | null;
+  used_count: number;
+  is_active: number;
+  in_window: number;
+}
+
 interface State {
   products: Product[];
   orders: Order[];
   /** The orders whose lines copied `allows_return` (FC 071 T0.1). */
   copied: number[];
+  /** Orders whose coupon use was given back (FC 085 T2.3). */
+  released: number[];
+  /** The one coupon of the store (FC 085), or none. */
+  coupon: CouponState | null;
+  /** Uses of the coupon by the buyer not released yet. */
+  customerUses: number;
+  /** coupon_redemptions inserted: their parameters. */
+  redemptions: unknown[][];
+  /** Statements that locked the products of a checkout in one fixed order (FC 085 T2.3). */
+  productLocks: unknown[][];
   items: {
     orderId: number;
     productId: number;
@@ -101,6 +126,11 @@ function memoryDb(
     ],
     orders: [],
     copied: [],
+    released: [],
+    coupon: null,
+    customerUses: 0,
+    redemptions: [],
+    productLocks: [],
     items: [],
     methods: [
       { code: 'CARD', id: 1, hold: 60, active: true },
@@ -289,6 +319,51 @@ function memoryDb(
       'UPDATE products p JOIN order_items i',
       ([id]) => {
         release([id as number]);
+        return { affectedRows: 1 };
+      },
+    ],
+    // FC 085 T2.3: an order that leaves gives its coupon's use back (none in these orders).
+    [
+      'UPDATE coupons c JOIN',
+      ([ids]) => {
+        state.released.push(...(ids as number[]));
+        return { affectedRows: 0 };
+      },
+    ],
+    [
+      "UPDATE coupon_redemptions SET status = 'RELEASED'",
+      () => ({ affectedRows: 0 }),
+    ],
+    // FC 085: the coupon, read for the quote and locked for the order.
+    [
+      'SELECT id, code',
+      ([code]) =>
+        state.coupon !== null && state.coupon.code === code
+          ? [{ ...state.coupon }]
+          : [],
+    ],
+    [
+      'SELECT COUNT(*) AS n FROM coupon_redemptions',
+      () => [{ n: String(state.customerUses) }],
+    ],
+    [
+      'SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
+      (p) => {
+        state.productLocks.push(p);
+        return [];
+      },
+    ],
+    [
+      'UPDATE coupons SET used_count = used_count + 1',
+      () => {
+        (state.coupon as CouponState).used_count += 1;
+        return { affectedRows: 1 };
+      },
+    ],
+    [
+      'INSERT INTO coupon_redemptions',
+      (p) => {
+        state.redemptions.push(p);
         return { affectedRows: 1 };
       },
     ],
@@ -635,12 +710,16 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
     expect((p[15] as Buffer).equals(tokenHash(TOKEN_PEPPER, accessToken))).toBe(
       true
     );
-    expect(p.slice(16, 21)).toEqual([
+    expect(p.slice(16, 24)).toEqual([
       NOW,
       new Date(NOW.getTime() + 60 * MIN),
       1,
       // FC 067 T2.4: the language of the page the buyer bought from goes with the order.
       'es-MX',
+      // FC 085: no coupon, so no coupon and no discount.
+      null,
+      null,
+      0,
       'ZAC',
     ]);
     // No plain personal data anywhere in the row.
@@ -728,8 +807,8 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
     const outcome = await createCheckout(deps(db), body(), 'en');
     expect(outcome.ok).toBe(true);
     const params = state().orders[0].params as unknown[];
-    // is_test (sandbox), then the locale, then the state code of the zone lookup.
-    expect(params.slice(18, 21)).toEqual([1, 'en', 'ZAC']);
+    // is_test (sandbox), then the locale, the coupon (none) and the state code of the zone lookup.
+    expect(params.slice(18, 24)).toEqual([1, 'en', null, null, 0, 'ZAC']);
   });
 
   it('does not touch an order that left PENDING while the processor was failing', async () => {
@@ -1031,5 +1110,104 @@ describe('T1.1 · CheckoutCustomerBindingGate(U, M) (FC 060)', () => {
     expect(outcome).toMatchObject({ ok: true });
     expect(request.customerId).toBeUndefined();
     expect(state.links).toEqual({});
+  });
+});
+
+describe('a checkout with a coupon (FC 085 T1.2, T1.3, T2.3)', () => {
+  const VERANO = (over: Partial<CouponState> = {}): CouponState => ({
+    id: 5,
+    code: 'VERANO10',
+    discount_type: 'PERCENT',
+    discount_value: 10,
+    min_subtotal_mxn_cents: 0,
+    max_discount_mxn_cents: null,
+    max_uses: 2,
+    max_uses_per_customer: 1,
+    used_count: 0,
+    is_active: 1,
+    in_window: 1,
+    ...over,
+  });
+  // 10 % of the tent (18 500) off the items, shipping unchanged: 166 500 + 15 000.
+  const withCoupon = (over: Record<string, unknown> = {}) =>
+    body({ couponCode: 'verano10', expectedTotalMxnCents: 181500, ...over });
+
+  it('locks the products first, then the coupon, and reserves one use with the order', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO() });
+    const outcome = await createCheckout(deps(db), withCoupon(), 'es-MX');
+    expect(outcome).toMatchObject({
+      ok: true,
+      session: { totalMxnCents: 181500 },
+    });
+    expect(state().productLocks).toEqual([[['TENT']]]);
+    const params = state().orders[0].params as unknown[];
+    expect(params.slice(3, 10)).toEqual([
+      143534, 22966, 166500, 12931, 2069, 15000, 181500,
+    ]);
+    expect(params.slice(20, 23)).toEqual([5, 'VERANO10', 18500]);
+    expect(state().coupon?.used_count).toBe(1);
+    expect(state().redemptions).toEqual([
+      [5, 1, expect.stringMatching(/^[0-9a-f]{64}$/), 18500],
+    ]);
+  });
+
+  it('refuses a coupon that does not apply with its reason, reserving nothing', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO({ is_active: 0 }) });
+    expect(await createCheckout(deps(db), withCoupon(), 'es-MX')).toEqual(
+      refused(409, 'COUPON_INACTIVE')
+    );
+    expect(state().orders).toEqual([]);
+    expect(state().products[0].reserved).toBe(0);
+  });
+
+  it('refuses the buyer who already spent their use, judged under lock', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO(), customerUses: 1 });
+    expect(await createCheckout(deps(db), withCoupon(), 'es-MX')).toEqual(
+      refused(409, 'COUPON_CUSTOMER_LIMIT_REACHED')
+    );
+    expect(state().orders).toEqual([]);
+    expect(state().products[0].reserved).toBe(0);
+  });
+
+  it('loses the last use to a buyer who got it first: refused, and its stock rolled back', async () => {
+    const { db, state } = memoryDb(
+      { coupon: VERANO({ max_uses: 1 }) },
+      {
+        beforeReserve: (_s, outside) =>
+          outside((x) => {
+            (x.coupon as CouponState).used_count = 1;
+          }),
+      }
+    );
+    expect(await createCheckout(deps(db), withCoupon(), 'es-MX')).toEqual(
+      refused(409, 'COUPON_USAGE_LIMIT_REACHED')
+    );
+    expect(state().orders).toEqual([]);
+    expect(state().products[0].reserved).toBe(0);
+    expect(state().redemptions).toEqual([]);
+  });
+
+  it('refuses a discount that changed between the quote and the lock (PRICE_CHANGED)', async () => {
+    const { db } = memoryDb(
+      { coupon: VERANO() },
+      {
+        beforeReserve: (_s, outside) =>
+          outside((x) => {
+            (x.coupon as CouponState).discount_value = 20;
+          }),
+      }
+    );
+    expect(await createCheckout(deps(db), withCoupon(), 'es-MX')).toEqual(
+      refused(409, 'PRICE_CHANGED')
+    );
+  });
+
+  it('gives the use back when the processor fails and the order is cancelled', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO() });
+    const failing = deps(db, { processors: { STRIPE: processor(true).port } });
+    expect(await createCheckout(failing, withCoupon(), 'es-MX')).toEqual(
+      refused(503, 'SERVICE_UNAVAILABLE')
+    );
+    expect(state().released).toEqual([1]);
   });
 });

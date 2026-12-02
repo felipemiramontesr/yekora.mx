@@ -63,6 +63,11 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
   };
   const sql: string[] = [];
   const handlers: [string, (p: unknown[]) => unknown][] = [
+    // FC 085 T2.3: a paid order spends its coupon's use (none in these orders).
+    [
+      "UPDATE coupon_redemptions SET status = 'COMMITTED'",
+      () => ({ affectedRows: 0 }),
+    ],
     [
       'SELECT id FROM payment_events',
       ([processorId, eventId]) =>

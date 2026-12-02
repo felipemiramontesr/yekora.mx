@@ -54,6 +54,12 @@ const itemSchema = z.object({
     .default([]),
   priceMxnCents: z.number().int().positive(),
   priceUsdCents: z.number().int().nonnegative().nullable(),
+  /**
+   * While an offer is in force (FC 085): the regular price it lowers and when it ends, in UTC.
+   * Null without one; a snapshot or an API from before offers has neither.
+   */
+  regularPriceMxnCents: z.number().int().positive().nullable().optional(),
+  promoEndsAt: z.string().nullable().optional(),
   inStock: z.boolean(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: z.boolean().default(true),

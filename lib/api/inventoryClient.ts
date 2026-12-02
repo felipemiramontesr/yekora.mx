@@ -18,7 +18,7 @@ import {
   type MovementType,
   stockPageSchema,
 } from '@/lib/account/inventoryTypes';
-import { sessionRequest, type TransportFailure } from './http';
+import { sessionRequest, type TransportFailure, withQuery } from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -53,14 +53,9 @@ function list<T>(
   schema: z.ZodType<T>,
   fetchImpl: typeof fetch
 ) {
-  const given = Object.entries(filters).filter(
-    (entry): entry is [string, string] => Boolean(entry[1])
-  );
-  const query =
-    given.length > 0 ? `?${new URLSearchParams(given).toString()}` : '';
   return sessionRequest(
     fetchImpl,
-    `${path}${query}`,
+    withQuery(path, filters),
     { method: 'GET', headers: { Accept: 'application/json' } },
     TIMEOUT_MS,
     schema,

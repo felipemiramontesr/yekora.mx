@@ -173,6 +173,12 @@ export function purgeSandboxOrders(
     if (!dryRun) {
       await tx.query('DELETE FROM payment_events WHERE order_id IN (?)', [ids]);
       await tx.query('DELETE FROM order_items WHERE order_id IN (?)', [ids]);
+      // FC 085 T2.3: the uses of a coupon by these orders go with them (cascade), so each coupon
+      // gets them back first; otherwise its limit would stay spent by orders that never existed.
+      await tx.query(
+        "UPDATE coupons c JOIN (SELECT coupon_id, COUNT(*) AS n FROM coupon_redemptions WHERE order_id IN (?) AND status IN ('RESERVED', 'COMMITTED') GROUP BY coupon_id) r ON r.coupon_id = c.id SET c.used_count = GREATEST(0, CAST(c.used_count AS SIGNED) - r.n)",
+        [ids]
+      );
       await tx.query('DELETE FROM orders WHERE id IN (?) AND is_test = 1', [
         ids,
       ]);
