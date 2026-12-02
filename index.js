@@ -103518,7 +103518,9 @@ var PERMISSIONS = [
   "invoices:upload",
   "invoices:request",
   "inventory:read",
-  "inventory:write"
+  "inventory:write",
+  "pricing:read",
+  "pricing:write"
 ];
 function isPrivileged(roles) {
   return roles.some((role) => role !== "customer");
@@ -129884,7 +129886,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "baa444f244f610555ec129de3cf567d3fb85584f" : void 0;
+var sha = true ? "f289b7e42f66d73f0bf5776e9e7328e417d9c482" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
