@@ -222,3 +222,57 @@ describe('023, the inventory ledger (FC 084 T2.9)', () => {
     );
   });
 });
+
+describe('025, scheduled offers and coupons (FC 085 F0, T2.7)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('025_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('can run twice: it only creates what is missing', () => {
+    for (const table of [
+      'product_promotions',
+      'coupons',
+      'coupon_redemptions',
+    ]) {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table} (`);
+    }
+    expect(sql.match(/ADD (COLUMN|INDEX)(?! IF NOT EXISTS)/g)).toBeNull();
+    expect(sql).toContain(
+      'ADD CONSTRAINT fk_orders_coupon FOREIGN KEY IF NOT EXISTS'
+    );
+    expect(sql.match(/INSERT INTO permissions|INSERT INTO role_/g)).toBeNull();
+  });
+
+  it('keeps the money rules the API relies on in the database itself', () => {
+    expect(sql).toContain('CHECK (promo_price_mxn_cents > 0)');
+    expect(sql).toContain(
+      "discount_type = 'PERCENT' AND discount_value BETWEEN 1 AND 90"
+    );
+    expect(sql).toContain('CHECK (max_uses IS NULL OR used_count <= max_uses)');
+    expect(sql).toContain(
+      "CHECK (status IN ('RESERVED', 'COMMITTED', 'RELEASED'))"
+    );
+    expect(sql.match(/CHECK \(ends_at > starts_at\)/g)).toHaveLength(2);
+  });
+
+  it('lets a sandbox purge take an order with its use of a coupon, and nothing else go silently', () => {
+    expect(sql).toMatch(
+      /FOREIGN KEY \(order_id\)\s+REFERENCES orders \(id\) ON DELETE CASCADE/
+    );
+    expect(sql.match(/ON DELETE CASCADE/g)).toHaveLength(1);
+  });
+
+  it('unlinks the orders from their coupon before dropping the tables on the way down', () => {
+    const down = readFileSync('migrations/025_down.sql', 'utf8');
+    expect(
+      down.indexOf('DROP FOREIGN KEY IF EXISTS fk_orders_coupon')
+    ).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS coupons'));
+    expect(
+      down.indexOf('DROP TABLE IF EXISTS coupon_redemptions')
+    ).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS coupons'));
+  });
+});
