@@ -13,9 +13,11 @@ import { fill, formatMoney } from '@/lib/catalog/format';
 import { ORDER_STATUS_CODES } from '@/lib/checkout/checkoutTypes';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { FormAlert, failureText } from './AccountForms';
+import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
 import { OrderInvoiceRequest } from './OrderInvoiceRequest';
 import { OrderReturnRequest } from './OrderReturnRequest';
+import { OrderReviewResolution } from './OrderReviewResolution';
 
 /** The texts the order views read. */
 interface OrderTexts {
@@ -370,6 +372,7 @@ export function OrderDetailView({
   backHref,
   onBack,
   canManage = false,
+  canPrepareRefund = false,
   email = '',
 }: Readonly<{
   scope: OrderScope;
@@ -380,6 +383,8 @@ export function OrderDetailView({
   onBack: () => void;
   /** Whether the account holds `orders:manage`: the panel then shows the fulfillment (FC 068). */
   canManage?: boolean;
+  /** Whether the account also holds `returns:prepare`: it may prepare a review's refund (FC 086). */
+  canPrepareRefund?: boolean;
   /** The account's e-mail, offered for its invoices (FC 077). */
   email?: string;
 }>) {
@@ -447,6 +452,22 @@ export function OrderDetailView({
           texts={account.fiscal}
           exampleLabel={account.exampleLabel}
           email={email}
+        />
+      )}
+      {load.kind === 'ready' && scope === 'account' && (
+        <OrderCancelAction
+          order={load.data}
+          texts={account.orders.cancel}
+          onDone={() => setReload((count) => count + 1)}
+        />
+      )}
+      {load.kind === 'ready' && canManage && (
+        <OrderReviewResolution
+          order={load.data}
+          texts={account.fulfillment}
+          exampleLabel={account.exampleLabel}
+          canPrepareRefund={canPrepareRefund}
+          onDone={() => setReload((count) => count + 1)}
         />
       )}
       {load.kind === 'ready' && canManage && (

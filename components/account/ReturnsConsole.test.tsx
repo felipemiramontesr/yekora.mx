@@ -117,6 +117,20 @@ describe('board of returns (FC 073 F1)', () => {
     expect(screen.getByText(/Las piezas vuelven al inventario/)).toBeTruthy();
   });
 
+  it('names the refund of a late payment prepared from a review (FC 086 F2)', async () => {
+    await open([
+      request({
+        reason: 'LATE_PAYMENT',
+        status: 'PREPARED',
+        items: [],
+        refundMxnCents: 20000,
+        restock: false,
+      }),
+    ]);
+    expect(screen.getByText(t.reasons.LATE_PAYMENT)).toBeTruthy();
+    expect(screen.getByText(/Reembolso preparado: \$200\.00 MXN/)).toBeTruthy();
+  });
+
   it('suggests the net paid of a request from an order with a coupon (FC 085 T2.8)', async () => {
     api.list.mockResolvedValue(
       page([request({ suggestedNetMxnCents: 166500 }), request({ id: 8 })])

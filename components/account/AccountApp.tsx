@@ -746,6 +746,7 @@ function Dashboard({
           canManage={
             scope === 'admin' && user.permissions.includes('orders:manage')
           }
+          canPrepareRefund={user.permissions.includes('returns:prepare')}
         />
       )}
       {isOrders && !view.orderNumber && (

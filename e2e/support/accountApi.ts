@@ -950,6 +950,8 @@ export async function mockAccountApi(
     enrollment?: boolean;
     /** The order is already delivered, two days ago, so the buyer may ask for a return (FC 073). */
     delivered?: boolean;
+    /** Where the order starts: waiting for its payment or in review, PAID by default (FC 086). */
+    orderStatus?: 'PENDING_PAYMENT' | 'NEEDS_REVIEW';
     /** The board of returns starts with a request to prepare and one prepared by someone else (FC 073). */
     seedReturns?: boolean;
     /** The security of the account, shared by the pages given the same object (FC 079). */
@@ -975,7 +977,10 @@ export async function mockAccountApi(
   const persona = options.persona ?? options.signedIn ?? 'buyer';
   const staffRows = staffAccounts();
   const roleRows = staffRoles();
-  const fulfillment = newFulfillment(options.delivered ? 'DELIVERED' : null);
+  const fulfillment = newFulfillment(
+    options.delivered ? 'DELIVERED' : null,
+    options.orderStatus
+  );
   const returns = newReturns(options.seedReturns === true);
   const inventory = newInventory();
   const pricing: Pricing = { coupons: [], answered: new Map() };
@@ -1092,7 +1097,10 @@ export async function mockAccountApi(
           : problem(route, 403, 'PERMISSION_DENIED');
       }
       // FC 068: staff who only read orders may not operate them.
-      if (/\/(prepare|ship|deliver)$/.test(path) && user !== 'owner') {
+      if (
+        /\/(prepare|ship|deliver|resolve-review)$/.test(path) &&
+        user !== 'owner'
+      ) {
         return problem(route, 403, 'PERMISSION_DENIED');
       }
       return user === 'staff' || user === 'owner'
@@ -1226,6 +1234,9 @@ function answerAccount(
   if (/^\/v1\/account\/orders\/[^/]+\/returns$/.test(path)) {
     return answerReturnRequest(route, world.fulfillment, world.returns);
   }
+  if (/^\/v1\/account\/orders\/[^/]+\/cancel$/.test(path)) {
+    return answerExit(route, world.fulfillment, 'cancel');
+  }
   return answerOrders(route, world.fulfillment, world.returns);
 }
 
@@ -1277,16 +1288,20 @@ function answerOrders(
   const path = new URL(request.url()).pathname;
   if (path.endsWith('/orders')) {
     return json(route, 200, {
-      items: [{ ...SUMMARY, fulfillment: parcel.step }],
+      items: [{ ...SUMMARY, status: parcel.status, fulfillment: parcel.step }],
       nextCursor: null,
       hasMore: false,
       limit: 20,
     });
   }
+  if (path.endsWith('/resolve-review'))
+    return answerExit(route, parcel, 'review');
   const step = /\/(prepare|ship|deliver)$/.exec(path)?.[1];
   if (step === undefined) {
     return json(route, 200, {
       ...DETAIL,
+      status: parcel.status,
+      paidAt: parcel.status === 'PAID' ? DETAIL.paidAt : null,
       lines: DETAIL.lines.map((line) => ({
         ...line,
         returnedQuantity: returns?.asked ?? 0,
@@ -1318,8 +1333,58 @@ function answerOrders(
   return json(route, 200, { orderNumber: E2E_ORDER, ...parcel.view() });
 }
 
+/**
+ * The exits of an order (FC 086), in the order the API admits them: the buyer cancels one that
+ * waits for its payment, and an operator settles one in review, as paid or with its refund
+ * prepared once for a second operator.
+ */
+function answerExit(
+  route: Route,
+  parcel: Fulfillment,
+  exit: 'cancel' | 'review'
+) {
+  const request = route.request();
+  if (!request.headers()['idempotency-key']) {
+    return problem(route, 400, 'IDEMP_KEY_MISSING');
+  }
+  const waiting = exit === 'cancel' ? 'PENDING_PAYMENT' : 'NEEDS_REVIEW';
+  if (parcel.status !== waiting)
+    return problem(route, 409, 'ORDER_STATUS_CONFLICT');
+  if (exit === 'cancel') {
+    parcel.status = 'CANCELLED';
+    return json(route, 200, {
+      orderNumber: E2E_ORDER,
+      status: 'CANCELLED',
+      fulfillment: null,
+    });
+  }
+  if (parcel.refundPrepared) {
+    return problem(route, 409, 'REVIEW_REFUND_ALREADY_PREPARED');
+  }
+  const body = request.postDataJSON() as { resolution?: string };
+  if (body.resolution === 'approve_paid') {
+    parcel.status = 'PAID';
+    return json(route, 200, {
+      orderNumber: E2E_ORDER,
+      status: 'PAID',
+      fulfillment: null,
+    });
+  }
+  parcel.refundPrepared = true;
+  return json(route, 200, {
+    orderNumber: E2E_ORDER,
+    status: 'NEEDS_REVIEW',
+    returnId: 9,
+    refundMxnCents: SUMMARY.totalMxnCents,
+  });
+}
+
 /** The fulfillment of the one order of the interceptor, kept while a test runs (FC 068). */
 interface Fulfillment {
+  /** Where the order stands; PAID unless a test starts it elsewhere (FC 086). */
+  status: 'PAID' | 'PENDING_PAYMENT' | 'NEEDS_REVIEW' | 'CANCELLED';
+  /** Whether the refund of its review was prepared already (FC 086). */
+  refundPrepared: boolean;
   step: 'PREPARING' | 'SHIPPED' | 'DELIVERED' | null;
   carrier: string | null;
   trackingNumber: string | null;
@@ -1336,8 +1401,13 @@ interface Fulfillment {
 }
 
 /** A fresh fulfillment: nothing has happened to the order. */
-function newFulfillment(initial: Fulfillment['step'] = null): Fulfillment {
+function newFulfillment(
+  initial: Fulfillment['step'] = null,
+  status: Fulfillment['status'] = 'PAID'
+): Fulfillment {
   const parcel: Fulfillment = {
+    status,
+    refundPrepared: false,
     step: initial,
     carrier: null,
     trackingNumber: null,

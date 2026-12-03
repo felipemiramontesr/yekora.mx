@@ -13,20 +13,29 @@ import { fill } from '@/lib/catalog/format';
 import { TextField } from '../ui/TextField';
 
 /** `account.fulfillment` texts. */
-type FulfillmentTexts = Messages['account']['fulfillment'];
+export type FulfillmentTexts = Messages['account']['fulfillment'];
 
 /** What the panel says after an action. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
+export type Note = { kind: 'ok' | 'error'; text: string } | null;
 
-/** The message of a refusal: the panel names each code; anything else is generic. */
-function failureText(texts: FulfillmentTexts, reason: FulfillmentFailure) {
+/**
+ * The message of a refusal: the panel names each code; anything else is generic.
+ *
+ * @param texts - `account.fulfillment` texts.
+ * @param reason - Why the request gave no usable answer.
+ * @returns The sentence to show.
+ */
+export function failureText(
+  texts: FulfillmentTexts,
+  reason: FulfillmentFailure
+): string {
   return reason in texts.errors
     ? texts.errors[reason as keyof FulfillmentTexts['errors']]
     : texts.errors.unknown;
 }
 
 /** The button of a step. */
-const BUTTON =
+export const BUTTON =
   'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
 
 /**

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { deliverOrder, prepareOrder, shipOrder } from './fulfillmentClient';
+import {
+  deliverOrder,
+  prepareOrder,
+  resolveOrderReview,
+  shipOrder,
+} from './fulfillmentClient';
 
 const NUMBER = 'YEK-2026-AB12CD34';
 const RESULT = {
@@ -107,6 +112,60 @@ describe('order fulfillment client (FC 068 F1)', () => {
     await shipOrder(NUMBER, { carrier: 'DHL', trackingNumber: '1' });
     await deliverOrder(NUMBER);
     expect(spy).toHaveBeenCalledTimes(3);
+    spy.mockRestore();
+  });
+});
+
+describe('the resolution of an order in review (FC 086 F2)', () => {
+  const INPUT = { resolution: 'approve_paid' as const, note: 'Pago visto' };
+  const PAID = { orderNumber: NUMBER, status: 'PAID', fulfillment: null };
+
+  it('posts the decision as JSON with the key it is given', async () => {
+    const fetchImpl = answering(200, PAID);
+    await expect(
+      resolveOrderReview(NUMBER, INPUT, 'key-1', fetchImpl)
+    ).resolves.toEqual({ ok: true, data: PAID });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(
+      `https://apiv1.yekora.mx/v1/admin/orders/${NUMBER}/resolve-review`
+    );
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      body: JSON.stringify(INPUT),
+    });
+    expect(init?.headers).toMatchObject({
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'key-1',
+    });
+  });
+
+  it('reads a prepared refund, and names the refusals of a review', async () => {
+    const refund = {
+      orderNumber: NUMBER,
+      status: 'NEEDS_REVIEW',
+      returnId: 7,
+      refundMxnCents: 20000,
+    };
+    await expect(
+      resolveOrderReview(NUMBER, INPUT, 'k', answering(200, refund))
+    ).resolves.toEqual({ ok: true, data: refund });
+    for (const code of [
+      'INSUFFICIENT_STOCK',
+      'REVIEW_REFUND_ALREADY_PREPARED',
+    ]) {
+      await expect(
+        resolveOrderReview(NUMBER, INPUT, 'k', answering(409, { detail: code }))
+      ).resolves.toEqual({ ok: false, reason: code });
+    }
+  });
+
+  it('uses the global fetch by default', async () => {
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify(PAID), { status: 200 }));
+    await resolveOrderReview(NUMBER, INPUT, 'k');
+    expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
 });

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
 import {
+  cancelAccountOrder,
   confirm,
   enroll,
   forgetDevice,
@@ -36,6 +37,7 @@ import {
 import {
   deliverOrder,
   prepareOrder,
+  resolveOrderReview,
   shipOrder,
 } from '@/lib/api/fulfillmentClient';
 import { listPaymentMethods } from '@/lib/api/paymentMethodsClient';
@@ -59,6 +61,7 @@ vi.mock('@/lib/api/accountClient', () => ({
   logout: vi.fn(),
   listOrders: vi.fn(),
   readOrder: vi.fn(),
+  cancelAccountOrder: vi.fn(),
   forgotPassword: vi.fn(),
   resetPassword: vi.fn(),
   checkReset: vi.fn(),
@@ -90,6 +93,7 @@ vi.mock('@/lib/api/fulfillmentClient', () => ({
   prepareOrder: vi.fn(),
   shipOrder: vi.fn(),
   deliverOrder: vi.fn(),
+  resolveOrderReview: vi.fn(),
 }));
 
 vi.mock('@/lib/api/invoiceClient', async (original) => ({
@@ -1086,6 +1090,53 @@ describe('account area · tracking and fulfillment of an order (FC 068 F1, T2.3)
     await screen.findByText(account.orders.carrier);
     expect(
       screen.queryByRole('region', { name: account.fulfillment.title })
+    ).toBeNull();
+  });
+
+  it('lets the buyer cancel an order waiting for its payment, and re-reads it (FC 086 F2)', async () => {
+    globalThis.history.replaceState(null, '', `/cuenta/${ORDER}/`);
+    api.me.mockResolvedValue(ok(BUYER));
+    api.readOrder
+      .mockResolvedValueOnce(ok(DETAIL))
+      .mockResolvedValue(ok({ ...DETAIL, status: 'CANCELLED' }));
+    vi.mocked(cancelAccountOrder).mockResolvedValue(
+      ok({ orderNumber: ORDER, status: 'CANCELLED', fulfillment: null })
+    );
+    renderApp();
+    const cancel = account.orders.cancel;
+    fireEvent.click(await screen.findByRole('button', { name: cancel.button }));
+    fireEvent.click(screen.getByRole('button', { name: cancel.confirm }));
+    await waitFor(() => expect(api.readOrder).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(cancel.done)).toBeTruthy();
+  });
+
+  it('gives a manager with returns:prepare the resolution of a review, and re-reads the order (FC 086 F2)', async () => {
+    globalThis.history.replaceState(null, '', `/cuenta/panel/${ORDER}/`);
+    api.me.mockResolvedValue(
+      ok({
+        ...MANAGER,
+        permissions: [...MANAGER.permissions, 'returns:prepare'],
+      })
+    );
+    const review = { ...DETAIL, status: 'NEEDS_REVIEW' as const };
+    api.readOrder.mockResolvedValue(ok(review));
+    vi.mocked(resolveOrderReview).mockResolvedValue(
+      ok({
+        orderNumber: ORDER,
+        status: 'NEEDS_REVIEW',
+        returnId: 3,
+        refundMxnCents: 1000,
+      })
+    );
+    renderApp();
+    const texts = account.fulfillment.review;
+    fireEvent.change(await screen.findByLabelText(texts.noteLabel), {
+      target: { value: 'Pidió su dinero' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: texts.prepareRefund }));
+    await waitFor(() => expect(api.readOrder).toHaveBeenCalledTimes(2));
+    expect(
+      screen.queryByRole('button', { name: account.orders.cancel.button })
     ).toBeNull();
   });
 });

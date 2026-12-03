@@ -1023,7 +1023,32 @@
       "result": "Resultado",
       "received": "Recibido",
       "alert": "Requiere revisión",
-      "noChange": "Sin cambio"
+      "noChange": "Sin cambio",
+      "cancel": {
+        "title": "Cancelar este pedido",
+        "intro": "Mientras el pago siga pendiente puedes cancelar el pedido. Si usaste un cupón, volverá a quedar disponible.",
+        "button": "Cancelar pedido",
+        "confirmPrompt": "¿Seguro que deseas cancelar el pedido {number}? Esta acción no se puede deshacer.",
+        "confirm": "Sí, cancelar pedido",
+        "keep": "Mantener pedido",
+        "working": "Cancelando…",
+        "done": "Listo. Tu pedido quedó cancelado y te enviamos un correo de confirmación.",
+        "errors": {
+          "ORDER_STATUS_CONFLICT": "Este pedido ya no puede cancelarse porque cambió de estado. Recarga la página.",
+          "ORDER_NOT_FOUND": "No encontramos ese pedido.",
+          "DATA_DOMAIN_FORBIDDEN": "No encontramos ese pedido.",
+          "ORDER_PAYLOAD_INVALID": "El número de pedido no es válido.",
+          "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+          "ORDER_PAYMENT_ALREADY_SETTLED": "Tu pago ya fue recibido por el procesador, así que este pedido ya no puede cancelarse. Recarga la página en unos segundos.",
+          "ORDER_PROCESSOR_CANCEL_REFUSED": "El procesador de pagos no permitió anular el cobro en este momento. Inténtalo de nuevo o contáctanos.",
+          "PROCESSOR_UNAVAILABLE": "No pudimos comunicarnos con el procesador de pagos para cerrar el cobro. Tu pedido sigue pendiente; inténtalo de nuevo en unos minutos.",
+          "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
+          "offline": "Parece que no tienes conexión.",
+          "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
+          "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
+          "unknown": "No pudimos cancelar el pedido. Inténtalo de nuevo."
+        }
+      }
     },
     "statuses": {
       "PENDING_PAYMENT": "Esperando pago",
@@ -1858,7 +1883,22 @@
         "offline": "Parece que no tienes conexión.",
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
-        "unknown": "Algo falló. Inténtalo de nuevo."
+        "unknown": "Algo falló. Inténtalo de nuevo.",
+        "INSUFFICIENT_STOCK": "No hay existencia disponible suficiente para aprobar este pedido como pagado. Revisa el inventario o márcalo como reembolsado.",
+        "REVIEW_REFUND_ALREADY_PREPARED": "Este pedido ya tiene un reembolso preparado pendiente de confirmación en Devoluciones."
+      },
+      "review": {
+        "title": "Resolver revisión",
+        "intro": "Este pedido recibió un pago tardío o una alerta y requiere decisión manual. Puedes aprobarlo como pagado (descuenta inventario y confirma al comprador) o preparar su reembolso para que un segundo operador lo confirme con doble firma.",
+        "noteLabel": "Nota operativa",
+        "noteField": {
+          "description": "Explica brevemente el motivo de la decisión para la bitácora (entre 5 y 300 caracteres, sin datos personales).",
+          "example": "Pago confirmado en Stripe y existencia verificada en bodega"
+        },
+        "approvePaid": "Aprobar como pagado",
+        "prepareRefund": "Preparar reembolso",
+        "donePaid": "Listo. El pedido quedó «Pagado», se descontó el inventario y se avisó al comprador.",
+        "doneRefundPrepared": "Listo. El reembolso quedó preparado en Devoluciones (#{id}) para que un segundo operador lo confirme y ejecute."
       }
     },
     "adminHub": {

@@ -1023,7 +1023,32 @@
       "result": "Result",
       "received": "Received",
       "alert": "Needs review",
-      "noChange": "No change"
+      "noChange": "No change",
+      "cancel": {
+        "title": "Cancel this order",
+        "intro": "While payment is still pending, you can cancel this order. If you used a coupon, it will become available again.",
+        "button": "Cancel order",
+        "confirmPrompt": "Are you sure you want to cancel order {number}? This action cannot be undone.",
+        "confirm": "Yes, cancel order",
+        "keep": "Keep order",
+        "working": "Cancelling…",
+        "done": "Done. Your order is cancelled and we sent you a confirmation e-mail.",
+        "errors": {
+          "ORDER_STATUS_CONFLICT": "This order can no longer be cancelled because its status changed. Reload the page.",
+          "ORDER_NOT_FOUND": "We could not find that order.",
+          "DATA_DOMAIN_FORBIDDEN": "We could not find that order.",
+          "ORDER_PAYLOAD_INVALID": "The order number is not valid.",
+          "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+          "ORDER_PAYMENT_ALREADY_SETTLED": "Your payment was already received by the processor, so this order can no longer be cancelled. Reload the page in a few seconds.",
+          "ORDER_PROCESSOR_CANCEL_REFUSED": "The payment processor did not allow cancelling the charge right now. Try again or contact us.",
+          "PROCESSOR_UNAVAILABLE": "We could not reach the payment processor to close the charge. Your order is still pending; try again in a few minutes.",
+          "rate_limited": "Too many attempts in a row. Wait a few minutes.",
+          "offline": "You seem to be offline.",
+          "timeout": "The server took too long. Try again.",
+          "invalid": "The server answer could not be read. Try again.",
+          "unknown": "We could not cancel the order. Try again."
+        }
+      }
     },
     "statuses": {
       "PENDING_PAYMENT": "Awaiting payment",
@@ -1858,7 +1883,22 @@
         "offline": "You seem to be offline.",
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
-        "unknown": "Something failed. Try again."
+        "unknown": "Something failed. Try again.",
+        "INSUFFICIENT_STOCK": "There is not enough available stock to approve this order as paid. Check inventory or mark it as refunded.",
+        "REVIEW_REFUND_ALREADY_PREPARED": "This order already has a prepared refund waiting for confirmation in Returns."
+      },
+      "review": {
+        "title": "Resolve review",
+        "intro": "This order received a late payment or an alert and requires a manual decision. You can approve it as paid (deducts inventory and notifies the buyer) or prepare a refund so a second operator confirms it under four-eyes control.",
+        "noteLabel": "Operational note",
+        "noteField": {
+          "description": "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data).",
+          "example": "Payment confirmed in Stripe and warehouse stock verified"
+        },
+        "approvePaid": "Approve as paid",
+        "prepareRefund": "Prepare refund",
+        "donePaid": "Done. The order is now «Paid», inventory was deducted, and the buyer was notified.",
+        "doneRefundPrepared": "Done. The refund is prepared in Returns (#{id}) for a second operator to confirm and execute."
       }
     },
     "adminHub": {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cancelAccountOrder,
   confirm,
   enroll,
   forgetDevice,
@@ -342,6 +343,49 @@ describe('account client (FC 028 F2)', () => {
     await confirm({ challengeId: CHALLENGE, code: '123456' });
     // Sign-up and sign-in stop at the challenge, which this answer does not fit.
     expect(fetchImpl).toHaveBeenCalledTimes(10);
+  });
+});
+
+describe("the buyer's cancellation (FC 086 F2)", () => {
+  const CANCELLED = {
+    orderNumber: ORDER,
+    status: 'CANCELLED',
+    fulfillment: null,
+  };
+
+  it('posts to /cancel with the session cookie and the key it is given, no body', async () => {
+    const fetchImpl = answer(200, CANCELLED);
+    expect(await cancelAccountOrder(ORDER, 'key-1', { fetchImpl })).toEqual({
+      ok: true,
+      data: CANCELLED,
+    });
+    const [url, init] = sent(fetchImpl);
+    expect(url).toBe(
+      `https://apiv1.yekora.mx/v1/account/orders/${ORDER}/cancel`
+    );
+    expect(init).toMatchObject({ method: 'POST', credentials: 'include' });
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toMatchObject({ 'Idempotency-Key': 'key-1' });
+  });
+
+  it.each([
+    [409, 'ORDER_PAYMENT_ALREADY_SETTLED'],
+    [409, 'ORDER_PROCESSOR_CANCEL_REFUSED'],
+    [503, 'PROCESSOR_UNAVAILABLE'],
+    [409, 'ORDER_STATUS_CONFLICT'],
+  ])('names a %i %s', async (status, code) => {
+    const fetchImpl = answer(status, { detail: code });
+    expect(await cancelAccountOrder(ORDER, 'k', { fetchImpl })).toEqual({
+      ok: false,
+      reason: code,
+    });
+  });
+
+  it('uses the browser fetch by default', async () => {
+    const fetchImpl = answer(200, CANCELLED);
+    vi.stubGlobal('fetch', fetchImpl);
+    await cancelAccountOrder(ORDER, 'k');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 

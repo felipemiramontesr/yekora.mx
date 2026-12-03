@@ -1,6 +1,7 @@
 /**
  * Account client (FC 028 F2): what `/cuenta` asks the API. Sign-up, sign-in with the second
- * factor, the session, and the read-only orders of the buyer and of the panel.
+ * factor, the session, and the orders of the buyer and of the panel, which the buyer may cancel
+ * while they wait for their payment (FC 086).
  *
  * Every request carries credentials, so the `__Host-yekora_session` cookie travels to
  * apiv1.yekora.mx (same site, so SameSite=Strict lets it through) and comes back set by the
@@ -24,6 +25,7 @@ import {
   signedInSchema,
 } from '@/lib/account/authTypes';
 import { solveBotChallenge } from '@/lib/account/botSolver';
+import { orderCancelResultSchema } from '@/lib/account/fulfillmentTypes';
 import {
   type OrderDetail,
   orderDetailSchema,
@@ -32,6 +34,7 @@ import {
 import {
   API_URL,
   call,
+  codedRefusal,
   json,
   sessionRequest,
   type TransportFailure,
@@ -388,5 +391,51 @@ export function readOrder(
     orderDetailSchema,
     {},
     options
+  );
+}
+
+/** Refusals of the buyer's cancellation the page explains by name (FC 086 T1.1a, T1.1b). */
+const CANCEL_CODES = [
+  'ORDER_STATUS_CONFLICT',
+  'ORDER_NOT_FOUND',
+  'DATA_DOMAIN_FORBIDDEN',
+  'ORDER_PAYLOAD_INVALID',
+  'SESSION_INVALID_OR_EXPIRED',
+  'ORDER_PAYMENT_ALREADY_SETTLED',
+  'ORDER_PROCESSOR_CANCEL_REFUSED',
+  'PROCESSOR_UNAVAILABLE',
+] as const;
+
+/** Why the buyer's cancellation gave no usable answer. */
+export type CancelFailure =
+  (typeof CANCEL_CODES)[number] | 'rate_limited' | 'unknown' | TransportFailure;
+
+/**
+ * Cancels one of the buyer's orders while it waits for its payment (FC 086): the API closes the
+ * charge at the processor first, and cancels only if it did.
+ *
+ * @param orderNumber - Public order number.
+ * @param idempotencyKey - The key of this cancellation: the same on a retry.
+ * @param options - Injectable fetch.
+ * @returns The cancelled order, or why not.
+ */
+export function cancelAccountOrder(
+  orderNumber: string,
+  idempotencyKey: string,
+  options: ClientOptions = {}
+) {
+  return sessionRequest(
+    options.fetchImpl ?? fetch,
+    `/v1/account/orders/${encodeURIComponent(orderNumber)}/cancel`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+    },
+    TIMEOUT_MS,
+    orderCancelResultSchema,
+    codedRefusal(CANCEL_CODES)
   );
 }
