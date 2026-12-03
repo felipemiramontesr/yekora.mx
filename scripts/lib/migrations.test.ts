@@ -276,3 +276,28 @@ describe('025, scheduled offers and coupons (FC 085 F0, T2.7)', () => {
     ).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS coupons'));
   });
 });
+
+describe('026, the reason of a late payment (FC 086 F0)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('026_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('only widens the check of the reasons, and can run twice', () => {
+    expect(sql).toContain('DROP CONSTRAINT IF EXISTS ck_order_returns_reason');
+    expect(sql).toContain(
+      "CHECK (reason IN ('DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND', 'LATE_PAYMENT'))"
+    );
+    expect(sql).not.toMatch(/CREATE TABLE|ADD COLUMN|INSERT|UPDATE|DELETE/);
+  });
+
+  it('gives back the three reasons of before on the way down', () => {
+    const down = readFileSync('migrations/026_down.sql', 'utf8');
+    expect(down).toContain(
+      "CHECK (reason IN ('DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'))"
+    );
+  });
+});
