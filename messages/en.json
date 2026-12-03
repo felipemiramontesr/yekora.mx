@@ -1884,7 +1884,7 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again.",
-        "INSUFFICIENT_STOCK": "There is not enough available stock to approve this order as paid. Check inventory or mark it as refunded.",
+        "INSUFFICIENT_STOCK": "There is not enough available stock to approve this order as paid. Check inventory or use the “Prepare refund” button.",
         "REVIEW_REFUND_ALREADY_PREPARED": "This order already has a prepared refund waiting for confirmation in Returns."
       },
       "review": {

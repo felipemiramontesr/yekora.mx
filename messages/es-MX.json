@@ -1884,7 +1884,7 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo.",
-        "INSUFFICIENT_STOCK": "No hay existencia disponible suficiente para aprobar este pedido como pagado. Revisa el inventario o márcalo como reembolsado.",
+        "INSUFFICIENT_STOCK": "No hay existencia disponible suficiente para aprobar este pedido como pagado. Revisa el inventario o usa el botón «Preparar reembolso».",
         "REVIEW_REFUND_ALREADY_PREPARED": "Este pedido ya tiene un reembolso preparado pendiente de confirmación en Devoluciones."
       },
       "review": {
