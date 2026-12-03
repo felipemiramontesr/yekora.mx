@@ -236,6 +236,63 @@ export async function commitCoupon(
   );
 }
 
+/** What became of the coupon of a late payment that an operator approved (FC 086 T2.2). */
+interface Recommitted {
+  /** The order had a coupon, and its use is COMMITTED now. */
+  couponRecommitted: boolean;
+  /** The coupon's count grew back: only for a use that had been released, and only with room. */
+  couponCountIncremented: boolean;
+}
+
+/**
+ * Spends for good the coupon of an order paid late and approved by an operator (FC 086 T2.2).
+ * The order expired or was cancelled, so its use was released and the count went down. The use
+ * becomes COMMITTED anyway, since what was charged is charged; the count grows back only while
+ * the coupon has room (`ck_coupons_used`), and otherwise the overrun is left for the audit entry.
+ * The coupon is locked after the order and its products, as every other path does.
+ *
+ * @param tx - The approval's transaction, which holds the order and its products.
+ * @param orderId - The approved order.
+ * @returns Whether there was a coupon and whether its count grew.
+ */
+export async function recommitCoupon(
+  tx: TxQuery,
+  orderId: number
+): Promise<Recommitted> {
+  const [use] = await tx.query<{
+    id: number;
+    coupon_id: number;
+    status: string;
+  }>(
+    'SELECT id, coupon_id, status FROM coupon_redemptions WHERE order_id = ? FOR UPDATE',
+    [orderId]
+  );
+  if (use === undefined) {
+    return { couponRecommitted: false, couponCountIncremented: false };
+  }
+  const [coupon] = await tx.query<{
+    max_uses: number | null;
+    used_count: number;
+  }>('SELECT max_uses, used_count FROM coupons WHERE id = ? FOR UPDATE', [
+    use.coupon_id,
+  ]);
+  const room =
+    coupon.max_uses === null ||
+    Number(coupon.used_count) < Number(coupon.max_uses);
+  const counted = use.status === 'RELEASED' && room;
+  if (counted) {
+    await tx.query(
+      'UPDATE coupons SET used_count = used_count + 1 WHERE id = ?',
+      [use.coupon_id]
+    );
+  }
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE id = ?",
+    [use.id]
+  );
+  return { couponRecommitted: true, couponCountIncremented: counted };
+}
+
 /** Who writes, for the row and its audit entry. */
 interface Actor {
   userId: string;

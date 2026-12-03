@@ -118,9 +118,9 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   // FC 061, FC 084, FC 085: the shipping console, the inventory and the offers and coupons.
   if (/^\/v1\/admin\/(shipping|inventory|pricing)\b/.test(route.path))
     return warehousePermission(route);
-  // FC 068: the three steps of the fulfillment of an order.
+  // FC 068: the three steps of the fulfillment of an order; FC 086: the resolution of a review.
   if (
-    /^\/v1\/admin\/orders\/:order_number\/(prepare|ship|deliver)$/.test(
+    /^\/v1\/admin\/orders\/:order_number\/(prepare|ship|deliver|resolve-review)$/.test(
       route.path
     )
   )

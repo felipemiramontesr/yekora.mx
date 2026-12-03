@@ -25,5 +25,17 @@
       "GET /v1/admin/catalog/products 200.page: removed",
       "GET /v1/admin/catalog/products 200.pageSize: removed"
     ]
+  },
+  {
+    "fc": "086_FC",
+    "date": "2026-12-03",
+    "reason": "The returns board reads the new reason LATE_PAYMENT: the refund an operator prepares for a payment that arrived after its order closed. The only client is this repository and the store is not open to the public (GrayMan in the chat, 2026-12-03; 086_FC Enmienda 3).",
+    "breaks": [
+      "POST /v1/account/orders/{order_number}/returns 201.reason: enum adds LATE_PAYMENT",
+      "GET /v1/admin/returns 200.items[].reason: enum adds LATE_PAYMENT",
+      "POST /v1/admin/returns/pos 201.reason: enum adds LATE_PAYMENT",
+      "POST /v1/admin/returns/{id}/prepare 200.reason: enum adds LATE_PAYMENT",
+      "POST /v1/admin/returns/{id}/confirm 200.reason: enum adds LATE_PAYMENT"
+    ]
   }
 ]

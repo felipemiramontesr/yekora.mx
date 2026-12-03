@@ -192,24 +192,36 @@ async function reserveLines(
 }
 
 /**
- * Cancels an order whose payment session could not be created, returning its stock and queueing
- * its notice in the same transaction (FC 066 T2.4). The notice names no language: the dispatcher
- * reads the account's preference or the order's own (FC 067 T1.1).
+ * Cancels a pending order in the caller's transaction: it becomes CANCELLED, its units leave
+ * `reserved_stock` (no movement of the ledger: a reservation is not stock), its coupon gives the
+ * use back, and its notice is queued with the change (FC 066 T2.4, FC 085 T2.3). The notice names
+ * no language: the dispatcher reads the account's preference or the order's own (FC 067 T1.1).
+ *
+ * @param tx - The caller's transaction.
+ * @param orderId - `orders.id`.
+ * @returns False, changing nothing, when the order was no longer pending.
  */
+export async function cancelPendingOrder(
+  tx: TxQuery,
+  orderId: number
+): Promise<boolean> {
+  const result = await tx.query(
+    'UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1',
+    [orderId]
+  );
+  if (affected(result) !== 1) return false;
+  await tx.query(
+    'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
+    [orderId]
+  );
+  await releaseCoupons(tx, [orderId]);
+  await enqueueMail(tx, { type: 'ORDER_CANCELLED', orderId });
+  return true;
+}
+
+/** Cancels an order whose payment session could not be created. */
 async function cancelOrder(db: Transactional, orderId: number): Promise<void> {
-  await db.transaction(async (tx) => {
-    const result = await tx.query(
-      'UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1',
-      [orderId]
-    );
-    if (affected(result) !== 1) return;
-    await tx.query(
-      'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
-      [orderId]
-    );
-    await releaseCoupons(tx, [orderId]);
-    await enqueueMail(tx, { type: 'ORDER_CANCELLED', orderId });
-  });
+  await db.transaction((tx) => cancelPendingOrder(tx, orderId));
 }
 
 function methodOf(body: unknown): PaymentMethodCode | null {

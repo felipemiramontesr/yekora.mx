@@ -5,10 +5,17 @@
  *
  * The database is an in-memory table of handlers keyed by the start of each statement.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShipRequest } from '../../../../lib/account/fulfillmentTypes';
-import type { TxQuery } from './db';
-import { type FulfillmentStep, transitionOrder } from './ordersFsm';
+import type { Db, TxQuery } from './db';
+import {
+  cancelBuyerOrder,
+  closeBuyerPayment,
+  type FulfillmentStep,
+  resolveOrderReview,
+  transitionOrder,
+} from './ordersFsm';
+import type { CancelOutcome, PaymentProcessorPort } from './paymentPort';
 
 const NOW = new Date('2026-11-22T18:00:00Z');
 const ACTOR = {
@@ -251,5 +258,326 @@ describe('the steps that do not apply (T1.1 C ⊥, T2.1): 409 and nothing writte
     store.order = null;
     await expect(run('prepare')).resolves.toBe('ORDER_NOT_FOUND');
     expect(store.outbox).toEqual([]);
+  });
+});
+
+/**
+ * FC 086 F1 evidence of the two exits (T1.1a, T1.1b, T1.2a, T1.2b, T2.1–T2.3). A scripted database
+ * answers reads by the start of each statement and records every statement, so the tests read
+ * what was written, in which order, and that a refusal wrote nothing. The real SQL runs against
+ * MariaDB in db.integration.test.ts.
+ */
+describe('FC 086: the buyer cancels, an operator settles a review', () => {
+  const BUYER = 'b0000000-0000-4000-8000-000000000002';
+  let sent: { text: string; params: readonly unknown[] }[] = [];
+
+  /** A database that answers the reads in `reads` by prefix and every write as one row changed. */
+  function scripted(reads: Record<string, unknown[]>): TxQuery & Db {
+    sent = [];
+    const query = async <R>(text: string, params: readonly unknown[] = []) => {
+      sent.push({ text, params });
+      const prefix = Object.keys(reads).find((start) => text.startsWith(start));
+      if (prefix !== undefined) return reads[prefix] as R[];
+      return { affectedRows: 1, insertId: 41 } as unknown as R[];
+    };
+    return { query } as TxQuery & Db;
+  }
+  const writes = () =>
+    sent
+      .filter(({ text }) => /^(UPDATE|INSERT)/.test(text))
+      .map(({ text }) => text);
+  const mails = () =>
+    sent
+      .filter(({ text }) => text.startsWith('INSERT INTO outbox_events'))
+      .map(({ params }) => params[0]);
+
+  describe('closeBuyerPayment (T1.1a, and R, U, K of T1.1b)', () => {
+    const ORDER = 'SELECT o.user_id, o.status_id, o.processor_reference';
+    const pending = {
+      user_id: BUYER,
+      status_id: 1,
+      processor_reference: 'cs_test_1',
+      processor_code: 'STRIPE',
+    };
+    const stripe = (answer: () => Promise<CancelOutcome>) => {
+      const cancelSession = vi.fn(answer);
+      return {
+        cancelSession,
+        processors: {
+          STRIPE: { cancelSession } as unknown as PaymentProcessorPort,
+        },
+      };
+    };
+    const close = (
+      order: Record<string, unknown> | undefined,
+      processors: Partial<
+        Record<'STRIPE' | 'MERCADO_PAGO', PaymentProcessorPort>
+      >
+    ) =>
+      closeBuyerPayment(
+        {
+          db: scripted({ [ORDER]: order === undefined ? [] : [order] }),
+          processors,
+        },
+        NUMBER,
+        BUYER
+      );
+
+    it('E = ⊥: an unknown order is ORDER_NOT_FOUND', async () => {
+      await expect(close(undefined, {})).resolves.toBe('ORDER_NOT_FOUND');
+    });
+
+    it('O = ⊥: another account’s order, or a guest purchase, is DATA_DOMAIN_FORBIDDEN', async () => {
+      const { processors, cancelSession } = stripe(async () => 'CANCELLED');
+      for (const owner of ['c0000000-0000-4000-8000-000000000003', null]) {
+        await expect(
+          close({ ...pending, user_id: owner }, processors)
+        ).resolves.toBe('DATA_DOMAIN_FORBIDDEN');
+      }
+      expect(cancelSession).not.toHaveBeenCalled();
+    });
+
+    it('P = ⊥: an order no longer pending goes on without calling the processor', async () => {
+      const { processors, cancelSession } = stripe(async () => 'CANCELLED');
+      await expect(
+        close({ ...pending, status_id: 4 }, processors)
+      ).resolves.toBeNull();
+      expect(cancelSession).not.toHaveBeenCalled();
+    });
+
+    it('R = ⊥: a processor not configured, or one that cannot close, is PROCESSOR_UNAVAILABLE', async () => {
+      await expect(close(pending, {})).resolves.toBe('PROCESSOR_UNAVAILABLE');
+      await expect(
+        close(pending, { STRIPE: {} as PaymentProcessorPort })
+      ).resolves.toBe('PROCESSOR_UNAVAILABLE');
+    });
+
+    it('R = ⊥: a processor that fails to answer is PROCESSOR_UNAVAILABLE', async () => {
+      const { processors } = stripe(async () => {
+        throw new Error('network down');
+      });
+      await expect(close(pending, processors)).resolves.toBe(
+        'PROCESSOR_UNAVAILABLE'
+      );
+    });
+
+    it('K = ⊥: a pending order without a session yet is never cancelled blind', async () => {
+      const { processors, cancelSession } = stripe(async () => 'CANCELLED');
+      await expect(
+        close({ ...pending, processor_reference: null }, processors)
+      ).resolves.toBe('ORDER_PROCESSOR_CANCEL_REFUSED');
+      expect(cancelSession).not.toHaveBeenCalled();
+    });
+
+    it('U and K: what the processor did decides, and it is asked with the session and the order', async () => {
+      const verdicts: [CancelOutcome, string | null][] = [
+        ['CANCELLED', null],
+        ['ALREADY_PAID', 'ORDER_PAYMENT_ALREADY_SETTLED'],
+        ['CANNOT_CANCEL', 'ORDER_PROCESSOR_CANCEL_REFUSED'],
+      ];
+      for (const [outcome, refusal] of verdicts) {
+        const { processors, cancelSession } = stripe(async () => outcome);
+        await expect(close(pending, processors)).resolves.toBe(refusal);
+        expect(cancelSession).toHaveBeenCalledWith('cs_test_1', NUMBER);
+      }
+      // Nothing is written outside the transaction.
+      expect(writes()).toEqual([]);
+    });
+  });
+
+  describe('cancelBuyerOrder (L of T1.1b, T2.1)', () => {
+    const LOCK = 'SELECT id, status_id FROM orders';
+
+    it('L = ⊥: an order that changed in flight is ORDER_STATUS_CONFLICT and nothing is written', async () => {
+      for (const status_id of [2, 3, 4, 6]) {
+        const tx = scripted({ [LOCK]: [{ id: 5, status_id }] });
+        await expect(cancelBuyerOrder(tx, NUMBER, ACTOR)).resolves.toBe(
+          'ORDER_STATUS_CONFLICT'
+        );
+        expect(writes()).toEqual([]);
+      }
+    });
+
+    it('cancels under lock: products locked, reservation and coupon released, notice and audit, no ledger', async () => {
+      const tx = scripted({
+        [LOCK]: [{ id: 5, status_id: 1 }],
+        'SELECT p.id FROM products': [],
+      });
+      await expect(cancelBuyerOrder(tx, NUMBER, ACTOR)).resolves.toEqual({
+        orderNumber: NUMBER,
+        status: 'CANCELLED',
+        fulfillment: null,
+      });
+      expect(sent[0].text).toContain('FOR UPDATE');
+      expect(sent[1].text).toMatch(
+        /^SELECT p\.id FROM products .* ORDER BY p\.id FOR UPDATE$/
+      );
+      expect(writes()[0]).toBe(
+        'UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1'
+      );
+      expect(
+        writes().some((text) => text.includes('reserved_stock - i.quantity'))
+      ).toBe(true);
+      expect(
+        writes().some((text) => text.startsWith('UPDATE coupons c JOIN'))
+      ).toBe(true);
+      expect(
+        writes().some((text) => text.includes('inventory_movements'))
+      ).toBe(false);
+      expect(mails()).toEqual(['ORDER_CANCELLED']);
+      const audit = sent.find(({ text }) =>
+        text.startsWith('INSERT INTO audit_log')
+      );
+      expect(audit?.params).toContain('ORDER_CANCELLED_BY_BUYER');
+      expect(audit?.params).toContain(ACTOR.userId);
+    });
+  });
+
+  describe('resolveOrderReview (T1.2a, T1.2b, T2.2, T2.3)', () => {
+    const LOCK = 'SELECT id, status_id, total_mxn_cents FROM orders';
+    const RETURNS = 'SELECT COUNT(*) AS n FROM order_returns';
+    const SHORT = 'SELECT COUNT(*) AS n FROM order_items';
+    const REDEMPTION = 'SELECT id, coupon_id, status FROM coupon_redemptions';
+    const inReview = { id: 5, status_id: 6, total_mxn_cents: 250000 };
+    const approve = {
+      resolution: 'approve_paid' as const,
+      note: 'Pago confirmado en Stripe',
+    };
+    const refund = {
+      resolution: 'prepare_refund' as const,
+      note: 'Sin piezas: se reembolsa',
+    };
+    const reads = (over: Record<string, unknown[]> = {}) => ({
+      [LOCK]: [inReview],
+      [RETURNS]: [{ n: 0 }],
+      [SHORT]: [{ n: 0 }],
+      [REDEMPTION]: [],
+      'SELECT p.id FROM products': [],
+      ...over,
+    });
+
+    it('E = ⊥ and R = ⊥: an unknown order, or one not in review, changes nothing', async () => {
+      await expect(
+        resolveOrderReview(
+          scripted(reads({ [LOCK]: [] })),
+          NUMBER,
+          approve,
+          ACTOR,
+          NOW
+        )
+      ).resolves.toBe('ORDER_NOT_FOUND');
+      for (const status_id of [1, 2, 4, 5, 9]) {
+        await expect(
+          resolveOrderReview(
+            scripted(reads({ [LOCK]: [{ ...inReview, status_id }] })),
+            NUMBER,
+            refund,
+            ACTOR,
+            NOW
+          )
+        ).resolves.toBe('ORDER_STATUS_CONFLICT');
+        expect(writes()).toEqual([]);
+      }
+    });
+
+    it('N = ⊥: a request in order_returns blocks both resolutions (mutual exclusion)', async () => {
+      for (const input of [approve, refund]) {
+        await expect(
+          resolveOrderReview(
+            scripted(reads({ [RETURNS]: [{ n: '1' }] })),
+            NUMBER,
+            input,
+            ACTOR,
+            NOW
+          )
+        ).resolves.toBe('REVIEW_REFUND_ALREADY_PREPARED');
+        expect(writes()).toEqual([]);
+      }
+    });
+
+    it('S = ⊥: a line without free units is INSUFFICIENT_STOCK and nothing is written', async () => {
+      await expect(
+        resolveOrderReview(
+          scripted(reads({ [SHORT]: [{ n: 1 }] })),
+          NUMBER,
+          approve,
+          ACTOR,
+          NOW
+        )
+      ).resolves.toBe('INSUFFICIENT_STOCK');
+      expect(writes()).toEqual([]);
+      expect(sent.find(({ text }) => text.startsWith(SHORT))?.text).toContain(
+        'p.stock < p.reserved_stock + i.quantity'
+      );
+    });
+
+    it('approve_paid: sells the units with the ledger, pays the order, confirms and audits', async () => {
+      await expect(
+        resolveOrderReview(scripted(reads()), NUMBER, approve, ACTOR, NOW)
+      ).resolves.toEqual({
+        orderNumber: NUMBER,
+        status: 'PAID',
+        fulfillment: null,
+      });
+      expect(writes()).toEqual([
+        'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity WHERE i.order_id = ?',
+        expect.stringContaining('INSERT INTO inventory_movements'),
+        'UPDATE orders SET status_id = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?',
+        'INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)',
+        expect.stringContaining('INSERT INTO audit_log'),
+      ]);
+      const sale = sent.find(({ text }) =>
+        text.startsWith('INSERT INTO inventory_movements')
+      );
+      expect(sale?.params).toEqual([
+        'ONLINE_SALE',
+        'Venta en línea',
+        ACTOR.userId,
+        5,
+      ]);
+      const paid = sent.find(({ text }) => text.startsWith('UPDATE orders'));
+      expect(paid?.params).toEqual([2, NOW, 5]);
+      expect(mails()).toEqual(['ORDER_CONFIRMED']);
+      const audit = sent.find(({ text }) =>
+        text.startsWith('INSERT INTO audit_log')
+      );
+      expect(audit?.params).toContain('ORDER_REVIEW_APPROVED_PAID');
+      expect(
+        String(audit?.params.find((p) => String(p).includes('note')))
+      ).toContain('"couponRecommitted":false');
+    });
+
+    it('prepare_refund: the whole payment, PREPARED as LATE_PAYMENT without restock, for four eyes', async () => {
+      await expect(
+        resolveOrderReview(scripted(reads()), NUMBER, refund, ACTOR, NOW)
+      ).resolves.toEqual({
+        orderNumber: NUMBER,
+        status: 'NEEDS_REVIEW',
+        returnId: 41,
+        refundMxnCents: 250000,
+      });
+      const inserted = sent.find(({ text }) =>
+        text.startsWith('INSERT INTO order_returns')
+      );
+      expect(inserted?.text).toContain(
+        "'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ?"
+      );
+      expect(inserted?.params).toEqual([
+        5,
+        refund.note,
+        ACTOR.userId,
+        250000,
+        NOW,
+      ]);
+      // No stock, no order change, no mail: the confirmation does that.
+      expect(writes()).toEqual([
+        expect.stringContaining('INSERT INTO order_returns'),
+        expect.stringContaining('INSERT INTO audit_log'),
+      ]);
+      const audit = sent.find(({ text }) =>
+        text.startsWith('INSERT INTO audit_log')
+      );
+      expect(audit?.params).toContain('ORDER_REVIEW_REFUND_PREPARED');
+    });
   });
 });

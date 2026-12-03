@@ -15,11 +15,17 @@
  * API shapes follow Stripe's public documentation and were confirmed against the client's Stripe
  * sandbox in F5, under the pinned {@link STRIPE_VERSION}.
  *
+ * Cancellation (FC 086): an open card session is expired and an unpaid OXXO voucher has its payment
+ * intent cancelled, so the buyer can no longer pay an order they cancelled. The card path was
+ * confirmed in the sandbox (795_AN); the voucher needs the key's PaymentIntents write permission.
+ *
  * @module
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { signedByAny } from './webhookSecrets';
 import {
+  type CancelOutcome,
+  closing,
   type CreatedSession,
   type PaymentProcessorPort,
   type PaymentStatus,
@@ -43,6 +49,8 @@ const TIMEOUT_MS = 10_000;
 const MIN_SESSION_MS = 30 * 60 * 1000;
 const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
 const SIGNATURE_TOLERANCE_S = 300;
+/** Stripe's API takes form parameters. */
+const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 /** Mexico City has no daylight saving time since 2022: UTC−6 all year. */
 const MEXICO_CITY_OFFSET_MS = -6 * 60 * 60 * 1000;
 
@@ -303,6 +311,31 @@ export function createStripeAdapter(
             : null,
         processorStatus: status,
       };
+    },
+
+    async cancelSession(sessionId): Promise<CancelOutcome> {
+      const path = `/checkout/sessions/${encodeURIComponent(sessionId)}`;
+      const session = (await call(path, { method: 'GET' })) as {
+        status?: unknown;
+        payment_status?: unknown;
+        payment_intent?: unknown;
+      };
+      if (session.payment_status === 'paid') return 'ALREADY_PAID';
+      if (session.status === 'expired') return 'CANCELLED';
+      const post = { method: 'POST', headers: FORM, body: '' };
+      // A card session still open: expiring it closes the hosted page for good.
+      if (session.status === 'open') {
+        return closing(() => call(`${path}/expire`, post));
+      }
+      // An OXXO voucher completes the session unpaid: cancelling its intent voids the voucher.
+      if (
+        session.status === 'complete' &&
+        typeof session.payment_intent === 'string'
+      ) {
+        const intent = encodeURIComponent(session.payment_intent);
+        return closing(() => call(`/payment_intents/${intent}/cancel`, post));
+      }
+      return 'CANNOT_CANCEL';
     },
 
     async ping(): Promise<boolean> {

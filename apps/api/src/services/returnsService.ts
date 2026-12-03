@@ -12,6 +12,10 @@
  *   stays REFUNDING and confirming again finds the same refund at the processor.
  * - {@link isReturnRefund}: tells the webhook of FC 069 that a refund at the processor is ours.
  *
+ * FC 086 adds the reason `LATE_PAYMENT`: an operator prepares, without lines and without restock,
+ * the refund of a payment that arrived after its order closed (ordersFsm.ts), and the same
+ * confirmation by a second operator executes it and leaves the order REFUNDED.
+ *
  * Nothing here keeps personal data: the audit entries carry ids, amounts and codes.
  *
  * @module
@@ -103,9 +107,12 @@ interface Actor {
   ip: string | null;
 }
 
-/** The statuses of `order_statuses` a refund moves between. */
+/**
+ * The statuses of `order_statuses` a refund moves between. NEEDS_REVIEW (6) is a late payment whose
+ * refund an operator prepared (FC 086 T2.3): once confirmed, it settles the order as REFUNDED too.
+ */
 const REFUNDED_ORDER = 5;
-const PAID_STATUSES: ReadonlySet<number> = new Set([2, 7, 8, 9]);
+const SETTLED_BY_REFUND: ReadonlySet<number> = new Set([2, 6, 7, 8, 9]);
 
 const iso = (date: Date | null) =>
   date === null ? null : new Date(date).toISOString();
@@ -139,7 +146,8 @@ function suggestedNet(
   lines: readonly { unit_price_mxn_cents: number; quantity: number }[]
 ): number | null {
   const discount = Number(row.discount_mxn_cents ?? 0);
-  if (discount === 0) return null;
+  // A late payment's refund has no lines (FC 086): it gives back the whole payment.
+  if (discount === 0 || lines.length === 0) return null;
   const paid = Number(row.items_total_mxn_cents);
   const gross = lines.reduce(
     (sum, line) =>
@@ -656,7 +664,7 @@ async function finishRefund(
     processorRefundedCents
   );
   const total = refunded >= Number(order.total_mxn_cents);
-  const settles = total && PAID_STATUSES.has(Number(order.status_id));
+  const settles = total && SETTLED_BY_REFUND.has(Number(order.status_id));
   if (settles) {
     await tx.query('UPDATE orders SET status_id = ? WHERE id = ?', [
       REFUNDED_ORDER,

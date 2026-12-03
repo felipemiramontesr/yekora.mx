@@ -178,6 +178,9 @@ import {
 } from '../../../lib/account/adminUserTypes';
 import {
   fulfillmentResultSchema,
+  orderCancelResultSchema,
+  resolveReviewRequestSchema,
+  resolveReviewResultSchema,
   shipRequestSchema,
 } from '../../../lib/account/fulfillmentTypes';
 import {
@@ -998,6 +1001,22 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       ...SIGNED_IN_REFUSALS,
     },
   },
+  // FC 086 F1: the buyer cancels a pending order once the processor closed its charge.
+  {
+    method: 'POST',
+    path: '/v1/account/orders/:order_number/cancel',
+    summary:
+      'The buyer cancels their pending order: the processor closes the charge first, then the reservation and the coupon are released (audited)',
+    permission: 'account:self',
+    request: { params: orderParams, headers: mutationHeaders },
+    responses: {
+      200: orderCancelResultSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
   {
     method: 'GET',
     path: '/v1/admin/orders',
@@ -1181,6 +1200,26 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       ...SIGNED_IN_REFUSALS,
     },
   })),
+  // FC 086 F1: the late payment in review is approved as paid or its refund is prepared for four eyes.
+  {
+    method: 'POST',
+    path: '/v1/admin/orders/:order_number/resolve-review',
+    summary:
+      'Settles an order in review: approves it as paid, selling its units, or prepares the refund of the whole payment for a second operator (audited)',
+    permission: 'orders:manage',
+    request: {
+      params: orderParams,
+      headers: mutationHeaders,
+      body: resolveReviewRequestSchema,
+    },
+    responses: {
+      200: resolveReviewResultSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
   // FC 072 F1: the staff, the roles and the matrix. The owner and the administrator list and manage
   // the staff by the hierarchy; only the owner creates and edits roles.
   {

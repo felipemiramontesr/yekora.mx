@@ -45,3 +45,46 @@ export const fulfillmentResultSchema = z.object({
 
 /** The result of a transition. */
 export type FulfillmentResult = z.infer<typeof fulfillmentResultSchema>;
+
+/** Answer of `POST /v1/account/orders/:order_number/cancel` (FC 086 T1.1b): the order is cancelled. */
+export const orderCancelResultSchema = z.strictObject({
+  orderNumber: z.string(),
+  status: z.literal('CANCELLED'),
+  fulfillment: z.null(),
+});
+
+/** The buyer's cancellation, as a type. */
+export type OrderCancelResult = z.infer<typeof orderCancelResultSchema>;
+
+/**
+ * Body of `POST /v1/admin/orders/:order_number/resolve-review` (FC 086 T1.2a V, T1.2b V): how an
+ * operator settles a late payment, and why, in 5 to 300 characters.
+ */
+export const resolveReviewRequestSchema = z.strictObject({
+  resolution: z.enum(['approve_paid', 'prepare_refund']),
+  note: z.string().trim().min(5).max(300),
+});
+
+/** How an operator settles a late payment, as a type. */
+export type ResolveReviewRequest = z.infer<typeof resolveReviewRequestSchema>;
+
+/**
+ * Answer of the resolution: the order is PAID, or it stays in review with the refund prepared
+ * for a second operator to confirm (four eyes).
+ */
+export const resolveReviewResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    orderNumber: z.string(),
+    status: z.literal('PAID'),
+    fulfillment: z.null(),
+  }),
+  z.strictObject({
+    orderNumber: z.string(),
+    status: z.literal('NEEDS_REVIEW'),
+    returnId: z.number().int().positive(),
+    refundMxnCents: z.number().int().positive(),
+  }),
+]);
+
+/** The resolution's answer, as a type. */
+export type ResolveReviewResult = z.infer<typeof resolveReviewResultSchema>;

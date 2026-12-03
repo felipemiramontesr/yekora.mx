@@ -58,6 +58,8 @@ const INVENTORY = [
   '├── /v1/account/logout (POST)',
   '├── /v1/account/orders (GET, HEAD, POST, PUT, PATCH, DELETE)',
   '│   └── /:order_number (GET, HEAD, POST, PUT, PATCH, DELETE)',
+  // FC 086: the buyer cancels a pending order once the processor closed its charge.
+  '│       ├── /cancel (POST)',
   // FC 071: the buyer asks to return units of a delivered order.
   '│       ├── /returns (POST)',
   // FC 077: asking for the invoice of an order, from the account and from the staff.
@@ -86,7 +88,9 @@ const INVENTORY = [
   // order itself keep answering 405 ORDERS_READ_ONLY.
   '│       ├── /prepare (POST)',
   '│       ├── /ship (POST)',
-  '│       └── /deliver (POST)',
+  '│       ├── /deliver (POST)',
+  // FC 086: a late payment in review is approved as paid or its refund prepared for four eyes.
+  '│       └── /resolve-review (POST)',
   // FC 070: the payments probe (orders:read, second factor); the public /health is untouched.
   '├── /v1/admin/payments/health (GET, HEAD)',
   // FC 075: the payments mode switch (users:manage: the owner and the administrators).

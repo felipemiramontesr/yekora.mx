@@ -8,12 +8,21 @@
  * routes and services run unchanged.
  */
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { tokenHash } from '../services/authCrypto';
 import { decryptPii } from '../services/checkoutCrypto';
 import type { Db, Transactional } from '../services/db';
+import type { PaymentProcessorPort } from '../services/paymentPort';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const PII_KEY = Buffer.alloc(32, 9);
@@ -798,5 +807,190 @@ describe('without the checkout secrets (FC 051 T1.1 P)', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe('the buyer cancels a pending order (FC 086 T1.1a, T1.1b, T2.1)', () => {
+  const NUMBER = 'YEK-2026-AB12CD34';
+  const order = {
+    user_id: ANA as string | null,
+    status_id: 1,
+    processor_reference: 'cs_test_1' as string | null,
+  };
+  const outbox: string[] = [];
+  let outcome: () => Promise<'CANCELLED' | 'ALREADY_PAID' | 'CANNOT_CANCEL'>;
+  const cancelSession = vi.fn<
+    NonNullable<PaymentProcessorPort['cancelSession']>
+  >(() => outcome());
+  HANDLERS.unshift(
+    [
+      'SELECT o.user_id, o.status_id, o.processor_reference',
+      (p) => (p[0] === NUMBER ? [{ ...order, processor_code: 'STRIPE' }] : []),
+    ],
+    [
+      'SELECT id, status_id FROM orders WHERE order_number',
+      () => [{ id: 5, status_id: order.status_id }],
+    ],
+    [
+      'UPDATE orders SET status_id = 4',
+      () => {
+        order.status_id = 4;
+        return { affectedRows: 1 } as unknown as unknown[];
+      },
+    ],
+    [
+      'INSERT INTO outbox_events',
+      (p) => {
+        outbox.push(p[0] as string);
+        return [];
+      },
+    ]
+  );
+
+  let shop: FastifyInstance;
+  beforeAll(async () => {
+    shop = await buildApp({
+      config: loadConfig({ ...BASE, ...CHECKOUT }),
+      db,
+      rate: async () => null,
+      logger: false,
+      now: () => new Date('2026-11-15T18:00:00Z'),
+      processors: {
+        STRIPE: { cancelSession } as unknown as PaymentProcessorPort,
+      },
+    });
+    await shop.ready();
+  }, 30_000);
+  afterAll(async () => {
+    await shop.close();
+  });
+  beforeEach(() => {
+    Object.assign(order, {
+      user_id: ANA,
+      status_id: 1,
+      processor_reference: 'cs_test_1',
+    });
+    outbox.length = 0;
+    cancelSession.mockClear();
+    outcome = async () => 'CANCELLED';
+  });
+
+  const cancel = (
+    options: {
+      cookie?: string | null;
+      key?: string | null;
+      number?: string;
+    } = {}
+  ) =>
+    shop.inject({
+      method: 'POST',
+      url: `/v1/account/orders/${options.number ?? NUMBER}/cancel`,
+      headers: {
+        ...(options.cookie === null
+          ? {}
+          : { cookie: options.cookie ?? ANA_COOKIE }),
+        ...(options.key === null
+          ? {}
+          : { 'idempotency-key': options.key ?? 'c-1' }),
+      },
+    });
+
+  it('the owner of a pending order cancels it once the processor closed the charge', async () => {
+    const response = await cancel();
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      orderNumber: NUMBER,
+      status: 'CANCELLED',
+      fulfillment: null,
+    });
+    expect(cancelSession).toHaveBeenCalledWith('cs_test_1', NUMBER);
+    expect(order.status_id).toBe(4);
+    expect(outbox).toEqual(['ORDER_CANCELLED']);
+    expect(model.audit.map((entry) => entry[1])).toContain(
+      'ORDER_CANCELLED_BY_BUYER'
+    );
+  });
+
+  it('a replay of the same key answers the same, without asking the processor again', async () => {
+    const first = await cancel();
+    const replay = await cancel();
+    expect(replay.statusCode).toBe(200);
+    expect(replay.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(replay.body).toBe(first.body);
+    expect(cancelSession).toHaveBeenCalledTimes(1);
+    expect(outbox).toHaveLength(1);
+  });
+
+  it('S, key and number: no session 401, no key or a bad number 400, and nothing is asked', async () => {
+    expect((await cancel({ cookie: null })).statusCode).toBe(401);
+    expect((await cancel({ key: null })).statusCode).toBe(400);
+    const bad = await cancel({ number: 'YEK-NOPE' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().detail).toBe('ORDER_PAYLOAD_INVALID');
+    expect(cancelSession).not.toHaveBeenCalled();
+  });
+
+  it('T1.1a: unknown 404, another account’s or a guest’s 403, not pending 409', async () => {
+    const missing = await cancel({ number: 'YEK-2026-ZZZZZZZZ' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().detail).toBe('ORDER_NOT_FOUND');
+    for (const [cookie, owner] of [
+      [LUIS_COOKIE, ANA],
+      [ANA_COOKIE, null],
+    ] as const) {
+      order.user_id = owner;
+      const foreign = await cancel({ cookie, key: `c-${String(owner)}` });
+      expect(foreign.statusCode).toBe(403);
+      expect(foreign.json().detail).toBe('DATA_DOMAIN_FORBIDDEN');
+    }
+    order.user_id = ANA;
+    order.status_id = 2;
+    const paid = await cancel({ key: 'c-paid' });
+    expect(paid.statusCode).toBe(409);
+    expect(paid.json().detail).toBe('ORDER_STATUS_CONFLICT');
+    expect(cancelSession).not.toHaveBeenCalled();
+    expect(outbox).toEqual([]);
+  });
+
+  it('T1.1b: paid, refused or unreachable at the processor leaves the order pending', async () => {
+    const cases = [
+      [
+        async () => 'ALREADY_PAID' as const,
+        409,
+        'ORDER_PAYMENT_ALREADY_SETTLED',
+      ],
+      [
+        async () => 'CANNOT_CANCEL' as const,
+        409,
+        'ORDER_PROCESSOR_CANCEL_REFUSED',
+      ],
+      [
+        async (): Promise<'CANCELLED'> => {
+          throw new Error('timeout');
+        },
+        503,
+        'PROCESSOR_UNAVAILABLE',
+      ],
+    ] as const;
+    for (const [answer, status, code] of cases) {
+      outcome = answer;
+      const response = await cancel({ key: `c-${code}` });
+      expect(response.statusCode).toBe(status);
+      expect(response.json().detail).toBe(code);
+    }
+    expect(order.status_id).toBe(1);
+    expect(outbox).toEqual([]);
+  });
+
+  it('L: an order paid while the processor answered is a 409 and nothing is written', async () => {
+    outcome = async () => {
+      order.status_id = 2;
+      return 'CANCELLED';
+    };
+    const response = await cancel();
+    expect(response.statusCode).toBe(409);
+    expect(response.json().detail).toBe('ORDER_STATUS_CONFLICT');
+    expect(order.status_id).toBe(2);
+    expect(outbox).toEqual([]);
   });
 });

@@ -18,6 +18,9 @@
  * API shapes follow Mercado Pago's public documentation, confirmed against the client's test
  * account in FC 019 F2 (a balance payment paid an order end to end, webhook signature included).
  *
+ * Cancellation (FC 086): the payments of the order are found by its external reference; one taken
+ * stops it, the preference stops taking payments and the waiting ones are cancelled (795_AN).
+ *
  * Account check at startup (FC 019): test and live tokens may both start with `APP_USR-`, so
  * `GET /users/me` decides. A test account carries the `test_user` tag (confirmed with the
  * client's test token, H 19:20:39). Any doubt (network, HTTP error, no tags) fails closed.
@@ -27,6 +30,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { signedByAny } from './webhookSecrets';
 import {
+  type CancelOutcome,
+  closing,
   type CreatedSession,
   type PaymentMethodCode,
   type PaymentProcessorPort,
@@ -129,6 +134,13 @@ export async function verifyMercadoPagoLiveAccount(
   }
 }
 
+/** Payment statuses in which the money was taken (FC 086 T1.1b U). */
+const TAKEN = new Set(['approved', 'authorized']);
+/** Payment statuses still waiting for the money: these are cancelled. */
+const WAITING = new Set(['pending', 'in_process']);
+/** Payment statuses that will never take the money. */
+const CLOSED = new Set(['rejected', 'cancelled', 'expired']);
+
 function header(headers: WebhookInput['headers'], name: string): string {
   const value = headers[name];
   return (Array.isArray(value) ? value[0] : value) ?? '';
@@ -155,7 +167,10 @@ export function createMercadoPagoAdapter(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!answer.ok) {
-      throw new PaymentProcessorError(`Mercado Pago: HTTP ${answer.status}`);
+      throw new PaymentProcessorError(
+        `Mercado Pago: HTTP ${answer.status}`,
+        answer.status
+      );
     }
     return answer.json();
   }
@@ -256,6 +271,45 @@ export function createMercadoPagoAdapter(
           ? String(event.id)
           : `${type}:${dataId}`;
       return { eventId, type, resourceId: dataId };
+    },
+
+    async cancelSession(preferenceId, orderNumber): Promise<CancelOutcome> {
+      const found = (await call(
+        `/v1/payments/search?external_reference=${encodeURIComponent(orderNumber)}`,
+        { method: 'GET' }
+      )) as { results?: unknown };
+      const payments = (Array.isArray(found.results) ? found.results : []).map(
+        (row: unknown) => row as { id?: unknown; status?: unknown }
+      );
+      const statuses = payments.map((payment) => String(payment.status));
+      if (statuses.some((status) => TAKEN.has(status))) return 'ALREADY_PAID';
+      // A refund, a chargeback or a dispute is not a charge to close blind.
+      const known = (status: string) =>
+        WAITING.has(status) || CLOSED.has(status);
+      if (!statuses.every(known)) return 'CANNOT_CANCEL';
+      const waiting = payments.filter((payment) =>
+        WAITING.has(String(payment.status))
+      );
+      return closing(async () => {
+        // The page stops taking new payments first, then the ones begun on it are cancelled.
+        await call(
+          `/checkout/preferences/${encodeURIComponent(preferenceId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              expiration_date_to: new Date().toISOString(),
+            }),
+          }
+        );
+        await Promise.all(
+          waiting.map((payment) =>
+            call(`/v1/payments/${encodeURIComponent(String(payment.id))}`, {
+              method: 'PUT',
+              body: JSON.stringify({ status: 'cancelled' }),
+            })
+          )
+        );
+      });
     },
 
     async ping(): Promise<boolean> {

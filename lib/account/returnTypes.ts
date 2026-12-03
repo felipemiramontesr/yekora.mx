@@ -12,6 +12,13 @@ import { cursorFields, cursorPage } from './cursorPage';
 /** Why the buyer returns what they bought. */
 const RETURN_REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
 
+/**
+ * Every reason a request of the board may carry: the buyer's three, and `LATE_PAYMENT` (FC 086),
+ * the refund an operator prepares for a payment that arrived after its order closed. The buyer
+ * never chooses it.
+ */
+const BOARD_REASONS = [...RETURN_REASONS, 'LATE_PAYMENT'] as const;
+
 /** The stages of a request: asked, prepared by an operator, being refunded, refunded. */
 const RETURN_STATUSES = [
   'REQUESTED',
@@ -41,7 +48,7 @@ export const returnSchema = z.strictObject({
   id: z.number().int().positive(),
   orderNumber: z.string(),
   status: z.enum(RETURN_STATUSES),
-  reason: z.enum(RETURN_REASONS),
+  reason: z.enum(BOARD_REASONS),
   comment: z.string().nullable(),
   items: z.array(returnLineSchema),
   refundMxnCents: z.number().int().positive().nullable(),

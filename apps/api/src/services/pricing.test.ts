@@ -17,6 +17,7 @@ import {
   patchCoupon,
   patchPromotion,
   readCoupon,
+  recommitCoupon,
   releaseCoupons,
   reserveCoupon,
 } from './pricing';
@@ -193,6 +194,72 @@ describe('a coupon in the cart and in the checkout (T2.3)', () => {
     expect(sql[2].text).toContain('SET c.used_count = c.used_count - r.n');
     expect(sql[3].text).toContain("SET status = 'RELEASED'");
     expect(sql[4].text).toContain("SET status = 'COMMITTED'");
+  });
+});
+
+describe('a late payment approved by an operator spends its coupon (FC 086 T2.2)', () => {
+  const recommit = (use: unknown[], room: unknown[]) => {
+    const { tx, sql } = scripted([
+      ['SELECT id, coupon_id, status', () => use],
+      ['SELECT max_uses, used_count', () => room],
+    ]);
+    return { sql, done: recommitCoupon(tx, 9) };
+  };
+
+  it('an order without a coupon changes nothing', async () => {
+    const { sql, done } = recommit([], []);
+    expect(await done).toEqual({
+      couponRecommitted: false,
+      couponCountIncremented: false,
+    });
+    expect(sql).toHaveLength(1);
+    expect(sql[0].text).toMatch(/WHERE order_id = \? FOR UPDATE$/);
+  });
+
+  it('a released use is committed and counted back while the coupon has room', async () => {
+    for (const room of [
+      { max_uses: null, used_count: 40 },
+      { max_uses: 10, used_count: '9' },
+    ]) {
+      const { sql, done } = recommit(
+        [{ id: 3, coupon_id: 5, status: 'RELEASED' }],
+        [room]
+      );
+      expect(await done).toEqual({
+        couponRecommitted: true,
+        couponCountIncremented: true,
+      });
+      expect(sql[1].text).toMatch(/WHERE id = \? FOR UPDATE$/);
+      expect(sql[2].text).toBe(
+        'UPDATE coupons SET used_count = used_count + 1 WHERE id = ?'
+      );
+      expect(sql[3].params).toEqual([3]);
+      expect(sql[3].text).toContain("SET status = 'COMMITTED'");
+    }
+  });
+
+  it('a coupon already used up keeps its count (ck_coupons_used), and the use is still committed', async () => {
+    const { sql, done } = recommit(
+      [{ id: 3, coupon_id: 5, status: 'RELEASED' }],
+      [{ max_uses: 10, used_count: 10 }]
+    );
+    expect(await done).toEqual({
+      couponRecommitted: true,
+      couponCountIncremented: false,
+    });
+    expect(sql.map(({ text }) => text)).not.toContain(
+      'UPDATE coupons SET used_count = used_count + 1 WHERE id = ?'
+    );
+    expect(sql.at(-1)?.text).toContain("SET status = 'COMMITTED'");
+  });
+
+  it('a use still reserved was counted already: committed, not counted twice', async () => {
+    const { sql, done } = recommit(
+      [{ id: 3, coupon_id: 5, status: 'RESERVED' }],
+      [{ max_uses: null, used_count: 1 }]
+    );
+    expect((await done).couponCountIncremented).toBe(false);
+    expect(sql).toHaveLength(3);
   });
 });
 

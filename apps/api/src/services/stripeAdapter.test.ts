@@ -371,6 +371,106 @@ describe('fetchPayment (reconciliation)', () => {
   });
 });
 
+/** A fetch that answers each call with the next of `answers` (body and status). */
+function answeringInTurn(...answers: [unknown, number][]) {
+  const queue = [...answers];
+  return vi.fn<typeof fetch>(async () => {
+    const [body, status] = queue.shift() as [unknown, number];
+    return new Response(JSON.stringify(body), { status });
+  });
+}
+
+describe('cancelSession (FC 086 T1.1b: close the charge before the order is cancelled)', () => {
+  const cancel = (fetchMock: typeof fetch) =>
+    createStripeAdapter(SECRETS, fetchMock).cancelSession!(
+      'cs_test/1',
+      'YEK-2026-ABCD1234'
+    );
+
+  it('U: a paid session is ALREADY_PAID and nothing is closed', async () => {
+    const fetchMock = answering({ status: 'complete', payment_status: 'paid' });
+    await expect(cancel(fetchMock)).resolves.toBe('ALREADY_PAID');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.stripe.com/v1/checkout/sessions/cs_test%2F1'
+    );
+  });
+
+  it('an expired session is already closed: CANCELLED without another call', async () => {
+    const fetchMock = answering({
+      status: 'expired',
+      payment_status: 'unpaid',
+    });
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('K: an open card session is expired at Stripe, with the pinned version', async () => {
+    const fetchMock = answeringInTurn(
+      [{ status: 'open', payment_status: 'unpaid' }, 200],
+      [{ status: 'expired' }, 200]
+    );
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'https://api.stripe.com/v1/checkout/sessions/cs_test%2F1/expire'
+    );
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Stripe-Version': '2026-03-25.dahlia',
+      },
+    });
+  });
+
+  it('K: an OXXO voucher (complete, unpaid) is voided by cancelling its payment intent', async () => {
+    const fetchMock = answeringInTurn(
+      [
+        {
+          status: 'complete',
+          payment_status: 'unpaid',
+          payment_intent: 'pi_1',
+        },
+        200,
+      ],
+      [{ status: 'canceled' }, 200]
+    );
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'https://api.stripe.com/v1/payment_intents/pi_1/cancel'
+    );
+  });
+
+  it('K = ⊥: Stripe refusing the close (4xx, paid a moment ago) is CANNOT_CANCEL', async () => {
+    const fetchMock = answeringInTurn(
+      [{ status: 'open', payment_status: 'unpaid' }, 200],
+      [{ error: { type: 'invalid_request_error' } }, 400]
+    );
+    await expect(cancel(fetchMock)).resolves.toBe('CANNOT_CANCEL');
+  });
+
+  it('K = ⊥: a complete session without an intent, or a state never seen, is not closed blind', async () => {
+    await expect(
+      cancel(answering({ status: 'complete', payment_status: 'unpaid' }))
+    ).resolves.toBe('CANNOT_CANCEL');
+    await expect(cancel(answering({}))).resolves.toBe('CANNOT_CANCEL');
+  });
+
+  it('R = ⊥: a server error, on the read or on the close, rejects: nothing is known', async () => {
+    await expect(cancel(answering({}, 503))).rejects.toThrow(
+      'Stripe: HTTP 503'
+    );
+    await expect(
+      cancel(
+        answeringInTurn(
+          [{ status: 'open', payment_status: 'unpaid' }, 200],
+          [{}, 500]
+        )
+      )
+    ).rejects.toThrow('Stripe: HTTP 500');
+  });
+});
+
 describe('verifyWebhook with a bare v1', () => {
   it('rejects a v1 entry without a value', () => {
     const adapter = createStripeAdapter(SECRETS, answering({}));

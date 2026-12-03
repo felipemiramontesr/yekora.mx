@@ -40,7 +40,7 @@ const ROLE_OF: Record<string, string> = {
   [STAFF]: 'staff_orders',
 };
 const PERMISSIONS: Record<string, string[]> = {
-  owner: ['account:self', 'orders:read', 'orders:manage'],
+  owner: ['account:self', 'orders:read', 'orders:manage', 'returns:prepare'],
   admin: ['account:self', 'orders:read', 'orders:manage'],
   staff_orders: ['account:self', 'orders:read', 'orders:manage'],
   reader: ['account:self', 'orders:read'],
@@ -69,6 +69,9 @@ const store = {
   audit: [] as unknown[][],
   keys: new Map<string, Record<string, unknown>>(),
 };
+
+/** FC 086: the order in review, whether a refund request exists, and whether a line lacks units. */
+const review = { statusId: 6, returns: 0, short: 0 };
 
 type Handler = (params: readonly unknown[]) => unknown[];
 
@@ -182,6 +185,29 @@ const HANDLERS: [string, Handler][] = [
       return [];
     },
   ],
+  [
+    'SELECT id, status_id, total_mxn_cents FROM orders',
+    (p) =>
+      p[0] === NUMBER
+        ? [{ id: 7, status_id: review.statusId, total_mxn_cents: 250000 }]
+        : [],
+  ],
+  ['SELECT COUNT(*) AS n FROM order_returns', () => [{ n: review.returns }]],
+  ['SELECT COUNT(*) AS n FROM order_items', () => [{ n: review.short }]],
+  [
+    'UPDATE orders SET status_id = ?, paid_at',
+    (p) => {
+      review.statusId = p[0] as number;
+      return [];
+    },
+  ],
+  [
+    'INSERT INTO order_returns',
+    () => {
+      review.returns += 1;
+      return Object.assign([], { insertId: 12 });
+    },
+  ],
 ];
 
 const db: Db & Transactional = {
@@ -232,6 +258,7 @@ beforeEach(() => {
   store.outbox = [];
   store.audit = [];
   store.keys.clear();
+  Object.assign(review, { statusId: 6, returns: 0, short: 0 });
 });
 
 const SHIPMENT = {
@@ -418,5 +445,121 @@ describe('the shipment and the request (FC 068 T1.1 P)', () => {
       expect(response.statusCode).toBe(405);
       expect(response.json().detail).toBe('ORDERS_READ_ONLY');
     }
+  });
+});
+
+describe('the resolution of a review (FC 086 T1.2a, T1.2b)', () => {
+  const resolve = (
+    payload: unknown,
+    options: { who?: string | null; key?: string | null; number?: string } = {}
+  ) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/admin/orders/${options.number ?? NUMBER}/resolve-review`,
+      headers: {
+        ...(options.who === null
+          ? {}
+          : { cookie: session(options.who ?? 'w') }),
+        'content-type': 'application/json',
+        ...(options.key === null
+          ? {}
+          : { 'idempotency-key': options.key ?? 'k-1' }),
+      },
+      payload: JSON.stringify(payload),
+    });
+  const APPROVE = {
+    resolution: 'approve_paid',
+    note: 'Pago confirmado en Stripe',
+  };
+  const REFUND = {
+    resolution: 'prepare_refund',
+    note: 'Sin piezas, se reembolsa',
+  };
+
+  it('S: no session is a 401, no authenticator a 403, a reader a 403 PERMISSION_DENIED', async () => {
+    expect((await resolve(APPROVE, { who: null })).statusCode).toBe(401);
+    expect((await resolve(APPROVE, { who: 'n' })).json().detail).toBe(
+      'SECOND_FACTOR_REQUIRED'
+    );
+    expect((await resolve(APPROVE, { who: 'r' })).json().detail).toBe(
+      'PERMISSION_DENIED'
+    );
+    expect(review.statusId).toBe(6);
+  });
+
+  it('V = ⊥: no key, a bad number, or a note out of 5..300 or an unknown field is a 400', async () => {
+    expect((await resolve(APPROVE, { key: null })).statusCode).toBe(400);
+    for (const [payload, number] of [
+      [APPROVE, 'YEK-NOPE'],
+      [{ resolution: 'approve_paid', note: '   ok  ' }, NUMBER],
+      [{ resolution: 'approve_paid', note: 'x'.repeat(301) }, NUMBER],
+      [{ resolution: 'mark_refunded', note: 'Pago confirmado' }, NUMBER],
+      [{ ...APPROVE, extra: 1 }, NUMBER],
+    ] as const) {
+      const response = await resolve(payload, { number });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().detail).toBe('ORDER_PAYLOAD_INVALID');
+    }
+    expect(review.statusId).toBe(6);
+  });
+
+  it('approve_paid: 200 PAID, the buyer is told, the audit names the resolution', async () => {
+    const response = await resolve(APPROVE);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      orderNumber: NUMBER,
+      status: 'PAID',
+      fulfillment: null,
+    });
+    expect(store.outbox.map((event) => event.type)).toEqual([
+      'ORDER_CONFIRMED',
+    ]);
+    expect(store.audit.map((entry) => entry[1])).toContain(
+      'ORDER_REVIEW_APPROVED_PAID'
+    );
+    const replay = await resolve(APPROVE);
+    expect(replay.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(store.outbox).toHaveLength(1);
+  });
+
+  it('prepare_refund needs returns:prepare: staff with orders:manage alone is a 403', async () => {
+    const staff = await resolve(REFUND, { who: 's' });
+    expect(staff.statusCode).toBe(403);
+    expect(staff.json().detail).toBe('PERMISSION_DENIED');
+    expect(review.returns).toBe(0);
+  });
+
+  it('prepare_refund: 200 with the request for four eyes, and no mail until it is confirmed', async () => {
+    const response = await resolve(REFUND);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      orderNumber: NUMBER,
+      status: 'NEEDS_REVIEW',
+      returnId: 12,
+      refundMxnCents: 250000,
+    });
+    expect(store.outbox).toEqual([]);
+    // N: the prepared refund now blocks the approval (mutual exclusion).
+    const blocked = await resolve(APPROVE, { key: 'k-2' });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().detail).toBe('REVIEW_REFUND_ALREADY_PREPARED');
+  });
+
+  it('R, E and S: not in review is a 409, unknown a 404, no units a 409 INSUFFICIENT_STOCK', async () => {
+    review.short = 1;
+    const short = await resolve(APPROVE);
+    expect(short.statusCode).toBe(409);
+    expect(short.json().detail).toBe('INSUFFICIENT_STOCK');
+    review.statusId = 2;
+    expect((await resolve(APPROVE, { key: 'k-2' })).json().detail).toBe(
+      'ORDER_STATUS_CONFLICT'
+    );
+    const missing = await resolve(APPROVE, {
+      key: 'k-3',
+      number: 'YEK-2026-ZZZZZZZZ',
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().detail).toBe('ORDER_NOT_FOUND');
+    expect(store.outbox).toEqual([]);
   });
 });

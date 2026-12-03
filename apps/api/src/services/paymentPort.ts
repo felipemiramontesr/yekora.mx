@@ -111,6 +111,14 @@ export interface RefundRequest {
   idempotencyKey: string;
 }
 
+/**
+ * What the processor did when the buyer cancelled a pending order (FC 086 T1.1b):
+ * - `CANCELLED`: nothing can be paid any more (the session or voucher is closed or had expired);
+ * - `ALREADY_PAID`: the money was taken, so the order must not be cancelled;
+ * - `CANNOT_CANCEL`: the processor refused to close it, or its state is one we do not cancel blind.
+ */
+export type CancelOutcome = 'CANCELLED' | 'ALREADY_PAID' | 'CANNOT_CANCEL';
+
 /** Headers and query of an incoming webhook, as the route received them. */
 export interface WebhookInput {
   /** Exact request body bytes; signatures are computed over these. */
@@ -171,6 +179,20 @@ export interface PaymentProcessorPort {
    */
   fetchRefundedTotal?(paymentResourceId: string): Promise<number>;
   /**
+   * Closes the charge of a pending order before the store cancels it (FC 086, option A), so the
+   * buyer can no longer pay what they cancelled. A processor without it cannot close a charge, and
+   * the order is not cancelled.
+   *
+   * @param reference - `orders.processor_reference`: Stripe's session or Mercado Pago's preference.
+   * @param orderNumber - The order's number, the processor's external reference.
+   * @returns What the processor did; rejects with {@link PaymentProcessorError} when it cannot be
+   *   reached or answers with a server error, and then nothing is known to be closed.
+   */
+  cancelSession?(
+    reference: string,
+    orderNumber: string
+  ): Promise<CancelOutcome>;
+  /**
    * Asks the processor, with a read-only call, whether it can be reached and still accepts the
    * credentials (FC 070 T2.2). It charges nothing, writes nothing and reveals no secret.
    *
@@ -201,4 +223,28 @@ export class PaymentProcessorError extends Error {
  */
 export function remoteDeadline(expiresAt: Date): Date {
   return new Date(expiresAt.getTime() - REMOTE_EXPIRY_MARGIN_MS);
+}
+
+/**
+ * Runs the call that closes a charge (FC 086 T1.1b K). A refusal of the request (4xx: the session
+ * is no longer open, the voucher was paid a moment ago, the payment cannot be cancelled) means it could not be closed; a server
+ * error or no answer is left to reject, since then nothing is known.
+ *
+ * @param close - The closing call.
+ * @returns `CANCELLED` when it went through, `CANNOT_CANCEL` when the processor refused it.
+ */
+export async function closing(
+  close: () => Promise<unknown>
+): Promise<CancelOutcome> {
+  try {
+    await close();
+    return 'CANCELLED';
+  } catch (error) {
+    const refused =
+      error instanceof PaymentProcessorError &&
+      error.status !== null &&
+      error.status < 500;
+    if (refused) return 'CANNOT_CANCEL';
+    throw error;
+  }
 }

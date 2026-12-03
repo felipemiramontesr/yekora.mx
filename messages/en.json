@@ -1934,7 +1934,8 @@
       "reasons": {
         "DEFECT": "The product arrived defective",
         "NOT_AS_DESCRIBED": "It is not as described",
-        "CHANGED_MIND": "Changed their mind"
+        "CHANGED_MIND": "Changed their mind",
+        "LATE_PAYMENT": "Late payment under review"
       },
       "commentLabel": "Comment from the buyer",
       "linesLabel": "Lines",

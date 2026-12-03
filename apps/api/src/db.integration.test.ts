@@ -143,7 +143,12 @@ import {
 } from './services/shippingAdmin';
 import { createTableRateProvider } from './services/shippingRates';
 import type { ShippingRateProvider } from './services/shippingPort';
-import { transitionOrder } from './services/ordersFsm';
+import {
+  cancelBuyerOrder,
+  closeBuyerPayment,
+  resolveOrderReview,
+  transitionOrder,
+} from './services/ordersFsm';
 import { receiveWebhook } from './services/webhooks';
 import { quoteCart } from './services/cartQuote';
 import {
@@ -3895,5 +3900,313 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
       refusal: 'COUPON_EXPIRED_OR_NOT_STARTED',
       discountMxnCents: 0,
     });
+  });
+});
+
+describe('the buyer cancels and an operator settles a review on real SQL (migration 026, FC 086 F1)', () => {
+  const coupon = (code: string, maxUses: number) => ({
+    code,
+    discountType: 'PERCENT' as const,
+    discountValue: 10,
+    minSubtotalMxnCents: 0,
+    maxDiscountMxnCents: null,
+    maxUses,
+    maxUsesPerCustomer: null,
+    startsAt: '2000-01-01T00:00:00.000Z',
+    endsAt: '2100-01-01T00:00:00.000Z',
+  });
+  const closed = processor({ cancelSession: async () => 'CANCELLED' });
+  let buyer = '';
+  let preparer = '';
+  let confirmer = '';
+
+  /** A card order of one ITEST-EXIT, with a coupon or not, signed in as the buyer. */
+  async function placed(code?: string) {
+    const total = code === undefined ? TOTAL_ONE : 166500 + 15000;
+    const outcome = await createCheckout(
+      deps(),
+      { ...body('ITEST-EXIT', 1, total), ...(code && { couponCode: code }) },
+      'es-MX',
+      buyer
+    );
+    if (!outcome.ok) throw new Error(`checkout refused: ${outcome.code}`);
+    return outcome.session.orderNumber;
+  }
+
+  /** The order expires (its reservation and coupon given back), then its payment arrives late. */
+  async function paidLate(orderNumber: string) {
+    const { id } = await orderOf(orderNumber);
+    await db.query('UPDATE orders SET expires_at = ? WHERE id = ?', [
+      new Date(Date.now() - MINUTE),
+      id,
+    ]);
+    await expireOverdueOrders(db, new Date());
+    await db.query(
+      'UPDATE orders SET status_id = 6, paid_at = NOW(), payment_resource_id = ? WHERE id = ?',
+      [`cs_itest_late_${id}`, id]
+    );
+    return id;
+  }
+
+  const countOf = async (sql: string, params: unknown[] = []) =>
+    Number((await db.query<{ n: number }>(sql, params))[0].n);
+  const usesOf = (code: string) =>
+    countOf('SELECT used_count AS n FROM coupons WHERE code = ?', [code]);
+  const ledgerOf = (orderId: number) =>
+    db.query<{
+      movement_type: string;
+      quantity_delta: number;
+      stock_before: number;
+      stock_after: number;
+    }>(
+      'SELECT movement_type, quantity_delta, stock_before, stock_after FROM inventory_movements WHERE reference_order_id = ?',
+      [orderId]
+    );
+
+  beforeAll(async () => {
+    await addProduct('ITEST-EXIT', 'itest-exit', 5);
+    const users = await db.query<{ id: string }>(
+      'SELECT id FROM users ORDER BY created_at, id LIMIT 3'
+    );
+    [buyer, preparer, confirmer] = users.map((row) => row.id);
+  });
+
+  it('admits 026: LATE_PAYMENT is a reason order_returns accepts, the other words are still refused', async () => {
+    const reasons = await db.query<{ check_clause: string }>(
+      "SELECT CHECK_CLAUSE AS check_clause FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'ck_order_returns_reason'"
+    );
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0].check_clause).toContain("'LATE_PAYMENT'");
+    const [{ id }] = await db.query<{ id: number }>(
+      'SELECT id FROM orders ORDER BY id LIMIT 1'
+    );
+    await expect(
+      db.query(
+        "INSERT INTO order_returns (order_id, reason) VALUES (?, 'LATE_PAYMEN')",
+        [id]
+      )
+    ).rejects.toThrow(/ck_order_returns_reason/);
+  });
+
+  it('T2.1: the buyer’s pending order is cancelled once the processor closed it; the reservation and the coupon come back, no ledger', async () => {
+    await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTCANCELA', 5), {
+        userId: preparer,
+        ip: null,
+      })
+    );
+    const orderNumber = await placed('ITESTCANCELA');
+    const before = await stockOf('ITEST-EXIT');
+    expect(await usesOf('ITESTCANCELA')).toBe(1);
+    const processors = { STRIPE: closed };
+    await expect(
+      closeBuyerPayment({ db, processors }, orderNumber, confirmer)
+    ).resolves.toBe('DATA_DOMAIN_FORBIDDEN');
+    await expect(
+      closeBuyerPayment({ db, processors }, orderNumber, buyer)
+    ).resolves.toBeNull();
+    const cancelled = await db.transaction((tx) =>
+      cancelBuyerOrder(tx, orderNumber, { userId: buyer, ip: null })
+    );
+    expect(cancelled).toEqual({
+      orderNumber,
+      status: 'CANCELLED',
+      fulfillment: null,
+    });
+    const { id, status } = await orderOf(orderNumber);
+    expect(status).toBe(4);
+    expect(await stockOf('ITEST-EXIT')).toEqual({
+      stock: before.stock,
+      reserved: before.reserved - 1,
+    });
+    expect(await usesOf('ITESTCANCELA')).toBe(0);
+    expect(await ledgerOf(id)).toEqual([]);
+    expect(
+      await countOf(
+        "SELECT COUNT(*) AS n FROM outbox_events WHERE event_type = 'ORDER_CANCELLED' AND JSON_VALUE(payload, '$.orderId') = ?",
+        [id]
+      )
+    ).toBe(1);
+    expect(
+      await countOf(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ORDER_CANCELLED_BY_BUYER' AND entity_id = ?",
+        [orderNumber]
+      )
+    ).toBe(1);
+    // L: a second cancellation finds it no longer pending and changes nothing.
+    await expect(
+      db.transaction((tx) =>
+        cancelBuyerOrder(tx, orderNumber, { userId: buyer, ip: null })
+      )
+    ).resolves.toBe('ORDER_STATUS_CONFLICT');
+    expect(await usesOf('ITESTCANCELA')).toBe(0);
+  });
+
+  it('T2.2: approve_paid sells the units with the ledger and commits the coupon without passing its limit', async () => {
+    await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTTARDE', 1), { userId: preparer, ip: null })
+    );
+    const late = await placed('ITESTTARDE');
+    const id = await paidLate(late);
+    expect(await usesOf('ITESTTARDE')).toBe(0);
+    // Another buyer takes the only use while the first order is in review.
+    await placed('ITESTTARDE');
+    expect(await usesOf('ITESTTARDE')).toBe(1);
+    const before = await stockOf('ITEST-EXIT');
+    const approved = await db.transaction((tx) =>
+      resolveOrderReview(
+        tx,
+        late,
+        {
+          resolution: 'approve_paid',
+          note: 'Pago tardío confirmado en Stripe',
+        },
+        { userId: preparer, ip: null },
+        new Date()
+      )
+    );
+    expect(approved).toEqual({
+      orderNumber: late,
+      status: 'PAID',
+      fulfillment: null,
+    });
+    expect((await orderOf(late)).status).toBe(2);
+    expect(await stockOf('ITEST-EXIT')).toEqual({
+      stock: before.stock - 1,
+      reserved: before.reserved,
+    });
+    expect(await ledgerOf(id)).toEqual([
+      {
+        movement_type: 'ONLINE_SALE',
+        quantity_delta: -1,
+        stock_before: before.stock,
+        stock_after: before.stock - 1,
+      },
+    ]);
+    // ck_coupons_used holds: the count stays at its limit, the use is committed anyway.
+    expect(await usesOf('ITESTTARDE')).toBe(1);
+    const [use] = await db.query<{ status: string }>(
+      'SELECT status FROM coupon_redemptions WHERE order_id = ?',
+      [id]
+    );
+    expect(use.status).toBe('COMMITTED');
+    const [entry] = await db.query<{ after_state: string }>(
+      "SELECT after_state FROM audit_log WHERE action = 'ORDER_REVIEW_APPROVED_PAID' AND entity_id = ?",
+      [late]
+    );
+    expect(JSON.parse(entry.after_state)).toMatchObject({
+      couponRecommitted: true,
+      couponCountIncremented: false,
+    });
+    expect(
+      await countOf(
+        "SELECT COUNT(*) AS n FROM outbox_events WHERE event_type = 'ORDER_CONFIRMED' AND JSON_VALUE(payload, '$.orderId') = ?",
+        [id]
+      )
+    ).toBe(1);
+  });
+
+  it('T1.2a S: without free units approve_paid is INSUFFICIENT_STOCK and changes nothing', async () => {
+    const late = await placed();
+    const id = await paidLate(late);
+    const { stock } = await stockOf('ITEST-EXIT');
+    const [{ reserved_stock: reserved }] = await db.query<{
+      reserved_stock: number;
+    }>("SELECT reserved_stock FROM products WHERE sku = 'ITEST-EXIT'");
+    await db.query(
+      "UPDATE products SET stock = reserved_stock WHERE sku = 'ITEST-EXIT'"
+    );
+    await expect(
+      db.transaction((tx) =>
+        resolveOrderReview(
+          tx,
+          late,
+          { resolution: 'approve_paid', note: 'Pago tardío confirmado' },
+          { userId: preparer, ip: null },
+          new Date()
+        )
+      )
+    ).resolves.toBe('INSUFFICIENT_STOCK');
+    expect((await orderOf(late)).status).toBe(6);
+    expect(await ledgerOf(id)).toEqual([]);
+    expect((await stockOf('ITEST-EXIT')).stock).toBe(Number(reserved));
+    await db.query("UPDATE products SET stock = ? WHERE sku = 'ITEST-EXIT'", [
+      stock,
+    ]);
+  });
+
+  it('T2.3: prepare_refund blocks the approval, and only a second operator refunds it: REFUNDED, stock untouched', async () => {
+    const late = await placed();
+    const id = await paidLate(late);
+    const prepared = await db.transaction((tx) =>
+      resolveOrderReview(
+        tx,
+        late,
+        { resolution: 'prepare_refund', note: 'Sin piezas para surtir' },
+        { userId: preparer, ip: null },
+        new Date()
+      )
+    );
+    expect(prepared).toMatchObject({
+      orderNumber: late,
+      status: 'NEEDS_REVIEW',
+      refundMxnCents: TOTAL_ONE,
+    });
+    const returnId = (prepared as { returnId: number }).returnId;
+    const board = await listReturns(db, {
+      status: 'PREPARED',
+      limit: 100,
+      cursor: null,
+    });
+    expect(board.items.find((row) => row.id === returnId)).toMatchObject({
+      reason: 'LATE_PAYMENT',
+      items: [],
+      restock: false,
+      refundMxnCents: TOTAL_ONE,
+      suggestedNetMxnCents: null,
+    });
+    // N: the prepared refund and the approval exclude each other.
+    await expect(
+      db.transaction((tx) =>
+        resolveOrderReview(
+          tx,
+          late,
+          { resolution: 'approve_paid', note: 'Al final sí hay piezas' },
+          { userId: confirmer, ip: null },
+          new Date()
+        )
+      )
+    ).resolves.toBe('REVIEW_REFUND_ALREADY_PREPARED');
+    const before = await stockOf('ITEST-EXIT');
+    const confirmDeps = {
+      db,
+      processors: {
+        STRIPE: processor({
+          createRefund: async () => ({ refundId: `re_itest_late_${returnId}` }),
+        }),
+      },
+      now: () => new Date(),
+    };
+    const self = await confirmReturn(
+      confirmDeps,
+      returnId,
+      { userId: preparer, canConfirm: true, manualReference: null },
+      null
+    );
+    expect(self.status).toBe(403);
+    const done = await confirmReturn(
+      confirmDeps,
+      returnId,
+      { userId: confirmer, canConfirm: true, manualReference: null },
+      null
+    );
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({
+      status: 'REFUNDED',
+      reason: 'LATE_PAYMENT',
+    });
+    expect((await orderOf(late)).status).toBe(5);
+    expect(await stockOf('ITEST-EXIT')).toEqual(before);
+    expect(await ledgerOf(id)).toEqual([]);
   });
 });

@@ -14,15 +14,21 @@
  * ORDER_NOT_FOUND. Writes run once per key. The order read routes stay read-only: `PUT`, `PATCH`
  * and `DELETE` on `/v1/admin/orders/:order_number` still answer 405 (routes/orders.ts).
  *
+ * FC 086 adds `POST …/resolve-review` (T1.2a, T1.2b): an order in NEEDS_REVIEW, paid after it
+ * closed, is approved as paid (`approve_paid`) or gets its refund prepared (`prepare_refund`, which
+ * also needs `returns:prepare`) for a second operator to confirm on the returns board.
+ *
  * @module
  */
 import type { FastifyInstance } from 'fastify';
 import {
+  resolveReviewRequestSchema,
   type ShipRequest,
   shipRequestSchema,
 } from '../../../../lib/account/fulfillmentTypes';
 import { problem } from '../lib/problem';
 import type { Db, Transactional } from '../services/db';
+import type { SessionUser } from '../services/identity';
 import {
   checkIdempotencyKey,
   type MutationAnswer,
@@ -30,6 +36,8 @@ import {
 import {
   type FulfillmentRefusal,
   type FulfillmentStep,
+  ORDER_EXIT_REFUSALS,
+  resolveOrderReview,
   transitionOrder,
 } from '../services/ordersFsm';
 import { refuse, runOnce } from './catalogMutation';
@@ -112,4 +120,49 @@ export function registerAdminOrderRoutes(
       }
     );
   }
+
+  app.post(
+    '/v1/admin/orders/:order_number/resolve-review',
+    async (request, reply) => {
+      const key = checkIdempotencyKey(request.headers['idempotency-key']);
+      if (key.code !== 'IDEMP_KEY_ACCEPTED') {
+        return refuse(reply, 400, 'Idempotency-Key required', key.code);
+      }
+      const { order_number: orderNumber } = request.params as {
+        order_number: string;
+      };
+      const body = resolveReviewRequestSchema.safeParse(request.body);
+      if (!ORDER_NUMBER.test(orderNumber) || !body.success) {
+        return refuse(
+          reply,
+          400,
+          'The resolution is incomplete',
+          'ORDER_PAYLOAD_INVALID'
+        );
+      }
+      const user = request.user as SessionUser;
+      if (
+        body.data.resolution === 'prepare_refund' &&
+        !user.permissions.includes('returns:prepare')
+      ) {
+        return refuse(reply, 403, 'Not allowed', 'PERMISSION_DENIED');
+      }
+      return runOnce(deps, request, reply, key.key, async (tx, userId) => {
+        const outcome = await resolveOrderReview(
+          tx,
+          orderNumber,
+          body.data,
+          { userId, ip: request.ip },
+          deps.now()
+        );
+        if (typeof outcome === 'string') {
+          const [status, title] = ORDER_EXIT_REFUSALS[outcome];
+          return { status, body: problem(status, title, outcome) };
+        }
+        // Only an approval tells the buyer; a refund tells them once it is confirmed.
+        if (outcome.status === 'PAID') request.outboxQueued = true;
+        return { status: 200, body: outcome };
+      });
+    }
+  );
 }

@@ -421,3 +421,108 @@ describe('ping (FC 070 T2.2)', () => {
     );
   });
 });
+
+describe('cancelSession (FC 086 T1.1b: close the charge before the order is cancelled)', () => {
+  /** A Mercado Pago that answers by method and path: the search, the preference, the payments. */
+  function mercadoPago(
+    payments: { id: number; status: string }[],
+    closeStatus = 200
+  ) {
+    return vi.fn<typeof fetch>(async (url, init) => {
+      const search = init?.method === 'GET';
+      const body = search ? { results: payments } : {};
+      return new Response(JSON.stringify(body), {
+        status: search ? 200 : closeStatus,
+      });
+    });
+  }
+  const cancel = (fetchMock: typeof fetch) =>
+    createMercadoPagoAdapter(SECRETS, fetchMock).cancelSession!(
+      'pref/1',
+      'YEK-2026-ABCD1234'
+    );
+  const calls = (fetchMock: ReturnType<typeof mercadoPago>) =>
+    fetchMock.mock.calls.map(([url, init]) => `${init?.method} ${String(url)}`);
+
+  it('finds the payments of the order by its external reference on the fixed host', async () => {
+    const fetchMock = mercadoPago([]);
+    await cancel(fetchMock);
+    expect(calls(fetchMock)[0]).toBe(
+      'GET https://api.mercadopago.com/v1/payments/search?external_reference=YEK-2026-ABCD1234'
+    );
+  });
+
+  it('U: an approved or authorized payment is ALREADY_PAID and nothing is closed', async () => {
+    for (const status of ['approved', 'authorized']) {
+      const fetchMock = mercadoPago([
+        { id: 1, status: 'pending' },
+        { id: 2, status },
+      ]);
+      await expect(cancel(fetchMock)).resolves.toBe('ALREADY_PAID');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('K: the preference stops taking payments and every waiting payment is cancelled', async () => {
+    const fetchMock = mercadoPago([
+      { id: 7, status: 'pending' },
+      { id: 8, status: 'in_process' },
+      { id: 9, status: 'rejected' },
+    ]);
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+    expect(calls(fetchMock).slice(1)).toEqual([
+      'PUT https://api.mercadopago.com/checkout/preferences/pref%2F1',
+      'PUT https://api.mercadopago.com/v1/payments/7',
+      'PUT https://api.mercadopago.com/v1/payments/8',
+    ]);
+    const bodies = fetchMock.mock.calls
+      .slice(1)
+      .map(
+        ([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>
+      );
+    expect(Number.isNaN(Date.parse(String(bodies[0].expiration_date_to)))).toBe(
+      false
+    );
+    expect(bodies.slice(1)).toEqual([
+      { status: 'cancelled' },
+      { status: 'cancelled' },
+    ]);
+  });
+
+  it('a preference no one began paying is closed alone', async () => {
+    const fetchMock = mercadoPago([]);
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('K = ⊥: a refund, a chargeback or a dispute is not closed blind', async () => {
+    for (const status of ['refunded', 'charged_back', 'in_mediation']) {
+      const fetchMock = mercadoPago([{ id: 1, status }]);
+      await expect(cancel(fetchMock)).resolves.toBe('CANNOT_CANCEL');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('K = ⊥: Mercado Pago refusing the close (4xx) is CANNOT_CANCEL', async () => {
+    await expect(
+      cancel(mercadoPago([{ id: 7, status: 'pending' }], 400))
+    ).resolves.toBe('CANNOT_CANCEL');
+  });
+
+  it('R = ⊥: a server error rejects, on the search or on the close, and names no token', async () => {
+    await expect(
+      cancel(mercadoPago([{ id: 7, status: 'pending' }], 502))
+    ).rejects.toThrow('Mercado Pago: HTTP 502');
+    await expect(cancel(answering({}, 500))).rejects.toMatchObject({
+      status: 500,
+      message: expect.not.stringContaining('TEST-token'),
+    });
+  });
+
+  it('reads an answer without results as no payments', async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response('{}', { status: 200 })
+    );
+    await expect(cancel(fetchMock)).resolves.toBe('CANCELLED');
+  });
+});

@@ -253,6 +253,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     piiKey: deps.config.payments.checkout?.piiKey ?? null,
     cards,
     siteUrl: deps.config.payments.siteUrl,
+    processors,
   });
   // FC 079: the change of password, the open sessions and the remembered devices.
   registerAccountSecurityRoutes(app, {
@@ -297,6 +298,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerStaffUserRoutes(app, { db: deps.db, auth: deps.config.auth, now });
   registerAdminRoleRoutes(app, { db: deps.db, now });
   // FC 068 F1: prepare, ship and deliver a paid order (orders:manage).
+  // FC 086 F1: settle a late payment in review, as paid or with a refund for four eyes.
   registerAdminOrderRoutes(app, { db: deps.db, now });
   // FC 071 F1: returns and refunds, with the board and four eyes (returns:*).
   registerReturnRoutes(app, { db: deps.db, now, processors });

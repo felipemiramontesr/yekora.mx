@@ -20,6 +20,9 @@
  * - `orders` lists the buyer's own orders, always filtered by the session's user (T2.6b), and
  *   `orders/:order_number` shows one of them; another account's order, or a guest purchase, is
  *   refused with 403 DATA_DOMAIN_FORBIDDEN (T1.2 D). Read-only (T2.6a, routes/orders.ts).
+ * - `orders/:order_number/cancel` (FC 086 T1.1a, T1.1b) lets the buyer cancel their own pending
+ *   order: the processor closes the charge first, outside any transaction, and only if it did is
+ *   the order cancelled, under lock and still pending, with its reservation and coupon released.
  *
  * @module
  */
@@ -66,22 +69,30 @@ import {
   updateProfile,
 } from '../services/accountAddresses';
 import { recordAudit } from '../services/audit';
-import { expireOverdueOrders } from '../services/checkout';
+import { expireOverdueOrders, type ProcessorCode } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
 import { closeSession, type SessionUser } from '../services/identity';
 import { checkIdempotencyKey } from '../services/idempotency';
 import { listOrders } from '../services/orderReads';
+import {
+  cancelBuyerOrder,
+  closeBuyerPayment,
+  ORDER_EXIT_REFUSALS,
+} from '../services/ordersFsm';
 import {
   detachSavedCard,
   listSavedCards,
   settleSavedCards,
   startCardSetup,
 } from '../services/accountPaymentMethods';
-import { PaymentProcessorError } from '../services/paymentPort';
+import {
+  PaymentProcessorError,
+  type PaymentProcessorPort,
+} from '../services/paymentPort';
 import type { StripeCardsPort } from '../services/stripeAdapter';
 import { forgetDevice } from '../services/trustedDevices';
 import { refuse, runOnce } from './catalogMutation';
-import { lookUpOrder } from './orders';
+import { lookUpOrder, ORDER_NUMBER } from './orders';
 
 /** Dependencies of the account routes. */
 interface AccountDeps {
@@ -95,6 +106,8 @@ interface AccountDeps {
   cards: StripeCardsPort | null;
   /** Public site, where Stripe returns the person after adding a card. */
   siteUrl: string;
+  /** The configured processors, which close the charge of a cancelled order (FC 086). */
+  processors: Partial<Record<ProcessorCode, PaymentProcessorPort>>;
 }
 
 /** FC 057 T2.5: the routes of the cards answer 10 requests a minute from one address. */
@@ -593,4 +606,40 @@ export function registerAccountRoutes(
     }
     return orderDetailSchema.parse(found.order);
   });
+
+  app.post(
+    '/v1/account/orders/:order_number/cancel',
+    async (request, reply) => {
+      const key = checkIdempotencyKey(request.headers['idempotency-key']);
+      if (key.code !== 'IDEMP_KEY_ACCEPTED') {
+        return refuse(reply, 400, 'Idempotency-Key required', key.code);
+      }
+      const { order_number: orderNumber } = request.params as {
+        order_number: string;
+      };
+      if (!ORDER_NUMBER.test(orderNumber)) {
+        return refuse(reply, 400, 'Invalid order', 'ORDER_PAYLOAD_INVALID');
+      }
+      // A lapsed reservation is EXPIRED, not cancellable.
+      await expireOverdueOrders(deps.db, deps.now());
+      const userId = (request.user as SessionUser).userId;
+      const refused = await closeBuyerPayment(deps, orderNumber, userId);
+      if (refused !== null) {
+        const [status, title] = ORDER_EXIT_REFUSALS[refused];
+        return refuse(reply, status, title, refused);
+      }
+      return runOnce(deps, request, reply, key.key, async (tx, actorId) => {
+        const outcome = await cancelBuyerOrder(tx, orderNumber, {
+          userId: actorId,
+          ip: request.ip,
+        });
+        if (typeof outcome === 'string') {
+          const [status, title] = ORDER_EXIT_REFUSALS[outcome];
+          return { status, body: problem(status, title, outcome) };
+        }
+        request.outboxQueued = true;
+        return { status: 200, body: outcome };
+      });
+    }
+  );
 }

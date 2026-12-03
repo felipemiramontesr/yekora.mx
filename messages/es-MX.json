@@ -1934,7 +1934,8 @@
       "reasons": {
         "DEFECT": "El producto llegó defectuoso",
         "NOT_AS_DESCRIBED": "No es como se describía",
-        "CHANGED_MIND": "Cambió de opinión"
+        "CHANGED_MIND": "Cambió de opinión",
+        "LATE_PAYMENT": "Pago tardío en revisión"
       },
       "commentLabel": "Comentario de quien compró",
       "linesLabel": "Partidas",
