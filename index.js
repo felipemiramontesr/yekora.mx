@@ -100752,7 +100752,12 @@ var returnSchema = external_exports.strictObject({
   preparedAt: external_exports.string().nullable(),
   confirmedAt: external_exports.string().nullable(),
   /** True for the return of a counter sale, paid back in cash or on the terminal (FC 076). */
-  counter: external_exports.boolean()
+  counter: external_exports.boolean(),
+  /**
+   * FC 085 T2.8: what the units cost the buyer once the order's coupon is prorated, the amount
+   * the board suggests; null for an order without a coupon.
+   */
+  suggestedNetMxnCents: external_exports.number().int().nonnegative().nullable().optional()
 });
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
@@ -112462,30 +112467,47 @@ var RETURN_REFUSALS = {
 var REFUNDED_ORDER = 5;
 var PAID_STATUSES = /* @__PURE__ */ new Set([2, 7, 8, 9]);
 var iso4 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+function suggestedNet(row5, lines) {
+  const discount = Number(row5.discount_mxn_cents ?? 0);
+  if (discount === 0) return null;
+  const paid = Number(row5.items_total_mxn_cents);
+  const gross = lines.reduce(
+    (sum, line) => sum + Number(line.unit_price_mxn_cents) * Number(line.quantity),
+    0
+  );
+  return Math.round(gross * paid / (paid + discount));
+}
 async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
-    "SELECT ri.return_id, i.sku, ri.quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
+    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
     [rows.map((row5) => row5.id)]
   );
-  return rows.map((row5) => ({
-    id: row5.id,
-    orderNumber: row5.order_number,
-    status: row5.status,
-    reason: row5.reason,
-    comment: row5.comment,
-    items: lines.filter((line) => line.return_id === row5.id).map((line) => ({ sku: line.sku, quantity: Number(line.quantity) })),
-    refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
-    restock: row5.restock === null ? null : Number(row5.restock) === 1,
-    createdAt: iso4(row5.created_at),
-    preparedAt: iso4(row5.prepared_at),
-    confirmedAt: iso4(row5.confirmed_at),
-    counter: row5.channel === "pos"
-  }));
+  return rows.map((row5) => {
+    const own2 = lines.filter((line) => line.return_id === row5.id);
+    return {
+      id: row5.id,
+      orderNumber: row5.order_number,
+      status: row5.status,
+      reason: row5.reason,
+      comment: row5.comment,
+      items: own2.map((line) => ({
+        sku: line.sku,
+        quantity: Number(line.quantity)
+      })),
+      suggestedNetMxnCents: suggestedNet(row5, own2),
+      refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
+      restock: row5.restock === null ? null : Number(row5.restock) === 1,
+      createdAt: iso4(row5.created_at),
+      preparedAt: iso4(row5.prepared_at),
+      confirmedAt: iso4(row5.confirmed_at),
+      counter: row5.channel === "pos"
+    };
+  });
 }
 async function viewOf2(db, id) {
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?",
     [id]
   );
   return (await withLines(db, rows))[0];
@@ -112553,7 +112575,7 @@ async function listReturns(db, filter) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [filter.status, filter.status, at, at, at, id, filter.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, (row5) => ({
@@ -130696,7 +130718,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "ef643e2a3b2561c3cab6f149e1946e1720fe26bc" : void 0;
+var sha = true ? "4b6b255f0b5fb5c264f3b62bf7c87bb3a29cc30e" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
