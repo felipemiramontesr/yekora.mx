@@ -99532,6 +99532,12 @@ var itemSchema = external_exports.object({
   ).default([]),
   priceMxnCents: external_exports.number().int().positive(),
   priceUsdCents: external_exports.number().int().nonnegative().nullable(),
+  /**
+   * While an offer is in force (FC 085): the regular price it lowers and when it ends, in UTC.
+   * Null without one; a snapshot or an API from before offers has neither.
+   */
+  regularPriceMxnCents: external_exports.number().int().positive().nullable().optional(),
+  promoEndsAt: external_exports.string().nullable().optional(),
   inStock: external_exports.boolean(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: external_exports.boolean().default(true)
@@ -99836,6 +99842,110 @@ var movementQuerySchema = external_exports.strictObject({
   movementType: external_exports.enum(MOVEMENT_TYPES).optional()
 });
 
+// ../../lib/account/pricingTypes.ts
+var MIN_CHARGE_MXN_CENTS = 1e3;
+var DISCOUNT_TYPES = ["PERCENT", "FIXED_MXN"];
+var COUPON_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
+var COUPON_REFUSALS = [
+  "COUPON_NOT_FOUND",
+  "COUPON_INACTIVE",
+  "COUPON_EXPIRED_OR_NOT_STARTED",
+  "COUPON_MIN_SUBTOTAL_NOT_MET",
+  "COUPON_USAGE_LIMIT_REACHED",
+  "COUPON_CUSTOMER_LIMIT_REACHED",
+  "COUPON_MIN_CHARGE_REJECT"
+];
+function normalizeCouponCode(typed) {
+  return typed.trim().toUpperCase();
+}
+var zonedInstant = external_exports.iso.datetime({ offset: true });
+var priceCents = external_exports.number().int().positive().max(1e9);
+var promotionCreateSchema = external_exports.strictObject({
+  productId: external_exports.number().int().positive(),
+  promoPriceMxnCents: priceCents,
+  startsAt: zonedInstant,
+  endsAt: zonedInstant
+});
+var promotionPatchSchema = external_exports.strictObject({
+  promoPriceMxnCents: priceCents.optional(),
+  startsAt: zonedInstant.optional(),
+  endsAt: zonedInstant.optional(),
+  isActive: external_exports.boolean().optional()
+}).refine((patch) => Object.keys(patch).length > 0);
+var promotionSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  productId: external_exports.number().int().positive(),
+  sku: external_exports.string(),
+  nameEs: external_exports.string(),
+  nameEn: external_exports.string(),
+  regularPriceMxnCents: external_exports.number().int().nonnegative(),
+  promoPriceMxnCents: external_exports.number().int().positive(),
+  startsAt: external_exports.string(),
+  endsAt: external_exports.string(),
+  isActive: external_exports.boolean(),
+  createdAt: external_exports.string()
+});
+var promotionPageSchema = cursorPage(promotionSchema);
+var promotionQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  productId: external_exports.coerce.number().int().positive().optional(),
+  activeOnly: external_exports.enum(["true", "false"]).optional()
+});
+var optionalLimit = external_exports.number().int().positive().nullable();
+var couponCreateSchema = external_exports.strictObject({
+  code: external_exports.string().transform(normalizeCouponCode).pipe(external_exports.string().regex(COUPON_CODE_PATTERN)),
+  discountType: external_exports.enum(DISCOUNT_TYPES),
+  discountValue: external_exports.number().int().positive(),
+  minSubtotalMxnCents: external_exports.number().int().nonnegative().max(1e9),
+  maxDiscountMxnCents: optionalLimit,
+  maxUses: optionalLimit,
+  maxUsesPerCustomer: optionalLimit,
+  startsAt: zonedInstant,
+  endsAt: zonedInstant
+}).refine((coupon) => discountFits(coupon.discountType, coupon.discountValue));
+var couponPatchSchema = external_exports.strictObject({
+  discountType: external_exports.enum(DISCOUNT_TYPES).optional(),
+  discountValue: external_exports.number().int().positive().optional(),
+  minSubtotalMxnCents: external_exports.number().int().nonnegative().max(1e9).optional(),
+  maxDiscountMxnCents: optionalLimit.optional(),
+  maxUses: optionalLimit.optional(),
+  maxUsesPerCustomer: optionalLimit.optional(),
+  startsAt: zonedInstant.optional(),
+  endsAt: zonedInstant.optional(),
+  isActive: external_exports.boolean().optional()
+}).refine((patch) => Object.keys(patch).length > 0);
+function discountFits(type, value) {
+  return type === "PERCENT" ? value >= 1 && value <= 90 : value >= 100 && value <= 1e7;
+}
+var couponSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  code: external_exports.string(),
+  discountType: external_exports.enum(DISCOUNT_TYPES),
+  discountValue: external_exports.number().int().positive(),
+  minSubtotalMxnCents: external_exports.number().int().nonnegative(),
+  maxDiscountMxnCents: external_exports.number().int().positive().nullable(),
+  maxUses: external_exports.number().int().positive().nullable(),
+  maxUsesPerCustomer: external_exports.number().int().positive().nullable(),
+  usedCount: external_exports.number().int().nonnegative(),
+  startsAt: external_exports.string(),
+  endsAt: external_exports.string(),
+  isActive: external_exports.boolean(),
+  createdAt: external_exports.string()
+});
+var couponPageSchema = cursorPage(couponSchema);
+var couponQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  activeOnly: external_exports.enum(["true", "false"]).optional()
+});
+var appliedCouponSchema = external_exports.object({
+  code: external_exports.string(),
+  /** Null when it was applied; otherwise why not. */
+  refusal: external_exports.enum(COUPON_REFUSALS).nullable(),
+  discountMxnCents: external_exports.number().int().nonnegative(),
+  /** True when the discount was lowered so the items keep the minimum charge. */
+  clippedToFloor: external_exports.boolean()
+});
+
 // ../../lib/cart/cartTypes.ts
 var MAX_LINES = 50;
 var MAX_QUANTITY = 99;
@@ -99860,6 +99970,8 @@ var cartQuoteSchema = external_exports.object({
       name: external_exports.string().nullable(),
       quantity: cents.min(1),
       unitPriceMxnCents: cents.positive().nullable(),
+      /** FC 085: the regular price an offer in force lowers; absent without an offer. */
+      regularUnitPriceMxnCents: cents.positive().optional(),
       lineTotalMxnCents: cents.nonnegative().nullable(),
       lineBaseMxnCents: cents.nonnegative().nullable(),
       lineTaxMxnCents: cents.nonnegative().nullable(),
@@ -99888,6 +100000,12 @@ var cartQuoteSchema = external_exports.object({
     taxMxnCents: cents.nonnegative(),
     totalMxnCents: cents.nonnegative(),
     totalItems: cents.nonnegative(),
+    /**
+     * FC 085: present when a coupon was given. The items total is already net of the discount
+     * (and keeps at least $10.00); the coupon says whether it applied and, if not, why.
+     */
+    discountMxnCents: cents.nonnegative().optional(),
+    coupon: appliedCouponSchema.optional(),
     referenceUsdCents: cents.nonnegative().nullable(),
     exchangeRate: external_exports.object({ series: external_exports.string(), date: external_exports.string(), rate: external_exports.string() }).nullable()
   }).refine(
@@ -99984,7 +100102,12 @@ var checkoutRequestSchema = external_exports.strictObject({
    */
   savePaymentMethod: external_exports.boolean().optional(),
   /** Total with shipping the buyer saw, MXN cents: compared, never charged. */
-  expectedTotalMxnCents: external_exports.number().int().nonnegative()
+  expectedTotalMxnCents: external_exports.number().int().nonnegative(),
+  /**
+   * FC 085: the coupon the buyer applied in the cart, judged again here under lock. A coupon
+   * that no longer applies refuses the checkout with its reason: never a silent full price.
+   */
+  couponCode: external_exports.string().max(64).optional()
 });
 var checkoutSessionSchema = external_exports.object({
   orderNumber: external_exports.string(),
@@ -100725,14 +100848,482 @@ function problem(status2, title, detail) {
   return detail === void 0 ? { type: "about:blank", title, status: status2 } : { type: "about:blank", title, status: status2, detail };
 }
 
-// src/lib/money.ts
+// ../../lib/catalog/vatCalculator.ts
+var VAT_PERCENT = 16;
 function splitVat(totalMxnCents) {
-  const base2 = Math.round(totalMxnCents * 100 / 116);
+  const base2 = Math.round(totalMxnCents * 100 / (100 + VAT_PERCENT));
   return { base: base2, tax: totalMxnCents - base2 };
 }
+
+// src/lib/money.ts
 function usdCents(priceMxnCents, fix) {
   if (fix === null || !Number.isFinite(fix) || fix <= 0) return null;
   return Math.round(priceMxnCents / fix);
+}
+
+// src/lib/keyset.ts
+var CURSOR_MAX = 1200;
+var timeCursorSchema = external_exports.strictObject({
+  t: external_exports.iso.datetime(),
+  i: external_exports.number().int().positive()
+});
+var nameCursorSchema = external_exports.strictObject({
+  k: external_exports.string().max(200),
+  i: external_exports.number().int().positive()
+});
+function encodeCursor(key) {
+  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
+}
+function decodeCursor(schema2, raw) {
+  if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
+  try {
+    const text3 = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = schema2.safeParse(JSON.parse(text3));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+function judgeListQuery(raw, rules) {
+  const parsed = rules.query.safeParse(raw);
+  const issues = parsed.success ? [] : parsed.error.issues;
+  if (issues.some(({ path: path3 }) => path3[0] !== "limit")) {
+    return { ok: false, code: "INVALID_QUERY_PARAMS" };
+  }
+  const given = raw;
+  const limit = Number(given.limit ?? rules.defaultLimit);
+  if (!parsed.success || limit > rules.maxLimit) {
+    return { ok: false, code: "INVALID_LIMIT" };
+  }
+  const cursor = given.cursor === void 0 ? null : decodeCursor(rules.cursor, given.cursor);
+  if (given.cursor !== void 0 && cursor === null) {
+    return { ok: false, code: "INVALID_CURSOR" };
+  }
+  return { ok: true, filters: parsed.data, limit, cursor };
+}
+function pageOf(rows, limit, keyOf) {
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return {
+    rows: page,
+    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1))) : null,
+    hasMore,
+    limit
+  };
+}
+
+// src/services/audit.ts
+var REDACTED = "[redacted]";
+var PII_KEY = /pass|secret|token|otp|backup|hash|code|name|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
+var CATALOG_PII_KEY = /pass|secret|token|otp|backup|hash|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
+var CATALOG_ENTITIES = /* @__PURE__ */ new Set([
+  "media",
+  "brands",
+  "facet_groups",
+  "facet_values",
+  "products"
+]);
+function redactPii(value, rule) {
+  if (typeof value === "string") return value.includes("@") ? REDACTED : value;
+  if (Array.isArray(value)) return value.map((item) => redactPii(item, rule));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        rule.test(key) ? REDACTED : redactPii(item, rule)
+      ])
+    );
+  }
+  return value;
+}
+async function recordAudit(db, entry) {
+  const rule = CATALOG_ENTITIES.has(entry.entityType) ? CATALOG_PII_KEY : PII_KEY;
+  const json2 = (state) => state === null ? null : JSON.stringify(redactPii(state, rule));
+  await db.query(
+    "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [
+      entry.userId,
+      entry.action.slice(0, 100),
+      entry.entityType.slice(0, 50),
+      entry.entityId.slice(0, 100),
+      json2(entry.before),
+      json2(entry.after),
+      entry.ip
+    ]
+  );
+}
+function auditTrail(db) {
+  return async (request2, reply) => {
+    const route = request2.routeOptions.url;
+    if (request2.user === null || !route?.startsWith("/v1/admin/")) return;
+    const params = Object.values(request2.params);
+    try {
+      await recordAudit(db, {
+        userId: request2.user.userId,
+        action: `${request2.method} ${route}`,
+        entityType: route.split("/")[3],
+        entityId: params[0] ?? "*",
+        before: null,
+        after: { query: request2.query, status: reply.statusCode },
+        ip: request2.ip
+      });
+    } catch (error63) {
+      request2.log.error({ err: error63 }, "audit_log write failed");
+    }
+  };
+}
+
+// src/services/pricing.ts
+function judgeCoupon(row5, itemsBeforeCoupon, customerUses) {
+  if (row5 === void 0) return { ok: false, refusal: "COUPON_NOT_FOUND" };
+  const refusal = eligibility(row5, itemsBeforeCoupon, customerUses);
+  if (refusal !== null) return { ok: false, refusal };
+  const raw = row5.discount_type === "PERCENT" ? Math.round(itemsBeforeCoupon * Number(row5.discount_value) / 100) : Number(row5.discount_value);
+  const ceiling = row5.max_discount_mxn_cents === null ? raw : Math.min(raw, Number(row5.max_discount_mxn_cents));
+  const discount = Math.min(
+    ceiling,
+    Math.max(0, itemsBeforeCoupon - MIN_CHARGE_MXN_CENTS)
+  );
+  if (discount === 0) return { ok: false, refusal: "COUPON_MIN_CHARGE_REJECT" };
+  return {
+    ok: true,
+    couponId: Number(row5.id),
+    code: row5.code,
+    discountMxnCents: discount,
+    clippedToFloor: discount < ceiling
+  };
+}
+function eligibility(row5, itemsBeforeCoupon, customerUses) {
+  if (Number(row5.is_active) !== 1) return "COUPON_INACTIVE";
+  if (Number(row5.in_window) !== 1) return "COUPON_EXPIRED_OR_NOT_STARTED";
+  if (itemsBeforeCoupon < Number(row5.min_subtotal_mxn_cents)) {
+    return "COUPON_MIN_SUBTOTAL_NOT_MET";
+  }
+  if (row5.max_uses !== null && Number(row5.used_count) >= Number(row5.max_uses)) {
+    return "COUPON_USAGE_LIMIT_REACHED";
+  }
+  if (customerUses !== null && row5.max_uses_per_customer !== null && customerUses >= Number(row5.max_uses_per_customer)) {
+    return "COUPON_CUSTOMER_LIMIT_REACHED";
+  }
+  return null;
+}
+async function readCoupon(db, code2) {
+  const [row5] = await db.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ?",
+    [code2]
+  );
+  return row5;
+}
+async function lockCoupon(tx, code2, emailHmacHex) {
+  const [row5] = await tx.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ? FOR UPDATE",
+    [code2]
+  );
+  if (row5 === void 0) return void 0;
+  const [uses] = await tx.query(
+    "SELECT COUNT(*) AS n FROM coupon_redemptions WHERE coupon_id = ? AND customer_email_hmac = ? AND status IN ('RESERVED', 'COMMITTED')",
+    [row5.id, emailHmacHex]
+  );
+  return { row: row5, customerUses: Number(uses.n) };
+}
+async function reserveCoupon(tx, use) {
+  await tx.query(
+    "UPDATE coupons SET used_count = used_count + 1 WHERE id = ?",
+    [use.couponId]
+  );
+  await tx.query(
+    "INSERT INTO coupon_redemptions (coupon_id, order_id, customer_email_hmac, discount_mxn_cents, status) VALUES (?, ?, ?, ?, 'RESERVED')",
+    [use.couponId, use.orderId, use.emailHmacHex, use.discountMxnCents]
+  );
+}
+async function releaseCoupons(tx, orderIds) {
+  await tx.query(
+    "UPDATE coupons c JOIN (SELECT coupon_id, COUNT(*) AS n FROM coupon_redemptions WHERE order_id IN (?) AND status = 'RESERVED' GROUP BY coupon_id) r ON r.coupon_id = c.id SET c.used_count = c.used_count - r.n",
+    [orderIds]
+  );
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'RELEASED' WHERE order_id IN (?) AND status = 'RESERVED'",
+    [orderIds]
+  );
+}
+async function commitCoupon(tx, orderId) {
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE order_id = ? AND status = 'RESERVED'",
+    [orderId]
+  );
+}
+var iso = (value) => new Date(value).toISOString();
+function promotionOf(row5) {
+  return {
+    id: Number(row5.id),
+    productId: Number(row5.product_id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    regularPriceMxnCents: Number(row5.price_mxn_cents),
+    promoPriceMxnCents: Number(row5.promo_price_mxn_cents),
+    startsAt: iso(row5.starts_at),
+    endsAt: iso(row5.ends_at),
+    isActive: Number(row5.is_active) === 1,
+    createdAt: iso(row5.created_at)
+  };
+}
+async function listPromotions(db, query) {
+  const productId = query.productId ?? null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?",
+    [
+      productId,
+      productId,
+      query.activeOnly ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(promotionOf), ...rest };
+}
+async function judgePromotion(tx, terms) {
+  if (terms.endsAt.getTime() <= terms.startsAt.getTime()) {
+    return "INVALID_WINDOW";
+  }
+  if (terms.price >= terms.regular) return "PROMO_PRICE_NOT_LOWER";
+  const overlap = await tx.query(
+    "SELECT id FROM product_promotions WHERE product_id = ? AND is_active = 1 AND id <> ? AND starts_at < ? AND ends_at > ? FOR UPDATE",
+    [terms.productId, terms.exceptId, terms.endsAt, terms.startsAt]
+  );
+  return overlap.length > 0 ? "PROMO_OVERLAP_REJECT" : null;
+}
+async function lockProduct(tx, productId) {
+  const [product] = await tx.query(
+    "SELECT price_mxn_cents FROM products WHERE id = ? FOR UPDATE",
+    [productId]
+  );
+  return product === void 0 ? void 0 : Number(product.price_mxn_cents);
+}
+async function readPromotion(tx, id) {
+  const [row5] = await tx.query(
+    "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE pp.id = ?",
+    [id]
+  );
+  return promotionOf(row5);
+}
+async function createPromotion(tx, body, actor) {
+  const regular = await lockProduct(tx, body.productId);
+  if (regular === void 0) return "PRODUCT_NOT_FOUND";
+  const startsAt = new Date(body.startsAt);
+  const endsAt = new Date(body.endsAt);
+  const refusal = await judgePromotion(tx, {
+    productId: body.productId,
+    price: body.promoPriceMxnCents,
+    startsAt,
+    endsAt,
+    regular,
+    exceptId: 0
+  });
+  if (refusal !== null) return refusal;
+  const inserted = await tx.query(
+    "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
+    [body.productId, body.promoPriceMxnCents, startsAt, endsAt, actor.userId]
+  );
+  const id = inserted.insertId;
+  const promotion = await readPromotion(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "PROMOTION_COMMITTED",
+    entityType: "pricing",
+    entityId: `promotion:${id}`,
+    before: null,
+    after: termsOfPromotion(promotion),
+    ip: actor.ip
+  });
+  return promotion;
+}
+function termsOfPromotion(promotion) {
+  return {
+    productId: promotion.productId,
+    promoPriceMxnCents: promotion.promoPriceMxnCents,
+    startsAt: promotion.startsAt,
+    endsAt: promotion.endsAt,
+    isActive: promotion.isActive
+  };
+}
+async function patchPromotion(tx, id, patch, actor) {
+  const [owner] = await tx.query(
+    "SELECT product_id FROM product_promotions WHERE id = ?",
+    [id]
+  );
+  if (owner === void 0) return "PROMOTION_NOT_FOUND";
+  const regular = await lockProduct(tx, Number(owner.product_id));
+  const before = await readPromotion(tx, id);
+  const merged = {
+    price: patch.promoPriceMxnCents ?? before.promoPriceMxnCents,
+    startsAt: new Date(patch.startsAt ?? before.startsAt),
+    endsAt: new Date(patch.endsAt ?? before.endsAt),
+    isActive: patch.isActive ?? before.isActive
+  };
+  const refusal = merged.isActive ? await judgePromotion(tx, {
+    productId: before.productId,
+    price: merged.price,
+    startsAt: merged.startsAt,
+    endsAt: merged.endsAt,
+    regular,
+    exceptId: id
+  }) : null;
+  if (refusal !== null) return refusal;
+  if (merged.endsAt.getTime() <= merged.startsAt.getTime()) {
+    return "INVALID_WINDOW";
+  }
+  await tx.query(
+    "UPDATE product_promotions SET promo_price_mxn_cents = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
+    [merged.price, merged.startsAt, merged.endsAt, merged.isActive ? 1 : 0, id]
+  );
+  const after = await readPromotion(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: merged.isActive ? "PROMOTION_COMMITTED" : "PROMOTION_RETIRED",
+    entityType: "pricing",
+    entityId: `promotion:${id}`,
+    before: termsOfPromotion(before),
+    after: termsOfPromotion(after),
+    ip: actor.ip
+  });
+  return after;
+}
+var orNull = (value) => value === null ? null : Number(value);
+function couponOf(row5) {
+  return {
+    id: Number(row5.id),
+    code: row5.code,
+    discountType: row5.discount_type,
+    discountValue: Number(row5.discount_value),
+    minSubtotalMxnCents: Number(row5.min_subtotal_mxn_cents),
+    maxDiscountMxnCents: orNull(row5.max_discount_mxn_cents),
+    maxUses: orNull(row5.max_uses),
+    maxUsesPerCustomer: orNull(row5.max_uses_per_customer),
+    usedCount: Number(row5.used_count),
+    startsAt: iso(row5.starts_at),
+    endsAt: iso(row5.ends_at),
+    isActive: Number(row5.is_active) === 1,
+    createdAt: iso(row5.created_at)
+  };
+}
+async function listCoupons(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
+    [query.activeOnly ? 1 : 0, at, at, at, id, query.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(couponOf), ...rest };
+}
+async function readStoredCoupon(tx, id) {
+  const [row5] = await tx.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return row5 === void 0 ? void 0 : couponOf(row5);
+}
+function termsOfCoupon(coupon) {
+  return {
+    code: coupon.code,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    minSubtotalMxnCents: coupon.minSubtotalMxnCents,
+    maxDiscountMxnCents: coupon.maxDiscountMxnCents,
+    maxUses: coupon.maxUses,
+    maxUsesPerCustomer: coupon.maxUsesPerCustomer,
+    usedCount: coupon.usedCount,
+    startsAt: coupon.startsAt,
+    endsAt: coupon.endsAt,
+    isActive: coupon.isActive
+  };
+}
+async function createCoupon(tx, body, actor) {
+  const startsAt = new Date(body.startsAt);
+  const endsAt = new Date(body.endsAt);
+  if (endsAt.getTime() <= startsAt.getTime()) return "INVALID_WINDOW";
+  const [taken] = await tx.query(
+    "SELECT id FROM coupons WHERE code = ? FOR UPDATE",
+    [body.code]
+  );
+  if (taken !== void 0) return "COUPON_CODE_EXISTS";
+  const inserted = await tx.query(
+    "INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      body.code,
+      body.discountType,
+      body.discountValue,
+      body.minSubtotalMxnCents,
+      body.maxDiscountMxnCents,
+      body.maxUses,
+      body.maxUsesPerCustomer,
+      startsAt,
+      endsAt,
+      actor.userId
+    ]
+  );
+  const id = inserted.insertId;
+  const coupon = await readStoredCoupon(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "COUPON_CREATED",
+    entityType: "pricing",
+    entityId: `coupon:${id}`,
+    before: null,
+    after: termsOfCoupon(coupon),
+    ip: actor.ip
+  });
+  return coupon;
+}
+async function patchCoupon(tx, id, patch, actor) {
+  const before = await readStoredCoupon(tx, id);
+  if (before === void 0) return "COUPON_NOT_FOUND";
+  const merged = { ...before, ...patch };
+  if (new Date(merged.endsAt).getTime() <= new Date(merged.startsAt).getTime()) {
+    return "INVALID_WINDOW";
+  }
+  if (!discountFits(merged.discountType, merged.discountValue) || merged.maxUses !== null && merged.maxUses < before.usedCount) {
+    return "PRICING_VALIDATION_ERROR";
+  }
+  await tx.query(
+    "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
+    [
+      merged.discountType,
+      merged.discountValue,
+      merged.minSubtotalMxnCents,
+      merged.maxDiscountMxnCents,
+      merged.maxUses,
+      merged.maxUsesPerCustomer,
+      new Date(merged.startsAt),
+      new Date(merged.endsAt),
+      merged.isActive ? 1 : 0,
+      id
+    ]
+  );
+  const after = await readStoredCoupon(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: after.isActive ? "COUPON_UPDATED" : "COUPON_RETIRED",
+    entityType: "pricing",
+    entityId: `coupon:${id}`,
+    before: termsOfCoupon(before),
+    after: termsOfCoupon(after),
+    ip: actor.ip
+  });
+  return after;
 }
 
 // src/services/cartQuote.ts
@@ -100762,6 +101353,7 @@ function quoteLine(line, row5, lang) {
     };
   }
   const unit = Number(row5.price_mxn_cents);
+  const regular = Number(row5.regular_price_mxn_cents ?? unit);
   const stock = Number(row5.stock);
   const total = unit * line.quantity;
   const { base: base2, tax } = splitVat(total);
@@ -100777,6 +101369,7 @@ function quoteLine(line, row5, lang) {
       name: lang === "en" ? row5.name_en : row5.name_es,
       quantity: line.quantity,
       unitPriceMxnCents: unit,
+      ...regular > unit && { regularUnitPriceMxnCents: regular },
       lineTotalMxnCents: total,
       lineBaseMxnCents: base2,
       lineTaxMxnCents: tax,
@@ -100788,7 +101381,32 @@ function quoteLine(line, row5, lang) {
     counted: purchasable ? { base: base2, tax, total } : void 0
   };
 }
-function buildQuote(lines, rows, rate, lang, shipping = null) {
+function withCoupon(items, coupon) {
+  if (coupon === void 0) return { items };
+  const judgment = judgeCoupon(coupon.row, items.total, null);
+  if (!judgment.ok) {
+    return {
+      items,
+      applied: {
+        code: coupon.code,
+        refusal: judgment.refusal,
+        discountMxnCents: 0,
+        clippedToFloor: false
+      }
+    };
+  }
+  const total = items.total - judgment.discountMxnCents;
+  return {
+    items: { ...splitVat(total), total },
+    applied: {
+      code: judgment.code,
+      refusal: null,
+      discountMxnCents: judgment.discountMxnCents,
+      clippedToFloor: judgment.clippedToFloor
+    }
+  };
+}
+function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
   const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
   const items = [];
   const warnings = [];
@@ -100813,25 +101431,37 @@ function buildQuote(lines, rows, rate, lang, shipping = null) {
       summary2.totalItems += quoted.quantity;
     }
   }
-  const totalMxnCents = summary2.totalMxnCents + (shipping?.total ?? 0);
+  const { items: net8, applied } = withCoupon(
+    {
+      base: summary2.subtotalMxnCents,
+      tax: summary2.taxMxnCents,
+      total: summary2.totalMxnCents
+    },
+    coupon
+  );
+  const totalMxnCents = net8.total + (shipping?.total ?? 0);
   const fix = rate ? Number(rate.rate) : null;
   const referenceUsdCents = totalMxnCents > 0 ? usdCents(totalMxnCents, fix) : null;
   return {
     items,
     summary: {
-      itemsBaseMxnCents: summary2.subtotalMxnCents,
-      itemsTaxMxnCents: summary2.taxMxnCents,
-      itemsTotalMxnCents: summary2.totalMxnCents,
+      itemsBaseMxnCents: net8.base,
+      itemsTaxMxnCents: net8.tax,
+      itemsTotalMxnCents: net8.total,
       shippingCode: shipping?.code ?? null,
       shippingBaseMxnCents: shipping?.base ?? null,
       shippingTaxMxnCents: shipping?.tax ?? null,
       shippingTotalMxnCents: shipping?.total ?? null,
       serviceable: shipping?.code !== "UNSERVICEABLE_DESTINATION",
       freeShippingRemainingMxnCents: shipping?.remaining ?? null,
-      subtotalMxnCents: summary2.subtotalMxnCents + (shipping?.base ?? 0),
-      taxMxnCents: summary2.taxMxnCents + (shipping?.tax ?? 0),
+      subtotalMxnCents: net8.base + (shipping?.base ?? 0),
+      taxMxnCents: net8.tax + (shipping?.tax ?? 0),
       totalMxnCents,
       totalItems: summary2.totalItems,
+      ...applied !== void 0 && {
+        discountMxnCents: applied.discountMxnCents,
+        coupon: applied
+      },
       referenceUsdCents,
       exchangeRate: rate
     },
@@ -100841,16 +101471,32 @@ function buildQuote(lines, rows, rate, lang, shipping = null) {
 async function readProducts(db, lines) {
   if (lines.length === 0) return [];
   return db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
     [lines.map((line) => line.sku)]
   );
 }
-async function quoteCart(db, lines, rate, lang) {
-  return buildQuote(lines, await readProducts(db, lines), rate, lang);
+async function typedCoupon(db, typed) {
+  if (typed === void 0) return void 0;
+  const code2 = normalizeCouponCode(typed);
+  return {
+    code: code2,
+    row: COUPON_CODE_PATTERN.test(code2) ? await readCoupon(db, code2) : void 0
+  };
 }
-async function quoteCartToDestination(db, lines, rate, lang, destination, provider) {
+async function quoteCart(db, lines, rate, lang, couponCode) {
+  return buildQuote(
+    lines,
+    await readProducts(db, lines),
+    rate,
+    lang,
+    null,
+    await typedCoupon(db, couponCode)
+  );
+}
+async function quoteCartToDestination(db, lines, rate, lang, destination, provider, couponCode) {
   const rows = await readProducts(db, lines);
-  const products = buildQuote(lines, rows, rate, lang);
+  const coupon = await typedCoupon(db, couponCode);
+  const products = buildQuote(lines, rows, rate, lang, null, coupon);
   if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
     return { ok: false, code: "EMPTY_OR_UNAVAILABLE_CART" };
   }
@@ -100886,13 +101532,18 @@ async function quoteCartToDestination(db, lines, rate, lang, destination, provid
     total: 0,
     remaining: null
   };
-  return { ok: true, quote: buildQuote(lines, rows, rate, lang, shipping) };
+  return {
+    ok: true,
+    quote: buildQuote(lines, rows, rate, lang, shipping, coupon)
+  };
 }
 
 // src/routes/cart.ts
 var cartQuoteRequestSchema = external_exports.strictObject({
   items: cartLinesSchema,
-  destination: destinationSchema.optional()
+  destination: destinationSchema.optional(),
+  /** FC 085: a coupon to try on the items; a refused one comes back with its reason (200). */
+  couponCode: external_exports.string().max(64).optional()
 });
 var REJECTION_TITLE = {
   EMPTY_OR_UNAVAILABLE_CART: "Cart cannot be quoted",
@@ -100919,11 +101570,11 @@ function registerCartRoutes(app, deps) {
           )
         );
       }
-      const { items, destination } = body.data;
+      const { items, destination, couponCode } = body.data;
       const rate = await deps.rate();
       if (destination === void 0) {
         return cartQuoteSchema.parse(
-          await quoteCart(deps.db, items, rate, language.data)
+          await quoteCart(deps.db, items, rate, language.data, couponCode)
         );
       }
       const result = await quoteCartToDestination(
@@ -100932,7 +101583,8 @@ function registerCartRoutes(app, deps) {
         rate,
         language.data,
         destination,
-        deps.shipping
+        deps.shipping,
+        couponCode
       );
       if (!result.ok) {
         return reply.code(400).type(PROBLEM_TYPE).send(problem(400, REJECTION_TITLE[result.code], result.code));
@@ -100951,7 +101603,7 @@ async function listProducts(db, query) {
     filters
   );
   const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN p.price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN p.price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -100977,7 +101629,7 @@ function findProductProperties(db, slug3) {
 }
 async function findProduct(db, slug3) {
   const [product] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
     [slug3]
   );
   return product ?? null;
@@ -101003,6 +101655,17 @@ function presentProperties(rows, language) {
     isFilterable: Number(row5.is_filterable) === 1
   }));
 }
+function priceOf(row5, fix) {
+  const price2 = Number(row5.effective_price_mxn_cents);
+  const regular = Number(row5.price_mxn_cents);
+  const onOffer = price2 < regular && row5.promo_ends_at !== null;
+  return {
+    priceMxnCents: price2,
+    priceUsdCents: usdCents(price2, fix),
+    regularPriceMxnCents: onOffer ? regular : null,
+    promoEndsAt: onOffer ? new Date(row5.promo_ends_at).toISOString() : null
+  };
+}
 function present(row5, language, fix, properties) {
   const english = language === "en";
   return {
@@ -101015,8 +101678,7 @@ function present(row5, language, fix, properties) {
     brand: row5.brand,
     brandName: row5.brand_name,
     properties: presentProperties(properties, language),
-    priceMxnCents: Number(row5.price_mxn_cents),
-    priceUsdCents: usdCents(Number(row5.price_mxn_cents), fix),
+    ...priceOf(row5, fix),
     inStock: Number(row5.stock) > 0,
     allowsReturn: Number(row5.allows_return) === 1
   };
@@ -101084,67 +101746,6 @@ function registerCatalogRoutes(app, deps) {
       exchangeRate: rate
     };
   });
-}
-
-// src/services/audit.ts
-var REDACTED = "[redacted]";
-var PII_KEY = /pass|secret|token|otp|backup|hash|code|name|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
-var CATALOG_PII_KEY = /pass|secret|token|otp|backup|hash|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
-var CATALOG_ENTITIES = /* @__PURE__ */ new Set([
-  "media",
-  "brands",
-  "facet_groups",
-  "facet_values",
-  "products"
-]);
-function redactPii(value, rule) {
-  if (typeof value === "string") return value.includes("@") ? REDACTED : value;
-  if (Array.isArray(value)) return value.map((item) => redactPii(item, rule));
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        rule.test(key) ? REDACTED : redactPii(item, rule)
-      ])
-    );
-  }
-  return value;
-}
-async function recordAudit(db, entry) {
-  const rule = CATALOG_ENTITIES.has(entry.entityType) ? CATALOG_PII_KEY : PII_KEY;
-  const json2 = (state) => state === null ? null : JSON.stringify(redactPii(state, rule));
-  await db.query(
-    "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [
-      entry.userId,
-      entry.action.slice(0, 100),
-      entry.entityType.slice(0, 50),
-      entry.entityId.slice(0, 100),
-      json2(entry.before),
-      json2(entry.after),
-      entry.ip
-    ]
-  );
-}
-function auditTrail(db) {
-  return async (request2, reply) => {
-    const route = request2.routeOptions.url;
-    if (request2.user === null || !route?.startsWith("/v1/admin/")) return;
-    const params = Object.values(request2.params);
-    try {
-      await recordAudit(db, {
-        userId: request2.user.userId,
-        action: `${request2.method} ${route}`,
-        entityType: route.split("/")[3],
-        entityId: params[0] ?? "*",
-        before: null,
-        after: { query: request2.query, status: reply.statusCode },
-        ip: request2.ip
-      });
-    } catch (error63) {
-      request2.log.error({ err: error63 }, "audit_log write failed");
-    }
-  };
 }
 
 // src/services/idempotency.ts
@@ -101760,6 +102361,7 @@ async function expireOverdueOrders(db, now) {
       "UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1",
       [ids]
     );
+    await releaseCoupons(tx, ids);
     await Promise.all(
       ids.map((orderId) => enqueueMail(tx, { type: "ORDER_EXPIRED", orderId }))
     );
@@ -101767,6 +102369,12 @@ async function expireOverdueOrders(db, now) {
   });
 }
 var InsufficientStock = class extends Error {
+};
+var CouponRefused = class extends Error {
+  constructor(refusal) {
+    super(refusal);
+    this.refusal = refusal;
+  }
 };
 async function reserveLines(tx, lines) {
   const reserved = await Promise.all(
@@ -101797,6 +102405,7 @@ async function cancelOrder(db, orderId) {
       "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
       [orderId]
     );
+    await releaseCoupons(tx, [orderId]);
     await enqueueMail(tx, { type: "ORDER_CANCELLED", orderId });
   });
 }
@@ -101838,7 +102447,8 @@ async function price(deps, request2, lang) {
       stateCode: request2.address.stateCode,
       postalCode: request2.address.postalCode
     },
-    deps.shipping
+    deps.shipping,
+    request2.couponCode
   );
   if (!quoted.ok) {
     return refuse2(
@@ -101846,25 +102456,54 @@ async function price(deps, request2, lang) {
       quoted.code === "EMPTY_OR_UNAVAILABLE_CART" ? "EMPTY_OR_UNAVAILABLE_CART" : "INVALID_SHIPPING_ADDRESS"
     );
   }
-  const { shippingCode, totalMxnCents } = quoted.quote.summary;
+  const { shippingCode, totalMxnCents, coupon } = quoted.quote.summary;
   if (shippingCode !== "STANDARD_RATE" && shippingCode !== "FREE_SHIPPING") {
     return refuse2(400, "UNSERVICEABLE_DESTINATION");
   }
+  if (coupon?.refusal) return refuse2(409, coupon.refusal);
   if (totalMxnCents !== request2.expectedTotalMxnCents) {
     return refuse2(409, "PRICE_CHANGED");
   }
   return quoted.quote;
+}
+async function lockedCoupon(tx, quote, emailHmacHex) {
+  const quoted = quote.summary.coupon;
+  if (quoted === void 0) return null;
+  const discount = quote.summary.discountMxnCents;
+  const locked = await lockCoupon(
+    tx,
+    quoted.code,
+    emailHmacHex
+  );
+  const judgment = judgeCoupon(
+    locked.row,
+    quote.summary.itemsTotalMxnCents + discount,
+    locked.customerUses
+  );
+  if (!judgment.ok) throw new CouponRefused(judgment.refusal);
+  if (judgment.discountMxnCents !== discount) {
+    throw new CouponRefused("PRICE_CHANGED");
+  }
+  return { couponId: judgment.couponId, code: judgment.code, discount };
 }
 async function persist(deps, admitted, quote, order2) {
   const { request: request2, secrets } = admitted;
   const { customer, address } = request2;
   const summary2 = quote.summary;
   const seal = (field, value) => encryptPii(secrets.piiKey, order2.orderNumber, field, value);
+  const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
   try {
     return await deps.db.transaction(async (tx) => {
+      if (summary2.coupon !== void 0) {
+        await tx.query(
+          "SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
+          [request2.items.map((line) => line.sku)]
+        );
+      }
       const productIds = await reserveLines(tx, request2.items);
+      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString("hex"));
       const inserted = await tx.query(
-        "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
+        "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
         [
           order2.orderNumber,
           order2.userId,
@@ -101880,16 +102519,27 @@ async function persist(deps, admitted, quote, order2) {
           seal("customer_email", customer.email),
           seal("customer_phone", customer.phone),
           seal("shipping_address", JSON.stringify(address)),
-          emailHmac(secrets.emailPepper, customer.email),
+          buyerHmac,
           tokenHash(secrets.tokenPepper, order2.accessToken),
           order2.now,
           order2.expiresAt,
           deps.payments.mode === "sandbox" ? 1 : 0,
           order2.locale,
+          coupon?.couponId ?? null,
+          coupon?.code ?? null,
+          coupon?.discount ?? 0,
           address.stateCode
         ]
       );
       const id = inserted.insertId;
+      if (coupon !== null) {
+        await reserveCoupon(tx, {
+          couponId: coupon.couponId,
+          orderId: id,
+          emailHmacHex: buyerHmac.toString("hex"),
+          discountMxnCents: coupon.discount
+        });
+      }
       if (order2.userId !== null && request2.saveAddress === true && stateOfPostalCode(address.postalCode) === address.stateCode) {
         await createAddress(
           tx,
@@ -101923,6 +102573,9 @@ async function persist(deps, admitted, quote, order2) {
   } catch (error63) {
     if (error63 instanceof InsufficientStock) {
       return refuse2(409, "INSUFFICIENT_STOCK");
+    }
+    if (error63 instanceof CouponRefused) {
+      return refuse2(409, error63.refusal);
     }
     throw error63;
   }
@@ -102003,59 +102656,8 @@ async function createCheckout(deps, body, lang, userId = null) {
   }
 }
 
-// src/lib/keyset.ts
-var CURSOR_MAX = 1200;
-var timeCursorSchema = external_exports.strictObject({
-  t: external_exports.iso.datetime(),
-  i: external_exports.number().int().positive()
-});
-var nameCursorSchema = external_exports.strictObject({
-  k: external_exports.string().max(200),
-  i: external_exports.number().int().positive()
-});
-function encodeCursor(key) {
-  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
-}
-function decodeCursor(schema2, raw) {
-  if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
-  try {
-    const text3 = Buffer.from(raw, "base64url").toString("utf8");
-    const parsed = schema2.safeParse(JSON.parse(text3));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-function judgeListQuery(raw, rules) {
-  const parsed = rules.query.safeParse(raw);
-  const issues = parsed.success ? [] : parsed.error.issues;
-  if (issues.some(({ path: path3 }) => path3[0] !== "limit")) {
-    return { ok: false, code: "INVALID_QUERY_PARAMS" };
-  }
-  const given = raw;
-  const limit = Number(given.limit ?? rules.defaultLimit);
-  if (!parsed.success || limit > rules.maxLimit) {
-    return { ok: false, code: "INVALID_LIMIT" };
-  }
-  const cursor = given.cursor === void 0 ? null : decodeCursor(rules.cursor, given.cursor);
-  if (given.cursor !== void 0 && cursor === null) {
-    return { ok: false, code: "INVALID_CURSOR" };
-  }
-  return { ok: true, filters: parsed.data, limit, cursor };
-}
-function pageOf(rows, limit, keyOf) {
-  const hasMore = rows.length > limit;
-  const page = rows.slice(0, limit);
-  return {
-    rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf(page.at(-1))) : null,
-    hasMore,
-    limit
-  };
-}
-
 // src/services/orderReads.ts
-var iso = (date5) => new Date(date5).toISOString();
+var iso2 = (date5) => new Date(date5).toISOString();
 function summary(row5) {
   return {
     orderNumber: row5.order_number,
@@ -102064,9 +102666,9 @@ function summary(row5) {
     itemsTotalMxnCents: Number(row5.items_total_mxn_cents),
     shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
     totalMxnCents: Number(row5.total_mxn_cents),
-    createdAt: iso(row5.created_at),
-    expiresAt: iso(row5.expires_at),
-    paidAt: row5.paid_at === null ? null : iso(row5.paid_at),
+    createdAt: iso2(row5.created_at),
+    expiresAt: iso2(row5.expires_at),
+    paidAt: row5.paid_at === null ? null : iso2(row5.paid_at),
     isTest: Number(row5.is_test) === 1
   };
 }
@@ -102081,7 +102683,7 @@ async function listOrders(db, scope, paging3) {
     [scope.status, scope.status, at, at, at, id, paging3.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
-    t: iso(row5.created_at),
+    t: iso2(row5.created_at),
     i: Number(row5.id)
   }));
   return { items: page.map(summary), ...rest };
@@ -102109,8 +102711,8 @@ async function findOrder(db, orderNumber) {
       carrier: row5.carrier,
       trackingNumber: row5.tracking_number,
       trackingUrl: row5.tracking_url,
-      shippedAt: row5.shipped_at === null ? null : iso(row5.shipped_at),
-      deliveredAt: row5.delivered_at === null ? null : iso(row5.delivered_at),
+      shippedAt: row5.shipped_at === null ? null : iso2(row5.shipped_at),
+      deliveredAt: row5.delivered_at === null ? null : iso2(row5.delivered_at),
       lines: lines.map((line) => ({
         sku: line.sku,
         quantity: Number(line.quantity),
@@ -102126,7 +102728,7 @@ async function findOrder(db, orderNumber) {
         amountMxnCents: event.amount_mxn_cents === null ? null : Number(event.amount_mxn_cents),
         resultingStatus: event.resulting_status,
         isAlert: Number(event.is_alert) === 1,
-        receivedAt: iso(event.received_at)
+        receivedAt: iso2(event.received_at)
       }))
     }
   };
@@ -102258,6 +102860,7 @@ var auth = (path3, summary2, body, responses) => ({
   responses: { ...responses, 400: problemSchema, 503: problemSchema }
 });
 var orderParams = external_exports.object({ order_number: external_exports.string().regex(ORDER_NUMBER) });
+var pricingParams = external_exports.object({ id: external_exports.coerce.number().int().positive() });
 var readOnly = (path3) => WRITE_METHODS.map((method) => ({
   method,
   path: path3,
@@ -103319,6 +103922,94 @@ var ROUTE_CONTRACTS = [
       responses: { 405: problemSchema }
     }))
   ),
+  // FC 085 F1: scheduled offers and coupons. Reading needs pricing:read, writing pricing:write.
+  ...[
+    ["promotions", promotionQuerySchema, promotionPageSchema, "offers"],
+    ["coupons", couponQuerySchema, couponPageSchema, "coupons"]
+  ].map(([path3, query, page, what]) => ({
+    method: "GET",
+    path: `/v1/admin/pricing/${path3}`,
+    summary: `One page of the ${what}, newest first, continued by cursor`,
+    permission: "pricing:read",
+    request: { query },
+    responses: { 200: page, 400: problemSchema, ...SIGNED_IN_REFUSALS }
+  })),
+  {
+    method: "POST",
+    path: "/v1/admin/pricing/promotions",
+    summary: "Create a scheduled offer below the regular price, not overlapping another (audited)",
+    permission: "pricing:write",
+    request: { headers: mutationHeaders, body: promotionCreateSchema },
+    responses: {
+      201: promotionSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/pricing/promotions/:id",
+    summary: "Change or retire a scheduled offer (audited)",
+    permission: "pricing:write",
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: promotionPatchSchema
+    },
+    responses: {
+      200: promotionSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/pricing/coupons",
+    summary: "Create a discount coupon with a unique code (audited)",
+    permission: "pricing:write",
+    request: { headers: mutationHeaders, body: couponCreateSchema },
+    responses: {
+      201: couponSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/pricing/coupons/:id",
+    summary: "Change or retire a discount coupon; its code never changes (audited)",
+    permission: "pricing:write",
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: couponPatchSchema
+    },
+    responses: {
+      200: couponSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  // FC 085 T2.4: an offer or a coupon is retired, never erased.
+  ...[
+    "/v1/admin/pricing/promotions",
+    "/v1/admin/pricing/promotions/:id",
+    "/v1/admin/pricing/coupons",
+    "/v1/admin/pricing/coupons/:id"
+  ].map((path3) => ({
+    method: "DELETE",
+    path: path3,
+    summary: "Refused: an offer or a coupon is retired, never erased",
+    permission: "public",
+    request: {},
+    responses: { 405: problemSchema }
+  })),
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: "GET",
@@ -104738,8 +105429,8 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?)) AS n",
-    Array.from({ length: 12 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?)) AS n",
+    Array.from({ length: 14 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
@@ -110836,7 +111527,7 @@ async function posProducts(db, search) {
   const escaped = (search ?? "").replaceAll(/[\\%_]/g, String.raw`\$&`);
   const like = `%${escaped}%`;
   const rows = await db.query(
-    "SELECT sku, name_es, name_en, price_mxn_cents, stock - reserved_stock AS available FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
+    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
     [like, like, like]
   );
   return {
@@ -110852,7 +111543,7 @@ async function posProducts(db, search) {
 async function priced(tx, sale, shiftOpen) {
   const skus = sale.items.map((item) => item.sku);
   const rows = await tx.query(
-    "SELECT id, sku, price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
+    "SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
     [skus]
   );
   const found = new Map(rows.map((row5) => [row5.sku, row5]));
@@ -111366,7 +112057,7 @@ var STEPS = {
   ship: { from: [PAID, PREPARING], to: SHIPPED, label: "ORDER_SHIPPED" },
   deliver: { from: [SHIPPED], to: DELIVERED, label: "ORDER_DELIVERED" }
 };
-var iso2 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+var iso3 = (date5) => date5 === null ? null : new Date(date5).toISOString();
 async function transitionOrder(tx, step, orderNumber, parcel, actor, now) {
   const [order2] = await tx.query(
     "SELECT id, status_id FROM orders WHERE order_number = ? FOR UPDATE",
@@ -111415,8 +112106,8 @@ async function transitionOrder(tx, step, orderNumber, parcel, actor, now) {
     carrier: after.carrier,
     trackingNumber: after.tracking_number,
     trackingUrl: after.tracking_url,
-    shippedAt: iso2(after.shipped_at),
-    deliveredAt: iso2(after.delivered_at)
+    shippedAt: iso3(after.shipped_at),
+    deliveredAt: iso3(after.delivered_at)
   };
   await recordAudit(tx, {
     userId: actor.userId,
@@ -111770,7 +112461,7 @@ var RETURN_REFUSALS = {
 };
 var REFUNDED_ORDER = 5;
 var PAID_STATUSES = /* @__PURE__ */ new Set([2, 7, 8, 9]);
-var iso3 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+var iso4 = (date5) => date5 === null ? null : new Date(date5).toISOString();
 async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
@@ -111786,9 +112477,9 @@ async function withLines(db, rows) {
     items: lines.filter((line) => line.return_id === row5.id).map((line) => ({ sku: line.sku, quantity: Number(line.quantity) })),
     refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
     restock: row5.restock === null ? null : Number(row5.restock) === 1,
-    createdAt: iso3(row5.created_at),
-    preparedAt: iso3(row5.prepared_at),
-    confirmedAt: iso3(row5.confirmed_at),
+    createdAt: iso4(row5.created_at),
+    preparedAt: iso4(row5.prepared_at),
+    confirmedAt: iso4(row5.confirmed_at),
     counter: row5.channel === "pos"
   }));
 }
@@ -112868,6 +113559,123 @@ function registerAdminInventoryRoutes(app, deps) {
       method: ["PUT", "PATCH", "DELETE"],
       url: url2,
       handler: (_request, reply) => reply.code(405).header("Allow", allow).type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "INV_LEDGER_IMMUTABLE"))
+    });
+  }
+}
+
+// src/routes/adminPricing.ts
+var REFUSALS9 = {
+  PRODUCT_NOT_FOUND: [404, "Not found"],
+  PROMOTION_NOT_FOUND: [404, "Not found"],
+  COUPON_NOT_FOUND: [404, "Not found"],
+  INVALID_WINDOW: [400, "Invalid window"],
+  PROMO_PRICE_NOT_LOWER: [400, "Offer not below the regular price"],
+  PROMO_OVERLAP_REJECT: [409, "Overlapping offer"],
+  COUPON_CODE_EXISTS: [409, "Coupon code already exists"],
+  PRICING_VALIDATION_ERROR: [400, "Invalid request"]
+};
+var UNDELETABLE_PATHS = [
+  { url: "/v1/admin/pricing/promotions", allow: "GET, HEAD, POST" },
+  { url: "/v1/admin/pricing/promotions/:id", allow: "PATCH" },
+  { url: "/v1/admin/pricing/coupons", allow: "GET, HEAD, POST" },
+  { url: "/v1/admin/pricing/coupons/:id", allow: "PATCH" }
+];
+var writeKey = external_exports.uuidv4();
+var idParam = external_exports.strictObject({ id: external_exports.coerce.number().int().positive() });
+function windowIssue(error63) {
+  return error63.issues.some(
+    (issue2) => ["startsAt", "endsAt"].includes(String(issue2.path[0]))
+  );
+}
+function registerAdminPricingRoutes(app, deps) {
+  function write2(schema2, created, run) {
+    return async (request2, reply) => {
+      const key = writeKey.safeParse(request2.headers["idempotency-key"]);
+      if (!key.success) {
+        return refuse(
+          reply,
+          400,
+          "Idempotency-Key required",
+          "IDEMP_KEY_INVALID"
+        );
+      }
+      const params = created ? { success: true, data: { id: 0 } } : idParam.safeParse(request2.params);
+      const body = schema2.safeParse(request2.body);
+      if (!params.success || !body.success) {
+        const code2 = !body.success && windowIssue(body.error) ? "INVALID_WINDOW" : "PRICING_VALIDATION_ERROR";
+        return refuse(reply, 400, "Invalid request", code2);
+      }
+      return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
+        const outcome = await run(params.data.id)(tx, body.data, {
+          userId,
+          ip: request2.ip
+        });
+        if (typeof outcome !== "string") {
+          return { status: created ? 201 : 200, body: outcome };
+        }
+        const [status2, title] = REFUSALS9[outcome];
+        return { status: status2, body: problem(status2, title, outcome) };
+      });
+    };
+  }
+  app.get("/v1/admin/pricing/promotions", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: promotionQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listPromotions(deps.db, {
+      productId: query.filters.productId,
+      activeOnly: query.filters.activeOnly === "true",
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.get("/v1/admin/pricing/coupons", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: couponQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listCoupons(deps.db, {
+      activeOnly: query.filters.activeOnly === "true",
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.post(
+    "/v1/admin/pricing/promotions",
+    write2(promotionCreateSchema, true, () => createPromotion)
+  );
+  app.patch(
+    "/v1/admin/pricing/promotions/:id",
+    write2(
+      promotionPatchSchema,
+      false,
+      (id) => (tx, body, actor) => patchPromotion(tx, id, body, actor)
+    )
+  );
+  app.post(
+    "/v1/admin/pricing/coupons",
+    write2(couponCreateSchema, true, () => createCoupon)
+  );
+  app.patch(
+    "/v1/admin/pricing/coupons/:id",
+    write2(
+      couponPatchSchema,
+      false,
+      (id) => (tx, body, actor) => patchCoupon(tx, id, body, actor)
+    )
+  );
+  for (const { url: url2, allow } of UNDELETABLE_PATHS) {
+    app.route({
+      method: "DELETE",
+      url: url2,
+      handler: (_request, reply) => reply.code(405).header("Allow", allow).type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "PRICING_DELETE_FORBIDDEN"))
     });
   }
 }
@@ -114256,6 +115064,7 @@ function settleOrder(deps, base2, order2) {
       });
     }
     if (status2 === STATUS.PENDING && row5.nextStatusId === STATUS.PAID) {
+      await commitCoupon(tx, order2.id);
       await enqueueMail(tx, { type: "ORDER_CONFIRMED", orderId: order2.id });
     }
     return { status: row5.httpStatus, code: row5.code };
@@ -129525,6 +130334,7 @@ async function buildApp(deps) {
   });
   registerAdminShippingRoutes(app, { db: deps.db, now });
   registerAdminInventoryRoutes(app, { db: deps.db, now });
+  registerAdminPricingRoutes(app, { db: deps.db, now });
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
@@ -129886,7 +130696,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "f289b7e42f66d73f0bf5776e9e7328e417d9c482" : void 0;
+var sha = true ? "ef643e2a3b2561c3cab6f149e1946e1720fe26bc" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
