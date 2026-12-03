@@ -34,6 +34,7 @@ import { useCartLines, useCartQuote, useDeliveryState } from '../cart/useCart';
 import { useHeaderAccount } from '../useHeaderAccount';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
+import { CouponField } from './CouponField';
 import {
   addressValues,
   FieldError,
@@ -60,6 +61,14 @@ const REQUOTE = new Set<CheckoutFailure>([
   'INSUFFICIENT_STOCK',
   'EMPTY_OR_UNAVAILABLE_CART',
   'UNSERVICEABLE_DESTINATION',
+  // FC 085: a coupon that no longer applies: the cart is quoted again and says why.
+  'COUPON_NOT_FOUND',
+  'COUPON_INACTIVE',
+  'COUPON_EXPIRED_OR_NOT_STARTED',
+  'COUPON_MIN_SUBTOTAL_NOT_MET',
+  'COUPON_USAGE_LIMIT_REACHED',
+  'COUPON_CUSTOMER_LIMIT_REACHED',
+  'COUPON_MIN_CHARGE_REJECT',
 ]);
 
 type Phase =
@@ -144,7 +153,9 @@ export function CheckoutForm({
   const lines = useCartLines();
   const [stateCode, setStateCode] = useDeliveryState();
   const [revision, setRevision] = useState(0);
-  const quote = useCartQuote(lines, locale, stateCode, revision);
+  // FC 085: the coupon the buyer asked for; the quote judges it and says why when it does not apply.
+  const [coupon, setCoupon] = useState<string | null>(null);
+  const quote = useCartQuote(lines, locale, stateCode, revision, coupon);
   const [values, setValues] = useState<CheckoutValues>(EMPTY_VALUES);
   const [method, setMethod] = useState<PaymentMethodCode | null>(null);
   const [consent, setConsent] = useState(false);
@@ -275,7 +286,14 @@ export function CheckoutForm({
     setErrors({});
     if (ready !== 'ready') return;
     setPhase({ kind: 'submitting' });
-    const result = await submitCheckout(check.request, locale);
+    // Only a coupon the quote applied travels: the total the buyer saw already holds it.
+    const quoted = quote.quote?.summary.coupon;
+    const result = await submitCheckout(
+      quoted?.refusal === null
+        ? { ...check.request, couponCode: quoted.code }
+        : check.request,
+      locale
+    );
     if (result.ok && isGatewayUrl(result.session.redirectUrl)) {
       rememberOrder({
         orderNumber: result.session.orderNumber,
@@ -476,6 +494,14 @@ export function CheckoutForm({
           priceMessages={priceMessages}
           stateSelect={false}
         />
+        <CouponField
+          texts={cartMessages.coupon}
+          exampleLabel={messages.fields.exampleLabel}
+          locale={locale}
+          applied={coupon}
+          onApply={setCoupon}
+          coupon={quote.quote?.summary.coupon}
+        />
         <button
           type="submit"
           disabled={submitting || ready !== 'ready'}
@@ -491,7 +517,7 @@ export function CheckoutForm({
           aria-live="polite"
           className="block text-sm"
         >
-          {statusText(phase, ready, messages)}
+          {statusText(phase, ready, messages, cartMessages.coupon.errors)}
         </output>
         <p className="text-xs text-petroleo/80">{messages.secure}</p>
         <Link
@@ -509,9 +535,15 @@ export function CheckoutForm({
 function statusText(
   phase: Phase,
   ready: ReturnType<typeof readiness>,
-  messages: Messages['checkout']
+  messages: Messages['checkout'],
+  couponErrors: Messages['cart']['coupon']['errors']
 ): string | null {
   if (phase.kind === 'submitting') return messages.submitting;
-  if (phase.kind === 'failed') return messages.outcome[phase.reason];
+  if (phase.kind === 'failed') {
+    const { reason } = phase;
+    return reason in couponErrors
+      ? couponErrors[reason as keyof typeof couponErrors]
+      : messages.outcome[reason as keyof Messages['checkout']['outcome']];
+  }
   return ready === 'ready' ? null : messages.notReady[ready];
 }

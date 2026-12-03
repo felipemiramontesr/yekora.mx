@@ -160,6 +160,8 @@ const USERS: Record<Persona, object> = {
       'invoices:request',
       'inventory:read',
       'inventory:write',
+      'pricing:read',
+      'pricing:write',
     ],
   },
 };
@@ -976,6 +978,7 @@ export async function mockAccountApi(
   const fulfillment = newFulfillment(options.delivered ? 'DELIVERED' : null);
   const returns = newReturns(options.seedReturns === true);
   const inventory = newInventory();
+  const pricing: Pricing = { coupons: [], answered: new Map() };
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
@@ -1080,6 +1083,7 @@ export async function mockAccountApi(
         ['/v1/admin/invoices/', () => answerInvoicing(route, invoicing)],
         ['/v1/admin/returns', () => answerReturns(route, returns, 'owner')],
         ['/v1/admin/inventory/', () => answerInventory(route, inventory)],
+        ['/v1/admin/pricing/', () => answerPricing(route, pricing)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
       if (found) {
@@ -1602,6 +1606,50 @@ function answerInventory(route: Route, inventory: Inventory) {
   };
   inventory.answered.set(key, recorded);
   return json(route, 201, recorded);
+}
+
+/** The coupons of the emulated pricing console (FC 085), and the keys it has already seen. */
+interface Pricing {
+  coupons: Record<string, unknown>[];
+  answered: Map<string, unknown>;
+}
+
+/**
+ * Answers `/v1/admin/pricing/*` (FC 085): the offers (none) and the coupons by page, and a new
+ * coupon once per key, with its code normalized and a code that exists refused, as the API does.
+ */
+function answerPricing(route: Route, pricing: Pricing) {
+  const request = route.request();
+  const empty = { nextCursor: null, hasMore: false, limit: 50 };
+  if (request.method() === 'GET') {
+    const coupons = new URL(request.url()).pathname.endsWith('/coupons');
+    return json(route, 200, {
+      items: coupons ? pricing.coupons.toReversed() : [],
+      ...empty,
+    });
+  }
+  const key = request.headers()['idempotency-key'];
+  if (!key) return problem(route, 400, 'IDEMP_KEY_INVALID');
+  const seen = pricing.answered.get(key);
+  if (seen !== undefined) return json(route, 201, seen);
+  const body = request.postDataJSON() as Record<string, unknown> & {
+    code: string;
+  };
+  const code = body.code.trim().toUpperCase();
+  if (pricing.coupons.some((coupon) => coupon.code === code)) {
+    return problem(route, 409, 'COUPON_CODE_EXISTS');
+  }
+  const coupon = {
+    ...body,
+    id: pricing.coupons.length + 1,
+    code,
+    usedCount: 0,
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+  pricing.coupons.push(coupon);
+  pricing.answered.set(key, coupon);
+  return json(route, 201, coupon);
 }
 
 /**

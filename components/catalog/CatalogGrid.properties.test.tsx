@@ -47,7 +47,11 @@ function item(
     brandName: null,
     properties,
     priceMxnCents: 100000,
-    price: { mxn: '$1,000.00 MXN', usd: null },
+    shown: {
+      priceMxnCents: 100000,
+      priceUsdCents: null,
+      regularPriceMxnCents: null,
+    },
     inStock: true,
     image: null,
   };

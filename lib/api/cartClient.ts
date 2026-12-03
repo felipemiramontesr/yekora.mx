@@ -57,6 +57,8 @@ interface FetchOptions {
   signal?: AbortSignal;
   /** Delivery state (ISO 3166-2:MX code) to price shipping to; omitted for products only. */
   stateCode?: string;
+  /** A coupon to try on the items (FC 085); the answer says whether it applied. */
+  couponCode?: string;
 }
 
 /**
@@ -77,6 +79,7 @@ async function fetchCartQuote(
     timeoutMs = TIMEOUT_MS,
     signal,
     stateCode,
+    couponCode,
   } = options;
   if (globalThis.navigator?.onLine === false) {
     return { ok: false, reason: 'offline' };
@@ -90,13 +93,10 @@ async function fetchCartQuote(
   const cancel = () => controller.abort();
   signal?.addEventListener('abort', cancel);
   // Only the network or an abort can reject here; the answer itself is classified by send().
-  const result = await send(
-    fetchImpl,
-    lines,
-    locale,
-    controller.signal,
-    stateCode
-  ).catch((): QuoteResult => {
+  const result = await send(fetchImpl, lines, locale, controller.signal, {
+    stateCode,
+    couponCode,
+  }).catch((): QuoteResult => {
     if (timedOut) return { ok: false, reason: 'timeout' };
     if (signal?.aborted) return { ok: false, reason: 'aborted' };
     return { ok: false, reason: 'offline' };
@@ -111,7 +111,7 @@ async function send(
   lines: readonly CartLine[],
   locale: Locale,
   signal: AbortSignal,
-  stateCode: string | undefined
+  { stateCode, couponCode }: Pick<FetchOptions, 'stateCode' | 'couponCode'>
 ): Promise<QuoteResult> {
   const answer = await fetchImpl(`${QUOTE_URL}?lang=${locale}`, {
     method: 'POST',
@@ -119,11 +119,11 @@ async function send(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(
-      stateCode === undefined
-        ? { items: lines }
-        : { items: lines, destination: { stateCode } }
-    ),
+    body: JSON.stringify({
+      items: lines,
+      ...(stateCode !== undefined && { destination: { stateCode } }),
+      ...(couponCode !== undefined && { couponCode }),
+    }),
     signal,
   });
   if (answer.status === 400 && stateCode !== undefined) {
@@ -165,13 +165,14 @@ interface Quoter {
    */
   subscribe(listener: () => void): () => void;
   /**
-   * Re-quotes these lines after a short pause, with shipping to `stateCode` when given; an
-   * empty cart clears the quote.
+   * Re-quotes these lines after a short pause, with shipping to `stateCode` and the coupon
+   * `couponCode` when given; an empty cart clears the quote.
    */
   request(
     lines: readonly CartLine[],
     locale: Locale,
-    stateCode?: string | null
+    stateCode?: string | null,
+    couponCode?: string | null
   ): void;
 }
 
@@ -206,7 +207,7 @@ export function createQuoter(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    request(lines, locale, stateCode = null) {
+    request(lines, locale, stateCode = null, couponCode = null) {
       clearTimeout(timer);
       inFlight?.abort();
       if (lines.length === 0) {
@@ -243,9 +244,11 @@ export function createQuoter(
         signal: AbortSignal,
         state?: string
       ): Promise<{ result: QuoteResult; issue: ShippingIssue | null }> {
+        const coupon = couponCode ?? undefined;
         const first = await fetchQuote(lines, locale, {
           signal,
           stateCode: state,
+          couponCode: coupon,
         });
         if (
           first.ok ||
@@ -255,7 +258,10 @@ export function createQuoter(
           return { result: first, issue: null };
         }
         return {
-          result: await fetchQuote(lines, locale, { signal }),
+          result: await fetchQuote(lines, locale, {
+            signal,
+            couponCode: coupon,
+          }),
           issue: first.reason,
         };
       }

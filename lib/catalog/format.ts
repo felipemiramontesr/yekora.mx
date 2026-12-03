@@ -8,7 +8,7 @@
  * @module
  */
 import type { Locale } from '@/app/i18n';
-import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
+import type { ExchangeRate } from '@/lib/api/catalogClient';
 
 /**
  * Money with its currency code, e.g. `$4,850.00 MXN` or `$262.16 USD`. The code is spelled out
@@ -57,29 +57,6 @@ export function fill(
   return template.replaceAll(/\{(\w+)\}/g, (match, key: string) =>
     key in values ? String(values[key]) : match
   );
-}
-
-/** Prices of one product as the page shows them. */
-export interface PriceText {
-  /** Price charged, in pesos. */
-  mxn: string;
-  /** USD reference (English only, Ω decision), or null without a FIX. */
-  usd: string | null;
-}
-
-/**
- * Prices of a product for one language. The USD reference shows only in English and only with a
- * FIX; otherwise the page shows pesos alone (FC 008).
- *
- * @param product - Product from the snapshot.
- * @param locale - Language of the page.
- */
-export function priceText(product: Product, locale: Locale): PriceText {
-  const usd =
-    locale === 'en' && product.priceUsdCents !== null
-      ? formatMoney(product.priceUsdCents, 'USD', locale)
-      : null;
-  return { mxn: formatMoney(product.priceMxnCents, 'MXN', locale), usd };
 }
 
 /**

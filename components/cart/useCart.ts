@@ -65,7 +65,8 @@ export function useCartQuote(
   lines: readonly CartLine[],
   locale: Locale,
   stateCode: string | null = null,
-  revision = 0
+  revision = 0,
+  couponCode: string | null = null
 ): QuoteState {
   const [quoter] = useState(createQuoter);
   const state = useSyncExternalStore(
@@ -74,8 +75,8 @@ export function useCartQuote(
     quoter.getSnapshot
   );
   useEffect(() => {
-    quoter.request(lines, locale, stateCode);
-  }, [quoter, lines, locale, stateCode, revision]);
+    quoter.request(lines, locale, stateCode, couponCode);
+  }, [quoter, lines, locale, stateCode, revision, couponCode]);
   return state;
 }
 

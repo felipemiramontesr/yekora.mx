@@ -97,8 +97,18 @@ function fakeDb(s: Scenario) {
     [
       'SELECT ri.return_id',
       () => [
-        { return_id: 5, sku: 'TENT', quantity: '1' },
-        { return_id: 6, sku: 'LAMP', quantity: 1 },
+        {
+          return_id: 5,
+          sku: 'TENT',
+          quantity: '1',
+          unit_price_mxn_cents: 185000,
+        },
+        {
+          return_id: 6,
+          sku: 'LAMP',
+          quantity: 1,
+          unit_price_mxn_cents: '35000',
+        },
       ],
     ],
     [
@@ -365,6 +375,37 @@ describe('requestReturn (T1.1 on every line)', () => {
 });
 
 describe('listReturns', () => {
+  it('suggests what the units cost once the order’s coupon is prorated, and nothing without one (FC 085 T2.8)', async () => {
+    const { db } = fakeDb(
+      scenario({
+        rows: [
+          // 10 % off 220 000: the order paid 198 000; the tent's share is 185 000 × 198/220.
+          {
+            ...VIEW_ROW,
+            id: 5,
+            items_total_mxn_cents: '198000',
+            discount_mxn_cents: '22000',
+          },
+          {
+            ...VIEW_ROW,
+            id: 6,
+            items_total_mxn_cents: 35000,
+            discount_mxn_cents: 0,
+          },
+        ],
+      })
+    );
+    const board = await listReturns(db, {
+      status: null,
+      limit: 50,
+      cursor: null,
+    });
+    expect(board.items.map((item) => item.suggestedNetMxnCents)).toEqual([
+      166500,
+      null,
+    ]);
+  });
+
   it('lists the requests with their lines, a page at a time', async () => {
     const { db, log } = fakeDb(
       scenario({

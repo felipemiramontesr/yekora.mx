@@ -185,6 +185,13 @@ function ReturnCard({
           ))}
         </ul>
       </div>
+      {item.suggestedNetMxnCents != null && (
+        <p>
+          {fill(texts.suggestedNetLine, {
+            amount: formatMoney(item.suggestedNetMxnCents, 'MXN', locale),
+          })}
+        </p>
+      )}
       {item.refundMxnCents !== null && (
         <p>
           {fill(texts.refundLine, {

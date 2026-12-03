@@ -145,6 +145,13 @@ import { createTableRateProvider } from './services/shippingRates';
 import type { ShippingRateProvider } from './services/shippingPort';
 import { transitionOrder } from './services/ordersFsm';
 import { receiveWebhook } from './services/webhooks';
+import { quoteCart } from './services/cartQuote';
+import {
+  commitCoupon,
+  createCoupon,
+  createPromotion,
+  patchPromotion,
+} from './services/pricing';
 
 // Refuse any other database: this suite writes products, orders and payments.
 const DB_NAME = process.env.DB_NAME;
@@ -3696,5 +3703,197 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     const written = await rows();
     await db.query(reconcile);
     await expect(rows()).resolves.toBe(written);
+  });
+});
+
+describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', () => {
+  /** Windows far around now, judged against UTC_TIMESTAMP() by the database (T2.11). */
+  const ALWAYS = {
+    startsAt: '2000-01-01T00:00:00.000Z',
+    endsAt: '2100-01-01T00:00:00.000Z',
+  };
+  const coupon = (code: string, maxUses: number | null) => ({
+    code,
+    discountType: 'PERCENT' as const,
+    discountValue: 10,
+    minSubtotalMxnCents: 0,
+    maxDiscountMxnCents: null,
+    maxUses,
+    maxUsesPerCustomer: null,
+    ...ALWAYS,
+  });
+  /** A card checkout of one ITEST-PRICE with a coupon: 10 % off 1 850.00, plus shipping. */
+  const withCoupon = (code: string) =>
+    createCheckout(
+      deps(),
+      { ...body('ITEST-PRICE', 1, 166500 + 15000), couponCode: code },
+      'es-MX'
+    );
+  const usesOf = async (code: string) => {
+    const [row] = await db.query<{ used_count: number }>(
+      'SELECT used_count FROM coupons WHERE code = ?',
+      [code]
+    );
+    return Number(row.used_count);
+  };
+  const redemptionOf = async (orderNumber: string) => {
+    const [row] = await db.query<{
+      status: string;
+      discount_mxn_cents: number;
+    }>(
+      'SELECT r.status, r.discount_mxn_cents FROM coupon_redemptions r JOIN orders o ON o.id = r.order_id WHERE o.order_number = ?',
+      [orderNumber]
+    );
+    return row;
+  };
+  let actor = '';
+  let productId = 0;
+
+  beforeAll(async () => {
+    await addProduct('ITEST-PRICE', 'itest-price', 10);
+    actor = await anyUserId();
+    const [row] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-PRICE'"
+    );
+    productId = Number(row.id);
+  });
+
+  it('prices a product at its offer everywhere and refuses an overlapping one (T1.1, T2.2)', async () => {
+    const offer = await db.transaction((tx) =>
+      createPromotion(
+        tx,
+        { productId, promoPriceMxnCents: 149000, ...ALWAYS },
+        { userId: actor, ip: null }
+      )
+    );
+    expect(offer).toMatchObject({ promoPriceMxnCents: 149000, isActive: true });
+    await expect(
+      db.transaction((tx) =>
+        createPromotion(
+          tx,
+          { productId, promoPriceMxnCents: 139000, ...ALWAYS },
+          { userId: actor, ip: null }
+        )
+      )
+    ).resolves.toBe('PROMO_OVERLAP_REJECT');
+    const shown = await findProduct(db, 'itest-price');
+    expect(Number(shown?.effective_price_mxn_cents)).toBe(149000);
+    expect(shown?.promo_ends_at).not.toBeNull();
+    const quote = await quoteCart(
+      db,
+      [{ sku: 'ITEST-PRICE', quantity: 1 }],
+      null,
+      'es-MX'
+    );
+    expect(quote.items[0]).toMatchObject({
+      unitPriceMxnCents: 149000,
+      regularUnitPriceMxnCents: 185000,
+    });
+    // T2.4: the person who created an offer has a history of staff work.
+    await expect(
+      db.transaction((tx) => hasStaffHistory(tx, actor))
+    ).resolves.toBe(true);
+    // Retired, the product is back at its regular price.
+    await db.transaction((tx) =>
+      patchPromotion(
+        tx,
+        (offer as { id: number }).id,
+        { isActive: false },
+        { userId: actor, ip: null }
+      )
+    );
+    expect(
+      Number((await findProduct(db, 'itest-price'))?.effective_price_mxn_cents)
+    ).toBe(185000);
+  });
+
+  it('reserves a use with the order, refuses the use past the limit and gives it back on expiry (T2.3)', async () => {
+    await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTUNO', 1), { userId: actor, ip: null })
+    );
+    const first = await withCoupon(' itestuno ');
+    expect(first).toMatchObject({ ok: true });
+    const orderNumber = (first as { session: { orderNumber: string } }).session
+      .orderNumber;
+    const [order] = await db.query<{
+      coupon_code: string;
+      discount_mxn_cents: number;
+      items_total_mxn_cents: number;
+    }>(
+      'SELECT coupon_code, discount_mxn_cents, items_total_mxn_cents FROM orders WHERE order_number = ?',
+      [orderNumber]
+    );
+    expect(order).toMatchObject({ coupon_code: 'ITESTUNO' });
+    expect(Number(order.discount_mxn_cents)).toBe(18500);
+    expect(Number(order.items_total_mxn_cents)).toBe(166500);
+    expect(await redemptionOf(orderNumber)).toMatchObject({
+      status: 'RESERVED',
+    });
+    expect(await usesOf('ITESTUNO')).toBe(1);
+    await expect(withCoupon('ITESTUNO')).resolves.toEqual({
+      ok: false,
+      status: 409,
+      code: 'COUPON_USAGE_LIMIT_REACHED',
+    });
+    await expireOverdueOrders(
+      db,
+      new Date(NOW.getTime() + 30 * 24 * 60 * MINUTE)
+    );
+    expect(await redemptionOf(orderNumber)).toMatchObject({
+      status: 'RELEASED',
+    });
+    expect(await usesOf('ITESTUNO')).toBe(0);
+  });
+
+  it('lets only one of two buyers racing for the last use have it (T2.3, FOR UPDATE)', async () => {
+    await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTCARRERA', 1), { userId: actor, ip: null })
+    );
+    const outcomes = await Promise.all([
+      withCoupon('ITESTCARRERA'),
+      withCoupon('ITESTCARRERA'),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1);
+    expect(outcomes.find((outcome) => !outcome.ok)).toMatchObject({
+      status: 409,
+      code: 'COUPON_USAGE_LIMIT_REACHED',
+    });
+    expect(await usesOf('ITESTCARRERA')).toBe(1);
+  });
+
+  it('spends a use for good once its order is paid', async () => {
+    await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTPAGO', null), { userId: actor, ip: null })
+    );
+    const outcome = await withCoupon('ITESTPAGO');
+    const orderNumber = (outcome as { session: { orderNumber: string } })
+      .session.orderNumber;
+    const { id } = await orderOf(orderNumber);
+    await db.transaction((tx) => commitCoupon(tx, id));
+    expect(await redemptionOf(orderNumber)).toMatchObject({
+      status: 'COMMITTED',
+    });
+  });
+
+  it('judges a window in UTC: a coupon that starts in an hour does not apply yet (T2.11)', async () => {
+    const soon = new Date(Date.now() + 60 * MINUTE).toISOString();
+    await db.transaction((tx) =>
+      createCoupon(
+        tx,
+        { ...coupon('ITESTPRONTO', null), startsAt: soon },
+        { userId: actor, ip: null }
+      )
+    );
+    const quote = await quoteCart(
+      db,
+      [{ sku: 'ITEST-PRICE', quantity: 1 }],
+      null,
+      'es-MX',
+      'ITESTPRONTO'
+    );
+    expect(quote.summary.coupon).toMatchObject({
+      refusal: 'COUPON_EXPIRED_OR_NOT_STARTED',
+      discountMxnCents: 0,
+    });
   });
 });

@@ -117,6 +117,19 @@ describe('board of returns (FC 073 F1)', () => {
     expect(screen.getByText(/Las piezas vuelven al inventario/)).toBeTruthy();
   });
 
+  it('suggests the net paid of a request from an order with a coupon (FC 085 T2.8)', async () => {
+    api.list.mockResolvedValue(
+      page([request({ suggestedNetMxnCents: 166500 }), request({ id: 8 })])
+    );
+    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    expect(
+      await screen.findByText(
+        'Neto pagado sugerido (con descuento prorrateado): $1,665.00 MXN'
+      )
+    ).toBeTruthy();
+    expect(screen.getAllByText(/Neto pagado sugerido/)).toHaveLength(1);
+  });
+
   it('says so when there are no requests, and why when the board cannot load', async () => {
     api.list.mockResolvedValue(page([]));
     render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);

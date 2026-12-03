@@ -620,6 +620,26 @@
       "invalidState": "Choose your state to calculate shipping.",
       "freeProgress": "{amount} more for free shipping.",
       "freeGranted": "Your shipping is free."
+    },
+    "coupon": {
+      "label": "Coupon code (optional)",
+      "description": "Apply an active coupon to the items in your order.",
+      "example": "WELCOME10",
+      "apply": "Apply",
+      "remove": "Remove",
+      "applied": "Coupon {code} applied (-{discount})",
+      "discountLine": "Discount ({code})",
+      "clippedNote": "Adjusted to keep the $10.00 MXN minimum charge.",
+      "errors": {
+        "COUPON_NOT_FOUND": "That coupon code does not exist.",
+        "COUPON_INACTIVE": "That coupon is no longer active.",
+        "COUPON_EXPIRED_OR_NOT_STARTED": "That coupon is outside its valid dates.",
+        "COUPON_MIN_SUBTOTAL_NOT_MET": "Your order does not meet the minimum amount for this coupon.",
+        "COUPON_USAGE_LIMIT_REACHED": "This coupon has reached its usage limit.",
+        "COUPON_CUSTOMER_LIMIT_REACHED": "You have already reached the usage limit for this coupon.",
+        "COUPON_MIN_CHARGE_REJECT": "The coupon cannot reduce items below $10.00 MXN.",
+        "GENERIC": "Could not validate the coupon. Please try again."
+      }
     }
   },
   "checkout": {
@@ -1920,6 +1940,7 @@
       "linesLabel": "Lines",
       "line": "{sku} × {quantity}",
       "refundLine": "Refund prepared: {amount}",
+      "suggestedNetLine": "Suggested net paid (with prorated discount): {amount}",
       "restockYes": "The pieces go back to the inventory.",
       "restockNo": "The pieces do not go back to the inventory.",
       "prepare": "Prepare refund",

@@ -620,6 +620,26 @@
       "invalidState": "Elige tu estado para calcular el envío.",
       "freeProgress": "Te faltan {amount} para el envío gratis.",
       "freeGranted": "Tu envío es gratis."
+    },
+    "coupon": {
+      "label": "Código de cupón (opcional)",
+      "description": "Aplica un cupón vigente sobre los artículos de tu pedido.",
+      "example": "BIENVENIDA10",
+      "apply": "Aplicar",
+      "remove": "Quitar",
+      "applied": "Cupón {code} aplicado (-{discount})",
+      "discountLine": "Descuento ({code})",
+      "clippedNote": "Ajustado para respetar el cobro mínimo de $10.00 MXN.",
+      "errors": {
+        "COUPON_NOT_FOUND": "Ese código de cupón no existe.",
+        "COUPON_INACTIVE": "Ese cupón ya no está activo.",
+        "COUPON_EXPIRED_OR_NOT_STARTED": "Ese cupón está fuera de vigencia.",
+        "COUPON_MIN_SUBTOTAL_NOT_MET": "Tu pedido no alcanza el monto mínimo para este cupón.",
+        "COUPON_USAGE_LIMIT_REACHED": "Este cupón alcanzó su límite de usos.",
+        "COUPON_CUSTOMER_LIMIT_REACHED": "Ya alcanzaste el límite de usos de este cupón.",
+        "COUPON_MIN_CHARGE_REJECT": "El cupón no puede reducir los artículos por debajo de $10.00 MXN.",
+        "GENERIC": "No se pudo validar el cupón. Inténtalo de nuevo."
+      }
     }
   },
   "checkout": {
@@ -1920,6 +1940,7 @@
       "linesLabel": "Partidas",
       "line": "{sku} × {quantity}",
       "refundLine": "Reembolso preparado: {amount}",
+      "suggestedNetLine": "Neto pagado sugerido (con descuento prorrateado): {amount}",
       "restockYes": "Las piezas vuelven al inventario.",
       "restockNo": "Las piezas no vuelven al inventario.",
       "prepare": "Preparar reembolso",

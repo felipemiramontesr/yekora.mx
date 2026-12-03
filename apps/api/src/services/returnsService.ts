@@ -124,6 +124,29 @@ interface ReturnRow {
   confirmed_at: Date | null;
   /** `orders.channel`: 'pos' for a counter sale (FC 076). */
   channel?: string;
+  /** What the order's items came to after its coupon, and the coupon's discount (FC 085). */
+  items_total_mxn_cents?: number;
+  discount_mxn_cents?: number;
+}
+
+/**
+ * What the units of a request cost the buyer (FC 085 T2.8): their price, less their share of the
+ * order's coupon, prorated by value. Null for an order without a coupon, whose units cost their
+ * price.
+ */
+function suggestedNet(
+  row: ReturnRow,
+  lines: readonly { unit_price_mxn_cents: number; quantity: number }[]
+): number | null {
+  const discount = Number(row.discount_mxn_cents ?? 0);
+  if (discount === 0) return null;
+  const paid = Number(row.items_total_mxn_cents);
+  const gross = lines.reduce(
+    (sum, line) =>
+      sum + Number(line.unit_price_mxn_cents) * Number(line.quantity),
+    0
+  );
+  return Math.round((gross * paid) / (paid + discount));
 }
 
 /** The requests of `rows` with their lines, as the contract names them. */
@@ -136,33 +159,39 @@ async function withLines(
     return_id: number;
     sku: string;
     quantity: number;
+    unit_price_mxn_cents: number;
   }>(
-    'SELECT ri.return_id, i.sku, ri.quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id',
+    'SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id',
     [rows.map((row) => row.id)]
   );
-  return rows.map((row) => ({
-    id: row.id,
-    orderNumber: row.order_number,
-    status: row.status,
-    reason: row.reason,
-    comment: row.comment,
-    items: lines
-      .filter((line) => line.return_id === row.id)
-      .map((line) => ({ sku: line.sku, quantity: Number(line.quantity) })),
-    refundMxnCents:
-      row.refund_mxn_cents === null ? null : Number(row.refund_mxn_cents),
-    restock: row.restock === null ? null : Number(row.restock) === 1,
-    createdAt: iso(row.created_at) as string,
-    preparedAt: iso(row.prepared_at),
-    confirmedAt: iso(row.confirmed_at),
-    counter: row.channel === 'pos',
-  }));
+  return rows.map((row) => {
+    const own = lines.filter((line) => line.return_id === row.id);
+    return {
+      id: row.id,
+      orderNumber: row.order_number,
+      status: row.status,
+      reason: row.reason,
+      comment: row.comment,
+      items: own.map((line) => ({
+        sku: line.sku,
+        quantity: Number(line.quantity),
+      })),
+      suggestedNetMxnCents: suggestedNet(row, own),
+      refundMxnCents:
+        row.refund_mxn_cents === null ? null : Number(row.refund_mxn_cents),
+      restock: row.restock === null ? null : Number(row.restock) === 1,
+      createdAt: iso(row.created_at) as string,
+      preparedAt: iso(row.prepared_at),
+      confirmedAt: iso(row.confirmed_at),
+      counter: row.channel === 'pos',
+    };
+  });
 }
 
 /** One request by id, as the contract names it. */
 async function viewOf(db: TxQuery, id: number): Promise<ReturnView> {
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?',
     [id]
   );
   return (await withLines(db, rows))[0];
@@ -280,7 +309,7 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
     [filter.status, filter.status, at, at, at, id, filter.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, (row) => ({

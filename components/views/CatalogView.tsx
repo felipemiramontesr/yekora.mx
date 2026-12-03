@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import { getMessages, type Locale, type Messages } from '@/app/i18n';
 import type { Product } from '@/lib/api/catalogClient';
-import { priceNote, priceText } from '@/lib/catalog/format';
+import { priceNote } from '@/lib/catalog/format';
+import { shownPriceOf } from '@/lib/catalog/livePrice';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 import { productPath, routeFor } from '@/lib/routes';
 import { CatalogGrid, type GridItem } from '../catalog/CatalogGrid';
@@ -18,7 +19,7 @@ function gridItem(product: Product, locale: Locale): GridItem {
     brandName: product.brandName,
     properties: product.properties,
     priceMxnCents: product.priceMxnCents,
-    price: priceText(product, locale),
+    shown: shownPriceOf(product),
     inStock: product.inStock,
     image: product.images[0] ?? null,
   };

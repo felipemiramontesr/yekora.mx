@@ -216,6 +216,38 @@ describe('createQuoter', () => {
 });
 
 describe('shipping to a delivery state (FC 011)', () => {
+  it('carries a coupon with the lines and the state, and to the products-only fallback too (FC 085)', async () => {
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { destination?: unknown };
+      return body.destination
+        ? new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'x',
+              status: 400,
+              detail: 'INVALID_DESTINATION',
+            }),
+            { status: 400 }
+          )
+        : new Response(JSON.stringify(QUOTE), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const quoter = createQuoter();
+    quoter.request(LINES, 'es-MX', 'ZAC', 'VERANO10');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      items: LINES,
+      destination: { stateCode: 'ZAC' },
+      couponCode: 'VERANO10',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      items: LINES,
+      couponCode: 'VERANO10',
+    });
+  });
+
   const PROBLEM = (detail: string) => ({
     type: 'about:blank',
     title: 'Refused',

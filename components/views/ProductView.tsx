@@ -2,9 +2,11 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
 import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
-import { fill, priceNote, priceText } from '@/lib/catalog/format';
+import { priceNote } from '@/lib/catalog/format';
+import { shownPriceOf } from '@/lib/catalog/livePrice';
 import { routeFor } from '@/lib/routes';
 import { AddToCartButton } from '../cart/AddToCartButton';
+import { LiveProductPrice } from '../catalog/OfferPrice';
 import { ProductVisual } from '../catalog/ProductVisual';
 import { PageTrail } from '../PageTrail';
 
@@ -21,7 +23,7 @@ interface ProductViewProps {
 /**
  * Product page body, shared by `/catalogo/<slug>/` and `/en/catalog/<slug>/`: gallery (or the
  * discipline pictogram), name, discipline, brand and properties, price in MXN (plus the USD reference in
- * English), availability and description.
+ * English, and the offer in force, FC 085), availability and description.
  */
 export function ProductView({
   locale,
@@ -29,7 +31,6 @@ export function ProductView({
   exchangeRate,
 }: Readonly<ProductViewProps>) {
   const { catalog, breadcrumbs } = getMessages(locale);
-  const price = priceText(product, locale);
   const gallery = product.images.length > 0 ? product.images : [null];
   return (
     <article className="mx-auto max-w-adaptive px-4 py-12">
@@ -86,16 +87,16 @@ export function ProductView({
               </div>
             ))}
           </dl>
-          <p className="mt-8 text-3xl font-semibold">{price.mxn}</p>
-          {/* LFPC 7 Bis: the stored price is the net price, VAT included (Ω, 073_AN). */}
-          <p className="text-sm text-petroleo/80">
-            {catalog.price.vatIncluded}
-          </p>
-          {price.usd && (
-            <p className="mt-1 text-petroleo/80">
-              {fill(catalog.price.usdReference, { usd: price.usd })}
-            </p>
-          )}
+          {/* LFPC 7 Bis: the stored price is the net price, VAT included (Ω, 073_AN). FC 085
+              T2.10: the price of the build, confirmed against the API once the page loads. */}
+          <div className="mt-8">
+            <LiveProductPrice
+              slug={product.slug}
+              initial={shownPriceOf(product)}
+              locale={locale}
+              messages={catalog}
+            />
+          </div>
           <p className="mt-2 text-sm text-petroleo/80">
             {priceNote(catalog.price, exchangeRate, locale)}
           </p>

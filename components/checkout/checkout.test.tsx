@@ -349,7 +349,8 @@ describe('CheckoutForm', () => {
       [{ sku: 'TENT', quantity: 1 }],
       'es-MX',
       'JAL',
-      0
+      0,
+      null
     );
   });
 
@@ -417,7 +418,8 @@ describe('CheckoutForm', () => {
         expect.anything(),
         'es-MX',
         'ZAC',
-        revision
+        revision,
+        null
       );
       expect(assign).not.toHaveBeenCalled();
     }
@@ -992,5 +994,132 @@ describe('keeping the card for next time (FC 054 T1.3)', () => {
     fireEvent.click(payButton());
     await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(submit.mock.calls[0][0].savePaymentMethod).toBeUndefined();
+  });
+});
+
+describe('a coupon at the checkout (FC 085 T2.8)', () => {
+  const coupon = getMessages('es-MX').cart.coupon;
+  const withCoupon = (summary: Partial<CartQuote['summary']>): QuoteState => ({
+    ...READY,
+    quote: { ...QUOTE, summary: { ...QUOTE.summary, ...summary } },
+  });
+  const APPLIED = withCoupon({
+    itemsTotalMxnCents: 166500,
+    itemsBaseMxnCents: 143534,
+    itemsTaxMxnCents: 22966,
+    subtotalMxnCents: 156465,
+    taxMxnCents: 25035,
+    totalMxnCents: 181500,
+    discountMxnCents: 18500,
+    coupon: {
+      code: 'VERANO10',
+      refusal: null,
+      discountMxnCents: 18500,
+      clippedToFloor: true,
+    },
+  });
+  const apply = (code: string) => {
+    fireEvent.change(screen.getByLabelText(coupon.label), {
+      target: { value: code },
+    });
+    fireEvent.click(screen.getByRole('button', { name: coupon.apply }));
+  };
+
+  it('asks the quote for the code, shows the discount and the clipping, and pays with it', async () => {
+    renderForm();
+    expect(
+      screen
+        .getByRole('button', { name: coupon.apply })
+        .hasAttribute('disabled')
+    ).toBe(true);
+    liveQuote.mockReturnValue(APPLIED);
+    apply(' verano10 ');
+    expect(liveQuote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'es-MX',
+      'ZAC',
+      0,
+      'verano10'
+    );
+    expect(
+      screen.getByText('Cupón VERANO10 aplicado (-$185.00 MXN)')
+    ).toBeTruthy();
+    expect(screen.getByText(coupon.clippedNote)).toBeTruthy();
+    expect(screen.getByText('Descuento (VERANO10)')).toBeTruthy();
+    expect(screen.getByText('−$185.00 MXN')).toBeTruthy();
+    submit.mockResolvedValue({ ok: true, session: SESSION });
+    fillForm();
+    fireEvent.click(payButton());
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      couponCode: 'VERANO10',
+      expectedTotalMxnCents: 181500,
+    });
+  });
+
+  it('says why a coupon does not apply, pays the full price without it, and drops it on «Quitar»', async () => {
+    renderForm();
+    liveQuote.mockReturnValue(
+      withCoupon({
+        discountMxnCents: 0,
+        coupon: {
+          code: 'OTRO',
+          refusal: 'COUPON_NOT_FOUND',
+          discountMxnCents: 0,
+          clippedToFloor: false,
+        },
+      })
+    );
+    apply('OTRO');
+    expect(screen.getByText(coupon.errors.COUPON_NOT_FOUND)).toBeTruthy();
+    submit.mockResolvedValue({ ok: true, session: SESSION });
+    fillForm();
+    fireEvent.click(payButton());
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('couponCode');
+    fireEvent.click(screen.getByRole('button', { name: coupon.remove }));
+    expect(liveQuote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'es-MX',
+      'ZAC',
+      0,
+      null
+    );
+    expect(screen.queryByRole('button', { name: coupon.remove })).toBeNull();
+  });
+
+  it('explains a coupon spent while paying and quotes the cart again', async () => {
+    liveQuote.mockReturnValue(APPLIED);
+    renderForm();
+    apply('VERANO10');
+    submit.mockResolvedValue({
+      ok: false,
+      reason: 'COUPON_USAGE_LIMIT_REACHED',
+    });
+    fillForm();
+    fireEvent.click(payButton());
+    await screen.findByText(coupon.errors.COUPON_USAGE_LIMIT_REACHED, {
+      selector: 'output',
+    });
+    expect(liveQuote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'es-MX',
+      'ZAC',
+      1,
+      'VERANO10'
+    );
+  });
+
+  it('shows nothing about a coupon until one is asked for', () => {
+    liveQuote.mockReturnValue(APPLIED);
+    renderForm();
+    expect(screen.queryByText(/Cupón VERANO10 aplicado/)).toBeNull();
+  });
+
+  it('shows nothing while the quote has not answered for the code yet', () => {
+    renderForm();
+    apply('VERANO10');
+    expect(screen.queryByText(/Cupón VERANO10 aplicado/)).toBeNull();
+    expect(screen.getByRole('button', { name: coupon.remove })).toBeTruthy();
   });
 });

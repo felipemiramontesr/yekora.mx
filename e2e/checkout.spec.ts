@@ -513,3 +513,28 @@ test.describe('the filled checkout on the narrowest phone of the RWD gate (360 p
     ).toBeLessThanOrEqual(1);
   });
 });
+
+test('pays with a coupon the quote applied: the discount shows, and the code travels with the order (FC 085 T2.8)', async ({
+  page,
+}) => {
+  const seen = await backend(page, { statuses: ['PENDING_PAYMENT'] });
+  await withPack(page, '/checkout/');
+  const coupon = page.getByLabel('Código de cupón (opcional)');
+  await coupon.fill('nada');
+  await page.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(page.getByText('Ese código de cupón no existe.')).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar' }).click();
+  await coupon.fill('bienvenida10');
+  await page.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(
+    page.getByText('Cupón BIENVENIDA10 aplicado (-$485.00 MXN)')
+  ).toBeVisible();
+  await expect(page.getByText('Descuento (BIENVENIDA10)')).toBeVisible();
+  await fillBuyer(page, /Tarjeta de crédito o débito/);
+  await page.getByRole('button', { name: 'Ir a pagar $4,515.00 MXN' }).click();
+  await expect(page).toHaveURL(STRIPE_PAGE);
+  expect(seen.checkouts[0]).toMatchObject({
+    couponCode: 'BIENVENIDA10',
+    expectedTotalMxnCents: 451500,
+  });
+});

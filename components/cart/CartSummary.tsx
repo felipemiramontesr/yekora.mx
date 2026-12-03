@@ -175,8 +175,25 @@ export function CartSummary({
           <dl className="mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
             <dt>{shipping.items}</dt>
             <dd className="text-right">
-              {formatMoney(totals.itemsTotalMxnCents, 'MXN', locale)}
+              {formatMoney(
+                totals.itemsTotalMxnCents + (totals.discountMxnCents ?? 0),
+                'MXN',
+                locale
+              )}
             </dd>
+            {/* FC 085: an applied coupon reads as its own line, off the items above. */}
+            {totals.coupon?.refusal === null && (
+              <>
+                <dt>
+                  {fill(messages.coupon.discountLine, {
+                    code: totals.coupon.code,
+                  })}
+                </dt>
+                <dd data-discount className="text-right">
+                  {`−${formatMoney(totals.coupon.discountMxnCents, 'MXN', locale)}`}
+                </dd>
+              </>
+            )}
             <dt>{shipping.row}</dt>
             <dd data-shipping className="max-w-56 text-right">
               {shippingText(totals, state, stateCode, locale, shipping)}

@@ -18,6 +18,7 @@ import { listMovements, listStock } from './services/inventoryLedger';
 import { listAdminProducts } from './services/catalogProducts';
 import { listInvoiceRequests } from './services/invoiceRequests';
 import { listOrders } from './services/orderReads';
+import { listCoupons, listPromotions } from './services/pricing';
 import { listReturns } from './services/returnsService';
 
 // Refuse any other database: this suite writes products, orders and invoices (and removes them).
@@ -146,6 +147,10 @@ async function purge(): Promise<void> {
     "DELETE m FROM inventory_movements m JOIN products p ON p.id = m.product_id WHERE p.sku LIKE 'PERF-%'"
   );
   await db.query(
+    "DELETE pp FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE p.sku LIKE 'PERF-%'"
+  );
+  await db.query("DELETE FROM coupons WHERE code LIKE 'PERFC%'");
+  await db.query(
     "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')"
   );
   await db.query("DELETE FROM products WHERE sku LIKE 'PERF-%'");
@@ -186,9 +191,16 @@ async function seed(): Promise<void> {
       );
     })
   );
+  // FC 085 T2.5: an offer for each product and 300 coupons, for the two lists of the pricing console.
+  await db.query(
+    "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_at) SELECT p.id, 149000, '2000-01-01 00:00:00', '2100-01-01 00:00:00', DATE_SUB(UTC_TIMESTAMP(), INTERVAL p.id SECOND) FROM products p WHERE p.sku LIKE 'PERF-%'"
+  );
+  await db.query(
+    "INSERT INTO coupons (code, discount_type, discount_value, starts_at, ends_at, created_at) SELECT CONCAT('PERFC', LPAD(s.seq, 6, '0')), 'PERCENT', 10, '2000-01-01 00:00:00', '2100-01-01 00:00:00', DATE_SUB(UTC_TIMESTAMP(), INTERVAL s.seq SECOND) FROM seq_1_to_300 s"
+  );
   // Fresh statistics, so the optimizer plans as it would on tables that have been in use.
   await db.query(
-    'ANALYZE TABLE products, inventory_movements, orders, order_returns, invoice_requests'
+    'ANALYZE TABLE products, inventory_movements, orders, order_returns, invoice_requests, product_promotions, coupons'
   );
 }
 
@@ -219,6 +231,13 @@ const ROUTES: Route[] = [
   ),
   route('GET /v1/admin/invoices/requests', 5, (probe, cursor: Cursor | null) =>
     listInvoiceRequests(probe, PII_KEY, { limit: LIMIT, cursor })
+  ),
+  // FC 085 T2.5: the offers and the coupons of the pricing console.
+  route('GET /v1/admin/pricing/promotions', 3, (probe, cursor: Cursor | null) =>
+    listPromotions(probe, { activeOnly: false, limit: LIMIT, cursor })
+  ),
+  route('GET /v1/admin/pricing/coupons', 5, (probe, cursor: Cursor | null) =>
+    listCoupons(probe, { activeOnly: false, limit: LIMIT, cursor })
   ),
 ];
 

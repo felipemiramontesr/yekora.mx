@@ -13,8 +13,10 @@ import {
   type ReactNode,
 } from 'react';
 import { isDiscipline, type Locale, type Messages } from '@/app/i18n';
-import { fill, type PriceText } from '@/lib/catalog/format';
+import { fill } from '@/lib/catalog/format';
+import { fetchShownPrices, type ShownPrice } from '@/lib/catalog/livePrice';
 import { matchEntries } from '@/lib/catalog/search';
+import { OfferPrice } from './OfferPrice';
 import { ProductVisual } from './ProductVisual';
 
 /** A product card, prepared on the server (prices already formatted). */
@@ -34,8 +36,8 @@ export interface GridItem {
   properties: readonly GridProperty[];
   /** Price in MXN cents, for sorting. */
   priceMxnCents: number;
-  /** Formatted prices. */
-  price: PriceText;
+  /** The price it shows (FC 085: with the offer in force), confirmed against the API on load. */
+  shown: ShownPrice;
   /** Whether it can be bought now. */
   inStock: boolean;
   /** First photo, or null for the pictogram. */
@@ -107,7 +109,7 @@ type Sort = 'name' | 'price_asc' | 'price_desc';
 
 /** Distinct values of a reference across the items, sorted by their localized name. */
 function optionsOf(
-  items: GridItem[],
+  items: readonly GridItem[],
   slugOf: (item: GridItem) => string,
   nameOf: (item: GridItem) => string,
   locale: Locale
@@ -188,10 +190,48 @@ function UrlFilters({
   return null;
 }
 
+/**
+ * The items of the build with the prices in force (FC 085 T2.10): the grid asks the public
+ * catalog once it loads and shows those prices, offers included, so a card never keeps an offer
+ * that ended after the build. Without an answer the build's prices stay.
+ */
+function useLiveItems(
+  built: readonly GridItem[],
+  locale: Locale
+): readonly GridItem[] {
+  const [live, setLive] = useState<Map<string, ShownPrice> | null>(null);
+  useEffect(() => {
+    let current = true;
+    void fetchShownPrices(locale).then((prices) => {
+      if (current) setLive(prices);
+    });
+    return () => {
+      current = false;
+    };
+  }, [locale]);
+  return useMemo(
+    () =>
+      live === null
+        ? built
+        : built.map((item) => {
+            const shown = live.get(item.slug);
+            return shown === undefined
+              ? item
+              : { ...item, shown, priceMxnCents: shown.priceMxnCents };
+          }),
+    [built, live]
+  );
+}
+
 function ProductCard({
   item,
+  locale,
   messages,
-}: Readonly<{ item: GridItem; messages: Messages['catalog'] }>) {
+}: Readonly<{
+  item: GridItem;
+  locale: Locale;
+  messages: Messages['catalog'];
+}>) {
   return (
     <Link
       href={item.href}
@@ -205,17 +245,9 @@ function ProductCard({
         <h2 className="text-lg font-semibold group-hover:underline">
           {item.name}
         </h2>
-        <p className="mt-auto text-lg font-semibold">
-          {item.price.mxn}{' '}
-          <span className="text-xs font-normal text-petroleo/80">
-            {messages.price.vatIncluded}
-          </span>
-        </p>
-        {item.price.usd && (
-          <p className="text-sm text-petroleo/80">
-            {fill(messages.price.usdReference, { usd: item.price.usd })}
-          </p>
-        )}
+        <div className="mt-auto">
+          <OfferPrice shown={item.shown} locale={locale} messages={messages} />
+        </div>
         <p className="text-sm">
           {item.inStock
             ? messages.product.inStock
@@ -237,10 +269,11 @@ function ProductCard({
  */
 export function CatalogGrid({
   locale,
-  items,
+  items: built,
   messages,
   disciplineNames,
 }: Readonly<CatalogGridProps>) {
+  const items = useLiveItems(built, locale);
   const [discipline, setDiscipline] = useState('');
   const [query, setQuery] = useState('');
   // The value chosen in each property filter, by group code; empty or absent is «any».
@@ -413,7 +446,7 @@ export function CatalogGrid({
         <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((item) => (
             <li key={item.slug}>
-              <ProductCard item={item} messages={messages} />
+              <ProductCard item={item} locale={locale} messages={messages} />
             </li>
           ))}
         </ul>

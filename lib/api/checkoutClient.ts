@@ -32,6 +32,14 @@ const CHECKOUT_CODES = [
   'UNSERVICEABLE_DESTINATION',
   'PRICE_CHANGED',
   'INSUFFICIENT_STOCK',
+  // FC 085: a coupon that no longer applies when the payment opens, with its reason.
+  'COUPON_NOT_FOUND',
+  'COUPON_INACTIVE',
+  'COUPON_EXPIRED_OR_NOT_STARTED',
+  'COUPON_MIN_SUBTOTAL_NOT_MET',
+  'COUPON_USAGE_LIMIT_REACHED',
+  'COUPON_CUSTOMER_LIMIT_REACHED',
+  'COUPON_MIN_CHARGE_REJECT',
 ] as const;
 
 /** Why no payment could be opened. */

@@ -23,7 +23,11 @@ function item(overrides: Partial<GridItem> & Pick<GridItem, 'slug'>): GridItem {
     brandName: null,
     properties: [],
     priceMxnCents: 100000,
-    price: { mxn: '$1,000.00 MXN', usd: null },
+    shown: {
+      priceMxnCents: 100000,
+      priceUsdCents: null,
+      regularPriceMxnCents: null,
+    },
     inStock: true,
     image: null,
     ...overrides,
@@ -35,7 +39,11 @@ const ITEMS = [
     slug: 'harness',
     name: 'Harness',
     priceMxnCents: 485000,
-    price: { mxn: '$4,850.00 MXN', usd: '$262.16 USD' },
+    shown: {
+      priceMxnCents: 485000,
+      priceUsdCents: 26216,
+      regularPriceMxnCents: null,
+    },
     image: {
       path: '/v1/media/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
       alt: 'Harness photo',

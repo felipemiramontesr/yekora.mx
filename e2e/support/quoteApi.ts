@@ -22,6 +22,55 @@ const FREE_FROM = 1_000_000;
 
 type Quote = ReturnType<typeof quoteFor>;
 
+/** The one coupon of the interceptor (FC 085): 10 % off the items. */
+export const E2E_COUPON = 'BIENVENIDA10';
+
+/**
+ * The coupon of a quote, as the API judges it: the known code takes 10 % off the items and
+ * splits their VAT again; any other code comes back refused, with the full price.
+ */
+function withCoupon(quote: Quote, typed: string | undefined): Quote {
+  if (typed === undefined) return quote;
+  const code = typed.trim().toUpperCase();
+  if (code !== E2E_COUPON) {
+    return {
+      ...quote,
+      summary: {
+        ...quote.summary,
+        discountMxnCents: 0,
+        coupon: {
+          code,
+          refusal: 'COUPON_NOT_FOUND',
+          discountMxnCents: 0,
+          clippedToFloor: false,
+        },
+      },
+    } as Quote;
+  }
+  const discount = Math.round(quote.summary.itemsTotalMxnCents / 10);
+  const total = quote.summary.itemsTotalMxnCents - discount;
+  const base = Math.round((total * 100) / 116);
+  return {
+    ...quote,
+    summary: {
+      ...quote.summary,
+      itemsBaseMxnCents: base,
+      itemsTaxMxnCents: total - base,
+      itemsTotalMxnCents: total,
+      subtotalMxnCents: base,
+      taxMxnCents: total - base,
+      totalMxnCents: total,
+      discountMxnCents: discount,
+      coupon: {
+        code,
+        refusal: null,
+        discountMxnCents: discount,
+        clippedToFloor: false,
+      },
+    },
+  } as Quote;
+}
+
 /** Adds the shipping line exactly as the API does, or the T1.1 refusal. */
 function shipTo(quote: Quote, stateCode: string) {
   if (quote.items.length === 0 || quote.items.some((i) => !i.purchasable)) {
@@ -174,11 +223,14 @@ export async function mockQuoteApi(page: Page, mode: 'ok' | 'down' = 'ok') {
       }
       const lang =
         new URL(route.request().url()).searchParams.get('lang') ?? 'es-MX';
-      const { items, destination } = route.request().postDataJSON() as {
+      const { items, destination, couponCode } = route
+        .request()
+        .postDataJSON() as {
         items: { sku: string; quantity: number }[];
         destination?: { stateCode: string };
+        couponCode?: string;
       };
-      const quote = quoteFor(items, lang);
+      const quote = withCoupon(quoteFor(items, lang), couponCode);
       const answer = destination
         ? shipTo(quote, destination.stateCode)
         : { status: 200, body: quote };

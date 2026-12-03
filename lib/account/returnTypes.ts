@@ -51,6 +51,11 @@ export const returnSchema = z.strictObject({
   confirmedAt: z.string().nullable(),
   /** True for the return of a counter sale, paid back in cash or on the terminal (FC 076). */
   counter: z.boolean(),
+  /**
+   * FC 085 T2.8: what the units cost the buyer once the order's coupon is prorated, the amount
+   * the board suggests; null for an order without a coupon.
+   */
+  suggestedNetMxnCents: z.number().int().nonnegative().nullable().optional(),
 });
 
 /** One request of the board, as a type. */
