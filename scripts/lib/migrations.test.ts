@@ -301,3 +301,52 @@ describe('026, the reason of a late payment (FC 086 F0)', () => {
     );
   });
 });
+
+describe('027, the CRM tags and notes (FC 087 F0, T2.6)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('027_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('creates the three tables and the index of users, and can run twice', () => {
+    for (const table of ['crm_tags', 'customer_tag_links', 'customer_notes']) {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table} (`);
+    }
+    expect(sql).toContain(
+      'ALTER TABLE users ADD INDEX IF NOT EXISTS ix_users_created_id (created_at, id)'
+    );
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+    expect(sql).not.toMatch(/^(UPDATE|DELETE) /m);
+  });
+
+  it('lets a cancelled account take its links and notes, and keeps the trail of the staff', () => {
+    expect(sql).toMatch(
+      /fk_customer_tag_links_user FOREIGN KEY \(user_id\)\s+REFERENCES users \(id\) ON DELETE CASCADE/
+    );
+    expect(sql).toMatch(
+      /fk_customer_notes_user FOREIGN KEY \(user_id\)\s+REFERENCES users \(id\) ON DELETE CASCADE/
+    );
+    for (const staff of [
+      /fk_crm_tags_creator FOREIGN KEY \(created_by\)\s+REFERENCES users \(id\) ON DELETE RESTRICT/,
+      /fk_customer_tag_links_assigner FOREIGN KEY \(assigned_by\)\s+REFERENCES users \(id\) ON DELETE RESTRICT/,
+      /fk_customer_notes_author FOREIGN KEY \(author_user_id\)\s+REFERENCES users \(id\) ON DELETE RESTRICT/,
+    ]) {
+      expect(sql).toMatch(staff);
+    }
+    expect(sql).toContain('CHECK (CHAR_LENGTH(TRIM(body)) >= 3)');
+  });
+
+  it('drops the links before the tags on the way down, and the index of users', () => {
+    const down = readFileSync('migrations/027_down.sql', 'utf8');
+    expect(
+      down.indexOf('DROP TABLE IF EXISTS customer_tag_links')
+    ).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS crm_tags'));
+    expect(down).toContain('DROP INDEX IF EXISTS ix_users_created_id');
+    expect(down).toContain(
+      "DELETE FROM permissions WHERE id IN ('crm:read', 'crm:write')"
+    );
+  });
+});
