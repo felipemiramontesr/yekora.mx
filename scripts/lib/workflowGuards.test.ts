@@ -1217,12 +1217,12 @@ describe('FC 043 T2.5 · the API smoke retries a cold-start 503 and keeps the bo
   });
 });
 
-describe('FC 084 T2.10 · every release proves the six keyset lists mounted and closed', () => {
+describe('FC 084 T2.10, FC 085 T2.9 · every release proves the keyset lists mounted and closed', () => {
   const lf = deploy.replace(/\r\n/g, '\n');
   const LOOP =
-    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests; do';
+    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons; do';
 
-  it('accepts the committed deploy.yml, which asks all six without a session', () => {
+  it('accepts the committed deploy.yml, which asks all eight without a session', () => {
     expect(lf).toContain(LOOP);
     expect(deployWorkflowViolations(lf)).toEqual([]);
   });
@@ -1243,7 +1243,14 @@ describe('FC 084 T2.10 · every release proves the six keyset lists mounted and 
         'the api-release smoke must ask without a session: catalog/products',
         'the api-release smoke must ask without a session: returns',
         'the api-release smoke must ask without a session: invoices/requests',
+        'the api-release smoke must ask without a session: pricing/promotions',
+        'the api-release smoke must ask without a session: pricing/coupons',
       ],
+    ],
+    [
+      'a pricing list that leaves the loop (FC 085 T2.9)',
+      (w: string) => w.replace(LOOP, LOOP.replace(' pricing/coupons', '')),
+      ['the api-release smoke must ask without a session: pricing/coupons'],
     ],
     [
       'a probe that accepts any status',

@@ -407,7 +407,7 @@ function boundedNetworkViolations(workflow: string): string[] {
   return violations;
 }
 
-/** FC 084 T2.10: the six keyset lists that every release proves mounted and closed. */
+/** FC 084 T2.10 and FC 085 T2.9: the keyset lists that every release proves mounted and closed. */
 const ADMIN_PROBES = [
   'inventory/movements',
   'inventory/summary',
@@ -415,6 +415,9 @@ const ADMIN_PROBES = [
   'catalog/products',
   'returns',
   'invoices/requests',
+  // FC 085 T2.9: the offers and the coupons of the pricing console.
+  'pricing/promotions',
+  'pricing/coupons',
 ] as const;
 
 /**
