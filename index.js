@@ -24855,8 +24855,8 @@ var require_discriminator = __commonJS({
     var ref_error_1 = require_ref_error();
     var util_1 = require_util();
     var error63 = {
-      message: ({ params: { discrError, tagName } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName}" must be string` : `value of tag "${tagName}" must be in oneOf`,
-      params: ({ params: { discrError, tag, tagName } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName}, tagValue: ${tag}}`
+      message: ({ params: { discrError, tagName: tagName2 } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName2}" must be string` : `value of tag "${tagName2}" must be in oneOf`,
+      params: ({ params: { discrError, tag, tagName: tagName2 } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName2}, tagValue: ${tag}}`
     };
     var def = {
       keyword: "discriminator",
@@ -24869,16 +24869,16 @@ var require_discriminator = __commonJS({
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
-        const tagName = schema2.propertyName;
-        if (typeof tagName != "string")
+        const tagName2 = schema2.propertyName;
+        if (typeof tagName2 != "string")
           throw new Error("discriminator: requires propertyName");
         if (schema2.mapping)
           throw new Error("discriminator: mapping is not supported");
         if (!oneOf)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
-        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
-        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName }));
+        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName2)}`);
+        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName: tagName2 }));
         cxt.ok(valid);
         function validateMapping() {
           const mapping = getMapping();
@@ -24888,7 +24888,7 @@ var require_discriminator = __commonJS({
             gen.assign(valid, applyTagSchema(mapping[tagValue]));
           }
           gen.else();
-          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName });
+          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName: tagName2 });
           gen.endIf();
         }
         function applyTagSchema(schemaProp) {
@@ -24912,18 +24912,18 @@ var require_discriminator = __commonJS({
               if (sch === void 0)
                 throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
             }
-            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName];
+            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName2];
             if (typeof propSch != "object") {
-              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName}"`);
+              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName2}"`);
             }
             tagRequired = tagRequired && (topRequired || hasRequired(sch));
             addMappings(propSch, i);
           }
           if (!tagRequired)
-            throw new Error(`discriminator: "${tagName}" must be required`);
+            throw new Error(`discriminator: "${tagName2}" must be required`);
           return oneOfMapping;
           function hasRequired({ required: required2 }) {
-            return Array.isArray(required2) && required2.includes(tagName);
+            return Array.isArray(required2) && required2.includes(tagName2);
           }
           function addMappings(sch, i) {
             if (sch.const) {
@@ -24933,12 +24933,12 @@ var require_discriminator = __commonJS({
                 addMapping(tagValue, i);
               }
             } else {
-              throw new Error(`discriminator: "properties/${tagName}" must have "const" or "enum"`);
+              throw new Error(`discriminator: "properties/${tagName2}" must have "const" or "enum"`);
             }
           }
           function addMapping(tagValue, i) {
             if (typeof tagValue != "string" || tagValue in oneOfMapping) {
-              throw new Error(`discriminator: "${tagName}" values must be unique strings`);
+              throw new Error(`discriminator: "${tagName2}" values must be unique strings`);
             }
             oneOfMapping[tagValue] = i;
           }
@@ -35150,8 +35150,8 @@ var require_discriminator3 = __commonJS({
     var ref_error_1 = require_ref_error2();
     var util_1 = require_util2();
     var error63 = {
-      message: ({ params: { discrError, tagName } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName}" must be string` : `value of tag "${tagName}" must be in oneOf`,
-      params: ({ params: { discrError, tag, tagName } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName}, tagValue: ${tag}}`
+      message: ({ params: { discrError, tagName: tagName2 } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName2}" must be string` : `value of tag "${tagName2}" must be in oneOf`,
+      params: ({ params: { discrError, tag, tagName: tagName2 } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName2}, tagValue: ${tag}}`
     };
     var def = {
       keyword: "discriminator",
@@ -35164,16 +35164,16 @@ var require_discriminator3 = __commonJS({
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
-        const tagName = schema2.propertyName;
-        if (typeof tagName != "string")
+        const tagName2 = schema2.propertyName;
+        if (typeof tagName2 != "string")
           throw new Error("discriminator: requires propertyName");
         if (schema2.mapping)
           throw new Error("discriminator: mapping is not supported");
         if (!oneOf)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
-        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
-        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName }));
+        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName2)}`);
+        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName: tagName2 }));
         cxt.ok(valid);
         function validateMapping() {
           const mapping = getMapping();
@@ -35183,7 +35183,7 @@ var require_discriminator3 = __commonJS({
             gen.assign(valid, applyTagSchema(mapping[tagValue]));
           }
           gen.else();
-          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName });
+          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName: tagName2 });
           gen.endIf();
         }
         function applyTagSchema(schemaProp) {
@@ -35207,18 +35207,18 @@ var require_discriminator3 = __commonJS({
               if (sch === void 0)
                 throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
             }
-            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName];
+            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName2];
             if (typeof propSch != "object") {
-              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName}"`);
+              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName2}"`);
             }
             tagRequired = tagRequired && (topRequired || hasRequired(sch));
             addMappings(propSch, i);
           }
           if (!tagRequired)
-            throw new Error(`discriminator: "${tagName}" must be required`);
+            throw new Error(`discriminator: "${tagName2}" must be required`);
           return oneOfMapping;
           function hasRequired({ required: required2 }) {
-            return Array.isArray(required2) && required2.includes(tagName);
+            return Array.isArray(required2) && required2.includes(tagName2);
           }
           function addMappings(sch, i) {
             if (sch.const) {
@@ -35228,12 +35228,12 @@ var require_discriminator3 = __commonJS({
                 addMapping(tagValue, i);
               }
             } else {
-              throw new Error(`discriminator: "properties/${tagName}" must have "const" or "enum"`);
+              throw new Error(`discriminator: "properties/${tagName2}" must have "const" or "enum"`);
             }
           }
           function addMapping(tagValue, i) {
             if (typeof tagValue != "string" || tagValue in oneOfMapping) {
-              throw new Error(`discriminator: "${tagName}" values must be unique strings`);
+              throw new Error(`discriminator: "${tagName2}" values must be unique strings`);
             }
             oneOfMapping[tagValue] = i;
           }
@@ -42702,8 +42702,8 @@ var require_discriminator4 = __commonJS({
     var ref_error_1 = require_ref_error3();
     var util_1 = require_util3();
     var error63 = {
-      message: ({ params: { discrError, tagName } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName}" must be string` : `value of tag "${tagName}" must be in oneOf`,
-      params: ({ params: { discrError, tag, tagName } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName}, tagValue: ${tag}}`
+      message: ({ params: { discrError, tagName: tagName2 } }) => discrError === types_1.DiscrError.Tag ? `tag "${tagName2}" must be string` : `value of tag "${tagName2}" must be in oneOf`,
+      params: ({ params: { discrError, tag, tagName: tagName2 } }) => (0, codegen_1._)`{error: ${discrError}, tag: ${tagName2}, tagValue: ${tag}}`
     };
     var def = {
       keyword: "discriminator",
@@ -42716,16 +42716,16 @@ var require_discriminator4 = __commonJS({
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
-        const tagName = schema2.propertyName;
-        if (typeof tagName != "string")
+        const tagName2 = schema2.propertyName;
+        if (typeof tagName2 != "string")
           throw new Error("discriminator: requires propertyName");
         if (schema2.mapping)
           throw new Error("discriminator: mapping is not supported");
         if (!oneOf)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
-        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
-        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName }));
+        const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName2)}`);
+        gen.if((0, codegen_1._)`typeof ${tag} == "string"`, () => validateMapping(), () => cxt.error(false, { discrError: types_1.DiscrError.Tag, tag, tagName: tagName2 }));
         cxt.ok(valid);
         function validateMapping() {
           const mapping = getMapping();
@@ -42735,7 +42735,7 @@ var require_discriminator4 = __commonJS({
             gen.assign(valid, applyTagSchema(mapping[tagValue]));
           }
           gen.else();
-          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName });
+          cxt.error(false, { discrError: types_1.DiscrError.Mapping, tag, tagName: tagName2 });
           gen.endIf();
         }
         function applyTagSchema(schemaProp) {
@@ -42759,18 +42759,18 @@ var require_discriminator4 = __commonJS({
               if (sch === void 0)
                 throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
             }
-            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName];
+            const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName2];
             if (typeof propSch != "object") {
-              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName}"`);
+              throw new Error(`discriminator: oneOf subschemas (or referenced schemas) must have "properties/${tagName2}"`);
             }
             tagRequired = tagRequired && (topRequired || hasRequired(sch));
             addMappings(propSch, i);
           }
           if (!tagRequired)
-            throw new Error(`discriminator: "${tagName}" must be required`);
+            throw new Error(`discriminator: "${tagName2}" must be required`);
           return oneOfMapping;
           function hasRequired({ required: required2 }) {
-            return Array.isArray(required2) && required2.includes(tagName);
+            return Array.isArray(required2) && required2.includes(tagName2);
           }
           function addMappings(sch, i) {
             if (sch.const) {
@@ -42780,12 +42780,12 @@ var require_discriminator4 = __commonJS({
                 addMapping(tagValue, i);
               }
             } else {
-              throw new Error(`discriminator: "properties/${tagName}" must have "const" or "enum"`);
+              throw new Error(`discriminator: "properties/${tagName2}" must have "const" or "enum"`);
             }
           }
           function addMapping(tagValue, i) {
             if (typeof tagValue != "string" || tagValue in oneOfMapping) {
-              throw new Error(`discriminator: "${tagName}" values must be unique strings`);
+              throw new Error(`discriminator: "${tagName2}" values must be unique strings`);
             }
             oneOfMapping[tagValue] = i;
           }
@@ -99741,6 +99741,8 @@ var privacyExportSchema = external_exports.object({
   orders: external_exports.array(row),
   returns: external_exports.array(row),
   invoices: external_exports.array(row),
+  /** What the staff wrote about the person, without who wrote it (FC 087 T2.3). */
+  crmNotes: external_exports.array(external_exports.object({ body: external_exports.string(), createdAt: external_exports.string() })),
   security: external_exports.object({
     twoFactorEnabled: external_exports.boolean(),
     openSessions: external_exports.number().int(),
@@ -100153,6 +100155,114 @@ var CHECKOUT_RETURN_PATHS = {
   "es-MX": { success: "/checkout/exito/", cancel: "/checkout/cancelado/" },
   en: { success: "/en/checkout/success/", cancel: "/en/checkout/cancel/" }
 };
+
+// ../../lib/account/crmTypes.ts
+var CRM_SEGMENTS = ["VIP", "REPEAT", "NEW", "PROSPECT"];
+var VIP_LTV_MXN_CENTS = 1e6;
+var VIP_ORDER_COUNT = 5;
+function segmentOf(ltvMxnCents, orderCount) {
+  if (ltvMxnCents >= VIP_LTV_MXN_CENTS || orderCount >= VIP_ORDER_COUNT) {
+    return "VIP";
+  }
+  if (orderCount >= 2) return "REPEAT";
+  return orderCount === 1 ? "NEW" : "PROSPECT";
+}
+var CRM_TAG_SLUG_PATTERN = /^[a-z0-9-]{2,48}$/;
+var crmTagSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  slug: external_exports.string(),
+  name: external_exports.string(),
+  description: external_exports.string().nullable(),
+  isActive: external_exports.boolean(),
+  createdAt: external_exports.string()
+});
+var crmTagPageSchema = cursorPage(crmTagSchema);
+var crmTagQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  activeOnly: external_exports.enum(["true", "false"]).optional()
+});
+var tagName = external_exports.string().trim().min(2).max(64);
+var tagDescription = external_exports.string().trim().max(240).nullable();
+var crmTagCreateSchema = external_exports.strictObject({
+  slug: external_exports.string().regex(CRM_TAG_SLUG_PATTERN),
+  name: tagName,
+  description: tagDescription.optional()
+});
+var crmTagPatchSchema = external_exports.strictObject({
+  name: tagName.optional(),
+  description: tagDescription.optional(),
+  isActive: external_exports.boolean().optional()
+}).refine((patch) => Object.keys(patch).length > 0);
+var assignedTagSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  slug: external_exports.string(),
+  name: external_exports.string(),
+  isActive: external_exports.boolean()
+});
+var metricsSchema = external_exports.object({
+  orderCount: external_exports.number().int().nonnegative(),
+  ltvMxnCents: external_exports.number().int().nonnegative(),
+  avgTicketMxnCents: external_exports.number().int().nonnegative(),
+  lastOrderAt: external_exports.string().nullable(),
+  segment: external_exports.enum(CRM_SEGMENTS)
+});
+var crmCustomerSchema = external_exports.object({
+  id: external_exports.string(),
+  email: external_exports.string(),
+  fullName: external_exports.string(),
+  createdAt: external_exports.string(),
+  /** Read only: only the customer changes it, from their privacy page (FC 080). */
+  marketingOptIn: external_exports.boolean(),
+  metrics: metricsSchema,
+  tags: external_exports.array(assignedTagSchema)
+});
+var crmCustomerPageSchema = cursorPage(crmCustomerSchema);
+var crmCustomerQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  tagSlug: external_exports.string().regex(CRM_TAG_SLUG_PATTERN).optional(),
+  marketingOptIn: external_exports.enum(["true", "false"]).optional(),
+  /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
+  search: external_exports.string().trim().min(1).max(100).optional()
+});
+var crmNoteSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  body: external_exports.string(),
+  authorName: external_exports.string(),
+  createdAt: external_exports.string()
+});
+var crmCustomerDetailQuerySchema = external_exports.strictObject(cursorFields(50));
+var recentOrderSchema = external_exports.object({
+  orderNumber: external_exports.string(),
+  status: external_exports.enum(ORDER_STATUS_CODES),
+  totalMxnCents: external_exports.number().int().nonnegative(),
+  isTest: external_exports.boolean(),
+  createdAt: external_exports.string()
+});
+var crmCustomerDetailSchema = external_exports.object({
+  id: external_exports.string(),
+  email: external_exports.string(),
+  fullName: external_exports.string(),
+  phone: external_exports.string().nullable(),
+  preferredLocale: external_exports.string(),
+  createdAt: external_exports.string(),
+  marketingOptIn: external_exports.boolean(),
+  metrics: metricsSchema,
+  tags: external_exports.array(assignedTagSchema),
+  /** The last 20 orders, newest first, tests included and marked. */
+  recentOrders: external_exports.array(recentOrderSchema),
+  /** The notes, newest first, continued by cursor. */
+  notes: cursorPage(crmNoteSchema)
+});
+var crmNoteCreateSchema = external_exports.strictObject({
+  body: external_exports.string().trim().min(3).max(1e3)
+});
+var crmTagAssignSchema = external_exports.strictObject({
+  tagId: external_exports.number().int().positive()
+});
+var crmCustomerTagsSchema = external_exports.object({
+  customerId: external_exports.string(),
+  tags: external_exports.array(assignedTagSchema)
+});
 
 // ../../lib/account/invoiceTypes.ts
 var status = external_exports.enum(["PENDING", "COMPLETED", "REJECTED", "CANCELLED"]);
@@ -102916,6 +103026,7 @@ var auth = (path3, summary2, body, responses) => ({
 });
 var orderParams = external_exports.object({ order_number: external_exports.string().regex(ORDER_NUMBER) });
 var pricingParams = external_exports.object({ id: external_exports.coerce.number().int().positive() });
+var crmCustomerParams = external_exports.object({ id: external_exports.string().regex(/^[0-9a-f-]{36}$/) });
 var readOnly = (path3) => WRITE_METHODS.map((method) => ({
   method,
   path: path3,
@@ -104095,6 +104206,139 @@ var ROUTE_CONTRACTS = [
     method: "DELETE",
     path: path3,
     summary: "Refused: an offer or a coupon is retired, never erased",
+    permission: "public",
+    request: {},
+    responses: { 405: problemSchema }
+  })),
+  // FC 087 F1: the CRM. Reading needs crm:read, writing crm:write.
+  {
+    method: "GET",
+    path: "/v1/admin/crm/customers",
+    summary: "One page of the customers, newest account first, with their net metrics and tags, continued by cursor",
+    permission: "crm:read",
+    request: { query: crmCustomerQuerySchema },
+    responses: {
+      200: crmCustomerPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/crm/customers/:id",
+    summary: "The 360\xB0 card of one customer: profile, consent, metrics, tags, last orders and a page of notes",
+    permission: "crm:read",
+    request: { params: crmCustomerParams, query: crmCustomerDetailQuerySchema },
+    responses: {
+      200: crmCustomerDetailSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/crm/customers/:id/notes",
+    summary: "Write an immutable note about a customer (audited without its text)",
+    permission: "crm:write",
+    request: {
+      params: crmCustomerParams,
+      headers: mutationHeaders,
+      body: crmNoteCreateSchema
+    },
+    responses: {
+      201: crmNoteSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/crm/customers/:id/tags",
+    summary: "Give a customer an active tag (audited)",
+    permission: "crm:write",
+    request: {
+      params: crmCustomerParams,
+      headers: mutationHeaders,
+      body: crmTagAssignSchema
+    },
+    responses: {
+      201: crmCustomerTagsSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/crm/customers/:id/tags/:tag_id/remove",
+    summary: "Take a tag off a customer; the tag stays (audited)",
+    permission: "crm:write",
+    request: {
+      params: crmCustomerParams.extend({
+        tag_id: external_exports.coerce.number().int().positive()
+      }),
+      headers: mutationHeaders
+    },
+    responses: {
+      200: crmCustomerTagsSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/crm/tags",
+    summary: "One page of the tags, by name, continued by cursor",
+    permission: "crm:read",
+    request: { query: crmTagQuerySchema },
+    responses: {
+      200: crmTagPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/crm/tags",
+    summary: "Create a tag with a unique slug (audited)",
+    permission: "crm:write",
+    request: { headers: mutationHeaders, body: crmTagCreateSchema },
+    responses: {
+      201: crmTagSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/crm/tags/:id",
+    summary: "Rename, describe or retire a tag; its slug never changes (audited)",
+    permission: "crm:write",
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: crmTagPatchSchema
+    },
+    responses: {
+      200: crmTagSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  // FC 087 T0.2: a tag is retired and a note stays, never erased.
+  ...[
+    "/v1/admin/crm/tags/:id",
+    "/v1/admin/crm/customers/:id/notes/:note_id"
+  ].map((path3) => ({
+    method: "DELETE",
+    path: path3,
+    summary: "Refused: a tag is retired and a note stays, never erased",
     permission: "public",
     request: {},
     responses: { 405: problemSchema }
@@ -105898,6 +106142,16 @@ async function returnsOf(db, userId) {
     createdAt: returned.created_at.toISOString()
   }));
 }
+async function crmNotesOf(db, userId) {
+  const rows = await db.query(
+    "SELECT body, created_at FROM customer_notes WHERE user_id = ? ORDER BY created_at, id",
+    [userId]
+  );
+  return rows.map((note2) => ({
+    body: note2.body,
+    createdAt: note2.created_at.toISOString()
+  }));
+}
 async function profileOf(db, key, userId) {
   const [row5] = await db.query(
     "SELECT email, full_name, phone_enc, preferred_locale, created_at, updated_at FROM users WHERE id = ?",
@@ -105928,6 +106182,7 @@ async function exportAccount(db, key, userId, now) {
     orders: await ordersOf(db, key, userId),
     returns: await returnsOf(db, userId),
     invoices: await invoicesOf(db, key, userId),
+    crmNotes: await crmNotesOf(db, userId),
     security: {
       twoFactorEnabled: totp?.enabled ?? false,
       openSessions: sessions.length,
@@ -105937,8 +106192,8 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?)) AS n",
-    Array.from({ length: 14 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?)) AS n",
+    Array.from({ length: 17 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
@@ -107065,27 +107320,27 @@ function validate2(xmlData, options) {
           closingTag = true;
           i++;
         }
-        let tagName = "";
+        let tagName2 = "";
         for (; i < xmlData.length && xmlData[i] !== ">" && xmlData[i] !== " " && xmlData[i] !== "	" && xmlData[i] !== "\n" && xmlData[i] !== "\r"; i++) {
-          tagName += xmlData[i];
+          tagName2 += xmlData[i];
         }
-        tagName = tagName.trim();
-        if (tagName[tagName.length - 1] === "/") {
-          tagName = tagName.substring(0, tagName.length - 1);
+        tagName2 = tagName2.trim();
+        if (tagName2[tagName2.length - 1] === "/") {
+          tagName2 = tagName2.substring(0, tagName2.length - 1);
           i--;
         }
-        if (!validateTagName(tagName)) {
+        if (!validateTagName(tagName2)) {
           let msg;
-          if (tagName.trim().length === 0) {
+          if (tagName2.trim().length === 0) {
             msg = "Invalid space after '<'.";
           } else {
-            msg = "Tag '" + tagName + "' is an invalid name.";
+            msg = "Tag '" + tagName2 + "' is an invalid name.";
           }
           return getErrorObject("InvalidTag", msg, getLineNumberForPosition(xmlData, i));
         }
         const result = readAttributeStr(xmlData, i);
         if (result === false) {
-          return getErrorObject("InvalidAttr", "Attributes for '" + tagName + "' have open quote.", getLineNumberForPosition(xmlData, i));
+          return getErrorObject("InvalidAttr", "Attributes for '" + tagName2 + "' have open quote.", getLineNumberForPosition(xmlData, i));
         }
         let attrStr = result.value;
         i = result.index;
@@ -107100,18 +107355,18 @@ function validate2(xmlData, options) {
           }
         } else if (closingTag) {
           if (!result.tagClosed) {
-            return getErrorObject("InvalidTag", "Closing tag '" + tagName + "' doesn't have proper closing.", getLineNumberForPosition(xmlData, i));
+            return getErrorObject("InvalidTag", "Closing tag '" + tagName2 + "' doesn't have proper closing.", getLineNumberForPosition(xmlData, i));
           } else if (attrStr.trim().length > 0) {
-            return getErrorObject("InvalidTag", "Closing tag '" + tagName + "' can't have attributes or invalid starting.", getLineNumberForPosition(xmlData, tagStartPos));
+            return getErrorObject("InvalidTag", "Closing tag '" + tagName2 + "' can't have attributes or invalid starting.", getLineNumberForPosition(xmlData, tagStartPos));
           } else if (tags.length === 0) {
-            return getErrorObject("InvalidTag", "Closing tag '" + tagName + "' has not been opened.", getLineNumberForPosition(xmlData, tagStartPos));
+            return getErrorObject("InvalidTag", "Closing tag '" + tagName2 + "' has not been opened.", getLineNumberForPosition(xmlData, tagStartPos));
           } else {
             const otg = tags.pop();
-            if (tagName !== otg.tagName) {
+            if (tagName2 !== otg.tagName) {
               let openPos = getLineNumberForPosition(xmlData, otg.tagStartPos);
               return getErrorObject(
                 "InvalidTag",
-                "Expected closing tag '" + otg.tagName + "' (opened in line " + openPos.line + ", col " + openPos.col + ") instead of closing tag '" + tagName + "'.",
+                "Expected closing tag '" + otg.tagName + "' (opened in line " + openPos.line + ", col " + openPos.col + ") instead of closing tag '" + tagName2 + "'.",
                 getLineNumberForPosition(xmlData, tagStartPos)
               );
             }
@@ -107126,9 +107381,9 @@ function validate2(xmlData, options) {
           }
           if (reachedRoot === true) {
             return getErrorObject("InvalidXml", "Multiple possible root nodes found.", getLineNumberForPosition(xmlData, i));
-          } else if (options.unpairedTags.indexOf(tagName) !== -1) {
+          } else if (options.unpairedTags.indexOf(tagName2) !== -1) {
           } else {
-            tags.push({ tagName, tagStartPos });
+            tags.push({ tagName: tagName2, tagStartPos });
           }
           tagFound = true;
         }
@@ -107907,7 +108162,7 @@ var defaultOptions2 = {
     eNotation: true,
     unicode: false
   },
-  tagValueProcessor: function(tagName, val) {
+  tagValueProcessor: function(tagName2, val) {
     return val;
   },
   attributeValueProcessor: function(attrName, val) {
@@ -107926,8 +108181,8 @@ var defaultOptions2 = {
   ignorePiTags: false,
   transformTagName: false,
   transformAttributeName: false,
-  updateTag: function(tagName, jPath, attrs) {
-    return tagName;
+  updateTag: function(tagName2, jPath, attrs) {
+    return tagName2;
   },
   // skipEmptyListItem: false
   captureMetaData: false,
@@ -109253,7 +109508,7 @@ var Matcher = class {
    * @param {Object|null} [options=null]
    * @param {string[]} [options.keep] - Names of attributes (from attrValues)
    */
-  push(tagName, attrValues = null, namespace = null, options = null) {
+  push(tagName2, attrValues = null, namespace = null, options = null) {
     this._pathStringCache = null;
     if (this.path.length > 0) {
       this.path[this.path.length - 1].values = void 0;
@@ -109264,13 +109519,13 @@ var Matcher = class {
       level = { counts: /* @__PURE__ */ new Map(), total: 0 };
       this.siblingStacks[currentLevel] = level;
     }
-    const siblingKey = namespace ? `${namespace}:${tagName}` : tagName;
+    const siblingKey = namespace ? `${namespace}:${tagName2}` : tagName2;
     const counter = level.counts.get(siblingKey) || 0;
     const position = level.total;
     level.counts.set(siblingKey, counter + 1);
     level.total++;
     const node2 = {
-      tag: tagName,
+      tag: tagName2,
       position,
       counter
     };
@@ -110446,16 +110701,16 @@ var OrderedObjParser = class {
     }
   }
 };
-function parseTextData(val, tagName, jPath, dontTrim, hasAttributes, isLeafNode, escapeEntities) {
+function parseTextData(val, tagName2, jPath, dontTrim, hasAttributes, isLeafNode, escapeEntities) {
   const options = this.options;
   if (val !== void 0) {
     if (options.trimValues && !dontTrim) {
       val = val.trim();
     }
     if (val.length > 0) {
-      if (!escapeEntities) val = this.replaceEntitiesValue(val, tagName, jPath);
+      if (!escapeEntities) val = this.replaceEntitiesValue(val, tagName2, jPath);
       const jPathOrMatcher = options.jPath ? jPath.toString() : jPath;
-      const newval = options.tagValueProcessor(tagName, val, jPathOrMatcher, hasAttributes, isLeafNode);
+      const newval = options.tagValueProcessor(tagName2, val, jPathOrMatcher, hasAttributes, isLeafNode);
       if (newval === null || newval === void 0) {
         return val;
       } else if (typeof newval !== typeof val || newval !== val) {
@@ -110490,7 +110745,7 @@ var attrsRegx = /([^\s=]+)\s*(=\s*(?:"([^"]*)"|'([^']*)'))?/gm;
 function attrValue(match) {
   return match[3] !== void 0 ? match[3] : match[4];
 }
-function buildAttributesMap(attrStr, jPath, tagName, force = false) {
+function buildAttributesMap(attrStr, jPath, tagName2, force = false) {
   const options = this.options;
   if (force === true || options.ignoreAttributes !== true && typeof attrStr === "string") {
     const matches = getAllMatches(attrStr, attrsRegx);
@@ -110505,7 +110760,7 @@ function buildAttributesMap(attrStr, jPath, tagName, force = false) {
       if (attrName.length && oldVal !== void 0) {
         let val = oldVal;
         if (options.trimValues) val = val.trim();
-        val = this.replaceEntitiesValue(val, tagName, this.readonlyMatcher);
+        val = this.replaceEntitiesValue(val, tagName2, this.readonlyMatcher);
         processedVals[i] = val;
         rawAttrsForMatcher[attrName] = val;
         hasRawAttrs = true;
@@ -110576,20 +110831,20 @@ var parseXml = function(xmlData) {
       const c1 = xmlData.charCodeAt(i + 1);
       if (c1 === 47) {
         const closeIndex = findClosingIndex(xmlData, ">", i, "Closing Tag is not closed.");
-        let tagName = xmlData.substring(i + 2, closeIndex).trim();
+        let tagName2 = xmlData.substring(i + 2, closeIndex).trim();
         if (options.removeNSPrefix) {
-          const colonIndex = tagName.indexOf(":");
+          const colonIndex = tagName2.indexOf(":");
           if (colonIndex !== -1) {
-            tagName = tagName.substr(colonIndex + 1);
+            tagName2 = tagName2.substr(colonIndex + 1);
           }
         }
-        tagName = transformTagName(options.transformTagName, tagName, "", options).tagName;
+        tagName2 = transformTagName(options.transformTagName, tagName2, "", options).tagName;
         if (currentNode) {
           textData = this.saveTextToParentTag(textData, currentNode, this.readonlyMatcher);
         }
         const lastTagName = this.matcher.getCurrentTag();
-        if (tagName && options.unpairedTagsSet.has(tagName)) {
-          throw new Error(`Unpaired tag can not be used as closing tag: </${tagName}>`);
+        if (tagName2 && options.unpairedTagsSet.has(tagName2)) {
+          throw new Error(`Unpaired tag can not be used as closing tag: </${tagName2}>`);
         }
         if (lastTagName && options.unpairedTagsSet.has(lastTagName)) {
           this.matcher.pop();
@@ -110659,14 +110914,14 @@ var parseXml = function(xmlData) {
           const context = xmlData.substring(Math.max(0, i - 50), Math.min(xmlLen, i + 50));
           throw new Error(`readTagExp returned undefined at position ${i}. Context: "${context}"`);
         }
-        let tagName = result.tagName;
+        let tagName2 = result.tagName;
         const rawTagName = result.rawTagName;
         let tagExp = result.tagExp;
         let attrExpPresent = result.attrExpPresent;
         let closeIndex = result.closeIndex;
-        ({ tagName, tagExp } = transformTagName(options.transformTagName, tagName, tagExp, options));
-        if (options.strictReservedNames && (tagName === options.commentPropName || tagName === options.cdataPropName || tagName === options.textNodeName || tagName === options.attributesGroupName)) {
-          throw new Error(`Invalid tag name: ${tagName}`);
+        ({ tagName: tagName2, tagExp } = transformTagName(options.transformTagName, tagName2, tagExp, options));
+        if (options.strictReservedNames && (tagName2 === options.commentPropName || tagName2 === options.cdataPropName || tagName2 === options.textNodeName || tagName2 === options.attributesGroupName)) {
+          throw new Error(`Invalid tag name: ${tagName2}`);
         }
         if (currentNode && textData) {
           if (currentNode.tagname !== "!xml") {
@@ -110681,28 +110936,28 @@ var parseXml = function(xmlData) {
         let isSelfClosing = false;
         if (tagExp.length > 0 && tagExp.lastIndexOf("/") === tagExp.length - 1) {
           isSelfClosing = true;
-          if (tagName[tagName.length - 1] === "/") {
-            tagName = tagName.substr(0, tagName.length - 1);
-            tagExp = tagName;
+          if (tagName2[tagName2.length - 1] === "/") {
+            tagName2 = tagName2.substr(0, tagName2.length - 1);
+            tagExp = tagName2;
           } else {
             tagExp = tagExp.substr(0, tagExp.length - 1);
           }
-          attrExpPresent = tagName !== tagExp;
+          attrExpPresent = tagName2 !== tagExp;
         }
         let prefixedAttrs = null;
         let rawAttrs = {};
         let namespace = void 0;
         namespace = extractNamespace(rawTagName);
-        if (tagName !== xmlObj.tagname) {
-          this.matcher.push(tagName, {}, namespace);
+        if (tagName2 !== xmlObj.tagname) {
+          this.matcher.push(tagName2, {}, namespace);
         }
-        if (tagName !== tagExp && attrExpPresent) {
-          prefixedAttrs = this.buildAttributesMap(tagExp, this.matcher, tagName);
+        if (tagName2 !== tagExp && attrExpPresent) {
+          prefixedAttrs = this.buildAttributesMap(tagExp, this.matcher, tagName2);
           if (prefixedAttrs) {
             rawAttrs = extractRawAttributes(prefixedAttrs, options);
           }
         }
-        if (tagName !== xmlObj.tagname) {
+        if (tagName2 !== xmlObj.tagname) {
           this.isCurrentNodeStopNode = this.isItStopNode();
         }
         const startIndex = options.captureMetaData ? getOriginalIndex(i, crlfPositions) : i;
@@ -110710,7 +110965,7 @@ var parseXml = function(xmlData) {
           let tagContent = "";
           if (isSelfClosing) {
             i = result.closeIndex;
-          } else if (options.unpairedTagsSet.has(tagName)) {
+          } else if (options.unpairedTagsSet.has(tagName2)) {
             i = result.closeIndex;
           } else {
             const result2 = this.readStopNodeData(xmlData, rawTagName, closeIndex + 1);
@@ -110718,7 +110973,7 @@ var parseXml = function(xmlData) {
             i = result2.i;
             tagContent = result2.tagContent;
           }
-          const childNode = new XmlNode(tagName);
+          const childNode = new XmlNode(tagName2);
           if (prefixedAttrs) {
             childNode[":@"] = prefixedAttrs;
           }
@@ -110731,8 +110986,8 @@ var parseXml = function(xmlData) {
           }
         } else {
           if (isSelfClosing) {
-            ({ tagName, tagExp } = transformTagName(options.transformTagName, tagName, tagExp, options));
-            const childNode = new XmlNode(tagName);
+            ({ tagName: tagName2, tagExp } = transformTagName(options.transformTagName, tagName2, tagExp, options));
+            const childNode = new XmlNode(tagName2);
             if (prefixedAttrs) {
               childNode[":@"] = prefixedAttrs;
             }
@@ -110742,8 +110997,8 @@ var parseXml = function(xmlData) {
             }
             this.matcher.pop();
             this.isCurrentNodeStopNode = false;
-          } else if (options.unpairedTagsSet.has(tagName)) {
-            const childNode = new XmlNode(tagName);
+          } else if (options.unpairedTagsSet.has(tagName2)) {
+            const childNode = new XmlNode(tagName2);
             if (prefixedAttrs) {
               childNode[":@"] = prefixedAttrs;
             }
@@ -110756,7 +111011,7 @@ var parseXml = function(xmlData) {
             i = result.closeIndex;
             continue;
           } else {
-            const childNode = new XmlNode(tagName);
+            const childNode = new XmlNode(tagName2);
             if (this.tagsNodeStack.length > options.maxNestedTags) {
               throw new Error("Maximum nested tags exceeded");
             }
@@ -110799,21 +111054,21 @@ function addChild(currentNode, childNode, matcher, startIndex) {
     currentNode.addChild(childNode, startIndex);
   }
 }
-function replaceEntitiesValue(val, tagName, jPath) {
+function replaceEntitiesValue(val, tagName2, jPath) {
   const entityConfig = this.options.processEntities;
   if (!entityConfig || !entityConfig.enabled) {
     return val;
   }
   if (entityConfig.allowedTags) {
     const jPathOrMatcher = this.options.jPath ? jPath.toString() : jPath;
-    const allowed = Array.isArray(entityConfig.allowedTags) ? entityConfig.allowedTags.includes(tagName) : entityConfig.allowedTags(tagName, jPathOrMatcher);
+    const allowed = Array.isArray(entityConfig.allowedTags) ? entityConfig.allowedTags.includes(tagName2) : entityConfig.allowedTags(tagName2, jPathOrMatcher);
     if (!allowed) {
       return val;
     }
   }
   if (entityConfig.tagFilter) {
     const jPathOrMatcher = this.options.jPath ? jPath.toString() : jPath;
-    if (!entityConfig.tagFilter(tagName, jPathOrMatcher)) {
+    if (!entityConfig.tagFilter(tagName2, jPathOrMatcher)) {
       return val;
     }
   }
@@ -110886,29 +111141,29 @@ function readTagExp(xmlData, i, removeNSPrefix, closingChar = ">") {
   let tagExp = result.data;
   const closeIndex = result.index;
   const separatorIndex = tagExp.search(/\s/);
-  let tagName = tagExp;
+  let tagName2 = tagExp;
   let attrExpPresent = true;
   if (separatorIndex !== -1) {
-    tagName = tagExp.substring(0, separatorIndex);
+    tagName2 = tagExp.substring(0, separatorIndex);
     tagExp = tagExp.substring(separatorIndex + 1).trimStart();
   }
-  const rawTagName = tagName;
+  const rawTagName = tagName2;
   if (removeNSPrefix) {
-    const colonIndex = tagName.indexOf(":");
+    const colonIndex = tagName2.indexOf(":");
     if (colonIndex !== -1) {
-      tagName = tagName.substr(colonIndex + 1);
-      attrExpPresent = tagName !== result.data.substr(colonIndex + 1);
+      tagName2 = tagName2.substr(colonIndex + 1);
+      attrExpPresent = tagName2 !== result.data.substr(colonIndex + 1);
     }
   }
   return {
-    tagName,
+    tagName: tagName2,
     tagExp,
     closeIndex,
     attrExpPresent,
     rawTagName
   };
 }
-function readStopNodeData(xmlData, tagName, i) {
+function readStopNodeData(xmlData, tagName2, i) {
   const startIndex = i;
   let openTagCount = 1;
   let lenient = false;
@@ -110918,9 +111173,9 @@ function readStopNodeData(xmlData, tagName, i) {
     if (xmlData[i] === "<") {
       const c1 = xmlData.charCodeAt(i + 1);
       if (c1 === 47) {
-        const closeIndex = findClosingChar(xmlData, ">", i, `${tagName} is not closed`);
+        const closeIndex = findClosingChar(xmlData, ">", i, `${tagName2} is not closed`);
         let closeTagName = xmlData.substring(i + 2, closeIndex).trim();
-        if (closeTagName === tagName) {
+        if (closeTagName === tagName2) {
           openTagCount--;
           if (openTagCount === 0) {
             return {
@@ -110943,7 +111198,7 @@ function readStopNodeData(xmlData, tagName, i) {
         const tagData = lenient ? void 0 : readTagExp(xmlData, i, false);
         if (tagData) {
           const openTagName = tagData.tagName;
-          if (openTagName === tagName && tagData.tagExp[tagData.tagExp.length - 1] !== "/") {
+          if (openTagName === tagName2 && tagData.tagExp[tagData.tagExp.length - 1] !== "/") {
             openTagCount++;
           }
           i = tagData.closeIndex;
@@ -110958,7 +111213,7 @@ function readStopNodeData(xmlData, tagName, i) {
             const exp = xmlData.substring(i + 1, nextGt);
             const sep2 = exp.search(/\s/);
             const name2 = sep2 === -1 ? exp : exp.substring(0, sep2);
-            if (name2 === tagName && exp[exp.length - 1] !== "/") openTagCount++;
+            if (name2 === tagName2 && exp[exp.length - 1] !== "/") openTagCount++;
             i = nextGt;
           }
         }
@@ -110980,16 +111235,16 @@ function parseValue(val, shouldParse, options) {
     }
   }
 }
-function transformTagName(fn, tagName, tagExp, options) {
+function transformTagName(fn, tagName2, tagExp, options) {
   if (fn) {
-    const newTagName = fn(tagName);
-    if (tagExp === tagName) {
+    const newTagName = fn(tagName2);
+    if (tagExp === tagName2) {
       tagExp = newTagName;
     }
-    tagName = newTagName;
+    tagName2 = newTagName;
   }
-  tagName = sanitizeName(tagName, options);
-  return { tagName, tagExp };
+  tagName2 = sanitizeName(tagName2, options);
+  return { tagName: tagName2, tagExp };
 }
 function sanitizeName(name2, options) {
   if (criticalProperties.includes(name2)) {
@@ -113881,8 +114136,478 @@ function registerAdminInventoryRoutes(app, deps) {
   }
 }
 
-// src/routes/adminPricing.ts
+// src/services/crm.ts
+var iso5 = (value) => new Date(value).toISOString();
+function likePrefix(text3) {
+  const escaped = text3.replaceAll(/[\\%_]/g, String.raw`\$&`);
+  return `${escaped}%`;
+}
+async function metricsOf(db, ids) {
+  const [bought, refunded] = await Promise.all([
+    db.query(
+      `SELECT user_id, COUNT(*) AS order_count, SUM(total_mxn_cents) AS gross, MAX(created_at) AS last_order_at FROM orders WHERE user_id IN (?) AND is_test = 0 AND status_id IN (2, 7, 8, 9) GROUP BY user_id`,
+      [ids]
+    ),
+    db.query(
+      `SELECT o.user_id, SUM(r.refund_mxn_cents) AS refunded FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id IN (?) AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED' GROUP BY o.user_id`,
+      [ids]
+    )
+  ]);
+  const back = new Map(
+    refunded.map((row5) => [row5.user_id, Number(row5.refunded)])
+  );
+  const found = new Map(bought.map((row5) => [row5.user_id, row5]));
+  return new Map(
+    ids.map((id) => {
+      const row5 = found.get(id);
+      const orderCount = Number(row5?.order_count ?? 0);
+      const ltvMxnCents = Math.max(
+        0,
+        Number(row5?.gross ?? 0) - (back.get(id) ?? 0)
+      );
+      return [
+        id,
+        {
+          orderCount,
+          ltvMxnCents,
+          avgTicketMxnCents: orderCount === 0 ? 0 : Math.round(ltvMxnCents / orderCount),
+          lastOrderAt: row5 ? iso5(row5.last_order_at) : null,
+          segment: segmentOf(ltvMxnCents, orderCount)
+        }
+      ];
+    })
+  );
+}
+async function tagsOf(db, ids) {
+  const rows = await db.query(
+    "SELECT l.user_id, t.id, t.slug, t.name, t.is_active FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id IN (?) ORDER BY t.name, t.id",
+    [ids]
+  );
+  const tags = new Map(ids.map((id) => [id, []]));
+  for (const row5 of rows) {
+    tags.get(row5.user_id)?.push({
+      id: Number(row5.id),
+      slug: row5.slug,
+      name: row5.name,
+      isActive: Number(row5.is_active) === 1
+    });
+  }
+  return tags;
+}
+async function listCustomers(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.u ?? null;
+  const tag = query.tagSlug ?? null;
+  const optIn = query.marketingOptIn === void 0 ? null : Number(query.marketingOptIn);
+  const prefix = query.search === void 0 ? null : likePrefix(query.search);
+  const rows = await db.query(
+    `SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    [
+      tag,
+      tag,
+      optIn,
+      optIn,
+      prefix,
+      prefix,
+      prefix,
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso5(row5.created_at),
+    u: row5.id
+  }));
+  if (page.length === 0) return { items: [], ...rest };
+  const ids = page.map((row5) => row5.id);
+  const [metrics, tags] = await Promise.all([
+    metricsOf(db, ids),
+    tagsOf(db, ids)
+  ]);
+  const items = page.map((row5) => ({
+    id: row5.id,
+    email: row5.email,
+    fullName: row5.full_name,
+    createdAt: iso5(row5.created_at),
+    marketingOptIn: Number(row5.opt_in) === 1,
+    metrics: metrics.get(row5.id),
+    tags: tags.get(row5.id)
+  }));
+  return { items, ...rest };
+}
+async function readCustomer(db, key, id, notes) {
+  const [row5] = await db.query(
+    `SELECT u.id, u.email, u.full_name, u.phone_enc, u.preferred_locale, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE u.id = ? AND EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer')`,
+    [id]
+  );
+  if (row5 === void 0) return null;
+  const at = notes.cursor === null ? null : new Date(notes.cursor.t);
+  const noteId = notes.cursor?.i ?? null;
+  const [metrics, tags, orders, noteRows] = await Promise.all([
+    metricsOf(db, [id]),
+    tagsOf(db, [id]),
+    db.query(
+      "SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT 20",
+      [id]
+    ),
+    db.query(
+      "SELECT n.id, n.body, a.full_name AS author_name, n.created_at FROM customer_notes n JOIN users a ON a.id = n.author_user_id WHERE n.user_id = ? AND (? IS NULL OR n.created_at < ? OR (n.created_at = ? AND n.id < ?)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?",
+      [id, at, at, at, noteId, notes.limit + 1]
+    )
+  ]);
+  const { rows: page, ...rest } = pageOf(noteRows, notes.limit, (note2) => ({
+    t: iso5(note2.created_at),
+    i: Number(note2.id)
+  }));
+  return {
+    id,
+    email: row5.email,
+    fullName: row5.full_name,
+    phone: key === null || row5.phone_enc === null ? null : decryptPii(key, id, "user_phone", row5.phone_enc),
+    preferredLocale: row5.preferred_locale,
+    createdAt: iso5(row5.created_at),
+    marketingOptIn: Number(row5.opt_in) === 1,
+    metrics: metrics.get(id),
+    tags: tags.get(id),
+    recentOrders: orders.map((order2) => ({
+      orderNumber: order2.order_number,
+      status: order2.status,
+      totalMxnCents: Number(order2.total_mxn_cents),
+      isTest: Number(order2.is_test) === 1,
+      createdAt: iso5(order2.created_at)
+    })),
+    notes: { items: page.map(noteOf), ...rest }
+  };
+}
+function noteOf(row5) {
+  return {
+    id: Number(row5.id),
+    body: row5.body,
+    authorName: row5.author_name,
+    createdAt: iso5(row5.created_at)
+  };
+}
+async function lockCustomer(tx, id) {
+  const [row5] = await tx.query(
+    `SELECT u.id FROM users u WHERE u.id = ? AND EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') FOR UPDATE`,
+    [id]
+  );
+  return row5 !== void 0;
+}
+async function addNote(tx, customerId, body, actor) {
+  if (!await lockCustomer(tx, customerId)) return "CUSTOMER_NOT_FOUND";
+  const inserted = await tx.query(
+    "INSERT INTO customer_notes (user_id, author_user_id, body) VALUES (?, ?, ?)",
+    [customerId, actor.userId, body]
+  );
+  const noteId = inserted.insertId;
+  const [row5] = await tx.query(
+    "SELECT n.id, n.body, a.full_name AS author_name, n.created_at FROM customer_notes n JOIN users a ON a.id = n.author_user_id WHERE n.id = ?",
+    [noteId]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CRM_NOTE_CREATED",
+    entityType: "crm",
+    entityId: `customer:${customerId}`,
+    before: null,
+    after: { noteId, length: body.length },
+    ip: actor.ip
+  });
+  return noteOf(row5);
+}
+function tagOf(row5) {
+  return {
+    id: Number(row5.id),
+    slug: row5.slug,
+    name: row5.name,
+    description: row5.description,
+    isActive: Number(row5.is_active) === 1,
+    createdAt: iso5(row5.created_at)
+  };
+}
+async function lockTag(tx, id) {
+  const [row5] = await tx.query(
+    "SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return row5 === void 0 ? void 0 : tagOf(row5);
+}
+var termsOfTag = (tag) => ({
+  slug: tag.slug,
+  hasDescription: tag.description !== null,
+  isActive: tag.isActive
+});
+async function listTags(db, query) {
+  const name2 = query.cursor?.k ?? null;
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?",
+    [query.activeOnly ? 1 : 0, name2, name2, name2, id, query.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    k: row5.name,
+    i: Number(row5.id)
+  }));
+  return { items: page.map(tagOf), ...rest };
+}
+async function createTag(tx, body, actor) {
+  const [taken] = await tx.query(
+    "SELECT id FROM crm_tags WHERE slug = ? FOR UPDATE",
+    [body.slug]
+  );
+  if (taken !== void 0) return "CRM_TAG_SLUG_EXISTS";
+  const inserted = await tx.query(
+    "INSERT INTO crm_tags (slug, name, description, created_by) VALUES (?, ?, ?, ?)",
+    [body.slug, body.name, body.description ?? null, actor.userId]
+  );
+  const id = inserted.insertId;
+  const tag = await lockTag(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CRM_TAG_CREATED",
+    entityType: "crm",
+    entityId: `tag:${id}`,
+    before: null,
+    after: termsOfTag(tag),
+    ip: actor.ip
+  });
+  return tag;
+}
+async function patchTag(tx, id, patch, actor) {
+  const before = await lockTag(tx, id);
+  if (before === void 0) return "CRM_TAG_NOT_FOUND";
+  const merged = { ...before, ...patch };
+  await tx.query(
+    "UPDATE crm_tags SET name = ?, description = ?, is_active = ? WHERE id = ?",
+    [merged.name, merged.description, merged.isActive ? 1 : 0, id]
+  );
+  const after = await lockTag(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CRM_TAG_UPDATED",
+    entityType: "crm",
+    entityId: `tag:${id}`,
+    before: termsOfTag(before),
+    after: termsOfTag(after),
+    ip: actor.ip
+  });
+  return after;
+}
+async function tagsNow(tx, customerId) {
+  const tags = await tagsOf(tx, [customerId]);
+  return { customerId, tags: tags.get(customerId) };
+}
+async function assignTag(tx, customerId, tagId, actor) {
+  if (!await lockCustomer(tx, customerId)) return "CUSTOMER_NOT_FOUND";
+  const tag = await lockTag(tx, tagId);
+  if (!tag?.isActive) return "CRM_TAG_NOT_FOUND";
+  const [linked] = await tx.query(
+    "SELECT tag_id FROM customer_tag_links WHERE user_id = ? AND tag_id = ?",
+    [customerId, tagId]
+  );
+  if (linked !== void 0) return "CRM_TAG_ALREADY_ASSIGNED";
+  await tx.query(
+    "INSERT INTO customer_tag_links (user_id, tag_id, assigned_by) VALUES (?, ?, ?)",
+    [customerId, tagId, actor.userId]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CRM_TAG_ASSIGNED",
+    entityType: "crm",
+    entityId: `customer:${customerId}`,
+    before: null,
+    after: { tagId, slug: tag.slug },
+    ip: actor.ip
+  });
+  return tagsNow(tx, customerId);
+}
+async function unassignTag(tx, customerId, tagId, actor) {
+  if (!await lockCustomer(tx, customerId)) return "CUSTOMER_NOT_FOUND";
+  const [linked] = await tx.query(
+    "SELECT t.slug FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = ? AND l.tag_id = ? FOR UPDATE",
+    [customerId, tagId]
+  );
+  if (linked === void 0) return "CUSTOMER_TAG_LINK_NOT_FOUND";
+  await tx.query(
+    "DELETE FROM customer_tag_links WHERE user_id = ? AND tag_id = ?",
+    [customerId, tagId]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CRM_TAG_UNASSIGNED",
+    entityType: "crm",
+    entityId: `customer:${customerId}`,
+    before: { tagId, slug: linked.slug },
+    after: null,
+    ip: actor.ip
+  });
+  return tagsNow(tx, customerId);
+}
+
+// src/routes/adminCrm.ts
 var REFUSALS9 = {
+  CUSTOMER_NOT_FOUND: [404, "Not found"],
+  CRM_TAG_NOT_FOUND: [404, "Not found"],
+  CUSTOMER_TAG_LINK_NOT_FOUND: [404, "Not found"],
+  CRM_TAG_SLUG_EXISTS: [409, "Tag slug already exists"],
+  CRM_TAG_ALREADY_ASSIGNED: [409, "Tag already assigned"]
+};
+var UNDELETABLE_PATHS = [
+  { url: "/v1/admin/crm/tags/:id", allow: "PATCH" },
+  // A note is never changed either: its own path answers nothing else.
+  { url: "/v1/admin/crm/customers/:id/notes/:note_id", allow: "" }
+];
+var writeKey = external_exports.uuidv4();
+var accountId = external_exports.string().regex(/^[0-9a-f-]{36}$/);
+var customerCursorSchema = external_exports.strictObject({
+  t: external_exports.iso.datetime(),
+  u: accountId
+});
+var customerParams = external_exports.strictObject({ id: accountId });
+var tagParams = external_exports.strictObject({ id: external_exports.coerce.number().int().positive() });
+var linkParams = external_exports.strictObject({
+  id: accountId,
+  tag_id: external_exports.coerce.number().int().positive()
+});
+function registerAdminCrmRoutes(app, deps) {
+  function write2(paramsSchema, bodySchema, created, run) {
+    return async (request2, reply) => {
+      const key = writeKey.safeParse(request2.headers["idempotency-key"]);
+      if (!key.success) {
+        return refuse(
+          reply,
+          400,
+          "Idempotency-Key required",
+          "IDEMP_KEY_INVALID"
+        );
+      }
+      const params = paramsSchema.safeParse(request2.params);
+      const body = bodySchema.safeParse(request2.body ?? {});
+      if (!params.success || !body.success) {
+        return refuse(reply, 400, "Invalid request", "CRM_PAYLOAD_INVALID");
+      }
+      return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
+        const outcome = await run(tx, params.data, body.data, {
+          userId,
+          ip: request2.ip
+        });
+        if (typeof outcome !== "string") {
+          return { status: created ? 201 : 200, body: outcome };
+        }
+        const [status2, title] = REFUSALS9[outcome];
+        return { status: status2, body: problem(status2, title, outcome) };
+      });
+    };
+  }
+  app.get("/v1/admin/crm/customers", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: crmCustomerQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: customerCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const { tagSlug, marketingOptIn, search } = query.filters;
+    return listCustomers(deps.db, {
+      tagSlug,
+      marketingOptIn: marketingOptIn === void 0 ? void 0 : marketingOptIn === "true",
+      search,
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.get("/v1/admin/crm/customers/:id", async (request2, reply) => {
+    const params = customerParams.safeParse(request2.params);
+    if (!params.success) {
+      return refuse(reply, 404, "Not found", "CUSTOMER_NOT_FOUND");
+    }
+    const query = judgeListQuery(request2.query, {
+      query: crmCustomerDetailQuerySchema,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const card = await readCustomer(deps.db, deps.piiKey, params.data.id, {
+      limit: query.limit,
+      cursor: query.cursor
+    });
+    return card ?? refuse(reply, 404, "Not found", "CUSTOMER_NOT_FOUND");
+  });
+  app.post(
+    "/v1/admin/crm/customers/:id/notes",
+    write2(
+      customerParams,
+      crmNoteCreateSchema,
+      true,
+      (tx, params, body, actor) => addNote(tx, params.id, body.body, actor)
+    )
+  );
+  app.post(
+    "/v1/admin/crm/customers/:id/tags",
+    write2(
+      customerParams,
+      crmTagAssignSchema,
+      true,
+      (tx, params, body, actor) => assignTag(tx, params.id, body.tagId, actor)
+    )
+  );
+  app.post(
+    "/v1/admin/crm/customers/:id/tags/:tag_id/remove",
+    write2(
+      linkParams,
+      external_exports.strictObject({}),
+      false,
+      (tx, params, _body, actor) => unassignTag(tx, params.id, params.tag_id, actor)
+    )
+  );
+  app.get("/v1/admin/crm/tags", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: crmTagQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: nameCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listTags(deps.db, {
+      activeOnly: query.filters.activeOnly === "true",
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.post(
+    "/v1/admin/crm/tags",
+    write2(
+      external_exports.strictObject({}),
+      crmTagCreateSchema,
+      true,
+      (tx, _params, body, actor) => createTag(tx, body, actor)
+    )
+  );
+  app.patch(
+    "/v1/admin/crm/tags/:id",
+    write2(
+      tagParams,
+      crmTagPatchSchema,
+      false,
+      (tx, params, body, actor) => patchTag(tx, params.id, body, actor)
+    )
+  );
+  for (const { url: url2, allow } of UNDELETABLE_PATHS) {
+    app.route({
+      method: "DELETE",
+      url: url2,
+      handler: (_request, reply) => reply.code(405).header("Allow", allow).type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "CRM_DELETE_FORBIDDEN"))
+    });
+  }
+}
+
+// src/routes/adminPricing.ts
+var REFUSALS10 = {
   PRODUCT_NOT_FOUND: [404, "Not found"],
   PROMOTION_NOT_FOUND: [404, "Not found"],
   COUPON_NOT_FOUND: [404, "Not found"],
@@ -113892,13 +114617,13 @@ var REFUSALS9 = {
   COUPON_CODE_EXISTS: [409, "Coupon code already exists"],
   PRICING_VALIDATION_ERROR: [400, "Invalid request"]
 };
-var UNDELETABLE_PATHS = [
+var UNDELETABLE_PATHS2 = [
   { url: "/v1/admin/pricing/promotions", allow: "GET, HEAD, POST" },
   { url: "/v1/admin/pricing/promotions/:id", allow: "PATCH" },
   { url: "/v1/admin/pricing/coupons", allow: "GET, HEAD, POST" },
   { url: "/v1/admin/pricing/coupons/:id", allow: "PATCH" }
 ];
-var writeKey = external_exports.uuidv4();
+var writeKey2 = external_exports.uuidv4();
 var idParam = external_exports.strictObject({ id: external_exports.coerce.number().int().positive() });
 function windowIssue(error63) {
   return error63.issues.some(
@@ -113908,7 +114633,7 @@ function windowIssue(error63) {
 function registerAdminPricingRoutes(app, deps) {
   function write2(schema2, created, run) {
     return async (request2, reply) => {
-      const key = writeKey.safeParse(request2.headers["idempotency-key"]);
+      const key = writeKey2.safeParse(request2.headers["idempotency-key"]);
       if (!key.success) {
         return refuse(
           reply,
@@ -113931,7 +114656,7 @@ function registerAdminPricingRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS9[outcome];
+        const [status2, title] = REFUSALS10[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -113989,7 +114714,7 @@ function registerAdminPricingRoutes(app, deps) {
       (id) => (tx, body, actor) => patchCoupon(tx, id, body, actor)
     )
   );
-  for (const { url: url2, allow } of UNDELETABLE_PATHS) {
+  for (const { url: url2, allow } of UNDELETABLE_PATHS2) {
     app.route({
       method: "DELETE",
       url: url2,
@@ -130711,6 +131436,11 @@ async function buildApp(deps) {
   registerAdminShippingRoutes(app, { db: deps.db, now });
   registerAdminInventoryRoutes(app, { db: deps.db, now });
   registerAdminPricingRoutes(app, { db: deps.db, now });
+  registerAdminCrmRoutes(app, {
+    db: deps.db,
+    now,
+    piiKey: deps.config.payments.checkout?.piiKey ?? null
+  });
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
@@ -131072,7 +131802,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "7d25939de822e87d1982a0a0cfd3177d2aff44a9" : void 0;
+var sha = true ? "412c218bb6fcf3404f640838cd2e64bf4a859ab2" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
