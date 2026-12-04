@@ -171,6 +171,8 @@ test('buys by card: cart → checkout → Stripe → paid, with the token only i
 }) => {
   const seen = await backend(page, { statuses: ['PENDING_PAYMENT', 'PAID'] });
   await withPack(page, '/carrito/');
+  // The quote grows the summary and moves the link down: click once it has settled.
+  await expect(page.getByText('Total con IVA')).toBeVisible();
   await page.getByRole('link', { name: 'Continuar al pago' }).click();
   await expect(page).toHaveURL('/checkout/');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
