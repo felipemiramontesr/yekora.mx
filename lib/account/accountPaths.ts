@@ -24,6 +24,8 @@
  *   refunds an operator prepares and another confirms;
  * - `{area}inventario/` the stock and its ledger (FC 084, `inventory:read`);
  * - `{area}promociones/` scheduled offers and discount coupons (FC 085, `pricing:read`);
+ * - `{area}clientes/` the CRM: the customers, their 360° card, the staff's notes and the tags
+ *   (FC 087, `crm:read`);
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
  *   rate of each state. The sub-path is the same in both languages.
  *
@@ -52,6 +54,7 @@ export interface AccountView {
     | 'invoicing'
     | 'inventory'
     | 'pricing'
+    | 'crm'
     | 'shipping';
   /** The open order, or null for the list. */
   orderNumber: string | null;
@@ -76,6 +79,7 @@ export const ACCOUNT_SEGMENTS = {
   shipping: 'envios',
   inventory: 'inventario',
   pricing: 'promociones',
+  crm: 'clientes',
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',

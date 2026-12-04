@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Page, Route } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 import {
   PASSWORD_PROBLEMS,
   type PasswordContext,
@@ -162,6 +162,8 @@ const USERS: Record<Persona, object> = {
       'inventory:write',
       'pricing:read',
       'pricing:write',
+      'crm:read',
+      'crm:write',
     ],
   },
 };
@@ -985,6 +987,7 @@ export async function mockAccountApi(
   const returns = newReturns(options.seedReturns === true);
   const inventory = newInventory();
   const pricing: Pricing = { coupons: [], answered: new Map() };
+  const crm = newCrm();
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
@@ -1090,6 +1093,7 @@ export async function mockAccountApi(
         ['/v1/admin/returns', () => answerReturns(route, returns, 'owner')],
         ['/v1/admin/inventory/', () => answerInventory(route, inventory)],
         ['/v1/admin/pricing/', () => answerPricing(route, pricing)],
+        ['/v1/admin/crm/', () => answerCrm(route, crm)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
       if (found) {
@@ -1721,6 +1725,244 @@ function answerPricing(route: Route, pricing: Pricing) {
   pricing.coupons.push(coupon);
   pricing.answered.set(key, coupon);
   return json(route, 201, coupon);
+}
+
+/** A tag of the emulated CRM (FC 087). */
+interface CrmTagRow {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+/** A customer of the emulated CRM, with its notes and the ids of its tags. */
+interface CrmCustomerRow {
+  id: string;
+  email: string;
+  fullName: string;
+  marketingOptIn: boolean;
+  orderCount: number;
+  ltvMxnCents: number;
+  tagIds: number[];
+  notes: { id: number; body: string; authorName: string; createdAt: string }[];
+}
+
+/** The emulated CRM (FC 087): two customers, one tag, and the keys it has already seen. */
+interface Crm {
+  customers: CrmCustomerRow[];
+  tags: CrmTagRow[];
+  answered: Map<string, { status: number; body: unknown }>;
+}
+
+/** Ana bought twice; Luis never did and accepts no campaign mail. One tag exists. */
+function newCrm(): Crm {
+  const at = '2026-12-01T18:00:00.000Z';
+  return {
+    customers: [
+      {
+        id: 'c0870000-0000-4000-8000-000000000001',
+        email: 'ana.cliente@example.test',
+        fullName: 'Ana Cliente',
+        marketingOptIn: true,
+        orderCount: 2,
+        ltvMxnCents: 300000,
+        tagIds: [],
+        notes: [],
+      },
+      {
+        id: 'c0870000-0000-4000-8000-000000000002',
+        email: 'luis.cliente@example.test',
+        fullName: 'Luis Cliente',
+        marketingOptIn: false,
+        orderCount: 0,
+        ltvMxnCents: 0,
+        tagIds: [],
+        notes: [],
+      },
+    ],
+    tags: [
+      {
+        id: 1,
+        slug: 'mayoreo',
+        name: 'Mayoreo',
+        description: null,
+        isActive: true,
+        createdAt: at,
+      },
+    ],
+    answered: new Map(),
+  };
+}
+
+/** What the API says a customer is worth, by the cut of FC 087 T0.1. */
+function crmMetricsOf(row: CrmCustomerRow) {
+  const segments = ['PROSPECT', 'NEW', 'REPEAT'] as const;
+  return {
+    orderCount: row.orderCount,
+    ltvMxnCents: row.ltvMxnCents,
+    avgTicketMxnCents:
+      row.orderCount === 0 ? 0 : Math.round(row.ltvMxnCents / row.orderCount),
+    lastOrderAt: row.orderCount === 0 ? null : '2026-12-02T18:00:00.000Z',
+    segment:
+      row.orderCount >= 5 ? 'VIP' : segments[Math.min(row.orderCount, 2)],
+  };
+}
+
+/** The tags a customer carries, as the API answers them. */
+const crmTagsOf = (crm: Crm, row: CrmCustomerRow) =>
+  crm.tags
+    .filter((tag) => row.tagIds.includes(tag.id))
+    .map(({ id, slug, name, isActive }) => ({ id, slug, name, isActive }));
+
+/** The 360° card of one customer. */
+function crmCardOf(crm: Crm, row: CrmCustomerRow) {
+  return {
+    id: row.id,
+    email: row.email,
+    fullName: row.fullName,
+    phone: null,
+    preferredLocale: 'es-MX',
+    createdAt: '2026-12-01T18:00:00.000Z',
+    marketingOptIn: row.marketingOptIn,
+    metrics: crmMetricsOf(row),
+    tags: crmTagsOf(crm, row),
+    recentOrders: [],
+    notes: {
+      items: row.notes.toReversed(),
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
+    },
+  };
+}
+
+/** The directory, filtered as the API filters it: by the start of the name or e-mail. */
+function crmDirectory(crm: Crm, query: URLSearchParams) {
+  const search = query.get('search')?.toLowerCase();
+  const tag = crm.tags.find((row) => row.slug === query.get('tagSlug'));
+  const optIn = query.get('marketingOptIn');
+  return crm.customers
+    .filter(
+      (row) =>
+        (search === undefined ||
+          row.email.startsWith(search) ||
+          row.fullName.toLowerCase().startsWith(search)) &&
+        (query.get('tagSlug') === null ||
+          (tag !== undefined && row.tagIds.includes(tag.id))) &&
+        (optIn === null || String(row.marketingOptIn) === optIn)
+    )
+    .map((row) => ({
+      id: row.id,
+      email: row.email,
+      fullName: row.fullName,
+      createdAt: '2026-12-01T18:00:00.000Z',
+      marketingOptIn: row.marketingOptIn,
+      metrics: crmMetricsOf(row),
+      tags: crmTagsOf(crm, row),
+    }));
+}
+
+/** Runs one write of the CRM: what it answers, kept by its key so a repeat answers the same. */
+function crmWrite(crm: Crm, path: string, request: Request) {
+  const tagPath = /^\/v1\/admin\/crm\/tags(?:\/(\d+))?$/.exec(path);
+  if (tagPath) {
+    const body = request.postDataJSON() as Partial<CrmTagRow>;
+    if (tagPath[1] === undefined) {
+      if (crm.tags.some((tag) => tag.slug === body.slug)) {
+        return { status: 409, body: 'CRM_TAG_SLUG_EXISTS' };
+      }
+      const tag: CrmTagRow = {
+        id: crm.tags.length + 1,
+        slug: String(body.slug),
+        name: String(body.name),
+        description: body.description ?? null,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      crm.tags.push(tag);
+      return { status: 201, body: tag };
+    }
+    const tag = crm.tags.find((row) => row.id === Number(tagPath[1]));
+    if (tag === undefined) return { status: 404, body: 'CRM_TAG_NOT_FOUND' };
+    Object.assign(tag, body);
+    return { status: 200, body: tag };
+  }
+  const [, id, what, tagId] =
+    /^\/v1\/admin\/crm\/customers\/([^/]+)\/(notes|tags)(?:\/(\d+)\/remove)?$/.exec(
+      path
+    ) ?? [];
+  const row = crm.customers.find((customer) => customer.id === id);
+  if (row === undefined) return { status: 404, body: 'CUSTOMER_NOT_FOUND' };
+  if (what === 'notes') {
+    const note = {
+      id: row.notes.length + 1,
+      body: String((request.postDataJSON() as { body: string }).body),
+      authorName: 'Dueña E2E',
+      createdAt: new Date().toISOString(),
+    };
+    row.notes.push(note);
+    return { status: 201, body: note };
+  }
+  if (tagId !== undefined) {
+    if (!row.tagIds.includes(Number(tagId))) {
+      return { status: 404, body: 'CUSTOMER_TAG_LINK_NOT_FOUND' };
+    }
+    row.tagIds = row.tagIds.filter((held) => held !== Number(tagId));
+    return { status: 200, body: { customerId: id, tags: crmTagsOf(crm, row) } };
+  }
+  const wanted = (request.postDataJSON() as { tagId: number }).tagId;
+  const tag = crm.tags.find((held) => held.id === wanted && held.isActive);
+  if (tag === undefined) return { status: 404, body: 'CRM_TAG_NOT_FOUND' };
+  if (row.tagIds.includes(wanted)) {
+    return { status: 409, body: 'CRM_TAG_ALREADY_ASSIGNED' };
+  }
+  row.tagIds.push(wanted);
+  return { status: 201, body: { customerId: id, tags: crmTagsOf(crm, row) } };
+}
+
+/**
+ * Answers `/v1/admin/crm/*` (FC 087): the directory and its filters, the card, the tags, and
+ * each write once per key, a tag taken off with a POST (804_AN) and the erasing of a tag or a note
+ * refused with a 405, as the API does.
+ */
+function answerCrm(route: Route, crm: Crm) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const path = url.pathname;
+  const page = (items: unknown[]) =>
+    json(route, 200, { items, nextCursor: null, hasMore: false, limit: 50 });
+  if (request.method() === 'DELETE') {
+    return problem(route, 405, 'CRM_DELETE_FORBIDDEN');
+  }
+  if (request.method() === 'GET') {
+    if (path === '/v1/admin/crm/tags') {
+      const activeOnly = url.searchParams.get('activeOnly') === 'true';
+      return page(
+        crm.tags
+          .filter((tag) => !activeOnly || tag.isActive)
+          .toSorted((a, b) => a.name.localeCompare(b.name))
+      );
+    }
+    if (path === '/v1/admin/crm/customers') {
+      return page(crmDirectory(crm, url.searchParams));
+    }
+    const row = crm.customers.find((customer) =>
+      path.endsWith(`/${customer.id}`)
+    );
+    return row === undefined
+      ? problem(route, 404, 'CUSTOMER_NOT_FOUND')
+      : json(route, 200, crmCardOf(crm, row));
+  }
+  const key = request.headers()['idempotency-key'];
+  if (!key) return problem(route, 400, 'IDEMP_KEY_INVALID');
+  const answer = crm.answered.get(key) ?? crmWrite(crm, path, request);
+  if (typeof answer.body === 'string') {
+    return problem(route, answer.status, answer.body);
+  }
+  crm.answered.set(key, answer);
+  return json(route, answer.status, answer.body);
 }
 
 /**

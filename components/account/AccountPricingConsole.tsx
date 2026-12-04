@@ -5,7 +5,6 @@ import {
   type ReactNode,
   type SubmitEvent,
   useId,
-  useRef,
   useState,
 } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -35,7 +34,12 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
-import { ListState, useListPage } from './consoleParts';
+import {
+  ConsoleTabs,
+  ListState,
+  useKeyedWrite,
+  useListPage,
+} from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD, type Note } from './usersShared';
 
@@ -70,43 +74,9 @@ const refusalsOf = (texts: PricingTexts) => ({
 /** A time of Mexico City as the console shows it: `2026-12-05 00:00`. */
 const shownTime = (iso: string) => utcToMexico(iso).replace('T', ' ');
 
-/**
- * Sends a write once per request: the key is kept only to repeat exactly what got no answer, so
- * nothing is created twice; any answer, or any edit, starts a new request (T2.7).
- */
-function useWrite(texts: PricingTexts) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const unanswered = useRef<string | null>(null);
-  return {
-    error,
-    busy,
-    fail: (text: string) => setError(text),
-    edited: () => {
-      unanswered.current = null;
-    },
-    async send<T>(
-      run: (
-        key: string
-      ) => Promise<
-        { ok: true; data: T } | { ok: false; reason: PricingFailure }
-      >
-    ): Promise<T | null> {
-      setError(null);
-      setBusy(true);
-      const key = unanswered.current ?? crypto.randomUUID();
-      const result = await run(key);
-      setBusy(false);
-      const lost =
-        !result.ok &&
-        (result.reason === 'offline' || result.reason === 'timeout');
-      unanswered.current = lost ? key : null;
-      if (result.ok) return result.data;
-      setError(failureText(texts, result.reason));
-      return null;
-    },
-  };
-}
+/** A write of the console, sent once per request (T2.7). */
+const useWrite = (texts: PricingTexts) =>
+  useKeyedWrite((reason: PricingFailure) => failureText(texts, reason));
 
 /** One guided field of the console (FC 050): label, hint and example from its words. */
 function Guided({
@@ -865,37 +835,19 @@ export function AccountPricingConsole({
         <h2 className="text-xl font-semibold">{texts.title}</h2>
         <p className="text-petroleo/80">{texts.intro}</p>
       </div>
-      <div
-        role="tablist"
-        aria-label={texts.title}
-        className="flex flex-wrap gap-2"
-      >
-        {TABS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={`pricing-tab-${name}`}
-            aria-selected={tab === name}
-            aria-controls={`pricing-panel-${name}`}
-            onClick={() => setTab(name)}
-            className={`tap-target rounded-lg px-4 ${tab === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
-          >
-            {texts.tabs[name]}
-          </button>
-        ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`pricing-panel-${tab}`}
-        aria-labelledby={`pricing-tab-${tab}`}
+      <ConsoleTabs
+        label={texts.title}
+        prefix="pricing"
+        tabs={TABS.map((name) => [name, texts.tabs[name]] as const)}
+        open={tab}
+        onOpen={setTab}
       >
         {tab === 'promotions' ? (
           <PromotionsTab words={words} canWrite={canWrite} />
         ) : (
           <CouponsTab words={words} canWrite={canWrite} />
         )}
-      </div>
+      </ConsoleTabs>
     </div>
   );
 }

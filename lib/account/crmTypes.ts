@@ -10,7 +10,10 @@
  * @module
  */
 import { z } from 'zod';
-import { ORDER_STATUS_CODES } from '../checkout/checkoutTypes';
+import {
+  FULFILLMENT_CODES,
+  ORDER_STATUS_CODES,
+} from '../checkout/checkoutTypes';
 import { cursorFields, cursorPage } from './cursorPage';
 
 /** The four segments, from the most valuable down (T0.1). */
@@ -42,7 +45,7 @@ export function segmentOf(ltvMxnCents: number, orderCount: number): CrmSegment {
 }
 
 /** A tag slug: lower case letters, digits and dashes, 2 to 48 characters. */
-const CRM_TAG_SLUG_PATTERN = /^[a-z0-9-]{2,48}$/;
+export const CRM_TAG_SLUG_PATTERN = /^[a-z0-9-]{2,48}$/;
 
 /** One tag as the console shows it. */
 export const crmTagSchema = z.object({
@@ -161,10 +164,14 @@ export type CrmNote = z.infer<typeof crmNoteSchema>;
 /** Query of `GET /v1/admin/crm/customers/:id`: the page of its notes. */
 export const crmCustomerDetailQuerySchema = z.strictObject(cursorFields(50));
 
-/** One recent order on the card. */
+/**
+ * One recent order on the card. Like every order of the API (FC 068, ADR 0014), one being
+ * prepared, shipped or delivered keeps `status` PAID and says its step in `fulfillment`.
+ */
 const recentOrderSchema = z.object({
   orderNumber: z.string(),
   status: z.enum(ORDER_STATUS_CODES),
+  fulfillment: z.enum(FULFILLMENT_CODES).nullable(),
   totalMxnCents: z.number().int().nonnegative(),
   isTest: z.boolean(),
   createdAt: z.string(),

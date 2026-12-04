@@ -1944,6 +1944,10 @@
         "pricing": {
           "name": "Precios y promociones",
           "description": "Ofertas con vigencia por producto y cupones de descuento."
+        },
+        "crm": {
+          "name": "Clientes (CRM)",
+          "description": "Consulta la ficha 360°, métricas de compra, notas de equipo y etiquetas de segmentación."
         }
       }
     },
@@ -2872,6 +2876,120 @@
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
         "GENERIC": "No fue posible guardar el cambio. Revisa los datos e inténtalo de nuevo."
       }
+    },
+    "crm": {
+      "title": "Clientes (CRM)",
+      "intro": "Consulta el historial de compra, métricas de valor, notas internas del equipo y etiquetas de segmentación.",
+      "tabs": {
+        "customers": "Directorio de clientes",
+        "tags": "Etiquetas"
+      },
+      "filters": {
+        "searchLabel": "Buscar cliente",
+        "searchDescription": "Filtra por el inicio del nombre o correo electrónico del cliente.",
+        "searchExample": "Ana o cliente@ejemplo.mx",
+        "tagLabel": "Etiqueta",
+        "allTags": "Todas las etiquetas",
+        "optInLabel": "Consentimiento de correo",
+        "optInAll": "Todos",
+        "optInYes": "Con consentimiento",
+        "optInNo": "Sin consentimiento",
+        "apply": "Filtrar",
+        "clear": "Limpiar"
+      },
+      "table": {
+        "caption": "Listado de clientes",
+        "customer": "Cliente",
+        "segment": "Segmento",
+        "orders": "Pedidos",
+        "ltv": "Valor acumulado (LTV)",
+        "avgTicket": "Ticket promedio",
+        "optIn": "Correo comercial",
+        "tags": "Etiquetas",
+        "open": "Ver ficha",
+        "empty": "No hay clientes que coincidan con el filtro.",
+        "loading": "Cargando clientes…"
+      },
+      "segments": {
+        "VIP": "VIP",
+        "REPEAT": "Recurrente",
+        "NEW": "Nuevo",
+        "PROSPECT": "Prospecto"
+      },
+      "optInStatus": {
+        "yes": "Aceptado",
+        "no": "No aceptado"
+      },
+      "detail": {
+        "back": "Volver al directorio",
+        "title": "Ficha de {name}",
+        "email": "Correo electrónico",
+        "phone": "Teléfono",
+        "phoneEmpty": "Sin teléfono registrado",
+        "joinedAt": "Registro",
+        "lastOrderAt": "Última compra",
+        "neverOrdered": "Sin compras pagadas",
+        "marketingOptIn": "Consentimiento de campañas",
+        "metricsTitle": "Métricas de valor",
+        "tagsTitle": "Etiquetas asignadas",
+        "noTags": "Sin etiquetas asignadas.",
+        "assignTagLabel": "Agregar etiqueta",
+        "assignTagButton": "Asignar",
+        "removeTag": "Quitar {name}",
+        "notesTitle": "Notas internas del equipo",
+        "noNotes": "Todavía no hay notas registradas para este cliente.",
+        "noteLabel": "Nueva nota",
+        "noteDescription": "Anota un seguimiento operativo interno (entre 3 y 1000 caracteres, sin datos bancarios ni contraseñas).",
+        "noteExample": "Prefiere envío por DHL a domicilio laboral",
+        "addNote": "Guardar nota",
+        "ordersTitle": "Pedidos recientes",
+        "noOrders": "Este cliente aún no tiene pedidos.",
+        "working": "Guardando…",
+        "noteSaved": "Nota guardada.",
+        "tagAssigned": "Etiqueta asignada.",
+        "tagRemoved": "Etiqueta quitada."
+      },
+      "tags": {
+        "title": "Etiquetas de segmentación",
+        "intro": "Crea etiquetas para agrupar clientes. Las etiquetas no se borran; puedes desactivarlas cuando dejen de usarse.",
+        "newTitle": "Nueva etiqueta",
+        "slugLabel": "Identificador (slug)",
+        "slugDescription": "Solo minúsculas, números y guiones (2 a 48 caracteres). No se puede cambiar después.",
+        "slugExample": "senderismo-frecuente",
+        "nameLabel": "Nombre visible",
+        "nameDescription": "Nombre corto que verá el equipo en la ficha del cliente (2 a 64 caracteres).",
+        "nameExample": "Senderismo frecuente",
+        "descriptionLabel": "Descripción (opcional)",
+        "descriptionHelp": "Explica brevemente cuándo usar esta etiqueta (hasta 240 caracteres).",
+        "descriptionExample": "Clientes con 2 o más compras de equipo de senderismo",
+        "create": "Crear etiqueta",
+        "deactivate": "Desactivar",
+        "activate": "Activar",
+        "active": "Activa",
+        "inactive": "Inactiva",
+        "empty": "Todavía no hay etiquetas creadas.",
+        "created": "Etiqueta creada.",
+        "updated": "Etiqueta actualizada."
+      },
+      "errors": {
+        "CUSTOMER_NOT_FOUND": "No encontramos la ficha de ese cliente.",
+        "CRM_TAG_NOT_FOUND": "Esa etiqueta no existe o está inactiva.",
+        "CRM_TAG_SLUG_EXISTS": "Ya existe una etiqueta con ese identificador.",
+        "CRM_TAG_ALREADY_ASSIGNED": "El cliente ya tiene asignada esa etiqueta.",
+        "CUSTOMER_TAG_LINK_NOT_FOUND": "Esa etiqueta ya no estaba asignada al cliente.",
+        "CRM_PAYLOAD_INVALID": "Revisa los datos capturados antes de guardar.",
+        "PERMISSION_DENIED": "Tu cuenta no tiene permiso para esta acción de CRM.",
+        "SECOND_FACTOR_REQUIRED": "Activa la verificación en dos pasos para abrir el módulo de clientes.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+        "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        "offline": "Parece que no tienes conexión.",
+        "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
+        "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
+        "unknown": "Algo falló. Inténtalo de nuevo."
+      }
+    },
+    "nav": {
+      "crm": "Clientes"
     },
     "cursorPager": {
       "pageNumber": "Página {page}",

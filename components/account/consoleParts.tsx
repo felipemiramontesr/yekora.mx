@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * The parts the panel's consoles share (FC 084 inventory, FC 085 pricing): the open page of a
- * list that goes by cursor, what a list says while it arrives or fails, and a table that turns
- * into cards where its columns do not fit.
+ * The parts the panel's consoles share (FC 084 inventory, FC 085 pricing, FC 087 CRM): the open
+ * page of a list that goes by cursor, what a list says while it arrives or fails, a table that
+ * turns into cards where its columns do not fit, a write sent once per request and the tabs of a
+ * console.
  *
  * @module
  */
@@ -112,7 +113,7 @@ export function ListState({
 
 /** One row of a {@link RecordTable}. */
 export interface Line {
-  key: number;
+  key: number | string;
   /** One value for each column, in their order. */
   cells: ReactNode[];
 }
@@ -165,5 +166,101 @@ export function RecordTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** The answer of a write: what was saved, or why not. */
+type WriteAnswer<T, Reason> =
+  { ok: true; data: T } | { ok: false; reason: Reason };
+
+/**
+ * Sends a write once per request (FC 085 T2.7, FC 087 T2.7): the key is kept only to repeat
+ * exactly what got no answer (offline or a timeout), so nothing is done twice; any answer, or any
+ * edit, starts a new request with a new key.
+ *
+ * @param describe - The words of a refusal.
+ * @returns The error and whether it waits, and the ways to send, fail and mark an edit.
+ */
+export function useKeyedWrite<Reason>(describe: (reason: Reason) => string) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const unanswered = useRef<string | null>(null);
+  return {
+    error,
+    busy,
+    fail: (text: string) => setError(text),
+    edited: () => {
+      unanswered.current = null;
+    },
+    async send<T>(
+      run: (key: string) => Promise<WriteAnswer<T, Reason>>
+    ): Promise<T | null> {
+      setError(null);
+      setBusy(true);
+      const key = unanswered.current ?? crypto.randomUUID();
+      const result = await run(key);
+      setBusy(false);
+      const lost =
+        !result.ok &&
+        (result.reason === 'offline' || result.reason === 'timeout');
+      unanswered.current = lost ? key : null;
+      if (result.ok) return result.data;
+      setError(describe(result.reason));
+      return null;
+    },
+  };
+}
+
+/**
+ * The tabs of a console: a tab list whose open tab is marked, and the panel it controls.
+ *
+ * @param label - The name of the tab list.
+ * @param prefix - What the ids of the tabs and the panel start with.
+ * @param tabs - Each tab's name and its words.
+ * @param open - The open tab.
+ * @param onOpen - Opens a tab.
+ * @param children - The open tab's panel.
+ */
+export function ConsoleTabs<Name extends string>({
+  label,
+  prefix,
+  tabs,
+  open,
+  onOpen,
+  children,
+}: Readonly<{
+  label: string;
+  prefix: string;
+  tabs: readonly (readonly [Name, string])[];
+  open: Name;
+  onOpen: (name: Name) => void;
+  children: ReactNode;
+}>) {
+  return (
+    <>
+      <div role="tablist" aria-label={label} className="flex flex-wrap gap-2">
+        {tabs.map(([name, text]) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`${prefix}-tab-${name}`}
+            aria-selected={open === name}
+            aria-controls={`${prefix}-panel-${name}`}
+            onClick={() => onOpen(name)}
+            className={`tap-target rounded-lg px-4 ${open === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${prefix}-panel-${open}`}
+        aria-labelledby={`${prefix}-tab-${open}`}
+      >
+        {children}
+      </div>
+    </>
   );
 }

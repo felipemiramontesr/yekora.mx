@@ -22439,6 +22439,17 @@
                               "NEEDS_REVIEW"
                             ]
                           },
+                          "fulfillment": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["PREPARING", "SHIPPED", "DELIVERED"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "totalMxnCents": {
                             "type": "integer",
                             "minimum": 0,
@@ -22454,6 +22465,7 @@
                         "required": [
                           "orderNumber",
                           "status",
+                          "fulfillment",
                           "totalMxnCents",
                           "isTest",
                           "createdAt"

@@ -1944,6 +1944,10 @@
         "pricing": {
           "name": "Pricing & promotions",
           "description": "Scheduled product offers and discount coupons."
+        },
+        "crm": {
+          "name": "Customers (CRM)",
+          "description": "View 360° profiles, purchase metrics, staff notes and segmentation tags."
         }
       }
     },
@@ -2872,6 +2876,120 @@
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
         "GENERIC": "The change could not be saved. Check the fields and try again."
       }
+    },
+    "crm": {
+      "title": "Customers (CRM)",
+      "intro": "Review purchase history, value metrics, internal staff notes and segmentation tags.",
+      "tabs": {
+        "customers": "Customer directory",
+        "tags": "Tags"
+      },
+      "filters": {
+        "searchLabel": "Search customer",
+        "searchDescription": "Filter by the start of the customer's name or e-mail address.",
+        "searchExample": "Ana or customer@example.com",
+        "tagLabel": "Tag",
+        "allTags": "All tags",
+        "optInLabel": "Marketing consent",
+        "optInAll": "All",
+        "optInYes": "Opted in",
+        "optInNo": "Not opted in",
+        "apply": "Filter",
+        "clear": "Clear"
+      },
+      "table": {
+        "caption": "Customer list",
+        "customer": "Customer",
+        "segment": "Segment",
+        "orders": "Orders",
+        "ltv": "Lifetime value (LTV)",
+        "avgTicket": "Average ticket",
+        "optIn": "Marketing mail",
+        "tags": "Tags",
+        "open": "View profile",
+        "empty": "No customers match this filter.",
+        "loading": "Loading customers…"
+      },
+      "segments": {
+        "VIP": "VIP",
+        "REPEAT": "Repeat",
+        "NEW": "New",
+        "PROSPECT": "Prospect"
+      },
+      "optInStatus": {
+        "yes": "Opted in",
+        "no": "Not opted in"
+      },
+      "detail": {
+        "back": "Back to directory",
+        "title": "{name}'s profile",
+        "email": "E-mail",
+        "phone": "Phone",
+        "phoneEmpty": "No phone on file",
+        "joinedAt": "Joined",
+        "lastOrderAt": "Last purchase",
+        "neverOrdered": "No paid purchases",
+        "marketingOptIn": "Campaign consent",
+        "metricsTitle": "Value metrics",
+        "tagsTitle": "Assigned tags",
+        "noTags": "No tags assigned.",
+        "assignTagLabel": "Add tag",
+        "assignTagButton": "Assign",
+        "removeTag": "Remove {name}",
+        "notesTitle": "Internal staff notes",
+        "noNotes": "No notes recorded for this customer yet.",
+        "noteLabel": "New note",
+        "noteDescription": "Record an internal operational follow-up (3 to 1000 characters, no payment credentials or passwords).",
+        "noteExample": "Prefers DHL delivery to work address",
+        "addNote": "Save note",
+        "ordersTitle": "Recent orders",
+        "noOrders": "This customer has no orders yet.",
+        "working": "Saving…",
+        "noteSaved": "Note saved.",
+        "tagAssigned": "Tag assigned.",
+        "tagRemoved": "Tag removed."
+      },
+      "tags": {
+        "title": "Segmentation tags",
+        "intro": "Create tags to group customers. Tags are never deleted; deactivate them when no longer needed.",
+        "newTitle": "New tag",
+        "slugLabel": "Identifier (slug)",
+        "slugDescription": "Lowercase letters, numbers and hyphens only (2 to 48 characters). Cannot be changed later.",
+        "slugExample": "frequent-hiker",
+        "nameLabel": "Display name",
+        "nameDescription": "Short name shown to staff on the customer profile (2 to 64 characters).",
+        "nameExample": "Frequent hiker",
+        "descriptionLabel": "Description (optional)",
+        "descriptionHelp": "Briefly explain when to apply this tag (up to 240 characters).",
+        "descriptionExample": "Customers with 2 or more hiking gear purchases",
+        "create": "Create tag",
+        "deactivate": "Deactivate",
+        "activate": "Activate",
+        "active": "Active",
+        "inactive": "Inactive",
+        "empty": "No tags created yet.",
+        "created": "Tag created.",
+        "updated": "Tag updated."
+      },
+      "errors": {
+        "CUSTOMER_NOT_FOUND": "We could not find that customer profile.",
+        "CRM_TAG_NOT_FOUND": "That tag does not exist or is inactive.",
+        "CRM_TAG_SLUG_EXISTS": "A tag with that identifier already exists.",
+        "CRM_TAG_ALREADY_ASSIGNED": "This customer already has that tag assigned.",
+        "CUSTOMER_TAG_LINK_NOT_FOUND": "That tag was no longer assigned to the customer.",
+        "CRM_PAYLOAD_INVALID": "Check the entered fields before saving.",
+        "PERMISSION_DENIED": "Your account cannot perform this CRM action.",
+        "SECOND_FACTOR_REQUIRED": "Turn on two-step verification to open the customers module.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "rate_limited": "Too many attempts in a row. Wait a few minutes.",
+        "offline": "You seem to be offline.",
+        "timeout": "The server took too long. Try again.",
+        "invalid": "The server answer could not be read. Try again.",
+        "unknown": "Something failed. Try again."
+      }
+    },
+    "nav": {
+      "crm": "Customers"
     },
     "cursorPager": {
       "pageNumber": "Page {page}",

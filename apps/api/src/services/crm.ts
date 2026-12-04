@@ -26,7 +26,7 @@ import {
   type CrmTagPatch,
   segmentOf,
 } from '../../../../lib/account/crmTypes';
-import type { ORDER_STATUS_CODES } from '../../../../lib/checkout/checkoutTypes';
+import { splitStatus } from '../../../../lib/checkout/checkoutTypes';
 import { pageOf } from '../lib/keyset';
 import { recordAudit } from './audit';
 import { decryptPii } from './checkoutCrypto';
@@ -235,7 +235,7 @@ export async function readCustomer(
     tagsOf(db, [id]),
     db.query<{
       order_number: string;
-      status: (typeof ORDER_STATUS_CODES)[number];
+      status: string;
       total_mxn_cents: number;
       is_test: number;
       created_at: Date;
@@ -272,7 +272,7 @@ export async function readCustomer(
     tags: tags.get(id) as AssignedTag[],
     recentOrders: orders.map((order) => ({
       orderNumber: order.order_number,
-      status: order.status,
+      ...splitStatus(order.status),
       totalMxnCents: Number(order.total_mxn_cents),
       isTest: Number(order.is_test) === 1,
       createdAt: iso(order.created_at),

@@ -250,7 +250,8 @@ describe('the card of one customer', () => {
       recentOrders: [
         {
           orderNumber: 'YK-1',
-          status: 'DELIVERED',
+          status: 'PAID',
+          fulfillment: 'DELIVERED',
           totalMxnCents: 150000,
           isTest: false,
         },

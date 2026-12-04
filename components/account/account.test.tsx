@@ -44,6 +44,7 @@ import { listPaymentMethods } from '@/lib/api/paymentMethodsClient';
 import { readShift } from '@/lib/api/posClient';
 import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
+import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
@@ -145,6 +146,10 @@ vi.mock('@/lib/api/inventoryClient', () => ({
 vi.mock('@/lib/api/pricingClient', () => ({
   listPromotions: vi.fn(),
   listCoupons: vi.fn(),
+}));
+vi.mock('@/lib/api/crmClient', () => ({
+  listCustomers: vi.fn(),
+  listCrmTags: vi.fn(),
 }));
 vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
@@ -2122,6 +2127,27 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     expect(
       screen.queryByRole('button', { name: account.pricing.newPromo })
     ).toBeNull();
+  });
+
+  it('opens /clientes/ under Administración with crm:read, read-only without crm:write (FC 087 T2.7)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/clientes/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'crm:read'] })
+    );
+    const empty = { items: [], nextCursor: null, hasMore: false, limit: 50 };
+    vi.mocked(listCustomers).mockResolvedValue(ok(empty));
+    vi.mocked(listCrmTags).mockResolvedValue(ok(empty));
+    renderApp();
+    await screen.findByText(account.crm.table.empty, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.nav.crm, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: account.crm.tabs.tags }));
+    expect(await screen.findByText(account.crm.tags.empty)).toBeTruthy();
+    expect(screen.queryByLabelText(account.crm.tags.slugLabel)).toBeNull();
   });
 
   it('shows an account without the permission its orders instead', async () => {

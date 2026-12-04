@@ -183,6 +183,23 @@ const PricingConsole = dynamic<{
 );
 
 /**
+ * The customers, their card, notes and tags, in their own chunk (FC 087): only an account with
+ * `crm:read` opens them.
+ */
+const CrmConsole = dynamic<{
+  texts: Messages['account']['crm'];
+  pager: Messages['account']['cursorPager'];
+  statuses: Messages['account']['statuses'];
+  exampleLabel: string;
+  locale: Locale;
+  canWrite: boolean;
+}>(
+  () =>
+    import('./AccountCrmConsole').then((module) => module.AccountCrmConsole),
+  { ssr: false }
+);
+
+/**
  * The shipping console, in its own chunk (FC 061): only an account with `shipping:manage` opens
  * it, so nobody else downloads it with `/cuenta/`.
  */
@@ -499,6 +516,7 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
   if (view.tab === 'shipping') return cards.shipping.name;
   if (view.tab === 'inventory') return cards.inventory.name;
   if (view.tab === 'pricing') return cards.pricing.name;
+  if (view.tab === 'crm') return texts.nav.crm;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -578,6 +596,7 @@ function Dashboard({
     tab === 'invoicing' ||
     tab === 'inventory' ||
     tab === 'pricing' ||
+    tab === 'crm' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -729,6 +748,16 @@ function Dashboard({
           loading={texts.account.catalog.loading}
           locale={locale}
           canWrite={user.permissions.includes('pricing:write')}
+        />
+      )}
+      {tab === 'crm' && (
+        <CrmConsole
+          texts={texts.account.crm}
+          pager={texts.account.cursorPager}
+          statuses={texts.account.statuses}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          locale={locale}
+          canWrite={user.permissions.includes('crm:write')}
         />
       )}
       {tab === 'shipping' && (

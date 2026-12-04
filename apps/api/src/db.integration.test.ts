@@ -157,6 +157,7 @@ import {
   createPromotion,
   patchPromotion,
 } from './services/pricing';
+import { crmCustomerDetailSchema } from '../../../lib/account/crmTypes';
 import {
   addNote,
   assignTag,
@@ -4314,6 +4315,12 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
     // The card shows the last orders as they are, the test one marked.
     expect(card?.recentOrders).toHaveLength(4);
     expect(card?.recentOrders.filter((order) => order.isTest)).toHaveLength(1);
+    // The card is what the contract says, so the console can read it: an order being prepared
+    // stays PAID and says its step apart (FC 068, ADR 0014).
+    expect(crmCustomerDetailSchema.safeParse(card).success).toBe(true);
+    expect(card?.recentOrders).toContainEqual(
+      expect.objectContaining({ status: 'PAID', fulfillment: 'PREPARING' })
+    );
   });
 
   it('tags, notes and filters a customer, and the staff keep the history (T1.1–T1.4)', async () => {
