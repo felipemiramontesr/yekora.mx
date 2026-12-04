@@ -177,3 +177,54 @@ export function sessionList<T, R>(
     refusal
   );
 }
+
+/**
+ * The two requests of a panel console (FC 085, FC 087), bound to its refusal codes and its wait:
+ * one list with its filters, and one write (a creation by POST or a change by PATCH) with its
+ * `Idempotency-Key`. Shared so each console client only names its paths and its schemas.
+ *
+ * @param codes - The machine codes the console explains by name.
+ * @param timeoutMs - How long to wait for each request.
+ * @returns `list` and `write`, each answering the data or a typed reason, never throwing.
+ */
+export function consoleRequests<Code extends string>(
+  codes: readonly Code[],
+  timeoutMs: number
+) {
+  const refusal = codedRefusal(codes);
+  return {
+    list<T>(
+      path: string,
+      filters: Record<string, string | undefined>,
+      schema: z.ZodType<T>,
+      fetchImpl: typeof fetch
+    ) {
+      return sessionList(fetchImpl, path, filters, timeoutMs, schema, refusal);
+    },
+    write<T>(
+      method: 'POST' | 'PATCH',
+      path: string,
+      body: object,
+      idempotencyKey: string,
+      schema: z.ZodType<T>,
+      fetchImpl: typeof fetch
+    ) {
+      return sessionRequest(
+        fetchImpl,
+        path,
+        {
+          method,
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idempotencyKey,
+          },
+          body,
+        },
+        timeoutMs,
+        schema,
+        refusal
+      );
+    },
+  };
+}

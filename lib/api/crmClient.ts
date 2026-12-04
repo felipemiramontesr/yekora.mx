@@ -11,7 +11,6 @@
  *
  * @module
  */
-import type { z } from 'zod';
 import {
   crmCustomerDetailSchema,
   crmCustomerPageSchema,
@@ -22,12 +21,7 @@ import {
   type CrmTagCreate,
   type CrmTagPatch,
 } from '@/lib/account/crmTypes';
-import {
-  codedRefusal,
-  sessionList,
-  sessionRequest,
-  type TransportFailure,
-} from './http';
+import { consoleRequests, type TransportFailure } from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -50,45 +44,8 @@ const CODES = [
 export type CrmFailure =
   (typeof CODES)[number] | 'rate_limited' | 'unknown' | TransportFailure;
 
-/** The refusal of an answer, by its machine code or its status. */
-const refusal = codedRefusal(CODES);
-
-/** One list request with the filters that were given. */
-function list<T>(
-  path: string,
-  filters: Record<string, string | undefined>,
-  schema: z.ZodType<T>,
-  fetchImpl: typeof fetch
-) {
-  return sessionList(fetchImpl, path, filters, TIMEOUT_MS, schema, refusal);
-}
-
-/** One write with its key. */
-function write<T>(
-  method: 'POST' | 'PATCH',
-  path: string,
-  body: object,
-  idempotencyKey: string,
-  schema: z.ZodType<T>,
-  fetchImpl: typeof fetch
-) {
-  return sessionRequest(
-    fetchImpl,
-    path,
-    {
-      method,
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-      },
-      body,
-    },
-    TIMEOUT_MS,
-    schema,
-    refusal
-  );
-}
+/** One list request with its filters, and one write with its key. */
+const { list, write } = consoleRequests(CODES, TIMEOUT_MS);
 
 /** The path of one customer. */
 const customerPath = (id: string) =>
