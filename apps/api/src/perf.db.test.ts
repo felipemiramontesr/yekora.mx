@@ -18,6 +18,7 @@ import { listMovements, listStock } from './services/inventoryLedger';
 import { listAdminProducts } from './services/catalogProducts';
 import { listInvoiceRequests } from './services/invoiceRequests';
 import { listOrders } from './services/orderReads';
+import { listCustomers, listTags } from './services/crm';
 import { listCoupons, listPromotions } from './services/pricing';
 import { listReturns } from './services/returnsService';
 
@@ -47,6 +48,8 @@ const MOVEMENTS_PER_PRODUCT = 10;
 const ORDERS = 500;
 const RETURNS = 300;
 const INVOICES = 300;
+const CUSTOMERS = 300;
+const TAGS = 120;
 
 /** What every keyset list answers with, whatever its rows. */
 interface Page {
@@ -114,11 +117,14 @@ async function deepCursor<Key>(
 
 type Cursor = { t: string; i: number };
 type NameCursor = { k: string; i: number };
+type CustomerCursor = { t: string; u: string };
 
 /** What one list gives the budget: how to ask for a page, and how deep the deep page is. */
 interface Route {
   name: string;
   hops: number;
+  /** The statements one page costs, whatever its size (T2.6: never one more per row). */
+  perPage: number;
   page: (probe: Db, cursor: unknown) => Promise<Page>;
 }
 
@@ -126,11 +132,13 @@ interface Route {
 function route<Key>(
   name: string,
   hops: number,
-  page: (probe: Db, cursor: Key | null) => Promise<Page>
+  page: (probe: Db, cursor: Key | null) => Promise<Page>,
+  perPage = 3
 ): Route {
   return {
     name,
     hops,
+    perPage,
     page: (probe, cursor) => page(probe, cursor as Key | null),
   };
 }
@@ -154,6 +162,12 @@ async function purge(): Promise<void> {
     "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')"
   );
   await db.query("DELETE FROM products WHERE sku LIKE 'PERF-%'");
+  // FC 087: the links, then the tags (their author is RESTRICT), then the customers.
+  await db.query(
+    "DELETE l FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE t.slug LIKE 'perf-tag-%'"
+  );
+  await db.query("DELETE FROM crm_tags WHERE slug LIKE 'perf-tag-%'");
+  await db.query("DELETE FROM users WHERE email LIKE 'perf-crm-%'");
 }
 
 /** Writes the volume of the budget with set-based statements (and one insert per invoice). */
@@ -204,6 +218,33 @@ async function seed(): Promise<void> {
   );
 }
 
+/**
+ * FC 087 T2.5: 300 customers who placed the seeded orders, 120 tags and one tag on every other
+ * customer. Seeded only once the other lists were measured: giving the orders a buyer moves the
+ * statistics the plan of the orders list is checked on (EXPLAIN, FC 084).
+ */
+async function seedCrm(): Promise<void> {
+  await db.query(
+    "INSERT INTO users (id, email, password_hash, full_name, created_at) SELECT UUID(), CONCAT('perf-crm-', LPAD(s.seq, 4, '0'), '@example.test'), '$argon2id$perf', CONCAT('Cliente ', LPAD(s.seq, 4, '0')), DATE_SUB(UTC_TIMESTAMP(), INTERVAL s.seq MINUTE) FROM seq_1_to_300 s"
+  );
+  await db.query(
+    "INSERT INTO user_roles (user_id, role_id) SELECT id, 'customer' FROM users WHERE email LIKE 'perf-crm-%'"
+  );
+  await db.query(
+    "UPDATE orders o JOIN users u ON u.email = CONCAT('perf-crm-', LPAD(1 + CAST(SUBSTRING(o.order_number, 12) AS UNSIGNED) % ?, 4, '0'), '@example.test') SET o.user_id = u.id WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00')",
+    [CUSTOMERS]
+  );
+  await db.query(
+    "INSERT INTO crm_tags (slug, name, created_by) SELECT CONCAT('perf-tag-', LPAD(s.seq, 3, '0')), CONCAT('Perf tag ', LPAD(s.seq, 3, '0')), (SELECT id FROM users WHERE email = 'perf-crm-0001@example.test') FROM seq_1_to_120 s"
+  );
+  await db.query(
+    "INSERT INTO customer_tag_links (user_id, tag_id, assigned_by) SELECT u.id, t.id, u.id FROM users u JOIN crm_tags t ON t.slug = 'perf-tag-001' WHERE u.email LIKE 'perf-crm-%' AND MOD(CAST(SUBSTRING(u.email, 10, 4) AS UNSIGNED), 2) = 0"
+  );
+  await db.query(
+    'ANALYZE TABLE orders, users, user_roles, crm_tags, customer_tag_links'
+  );
+}
+
 const ROUTES: Route[] = [
   route(
     'GET /v1/admin/inventory/movements',
@@ -241,6 +282,29 @@ const ROUTES: Route[] = [
   ),
 ];
 
+const CRM_ROUTES: Route[] = [
+  // FC 087 T2.5: the directory without a search and filtered by a tag, and the tags. A page of
+  // the directory costs four statements: the accounts, then the orders, the refunds and the tags
+  // of the whole page at once.
+  route(
+    'GET /v1/admin/crm/customers',
+    3,
+    (probe, cursor: CustomerCursor | null) =>
+      listCustomers(probe, { limit: LIMIT, cursor }),
+    4
+  ),
+  route(
+    'GET /v1/admin/crm/customers?tagSlug',
+    1,
+    (probe, cursor: CustomerCursor | null) =>
+      listCustomers(probe, { tagSlug: 'perf-tag-001', limit: LIMIT, cursor }),
+    4
+  ),
+  route('GET /v1/admin/crm/tags', 1, (probe, cursor: NameCursor | null) =>
+    listTags(probe, { activeOnly: false, limit: LIMIT, cursor })
+  ),
+];
+
 beforeAll(async () => {
   await purge();
   await seed();
@@ -251,21 +315,9 @@ afterAll(async () => {
   await db.close();
 }, 120_000);
 
-describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
-  it('holds the volume the budget is measured on', async () => {
-    const [counts] = await db.query<Record<string, number | string>>(
-      "SELECT (SELECT COUNT(*) FROM products WHERE sku LIKE 'PERF-%') AS products, (SELECT COUNT(*) FROM inventory_movements m JOIN products p ON p.id = m.product_id WHERE p.sku LIKE 'PERF-%') AS movements, (SELECT COUNT(*) FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')) AS orders, (SELECT COUNT(*) FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00')) AS returns, (SELECT COUNT(*) FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00')) AS invoices"
-    );
-    expect(Object.values(counts).map(Number)).toEqual([
-      PRODUCTS,
-      PRODUCTS * MOVEMENTS_PER_PRODUCT,
-      ORDERS,
-      RETURNS,
-      INVOICES,
-    ]);
-  });
-
-  describe.each(ROUTES.map((route) => [route.name, route] as const))(
+/** For each list: the first and a deep page under the budget, without OFFSET, at a fixed cost. */
+function keepTheBudget(routes: Route[]): void {
+  describe.each(routes.map((route) => [route.name, route] as const))(
     '%s',
     (_name, route) => {
       const ask = (probe: Db, cursor: unknown) => route.page(probe, cursor);
@@ -291,11 +343,29 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
           expect(sql).not.toMatch(/\bOFFSET\b/i);
           expect(sql).not.toMatch(/\bLIMIT\s+\?\s*,/i);
         }
-        // Three statements a page at most (T2.6): the page, its facets and its photos.
-        expect(log.length).toBeLessThanOrEqual(6);
+        // A fixed number of statements a page (T2.6): for a product, the page, its facets and its
+        // photos.
+        expect(log.length).toBeLessThanOrEqual(2 * route.perPage);
       });
     }
   );
+}
+
+describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
+  it('holds the volume the budget is measured on', async () => {
+    const [counts] = await db.query<Record<string, number | string>>(
+      "SELECT (SELECT COUNT(*) FROM products WHERE sku LIKE 'PERF-%') AS products, (SELECT COUNT(*) FROM inventory_movements m JOIN products p ON p.id = m.product_id WHERE p.sku LIKE 'PERF-%') AS movements, (SELECT COUNT(*) FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')) AS orders, (SELECT COUNT(*) FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00')) AS returns, (SELECT COUNT(*) FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00')) AS invoices"
+    );
+    expect(Object.values(counts).map(Number)).toEqual([
+      PRODUCTS,
+      PRODUCTS * MOVEMENTS_PER_PRODUCT,
+      ORDERS,
+      RETURNS,
+      INVOICES,
+    ]);
+  });
+
+  keepTheBudget(ROUTES);
 
   it('reads a product page in three statements, not two for each product (T2.6)', async () => {
     const { probe, log } = recording();
@@ -335,4 +405,21 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
       expect(plan.map((step) => step.key)).toContain(index);
     }
   );
+});
+
+describe('the lists of the CRM keep their budget (FC 087 T2.5, Q02)', () => {
+  beforeAll(seedCrm, 120_000);
+
+  it('holds the customers and the tags the budget is measured on', async () => {
+    const [counts] = await db.query<Record<string, number | string>>(
+      "SELECT (SELECT COUNT(*) FROM users WHERE email LIKE 'perf-crm-%') AS customers, (SELECT COUNT(*) FROM crm_tags WHERE slug LIKE 'perf-tag-%') AS tags, (SELECT COUNT(*) FROM orders o JOIN users u ON u.id = o.user_id WHERE u.email LIKE 'perf-crm-%') AS orders"
+    );
+    expect(Object.values(counts).map(Number)).toEqual([
+      CUSTOMERS,
+      TAGS,
+      ORDERS,
+    ]);
+  });
+
+  keepTheBudget(CRM_ROUTES);
 });

@@ -247,6 +247,20 @@ async function returnsOf(db: Db, userId: string) {
   }));
 }
 
+/**
+ * What the staff wrote about the person (FC 087 T2.3): the text and when, never who wrote it.
+ */
+async function crmNotesOf(db: Db, userId: string) {
+  const rows = await db.query<{ body: string; created_at: Date }>(
+    'SELECT body, created_at FROM customer_notes WHERE user_id = ? ORDER BY created_at, id',
+    [userId]
+  );
+  return rows.map((note) => ({
+    body: note.body,
+    createdAt: note.created_at.toISOString(),
+  }));
+}
+
 /** The profile of the account, without anything that opens it. */
 async function profileOf(db: Db, key: Buffer, userId: string) {
   const [row] = await db.query<{
@@ -303,6 +317,7 @@ export async function exportAccount(
     orders: await ordersOf(db, key, userId),
     returns: await returnsOf(db, userId),
     invoices: await invoicesOf(db, key, userId),
+    crmNotes: await crmNotesOf(db, userId),
     security: {
       twoFactorEnabled: totp?.enabled ?? false,
       openSessions: sessions.length,
@@ -323,8 +338,8 @@ export async function hasStaffHistory(
   userId: string
 ): Promise<boolean> {
   const [row] = await tx.query<{ n: number }>(
-    'SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?)) AS n',
-    Array.from({ length: 14 }, () => userId)
+    'SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?)) AS n',
+    Array.from({ length: 17 }, () => userId)
   );
   return Number(row.n) === 1;
 }

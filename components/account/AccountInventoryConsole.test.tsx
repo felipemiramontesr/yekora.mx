@@ -386,7 +386,8 @@ describe('the form of a movement', () => {
       },
       expect.stringMatching(/^[0-9a-f-]{36}$/)
     );
-    expect(api.listStock).toHaveBeenCalledTimes(2);
+    // The list is asked for again after the success is shown: wait for it, not for the clock.
+    await waitFor(() => expect(api.listStock).toHaveBeenCalledTimes(2));
   });
 
   it('repeats the key only for what got no answer, and takes a new one after an edit or an answer', async () => {

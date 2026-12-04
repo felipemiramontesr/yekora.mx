@@ -87,6 +87,21 @@ import {
   promotionSchema,
 } from '../../../lib/account/pricingTypes';
 import {
+  crmCustomerDetailQuerySchema,
+  crmCustomerDetailSchema,
+  crmCustomerPageSchema,
+  crmCustomerQuerySchema,
+  crmCustomerTagsSchema,
+  crmNoteCreateSchema,
+  crmNoteSchema,
+  crmTagAssignSchema,
+  crmTagCreateSchema,
+  crmTagPageSchema,
+  crmTagPatchSchema,
+  crmTagQuerySchema,
+  crmTagSchema,
+} from '../../../lib/account/crmTypes';
+import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
   invoiceParams,
@@ -358,6 +373,9 @@ const orderParams = z.object({ order_number: z.string().regex(ORDER_NUMBER) });
 
 /** The id of an offer or a coupon (FC 085). */
 const pricingParams = z.object({ id: z.coerce.number().int().positive() });
+
+/** The account of a customer of the CRM (FC 087). */
+const crmCustomerParams = z.object({ id: z.string().regex(/^[0-9a-f-]{36}$/) });
 
 /** The 405 of every write on an order path (FC 028 T2.6a): orders are read-only. */
 const readOnly = (path: string): RouteContract[] =>
@@ -1609,6 +1627,143 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'DELETE',
     path,
     summary: 'Refused: an offer or a coupon is retired, never erased',
+    permission: 'public',
+    request: {},
+    responses: { 405: problemSchema },
+  })),
+  // FC 087 F1: the CRM. Reading needs crm:read, writing crm:write.
+  {
+    method: 'GET',
+    path: '/v1/admin/crm/customers',
+    summary:
+      'One page of the customers, newest account first, with their net metrics and tags, continued by cursor',
+    permission: 'crm:read',
+    request: { query: crmCustomerQuerySchema },
+    responses: {
+      200: crmCustomerPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/crm/customers/:id',
+    summary:
+      'The 360° card of one customer: profile, consent, metrics, tags, last orders and a page of notes',
+    permission: 'crm:read',
+    request: { params: crmCustomerParams, query: crmCustomerDetailQuerySchema },
+    responses: {
+      200: crmCustomerDetailSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/crm/customers/:id/notes',
+    summary:
+      'Write an immutable note about a customer (audited without its text)',
+    permission: 'crm:write',
+    request: {
+      params: crmCustomerParams,
+      headers: mutationHeaders,
+      body: crmNoteCreateSchema,
+    },
+    responses: {
+      201: crmNoteSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/crm/customers/:id/tags',
+    summary: 'Give a customer an active tag (audited)',
+    permission: 'crm:write',
+    request: {
+      params: crmCustomerParams,
+      headers: mutationHeaders,
+      body: crmTagAssignSchema,
+    },
+    responses: {
+      201: crmCustomerTagsSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/crm/customers/:id/tags/:tag_id/remove',
+    summary: 'Take a tag off a customer; the tag stays (audited)',
+    permission: 'crm:write',
+    request: {
+      params: crmCustomerParams.extend({
+        tag_id: z.coerce.number().int().positive(),
+      }),
+      headers: mutationHeaders,
+    },
+    responses: {
+      200: crmCustomerTagsSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/crm/tags',
+    summary: 'One page of the tags, by name, continued by cursor',
+    permission: 'crm:read',
+    request: { query: crmTagQuerySchema },
+    responses: {
+      200: crmTagPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/crm/tags',
+    summary: 'Create a tag with a unique slug (audited)',
+    permission: 'crm:write',
+    request: { headers: mutationHeaders, body: crmTagCreateSchema },
+    responses: {
+      201: crmTagSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/crm/tags/:id',
+    summary:
+      'Rename, describe or retire a tag; its slug never changes (audited)',
+    permission: 'crm:write',
+    request: {
+      params: pricingParams,
+      headers: mutationHeaders,
+      body: crmTagPatchSchema,
+    },
+    responses: {
+      200: crmTagSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 087 T0.2: a tag is retired and a note stays, never erased.
+  ...[
+    '/v1/admin/crm/tags/:id',
+    '/v1/admin/crm/customers/:id/notes/:note_id',
+  ].map((path): RouteContract => ({
+    method: 'DELETE',
+    path,
+    summary: 'Refused: a tag is retired and a note stays, never erased',
     permission: 'public',
     request: {},
     responses: { 405: problemSchema },

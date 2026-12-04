@@ -34,6 +34,7 @@ const COPY = {
   orders: [{ orderNumber: 'YEK-2026-AB12CD34' }],
   returns: [],
   invoices: [],
+  crmNotes: [],
   security: {
     twoFactorEnabled: false,
     openSessions: 1,

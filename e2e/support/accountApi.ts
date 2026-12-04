@@ -741,6 +741,7 @@ function answerPrivacy(route: Route, privacy: Privacy, security: E2eSecurity) {
       orders: [{ orderNumber: E2E_ORDER }],
       returns: [],
       invoices: [],
+      crmNotes: [],
       security: {
         twoFactorEnabled: security.twoFactor,
         openSessions: security.sessions.length,

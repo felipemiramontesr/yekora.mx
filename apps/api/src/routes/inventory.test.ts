@@ -134,6 +134,16 @@ const INVENTORY = [
   '├── /v1/admin/shipping (GET, HEAD)',
   '│   ├── /config (PUT)',
   '│   └── /rules (PUT)',
+  // FC 087: the CRM (crm:read to look, crm:write to change); erasing a note or a tag is a 405,
+  // and taking a tag off a customer is a POST (804_AN).
+  '├── /v1/admin/crm/customers (GET, HEAD)',
+  '│   └── /:id (GET, HEAD)',
+  '│       ├── /notes (POST)',
+  '│       │   └── /:note_id (DELETE)',
+  '│       └── /tags (POST)',
+  '│           └── /:tag_id/remove (POST)',
+  '├── /v1/admin/crm/tags (GET, HEAD, POST)',
+  '│   └── /:id (PATCH, DELETE)',
   // FC 029 F2: the catalog backoffice (catalog:write). Its DELETE /v1/admin/catalog/* refusal
   // is a wildcard this view does not print; routes/catalogAdmin.test.ts proves its 405.
   '├── /v1/admin/catalog/media (POST)',
@@ -343,6 +353,9 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/inventory/summary (GET, HEAD)',
       '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/shipping (GET, HEAD)',
+      // FC 087: the CRM.
+      '├── /v1/admin/crm/customers (GET, HEAD)',
+      '├── /v1/admin/crm/tags (GET, HEAD, POST)',
       '├── /v1/admin/catalog/media (POST)',
       '├── /v1/admin/catalog/brands (GET, HEAD, POST)',
       '├── /v1/admin/catalog/facets (GET, HEAD)',
@@ -351,9 +364,10 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/catalog/products (GET, HEAD, POST)',
       '├── /v1/admin/catalog/publish (POST)',
     ]);
-    // The one DELETE under the catalog is the wildcard refusal (FC 029 T2.3b).
+    // The one DELETE under the catalog is the wildcard refusal (FC 029 T2.3b). Since FC 087 the
+    // tree shares the «c» of /crm and /catalog, so the catalog node prints as «atalog/».
     expect(app.printRoutes({ method: 'DELETE' })).toMatch(
-      /catalog\/\n.*└── \* \(DELETE\)/
+      /[─ ]c?atalog\/\n.*└── \* \(DELETE\)/
     );
   });
 

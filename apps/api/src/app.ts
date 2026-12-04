@@ -35,6 +35,7 @@ import { registerReturnRoutes } from './routes/returns';
 import { registerStaffUserRoutes } from './routes/staffUsers';
 import { registerAdminShippingRoutes } from './routes/adminShipping';
 import { registerAdminInventoryRoutes } from './routes/adminInventory';
+import { registerAdminCrmRoutes } from './routes/adminCrm';
 import { registerAdminPricingRoutes } from './routes/adminPricing';
 import { registerAuthRoutes } from './routes/auth';
 import { registerCartRoutes } from './routes/cart';
@@ -320,6 +321,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAdminInventoryRoutes(app, { db: deps.db, now });
   // FC 085 F1: scheduled offers and discount coupons (pricing:*); erasing them is a 405.
   registerAdminPricingRoutes(app, { db: deps.db, now });
+  // FC 087 F1: the CRM (crm:*): directory, card, notes and tags; erasing them is a 405.
+  registerAdminCrmRoutes(app, {
+    db: deps.db,
+    now,
+    piiKey: deps.config.payments.checkout?.piiKey ?? null,
+  });
   // FC 029 F2: the catalog backoffice, idempotent and audited, with DELETE refused.
   registerCatalogAdminRoutes(app, {
     db: deps.db,

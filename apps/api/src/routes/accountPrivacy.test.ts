@@ -204,6 +204,11 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
       },
     ],
   ],
+  // FC 087: the notes the staff wrote about the customer travel in the copy (ARCO access).
+  [
+    'SELECT body, created_at FROM customer_notes',
+    () => [{ body: 'Prefiere DHL', created_at: WHEN }],
+  ],
   ['SELECT (EXISTS', () => [{ n: store.staff }]],
   ['SELECT EXISTS (SELECT 1 FROM orders', () => [store.open]],
   [
@@ -403,6 +408,9 @@ describe('the copy of one’s data (FC 080 T1.2, T0.2, T2.4)', () => {
     expect(copy.orders[1].paidAt).toBeNull();
     expect(copy.invoices[0]).toMatchObject({ legalName: 'LA ROSA' });
     expect(copy.returns[0]).toMatchObject({ status: 'REFUNDED' });
+    expect(copy.crmNotes).toEqual([
+      { body: 'Prefiere DHL', createdAt: WHEN.toISOString() },
+    ]);
     expect(copy.security).toEqual({
       twoFactorEnabled: true,
       openSessions: 0,

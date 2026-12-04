@@ -157,6 +157,16 @@ import {
   createPromotion,
   patchPromotion,
 } from './services/pricing';
+import {
+  addNote,
+  assignTag,
+  createTag,
+  listCustomers,
+  listTags,
+  patchTag,
+  readCustomer,
+  unassignTag,
+} from './services/crm';
 
 // Refuse any other database: this suite writes products, orders and payments.
 const DB_NAME = process.env.DB_NAME;
@@ -4210,5 +4220,195 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     expect((await orderOf(late)).status).toBe(5);
     expect(await stockOf('ITEST-EXIT')).toEqual(before);
     expect(await ledgerOf(id)).toEqual([]);
+  });
+});
+
+describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
+  const BUYER = 'f0870000-0000-4000-8000-000000000001';
+  const FLEETING = 'f0870000-0000-4000-8000-000000000002';
+  const CLERK = 'f0870000-0000-4000-8000-000000000003';
+  let checker = '';
+  let sequence = 0;
+
+  /** One order of the buyer, straight in the table, in a status and as test or not. */
+  async function orderOf(
+    status: number,
+    total: number,
+    isTest = 0
+  ): Promise<number> {
+    sequence += 1;
+    const paid = [2, 7].includes(status);
+    const inserted = await db.query(
+      "INSERT INTO orders (order_number, user_id, status_id, is_test, paid_at, payment_resource_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), ?, 0, ?, 0, 0, 0, ?, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(?, 256)), UNHEX(SHA2(?, 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      [
+        `YEK-2026-CRM${String(sequence).padStart(5, '0')}`,
+        BUYER,
+        status,
+        isTest,
+        paid ? new Date() : null,
+        paid ? `cs_itest_crm_${sequence}` : null,
+        total,
+        total,
+        total,
+        `crm-mail-${sequence}`,
+        `crm-token-${sequence}`,
+      ]
+    );
+    return (inserted as unknown as { insertId: number }).insertId;
+  }
+
+  beforeAll(async () => {
+    for (const [id, mail] of [
+      [BUYER, 'crm-buyer@example.test'],
+      [FLEETING, 'crm-fleeting@example.test'],
+      [CLERK, 'crm-clerk@example.test'],
+    ]) {
+      await db.query(
+        'INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)',
+        [id, mail, '$argon2id$real-sql', 'CRM Real']
+      );
+      await db.query(
+        "INSERT INTO user_roles (user_id, role_id) VALUES (?, 'customer')",
+        [id]
+      );
+    }
+    // The clerk is staff: it holds customer too, as every staff account does.
+    await db.query(
+      "INSERT INTO user_roles (user_id, role_id) VALUES (?, 'staff_orders')",
+      [CLERK]
+    );
+    checker = await anyUserId();
+  });
+
+  it('counts paid, non-test orders net of refunds, and keeps the staff out (T0.1, T2.1)', async () => {
+    const kept = await orderOf(2, 600_000);
+    await orderOf(7, 500_000);
+    await orderOf(1, 900_000);
+    await orderOf(2, 900_000, 1);
+    await db.query(
+      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 200000, 1, ?, ?, NOW(), NOW())",
+      [kept, CLERK, checker]
+    );
+    const page = await listCustomers(db, {
+      limit: 100,
+      cursor: null,
+      search: 'crm-',
+    });
+    expect(page.items.map((item) => item.id).sort()).toEqual(
+      [BUYER, FLEETING].sort()
+    );
+    const buyer = page.items.find((item) => item.id === BUYER);
+    expect(buyer?.metrics).toMatchObject({
+      orderCount: 2,
+      ltvMxnCents: 900_000,
+      avgTicketMxnCents: 450_000,
+      segment: 'REPEAT',
+    });
+    expect(
+      await readCustomer(db, null, CLERK, { limit: 20, cursor: null })
+    ).toBeNull();
+    const card = await readCustomer(db, null, BUYER, {
+      limit: 20,
+      cursor: null,
+    });
+    // The card shows the last orders as they are, the test one marked.
+    expect(card?.recentOrders).toHaveLength(4);
+    expect(card?.recentOrders.filter((order) => order.isTest)).toHaveLength(1);
+  });
+
+  it('tags, notes and filters a customer, and the staff keep the history (T1.1–T1.4)', async () => {
+    const actor = { userId: CLERK, ip: null };
+    const tag = await db.transaction((tx) =>
+      createTag(tx, { slug: 'itest-crm', name: 'ITest CRM' }, actor)
+    );
+    const tagId = (tag as { id: number }).id;
+    await expect(
+      db.transaction((tx) =>
+        createTag(tx, { slug: 'itest-crm', name: 'Otra' }, actor)
+      )
+    ).resolves.toBe('CRM_TAG_SLUG_EXISTS');
+    await db.transaction((tx) => assignTag(tx, BUYER, tagId, actor));
+    await expect(
+      db.transaction((tx) => assignTag(tx, BUYER, tagId, actor))
+    ).resolves.toBe('CRM_TAG_ALREADY_ASSIGNED');
+    await expect(
+      db.transaction((tx) => assignTag(tx, CLERK, tagId, actor))
+    ).resolves.toBe('CUSTOMER_NOT_FOUND');
+    const tagged = await listCustomers(db, {
+      limit: 100,
+      cursor: null,
+      tagSlug: 'itest-crm',
+    });
+    expect(tagged.items.map((item) => item.id)).toEqual([BUYER]);
+    await db.transaction((tx) =>
+      addNote(tx, FLEETING, 'Pidió factura por teléfono', actor)
+    );
+    await db.transaction((tx) => assignTag(tx, FLEETING, tagId, actor));
+    // A note too short is refused by the table itself, whatever the API checked first.
+    await expect(
+      db.query(
+        'INSERT INTO customer_notes (user_id, author_user_id, body) VALUES (?, ?, ?)',
+        [BUYER, CLERK, '  a ']
+      )
+    ).rejects.toThrow(/ck_customer_notes/);
+    await db.transaction((tx) =>
+      patchTag(tx, tagId, { isActive: false }, actor)
+    );
+    const active = await listTags(db, {
+      activeOnly: true,
+      limit: 100,
+      cursor: null,
+    });
+    expect(active.items.some((item) => item.id === tagId)).toBe(false);
+    // A retired tag is given to no one else, and those who carry it keep it.
+    await expect(
+      db.transaction((tx) => assignTag(tx, BUYER, tagId, actor))
+    ).resolves.toBe('CRM_TAG_NOT_FOUND');
+    await expect(
+      db.transaction((tx) => unassignTag(tx, BUYER, tagId, actor))
+    ).resolves.toEqual({ customerId: BUYER, tags: [] });
+    await expect(
+      db.transaction((tx) => unassignTag(tx, BUYER, tagId, actor))
+    ).resolves.toBe('CUSTOMER_TAG_LINK_NOT_FOUND');
+    await expect(hasStaffHistory(db, CLERK)).resolves.toBe(true);
+    const audited = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE entity_type = 'crm' AND user_id = ? ORDER BY id",
+      [CLERK]
+    );
+    expect(audited.map((row) => row.action)).toEqual([
+      'CRM_TAG_CREATED',
+      'CRM_TAG_ASSIGNED',
+      'CRM_NOTE_CREATED',
+      'CRM_TAG_ASSIGNED',
+      'CRM_TAG_UPDATED',
+      'CRM_TAG_UNASSIGNED',
+    ]);
+  });
+
+  it('gives the notes in the copy and erases them with the account, the tag stays (ARCO)', async () => {
+    const copy = await exportAccount(
+      db,
+      Buffer.alloc(32, 7),
+      FLEETING,
+      new Date()
+    );
+    expect(copy.crmNotes).toEqual([
+      { body: 'Pidió factura por teléfono', createdAt: expect.any(String) },
+    ]);
+    await db.transaction((tx) => deleteAccount(tx, FLEETING));
+    const count = async (sql: string) =>
+      Number((await db.query<{ n: number }>(sql, [FLEETING]))[0].n);
+    expect(
+      await count('SELECT COUNT(*) AS n FROM customer_notes WHERE user_id = ?')
+    ).toBe(0);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM customer_tag_links WHERE user_id = ?'
+      )
+    ).toBe(0);
+    const [tag] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM crm_tags WHERE slug = 'itest-crm'"
+    );
+    expect(Number(tag.n)).toBe(1);
   });
 });
