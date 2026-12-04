@@ -162,6 +162,13 @@ export async function enqueueMail(
   );
 }
 
+/**
+ * The queued mail of one campaign recipient (FC 088 T2.2), `{ campaignId, deliveryId, userId }`.
+ * The launch queues all of them at once with one INSERT ... SELECT (services/campaigns.ts), and the
+ * dispatcher sends them at their own, slower pace and closes each delivery.
+ */
+export const CAMPAIGN_EMAIL = 'CAMPAIGN_EMAIL';
+
 /** The queued order to forget a customer at Stripe: not mail, but it shares the retries. */
 export const CUSTOMER_DELETION = 'STRIPE_CUSTOMER_DELETED';
 

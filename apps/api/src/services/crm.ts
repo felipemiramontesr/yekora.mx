@@ -60,8 +60,15 @@ function likePrefix(text: string): string {
   return `${escaped}%`;
 }
 
-/** The metrics of each customer of a set, net of refunds (T2.1). */
-async function metricsOf(
+/**
+ * The metrics of each customer of a set, net of refunds (T2.1). The campaigns use them too, so
+ * their segment is the one the card shows (FC 088 T2.1).
+ *
+ * @param db - Database port or a transaction.
+ * @param ids - The accounts.
+ * @returns The metrics of each one, those without orders included.
+ */
+export async function metricsOf(
   db: Pick<Db, 'query'>,
   ids: readonly string[]
 ): Promise<Map<string, CrmMetrics>> {

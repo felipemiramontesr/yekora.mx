@@ -102,6 +102,16 @@ import {
   crmTagSchema,
 } from '../../../lib/account/crmTypes';
 import {
+  audiencePreviewResultSchema,
+  audiencePreviewSchema,
+  campaignCreateSchema,
+  campaignPageSchema,
+  campaignQuerySchema,
+  campaignSchema,
+  deliverabilitySchema,
+  unsubscribeResultSchema,
+} from '../../../lib/account/campaignTypes';
+import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
   invoiceParams,
@@ -1768,6 +1778,108 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: {},
     responses: { 405: problemSchema },
   })),
+  // FC 088 F1: e-mail campaigns. Reading needs campaigns:read, writing campaigns:write.
+  {
+    method: 'GET',
+    path: '/v1/admin/campaigns',
+    summary:
+      'One page of the e-mail campaigns, newest first, continued by cursor',
+    permission: 'campaigns:read',
+    request: { query: campaignQuerySchema },
+    responses: {
+      200: campaignPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/campaigns/deliverability',
+    summary:
+      'Live SPF, DKIM and DMARC diagnosis of the sending domain; ready only when all three are ok',
+    permission: 'campaigns:read',
+    request: {},
+    responses: { 200: deliverabilitySchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/campaigns/audience-preview',
+    summary:
+      'How many opted-in customers a tag and a segment reach now, counted up to one past 500',
+    permission: 'campaigns:read',
+    request: { body: audiencePreviewSchema },
+    responses: {
+      200: audiencePreviewResultSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/campaigns',
+    summary:
+      'Create a bilingual campaign draft; its button may only lead inside https://yekora.mx/ (audited)',
+    permission: 'campaigns:write',
+    request: { headers: mutationHeaders, body: campaignCreateSchema },
+    responses: {
+      201: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/campaigns/:id/launch',
+    summary:
+      'Queue a draft for its 1 to 500 opted-in recipients within the daily mail quota (audited)',
+    permission: 'campaigns:write',
+    request: { params: pricingParams, headers: mutationHeaders },
+    responses: {
+      200: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/campaigns/:id/cancel',
+    summary:
+      'Cancel a draft or a campaign being sent; what is still queued is not sent (audited)',
+    permission: 'campaigns:write',
+    request: { params: pricingParams, headers: mutationHeaders },
+    responses: {
+      200: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/admin/campaigns/:id',
+    summary: 'Refused: a campaign is cancelled, never erased',
+    permission: 'public',
+    request: {},
+    responses: { 405: problemSchema },
+  },
+  {
+    method: 'POST',
+    path: '/v1/campaigns/unsubscribe',
+    summary:
+      'One-click unsubscribe from marketing e-mail (RFC 8058) with the signed token of the mail, from the query, a form or JSON (30/min per IP)',
+    permission: 'public',
+    request: { query: z.object({ token: z.string().optional() }) },
+    responses: {
+      200: unsubscribeResultSchema,
+      400: problemSchema,
+      429: problemSchema,
+      503: problemSchema,
+    },
+  },
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: 'GET',

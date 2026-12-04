@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { encryptTotpSecret } from './authCrypto';
+import { readUnsubscribeToken } from './campaignTokens';
 import { encryptPii } from './checkoutCrypto';
 import type { Db, Transactional } from './db';
 import { createOutboxDispatcher, smtpSender } from './outboxDispatcher';
@@ -55,7 +56,7 @@ function outboxDb(
         return { affectedRows: claim };
       return [];
     },
-  } as unknown as Db;
+  } as unknown as Db & Transactional;
   const updates = (start: string) =>
     sql
       .filter(({ text }) => text.startsWith(start))
@@ -69,13 +70,15 @@ type Message = { to: string; subject: string; text: string; html?: string };
 const log = { error: vi.fn() };
 
 function dispatcher(
-  db: Db,
+  db: Db & Transactional,
   send = vi.fn<(message: Message) => Promise<void>>(async () => undefined)
 ) {
   const wait = vi.fn(async () => undefined);
   const outbox = createOutboxDispatcher({
     db,
     totpKey: KEY,
+    authSecret: KEY,
+    apiUrl: 'https://apiv1.yekora.mx',
     piiKey: PII_KEY,
     siteUrl: 'https://yekora.mx',
     send,
@@ -216,7 +219,7 @@ describe('outbox dispatcher (FC 028 T1.3 S)', () => {
       query: vi.fn(async () => {
         throw new Error('database gone');
       }),
-    } as unknown as Db;
+    } as unknown as Db & Transactional;
     const { outbox } = dispatcher(db);
     outbox.kick();
     await outbox.drain();
@@ -247,6 +250,8 @@ describe('outbox dispatcher (FC 028 T1.3 S)', () => {
     const outbox = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey: null,
       siteUrl: 'https://yekora.mx',
       send,
@@ -501,7 +506,7 @@ describe('the order mails of the outbox (FC 066 T1.1, T2.2, T2.3, T2.4)', () => 
           return [{ name_es: 'Zacatecas', name_en: 'Zacatecas' }];
         return [];
       },
-    } as unknown as Db;
+    } as unknown as Db & Transactional;
     return { db, sql };
   }
 
@@ -827,6 +832,8 @@ describe('the order mails of the outbox (FC 066 T1.1, T2.2, T2.3, T2.4)', () => 
     const outbox = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey: null,
       siteUrl: 'https://yekora.mx',
       send,
@@ -1016,7 +1023,7 @@ describe('the language of an order mail (FC 067 T1.1, T2.1)', () => {
           return [{ name_es: 'Zacatecas', name_en: 'Zacatecas' }];
         return [];
       },
-    } as unknown as Db;
+    } as unknown as Db & Transactional;
     const { outbox, send } = dispatcher(db);
     outbox.kick();
     await outbox.drain();
@@ -1152,10 +1159,12 @@ describe('the mail of an invoice (FC 077 T2.6)', () => {
           errors.push(text);
         return [];
       },
-    } as unknown as Db;
+    } as unknown as Db & Transactional;
     const dispatcher = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey,
       siteUrl: 'https://yekora.mx',
       send,
@@ -1248,6 +1257,8 @@ describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
     const outbox = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey: PII_KEY,
       siteUrl: 'https://yekora.mx',
       send,
@@ -1274,5 +1285,204 @@ describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
     expect(updates('UPDATE outbox_events SET status = ?')[0]).toEqual(
       expect.arrayContaining(['PENDING', 'STRIPE_NOT_CONFIGURED'])
     );
+  });
+});
+
+describe('campaign mail (FC 088 T2.2)', () => {
+  /** A customer: account ids are hexadecimal UUIDs, as the unsubscribe token expects. */
+  const CUSTOMER = 'c0000000-0000-4000-8000-000000000001';
+
+  /** A queued campaign mail. */
+  const campaignRow = (id: number, over: Record<string, unknown> = {}) =>
+    row(id, {
+      event_type: 'CAMPAIGN_EMAIL',
+      payload: JSON.stringify({
+        campaignId: 9,
+        deliveryId: id,
+        userId: CUSTOMER,
+      }),
+      ...over,
+    });
+
+  /** What the check right before sending reads. */
+  const MAIL = {
+    campaign_status: 'QUEUED',
+    delivery_status: 'QUEUED',
+    email: 'ana@example.test',
+    preferred_locale: 'es-MX',
+    eligible: 1,
+    subject_es: 'Nuevas mochilas',
+    body_es: 'Ya llegaron.\n\nVen a verlas.',
+    subject_en: 'New backpacks',
+    body_en: 'They are here.',
+    cta_url: 'https://yekora.mx/catalogo/',
+    cta_label_es: 'Ver catálogo',
+    cta_label_en: 'Browse catalog',
+  };
+
+  function campaignDb(
+    runs: ReturnType<typeof row>[][],
+    mail: Record<string, unknown> = MAIL
+  ) {
+    const sql: { text: string; params: readonly unknown[] }[] = [];
+    const queue = [...runs];
+    const db = {
+      async query(text: string, params: readonly unknown[] = []) {
+        sql.push({ text, params });
+        if (text.startsWith('SELECT id, event_type'))
+          return queue.shift() ?? [];
+        if (text.startsWith("UPDATE outbox_events SET status = 'PROCESSING'"))
+          return { affectedRows: 1 };
+        if (text.startsWith('SELECT c.status AS campaign_status'))
+          return [mail];
+        if (text.startsWith('SELECT email FROM users'))
+          return [{ email: 'ana@example.test' }];
+        if (text.startsWith('SELECT status FROM email_campaigns'))
+          return [{ status: 'QUEUED' }];
+        if (text.startsWith('UPDATE email_campaign_deliveries SET status = ?'))
+          return { affectedRows: 1 };
+        return [];
+      },
+      transaction(work: (tx: unknown) => Promise<unknown>) {
+        return work(this);
+      },
+    } as unknown as Db & Transactional;
+    const ran = (start: string) =>
+      sql.filter(({ text }) => text.startsWith(start));
+    return { db, sql, ran };
+  }
+
+  type Sent = Message & { headers?: Record<string, string> };
+
+  it('sends in the recipient’s language with the button, the footer link and the RFC 8058 headers', async () => {
+    const { db, sql, ran } = campaignDb([[campaignRow(1)]]);
+    const send = vi.fn<(message: Sent) => Promise<void>>(async () => undefined);
+    const { outbox } = dispatcher(db, send);
+    outbox.kick();
+    await outbox.drain();
+    expect(sql[2].text).toContain("ORDER BY event_type = 'CAMPAIGN_EMAIL', id");
+    const message = send.mock.calls[0][0];
+    expect(message).toMatchObject({
+      to: 'ana@example.test',
+      subject: 'Nuevas mochilas',
+    });
+    const token = /token=([^>&\s"]+)/.exec(
+      message.headers?.['List-Unsubscribe'] as string
+    )?.[1] as string;
+    expect(message.headers).toEqual({
+      'List-Unsubscribe': `<https://apiv1.yekora.mx/v1/campaigns/unsubscribe?token=${token}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+    expect(readUnsubscribeToken(KEY, token, NOW)).toEqual({
+      userId: CUSTOMER,
+    });
+    expect(message.text).toContain('Ya llegaron.\n\nVen a verlas.');
+    expect(message.text).toContain('Ver catálogo: https://yekora.mx/catalogo/');
+    expect(message.text).toContain(
+      `Dejar de recibir correos comerciales: https://yekora.mx/desuscribir/?token=${token}`
+    );
+    expect(message.html).not.toContain('New backpacks');
+    expect(ran("UPDATE outbox_events SET status = 'SENT'")[0].params).toEqual([
+      NOW,
+      1,
+    ]);
+    expect(ran('UPDATE email_campaign_deliveries')[0].params).toEqual([
+      'SENT',
+      NOW,
+      1,
+      9,
+      'SENT',
+    ]);
+  });
+
+  it('writes English without a button when the campaign has none', async () => {
+    const { db } = campaignDb([[campaignRow(1)]], {
+      ...MAIL,
+      preferred_locale: 'en',
+      cta_url: null,
+      cta_label_es: null,
+      cta_label_en: null,
+    });
+    const send = vi.fn<(message: Sent) => Promise<void>>(async () => undefined);
+    const { outbox } = dispatcher(db, send);
+    outbox.kick();
+    await outbox.drain();
+    const message = send.mock.calls[0][0];
+    expect(message.subject).toBe('New backpacks');
+    expect(message.text).toContain('https://yekora.mx/en/unsubscribe/?token=');
+    expect(message.text).not.toContain('Browse catalog');
+  });
+
+  it.each([
+    ['CANCELLED', { campaign_status: 'CANCELLED' }],
+    ['SKIPPED_OPT_OUT', { eligible: 0 }],
+  ] as const)(
+    'sends nothing and closes the delivery as %s, spending no quota',
+    async (outcome, over) => {
+      const { db, ran } = campaignDb([[campaignRow(1)]], { ...MAIL, ...over });
+      const { outbox, send, wait } = dispatcher(db);
+      outbox.kick();
+      await outbox.drain();
+      expect(send).not.toHaveBeenCalled();
+      expect(wait).not.toHaveBeenCalled();
+      expect(ran("UPDATE outbox_events SET status = 'SENT'")[0].params).toEqual(
+        [null, 1]
+      );
+      expect(ran('UPDATE email_campaign_deliveries')[0].params[0]).toBe(
+        outcome
+      );
+    }
+  );
+
+  it('keeps 4 seconds between campaign mails, across runs too, and 1 second for the rest', async () => {
+    const { db } = campaignDb([
+      [row(5), campaignRow(1), campaignRow(2)],
+      [campaignRow(3)],
+    ]);
+    const { outbox, wait } = dispatcher(db);
+    outbox.kick();
+    await outbox.drain();
+    outbox.kick();
+    await outbox.drain();
+    expect(wait.mock.calls).toEqual([[4000], [4000]]);
+  });
+
+  it('ends a run of campaign mail when a kick asks for another, so its mail goes first', async () => {
+    const { db, ran } = campaignDb([
+      [campaignRow(1), campaignRow(2)],
+      [row(5)],
+      [],
+    ]);
+    const send = vi.fn<(message: Sent) => Promise<void>>(async () => {
+      outbox.kick();
+    });
+    const { outbox } = dispatcher(db, send);
+    outbox.kick();
+    await outbox.drain();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].subject).toBe(
+      'Activaste la verificación en dos pasos en YĒKORA'
+    );
+    expect(ran('SELECT id, event_type')).toHaveLength(3);
+  });
+
+  it('retries a failed campaign mail and fails its delivery only on the last retry', async () => {
+    const { db, ran } = campaignDb([
+      [campaignRow(1), campaignRow(2, { retry_count: 4 })],
+    ]);
+    const send = vi.fn<(message: Sent) => Promise<void>>(async () => {
+      throw new Error('smtp down');
+    });
+    const { outbox } = dispatcher(db, send);
+    outbox.kick();
+    await outbox.drain();
+    const retries = ran('UPDATE outbox_events SET status = ?');
+    expect(retries.map(({ params }) => params[0])).toEqual([
+      'PENDING',
+      'FAILED',
+    ]);
+    const closed = ran('UPDATE email_campaign_deliveries');
+    expect(closed).toHaveLength(1);
+    expect(closed[0].params.slice(0, 3)).toEqual(['FAILED', null, 2]);
   });
 });

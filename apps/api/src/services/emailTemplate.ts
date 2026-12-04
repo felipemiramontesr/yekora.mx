@@ -75,6 +75,11 @@ export interface EmailContent {
   button?: { label: string; url: string };
   /** A security notice shown apart, with an ocre line. */
   notice?: string;
+  /**
+   * The one-click unsubscribe page of a marketing message (FC 088 T2.2), shown in the footer with
+   * the approved words; transactional mail has none.
+   */
+  unsubscribeUrl?: string;
 }
 
 /** The two bodies of one message. */
@@ -106,6 +111,9 @@ const FRAME = {
     privacyPath: '/privacidad/',
     unattended:
       'Este mensaje se generó de forma automática; no respondas a este correo.',
+    unsubscribeIntro:
+      'Si ya no deseas recibir correos comerciales, puedes darte de baja aquí:',
+    unsubscribeLabel: 'Dejar de recibir correos comerciales',
     order: {
       number: 'Pedido',
       date: 'Fecha',
@@ -130,6 +138,9 @@ const FRAME = {
     privacy: 'Privacy notice',
     privacyPath: '/en/privacy/',
     unattended: 'This message was generated automatically; do not reply to it.',
+    unsubscribeIntro:
+      'If you no longer wish to receive marketing e-mails, you can unsubscribe here:',
+    unsubscribeLabel: 'Unsubscribe from marketing e-mails',
     order: {
       number: 'Order',
       date: 'Date',
@@ -312,6 +323,11 @@ export function renderEmail(
 ): RenderedEmail {
   const frame = FRAME[content.locale];
   const privacyUrl = `${siteUrl}${frame.privacyPath}`;
+  const { unsubscribeUrl } = content;
+  const unsubscribeHtml =
+    unsubscribeUrl === undefined
+      ? ''
+      : `<br>${escapeHtml(frame.unsubscribeIntro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.unsubscribeLabel)}</a>`;
   const body = [
     ...content.paragraphs.map(paragraph),
     content.order === undefined ? '' : orderHtml(content.order, frame.order),
@@ -322,7 +338,7 @@ export function renderEmail(
         fallbackLink(frame.fallbackLink, content.button.url),
     content.notice === undefined ? '' : notice(content.notice),
   ].join('');
-  const html = `<!DOCTYPE html><html lang="${content.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(content.heading)}</title></head><body style="margin:0;padding:0;background-color:${MARFIL};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MARFIL};"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border-radius:8px;"><tr><td align="center" bgcolor="${PETROLEO}" style="padding:20px 24px;background-color:${PETROLEO};border-radius:8px 8px 0 0;"><img src="${escapeHtml(siteUrl)}/brand/email/logo.png" width="160" height="40" alt="YĒKORA" style="display:block;border:0;outline:none;text-decoration:none;"></td></tr><tr><td style="padding:32px 28px 16px 28px;"><h1 style="margin:0 0 20px 0;font-family:${SANS};font-size:24px;line-height:32px;font-weight:bold;color:${PETROLEO};">${escapeHtml(content.heading)}</h1>${body}</td></tr><tr><td style="padding:16px 28px 28px 28px;border-top:1px solid ${MARFIL};font-family:${SANS};font-size:13px;line-height:20px;color:${PETROLEO};">${escapeHtml(frame.contact)} <a href="mailto:${SUPPORT_EMAIL}" style="color:${PETROLEO};">${SUPPORT_EMAIL}</a><br><a href="${escapeHtml(privacyUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.privacy)}</a><br>${escapeHtml(frame.unattended)}</td></tr></table></td></tr></table></body></html>`;
+  const html = `<!DOCTYPE html><html lang="${content.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(content.heading)}</title></head><body style="margin:0;padding:0;background-color:${MARFIL};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MARFIL};"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border-radius:8px;"><tr><td align="center" bgcolor="${PETROLEO}" style="padding:20px 24px;background-color:${PETROLEO};border-radius:8px 8px 0 0;"><img src="${escapeHtml(siteUrl)}/brand/email/logo.png" width="160" height="40" alt="YĒKORA" style="display:block;border:0;outline:none;text-decoration:none;"></td></tr><tr><td style="padding:32px 28px 16px 28px;"><h1 style="margin:0 0 20px 0;font-family:${SANS};font-size:24px;line-height:32px;font-weight:bold;color:${PETROLEO};">${escapeHtml(content.heading)}</h1>${body}</td></tr><tr><td style="padding:16px 28px 28px 28px;border-top:1px solid ${MARFIL};font-family:${SANS};font-size:13px;line-height:20px;color:${PETROLEO};">${escapeHtml(frame.contact)} <a href="mailto:${SUPPORT_EMAIL}" style="color:${PETROLEO};">${SUPPORT_EMAIL}</a><br><a href="${escapeHtml(privacyUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.privacy)}</a><br>${escapeHtml(frame.unattended)}${unsubscribeHtml}</td></tr></table></td></tr></table></body></html>`;
   const text = [
     content.heading,
     ...content.paragraphs,
@@ -337,6 +353,11 @@ export function renderEmail(
     `${frame.contact} ${SUPPORT_EMAIL}`,
     `${frame.privacy}: ${privacyUrl}`,
     frame.unattended,
+    ...(unsubscribeUrl === undefined
+      ? []
+      : [
+          `${frame.unsubscribeIntro}\n${frame.unsubscribeLabel}: ${unsubscribeUrl}`,
+        ]),
   ].join('\n\n');
   return { html, text };
 }

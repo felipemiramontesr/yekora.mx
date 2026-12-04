@@ -345,3 +345,39 @@ describe('the parcel of an order (FC 068 T2.3 of the template)', () => {
     expect(plain.html).not.toContain('Guía de rastreo');
   });
 });
+
+describe('the unsubscribe footer of a campaign (FC 088 T2.2)', () => {
+  const url = `${SITE}/desuscribir/?token=v1.a&b`;
+
+  it('shows the approved words and the link in both bodies, escaped in the HTML', () => {
+    const { html, text } = renderEmail(
+      { ...CONTENT, unsubscribeUrl: url },
+      SITE
+    );
+    expect(html).toContain(
+      'Si ya no deseas recibir correos comerciales, puedes darte de baja aquí: <a href="https://yekora.mx/desuscribir/?token=v1.a&amp;b"'
+    );
+    expect(html).toContain('>Dejar de recibir correos comerciales</a>');
+    expect(
+      text.endsWith(
+        `Si ya no deseas recibir correos comerciales, puedes darte de baja aquí:\nDejar de recibir correos comerciales: ${url}`
+      )
+    ).toBe(true);
+  });
+
+  it('uses the English words for an English message, and none in transactional mail', () => {
+    const english = renderEmail(
+      { ...CONTENT, locale: 'en', unsubscribeUrl: url },
+      SITE
+    );
+    expect(english.html).toContain(
+      'If you no longer wish to receive marketing e-mails, you can unsubscribe here:'
+    );
+    expect(english.text).toContain(
+      `Unsubscribe from marketing e-mails: ${url}`
+    );
+    const plain = renderEmail(CONTENT, SITE);
+    expect(plain.html).not.toContain('darte de baja');
+    expect(plain.text).not.toContain('darte de baja');
+  });
+});

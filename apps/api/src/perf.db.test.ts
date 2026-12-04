@@ -18,6 +18,7 @@ import { listMovements, listStock } from './services/inventoryLedger';
 import { listAdminProducts } from './services/catalogProducts';
 import { listInvoiceRequests } from './services/invoiceRequests';
 import { listOrders } from './services/orderReads';
+import { listCampaigns } from './services/campaigns';
 import { listCustomers, listTags } from './services/crm';
 import { listCoupons, listPromotions } from './services/pricing';
 import { listReturns } from './services/returnsService';
@@ -50,6 +51,7 @@ const RETURNS = 300;
 const INVOICES = 300;
 const CUSTOMERS = 300;
 const TAGS = 120;
+const CAMPAIGNS = 300;
 
 /** What every keyset list answers with, whatever its rows. */
 interface Page {
@@ -162,6 +164,8 @@ async function purge(): Promise<void> {
     "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')"
   );
   await db.query("DELETE FROM products WHERE sku LIKE 'PERF-%'");
+  // FC 088: the campaigns first, their author is RESTRICT.
+  await db.query("DELETE FROM email_campaigns WHERE name LIKE 'PERF-CAMP-%'");
   // FC 087: the links, then the tags (their author is RESTRICT), then the customers.
   await db.query(
     "DELETE l FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE t.slug LIKE 'perf-tag-%'"
@@ -407,6 +411,20 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
   );
 });
 
+/** FC 088 T2.5: 300 campaigns written by one of the seeded customers, one a minute back. */
+async function seedCampaigns(): Promise<void> {
+  await db.query(
+    "INSERT INTO email_campaigns (name, subject_es, body_es, subject_en, body_en, created_by, created_at) SELECT CONCAT('PERF-CAMP-', LPAD(s.seq, 4, '0')), 'Asunto', 'Cuerpo de la campaña', 'Subject', 'Body of the campaign', (SELECT id FROM users WHERE email = 'perf-crm-0001@example.test'), DATE_SUB(UTC_TIMESTAMP(), INTERVAL s.seq MINUTE) FROM seq_1_to_300 s"
+  );
+  await db.query('ANALYZE TABLE email_campaigns');
+}
+
+const CAMPAIGN_ROUTES: Route[] = [
+  route('GET /v1/admin/campaigns', 3, (probe, cursor: Cursor | null) =>
+    listCampaigns(probe, { limit: LIMIT, cursor })
+  ),
+];
+
 describe('the lists of the CRM keep their budget (FC 087 T2.5, Q02)', () => {
   beforeAll(seedCrm, 120_000);
 
@@ -422,4 +440,17 @@ describe('the lists of the CRM keep their budget (FC 087 T2.5, Q02)', () => {
   });
 
   keepTheBudget(CRM_ROUTES);
+});
+
+describe('the list of the campaigns keeps its budget (FC 088 T2.5, Q02)', () => {
+  beforeAll(seedCampaigns, 120_000);
+
+  it('holds the campaigns the budget is measured on', async () => {
+    const [counts] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM email_campaigns WHERE name LIKE 'PERF-CAMP-%'"
+    );
+    expect(Number(counts.n)).toBe(CAMPAIGNS);
+  });
+
+  keepTheBudget(CAMPAIGN_ROUTES);
 });

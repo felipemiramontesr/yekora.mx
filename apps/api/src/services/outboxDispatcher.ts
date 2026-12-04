@@ -9,7 +9,11 @@
  * - a sweep every minute, and one at start, for retries and anything a suspension left behind.
  *
  * Each run takes at most {@link BATCH} due messages and sends them one by one, {@link GAP_MS}
- * apart, so a burst never exceeds the cadence Hostinger's SMTP accepts. A message is claimed
+ * apart, so a burst never exceeds the cadence Hostinger's SMTP accepts. Transactional mail goes
+ * first; campaign mail (FC 088 T2.2) keeps its own pace of one every {@link CAMPAIGN_GAP_MS},
+ * across runs, and a run of campaign mail yields to a kick, so a sign-in code never waits behind
+ * a campaign. Each campaign mail is checked again right before it leaves, carries the RFC 8058
+ * unsubscribe headers, and closes its delivery in the same transaction that marks the event. A message is claimed
  * with a conditional UPDATE before it is sent, so two runs (or two processes) never send it
  * twice; a claim left by a crash expires after {@link LEASE_MS}. A failed send waits with
  * capped exponential backoff and is marked FAILED after its `max_retries`.
@@ -21,7 +25,15 @@ import { retryDelaySeconds } from '../../../../scripts/lib/outboxValidation';
 import type { MailConfig } from '../config';
 import { decryptTotpSecret } from './authCrypto';
 import { decryptPii } from './checkoutCrypto';
-import type { Db } from './db';
+import { issueUnsubscribeToken } from './campaignTokens';
+import {
+  type CampaignMail,
+  type CampaignMailEvent,
+  campaignMailOf,
+  closeDelivery,
+  type DeliveryOutcome,
+} from './campaigns';
+import type { Db, Transactional, TxQuery } from './db';
 import {
   assertMultipart,
   type EmailContent,
@@ -31,7 +43,7 @@ import {
   pickMailLocale,
 } from './emailTemplate';
 import { emailOf } from './identity';
-import { CUSTOMER_DELETION, type MailEvent } from './outbox';
+import { CAMPAIGN_EMAIL, CUSTOMER_DELETION, type MailEvent } from './outbox';
 
 /** Where a mail tells the person to write when a change was not theirs (FC 042 Enmienda 3). */
 const SUPPORT_EMAIL = 'contacto@yekora.mx';
@@ -39,6 +51,8 @@ const SUPPORT_EMAIL = 'contacto@yekora.mx';
 const BATCH = 10;
 /** Pause between two messages of a run. */
 const GAP_MS = 1000;
+/** Pause between two campaign messages, in a run or across runs (FC 088 T0.3, 813_AN). */
+const CAMPAIGN_GAP_MS = 4000;
 /** How long a claimed message stays PROCESSING before a sweep may take it again. */
 const LEASE_MS = 5 * 60_000;
 /** Interval of the sweep. */
@@ -54,6 +68,8 @@ interface MailMessage {
   html?: string;
   /** Files that travel with the message (FC 077: the XML and the PDF of an invoice). */
   attachments?: { filename: string; content: Buffer; contentType: string }[];
+  /** Extra headers: the RFC 8058 unsubscribe pair of a campaign mail (FC 088 T0.2). */
+  headers?: Record<string, string>;
 }
 
 /** Sends one message, or throws. */
@@ -77,7 +93,8 @@ type CancellationEvent = Extract<MailEvent, { type: 'ACCOUNT_CANCELLED' }>;
 /** A due row of `outbox_events`. */
 interface OutboxRow {
   id: number;
-  event_type: MailEvent['type'] | typeof CUSTOMER_DELETION;
+  event_type:
+    MailEvent['type'] | typeof CUSTOMER_DELETION | typeof CAMPAIGN_EMAIL;
   payload: string;
   retry_count: number;
   max_retries: number;
@@ -982,6 +999,71 @@ async function render(
   return { to, subject, text, html };
 }
 
+/** Where a campaign mail sends its links and its unsubscribe header. */
+interface CampaignKeys {
+  /** AUTH_SECRET, which keys the unsubscribe tokens. */
+  authSecret: Buffer;
+  /** The site's address, for the unsubscribe page and the logo. */
+  siteUrl: string;
+  /** The API's public address, for the one-click header. */
+  apiUrl: string;
+}
+
+/**
+ * The message of one campaign recipient (FC 088 T2.2): one language, the body's paragraphs, the
+ * button when the campaign has one, the unsubscribe link in the footer and the RFC 8058 headers.
+ */
+function campaignMessage(
+  keys: CampaignKeys,
+  mail: CampaignMail,
+  now: Date
+): MailMessage {
+  const locale = pickMailLocale(mail.preferredLocale);
+  const english = locale === 'en';
+  const subject = english ? mail.subjectEn : mail.subjectEs;
+  const label = english ? mail.ctaLabelEn : mail.ctaLabelEs;
+  const token = issueUnsubscribeToken(keys.authSecret, mail.userId, now);
+  const page = english ? '/en/unsubscribe/' : '/desuscribir/';
+  const { html, text } = renderEmail(
+    {
+      locale,
+      heading: subject,
+      paragraphs: (english ? mail.bodyEn : mail.bodyEs)
+        .split(/\n\s*\n/)
+        .map((part) => part.trim())
+        .filter((part) => part !== ''),
+      ...(mail.ctaUrl !== null && label !== null
+        ? { button: { label, url: mail.ctaUrl } }
+        : {}),
+      unsubscribeUrl: `${keys.siteUrl}${page}?token=${token}`,
+    },
+    keys.siteUrl
+  );
+  assertMultipart(html, text);
+  return {
+    to: mail.to,
+    subject,
+    text,
+    html,
+    headers: {
+      'List-Unsubscribe': `<${keys.apiUrl}/v1/campaigns/unsubscribe?token=${token}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
+/** Marks an event done; one that sent nothing keeps no send time, so it spends no daily quota. */
+async function markDone(
+  db: Pick<Db, 'query'>,
+  id: number,
+  sentAt: Date | null
+): Promise<void> {
+  await db.query(
+    "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
+    [sentAt, id]
+  );
+}
+
 /**
  * Builds the dispatcher of one application.
  *
@@ -991,8 +1073,12 @@ async function render(
  * @returns The dispatcher; nothing runs until {@link OutboxDispatcher.start} or a kick.
  */
 export function createOutboxDispatcher(deps: {
-  db: Db;
+  db: Db & Transactional;
   totpKey: Buffer;
+  /** AUTH_SECRET, which keys the unsubscribe tokens of campaign mail (FC 088). */
+  authSecret: Buffer;
+  /** The API's public address, for the one-click unsubscribe header (FC 088). */
+  apiUrl: string;
   /** Key of the buyer's sealed data; null while checkout is not configured (FC 066 T2.2). */
   piiKey: Buffer | null;
   siteUrl: string;
@@ -1009,6 +1095,29 @@ export function createOutboxDispatcher(deps: {
   let running: Promise<void> | null = null;
   let again = false;
   let timer: NodeJS.Timeout | undefined;
+  /** When the last campaign mail left: their pace holds across runs. */
+  let lastCampaignAt = Number.NEGATIVE_INFINITY;
+
+  /**
+   * Sends one campaign mail at its pace, unless the check right before it says the delivery ends
+   * without one (T2.2).
+   */
+  async function sendCampaign(
+    event: CampaignMailEvent,
+    now: Date
+  ): Promise<DeliveryOutcome> {
+    const mail = await campaignMailOf(db, event);
+    if (typeof mail === 'string') return mail;
+    const message = campaignMessage(deps, mail, now);
+    const elapsed = deps.now().getTime() - lastCampaignAt;
+    if (elapsed < CAMPAIGN_GAP_MS) await wait(CAMPAIGN_GAP_MS - elapsed);
+    try {
+      await deps.send(message);
+    } finally {
+      lastCampaignAt = deps.now().getTime();
+    }
+    return 'SENT';
+  }
 
   /** Sends the mail of a row, or does the one thing queued that is not mail. */
   async function carryOut(row: OutboxRow): Promise<void> {
@@ -1029,27 +1138,73 @@ export function createOutboxDispatcher(deps: {
     );
     // Another run took it first.
     if ((claim as { affectedRows: number }).affectedRows !== 1) return;
+    const campaign =
+      row.event_type === CAMPAIGN_EMAIL
+        ? (JSON.parse(row.payload) as CampaignMailEvent)
+        : null;
     try {
-      await carryOut(row);
-      await db.query(
-        "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
-        [now, row.id]
-      );
+      if (campaign === null) {
+        await carryOut(row);
+        await markDone(db, row.id, now);
+        return;
+      }
+      const outcome = await sendCampaign(campaign, now);
+      await db.transaction(async (tx) => {
+        await markDone(tx, row.id, outcome === 'SENT' ? now : null);
+        await closeDelivery(tx, campaign, outcome, now);
+      });
     } catch (error) {
-      const attempts = Number(row.retry_count) + 1;
-      const reason = error instanceof Error ? error.message : String(error);
-      await db.query(
+      await retryLater(row, campaign, now, error);
+    }
+  }
+
+  /** Puts a failed row back with its backoff; its last retry fails it, and its delivery too. */
+  async function retryLater(
+    row: OutboxRow,
+    campaign: CampaignMailEvent | null,
+    now: Date,
+    error: unknown
+  ): Promise<void> {
+    const attempts = Number(row.retry_count) + 1;
+    const final = attempts >= Number(row.max_retries);
+    const reason = error instanceof Error ? error.message : String(error);
+    const mark = (tx: TxQuery) =>
+      tx.query(
         'UPDATE outbox_events SET status = ?, retry_count = ?, next_retry_at = ?, error_message = ? WHERE id = ?',
         [
-          attempts >= Number(row.max_retries) ? 'FAILED' : 'PENDING',
+          final ? 'FAILED' : 'PENDING',
           attempts,
           new Date(now.getTime() + retryDelaySeconds(attempts) * 1000),
           reason.slice(0, 500),
           row.id,
         ]
       );
-      deps.log.error({ outboxId: row.id, attempts }, 'outbox send failed');
+    if (final && campaign !== null) {
+      await db.transaction(async (tx) => {
+        await mark(tx);
+        await closeDelivery(tx, campaign, 'FAILED', now);
+      });
+    } else {
+      await mark(db);
     }
+    deps.log.error({ outboxId: row.id, attempts }, 'outbox send failed');
+  }
+
+  /**
+   * Sends the rows of a run from `index` on: transactional mail {@link GAP_MS} apart, campaign
+   * mail at its own pace. A kick during a run of campaign mail ends the run, so the next one
+   * starts with whatever transactional mail the kick was for.
+   */
+  async function sendFrom(rows: OutboxRow[], index: number): Promise<void> {
+    const row = rows.at(index);
+    if (row === undefined) return;
+    if (row.event_type === CAMPAIGN_EMAIL) {
+      if (again) return;
+    } else if (index > 0) {
+      await wait(GAP_MS);
+    }
+    await deliver(row);
+    await sendFrom(rows, index + 1);
   }
 
   /** One run: frees expired claims, then sends the due messages in order. */
@@ -1063,17 +1218,12 @@ export function createOutboxDispatcher(deps: {
       "UPDATE outbox_events SET status = 'PENDING' WHERE status = 'PROCESSING' AND next_retry_at < ?",
       [now]
     );
+    // Transactional mail first (FC 088): a sign-in code never waits behind a campaign.
     const due = await db.query<OutboxRow>(
-      "SELECT id, event_type, payload, retry_count, max_retries FROM outbox_events WHERE status = 'PENDING' AND next_retry_at <= ? ORDER BY id LIMIT ?",
+      "SELECT id, event_type, payload, retry_count, max_retries FROM outbox_events WHERE status = 'PENDING' AND next_retry_at <= ? ORDER BY event_type = 'CAMPAIGN_EMAIL', id LIMIT ?",
       [now, BATCH]
     );
-    await due.reduce(
-      (previous, row, index) =>
-        previous
-          .then(() => (index === 0 ? undefined : wait(GAP_MS)))
-          .then(() => deliver(row)),
-      Promise.resolve()
-    );
+    await sendFrom(due, 0);
     return due.length;
   }
 

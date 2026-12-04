@@ -35,6 +35,7 @@ import { registerReturnRoutes } from './routes/returns';
 import { registerStaffUserRoutes } from './routes/staffUsers';
 import { registerAdminShippingRoutes } from './routes/adminShipping';
 import { registerAdminInventoryRoutes } from './routes/adminInventory';
+import { registerAdminCampaignRoutes } from './routes/adminCampaigns';
 import { registerAdminCrmRoutes } from './routes/adminCrm';
 import { registerAdminPricingRoutes } from './routes/adminPricing';
 import { registerAuthRoutes } from './routes/auth';
@@ -49,6 +50,7 @@ import {
   registerOrderWriteRefusals,
 } from './routes/orders';
 import { auditTrail } from './services/audit';
+import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CheckoutDeps } from './services/checkout';
 import type { Db, Transactional } from './services/db';
@@ -59,6 +61,7 @@ import {
   type SendMail,
   smtpSender,
 } from './services/outboxDispatcher';
+import { type DnsPort, senderDomain, systemDns } from './services/mailAuthDns';
 import { breachVerdict } from './services/pwnedPasswords';
 import { createTableRateProvider } from './services/shippingRates';
 import {
@@ -89,6 +92,8 @@ interface AppDeps {
   wait?: (ms: number) => Promise<void>;
   /** `fetch` of the Pwned Passwords range (FC 042 Enmienda 2); the real one by default. */
   pwnedFetch?: typeof fetch;
+  /** Resolver of the campaigns' SPF/DKIM/DMARC diagnosis (FC 088); the system's by default. */
+  dns?: DnsPort;
 }
 
 /** The processors whose secrets are configured; the others stay absent (T1.1 K = ⊥). */
@@ -214,6 +219,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ? createOutboxDispatcher({
           db: deps.db,
           totpKey: auth.totpKey,
+          authSecret: auth.secret,
+          apiUrl: deps.config.payments.apiUrl,
           piiKey: deps.config.payments.checkout?.piiKey ?? null,
           siteUrl: deps.config.payments.siteUrl,
           send: deps.sendMail ?? smtpSender(mail),
@@ -327,6 +334,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     now,
     piiKey: deps.config.payments.checkout?.piiKey ?? null,
   });
+  // FC 088 F1: e-mail campaigns (campaigns:*), launched through the outbox; erasing one is a 405.
+  registerAdminCampaignRoutes(app, {
+    db: deps.db,
+    now,
+    mailReady: dispatcher !== null,
+    dns: deps.dns ?? systemDns(),
+    mailDomain:
+      (mail && senderDomain(mail.from)) ??
+      new URL(deps.config.payments.siteUrl).hostname,
+  });
   // FC 029 F2: the catalog backoffice, idempotent and audited, with DELETE refused.
   registerCatalogAdminRoutes(app, {
     db: deps.db,
@@ -340,6 +357,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     processors,
     payments: deps.config.payments,
     cards,
+    now,
+  });
+  // FC 088 F1: the one-click unsubscribe of campaign mail, public and rate limited.
+  await registerCampaignsPublicRoutes(app, {
+    db: deps.db,
+    authSecret: auth?.secret ?? null,
     now,
   });
   return app;

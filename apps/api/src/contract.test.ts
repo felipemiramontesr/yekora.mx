@@ -100,23 +100,31 @@ const posPermission = (path: string) =>
   path.startsWith('/v1/admin/pos/shifts') ? 'pos:shift' : 'pos:sell';
 
 /**
- * Shipping is one permission; the inventory (FC 084), the offers and coupons (FC 085) and the CRM
- * (FC 087) read with one and write with another.
+ * Shipping is one permission; the inventory (FC 084), the offers and coupons (FC 085), the CRM
+ * (FC 087) and the campaigns (FC 088) read with one and write with another. Estimating the
+ * audience of a campaign is a POST that only reads.
  */
 function warehousePermission(route: { path: string; method: string }) {
   if (route.path.startsWith('/v1/admin/shipping')) return 'shipping:manage';
   const area =
-    /^\/v1\/admin\/(pricing|crm)\//.exec(route.path)?.[1] ?? 'inventory';
-  return route.method === 'GET' ? `${area}:read` : `${area}:write`;
+    /^\/v1\/admin\/(pricing|crm|campaigns)\b/.exec(route.path)?.[1] ??
+    'inventory';
+  const reads =
+    route.method === 'GET' || route.path.endsWith('/audience-preview');
+  return reads ? `${area}:read` : `${area}:write`;
 }
 
 function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (Object.keys(route.responses).join() === '405') return 'public';
   if (route.path.startsWith('/v1/account/')) return 'account:self';
   if (route.path.startsWith('/v1/admin/catalog')) return 'catalog:write';
-  // FC 061, FC 084, FC 085, FC 087: the shipping console, the inventory, the offers and coupons
-  // and the CRM.
-  if (/^\/v1\/admin\/(shipping|inventory|pricing|crm)\b/.test(route.path))
+  // FC 061, FC 084, FC 085, FC 087, FC 088: the shipping console, the inventory, the offers and
+  // coupons, the CRM and the e-mail campaigns.
+  if (
+    /^\/v1\/admin\/(shipping|inventory|pricing|crm|campaigns)\b/.test(
+      route.path
+    )
+  )
     return warehousePermission(route);
   // FC 068: the three steps of the fulfillment of an order; FC 086: the resolution of a review.
   if (

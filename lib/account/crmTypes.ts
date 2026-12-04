@@ -17,7 +17,7 @@ import {
 import { cursorFields, cursorPage } from './cursorPage';
 
 /** The four segments, from the most valuable down (T0.1). */
-const CRM_SEGMENTS = ['VIP', 'REPEAT', 'NEW', 'PROSPECT'] as const;
+export const CRM_SEGMENTS = ['VIP', 'REPEAT', 'NEW', 'PROSPECT'] as const;
 
 /** One segment. */
 type CrmSegment = (typeof CRM_SEGMENTS)[number];

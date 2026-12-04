@@ -168,6 +168,15 @@ import {
   readCustomer,
   unassignTag,
 } from './services/crm';
+import {
+  cancelCampaign,
+  createDraft,
+  launchCampaign,
+  listCampaigns,
+  previewAudience,
+  unsubscribe,
+} from './services/campaigns';
+import { readUnsubscribeToken } from './services/campaignTokens';
 
 // Refuse any other database: this suite writes products, orders and payments.
 const DB_NAME = process.env.DB_NAME;
@@ -1043,6 +1052,8 @@ describe('mailed code and outbox on real SQL (identity.ts, outbox.ts, outboxDisp
     const outbox = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey: null,
       siteUrl: 'https://yekora.mx',
       send: async (message) => {
@@ -1100,6 +1111,8 @@ describe('mailed code and outbox on real SQL (identity.ts, outbox.ts, outboxDisp
     const outbox = createOutboxDispatcher({
       db,
       totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
       piiKey: Buffer.alloc(32, 9),
       siteUrl: 'https://yekora.mx',
       send: async (message) => {
@@ -4419,5 +4432,333 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
       "SELECT COUNT(*) AS n FROM crm_tags WHERE slug = 'itest-crm'"
     );
     expect(Number(tag.n)).toBe(1);
+  });
+});
+
+describe('the campaigns on real SQL (migration 028, campaigns.ts, FC 088 F1)', () => {
+  const KEY = Buffer.alloc(32, 5);
+  /** Opted-in customers of the first tag, and of the second one. */
+  const A1 = 'f0880000-0000-4000-8000-0000000000a1';
+  const A2 = 'f0880000-0000-4000-8000-0000000000a2';
+  const B1 = 'f0880000-0000-4000-8000-0000000000b1';
+  const B2 = 'f0880000-0000-4000-8000-0000000000b2';
+  /** Of the first tag too, but never reachable: no consent, staff, inactive. */
+  const SILENT = 'f0880000-0000-4000-8000-0000000000c1';
+  const CLERK = 'f0880000-0000-4000-8000-0000000000c2';
+  const ASLEEP = 'f0880000-0000-4000-8000-0000000000c3';
+  const FILLER = 'ITEST_088_QUOTA_FILLER';
+  const draft = {
+    name: 'ITest campaña',
+    subjectEs: 'Nuevas mochilas',
+    bodyEs: 'Ya llegaron.\n\nVen a verlas.',
+    subjectEn: 'New backpacks',
+    bodyEn: 'They are here.',
+  };
+  let actor = { userId: '', ip: null as string | null };
+  let tagA = 0;
+  let tagB = 0;
+
+  const launch = (id: number) =>
+    db.transaction((tx) =>
+      launchCampaign(tx, id, actor, { mailReady: true, now: new Date() })
+    );
+  const draftFor = async (targetTagId: number) => {
+    const made = await db.transaction((tx) =>
+      createDraft(tx, { ...draft, targetTagId }, actor)
+    );
+    return (made as { id: number }).id;
+  };
+  const campaignRow = async (id: number) =>
+    (
+      await db.query<{
+        status: string;
+        recipient_count: number;
+        sent_count: number;
+        skipped_opt_out_count: number;
+        failed_count: number;
+      }>(
+        'SELECT status, recipient_count, sent_count, skipped_opt_out_count, failed_count FROM email_campaigns WHERE id = ?',
+        [id]
+      )
+    )[0];
+  const deliveries = (id: number) =>
+    db.query<{
+      user_id: string | null;
+      status: string;
+      outbox_event_id: number | null;
+      sent_at: Date | null;
+    }>(
+      'SELECT user_id, status, outbox_event_id, sent_at FROM email_campaign_deliveries WHERE campaign_id = ? ORDER BY user_id',
+      [id]
+    );
+
+  beforeAll(async () => {
+    const people: [string, string, number][] = [
+      [A1, 'a1', 1],
+      [A2, 'a2', 1],
+      [B1, 'b1', 1],
+      [B2, 'b2', 1],
+      [SILENT, 'silent', 0],
+      [CLERK, 'clerk', 1],
+      [ASLEEP, 'asleep', 1],
+    ];
+    await db.query(
+      'INSERT INTO users (id, email, password_hash, full_name, preferred_locale) VALUES ?',
+      [
+        people.map(([id, mail]) => [
+          id,
+          `campaign-${mail}@example.test`,
+          '$argon2id$real-sql',
+          'Campaign Real',
+          mail === 'a2' ? 'en' : 'es-MX',
+        ]),
+      ]
+    );
+    await db.query('INSERT INTO user_roles (user_id, role_id) VALUES ?', [
+      [...people.map(([id]) => [id, 'customer']), [CLERK, 'staff_orders']],
+    ]);
+    await db.query(
+      'INSERT INTO user_privacy_preferences (user_id, marketing_opt_in) VALUES ?',
+      [people.map(([id, , optIn]) => [id, optIn])]
+    );
+    await db.query('UPDATE users SET is_active = 0 WHERE id = ?', [ASLEEP]);
+    actor = { userId: await anyUserId(), ip: '127.0.0.1' };
+    const tag = async (slug: string) =>
+      (
+        (await db.transaction((tx) =>
+          createTag(tx, { slug, name: slug }, actor)
+        )) as { id: number }
+      ).id;
+    tagA = await tag('itest-088-a');
+    tagB = await tag('itest-088-b');
+    await db.query(
+      'INSERT INTO customer_tag_links (user_id, tag_id, assigned_by) VALUES ?',
+      [
+        [
+          ...[A1, A2, SILENT, CLERK, ASLEEP].map((id) => [
+            id,
+            tagA,
+            actor.userId,
+          ]),
+          ...[B1, B2].map((id) => [id, tagB, actor.userId]),
+        ],
+      ]
+    );
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM outbox_events WHERE event_type = ?', [FILLER]);
+  });
+
+  it('reaches only active customers of the CRM with consent, by tag and by segment (T2.1)', async () => {
+    expect(await previewAudience(db, { targetTagId: tagA })).toEqual({
+      eligibleCount: 2,
+    });
+    expect(
+      await previewAudience(db, {
+        targetTagId: tagA,
+        targetSegment: 'PROSPECT',
+      })
+    ).toEqual({ eligibleCount: 2 });
+    expect(
+      await previewAudience(db, { targetTagId: tagA, targetSegment: 'VIP' })
+    ).toEqual({ eligibleCount: 0 });
+    const retired = await db.transaction((tx) =>
+      createDraft(tx, { ...draft, targetTagId: 999_999 }, actor)
+    );
+    expect(retired).toBe('CRM_TAG_NOT_FOUND');
+  });
+
+  it('serializes two launches on the daily quota: exactly one launches, the other is refused (T2.1, 815_AN)', async () => {
+    const [{ used }] = await db.query<{ used: number }>(
+      "SELECT (SELECT COUNT(*) FROM outbox_events WHERE status = 'SENT' AND sent_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)) + (SELECT COUNT(*) FROM email_campaign_deliveries WHERE status = 'QUEUED') AS used"
+    );
+    // Leave room for 3: each campaign (2 recipients) fits alone, not both together.
+    const filler = 1000 - 300 - Number(used) - 3;
+    await db.query(
+      'INSERT INTO outbox_events (event_type, payload, status, sent_at) VALUES ?',
+      [Array.from({ length: filler }, () => [FILLER, '{}', 'SENT', new Date()])]
+    );
+    const first = await draftFor(tagA);
+    const second = await draftFor(tagB);
+    const outcomes = await Promise.all([launch(first), launch(second)]);
+    const launched = outcomes.filter((outcome) => typeof outcome !== 'string');
+    expect(launched).toHaveLength(1);
+    expect(
+      outcomes.filter((outcome) => outcome === 'CAMPAIGN_DAILY_QUOTA')
+    ).toHaveLength(1);
+    // Whichever won, the first campaign is the one the rest of the suite sends.
+    if ((launched[0] as { id: number }).id !== first) {
+      await db.transaction((tx) => cancelCampaign(tx, second, actor));
+      expect(await launch(first)).toMatchObject({ id: first });
+    }
+    expect(await campaignRow(first)).toMatchObject({
+      status: 'QUEUED',
+      recipient_count: 2,
+    });
+    const queued = await deliveries(first);
+    expect(queued.map((row) => [row.user_id, row.status])).toEqual([
+      [A1, 'QUEUED'],
+      [A2, 'QUEUED'],
+    ]);
+    const events = await db.query<{ id: number; payload: string }>(
+      "SELECT id, payload FROM outbox_events WHERE event_type = 'CAMPAIGN_EMAIL' AND id IN (?)",
+      [queued.map((row) => row.outbox_event_id)]
+    );
+    expect(events.map((row) => JSON.parse(row.payload).campaignId)).toEqual([
+      first,
+      first,
+    ]);
+    await expect(
+      db.query(
+        'INSERT INTO email_campaign_deliveries (campaign_id, user_id) VALUES (?, ?)',
+        [first, A1]
+      )
+    ).rejects.toThrow('uq_campaign_delivery_user');
+    const page = await listCampaigns(db, { limit: 100, cursor: null });
+    expect(page.items.map((item) => item.id)).toContain(first);
+  });
+
+  it('sends what still has consent, skips who left in the queue and completes the campaign (T2.2)', async () => {
+    const [campaign] = await db.query<{ id: number }>(
+      "SELECT id FROM email_campaigns WHERE status = 'QUEUED' AND target_tag_id = ?",
+      [tagA]
+    );
+    await db.query(
+      'UPDATE user_privacy_preferences SET marketing_opt_in = 0 WHERE user_id = ?',
+      [A2]
+    );
+    const sent: { to: string; headers?: Record<string, string> }[] = [];
+    const outbox = createOutboxDispatcher({
+      db,
+      totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
+      piiKey: null,
+      siteUrl: 'https://yekora.mx',
+      send: async (message) => {
+        sent.push(message);
+      },
+      now: () => new Date(),
+      log: { error: () => undefined },
+      wait: async () => undefined,
+    });
+    outbox.kick();
+    await outbox.drain();
+    const ours = sent.filter((message) => message.to.startsWith('campaign-'));
+    expect(ours.map((message) => message.to)).toEqual([
+      'campaign-a1@example.test',
+    ]);
+    const token = /token=([^>]+)>/.exec(
+      ours[0].headers?.['List-Unsubscribe'] as string
+    )?.[1] as string;
+    expect(readUnsubscribeToken(KEY, token, new Date())).toEqual({
+      userId: A1,
+    });
+    expect(await campaignRow(campaign.id)).toMatchObject({
+      status: 'COMPLETED',
+      sent_count: 1,
+      skipped_opt_out_count: 1,
+      failed_count: 0,
+    });
+    const closed = await deliveries(campaign.id);
+    expect(closed.map((row) => row.status)).toEqual([
+      'SENT',
+      'SKIPPED_OPT_OUT',
+    ]);
+    const events = await db.query<{ status: string; sent_at: Date | null }>(
+      'SELECT status, sent_at FROM outbox_events WHERE id IN (?) ORDER BY id',
+      [closed.map((row) => row.outbox_event_id)]
+    );
+    expect(events.map((row) => [row.status, row.sent_at !== null])).toEqual([
+      ['SENT', true],
+      ['SENT', false],
+    ]);
+    expect(
+      await db.transaction((tx) => cancelCampaign(tx, campaign.id, actor))
+    ).toBe('CAMPAIGN_STATUS_CONFLICT');
+    expect(await launch(campaign.id)).toBe('CAMPAIGN_STATUS_CONFLICT');
+  });
+
+  it('cancels a campaign being sent: what is queued never leaves (T1.4)', async () => {
+    const id = await draftFor(tagA);
+    expect(await launch(id)).toMatchObject({ recipientCount: 1 });
+    expect(
+      await db.transaction((tx) => cancelCampaign(tx, id, actor))
+    ).toMatchObject({ status: 'CANCELLED' });
+    expect((await deliveries(id)).map((row) => row.status)).toEqual([
+      'CANCELLED',
+    ]);
+    const sent: string[] = [];
+    const outbox = createOutboxDispatcher({
+      db,
+      totpKey: KEY,
+      authSecret: KEY,
+      apiUrl: 'https://apiv1.yekora.mx',
+      piiKey: null,
+      siteUrl: 'https://yekora.mx',
+      send: async (message) => {
+        sent.push(message.to);
+      },
+      now: () => new Date(),
+      log: { error: () => undefined },
+      wait: async () => undefined,
+    });
+    outbox.kick();
+    await outbox.drain();
+    expect(sent.filter((to) => to.startsWith('campaign-'))).toEqual([]);
+    expect(await campaignRow(id)).toMatchObject({
+      status: 'CANCELLED',
+      sent_count: 0,
+      skipped_opt_out_count: 0,
+    });
+    const audited = await db.query<{ action: string }>(
+      "SELECT action FROM audit_log WHERE entity_type = 'campaign' AND entity_id = ? ORDER BY id",
+      [`campaign:${id}`]
+    );
+    expect(audited.map((row) => row.action)).toEqual([
+      'CAMPAIGN_DRAFT_CREATED',
+      'CAMPAIGN_LAUNCHED',
+      'CAMPAIGN_CANCELLED',
+    ]);
+  });
+
+  it('unsubscribes in one click, twice without harm, and audits no personal data (T1.3)', async () => {
+    const optIn = async () =>
+      Number(
+        (
+          await db.query<{ marketing_opt_in: number }>(
+            'SELECT marketing_opt_in FROM user_privacy_preferences WHERE user_id = ?',
+            [B1]
+          )
+        )[0].marketing_opt_in
+      );
+    expect(await optIn()).toBe(1);
+    await db.transaction((tx) => unsubscribe(tx, B1, '127.0.0.1'));
+    await db.transaction((tx) => unsubscribe(tx, B1, '127.0.0.1'));
+    expect(await optIn()).toBe(0);
+    await db.transaction((tx) =>
+      unsubscribe(tx, 'f0880000-0000-4000-8000-0000000000ff', null)
+    );
+    const trail = await db.query<{
+      user_id: string | null;
+      after_state: string;
+    }>(
+      "SELECT user_id, after_state FROM audit_log WHERE action = 'MARKETING_UNSUBSCRIBED_ONE_CLICK' AND entity_id = ?",
+      [B1]
+    );
+    expect(trail).toHaveLength(2);
+    expect(trail[0].user_id).toBeNull();
+    expect(trail[0].after_state).not.toContain('@');
+  });
+
+  it('keeps the campaign authors and unlinks a deleted recipient (ARCO)', async () => {
+    await expect(hasStaffHistory(db, actor.userId)).resolves.toBe(true);
+    await db.transaction((tx) => deleteAccount(tx, A1));
+    const [unlinked] = await db.query<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM email_campaign_deliveries WHERE user_id IS NULL AND status = ?',
+      ['SENT']
+    );
+    expect(Number(unlinked.n)).toBeGreaterThanOrEqual(1);
   });
 });
