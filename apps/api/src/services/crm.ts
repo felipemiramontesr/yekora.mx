@@ -505,7 +505,7 @@ export async function assignTag(
 ): Promise<CrmCustomerTags | CrmRefusal> {
   if (!(await lockCustomer(tx, customerId))) return 'CUSTOMER_NOT_FOUND';
   const tag = await lockTag(tx, tagId);
-  if (tag === undefined || !tag.isActive) return 'CRM_TAG_NOT_FOUND';
+  if (!tag?.isActive) return 'CRM_TAG_NOT_FOUND';
   const [linked] = await tx.query<{ tag_id: number }>(
     'SELECT tag_id FROM customer_tag_links WHERE user_id = ? AND tag_id = ?',
     [customerId, tagId]

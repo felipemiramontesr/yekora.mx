@@ -2030,6 +2030,13 @@ describe('account area · sign-up from the header (FC 047)', () => {
   });
 });
 
+/**
+ * The inventory and pricing consoles load on demand: their first import can take longer than the
+ * default second of `findBy*` on a busy machine (it failed so in the pre-commit), so wait for the
+ * module, not for the clock.
+ */
+const LAZY_CONSOLE = { timeout: 10_000 };
+
 describe('shipping console of the area (FC 061 F1, T2.4)', () => {
   const ADMIN = {
     ...BUYER,
@@ -2088,7 +2095,7 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
       ok({ items: [], nextCursor: null, hasMore: false, limit: 50 })
     );
     renderApp();
-    await screen.findByText(account.inventory.summary.empty);
+    await screen.findByText(account.inventory.summary.empty, {}, LAZY_CONSOLE);
     expect(
       screen
         .getByText(account.adminHub.cards.inventory.name, { selector: 'li' })
@@ -2106,7 +2113,7 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
       ok({ items: [], nextCursor: null, hasMore: false, limit: 50 })
     );
     renderApp();
-    await screen.findByText(account.pricing.emptyPromos);
+    await screen.findByText(account.pricing.emptyPromos, {}, LAZY_CONSOLE);
     expect(
       screen
         .getByText(account.adminHub.cards.pricing.name, { selector: 'li' })
