@@ -350,3 +350,64 @@ describe('027, the CRM tags and notes (FC 087 F0, T2.6)', () => {
     );
   });
 });
+
+describe('028, the email campaigns and their deliveries (FC 088 F0, T2.6)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('028_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('creates the two tables without ENUM, SET or data changes, and can run twice', () => {
+    for (const table of ['email_campaigns', 'email_campaign_deliveries']) {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table} (`);
+    }
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+    expect(sql).not.toMatch(/^(UPDATE|DELETE) /m);
+    expect(sql).toContain(
+      'UNIQUE KEY uq_campaign_delivery_user (campaign_id, user_id)'
+    );
+  });
+
+  it('keys the outbox with its own type, and keeps the counters of a cancelled account (810_AN)', () => {
+    expect(sql).toContain('outbox_event_id BIGINT UNSIGNED NULL');
+    expect(sql).toMatch(
+      /fk_campaign_deliveries_outbox FOREIGN KEY \(outbox_event_id\)\s+REFERENCES outbox_events \(id\) ON DELETE SET NULL/
+    );
+    expect(sql).toMatch(
+      /fk_campaign_deliveries_user FOREIGN KEY \(user_id\)\s+REFERENCES users \(id\) ON DELETE SET NULL/
+    );
+    for (const staff of [
+      /fk_email_campaigns_creator FOREIGN KEY \(created_by\)\s+REFERENCES users \(id\) ON DELETE RESTRICT/,
+      /fk_email_campaigns_launcher FOREIGN KEY \(launched_by\)\s+REFERENCES users \(id\) ON DELETE RESTRICT/,
+      /fk_email_campaigns_tag FOREIGN KEY \(target_tag_id\)\s+REFERENCES crm_tags \(id\) ON DELETE RESTRICT/,
+    ]) {
+      expect(sql).toMatch(staff);
+    }
+  });
+
+  it('names a cancelled delivery apart from an opt-out, and the four states of a campaign (809_AN)', () => {
+    expect(sql).toContain(
+      "status IN ('QUEUED', 'SENT', 'FAILED', 'SKIPPED_OPT_OUT', 'CANCELLED')"
+    );
+    expect(sql).toContain(
+      "status IN ('DRAFT', 'QUEUED', 'COMPLETED', 'CANCELLED')"
+    );
+    expect(sql).toContain(
+      "CHECK (cta_url IS NULL OR cta_url LIKE 'https://%')"
+    );
+    expect(sql).toContain('CHECK (CHAR_LENGTH(TRIM(name)) >= 3)');
+  });
+
+  it('drops the deliveries before the campaigns on the way down, and the permissions', () => {
+    const down = readFileSync('migrations/028_down.sql', 'utf8');
+    expect(
+      down.indexOf('DROP TABLE IF EXISTS email_campaign_deliveries')
+    ).toBeLessThan(down.indexOf('DROP TABLE IF EXISTS email_campaigns'));
+    expect(down).toContain(
+      "DELETE FROM permissions WHERE id IN ('campaigns:read', 'campaigns:write')"
+    );
+  });
+});

@@ -1591,6 +1591,7 @@
         "modules": {
           "account": "Account",
           "audit": "Audit",
+          "campaigns": "Email campaigns",
           "catalog": "Catalog",
           "crm": "Customers (CRM)",
           "inventory": "Inventory",
@@ -1607,6 +1608,8 @@
         "names": {
           "account:self": "See and edit their own account",
           "audit:read": "Read the audit log",
+          "campaigns:read": "View email campaigns and SPF/DKIM/DMARC status",
+          "campaigns:write": "Create, launch and cancel email campaigns",
           "catalog:write": "Create and edit products and the catalog",
           "crm:read": "View customers, value metrics, notes and tags",
           "crm:write": "Add notes and manage customer tags",

@@ -1591,6 +1591,7 @@
         "modules": {
           "account": "Cuenta",
           "audit": "Auditoría",
+          "campaigns": "Campañas de correo",
           "catalog": "Catálogo",
           "crm": "Clientes (CRM)",
           "inventory": "Inventario",
@@ -1607,6 +1608,8 @@
         "names": {
           "account:self": "Ver y editar su propia cuenta",
           "audit:read": "Consultar la bitácora de auditoría",
+          "campaigns:read": "Consultar campañas de correo y estado SPF/DKIM/DMARC",
+          "campaigns:write": "Crear, lanzar y cancelar campañas de correo",
           "catalog:write": "Crear y editar productos y catálogo",
           "crm:read": "Consultar clientes, métricas, notas y etiquetas",
           "crm:write": "Agregar notas y administrar etiquetas de clientes",

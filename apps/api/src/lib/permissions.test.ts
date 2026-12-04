@@ -23,6 +23,7 @@ const migration021 = migration('021');
 const migration023 = migration('023');
 const migration025 = migration('025');
 const migration027 = migration('027');
+const migration028 = migration('028');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -47,7 +48,8 @@ describe('permission catalog (FC 028)', () => {
           !permission.startsWith('invoices:') &&
           !permission.startsWith('inventory:') &&
           !permission.startsWith('pricing:') &&
-          !permission.startsWith('crm:')
+          !permission.startsWith('crm:') &&
+          !permission.startsWith('campaigns:')
       ).sort()
     );
   });
@@ -113,6 +115,21 @@ describe('permission catalog (FC 028)', () => {
     );
     expect(PERMISSIONS).toEqual(
       expect.arrayContaining(['pricing:read', 'pricing:write'])
+    );
+  });
+
+  it('opens the two campaigns:* in migration 028: read for both staff roles, write only for owner and admin (FC 088 F0)', () => {
+    for (const id of ['campaigns:read', 'campaigns:write']) {
+      expect(migration028).toContain(`('${id}', 'campaigns', `);
+    }
+    expect(migration028).toMatch(
+      /SELECT r\.id, 'campaigns:read' FROM roles r\s+WHERE r\.id IN \('owner', 'admin', 'staff_orders', 'staff_catalog'\)/
+    );
+    expect(migration028).toMatch(
+      /SELECT r\.id, 'campaigns:write' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
+    );
+    expect(PERMISSIONS).toEqual(
+      expect.arrayContaining(['campaigns:read', 'campaigns:write'])
     );
   });
 

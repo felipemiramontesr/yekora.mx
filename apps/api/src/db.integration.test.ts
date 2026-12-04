@@ -762,6 +762,8 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
     expect(permissions).toEqual([
       'account:self',
       'audit:read',
+      'campaigns:read',
+      'campaigns:write',
       'catalog:write',
       'crm:read',
       'crm:write',

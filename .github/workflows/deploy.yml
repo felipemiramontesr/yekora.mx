@@ -239,6 +239,9 @@ jobs:
       DB_USER: root
       DB_PASSWORD: ci-only-root
       DB_NAME: yekora_ci
+      # 028 (FC 088 F0) adds the email campaigns, their deliveries and the permissions campaigns:*:
+      # the fingerprint is now 6299a5f6… (1020 elementos), 57 more than after 027 (9fa4e454…, 963).
+      # Production must match it once 028 is applied with db-migrations.yml.
       # 027 (FC 087 F0) adds the CRM tags, their links to customers and the staff notes, the keyset
       # index of users and the permissions crm:*: the fingerprint is now 9fa4e454… (963 elementos),
       # 46 more than after 026 (b025239c…, 917). Production must match it once 027 is applied with
@@ -297,7 +300,7 @@ jobs:
       # (541 elementos); after 001–006 it was fa8a845a….
       # 008 (FC 044 F0) only seeds the owner role: data, so the schema fingerprint stayed.
       # 009 (FC 047 F0) adds two columns, a check and a foreign key to users: 5 more elements.
-      EXPECTED_FINGERPRINT: 9fa4e454a36e8e5b502bb395dbca0efb (963 elementos)
+      EXPECTED_FINGERPRINT: 6299a5f62c530074813ce4bb374d75fb (1020 elementos)
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
       - name: Setup Bun
@@ -306,11 +309,11 @@ jobs:
           bun-version: '1.3.14'
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Migrations from scratch (001–027) with their verify counters
+      - name: Migrations from scratch (001–028) with their verify counters
         run: |
           set -euo pipefail
           bun scripts/migrateDb.ts | tee migrate.log
-          for n in 001 002 003 004 005 006 007 008 009 010 011 012 013 014 015 016 017 018 019 020 021 022 023 024 025 026 027; do
+          for n in 001 002 003 004 005 006 007 008 009 010 011 012 013 014 015 016 017 018 019 020 021 022 023 024 025 026 027 028; do
             grep -q "^\[VERIFY\] $n " migrate.log || { echo "FATAL: no [VERIFY] $n"; exit 1; }
           done
       - name: Idempotency (DB_LAW) — a second run applies nothing
@@ -321,10 +324,10 @@ jobs:
           grep -q '^\[OK\] migrations: 0 applied' rerun.log
       - name: Schema fingerprint equals production's (Rule 23)
         run: bun scripts/dbParityCheck.ts --expect "$EXPECTED_FINGERPRINT"
-      - name: Reversibility — down 027, 026, 025, 024, 023, 022, 021, 020, 019, 018, 017, 016, 015, 014, 013, 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, 002, 001, then up again with the same fingerprint
+      - name: Reversibility — down 028, 027, 026, 025, 024, 023, 022, 021, 020, 019, 018, 017, 016, 015, 014, 013, 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, 002, 001, then up again with the same fingerprint
         run: |
           set -euo pipefail
-          for n in 027 026 025 024 023 022 021 020 019 018 017 016 015 014 013 012 011 010 009 008 007 006 005 004 003 002 001; do bun scripts/migrateDb.ts --down "$n"; done
+          for n in 028 027 026 025 024 023 022 021 020 019 018 017 016 015 014 013 012 011 010 009 008 007 006 005 004 003 002 001; do bun scripts/migrateDb.ts --down "$n"; done
           bun scripts/migrateDb.ts --plan | tee plan.log
           grep -q '^\[PLAN\] tables=1$' plan.log || { echo "FATAL: business tables left after the rollback"; exit 1; }
           bun scripts/migrateDb.ts
