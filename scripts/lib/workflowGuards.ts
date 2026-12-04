@@ -407,7 +407,7 @@ function boundedNetworkViolations(workflow: string): string[] {
   return violations;
 }
 
-/** FC 084 T2.10 and FC 085 T2.9: the keyset lists that every release proves mounted and closed. */
+/** FC 084 T2.10, FC 085 T2.9 and FC 087 F3: the keyset lists that every release proves mounted and closed. */
 const ADMIN_PROBES = [
   'inventory/movements',
   'inventory/summary',
@@ -418,10 +418,13 @@ const ADMIN_PROBES = [
   // FC 085 T2.9: the offers and the coupons of the pricing console.
   'pricing/promotions',
   'pricing/coupons',
+  // FC 087 F3: the customers and the tags of the CRM console.
+  'crm/customers',
+  'crm/tags',
 ] as const;
 
 /**
- * FC 084 T2.10 (Enmienda 5): the release asks each of the six lists without a session and demands
+ * FC 084 T2.10 (Enmienda 5): the release asks each of the lists without a session and demands
  * a 401 whose problem body says so. None of them may leave the loop, and neither the status nor
  * the body check may go.
  */
