@@ -100234,6 +100234,7 @@ var crmCustomerDetailQuerySchema = external_exports.strictObject(cursorFields(50
 var recentOrderSchema = external_exports.object({
   orderNumber: external_exports.string(),
   status: external_exports.enum(ORDER_STATUS_CODES),
+  fulfillment: external_exports.enum(FULFILLMENT_CODES).nullable(),
   totalMxnCents: external_exports.number().int().nonnegative(),
   isTest: external_exports.boolean(),
   createdAt: external_exports.string()
@@ -114274,7 +114275,7 @@ async function readCustomer(db, key, id, notes) {
     tags: tags.get(id),
     recentOrders: orders.map((order2) => ({
       orderNumber: order2.order_number,
-      status: order2.status,
+      ...splitStatus(order2.status),
       totalMxnCents: Number(order2.total_mxn_cents),
       isTest: Number(order2.is_test) === 1,
       createdAt: iso5(order2.created_at)
@@ -131802,7 +131803,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "412c218bb6fcf3404f640838cd2e64bf4a859ab2" : void 0;
+var sha = true ? "bb6f15226c11be4caa26e02affdfa4cdd47186b3" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
