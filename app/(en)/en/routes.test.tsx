@@ -35,6 +35,7 @@ import Shipping, {
   metadata as ShippingMeta,
 } from './shipping-and-returns/page';
 import Offline, { metadata as OfflineMeta } from './offline/page';
+import Unsubscribe, { metadata as UnsubscribeMeta } from './unsubscribe/page';
 
 describe('en routes', () => {
   it('root layout declares lang="en" and the site metadata', () => {
@@ -118,6 +119,14 @@ describe('en routes', () => {
       expect(html).toContain('Checking your order');
     }
   );
+
+  it('the unsubscribe page is never indexed and prerenders without acting (FC 088)', () => {
+    expect(UnsubscribeMeta.alternates?.canonical).toBe('/en/unsubscribe/');
+    expect(UnsubscribeMeta.robots).toEqual({ index: false, follow: false });
+    const html = renderToStaticMarkup(<Unsubscribe />);
+    expect(html).toContain('Unsubscribe from marketing e-mails');
+    expect(html).not.toContain('Confirm marketing');
+  });
 
   it('product pages exist only for the snapshot slugs (static export)', () => {
     expect(ProductPage.dynamicParams).toBe(false);

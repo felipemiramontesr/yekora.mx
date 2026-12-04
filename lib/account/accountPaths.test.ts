@@ -179,6 +179,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
       inventory: 'inventario',
       pricing: 'promociones',
       crm: 'clientes',
+      campaigns: 'campanas',
       pos: 'pos',
       fiscal: 'datos-fiscales',
       invoicing: 'facturacion',

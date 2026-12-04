@@ -1951,6 +1951,10 @@
         "crm": {
           "name": "Customers (CRM)",
           "description": "View 360° profiles, purchase metrics, staff notes and segmentation tags."
+        },
+        "campaigns": {
+          "name": "Email campaigns",
+          "description": "Create and send campaigns to opted-in customers and check SPF/DKIM/DMARC."
         }
       }
     },
@@ -2992,12 +2996,109 @@
       }
     },
     "nav": {
-      "crm": "Customers"
+      "crm": "Customers",
+      "campaigns": "Campaigns"
     },
     "cursorPager": {
       "pageNumber": "Page {page}",
       "previous": "Previous",
       "next": "Next"
+    },
+    "campaigns": {
+      "title": "Email campaigns",
+      "intro": "Send updates only to customers who opted in to marketing e-mails. Messages go out in throttled batches with a one-click unsubscribe link.",
+      "deliverability": {
+        "title": "Sending health (SPF, DKIM and DMARC)",
+        "ready": "Domain is ready to send campaigns ({domain}).",
+        "notReady": "Authentication DNS records are missing on {domain}. Check SPF, DKIM or DMARC before sending.",
+        "spf": "SPF",
+        "dkim": "DKIM",
+        "dmarc": "DMARC",
+        "ok": "OK",
+        "missing": "Missing",
+        "loading": "Checking DNS records…",
+        "error": "DNS lookup error",
+        "dmarcNoneNote": "DMARC is in monitoring mode (p=none); consider tightening it in DNS after validation."
+      },
+      "statuses": {
+        "DRAFT": "Draft",
+        "QUEUED": "Sending",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled"
+      },
+      "list": {
+        "caption": "Email campaigns",
+        "name": "Campaign",
+        "status": "Status",
+        "audience": "Recipients",
+        "progress": "Sent / skipped / failed",
+        "createdAt": "Created",
+        "actions": "Actions",
+        "empty": "No campaigns created yet.",
+        "loading": "Loading campaigns…",
+        "launch": "Launch campaign",
+        "launchConfirm": "Launch «{name}» now to eligible opted-in customers?",
+        "launchConfirmYes": "Yes, launch now",
+        "cancel": "Cancel",
+        "cancelConfirm": "Cancel campaign «{name}»?",
+        "cancelConfirmYes": "Yes, cancel",
+        "keep": "Back",
+        "working": "Working…",
+        "launched": "Campaign queued for {count} recipients.",
+        "cancelled": "Campaign cancelled."
+      },
+      "form": {
+        "title": "New campaign (draft)",
+        "nameLabel": "Internal name",
+        "nameDescription": "Short name to identify this campaign in the panel (3 to 80 characters).",
+        "nameExample": "December mountain season",
+        "tagLabel": "CRM tag (optional)",
+        "allTags": "All tags",
+        "segmentLabel": "Segment (optional)",
+        "allSegments": "All segments",
+        "subjectEsLabel": "Subject (Spanish)",
+        "subjectEsDescription": "Subject line for Spanish-speaking customers (3 to 140 characters).",
+        "subjectEsExample": "Nuevas mochilas de senderismo en Yēkora",
+        "bodyEsLabel": "Message (Spanish)",
+        "bodyEsDescription": "Email copy in Spanish (10 to 4000 characters). Separate paragraphs with a blank line.",
+        "bodyEsExample": "Ya llegó la nueva colección de mochilas ligeras para rutas de un día.",
+        "subjectEnLabel": "Subject (English)",
+        "subjectEnDescription": "Subject line for English-speaking customers (3 to 140 characters).",
+        "subjectEnExample": "New hiking backpacks at Yēkora",
+        "bodyEnLabel": "Message (English)",
+        "bodyEnDescription": "Email copy in English (10 to 4000 characters). Separate paragraphs with a blank line.",
+        "bodyEnExample": "Our new lightweight daypack collection is now available.",
+        "ctaUrlLabel": "Button link (optional)",
+        "ctaUrlDescription": "URL under https://yekora.mx/ that the button opens. Leave empty for no button.",
+        "ctaUrlExample": "https://yekora.mx/en/catalog/",
+        "ctaLabelEsLabel": "Button text (Spanish, optional)",
+        "ctaLabelEsDescription": "Required when a link is set (up to 60 characters).",
+        "ctaLabelEsExample": "Ver catálogo",
+        "ctaLabelEnLabel": "Button text (English, optional)",
+        "ctaLabelEnDescription": "Required when a link is set (up to 60 characters).",
+        "ctaLabelEnExample": "Browse catalog",
+        "previewAudience": "Estimate audience",
+        "audienceResult": "Current eligible audience: {count} opted-in customers.",
+        "saveDraft": "Save draft",
+        "saved": "Draft saved."
+      },
+      "errors": {
+        "CAMPAIGN_NOT_FOUND": "We could not find that campaign.",
+        "CAMPAIGN_STATUS_CONFLICT": "The campaign is no longer in a status that allows that action.",
+        "CAMPAIGN_AUDIENCE_OUT_OF_RANGE": "Eligible audience must have between 1 and 500 opted-in customers.",
+        "CAMPAIGN_DAILY_QUOTA": "This campaign exceeds the available daily SMTP quota (1000 sends per 24 h, with 300 reserved for order e-mails). Wait or target a smaller audience.",
+        "CRM_TAG_NOT_FOUND": "The selected tag does not exist or is inactive.",
+        "CAMPAIGN_PAYLOAD_INVALID": "Check required fields and make sure the link starts with https://yekora.mx/.",
+        "MAIL_UNAVAILABLE": "The SMTP mail server is not configured in this environment.",
+        "PERMISSION_DENIED": "Your account cannot manage email campaigns.",
+        "SECOND_FACTOR_REQUIRED": "Turn on two-step verification to open campaigns.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "rate_limited": "Too many attempts in a row. Wait a few minutes.",
+        "offline": "You seem to be offline.",
+        "timeout": "The server took too long. Try again.",
+        "invalid": "The server answer could not be read. Try again.",
+        "unknown": "Something failed. Try again."
+      }
     }
   },
   "breadcrumbs": {
@@ -3007,5 +3108,17 @@
     "cart": "Bag",
     "checkout": "Payment",
     "about": "About"
+  },
+  "unsubscribe": {
+    "title": "Unsubscribe from marketing e-mails",
+    "intro": "Once confirmed, we will stop sending Yēkora campaigns and promotions to your e-mail. You will still receive essential order and account security messages.",
+    "confirm": "Confirm marketing e-mail opt-out",
+    "working": "Updating preference…",
+    "done": "Done. You will no longer receive marketing e-mails from Yēkora.",
+    "missingToken": "This unsubscribe link is incomplete. You can change your preference anytime under My account › Privacy.",
+    "invalidToken": "This unsubscribe link is invalid or has expired. You can change your preference under My account › Privacy.",
+    "unavailable": "We could not update your preference right now. Please try again in a few minutes.",
+    "backHome": "Back to the store",
+    "privacyLink": "Go to My account › Privacy"
   }
 }

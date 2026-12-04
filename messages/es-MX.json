@@ -1951,6 +1951,10 @@
         "crm": {
           "name": "Clientes (CRM)",
           "description": "Consulta la ficha 360°, métricas de compra, notas de equipo y etiquetas de segmentación."
+        },
+        "campaigns": {
+          "name": "Campañas de correo",
+          "description": "Crea y envía campañas a clientes con consentimiento vigente y revisa SPF/DKIM/DMARC."
         }
       }
     },
@@ -2992,12 +2996,109 @@
       }
     },
     "nav": {
-      "crm": "Clientes"
+      "crm": "Clientes",
+      "campaigns": "Campañas"
     },
     "cursorPager": {
       "pageNumber": "Página {page}",
       "previous": "Anterior",
       "next": "Siguiente"
+    },
+    "campaigns": {
+      "title": "Campañas de correo",
+      "intro": "Envía novedades solo a clientes que aceptaron recibir correos comerciales. Cada envío sale por lotes con cadencia controlada y enlace de baja en un clic.",
+      "deliverability": {
+        "title": "Salud de envío (SPF, DKIM y DMARC)",
+        "ready": "Dominio listo para enviar campañas ({domain}).",
+        "notReady": "Faltan registros DNS de autenticación en {domain}. Revisa SPF, DKIM o DMARC antes de enviar.",
+        "spf": "SPF",
+        "dkim": "DKIM",
+        "dmarc": "DMARC",
+        "ok": "Correcto",
+        "missing": "Falta",
+        "loading": "Verificando registros DNS…",
+        "error": "Error al consultar DNS",
+        "dmarcNoneNote": "DMARC está en modo observación (p=none); recomendable endurecerlo en el DNS cuando termine la validación."
+      },
+      "statuses": {
+        "DRAFT": "Borrador",
+        "QUEUED": "En envío",
+        "COMPLETED": "Completada",
+        "CANCELLED": "Cancelada"
+      },
+      "list": {
+        "caption": "Campañas de correo",
+        "name": "Campaña",
+        "status": "Estado",
+        "audience": "Destinatarios",
+        "progress": "Enviados / omitidos / fallidos",
+        "createdAt": "Creada",
+        "actions": "Acciones",
+        "empty": "Todavía no hay campañas creadas.",
+        "loading": "Cargando campañas…",
+        "launch": "Lanzar campaña",
+        "launchConfirm": "¿Lanzar «{name}» ahora a los clientes elegibles con consentimiento?",
+        "launchConfirmYes": "Sí, lanzar ahora",
+        "cancel": "Cancelar",
+        "cancelConfirm": "¿Cancelar la campaña «{name}»?",
+        "cancelConfirmYes": "Sí, cancelar",
+        "keep": "Volver",
+        "working": "Procesando…",
+        "launched": "Campaña en cola de envío para {count} destinatarios.",
+        "cancelled": "Campaña cancelada."
+      },
+      "form": {
+        "title": "Nueva campaña (borrador)",
+        "nameLabel": "Nombre interno",
+        "nameDescription": "Nombre corto para identificar la campaña en el panel (3 a 80 caracteres).",
+        "nameExample": "Temporada de montaña diciembre",
+        "tagLabel": "Etiqueta CRM (opcional)",
+        "allTags": "Todas las etiquetas",
+        "segmentLabel": "Segmento (opcional)",
+        "allSegments": "Todos los segmentos",
+        "subjectEsLabel": "Asunto (español)",
+        "subjectEsDescription": "Línea de asunto para clientes en español (3 a 140 caracteres).",
+        "subjectEsExample": "Nuevas mochilas de senderismo en Yēkora",
+        "bodyEsLabel": "Mensaje (español)",
+        "bodyEsDescription": "Texto del correo en español (10 a 4000 caracteres). Separa párrafos con una línea en blanco.",
+        "bodyEsExample": "Ya llegó la nueva colección de mochilas ligeras para rutas de un día.",
+        "subjectEnLabel": "Asunto (inglés)",
+        "subjectEnDescription": "Línea de asunto para clientes en inglés (3 a 140 caracteres).",
+        "subjectEnExample": "New hiking backpacks at Yēkora",
+        "bodyEnLabel": "Mensaje (inglés)",
+        "bodyEnDescription": "Texto del correo en inglés (10 a 4000 caracteres). Separa párrafos con una línea en blanco.",
+        "bodyEnExample": "Our new lightweight daypack collection is now available.",
+        "ctaUrlLabel": "Enlace del botón (opcional)",
+        "ctaUrlDescription": "Dirección dentro de https://yekora.mx/ a la que lleva el botón. Déjalo vacío si no lleva botón.",
+        "ctaUrlExample": "https://yekora.mx/catalogo/",
+        "ctaLabelEsLabel": "Texto del botón (español, opcional)",
+        "ctaLabelEsDescription": "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
+        "ctaLabelEsExample": "Ver catálogo",
+        "ctaLabelEnLabel": "Texto del botón (inglés, opcional)",
+        "ctaLabelEnDescription": "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
+        "ctaLabelEnExample": "Browse catalog",
+        "previewAudience": "Calcular audiencia",
+        "audienceResult": "Audiencia elegible actual: {count} clientes con consentimiento.",
+        "saveDraft": "Guardar borrador",
+        "saved": "Borrador guardado."
+      },
+      "errors": {
+        "CAMPAIGN_NOT_FOUND": "No encontramos esa campaña.",
+        "CAMPAIGN_STATUS_CONFLICT": "La campaña ya no está en un estado que permita esa acción.",
+        "CAMPAIGN_AUDIENCE_OUT_OF_RANGE": "La audiencia elegible debe tener entre 1 y 500 clientes con consentimiento vigente.",
+        "CAMPAIGN_DAILY_QUOTA": "La campaña excede el cupo diario disponible del buzón SMTP (1000 envíos en 24 h, con 300 reservados para correos de pedidos). Espera o segmenta una audiencia menor.",
+        "CRM_TAG_NOT_FOUND": "La etiqueta seleccionada no existe o está inactiva.",
+        "CAMPAIGN_PAYLOAD_INVALID": "Revisa los campos obligatorios y que el enlace pertenezca a https://yekora.mx/.",
+        "MAIL_UNAVAILABLE": "El servidor de correo SMTP no está configurado en este entorno.",
+        "PERMISSION_DENIED": "Tu cuenta no tiene permiso para operar campañas de correo.",
+        "SECOND_FACTOR_REQUIRED": "Activa la verificación en dos pasos para abrir campañas.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+        "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        "offline": "Parece que no tienes conexión.",
+        "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
+        "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
+        "unknown": "Algo falló. Inténtalo de nuevo."
+      }
     }
   },
   "breadcrumbs": {
@@ -3007,5 +3108,17 @@
     "cart": "Mochila",
     "checkout": "Pago",
     "about": "Nosotros"
+  },
+  "unsubscribe": {
+    "title": "Dejar de recibir correos comerciales",
+    "intro": "Al confirmar, desactivaremos el envío de campañas y promociones de Yēkora a tu correo. Seguirás recibiendo los correos esenciales de tus pedidos y seguridad de cuenta.",
+    "confirm": "Confirmar baja de correos comerciales",
+    "working": "Actualizando preferencia…",
+    "done": "Listo. Ya no recibirás correos comerciales de Yēkora.",
+    "missingToken": "Este enlace de baja está incompleto. Puedes cambiar tu preferencia en cualquier momento desde Mi cuenta › Privacidad.",
+    "invalidToken": "Este enlace de baja no es válido o ya venció. Puedes cambiar tu preferencia desde Mi cuenta › Privacidad.",
+    "unavailable": "No pudimos actualizar tu preferencia en este momento. Inténtalo de nuevo en unos minutos.",
+    "backHome": "Volver a la tienda",
+    "privacyLink": "Ir a Mi cuenta › Privacidad"
   }
 }

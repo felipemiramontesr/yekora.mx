@@ -42,6 +42,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
         'inventory:read',
         'pricing:read',
         'crm:read',
+        'campaigns:read',
       ],
     });
     expect(screen.getByRole('heading', { name: texts.title })).toBeTruthy();
@@ -50,7 +51,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       expect(screen.getByText(card.name)).toBeTruthy();
       expect(screen.getByText(card.description)).toBeTruthy();
     }
-    expect(screen.getAllByText(texts.open)).toHaveLength(10);
+    expect(screen.getAllByText(texts.open)).toHaveLength(11);
   });
 
   it.each([
@@ -77,6 +78,11 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       ['Precios y promociones'],
     ],
     ['crm:read', { ...none, permissions: ['crm:read'] }, ['Clientes (CRM)']],
+    [
+      'campaigns:read',
+      { ...none, permissions: ['campaigns:read'] },
+      ['Campañas de correo'],
+    ],
     ['pos:sell', { ...none, permissions: ['pos:sell'] }, ['Punto de venta']],
     ['pos:shift', { ...none, permissions: ['pos:shift'] }, ['Punto de venta']],
     [

@@ -7,6 +7,7 @@ import {
   BadgePercent,
   Boxes,
   Contact,
+  Megaphone,
   RotateCcw,
   ScanBarcode,
   ShieldCheck,
@@ -30,6 +31,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   inventory: Boxes,
   pricing: BadgePercent,
   crm: Contact,
+  campaigns: Megaphone,
 };
 
 /** The view a card opens. */

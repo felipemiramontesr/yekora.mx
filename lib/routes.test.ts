@@ -109,6 +109,11 @@ describe('routes', () => {
       'Política de cookies | YĒKORA'
     );
     expect(pageMetadata('catalog', 'en').title).toBe('Catalog | YĒKORA');
+    // FC 088: the page of the unsubscribe link, in both languages.
+    expect(pageMetadata('unsubscribe', 'en').title).toBe(
+      'Unsubscribe from marketing e-mails | YĒKORA'
+    );
+    expect(translatePath('/desuscribir/', 'en')).toBe('/en/unsubscribe/');
   });
 
   it('builds site metadata with the absolute base URL', () => {

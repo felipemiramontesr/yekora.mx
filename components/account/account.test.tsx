@@ -45,6 +45,7 @@ import { readShift } from '@/lib/api/posClient';
 import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
 import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
+import { listCampaigns, readDeliverability } from '@/lib/api/campaignsClient';
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
@@ -150,6 +151,10 @@ vi.mock('@/lib/api/pricingClient', () => ({
 vi.mock('@/lib/api/crmClient', () => ({
   listCustomers: vi.fn(),
   listCrmTags: vi.fn(),
+}));
+vi.mock('@/lib/api/campaignsClient', () => ({
+  listCampaigns: vi.fn(),
+  readDeliverability: vi.fn(),
 }));
 vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
@@ -2148,6 +2153,31 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     fireEvent.click(screen.getByRole('tab', { name: account.crm.tabs.tags }));
     expect(await screen.findByText(account.crm.tags.empty)).toBeTruthy();
     expect(screen.queryByLabelText(account.crm.tags.slugLabel)).toBeNull();
+  });
+
+  it('opens /campanas/ under Administración with campaigns:read, read-only without campaigns:write (FC 088 T2.7)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/campanas/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'campaigns:read'] })
+    );
+    vi.mocked(listCampaigns).mockResolvedValue(
+      ok({ items: [], nextCursor: null, hasMore: false, limit: 50 })
+    );
+    vi.mocked(readDeliverability).mockResolvedValue({
+      ok: false,
+      reason: 'timeout',
+    });
+    renderApp();
+    await screen.findByText(account.campaigns.list.empty, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.nav.campaigns, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    expect(
+      screen.queryByLabelText(account.campaigns.form.nameLabel)
+    ).toBeNull();
   });
 
   it('shows an account without the permission its orders instead', async () => {

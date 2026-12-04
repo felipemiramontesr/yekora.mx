@@ -41,6 +41,8 @@ const ROUTE_MAP = {
   // Account area and panel (FC 028 F2): one client-rendered page per language; its sub-paths
   // (an order) fall back to it in public/.htaccess. noindex: private.
   account: { 'es-MX': '/cuenta/', en: '/en/account/' },
+  // The unsubscribe link of a campaign mail (FC 088); noindex: it only acts on a token.
+  unsubscribe: { 'es-MX': '/desuscribir/', en: '/en/unsubscribe/' },
 } as const satisfies Record<string, Record<Locale, string>>;
 
 /** A page that exists in every language (key of the route map). */
@@ -132,6 +134,7 @@ function pageTitle(messages: Messages, page: Page): string {
   if (page === 'checkoutCancel')
     return messages.checkout.return.cancel.metaTitle;
   if (page === 'account') return messages.account.metaTitle;
+  if (page === 'unsubscribe') return `${messages.unsubscribe.title} | YĒKORA`;
   return messages.legal[page].metaTitle;
 }
 

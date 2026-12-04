@@ -164,6 +164,8 @@ const USERS: Record<Persona, object> = {
       'pricing:write',
       'crm:read',
       'crm:write',
+      'campaigns:read',
+      'campaigns:write',
     ],
   },
 };
@@ -988,6 +990,7 @@ export async function mockAccountApi(
   const inventory = newInventory();
   const pricing: Pricing = { coupons: [], answered: new Map() };
   const crm = newCrm();
+  const campaigns: Campaigns = { rows: [], answered: new Map() };
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
@@ -1094,6 +1097,7 @@ export async function mockAccountApi(
         ['/v1/admin/inventory/', () => answerInventory(route, inventory)],
         ['/v1/admin/pricing/', () => answerPricing(route, pricing)],
         ['/v1/admin/crm/', () => answerCrm(route, crm)],
+        ['/v1/admin/campaigns', () => answerCampaigns(route, campaigns)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
       if (found) {
@@ -1962,6 +1966,108 @@ function answerCrm(route: Route, crm: Crm) {
     return problem(route, answer.status, answer.body);
   }
   crm.answered.set(key, answer);
+  return json(route, answer.status, answer.body);
+}
+
+/** The emulated campaigns (FC 088): what was drafted, and the keys already answered. */
+interface Campaigns {
+  rows: Record<string, unknown>[];
+  answered: Map<string, { status: number; body: unknown }>;
+}
+
+/** The customers the emulated audience reaches: Ana is the one who accepts campaign mail. */
+const CAMPAIGN_AUDIENCE = 1;
+
+/** A draft, launched or cancelled, as the console asks it of the emulated API. */
+function campaignWrite(
+  campaigns: Campaigns,
+  path: string,
+  request: Request
+): { status: number; body: unknown } {
+  if (path === '/v1/admin/campaigns') {
+    const row = {
+      ctaLabelEs: null,
+      ctaLabelEn: null,
+      ctaUrl: null,
+      targetTagId: null,
+      targetSegment: null,
+      ...(request.postDataJSON() as Record<string, unknown>),
+      id: campaigns.rows.length + 1,
+      status: 'DRAFT',
+      recipientCount: 0,
+      sentCount: 0,
+      failedCount: 0,
+      skippedOptOutCount: 0,
+      createdAt: new Date().toISOString(),
+      launchedAt: null,
+    };
+    campaigns.rows.unshift(row);
+    return { status: 201, body: row };
+  }
+  const [, id, action] =
+    /^\/v1\/admin\/campaigns\/(\d+)\/(launch|cancel)$/.exec(path) ?? [];
+  const row = campaigns.rows.find((entry) => entry.id === Number(id));
+  if (row === undefined) return { status: 404, body: 'CAMPAIGN_NOT_FOUND' };
+  const allowed =
+    action === 'launch'
+      ? row.status === 'DRAFT'
+      : row.status === 'DRAFT' || row.status === 'QUEUED';
+  if (!allowed) return { status: 409, body: 'CAMPAIGN_STATUS_CONFLICT' };
+  Object.assign(
+    row,
+    action === 'launch'
+      ? {
+          status: 'QUEUED',
+          recipientCount: CAMPAIGN_AUDIENCE,
+          launchedAt: new Date().toISOString(),
+        }
+      : { status: 'CANCELLED' }
+  );
+  return { status: 200, body: row };
+}
+
+/**
+ * Answers `/v1/admin/campaigns` (FC 088): the list, the health of the domain (ready, with a DMARC
+ * that only monitors), the audience estimate, and the writes with their Idempotency-Key. A DELETE
+ * is refused as the API refuses it.
+ */
+function answerCampaigns(route: Route, campaigns: Campaigns) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  if (request.method() === 'DELETE') {
+    return problem(route, 405, 'CAMPAIGN_DELETE_FORBIDDEN');
+  }
+  if (path === '/v1/admin/campaigns/deliverability') {
+    return json(route, 200, {
+      domain: 'yekora.mx',
+      ready: true,
+      spf: { status: 'ok' },
+      dkim: {
+        status: 'ok',
+        selectors: ['hostingermail-a', 'hostingermail-b', 'hostingermail-c'],
+      },
+      dmarc: { status: 'ok', policy: 'none' },
+    });
+  }
+  if (path === '/v1/admin/campaigns/audience-preview') {
+    return json(route, 200, { eligibleCount: CAMPAIGN_AUDIENCE });
+  }
+  if (request.method() === 'GET') {
+    return json(route, 200, {
+      items: campaigns.rows,
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
+  }
+  const key = request.headers()['idempotency-key'];
+  if (!key) return problem(route, 400, 'IDEMP_KEY_INVALID');
+  const answer =
+    campaigns.answered.get(key) ?? campaignWrite(campaigns, path, request);
+  if (typeof answer.body === 'string') {
+    return problem(route, answer.status, answer.body);
+  }
+  campaigns.answered.set(key, answer);
   return json(route, answer.status, answer.body);
 }
 

@@ -26,6 +26,8 @@
  * - `{area}promociones/` scheduled offers and discount coupons (FC 085, `pricing:read`);
  * - `{area}clientes/` the CRM: the customers, their 360° card, the staff's notes and the tags
  *   (FC 087, `crm:read`);
+ * - `{area}campanas/` the e-mail campaigns and the health of the sending domain (FC 088,
+ *   `campaigns:read`);
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
  *   rate of each state. The sub-path is the same in both languages.
  *
@@ -55,6 +57,7 @@ export interface AccountView {
     | 'inventory'
     | 'pricing'
     | 'crm'
+    | 'campaigns'
     | 'shipping';
   /** The open order, or null for the list. */
   orderNumber: string | null;
@@ -80,6 +83,7 @@ export const ACCOUNT_SEGMENTS = {
   inventory: 'inventario',
   pricing: 'promociones',
   crm: 'clientes',
+  campaigns: 'campanas',
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',

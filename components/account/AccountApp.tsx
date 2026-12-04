@@ -200,6 +200,25 @@ const CrmConsole = dynamic<{
 );
 
 /**
+ * The e-mail campaigns and the health of the sending domain, in their own chunk (FC 088): only an
+ * account with `campaigns:read` opens them.
+ */
+const CampaignsConsole = dynamic<{
+  texts: Messages['account']['campaigns'];
+  segments: Messages['account']['crm']['segments'];
+  pager: Messages['account']['cursorPager'];
+  exampleLabel: string;
+  locale: Locale;
+  canWrite: boolean;
+}>(
+  () =>
+    import('./AccountCampaignsConsole').then(
+      (module) => module.AccountCampaignsConsole
+    ),
+  { ssr: false }
+);
+
+/**
  * The shipping console, in its own chunk (FC 061): only an account with `shipping:manage` opens
  * it, so nobody else downloads it with `/cuenta/`.
  */
@@ -517,6 +536,7 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
   if (view.tab === 'inventory') return cards.inventory.name;
   if (view.tab === 'pricing') return cards.pricing.name;
   if (view.tab === 'crm') return texts.nav.crm;
+  if (view.tab === 'campaigns') return texts.nav.campaigns;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -597,6 +617,7 @@ function Dashboard({
     tab === 'inventory' ||
     tab === 'pricing' ||
     tab === 'crm' ||
+    tab === 'campaigns' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -758,6 +779,16 @@ function Dashboard({
           exampleLabel={texts.account.catalog.exampleLabel}
           locale={locale}
           canWrite={user.permissions.includes('crm:write')}
+        />
+      )}
+      {tab === 'campaigns' && (
+        <CampaignsConsole
+          texts={texts.account.campaigns}
+          segments={texts.account.crm.segments}
+          pager={texts.account.cursorPager}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          locale={locale}
+          canWrite={user.permissions.includes('campaigns:write')}
         />
       )}
       {tab === 'shipping' && (

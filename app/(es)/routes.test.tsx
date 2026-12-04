@@ -35,6 +35,7 @@ import Shipping, {
   metadata as ShippingMeta,
 } from './envios-y-devoluciones/page';
 import Offline, { metadata as OfflineMeta } from './offline/page';
+import Unsubscribe, { metadata as UnsubscribeMeta } from './desuscribir/page';
 
 describe('es-MX routes', () => {
   it('root layout declares lang="es-MX" and the site metadata', () => {
@@ -145,6 +146,14 @@ describe('es-MX routes', () => {
       expect(html).toContain('Consultando tu pedido');
     }
   );
+
+  it('the unsubscribe page is never indexed and prerenders without acting (FC 088)', () => {
+    expect(UnsubscribeMeta.alternates?.canonical).toBe('/desuscribir/');
+    expect(UnsubscribeMeta.robots).toEqual({ index: false, follow: false });
+    const html = renderToStaticMarkup(<Unsubscribe />);
+    expect(html).toContain('Dejar de recibir correos comerciales');
+    expect(html).not.toContain('Confirmar baja');
+  });
 
   it('product pages exist only for the snapshot slugs (static export)', () => {
     expect(ProductPage.dynamicParams).toBe(false);
