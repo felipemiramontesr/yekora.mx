@@ -20,9 +20,9 @@ var __commonJS = (cb, mod) => function __require() {
     throw mod = 0, e;
   }
 };
-var __export = (target, all) => {
+var __export = (target2, all) => {
   for (var name2 in all)
-    __defProp(target, name2, { get: all[name2], enumerable: true });
+    __defProp(target2, name2, { get: all[name2], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -32,12 +32,12 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+var __toESM = (mod, isNodeMode, target2) => (target2 = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
   // compatible transform (i.e. "__esModule" has not been set), then set
   // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target2, "default", { value: mod, enumerable: true }) : target2,
   mod
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
@@ -11290,8 +11290,8 @@ var require_atomic_sleep = __commonJS({
           }
           throw RangeError("sleep: ms must be a number that is greater than 0 but less than Infinity");
         }
-        const target = Date.now() + Number(ms);
-        while (target > Date.now()) {
+        const target2 = Date.now() + Number(ms);
+        while (target2 > Date.now()) {
         }
       };
       module2.exports = sleep2;
@@ -12786,12 +12786,12 @@ var require_transport = __commonJS({
       let usesMultistream = false;
       const callers = typeof caller === "string" ? [caller] : caller;
       const bundlerOverrides = typeof globalThis === "object" && Object.prototype.hasOwnProperty.call(globalThis, "__bundlerPathsOverrides") && globalThis.__bundlerPathsOverrides && typeof globalThis.__bundlerPathsOverrides === "object" ? globalThis.__bundlerPathsOverrides : /* @__PURE__ */ Object.create(null);
-      let target = fullOptions.target;
-      if (target && targets) {
+      let target2 = fullOptions.target;
+      if (target2 && targets) {
         throw new Error("only one of target or targets can be specified");
       }
       if (targets) {
-        target = bundlerOverrides["pino-worker"] || join(__dirname, "worker.js");
+        target2 = bundlerOverrides["pino-worker"] || join(__dirname, "worker.js");
         options.targets = targets.filter((dest) => dest.target).map((dest) => {
           return {
             ...dest,
@@ -12812,7 +12812,7 @@ var require_transport = __commonJS({
         const pipelinesHaveLevel = options.pipelines.some((p) => p.some((t) => t.level != null));
         usesMultistream = options.targets.length + options.pipelines.length > 1 || targetsHaveLevel || pipelinesHaveLevel;
       } else if (pipeline3) {
-        target = bundlerOverrides["pino-worker"] || join(__dirname, "worker.js");
+        target2 = bundlerOverrides["pino-worker"] || join(__dirname, "worker.js");
         options.pipelines = [pipeline3.map((dest) => {
           return {
             ...dest,
@@ -12827,8 +12827,8 @@ var require_transport = __commonJS({
         options.dedupe = dedupe;
       }
       options.pinoWillSendConfig = true;
-      const name2 = targets || pipeline3 ? "pino.transport" : target;
-      const stream = buildStream(fixTarget(target), options, worker, sync, name2);
+      const name2 = targets || pipeline3 ? "pino.transport" : target2;
+      const stream = buildStream(fixTarget(target2), options, worker, sync, name2);
       if (usesMultistream) {
         stream[transportUsesMultistreamSym] = true;
       }
@@ -22150,58 +22150,58 @@ var require_fast_uri = __commonJS({
       return serialize(resolved, schemelessOptions);
     }
     function resolveComponent(base2, relative, options, skipNormalization) {
-      const target = {};
+      const target2 = {};
       if (!skipNormalization) {
         base2 = parse4(serialize(base2, options), options);
         relative = parse4(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+        target2.scheme = relative.scheme;
+        target2.userinfo = relative.userinfo;
+        target2.host = relative.host;
+        target2.port = relative.port;
+        target2.path = removeDotSegments(relative.path || "");
+        target2.query = relative.query;
       } else {
         if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+          target2.userinfo = relative.userinfo;
+          target2.host = relative.host;
+          target2.port = relative.port;
+          target2.path = removeDotSegments(relative.path || "");
+          target2.query = relative.query;
         } else {
           if (!relative.path) {
-            target.path = base2.path;
+            target2.path = base2.path;
             if (relative.query !== void 0) {
-              target.query = relative.query;
+              target2.query = relative.query;
             } else {
-              target.query = base2.query;
+              target2.query = base2.query;
             }
           } else {
             if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+              target2.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base2.userinfo !== void 0 || base2.host !== void 0 || base2.port !== void 0;
               if (baseHasAuthority && !base2.path) {
-                target.path = "/" + relative.path;
+                target2.path = "/" + relative.path;
               } else if (!base2.path) {
-                target.path = relative.path;
+                target2.path = relative.path;
               } else {
-                target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
+                target2.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base2.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target2.path = base2.scheme === void 0 && !baseHasAuthority && target2.path[0] !== "/" ? removeDotSegmentsRelative(target2.path) : removeDotSegments(target2.path);
             }
-            target.query = relative.query;
+            target2.query = relative.query;
           }
-          target.userinfo = base2.userinfo;
-          target.host = base2.host;
-          target.port = base2.port;
+          target2.userinfo = base2.userinfo;
+          target2.host = base2.host;
+          target2.port = base2.port;
         }
-        target.scheme = base2.scheme;
+        target2.scheme = base2.scheme;
       }
-      target.fragment = relative.fragment;
-      return target;
+      target2.fragment = relative.fragment;
+      return target2;
     }
     function equal(uriA, uriB, options) {
       const normalizedA = normalizeComparableURI(uriA, options);
@@ -27985,66 +27985,66 @@ var require_fast_uri2 = __commonJS({
       }
       return serialize(resolved, schemelessOptions);
     }
-    function copyHost(target, source) {
-      target.host = source.host;
+    function copyHost(target2, source) {
+      target2.host = source.host;
       if (source.ipv6Zone !== void 0) {
-        target.ipv6Zone = source.ipv6Zone;
+        target2.ipv6Zone = source.ipv6Zone;
       }
     }
     function resolveComponent(base2, relative, options, skipNormalization) {
-      const target = {};
+      const target2 = {};
       if (!skipNormalization) {
         base2 = parse4(serialize(base2, options), options);
         relative = parse4(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        copyHost(target, relative);
-        target.port = relative.port;
+        target2.scheme = relative.scheme;
+        target2.userinfo = relative.userinfo;
+        copyHost(target2, relative);
+        target2.port = relative.port;
         const relativeSchemeHandler = getSchemeHandler(relative.scheme);
-        target.path = relativeSchemeHandler && relativeSchemeHandler.absolutePath ? relative.path || "" : removeDotSegments(relative.path || "");
-        target.query = relative.query;
+        target2.path = relativeSchemeHandler && relativeSchemeHandler.absolutePath ? relative.path || "" : removeDotSegments(relative.path || "");
+        target2.query = relative.query;
       } else {
         if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          copyHost(target, relative);
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+          target2.userinfo = relative.userinfo;
+          copyHost(target2, relative);
+          target2.port = relative.port;
+          target2.path = removeDotSegments(relative.path || "");
+          target2.query = relative.query;
         } else {
           if (!relative.path) {
-            target.path = base2.path;
+            target2.path = base2.path;
             if (relative.query !== void 0) {
-              target.query = relative.query;
+              target2.query = relative.query;
             } else {
-              target.query = base2.query;
+              target2.query = base2.query;
             }
           } else {
             if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+              target2.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base2.userinfo !== void 0 || base2.host !== void 0 || base2.port !== void 0;
               if (baseHasAuthority && !base2.path) {
-                target.path = "/" + relative.path;
+                target2.path = "/" + relative.path;
               } else if (!base2.path) {
-                target.path = relative.path;
+                target2.path = relative.path;
               } else {
-                target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
+                target2.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base2.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target2.path = base2.scheme === void 0 && !baseHasAuthority && target2.path[0] !== "/" ? removeDotSegmentsRelative(target2.path) : removeDotSegments(target2.path);
             }
-            target.query = relative.query;
+            target2.query = relative.query;
           }
-          target.userinfo = base2.userinfo;
-          copyHost(target, base2);
-          target.port = base2.port;
+          target2.userinfo = base2.userinfo;
+          copyHost(target2, base2);
+          target2.port = base2.port;
         }
-        target.scheme = base2.scheme;
+        target2.scheme = base2.scheme;
       }
-      target.fragment = relative.fragment;
-      return target;
+      target2.fragment = relative.fragment;
+      return target2;
     }
     function equal(uriA, uriB, options) {
       const normalizedA = normalizeComparableURI(uriA, options);
@@ -32445,58 +32445,58 @@ var require_fast_uri3 = __commonJS({
       return serialize(resolved, schemelessOptions);
     }
     function resolveComponent(base2, relative, options, skipNormalization) {
-      const target = {};
+      const target2 = {};
       if (!skipNormalization) {
         base2 = parse4(serialize(base2, options), options);
         relative = parse4(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+        target2.scheme = relative.scheme;
+        target2.userinfo = relative.userinfo;
+        target2.host = relative.host;
+        target2.port = relative.port;
+        target2.path = removeDotSegments(relative.path || "");
+        target2.query = relative.query;
       } else {
         if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+          target2.userinfo = relative.userinfo;
+          target2.host = relative.host;
+          target2.port = relative.port;
+          target2.path = removeDotSegments(relative.path || "");
+          target2.query = relative.query;
         } else {
           if (!relative.path) {
-            target.path = base2.path;
+            target2.path = base2.path;
             if (relative.query !== void 0) {
-              target.query = relative.query;
+              target2.query = relative.query;
             } else {
-              target.query = base2.query;
+              target2.query = base2.query;
             }
           } else {
             if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+              target2.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base2.userinfo !== void 0 || base2.host !== void 0 || base2.port !== void 0;
               if (baseHasAuthority && !base2.path) {
-                target.path = "/" + relative.path;
+                target2.path = "/" + relative.path;
               } else if (!base2.path) {
-                target.path = relative.path;
+                target2.path = relative.path;
               } else {
-                target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
+                target2.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base2.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target2.path = base2.scheme === void 0 && !baseHasAuthority && target2.path[0] !== "/" ? removeDotSegmentsRelative(target2.path) : removeDotSegments(target2.path);
             }
-            target.query = relative.query;
+            target2.query = relative.query;
           }
-          target.userinfo = base2.userinfo;
-          target.host = base2.host;
-          target.port = base2.port;
+          target2.userinfo = base2.userinfo;
+          target2.host = base2.host;
+          target2.port = base2.port;
         }
-        target.scheme = base2.scheme;
+        target2.scheme = base2.scheme;
       }
-      target.fragment = relative.fragment;
-      return target;
+      target2.fragment = relative.fragment;
+      return target2;
     }
     function equal(uriA, uriB, options) {
       const normalizedA = normalizeComparableURI(uriA, options);
@@ -39997,58 +39997,58 @@ var require_fast_uri4 = __commonJS({
       return serialize(resolved, schemelessOptions);
     }
     function resolveComponent(base2, relative, options, skipNormalization) {
-      const target = {};
+      const target2 = {};
       if (!skipNormalization) {
         base2 = parse4(serialize(base2, options), options);
         relative = parse4(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+        target2.scheme = relative.scheme;
+        target2.userinfo = relative.userinfo;
+        target2.host = relative.host;
+        target2.port = relative.port;
+        target2.path = removeDotSegments(relative.path || "");
+        target2.query = relative.query;
       } else {
         if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+          target2.userinfo = relative.userinfo;
+          target2.host = relative.host;
+          target2.port = relative.port;
+          target2.path = removeDotSegments(relative.path || "");
+          target2.query = relative.query;
         } else {
           if (!relative.path) {
-            target.path = base2.path;
+            target2.path = base2.path;
             if (relative.query !== void 0) {
-              target.query = relative.query;
+              target2.query = relative.query;
             } else {
-              target.query = base2.query;
+              target2.query = base2.query;
             }
           } else {
             if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+              target2.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base2.userinfo !== void 0 || base2.host !== void 0 || base2.port !== void 0;
               if (baseHasAuthority && !base2.path) {
-                target.path = "/" + relative.path;
+                target2.path = "/" + relative.path;
               } else if (!base2.path) {
-                target.path = relative.path;
+                target2.path = relative.path;
               } else {
-                target.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
+                target2.path = base2.path.slice(0, base2.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base2.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target2.path = base2.scheme === void 0 && !baseHasAuthority && target2.path[0] !== "/" ? removeDotSegmentsRelative(target2.path) : removeDotSegments(target2.path);
             }
-            target.query = relative.query;
+            target2.query = relative.query;
           }
-          target.userinfo = base2.userinfo;
-          target.host = base2.host;
-          target.port = base2.port;
+          target2.userinfo = base2.userinfo;
+          target2.host = base2.host;
+          target2.port = base2.port;
         }
-        target.scheme = base2.scheme;
+        target2.scheme = base2.scheme;
       }
-      target.fragment = relative.fragment;
-      return target;
+      target2.fragment = relative.fragment;
+      return target2;
     }
     function equal(uriA, uriB, options) {
       const normalizedA = normalizeComparableURI(uriA, options);
@@ -49815,19 +49815,19 @@ var require_sets_lookup = __commonJS({
     var Sets = __importStar(require_sets());
     var types_1 = require_types6();
     function setToLookup(tokens) {
-      let lookup = {};
+      let lookup2 = {};
       let len = 0;
       for (const token of tokens) {
         if (token.type === types_1.types.CHAR) {
-          lookup[token.value] = true;
+          lookup2[token.value] = true;
         }
         if (token.type === types_1.types.RANGE) {
-          lookup[`${token.from}-${token.to}`] = true;
+          lookup2[`${token.from}-${token.to}`] = true;
         }
         len += 1;
       }
       return {
-        lookup: () => Object.assign({}, lookup),
+        lookup: () => Object.assign({}, lookup2),
         len
       };
     }
@@ -49887,11 +49887,11 @@ var require_write_set_tokens = __commonJS({
     function setChar(charCode) {
       return charCode === 94 ? "\\^" : charCode === 92 ? "\\\\" : charCode === 93 ? "\\]" : charCode === 45 ? "\\-" : String.fromCharCode(charCode);
     }
-    function isSameSet(set2, { lookup, len }) {
+    function isSameSet(set2, { lookup: lookup2, len }) {
       if (len !== set2.length) {
         return false;
       }
-      const map3 = lookup();
+      const map3 = lookup2();
       for (const elem of set2) {
         if (elem.type === types_1.types.SET) {
           return false;
@@ -50796,10 +50796,10 @@ var require_compiler = __commonJS({
       });
     }
     var TreeCompiler = class {
-      constructor(router, raw, target = "find") {
+      constructor(router, raw, target2 = "find") {
         this.router = router;
         this.raw = raw;
-        this.lookup = target === "lookup";
+        this.lookup = target2 === "lookup";
         this.constNames = [];
         this.constValues = [];
         this.functions = [];
@@ -52011,7 +52011,7 @@ var require_find_my_way = __commonJS({
       const newRoutes = this.routes.filter(predicate);
       this._rebuild(newRoutes);
     };
-    Router.prototype.lookup = function lookup(req, res, ctx, done) {
+    Router.prototype.lookup = function lookup2(req, res, ctx, done) {
       if (typeof ctx === "function") {
         done = ctx;
         ctx = void 0;
@@ -53249,25 +53249,25 @@ var require_deepmerge = __commonJS({
         }
         return result;
       }
-      function cloneObject(target) {
+      function cloneObject(target2) {
         const result = {};
-        if (cloneProtoObject && Object.getPrototypeOf(target) !== JSON_PROTO) {
-          return cloneProtoObject(target);
+        if (cloneProtoObject && Object.getPrototypeOf(target2) !== JSON_PROTO) {
+          return cloneProtoObject(target2);
         }
-        const targetKeys = getKeys(target);
+        const targetKeys = getKeys(target2);
         let i, il, key;
         for (i = 0, il = targetKeys.length; i < il; ++i) {
-          isNotPrototypeKey(key = targetKeys[i]) && (result[key] = clone2(target[key]));
+          isNotPrototypeKey(key = targetKeys[i]) && (result[key] = clone2(target2[key]));
         }
         return result;
       }
-      function concatArrays(target, source) {
-        const tl = target.length;
+      function concatArrays(target2, source) {
+        const tl = target2.length;
         const sl = source.length;
         let i = 0;
         const result = new Array(tl + sl);
         for (i; i < tl; ++i) {
-          result[i] = clone2(target[i]);
+          result[i] = clone2(target2[i]);
         }
         for (i = 0; i < sl; ++i) {
           result[i + tl] = clone2(source[i]);
@@ -53294,24 +53294,24 @@ var require_deepmerge = __commonJS({
       function clone2(entry) {
         return isMergeableObject(entry) ? Array.isArray(entry) ? cloneArray(entry) : cloneObject(entry) : entry;
       }
-      function mergeObject(target, source) {
+      function mergeObject(target2, source) {
         const result = {};
-        const targetKeys = getKeys(target);
+        const targetKeys = getKeys(target2);
         const sourceKeys = getKeys(source);
         let i, il, key;
         for (i = 0, il = targetKeys.length; i < il; ++i) {
-          isNotPrototypeKey(key = targetKeys[i]) && sourceKeys.indexOf(key) === -1 && (result[key] = clone2(target[key]));
+          isNotPrototypeKey(key = targetKeys[i]) && sourceKeys.indexOf(key) === -1 && (result[key] = clone2(target2[key]));
         }
         for (i = 0, il = sourceKeys.length; i < il; ++i) {
           if (!isNotPrototypeKey(key = sourceKeys[i])) {
             continue;
           }
-          if (key in target) {
+          if (key in target2) {
             if (targetKeys.indexOf(key) !== -1) {
               if (cloneProtoObject && isMergeableObject(source[key]) && Object.getPrototypeOf(source[key]) !== JSON_PROTO) {
                 result[key] = cloneProtoObject(source[key]);
               } else {
-                result[key] = _deepmerge(target[key], source[key]);
+                result[key] = _deepmerge(target2[key], source[key]);
               }
             }
           } else {
@@ -53323,22 +53323,22 @@ var require_deepmerge = __commonJS({
         }
         return result;
       }
-      function _deepmerge(target, source) {
+      function _deepmerge(target2, source) {
         if (onlyDefinedProperties && typeof source === "undefined") {
-          return clone2(target);
+          return clone2(target2);
         }
         const sourceIsArray = Array.isArray(source);
-        const targetIsArray = Array.isArray(target);
+        const targetIsArray = Array.isArray(target2);
         if (isPrimitive(source)) {
           return source;
-        } else if (!isMergeableObject(target)) {
+        } else if (!isMergeableObject(target2)) {
           return clone2(source);
         } else if (sourceIsArray && targetIsArray) {
-          return mergeArray(target, source);
+          return mergeArray(target2, source);
         } else if (sourceIsArray !== targetIsArray) {
           return clone2(source);
         } else {
-          return mergeObject(target, source);
+          return mergeObject(target2, source);
         }
       }
       function _deepmergeAll() {
@@ -65020,10 +65020,10 @@ var require_merge_exports = __commonJS({
   "../../node_modules/iconv-lite/lib/helpers/merge-exports.js"(exports2, module2) {
     "use strict";
     var hasOwn2 = typeof Object.hasOwn === "undefined" ? Function.call.bind(Object.prototype.hasOwnProperty) : Object.hasOwn;
-    function mergeModules(target, module3) {
+    function mergeModules(target2, module3) {
       for (var key in module3) {
         if (hasOwn2(module3, key)) {
-          target[key] = module3[key];
+          target2[key] = module3[key];
         }
       }
     }
@@ -71752,9 +71752,9 @@ var require_typed_parameter = __commonJS({
       types[name2] = factory;
     }
     types.NULL = () => new TypedParameter(Types.NULL, null, false);
-    for (const [alias, target] of Object.entries(ALIASES)) {
-      if (types[target] && !types[alias]) {
-        types[alias] = types[target];
+    for (const [alias, target2] of Object.entries(ALIASES)) {
+      if (types[target2] && !types[alias]) {
+        types[alias] = types[target2];
       }
     }
     module2.exports = {
@@ -78169,21 +78169,21 @@ var require_prepared_statement_info = __commonJS({
 var require_inherit_events = __commonJS({
   "../../node_modules/mysql2/lib/promise/inherit_events.js"(exports2, module2) {
     "use strict";
-    function inheritEvents(source, target, events) {
+    function inheritEvents(source, target2, events) {
       const listeners = {};
-      target.on("newListener", (eventName) => {
-        if (events.indexOf(eventName) >= 0 && !target.listenerCount(eventName)) {
+      target2.on("newListener", (eventName) => {
+        if (events.indexOf(eventName) >= 0 && !target2.listenerCount(eventName)) {
           source.on(
             eventName,
             listeners[eventName] = function() {
               const args = [].slice.call(arguments);
               args.unshift(eventName);
-              target.emit.apply(target, args);
+              target2.emit.apply(target2, args);
             }
           );
         }
       }).on("removeListener", (eventName) => {
-        if (events.indexOf(eventName) >= 0 && !target.listenerCount(eventName)) {
+        if (events.indexOf(eventName) >= 0 && !target2.listenerCount(eventName)) {
           source.removeListener(eventName, listeners[eventName]);
           delete listeners[eventName];
         }
@@ -80329,8 +80329,8 @@ function defineLazy(object2, key, getter) {
 function objectClone(obj) {
   return Object.create(Object.getPrototypeOf(obj), Object.getOwnPropertyDescriptors(obj));
 }
-function assignProp(target, prop, value) {
-  Object.defineProperty(target, prop, {
+function assignProp(target2, prop, value) {
+  Object.defineProperty(target2, prop, {
     value,
     writable: true,
     enumerable: true,
@@ -80344,8 +80344,8 @@ function rawShape(def) {
 function sourceShape(schema2) {
   return rawShape(schema2._zod.def) ?? schema2._zod.def.shape;
 }
-function deferProp(target, key, getter) {
-  Object.defineProperty(target, key, {
+function deferProp(target2, key, getter) {
+  Object.defineProperty(target2, key, {
     get() {
       const value = getter();
       assignProp(this, key, value);
@@ -80355,36 +80355,36 @@ function deferProp(target, key, getter) {
     configurable: true
   });
 }
-function putProp(target, key, value) {
-  if (key in target)
-    assignProp(target, key, value);
+function putProp(target2, key, value) {
+  if (key in target2)
+    assignProp(target2, key, value);
   else
-    target[key] = value;
+    target2[key] = value;
 }
-function mirrorShape(target, source, keys, wrap2) {
+function mirrorShape(target2, source, keys, wrap2) {
   const raw = sourceShape(source);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
     if (!desc.enumerable)
       continue;
     if (desc.get) {
-      deferProp(target, key, () => {
+      deferProp(target2, key, () => {
         const value = source._zod.def.shape[key];
         return wrap2 ? wrap2(value, key) : value;
       });
     } else
-      putProp(target, key, wrap2 ? wrap2(desc.value, key) : desc.value);
+      putProp(target2, key, wrap2 ? wrap2(desc.value, key) : desc.value);
   }
 }
-function mirrorProps(target, source) {
+function mirrorProps(target2, source) {
   for (const key of Reflect.ownKeys(source)) {
     const desc = Object.getOwnPropertyDescriptor(source, key);
     if (!desc.enumerable)
       continue;
     if (desc.get)
-      deferProp(target, key, () => source[key]);
+      deferProp(target2, key, () => source[key]);
     else
-      putProp(target, key, desc.value);
+      putProp(target2, key, desc.value);
   }
 }
 function mergeDefs(...defs) {
@@ -80563,35 +80563,35 @@ function normalizeParams(_params) {
   return params;
 }
 function createTransparentProxy(getter) {
-  let target;
+  let target2;
   return new Proxy({}, {
     get(_, prop, receiver) {
-      target ?? (target = getter());
-      return Reflect.get(target, prop, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.get(target2, prop, receiver);
     },
     set(_, prop, value, receiver) {
-      target ?? (target = getter());
-      return Reflect.set(target, prop, value, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.set(target2, prop, value, receiver);
     },
     has(_, prop) {
-      target ?? (target = getter());
-      return Reflect.has(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.has(target2, prop);
     },
     deleteProperty(_, prop) {
-      target ?? (target = getter());
-      return Reflect.deleteProperty(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.deleteProperty(target2, prop);
     },
     ownKeys(_) {
-      target ?? (target = getter());
-      return Reflect.ownKeys(target);
+      target2 ?? (target2 = getter());
+      return Reflect.ownKeys(target2);
     },
     getOwnPropertyDescriptor(_, prop) {
-      target ?? (target = getter());
-      return Reflect.getOwnPropertyDescriptor(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.getOwnPropertyDescriptor(target2, prop);
     },
     defineProperty(_, prop, descriptor) {
-      target ?? (target = getter());
-      return Reflect.defineProperty(target, prop, descriptor);
+      target2 ?? (target2 = getter());
+      return Reflect.defineProperty(target2, prop, descriptor);
     }
   });
 }
@@ -81074,10 +81074,10 @@ function $constructor(name2, initializer3, proto, params) {
       let up = own2;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target = up ?? own2;
-      if (!initialized.has(target)) {
-        initialized.add(target);
-        members(target, protoMembers);
+      const target2 = up ?? own2;
+      if (!initialized.has(target2)) {
+        initialized.add(target2);
+        members(target2, protoMembers);
       }
     }
     const proto2 = _.prototype;
@@ -92589,8 +92589,8 @@ function withParser(schema2, parser2) {
     installCompiledUserMethods(clone2, schema2, parser2);
   return clone2;
 }
-function installCompiledUserMethods(target, source, parser2) {
-  const targetAny = target;
+function installCompiledUserMethods(target2, source, parser2) {
+  const targetAny = target2;
   const sourceAny = source;
   if (typeof sourceAny.safeParse === "function") {
     const originalSafeParse = sourceAny.safeParse;
@@ -95193,26 +95193,26 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
 }
 
 // ../../node_modules/zod/v4/core/to-json-schema.js
-function assignProps(target, ...sources) {
+function assignProps(target2, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
       if (Object.prototype.propertyIsEnumerable.call(source, key)) {
-        assignProp(target, key, source[key]);
+        assignProp(target2, key, source[key]);
       }
     }
   }
-  return target;
+  return target2;
 }
 function initializeContext(params) {
-  let target = params?.target ?? "draft-2020-12";
-  if (target === "draft-4")
-    target = "draft-04";
-  if (target === "draft-7")
-    target = "draft-07";
+  let target2 = params?.target ?? "draft-2020-12";
+  if (target2 === "draft-4")
+    target2 = "draft-04";
+  if (target2 === "draft-7")
+    target2 = "draft-07";
   return {
     processors: params.processors ?? {},
     metadataRegistry: params?.metadata ?? globalRegistry,
-    target,
+    target: target2,
     unrepresentable: params?.unrepresentable ?? "throw",
     override: params?.override ?? (() => {
     }),
@@ -95715,8 +95715,8 @@ var createToJSONSchemaMethod = (schema2, processors = {}) => (params) => {
   return finalize(ctx, schema2);
 };
 var createStandardJSONSchemaMethod = (schema2, io, processors = {}) => (params) => {
-  const { libraryOptions, target } = params ?? {};
-  const ctx = initializeContext({ ...libraryOptions ?? {}, target, io, processors });
+  const { libraryOptions, target: target2 } = params ?? {};
+  const ctx = initializeContext({ ...libraryOptions ?? {}, target: target2, io, processors });
   processSchema(schema2, ctx);
   extractDefs(ctx, schema2);
   return finalize(ctx, schema2);
@@ -96246,10 +96246,10 @@ function rewriteKeyNames(ctx) {
   if (!rewrites.size)
     return;
   for (const entry of ctx.seen.values()) {
-    for (const carrier of [entry.schema, entry.def]) {
-      const rewritten = carrier && rewrites.get(carrier.propertyNames);
+    for (const carrier2 of [entry.schema, entry.def]) {
+      const rewritten = carrier2 && rewrites.get(carrier2.propertyNames);
       if (rewritten)
-        carrier.propertyNames = rewritten;
+        carrier2.propertyNames = rewritten;
     }
   }
 }
@@ -96910,8 +96910,8 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   catch(params) {
     return _catch2(this, params);
   },
-  pipe(target) {
-    return pipe(this, target);
+  pipe(target2) {
+    return pipe(this, target2);
   },
   readonly() {
     return readonly(this);
@@ -100265,6 +100265,80 @@ var crmCustomerTagsSchema = external_exports.object({
   tags: external_exports.array(assignedTagSchema)
 });
 
+// ../../lib/account/campaignTypes.ts
+var CAMPAIGN_STATUSES = [
+  "DRAFT",
+  "QUEUED",
+  "COMPLETED",
+  "CANCELLED"
+];
+var CAMPAIGN_MAX_AUDIENCE = 500;
+var CAMPAIGN_CTA_PREFIX = "https://yekora.mx/";
+var campaignSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  name: external_exports.string(),
+  subjectEs: external_exports.string(),
+  bodyEs: external_exports.string(),
+  subjectEn: external_exports.string(),
+  bodyEn: external_exports.string(),
+  ctaLabelEs: external_exports.string().nullable(),
+  ctaLabelEn: external_exports.string().nullable(),
+  ctaUrl: external_exports.string().nullable(),
+  targetTagId: external_exports.number().int().positive().nullable(),
+  targetSegment: external_exports.enum(CRM_SEGMENTS).nullable(),
+  status: external_exports.enum(CAMPAIGN_STATUSES),
+  recipientCount: external_exports.number().int().nonnegative(),
+  sentCount: external_exports.number().int().nonnegative(),
+  failedCount: external_exports.number().int().nonnegative(),
+  skippedOptOutCount: external_exports.number().int().nonnegative(),
+  createdAt: external_exports.string(),
+  launchedAt: external_exports.string().nullable()
+});
+var campaignPageSchema = cursorPage(campaignSchema);
+var campaignQuerySchema = external_exports.strictObject(cursorFields(100));
+var target = {
+  targetTagId: external_exports.number().int().positive().nullable().optional(),
+  targetSegment: external_exports.enum(CRM_SEGMENTS).nullable().optional()
+};
+var ctaLabel = external_exports.string().trim().min(1).max(60);
+var campaignCreateSchema = external_exports.strictObject({
+  name: external_exports.string().trim().min(3).max(80),
+  subjectEs: external_exports.string().trim().min(3).max(140),
+  bodyEs: external_exports.string().trim().min(10).max(4e3),
+  subjectEn: external_exports.string().trim().min(3).max(140),
+  bodyEn: external_exports.string().trim().min(10).max(4e3),
+  ctaUrl: external_exports.url().max(512).startsWith(CAMPAIGN_CTA_PREFIX).optional(),
+  ctaLabelEs: ctaLabel.optional(),
+  ctaLabelEn: ctaLabel.optional(),
+  ...target
+}).refine(
+  (draft) => draft.ctaUrl === void 0 ? draft.ctaLabelEs === void 0 && draft.ctaLabelEn === void 0 : draft.ctaLabelEs !== void 0 && draft.ctaLabelEn !== void 0
+);
+var audiencePreviewSchema = external_exports.strictObject(target);
+var audiencePreviewResultSchema = external_exports.object({
+  eligibleCount: external_exports.number().int().nonnegative()
+});
+var MAIL_AUTH_STATUSES = ["ok", "missing", "error"];
+var deliverabilitySchema = external_exports.object({
+  domain: external_exports.string(),
+  /** True only when SPF, DKIM and DMARC are all ok. */
+  ready: external_exports.boolean(),
+  spf: external_exports.object({ status: external_exports.enum(MAIL_AUTH_STATUSES) }),
+  dkim: external_exports.object({
+    status: external_exports.enum(MAIL_AUTH_STATUSES),
+    /** The selectors that answered with a key. */
+    selectors: external_exports.array(external_exports.string())
+  }),
+  dmarc: external_exports.object({
+    status: external_exports.enum(MAIL_AUTH_STATUSES),
+    /** The published policy, when there is one; `none` only monitors (a warning in the console). */
+    policy: external_exports.string().nullable()
+  })
+});
+var unsubscribeResultSchema = external_exports.object({
+  unsubscribed: external_exports.literal(true)
+});
+
 // ../../lib/account/invoiceTypes.ts
 var status = external_exports.enum(["PENDING", "COMPLETED", "REJECTED", "CANCELLED"]);
 var request = external_exports.strictObject({
@@ -102465,6 +102539,7 @@ async function enqueueMail(tx, event) {
     [type, JSON.stringify(payload)]
   );
 }
+var CAMPAIGN_EMAIL = "CAMPAIGN_EMAIL";
 var CUSTOMER_DELETION = "STRIPE_CUSTOMER_DELETED";
 async function enqueueCustomerDeletion(tx, customerId) {
   await tx.query(
@@ -104344,6 +104419,101 @@ var ROUTE_CONTRACTS = [
     request: {},
     responses: { 405: problemSchema }
   })),
+  // FC 088 F1: e-mail campaigns. Reading needs campaigns:read, writing campaigns:write.
+  {
+    method: "GET",
+    path: "/v1/admin/campaigns",
+    summary: "One page of the e-mail campaigns, newest first, continued by cursor",
+    permission: "campaigns:read",
+    request: { query: campaignQuerySchema },
+    responses: {
+      200: campaignPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/campaigns/deliverability",
+    summary: "Live SPF, DKIM and DMARC diagnosis of the sending domain; ready only when all three are ok",
+    permission: "campaigns:read",
+    request: {},
+    responses: { 200: deliverabilitySchema, ...SIGNED_IN_REFUSALS }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/campaigns/audience-preview",
+    summary: "How many opted-in customers a tag and a segment reach now, counted up to one past 500",
+    permission: "campaigns:read",
+    request: { body: audiencePreviewSchema },
+    responses: {
+      200: audiencePreviewResultSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/campaigns",
+    summary: "Create a bilingual campaign draft; its button may only lead inside https://yekora.mx/ (audited)",
+    permission: "campaigns:write",
+    request: { headers: mutationHeaders, body: campaignCreateSchema },
+    responses: {
+      201: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/campaigns/:id/launch",
+    summary: "Queue a draft for its 1 to 500 opted-in recipients within the daily mail quota (audited)",
+    permission: "campaigns:write",
+    request: { params: pricingParams, headers: mutationHeaders },
+    responses: {
+      200: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/campaigns/:id/cancel",
+    summary: "Cancel a draft or a campaign being sent; what is still queued is not sent (audited)",
+    permission: "campaigns:write",
+    request: { params: pricingParams, headers: mutationHeaders },
+    responses: {
+      200: campaignSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "DELETE",
+    path: "/v1/admin/campaigns/:id",
+    summary: "Refused: a campaign is cancelled, never erased",
+    permission: "public",
+    request: {},
+    responses: { 405: problemSchema }
+  },
+  {
+    method: "POST",
+    path: "/v1/campaigns/unsubscribe",
+    summary: "One-click unsubscribe from marketing e-mail (RFC 8058) with the signed token of the mail, from the query, a form or JSON (30/min per IP)",
+    permission: "public",
+    request: { query: external_exports.object({ token: external_exports.string().optional() }) },
+    responses: {
+      200: unsubscribeResultSchema,
+      400: problemSchema,
+      429: problemSchema,
+      503: problemSchema
+    }
+  },
   // FC 061 F1: the shipping console. Every write needs shipping:manage and an Idempotency-Key.
   {
     method: "GET",
@@ -106195,8 +106365,8 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?)) AS n",
-    Array.from({ length: 17 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n",
+    Array.from({ length: 19 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
@@ -106872,14 +107042,14 @@ async function applyRecovery(tx, deps, request2, body) {
       "Your code or the reason is not valid"
     );
   }
-  const target = await findUserByEmail(
+  const target2 = await findUserByEmail(
     tx,
     canonicalEmail(body.targetEmail)
   );
-  if (target === null) {
+  if (target2 === null) {
     return recoveryRefused(404, "USER_NOT_FOUND", "No such account");
   }
-  const { roles } = await capabilitiesOf(tx, target.id);
+  const { roles } = await capabilitiesOf(tx, target2.id);
   if (isPrivileged(roles)) {
     return recoveryRefused(
       400,
@@ -106887,17 +107057,17 @@ async function applyRecovery(tx, deps, request2, body) {
       "The second factor of that account is mandatory"
     );
   }
-  if (!(await totpOf(tx, target.id))?.enabled) {
+  if (!(await totpOf(tx, target2.id))?.enabled) {
     return recoveryRefused(400, "TOTP_NOT_ENABLED", "It is not on");
   }
-  await disableTotp(tx, target.id);
-  await revokeAccess(tx, target.id);
-  await enqueueMail(tx, { type: "TOTP_RECOVERED", userId: target.id });
+  await disableTotp(tx, target2.id);
+  await revokeAccess(tx, target2.id);
+  await enqueueMail(tx, { type: "TOTP_RECOVERED", userId: target2.id });
   await recordAudit(tx, {
     userId: owner,
     action: "CUSTOMER_2FA_RESET_BY_OWNER",
     entityType: "user",
-    entityId: target.id,
+    entityId: target2.id,
     before: null,
     after: { reason: body.reason },
     ip: request2.ip
@@ -112836,12 +113006,12 @@ async function createRole(tx, input2, actor) {
 async function patchRole(tx, id, input2, actor) {
   const closed = gate(actor, true);
   if (closed === "OWNER_ONLY_FORBIDDEN_403") return refusalOf6(closed);
-  const [target] = await tx.query(
+  const [target2] = await tx.query(
     "SELECT is_system FROM roles WHERE id = ? FOR UPDATE",
     [id]
   );
-  if (target === void 0) return "ROLE_NOT_FOUND";
-  const verdict = gate(actor, Number(target.is_system) === 0);
+  if (target2 === void 0) return "ROLE_NOT_FOUND";
+  const verdict = gate(actor, Number(target2.is_system) === 0);
   if (verdict !== "ROLE_MUTATION_PERMITTED_200") return refusalOf6(verdict);
   if (id === "admin" && (input2.assignableByAdmin === true || input2.isActive === false)) {
     return "ROLE_INVARIANT_VIOLATED";
@@ -114451,8 +114621,475 @@ async function unassignTag(tx, customerId, tagId, actor) {
   return tagsNow(tx, customerId);
 }
 
-// src/routes/adminCrm.ts
+// src/services/campaigns.ts
+var SMTP_DAILY_LIMIT = 1e3;
+var TRANSACTIONAL_RESERVE = 300;
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+var iso6 = (value) => new Date(value).toISOString();
+function campaignOf(row5) {
+  return {
+    id: Number(row5.id),
+    name: row5.name,
+    subjectEs: row5.subject_es,
+    bodyEs: row5.body_es,
+    subjectEn: row5.subject_en,
+    bodyEn: row5.body_en,
+    ctaLabelEs: row5.cta_label_es,
+    ctaLabelEn: row5.cta_label_en,
+    ctaUrl: row5.cta_url,
+    targetTagId: row5.target_tag_id === null ? null : Number(row5.target_tag_id),
+    targetSegment: row5.target_segment,
+    status: row5.status,
+    recipientCount: Number(row5.recipient_count),
+    sentCount: Number(row5.sent_count),
+    failedCount: Number(row5.failed_count),
+    skippedOptOutCount: Number(row5.skipped_opt_out_count),
+    createdAt: iso6(row5.created_at),
+    launchedAt: row5.launched_at === null ? null : iso6(row5.launched_at)
+  };
+}
+async function readCampaign(db, id) {
+  const [row5] = await db.query(
+    "SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE id = ?",
+    [id]
+  );
+  return row5;
+}
+async function listCampaigns(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
+    [at, at, at, id, query.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso6(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(campaignOf), ...rest };
+}
+async function audienceOf(db, target2) {
+  const tag = target2.targetTagId ?? null;
+  const segment = target2.targetSegment ?? null;
+  const rows = await db.query(
+    `SELECT u.id FROM users u JOIN user_privacy_preferences p ON p.user_id = u.id AND p.marketing_opt_in = 1 WHERE u.is_active = 1 AND EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l WHERE l.user_id = u.id AND l.tag_id = ?)) ORDER BY u.id LIMIT ?`,
+    [tag, tag, segment === null ? CAMPAIGN_MAX_AUDIENCE + 1 : 2 ** 31 - 1]
+  );
+  const ids = rows.map((row5) => row5.id);
+  if (segment === null || ids.length === 0) return ids;
+  const metrics = await metricsOf(db, ids);
+  return ids.filter((id) => metrics.get(id)?.segment === segment).slice(0, CAMPAIGN_MAX_AUDIENCE + 1);
+}
+async function previewAudience(db, target2) {
+  return { eligibleCount: (await audienceOf(db, target2)).length };
+}
+async function createDraft(tx, body, actor) {
+  const tagId = body.targetTagId ?? null;
+  if (tagId !== null) {
+    const [tag] = await tx.query(
+      "SELECT id FROM crm_tags WHERE id = ? AND is_active = 1 FOR UPDATE",
+      [tagId]
+    );
+    if (tag === void 0) return "CRM_TAG_NOT_FOUND";
+  }
+  const inserted = await tx.query(
+    "INSERT INTO email_campaigns (name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      body.name,
+      body.subjectEs,
+      body.bodyEs,
+      body.subjectEn,
+      body.bodyEn,
+      body.ctaLabelEs ?? null,
+      body.ctaLabelEn ?? null,
+      body.ctaUrl ?? null,
+      tagId,
+      body.targetSegment ?? null,
+      actor.userId
+    ]
+  );
+  const id = inserted.insertId;
+  const campaign = campaignOf(await readCampaign(tx, id));
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CAMPAIGN_DRAFT_CREATED",
+    entityType: "campaign",
+    entityId: `campaign:${id}`,
+    before: null,
+    after: {
+      targetTagId: campaign.targetTagId,
+      targetSegment: campaign.targetSegment,
+      hasButton: campaign.ctaUrl !== null
+    },
+    ip: actor.ip
+  });
+  return campaign;
+}
+async function lockAllCampaigns(tx) {
+  await tx.query("SELECT id FROM email_campaigns ORDER BY id FOR UPDATE");
+}
+async function smtpUsedLast24h(tx, now) {
+  const [row5] = await tx.query(
+    "SELECT (SELECT COUNT(*) FROM outbox_events WHERE status = 'SENT' AND sent_at >= ?) + (SELECT COUNT(*) FROM email_campaign_deliveries WHERE status = 'QUEUED') AS used",
+    [new Date(now.getTime() - DAY_MS3)]
+  );
+  return Number(row5.used);
+}
+async function launchCampaign(tx, id, actor, context) {
+  await lockAllCampaigns(tx);
+  if (!context.mailReady) return "MAIL_UNAVAILABLE";
+  const campaign = await readCampaign(tx, id);
+  if (campaign === void 0) return "CAMPAIGN_NOT_FOUND";
+  if (campaign.status !== "DRAFT") return "CAMPAIGN_STATUS_CONFLICT";
+  const audience = await audienceOf(tx, {
+    targetTagId: campaign.target_tag_id,
+    targetSegment: campaign.target_segment
+  });
+  if (audience.length < 1 || audience.length > CAMPAIGN_MAX_AUDIENCE) {
+    return "CAMPAIGN_AUDIENCE_OUT_OF_RANGE";
+  }
+  const room = Math.max(
+    0,
+    SMTP_DAILY_LIMIT - await smtpUsedLast24h(tx, context.now) - TRANSACTIONAL_RESERVE
+  );
+  if (audience.length > room) return "CAMPAIGN_DAILY_QUOTA";
+  await tx.query(
+    "INSERT INTO email_campaign_deliveries (campaign_id, user_id) SELECT ?, id FROM users WHERE id IN (?) ORDER BY id",
+    [id, audience]
+  );
+  const queued = await tx.query(
+    "INSERT INTO outbox_events (event_type, payload) SELECT 'CAMPAIGN_EMAIL', JSON_OBJECT('campaignId', campaign_id, 'deliveryId', id, 'userId', user_id) FROM email_campaign_deliveries WHERE campaign_id = ? ORDER BY id",
+    [id]
+  );
+  const firstEvent = queued.insertId;
+  await tx.query(
+    "UPDATE email_campaign_deliveries d JOIN outbox_events o ON o.id >= ? AND o.event_type = 'CAMPAIGN_EMAIL' AND JSON_VALUE(o.payload, '$.deliveryId') = d.id SET d.outbox_event_id = o.id WHERE d.campaign_id = ?",
+    [firstEvent, id]
+  );
+  await tx.query(
+    "UPDATE email_campaigns SET status = 'QUEUED', recipient_count = ?, launched_by = ?, launched_at = ? WHERE id = ?",
+    [audience.length, actor.userId, context.now, id]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CAMPAIGN_LAUNCHED",
+    entityType: "campaign",
+    entityId: `campaign:${id}`,
+    before: { status: "DRAFT" },
+    after: { status: "QUEUED", recipientCount: audience.length },
+    ip: actor.ip
+  });
+  return campaignOf(await readCampaign(tx, id));
+}
+async function cancelCampaign(tx, id, actor) {
+  await lockAllCampaigns(tx);
+  const campaign = await readCampaign(tx, id);
+  if (campaign === void 0) return "CAMPAIGN_NOT_FOUND";
+  if (campaign.status !== "DRAFT" && campaign.status !== "QUEUED") {
+    return "CAMPAIGN_STATUS_CONFLICT";
+  }
+  await tx.query(
+    "UPDATE email_campaigns SET status = 'CANCELLED' WHERE id = ?",
+    [id]
+  );
+  await tx.query(
+    "UPDATE email_campaign_deliveries SET status = 'CANCELLED' WHERE campaign_id = ? AND status = 'QUEUED'",
+    [id]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "CAMPAIGN_CANCELLED",
+    entityType: "campaign",
+    entityId: `campaign:${id}`,
+    before: { status: campaign.status },
+    after: { status: "CANCELLED" },
+    ip: actor.ip
+  });
+  return campaignOf(await readCampaign(tx, id));
+}
+async function unsubscribe(tx, userId, ip) {
+  const [account] = await tx.query(
+    "SELECT id FROM users WHERE id = ? FOR UPDATE",
+    [userId]
+  );
+  if (account === void 0) return;
+  await tx.query(
+    "INSERT INTO user_privacy_preferences (user_id, marketing_opt_in, marketing_consent_at, marketing_consent_ip) VALUES (?, 0, UTC_TIMESTAMP(), ?) ON DUPLICATE KEY UPDATE marketing_opt_in = 0, marketing_consent_at = UTC_TIMESTAMP(), marketing_consent_ip = VALUES(marketing_consent_ip)",
+    [userId, ip]
+  );
+  await recordAudit(tx, {
+    userId: null,
+    action: "MARKETING_UNSUBSCRIBED_ONE_CLICK",
+    entityType: "user",
+    entityId: userId,
+    before: null,
+    after: { marketingOptIn: false },
+    ip
+  });
+}
+async function campaignMailOf(db, event) {
+  const [row5] = await db.query(
+    `SELECT c.status AS campaign_status, d.status AS delivery_status, u.email, u.preferred_locale, (u.is_active = 1 AND COALESCE(p.marketing_opt_in, 0) = 1 AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer')) AS eligible, c.subject_es, c.body_es, c.subject_en, c.body_en, c.cta_url, c.cta_label_es, c.cta_label_en FROM email_campaign_deliveries d JOIN email_campaigns c ON c.id = d.campaign_id LEFT JOIN users u ON u.id = d.user_id LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE d.id = ? AND d.campaign_id = ?`,
+    [event.deliveryId, event.campaignId]
+  );
+  if (row5?.campaign_status !== "QUEUED" || row5.delivery_status !== "QUEUED") {
+    return "CANCELLED";
+  }
+  if (row5.email === null || Number(row5.eligible) !== 1) {
+    return "SKIPPED_OPT_OUT";
+  }
+  return {
+    to: row5.email,
+    userId: event.userId,
+    preferredLocale: row5.preferred_locale ?? "es-MX",
+    subjectEs: row5.subject_es,
+    bodyEs: row5.body_es,
+    subjectEn: row5.subject_en,
+    bodyEn: row5.body_en,
+    ctaUrl: row5.cta_url,
+    ctaLabelEs: row5.cta_label_es,
+    ctaLabelEn: row5.cta_label_en
+  };
+}
+async function closeDelivery(tx, event, outcome, now) {
+  const [campaign] = await tx.query(
+    "SELECT status FROM email_campaigns WHERE id = ? FOR UPDATE",
+    [event.campaignId]
+  );
+  const marked = await tx.query(
+    "UPDATE email_campaign_deliveries SET status = ?, sent_at = ? WHERE id = ? AND campaign_id = ? AND (status = 'QUEUED' OR (? = 'SENT' AND status = 'CANCELLED'))",
+    [
+      outcome,
+      outcome === "SENT" ? now : null,
+      event.deliveryId,
+      event.campaignId,
+      outcome
+    ]
+  );
+  const counted = marked.affectedRows === 1;
+  if (counted && outcome !== "CANCELLED") {
+    await tx.query(
+      "UPDATE email_campaigns SET sent_count = sent_count + (? = 'SENT'), failed_count = failed_count + (? = 'FAILED'), skipped_opt_out_count = skipped_opt_out_count + (? = 'SKIPPED_OPT_OUT') WHERE id = ?",
+      [outcome, outcome, outcome, event.campaignId]
+    );
+  }
+  if (campaign?.status !== "QUEUED") return;
+  const [left] = await tx.query(
+    "SELECT id FROM email_campaign_deliveries WHERE campaign_id = ? AND status = 'QUEUED' LIMIT 1",
+    [event.campaignId]
+  );
+  if (left === void 0) {
+    await tx.query(
+      "UPDATE email_campaigns SET status = 'COMPLETED' WHERE id = ? AND status = 'QUEUED'",
+      [event.campaignId]
+    );
+  }
+}
+
+// src/services/mailAuthDns.ts
+var import_promises = require("node:dns/promises");
+var DKIM_SELECTORS = [
+  "hostingermail-a",
+  "hostingermail-b",
+  "hostingermail-c"
+];
+var LOOKUP_TIMEOUT_MS = 3e3;
+var ABSENT = /* @__PURE__ */ new Set(["ENOTFOUND", "ENODATA"]);
+async function lookup(work) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("DNS_TIMEOUT")),
+      LOOKUP_TIMEOUT_MS
+    );
+  });
+  try {
+    return { found: await Promise.race([work, deadline]) };
+  } catch (error63) {
+    const code2 = error63.code;
+    return {
+      status: typeof code2 === "string" && ABSENT.has(code2) ? "missing" : "error"
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function texts(dns3, name2) {
+  const answer = await lookup(dns3.resolveTxt(name2));
+  return "found" in answer ? { found: answer.found.map((chunks) => chunks.join("")) } : answer;
+}
+async function spfOf(dns3, domain2) {
+  const answer = await texts(dns3, domain2);
+  if (!("found" in answer)) return answer.status;
+  return answer.found.some((record2) => /^v=spf1(\s|$)/i.test(record2)) ? "ok" : "missing";
+}
+async function selectorOf(dns3, name2) {
+  const alias = await lookup(dns3.resolveCname(name2));
+  if ("found" in alias) return alias.found.length > 0 ? "ok" : "missing";
+  if (alias.status === "error") return "error";
+  const answer = await texts(dns3, name2);
+  if (!("found" in answer)) return answer.status;
+  return answer.found.some((record2) => /(^|;)\s*p=[A-Za-z0-9+/]/.test(record2)) ? "ok" : "missing";
+}
+async function dkimOf(dns3, domain2) {
+  const verdicts = await Promise.all(
+    DKIM_SELECTORS.map(
+      (selector) => selectorOf(dns3, `${selector}._domainkey.${domain2}`)
+    )
+  );
+  const selectors = DKIM_SELECTORS.filter((_, i) => verdicts[i] === "ok");
+  let status2 = "ok";
+  if (verdicts.includes("error")) status2 = "error";
+  else if (verdicts.includes("missing")) status2 = "missing";
+  return { status: status2, selectors };
+}
+async function dmarcOf(dns3, domain2) {
+  const answer = await texts(dns3, `_dmarc.${domain2}`);
+  if (!("found" in answer)) return { status: answer.status, policy: null };
+  const record2 = answer.found.find((text3) => /^v=DMARC1(\s|;|$)/i.test(text3));
+  if (record2 === void 0) return { status: "missing", policy: null };
+  const policy = /(?:^|;)\s*p=([a-z]+)/i.exec(record2)?.[1].toLowerCase();
+  return { status: "ok", policy: policy ?? null };
+}
+async function diagnoseMailAuth(dns3, domain2) {
+  const [spf, dkim, dmarc] = await Promise.all([
+    spfOf(dns3, domain2),
+    dkimOf(dns3, domain2),
+    dmarcOf(dns3, domain2)
+  ]);
+  return {
+    domain: domain2,
+    ready: spf === "ok" && dkim.status === "ok" && dmarc.status === "ok",
+    spf: { status: spf },
+    dkim,
+    dmarc
+  };
+}
+function senderDomain(from) {
+  const domain2 = /@([a-z0-9.-]+\.[a-z]{2,})>?\s*$/i.exec(from)?.[1];
+  return domain2 === void 0 ? null : domain2.toLowerCase();
+}
+function systemDns() {
+  const resolver = new import_promises.Resolver({ timeout: LOOKUP_TIMEOUT_MS, tries: 1 });
+  return {
+    resolveTxt: (name2) => resolver.resolveTxt(name2),
+    resolveCname: (name2) => resolver.resolveCname(name2)
+  };
+}
+
+// src/routes/adminCampaigns.ts
 var REFUSALS9 = {
+  MAIL_UNAVAILABLE: [503, "Mail unavailable"],
+  CAMPAIGN_NOT_FOUND: [404, "Not found"],
+  CRM_TAG_NOT_FOUND: [404, "Not found"],
+  CAMPAIGN_STATUS_CONFLICT: [409, "Campaign status conflict"],
+  CAMPAIGN_AUDIENCE_OUT_OF_RANGE: [409, "Audience out of range"],
+  CAMPAIGN_DAILY_QUOTA: [409, "Daily mail quota exceeded"]
+};
+var writeKey = external_exports.uuidv4();
+var campaignParams = external_exports.strictObject({
+  id: external_exports.coerce.number().int().positive().max(4294967295)
+});
+function registerAdminCampaignRoutes(app, deps) {
+  function write2(paramsSchema, bodySchema, created, run, queuesMail = false) {
+    return async (request2, reply) => {
+      const key = writeKey.safeParse(request2.headers["idempotency-key"]);
+      if (!key.success) {
+        return refuse(
+          reply,
+          400,
+          "Idempotency-Key required",
+          "IDEMP_KEY_INVALID"
+        );
+      }
+      const params = paramsSchema.safeParse(request2.params);
+      const body = bodySchema.safeParse(request2.body ?? {});
+      if (!params.success || !body.success) {
+        return refuse(
+          reply,
+          400,
+          "Invalid request",
+          "CAMPAIGN_PAYLOAD_INVALID"
+        );
+      }
+      return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
+        const outcome = await run(tx, params.data, body.data, {
+          userId,
+          ip: request2.ip
+        });
+        if (typeof outcome !== "string") {
+          if (queuesMail) request2.outboxQueued = true;
+          return { status: created ? 201 : 200, body: outcome };
+        }
+        const [status2, title] = REFUSALS9[outcome];
+        return { status: status2, body: problem(status2, title, outcome) };
+      });
+    };
+  }
+  app.get("/v1/admin/campaigns", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: campaignQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return listCampaigns(deps.db, {
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.get(
+    "/v1/admin/campaigns/deliverability",
+    async () => diagnoseMailAuth(deps.dns, deps.mailDomain)
+  );
+  app.post("/v1/admin/campaigns/audience-preview", async (request2, reply) => {
+    const body = audiencePreviewSchema.safeParse(request2.body ?? {});
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid request", "CAMPAIGN_PAYLOAD_INVALID");
+    }
+    return previewAudience(deps.db, body.data);
+  });
+  app.post(
+    "/v1/admin/campaigns",
+    write2(
+      external_exports.strictObject({}),
+      campaignCreateSchema,
+      true,
+      (tx, _params, body, actor) => createDraft(tx, body, actor)
+    )
+  );
+  app.post(
+    "/v1/admin/campaigns/:id/launch",
+    write2(
+      campaignParams,
+      external_exports.strictObject({}),
+      false,
+      (tx, params, _body, actor) => launchCampaign(tx, params.id, actor, {
+        mailReady: deps.mailReady,
+        now: deps.now()
+      }),
+      true
+    )
+  );
+  app.post(
+    "/v1/admin/campaigns/:id/cancel",
+    write2(
+      campaignParams,
+      external_exports.strictObject({}),
+      false,
+      (tx, params, _body, actor) => cancelCampaign(tx, params.id, actor)
+    )
+  );
+  app.route({
+    method: "DELETE",
+    url: "/v1/admin/campaigns/:id",
+    handler: (_request, reply) => reply.code(405).header("Allow", "").type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "CAMPAIGN_DELETE_FORBIDDEN"))
+  });
+}
+
+// src/routes/adminCrm.ts
+var REFUSALS10 = {
   CUSTOMER_NOT_FOUND: [404, "Not found"],
   CRM_TAG_NOT_FOUND: [404, "Not found"],
   CUSTOMER_TAG_LINK_NOT_FOUND: [404, "Not found"],
@@ -114464,7 +115101,7 @@ var UNDELETABLE_PATHS = [
   // A note is never changed either: its own path answers nothing else.
   { url: "/v1/admin/crm/customers/:id/notes/:note_id", allow: "" }
 ];
-var writeKey = external_exports.uuidv4();
+var writeKey2 = external_exports.uuidv4();
 var accountId = external_exports.string().regex(/^[0-9a-f-]{36}$/);
 var customerCursorSchema = external_exports.strictObject({
   t: external_exports.iso.datetime(),
@@ -114479,7 +115116,7 @@ var linkParams = external_exports.strictObject({
 function registerAdminCrmRoutes(app, deps) {
   function write2(paramsSchema, bodySchema, created, run) {
     return async (request2, reply) => {
-      const key = writeKey.safeParse(request2.headers["idempotency-key"]);
+      const key = writeKey2.safeParse(request2.headers["idempotency-key"]);
       if (!key.success) {
         return refuse(
           reply,
@@ -114501,7 +115138,7 @@ function registerAdminCrmRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS9[outcome];
+        const [status2, title] = REFUSALS10[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -114610,7 +115247,7 @@ function registerAdminCrmRoutes(app, deps) {
 }
 
 // src/routes/adminPricing.ts
-var REFUSALS10 = {
+var REFUSALS11 = {
   PRODUCT_NOT_FOUND: [404, "Not found"],
   PROMOTION_NOT_FOUND: [404, "Not found"],
   COUPON_NOT_FOUND: [404, "Not found"],
@@ -114626,7 +115263,7 @@ var UNDELETABLE_PATHS2 = [
   { url: "/v1/admin/pricing/coupons", allow: "GET, HEAD, POST" },
   { url: "/v1/admin/pricing/coupons/:id", allow: "PATCH" }
 ];
-var writeKey2 = external_exports.uuidv4();
+var writeKey3 = external_exports.uuidv4();
 var idParam = external_exports.strictObject({ id: external_exports.coerce.number().int().positive() });
 function windowIssue(error63) {
   return error63.issues.some(
@@ -114636,7 +115273,7 @@ function windowIssue(error63) {
 function registerAdminPricingRoutes(app, deps) {
   function write2(schema2, created, run) {
     return async (request2, reply) => {
-      const key = writeKey2.safeParse(request2.headers["idempotency-key"]);
+      const key = writeKey3.safeParse(request2.headers["idempotency-key"]);
       if (!key.success) {
         return refuse(
           reply,
@@ -114659,7 +115296,7 @@ function registerAdminPricingRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS10[outcome];
+        const [status2, title] = REFUSALS11[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -114727,7 +115364,7 @@ function registerAdminPricingRoutes(app, deps) {
 }
 
 // src/routes/auth.ts
-var import_promises = require("node:timers/promises");
+var import_promises2 = require("node:timers/promises");
 
 // src/services/botChallenge.ts
 var import_node_crypto16 = require("node:crypto");
@@ -114902,7 +115539,7 @@ function registerAuthRoutes(app, deps) {
     void refuse4(reply, 400, outcome);
     return false;
   }
-  const wait = deps.wait ?? import_promises.setTimeout;
+  const wait = deps.wait ?? import_promises2.setTimeout;
   const resetRequests = /* @__PURE__ */ new Map();
   function underEmailLimit(email3, at) {
     for (const [key2, times] of resetRequests) {
@@ -115877,6 +116514,68 @@ function registerExchangeRateRoute(app, rate) {
   });
 }
 
+// src/services/campaignTokens.ts
+var import_node_crypto17 = require("node:crypto");
+var DOMAIN = "yekora:campaign-unsubscribe:v1";
+var TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
+var TOKEN = /^v1\.([0-9a-f-]{36})\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/;
+function tokenKey(secret) {
+  return Buffer.from((0, import_node_crypto17.hkdfSync)("sha256", secret, Buffer.alloc(0), DOMAIN, 32));
+}
+function macOf(secret, signed) {
+  return (0, import_node_crypto17.createHmac)("sha256", tokenKey(secret)).update(signed, "utf8").digest();
+}
+function issueUnsubscribeToken(secret, userId, now) {
+  const signed = `v1.${userId}.${Math.floor(now.getTime() / 1e3)}`;
+  return `${signed}.${macOf(secret, signed).toString("base64url")}`;
+}
+function readUnsubscribeToken(secret, token, now) {
+  const parts = TOKEN.exec(token);
+  if (parts === null) return "UNSUBSCRIBE_TOKEN_INVALID";
+  const [, userId, iat, mac3] = parts;
+  const expected = macOf(secret, `v1.${userId}.${iat}`);
+  const given = Buffer.from(mac3, "base64url");
+  if (given.length !== expected.length || !(0, import_node_crypto17.timingSafeEqual)(given, expected)) {
+    return "UNSUBSCRIBE_TOKEN_INVALID";
+  }
+  if (now.getTime() / 1e3 - Number(iat) > TOKEN_TTL_SECONDS) {
+    return "UNSUBSCRIBE_TOKEN_EXPIRED";
+  }
+  return { userId };
+}
+
+// src/routes/campaignsPublic.ts
+var LIMIT = { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } };
+var FORM_LIMIT = 4096;
+var carrier = external_exports.object({ token: external_exports.string().max(512).optional() });
+async function registerCampaignsPublicRoutes(app, deps) {
+  await app.register((scope, _options, done) => {
+    scope.addContentTypeParser(
+      "application/x-www-form-urlencoded",
+      { parseAs: "string", bodyLimit: FORM_LIMIT },
+      (_request, body, parsed) => parsed(null, Object.fromEntries(new URLSearchParams(body)))
+    );
+    scope.post("/v1/campaigns/unsubscribe", LIMIT, async (request2, reply) => {
+      const fail = (status2, title, code2) => reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, title, code2));
+      if (deps.authSecret === null) {
+        return fail(503, "Service unavailable", "SERVICE_UNAVAILABLE");
+      }
+      const query = carrier.safeParse(request2.query);
+      const body = carrier.safeParse(request2.body ?? {});
+      const token = (query.success ? query.data.token : void 0) ?? (body.success ? body.data.token : void 0) ?? "";
+      const verdict = readUnsubscribeToken(deps.authSecret, token, deps.now());
+      if (typeof verdict === "string") {
+        return fail(400, "Invalid unsubscribe link", verdict);
+      }
+      await deps.db.transaction(
+        (tx) => unsubscribe(tx, verdict.userId, request2.ip)
+      );
+      return { unsubscribed: true };
+    });
+    done();
+  });
+}
+
 // src/services/refundFsm.ts
 var REFUNDED = 5;
 var IN_WAREHOUSE = /* @__PURE__ */ new Set([2, 7]);
@@ -116222,7 +116921,7 @@ async function registerWebhookRoutes(app, deps) {
 }
 
 // src/services/mercadoPagoAdapter.ts
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto18 = require("node:crypto");
 
 // src/services/webhookSecrets.ts
 function webhookSecretsOf(value) {
@@ -116368,8 +117067,8 @@ function createMercadoPagoAdapter(secrets, fetchImpl = fetch) {
       if (ts === "" || requestId === "" || dataId === "") return null;
       const received = Buffer.from(given, "hex");
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto17.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
-        return received.length === expected.length && (0, import_node_crypto17.timingSafeEqual)(received, expected);
+        const expected = (0, import_node_crypto18.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
+        return received.length === expected.length && (0, import_node_crypto18.timingSafeEqual)(received, expected);
       });
       if (!signed) return null;
       let event;
@@ -117066,14 +117765,14 @@ var ERR_ACCESS_DENIED = "ERR_ACCESS_DENIED";
 
 // ../../node_modules/nodemailer/dist/esm/shared/objects.js
 var isProtoKey = (key) => key === "__proto__";
-var copyOwnKeys = (target, source, skip) => {
+var copyOwnKeys = (target2, source, skip) => {
   Object.keys(source || {}).forEach((key) => {
     if (isProtoKey(key) || skip && skip(key)) {
       return;
     }
-    target[key] = source[key];
+    target2[key] = source[key];
   });
-  return target;
+  return target2;
 };
 
 // ../../node_modules/nodemailer/dist/esm/fetch/index.js
@@ -117825,20 +118524,20 @@ function resolveContentValue(data, key, options, callback) {
   setImmediate(() => callback(null, content));
 }
 var assign = function(...args) {
-  const target = args.shift() || {};
+  const target2 = args.shift() || {};
   args.forEach((source) => {
     Object.keys(source || {}).forEach((key) => {
       if (isProtoKey(key)) {
         return;
       }
       if (["tls", "auth"].includes(key) && source[key] && typeof source[key] === "object") {
-        target[key] = copyOwnKeys(target[key] || {}, source[key]);
+        target2[key] = copyOwnKeys(target2[key] || {}, source[key]);
       } else {
-        target[key] = source[key];
+        target2[key] = source[key];
       }
     });
   });
-  return target;
+  return target2;
 };
 var encodeXText = (str) => {
   if (!/[^\x21-\x2A\x2C-\x3C\x3E-\x7E]/.test(str)) {
@@ -120075,7 +120774,7 @@ function detectExtension(mimeType) {
 }
 
 // ../../node_modules/nodemailer/dist/esm/mime-node/index.js
-var import_node_crypto18 = __toESM(require("node:crypto"), 1);
+var import_node_crypto19 = __toESM(require("node:crypto"), 1);
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_stream8 = require("node:stream");
 
@@ -120642,7 +121341,7 @@ function buildHeaderParam(key, data, maxLength) {
     value: item.line
   }));
 }
-var TOKEN = /^[^\x00-\x20\x7f()<>@,;:\\"/[\]?=]+$/;
+var TOKEN2 = /^[^\x00-\x20\x7f()<>@,;:\\"/[\]?=]+$/;
 function _findCommentEnd(str, start2) {
   let depth = 0;
   for (let i = start2, len = str.length; i < len; i++) {
@@ -120785,7 +121484,7 @@ function parseHeaderValue(str, options) {
     }
     const charsetMatch = nr === 0 && encoded ? value2.match(/^([^']*)'[^']*'(.*)$/) : null;
     if (charsetMatch) {
-      continuation.charset = TOKEN.test(charsetMatch[1]) ? charsetMatch[1] : "iso-8859-1";
+      continuation.charset = TOKEN2.test(charsetMatch[1]) ? charsetMatch[1] : "iso-8859-1";
       value2 = charsetMatch[2];
     }
     continuation.sections.push({ nr, value: value2, encoded });
@@ -121928,7 +122627,7 @@ var MimeNode = class _MimeNode {
   constructor(contentType, options) {
     this.nodeCounter = 0;
     options = options || {};
-    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto18.default.randomBytes(8).toString("hex"));
+    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto19.default.randomBytes(8).toString("hex"));
     this.boundaryPrefix = _stripBoundaryControls(options.boundaryPrefix || "--_NmP");
     this.disableFileAccess = !!options.disableFileAccess;
     this.disableUrlAccess = !!options.disableUrlAccess;
@@ -123105,8 +123804,8 @@ var MimeNode = class _MimeNode {
   _generateMessageId() {
     return "<" + [2, 2, 2, 6].reduce(
       // crux to generate UUID-like random strings
-      (prev, len) => prev + "-" + import_node_crypto18.default.randomBytes(len).toString("hex"),
-      import_node_crypto18.default.randomBytes(4).toString("hex")
+      (prev, len) => prev + "-" + import_node_crypto19.default.randomBytes(len).toString("hex"),
+      import_node_crypto19.default.randomBytes(4).toString("hex")
     ) + "@" + // try to use the domain of the FROM address or fallback to server hostname
     (this.getEnvelope().from || this.hostname || "localhost").split("@").pop() + ">";
   }
@@ -123794,7 +124493,7 @@ var message_parser_default = MessageParser;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/relaxed-body.js
 var import_node_stream10 = require("node:stream");
-var import_node_crypto19 = __toESM(require("node:crypto"), 1);
+var import_node_crypto20 = __toESM(require("node:crypto"), 1);
 var CHAR_CR = 13;
 var CHAR_LF = 10;
 var CHAR_SPACE = 32;
@@ -123805,7 +124504,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
   constructor(options) {
     super();
     options = options || {};
-    this.bodyHash = import_node_crypto19.default.createHash(options.hashAlgo || "sha256");
+    this.bodyHash = import_node_crypto20.default.createHash(options.hashAlgo || "sha256");
     this.byteLength = 0;
     this.debug = options.debug;
     this._debugBody = options.debug ? [] : false;
@@ -123915,7 +124614,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
 var relaxed_body_default = RelaxedBody;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/sign.js
-var import_node_crypto20 = __toESM(require("node:crypto"), 1);
+var import_node_crypto21 = __toESM(require("node:crypto"), 1);
 function unsupportedHashAlgoError(hashAlgo) {
   const err = new Error('Unsupported DKIM hash algorithm "' + hashAlgo + '"');
   err.code = ECONFIG;
@@ -123930,7 +124629,7 @@ function sign2(headers, hashAlgo, bodyHash, options) {
   canonicalizedHeaderData.headers += "dkim-signature:" + relaxedHeaderLine(dkimHeader);
   let signer;
   try {
-    signer = import_node_crypto20.default.createSign(("rsa-" + hashAlgo).toUpperCase());
+    signer = import_node_crypto21.default.createSign(("rsa-" + hashAlgo).toUpperCase());
   } catch (_E2) {
     throw unsupportedHashAlgoError(hashAlgo);
   }
@@ -123997,7 +124696,7 @@ function relaxedHeaderLine(line) {
 var import_node_stream11 = require("node:stream");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
-var import_node_crypto21 = __toESM(require("node:crypto"), 1);
+var import_node_crypto22 = __toESM(require("node:crypto"), 1);
 var DKIM_ALGO = "sha256";
 var MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
 var DKIMSigner = class {
@@ -124010,7 +124709,7 @@ var DKIMSigner = class {
     this.chunks = [];
     this.chunklen = 0;
     this.readPos = 0;
-    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto21.default.randomBytes(14).toString("hex")) : false;
+    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto22.default.randomBytes(14).toString("hex")) : false;
     this.cache = false;
     this.headers = false;
     this.bodyHash = false;
@@ -124620,7 +125319,7 @@ var MailMessage = class {
 // ../../node_modules/nodemailer/dist/esm/mailer/index.js
 var import_node_net6 = __toESM(require("node:net"), 1);
 var import_node_dns2 = __toESM(require("node:dns"), 1);
-var import_node_crypto22 = __toESM(require("node:crypto"), 1);
+var import_node_crypto23 = __toESM(require("node:crypto"), 1);
 var DEFAULT_MAX_RECIPIENTS = 1e5;
 function isAbortSignal(value) {
   return typeof value === "object" && value !== null && "aborted" in value && typeof value.addEventListener === "function" && typeof value.removeEventListener === "function";
@@ -124980,7 +125679,7 @@ var Mail = class extends import_node_events.EventEmitter {
       }
       let cidCounter = 0;
       html = (html || "").toString().replace(/(<img\b[^<>]{0,1024} src\s{0,20}=[\s"']{0,20})(data:([^;"'<>\s]{1,255});[^"'>\s]+)/gi, (match, prefix, dataUri, mimeType) => {
-        const cid = import_node_crypto22.default.randomBytes(10).toString("hex") + "@localhost";
+        const cid = import_node_crypto23.default.randomBytes(10).toString("hex") + "@localhost";
         if (!mail.data.attachments) {
           mail.data.attachments = [];
         }
@@ -125015,7 +125714,7 @@ var import_node_events2 = require("node:events");
 var import_node_net7 = __toESM(require("node:net"), 1);
 var import_node_tls2 = __toESM(require("node:tls"), 1);
 var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_crypto23 = __toESM(require("node:crypto"), 1);
+var import_node_crypto24 = __toESM(require("node:crypto"), 1);
 
 // ../../node_modules/nodemailer/dist/esm/smtp-connection/data-stream.js
 var import_node_stream12 = require("node:stream");
@@ -125180,7 +125879,7 @@ function maskAuthCommand(cmd) {
 var SMTPConnection = class extends import_node_events2.EventEmitter {
   constructor(options) {
     super(options);
-    this.id = import_node_crypto23.default.randomBytes(8).toString("base64").replace(/\W/g, "");
+    this.id = import_node_crypto24.default.randomBytes(8).toString("base64").replace(/\W/g, "");
     this.stage = "init";
     this.options = options || {};
     if (this.options.requireTLS && (this.options.ignoreTLS || this.options.opportunisticTLS)) {
@@ -126536,7 +127235,7 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
       return callback(this._formatError("Invalid login sequence while waiting for server challenge string", "EAUTH", str, "AUTH CRAM-MD5"));
     }
     const base64decoded = Buffer.from(challengeMatch[1], "base64").toString("ascii");
-    const hmacMD5 = import_node_crypto23.default.createHmac("md5", this._auth.credentials.pass);
+    const hmacMD5 = import_node_crypto24.default.createHmac("md5", this._auth.credentials.pass);
     hmacMD5.update(base64decoded);
     const prepended = this._auth.credentials.user + " " + hmacMD5.digest("hex");
     this._responseActions.push((str2) => {
@@ -126870,7 +127569,7 @@ var smtp_connection_default = SMTPConnection;
 
 // ../../node_modules/nodemailer/dist/esm/xoauth2/index.js
 var import_node_stream14 = require("node:stream");
-var import_node_crypto24 = __toESM(require("node:crypto"), 1);
+var import_node_crypto25 = __toESM(require("node:crypto"), 1);
 var XOAuth2 = class extends import_node_stream14.Stream {
   constructor(options, logger) {
     super();
@@ -127193,7 +127892,7 @@ var XOAuth2 = class extends import_node_stream14.Stream {
    */
   jwtSignRS256(payload) {
     const signedPayload = ['{"alg":"RS256","typ":"JWT"}', JSON.stringify(payload)].map((val) => this.toBase64URL(val)).join(".");
-    const signature = import_node_crypto24.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
+    const signature = import_node_crypto25.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
     return signedPayload + "." + this.toBase64URL(signature);
   }
 };
@@ -129755,6 +130454,8 @@ var FRAME = {
     privacy: "Aviso de privacidad",
     privacyPath: "/privacidad/",
     unattended: "Este mensaje se gener\xF3 de forma autom\xE1tica; no respondas a este correo.",
+    unsubscribeIntro: "Si ya no deseas recibir correos comerciales, puedes darte de baja aqu\xED:",
+    unsubscribeLabel: "Dejar de recibir correos comerciales",
     order: {
       number: "Pedido",
       date: "Fecha",
@@ -129778,6 +130479,8 @@ var FRAME = {
     privacy: "Privacy notice",
     privacyPath: "/en/privacy/",
     unattended: "This message was generated automatically; do not reply to it.",
+    unsubscribeIntro: "If you no longer wish to receive marketing e-mails, you can unsubscribe here:",
+    unsubscribeLabel: "Unsubscribe from marketing e-mails",
     order: {
       number: "Order",
       date: "Date",
@@ -129882,6 +130585,8 @@ function notice(text3) {
 function renderEmail(content, siteUrl) {
   const frame = FRAME[content.locale];
   const privacyUrl = `${siteUrl}${frame.privacyPath}`;
+  const { unsubscribeUrl } = content;
+  const unsubscribeHtml = unsubscribeUrl === void 0 ? "" : `<br>${escapeHtml(frame.unsubscribeIntro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.unsubscribeLabel)}</a>`;
   const body = [
     ...content.paragraphs.map(paragraph),
     content.order === void 0 ? "" : orderHtml(content.order, frame.order),
@@ -129889,7 +130594,7 @@ function renderEmail(content, siteUrl) {
     content.button === void 0 ? "" : button(content.button.label, content.button.url) + fallbackLink(frame.fallbackLink, content.button.url),
     content.notice === void 0 ? "" : notice(content.notice)
   ].join("");
-  const html = `<!DOCTYPE html><html lang="${content.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(content.heading)}</title></head><body style="margin:0;padding:0;background-color:${MARFIL};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MARFIL};"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border-radius:8px;"><tr><td align="center" bgcolor="${PETROLEO}" style="padding:20px 24px;background-color:${PETROLEO};border-radius:8px 8px 0 0;"><img src="${escapeHtml(siteUrl)}/brand/email/logo.png" width="160" height="40" alt="Y\u0112KORA" style="display:block;border:0;outline:none;text-decoration:none;"></td></tr><tr><td style="padding:32px 28px 16px 28px;"><h1 style="margin:0 0 20px 0;font-family:${SANS};font-size:24px;line-height:32px;font-weight:bold;color:${PETROLEO};">${escapeHtml(content.heading)}</h1>${body}</td></tr><tr><td style="padding:16px 28px 28px 28px;border-top:1px solid ${MARFIL};font-family:${SANS};font-size:13px;line-height:20px;color:${PETROLEO};">${escapeHtml(frame.contact)} <a href="mailto:${SUPPORT_EMAIL}" style="color:${PETROLEO};">${SUPPORT_EMAIL}</a><br><a href="${escapeHtml(privacyUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.privacy)}</a><br>${escapeHtml(frame.unattended)}</td></tr></table></td></tr></table></body></html>`;
+  const html = `<!DOCTYPE html><html lang="${content.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(content.heading)}</title></head><body style="margin:0;padding:0;background-color:${MARFIL};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MARFIL};"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border-radius:8px;"><tr><td align="center" bgcolor="${PETROLEO}" style="padding:20px 24px;background-color:${PETROLEO};border-radius:8px 8px 0 0;"><img src="${escapeHtml(siteUrl)}/brand/email/logo.png" width="160" height="40" alt="Y\u0112KORA" style="display:block;border:0;outline:none;text-decoration:none;"></td></tr><tr><td style="padding:32px 28px 16px 28px;"><h1 style="margin:0 0 20px 0;font-family:${SANS};font-size:24px;line-height:32px;font-weight:bold;color:${PETROLEO};">${escapeHtml(content.heading)}</h1>${body}</td></tr><tr><td style="padding:16px 28px 28px 28px;border-top:1px solid ${MARFIL};font-family:${SANS};font-size:13px;line-height:20px;color:${PETROLEO};">${escapeHtml(frame.contact)} <a href="mailto:${SUPPORT_EMAIL}" style="color:${PETROLEO};">${SUPPORT_EMAIL}</a><br><a href="${escapeHtml(privacyUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.privacy)}</a><br>${escapeHtml(frame.unattended)}${unsubscribeHtml}</td></tr></table></td></tr></table></body></html>`;
   const text3 = [
     content.heading,
     ...content.paragraphs,
@@ -129899,7 +130604,11 @@ function renderEmail(content, siteUrl) {
     ...content.notice === void 0 ? [] : [content.notice],
     `${frame.contact} ${SUPPORT_EMAIL}`,
     `${frame.privacy}: ${privacyUrl}`,
-    frame.unattended
+    frame.unattended,
+    ...unsubscribeUrl === void 0 ? [] : [
+      `${frame.unsubscribeIntro}
+${frame.unsubscribeLabel}: ${unsubscribeUrl}`
+    ]
   ].join("\n\n");
   return { html, text: text3 };
 }
@@ -129908,6 +130617,7 @@ function renderEmail(content, siteUrl) {
 var SUPPORT_EMAIL2 = "contacto@yekora.mx";
 var BATCH = 10;
 var GAP_MS = 1e3;
+var CAMPAIGN_GAP_MS = 4e3;
 var LEASE_MS = 5 * 6e4;
 var SWEEP_MS = 6e4;
 function smtpSender(mail) {
@@ -130373,7 +131083,7 @@ var ORDER_COPY = {
       name: name2,
       number: number4,
       site,
-      carrier,
+      carrier: carrier2,
       trackingNumber,
       trackingUrl
     }) => ({
@@ -130381,7 +131091,7 @@ var ORDER_COPY = {
       content: {
         heading: "Tu pedido va en camino",
         paragraphs: [
-          `Hola ${name2}: tu pedido ${number4} sali\xF3 con ${carrier}. Tu gu\xEDa de rastreo es ${trackingNumber}.`
+          `Hola ${name2}: tu pedido ${number4} sali\xF3 con ${carrier2}. Tu gu\xEDa de rastreo es ${trackingNumber}.`
         ],
         button: {
           label: "Rastrear mi env\xEDo",
@@ -130393,7 +131103,7 @@ var ORDER_COPY = {
       name: name2,
       number: number4,
       site,
-      carrier,
+      carrier: carrier2,
       trackingNumber,
       trackingUrl
     }) => ({
@@ -130401,7 +131111,7 @@ var ORDER_COPY = {
       content: {
         heading: "Your order is on its way",
         paragraphs: [
-          `Hello ${name2}: your order ${number4} shipped with ${carrier}. Your tracking number is ${trackingNumber}.`
+          `Hello ${name2}: your order ${number4} shipped with ${carrier2}. Your tracking number is ${trackingNumber}.`
         ],
         button: {
           label: "Track my shipment",
@@ -130632,12 +131342,61 @@ async function render(db, keys, row5) {
   assertMultipart(html, text3);
   return { to, subject, text: text3, html };
 }
+function campaignMessage(keys, mail, now) {
+  const locale = pickMailLocale(mail.preferredLocale);
+  const english = locale === "en";
+  const subject = english ? mail.subjectEn : mail.subjectEs;
+  const label2 = english ? mail.ctaLabelEn : mail.ctaLabelEs;
+  const token = issueUnsubscribeToken(keys.authSecret, mail.userId, now);
+  const page = english ? "/en/unsubscribe/" : "/desuscribir/";
+  const { html, text: text3 } = renderEmail(
+    {
+      locale,
+      heading: subject,
+      paragraphs: (english ? mail.bodyEn : mail.bodyEs).split(/\n\s*\n/).map((part) => part.trim()).filter((part) => part !== ""),
+      ...mail.ctaUrl !== null && label2 !== null ? { button: { label: label2, url: mail.ctaUrl } } : {},
+      unsubscribeUrl: `${keys.siteUrl}${page}?token=${token}`
+    },
+    keys.siteUrl
+  );
+  assertMultipart(html, text3);
+  return {
+    to: mail.to,
+    subject,
+    text: text3,
+    html,
+    headers: {
+      "List-Unsubscribe": `<${keys.apiUrl}/v1/campaigns/unsubscribe?token=${token}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
+    }
+  };
+}
+async function markDone(db, id, sentAt) {
+  await db.query(
+    "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
+    [sentAt, id]
+  );
+}
 function createOutboxDispatcher(deps) {
   const { db } = deps;
   const wait = deps.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
   let running = null;
   let again = false;
   let timer;
+  let lastCampaignAt = Number.NEGATIVE_INFINITY;
+  async function sendCampaign(event, now) {
+    const mail = await campaignMailOf(db, event);
+    if (typeof mail === "string") return mail;
+    const message = campaignMessage(deps, mail, now);
+    const elapsed = deps.now().getTime() - lastCampaignAt;
+    if (elapsed < CAMPAIGN_GAP_MS) await wait(CAMPAIGN_GAP_MS - elapsed);
+    try {
+      await deps.send(message);
+    } finally {
+      lastCampaignAt = deps.now().getTime();
+    }
+    return "SENT";
+  }
   async function carryOut(row5) {
     if (row5.event_type !== CUSTOMER_DELETION) {
       await deps.send(await render(db, deps, row5));
@@ -130654,27 +131413,56 @@ function createOutboxDispatcher(deps) {
       [new Date(now.getTime() + LEASE_MS), row5.id]
     );
     if (claim2.affectedRows !== 1) return;
+    const campaign = row5.event_type === CAMPAIGN_EMAIL ? JSON.parse(row5.payload) : null;
     try {
-      await carryOut(row5);
-      await db.query(
-        "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
-        [now, row5.id]
-      );
+      if (campaign === null) {
+        await carryOut(row5);
+        await markDone(db, row5.id, now);
+        return;
+      }
+      const outcome = await sendCampaign(campaign, now);
+      await db.transaction(async (tx) => {
+        await markDone(tx, row5.id, outcome === "SENT" ? now : null);
+        await closeDelivery(tx, campaign, outcome, now);
+      });
     } catch (error63) {
-      const attempts = Number(row5.retry_count) + 1;
-      const reason = error63 instanceof Error ? error63.message : String(error63);
-      await db.query(
-        "UPDATE outbox_events SET status = ?, retry_count = ?, next_retry_at = ?, error_message = ? WHERE id = ?",
-        [
-          attempts >= Number(row5.max_retries) ? "FAILED" : "PENDING",
-          attempts,
-          new Date(now.getTime() + retryDelaySeconds(attempts) * 1e3),
-          reason.slice(0, 500),
-          row5.id
-        ]
-      );
-      deps.log.error({ outboxId: row5.id, attempts }, "outbox send failed");
+      await retryLater(row5, campaign, now, error63);
     }
+  }
+  async function retryLater(row5, campaign, now, error63) {
+    const attempts = Number(row5.retry_count) + 1;
+    const final = attempts >= Number(row5.max_retries);
+    const reason = error63 instanceof Error ? error63.message : String(error63);
+    const mark = (tx) => tx.query(
+      "UPDATE outbox_events SET status = ?, retry_count = ?, next_retry_at = ?, error_message = ? WHERE id = ?",
+      [
+        final ? "FAILED" : "PENDING",
+        attempts,
+        new Date(now.getTime() + retryDelaySeconds(attempts) * 1e3),
+        reason.slice(0, 500),
+        row5.id
+      ]
+    );
+    if (final && campaign !== null) {
+      await db.transaction(async (tx) => {
+        await mark(tx);
+        await closeDelivery(tx, campaign, "FAILED", now);
+      });
+    } else {
+      await mark(db);
+    }
+    deps.log.error({ outboxId: row5.id, attempts }, "outbox send failed");
+  }
+  async function sendFrom(rows, index) {
+    const row5 = rows.at(index);
+    if (row5 === void 0) return;
+    if (row5.event_type === CAMPAIGN_EMAIL) {
+      if (again) return;
+    } else if (index > 0) {
+      await wait(GAP_MS);
+    }
+    await deliver(row5);
+    await sendFrom(rows, index + 1);
   }
   async function runOnce2() {
     const now = deps.now();
@@ -130686,13 +131474,10 @@ function createOutboxDispatcher(deps) {
       [now]
     );
     const due = await db.query(
-      "SELECT id, event_type, payload, retry_count, max_retries FROM outbox_events WHERE status = 'PENDING' AND next_retry_at <= ? ORDER BY id LIMIT ?",
+      "SELECT id, event_type, payload, retry_count, max_retries FROM outbox_events WHERE status = 'PENDING' AND next_retry_at <= ? ORDER BY event_type = 'CAMPAIGN_EMAIL', id LIMIT ?",
       [now, BATCH]
     );
-    await due.reduce(
-      (previous, row5, index) => previous.then(() => index === 0 ? void 0 : wait(GAP_MS)).then(() => deliver(row5)),
-      Promise.resolve()
-    );
+    await sendFrom(due, 0);
     return due.length;
   }
   function kick() {
@@ -130904,7 +131689,7 @@ function createTableRateProvider(db) {
 }
 
 // src/services/stripeAdapter.ts
-var import_node_crypto25 = require("node:crypto");
+var import_node_crypto26 = require("node:crypto");
 var STRIPE_API = "https://api.stripe.com/v1";
 var STRIPE_VERSION = "2026-03-25.dahlia";
 var TIMEOUT_MS3 = 1e4;
@@ -130974,7 +131759,7 @@ function header2(headers, name2) {
 function sameHex2(expected, given) {
   const a = Buffer.from(expected, "hex");
   const b = Buffer.from(given, "hex");
-  return a.length === b.length && a.length > 0 && (0, import_node_crypto25.timingSafeEqual)(a, b);
+  return a.length === b.length && a.length > 0 && (0, import_node_crypto26.timingSafeEqual)(a, b);
 }
 async function refusalReason(answer) {
   const body = await answer.json().catch(() => null);
@@ -131038,7 +131823,7 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
         return null;
       }
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto25.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
+        const expected = (0, import_node_crypto26.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
         return candidates.some((candidate) => sameHex2(expected, candidate));
       });
       if (!signed) return null;
@@ -131350,6 +132135,8 @@ async function buildApp(deps) {
   const dispatcher = auth2 && mail ? createOutboxDispatcher({
     db: deps.db,
     totpKey: auth2.totpKey,
+    authSecret: auth2.secret,
+    apiUrl: deps.config.payments.apiUrl,
     piiKey: deps.config.payments.checkout?.piiKey ?? null,
     siteUrl: deps.config.payments.siteUrl,
     send: deps.sendMail ?? smtpSender(mail),
@@ -131444,6 +132231,13 @@ async function buildApp(deps) {
     now,
     piiKey: deps.config.payments.checkout?.piiKey ?? null
   });
+  registerAdminCampaignRoutes(app, {
+    db: deps.db,
+    now,
+    mailReady: dispatcher !== null,
+    dns: deps.dns ?? systemDns(),
+    mailDomain: (mail && senderDomain(mail.from)) ?? new URL(deps.config.payments.siteUrl).hostname
+  });
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
@@ -131456,6 +132250,11 @@ async function buildApp(deps) {
     processors,
     payments: deps.config.payments,
     cards,
+    now
+  });
+  await registerCampaignsPublicRoutes(app, {
+    db: deps.db,
+    authSecret: auth2?.secret ?? null,
     now
   });
   return app;
@@ -131805,7 +132604,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b5c72f892afa0dcfd19ba817d427c74b9703c0cc" : void 0;
+var sha = true ? "d9d75ecca0e05823dd9c783c36cbdaa25fd02148" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
