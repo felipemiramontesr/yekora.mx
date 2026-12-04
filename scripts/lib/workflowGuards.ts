@@ -407,7 +407,10 @@ function boundedNetworkViolations(workflow: string): string[] {
   return violations;
 }
 
-/** FC 084 T2.10, FC 085 T2.9 and FC 087 F3: the keyset lists that every release proves mounted and closed. */
+/**
+ * FC 084 T2.10, FC 085 T2.9, FC 087 F3 and FC 088 F3: the keyset lists, and the health of the
+ * campaigns' sending domain, that every release proves mounted and closed.
+ */
 const ADMIN_PROBES = [
   'inventory/movements',
   'inventory/summary',
@@ -421,6 +424,9 @@ const ADMIN_PROBES = [
   // FC 087 F3: the customers and the tags of the CRM console.
   'crm/customers',
   'crm/tags',
+  // FC 088 F3: the campaigns and the SPF/DKIM/DMARC diagnosis of their sending domain.
+  'campaigns',
+  'campaigns/deliverability',
 ] as const;
 
 /**

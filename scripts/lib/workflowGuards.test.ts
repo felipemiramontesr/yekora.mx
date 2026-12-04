@@ -1217,12 +1217,12 @@ describe('FC 043 T2.5 · the API smoke retries a cold-start 503 and keeps the bo
   });
 });
 
-describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3 · every release proves the keyset lists mounted and closed', () => {
+describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3, FC 088 F3 · every release proves the keyset lists mounted and closed', () => {
   const lf = deploy.replace(/\r\n/g, '\n');
   const LOOP =
-    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags; do';
+    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability; do';
 
-  it('accepts the committed deploy.yml, which asks all ten without a session', () => {
+  it('accepts the committed deploy.yml, which asks all twelve without a session', () => {
     expect(lf).toContain(LOOP);
     expect(deployWorkflowViolations(lf)).toEqual([]);
   });
@@ -1247,6 +1247,16 @@ describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3 · every release proves the keyse
         'the api-release smoke must ask without a session: pricing/coupons',
         'the api-release smoke must ask without a session: crm/customers',
         'the api-release smoke must ask without a session: crm/tags',
+        'the api-release smoke must ask without a session: campaigns',
+        'the api-release smoke must ask without a session: campaigns/deliverability',
+      ],
+    ],
+    [
+      'a campaigns read that leaves the loop (FC 088 F3)',
+      (w: string) =>
+        w.replace(LOOP, LOOP.replace(' campaigns/deliverability', '')),
+      [
+        'the api-release smoke must ask without a session: campaigns/deliverability',
       ],
     ],
     [

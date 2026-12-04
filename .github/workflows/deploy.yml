@@ -885,14 +885,15 @@ jobs:
             -d '{"items":[{"sku":"SMOKE-NONE","quantity":1}],"destination":{"stateCode":"ZAC"}}'
           jq -e '.detail == "EMPTY_OR_UNAVAILABLE_CART"' /tmp/ship.json > /dev/null \
             || fail '/v1/cart/quote with destination' /tmp/ship.json
-          # FC 084 T2.10 (Enmienda 5), FC 085 T2.9 and FC 087 F3: the keyset lists of the panel are mounted and closed.
+          # FC 084 T2.10 (Enmienda 5), FC 085 T2.9, FC 087 F3 and FC 088 F3: the keyset lists of the panel,
+          # and the health of the campaigns' sending domain, are mounted and closed.
           # Without a session each one answers 401 with its problem body; the walk with a session
           # belongs to the owner's acceptance round, never to CI (no session of the owner here).
-          for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags; do
+          for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability; do
             probe "admin $path (no session)" 401 /tmp/admin.json "https://apiv1.yekora.mx/v1/admin/$path"
             jq -e '.status == 401' /tmp/admin.json > /dev/null || fail "/v1/admin/$path without a session" /tmp/admin.json
           done
-          echo "[OK] apiv1.yekora.mx runs $GITHUB_SHA · db connected · catalog OK · exchange-rate 200 · cart quote OK · shipping quote OK · 10 admin lists closed (401)"
+          echo "[OK] apiv1.yekora.mx runs $GITHUB_SHA · db connected · catalog OK · exchange-rate 200 · cart quote OK · shipping quote OK · 12 admin reads closed (401)"
 
   hostinger-deployment:
     name: 🚀 Deployment to Hostinger
