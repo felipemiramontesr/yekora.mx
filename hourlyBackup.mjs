@@ -1,6 +1,7 @@
 // scripts/hourlyBackup.ts
 import { spawn } from "node:child_process";
 import {
+  chmodSync,
   closeSync,
   openSync,
   readdirSync,
@@ -199,6 +200,7 @@ async function backUp() {
     ]);
     if (statSync(partial).size < 1024)
       throw new Error("backup is suspiciously small (< 1 KB)");
+    chmodSync(partial, 384);
     renameSync(partial, join(dir, name));
   } finally {
     rmSync2(partial, { force: true });
