@@ -351,10 +351,13 @@ jobs:
       # FC 090 (K-50, T1.1): the restore drill on production's engine. mysqldump and mysql run
       # inside the MariaDB 11.8.9 service through docker exec wrappers (whichever of mariadb-dump
       # or mysqldump, mariadb or mysql the image ships), so the dump and the load are 11.8.9's own.
-      # The keys are made for this run only and never leave it.
+      # The keys are made for this run only and never leave it. The drill gets a database of its
+      # own, migrated from scratch and seeded: yekora_ci holds what the SQL tests above left, some
+      # of it blobs written on purpose with a digest that is not theirs (run 47562524236).
       - name: 🛡️ DR Restore Drill (RTO ≤ 15 min + media_blobs SHA-256)
         env:
           MARIADB_CONTAINER: ${{ job.services.mariadb.id }}
+          DB_NAME: yekora_dr
           RESTORE_DB_NAME: yekora_restore
         run: |
           set -euo pipefail
@@ -368,6 +371,9 @@ jobs:
               > "$MYSQL_BIN/$name"
             chmod +x "$MYSQL_BIN/$name"
           done
+          MYSQL_PWD="$DB_PASSWORD" "$MYSQL_BIN/mysql" -h 127.0.0.1 -P "$DB_PORT" -u "$DB_USER" \
+            -e "CREATE DATABASE $DB_NAME CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          bun scripts/migrateDb.ts > /dev/null
           bun scripts/seedDrFixture.ts
           bun scripts/restoreDbBackup.ts --rehearse --min-media 6 | tee drill.log
           grep -qx '\[DR_DRILL_CERTIFIED\]' drill.log

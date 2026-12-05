@@ -130,10 +130,15 @@ const DR_DRILL_STEP =
 /** The fewest images the drill must carry across (FC 090 T2.2, `--min-media 6`). */
 const DR_MIN_MEDIA = 6;
 
-/** What the drill step must hold: the 11.8.9 tools through docker exec, the seed, the verdict. */
+/**
+ * What the drill step must hold: the 11.8.9 tools through docker exec, a database of its own
+ * migrated from scratch (yekora_ci keeps what the SQL tests left), the seed and the verdict.
+ */
 const DR_DRILL_COMMANDS = [
   'MARIADB_CONTAINER: ${{ job.services.mariadb.id }}',
+  'DB_NAME: yekora_dr',
   'RESTORE_DB_NAME: yekora_restore',
+  'bun scripts/migrateDb.ts',
   'exec docker exec -i -e MYSQL_PWD',
   'bun scripts/seedDrFixture.ts',
   "grep -qx '\\[DR_DRILL_CERTIFIED\\]' drill.log",

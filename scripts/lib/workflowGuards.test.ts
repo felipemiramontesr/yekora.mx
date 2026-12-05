@@ -1349,6 +1349,7 @@ describe('FC 090 T2.5 · the restore drill runs on every CI and the API carries 
       'MARIADB_CONTAINER: ${{ job.services.mariadb.id }}',
       'MARIADB_CONTAINER: x',
     ],
+    ['DB_NAME: yekora_dr', 'DB_NAME: yekora_ci'],
     ['RESTORE_DB_NAME: yekora_restore', 'RESTORE_DB_NAME: yekora_ci'],
     ['exec docker exec -i -e MYSQL_PWD', 'exec mysql'],
     ['bun scripts/seedDrFixture.ts', 'echo no seed'],
@@ -1357,6 +1358,14 @@ describe('FC 090 T2.5 · the restore drill runs on every CI and the API carries 
     expect(deployWorkflowViolations(lf.replace(needle, other))).toEqual([
       `the DR Restore Drill must hold: ${needle}`,
     ]);
+  });
+
+  it('flags a drill that does not migrate its own database', () => {
+    expect(
+      deployWorkflowViolations(
+        lf.replace('bun scripts/migrateDb.ts > /dev/null', 'echo none')
+      )
+    ).toEqual(['the DR Restore Drill must hold: bun scripts/migrateDb.ts']);
   });
 
   it('flags an API release without the hourly backup', () => {
