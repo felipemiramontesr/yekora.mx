@@ -67,27 +67,38 @@ el rechazo.
   limitada con `rrsync -ro` a la carpeta de respaldos: sin shell y sin escritura. Nunca usa la llave
   del deploy, que solo llega a `public_html`. Cada corrida lo comprueba (sonda A1) antes de bajar.
 
-## 5.1 Activación del respaldo horario (F2, con Ω)
+## 5.1 Activación del respaldo horario (F2, con Ω, 2026-12-05)
 
-Nada de esto se toca en Hostinger sin la aprobación de Ω.
+Nada de esto se toca en Hostinger sin la aprobación de Ω. Se hizo desde hPanel, con la terminal
+del Administrador de archivos (la cuenta no tiene SSH con contraseña).
 
-1. Ω genera el par RSA de 3072 bits en su equipo y guarda la privada en su gestor.
-2. En Hostinger, fuera de `public_html`: la carpeta de respaldos, la clave pública y un archivo de
-   entorno con permisos `600` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`,
-   `MYSQLDUMP_BIN`, `BACKUP_PUBLIC_KEY`, `BACKUP_DIR`).
-3. El script llega con cada despliegue de la API: la rama `api-release` lleva `hourlyBackup.mjs`
-   junto a `index.js`. El cron de cada hora corre
-   `node --env-file=<archivo de entorno> <carpeta de la app>/hourlyBackup.mjs`. Escribe la copia
-   como `.partial` y la renombra solo cuando está completa; si `mysqldump` falla no queda nada.
-4. La llave SSH de respaldos se agrega con `rrsync -ro <carpeta de respaldos>`, y en GitHub se
-   guarda como el secreto `BACKUP_SSH_PRIVATE_KEY`.
-5. Con la primera copia en el servidor, Ω crea la variable del repositorio
-   `DR_HOURLY_BACKUP_ACTIVE = true`. Hasta entonces el workflow no corre, para no quedar en rojo
-   sin nada que revisar.
+1. **Llaves**, generadas en el equipo de Ω, fuera del repositorio: el par RSA de 3072 bits (la
+   privada solo con Ω) y la llave SSH ed25519 `yekora-backup-ci`.
+2. **En Hostinger**, fuera de cualquier dominio y de `public_html`, con permisos `700`:
+   - `~/yekora-backups/`: las copias horarias (`600` cada una).
+   - `~/yekora-backup-config/`: `backup_public.pem` (huella SHA-256 `fb7617defc5b571e…`),
+     `backup.env` (`600`; `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`,
+     `MYSQLDUMP_BIN=/usr/bin/mysqldump`, `BACKUP_PUBLIC_KEY`, `BACKUP_DIR`) y `cron.log`.
+3. **Cron** (hPanel → Avanzado → Cron Jobs, personalizado, `5 * * * *`):
+   `/opt/alt/alt-nodejs24/root/usr/bin/node --env-file=/home/u701509674/yekora-backup-config/backup.env /home/u701509674/domains/apiv1.yekora.mx/hbuilds/last-source/hourlyBackup.mjs >> /home/u701509674/yekora-backup-config/cron.log 2>&1`.
+   El script llega con cada despliegue de la API (la rama `api-release` lleva `hourlyBackup.mjs`).
+   Escribe la copia como `.partial` y la renombra solo cuando está completa; si `mysqldump` falla
+   no queda nada.
+4. **Llave de lectura**: una línea en `~/.ssh/authorized_keys` (respaldo previo en
+   `authorized_keys.bak-backup-20261205`):
+   `command="/usr/bin/python3 /home/u701509674/bin/rrsync -ro /home/u701509674/yekora-backups",restrict ssh-ed25519 … yekora-backup-ci`.
+   En GitHub, su privada es el secreto `BACKUP_SSH_PRIVATE_KEY`.
+5. **Variable** `DR_HOURLY_BACKUP_ACTIVE = true` del repositorio. Primera corrida a mano:
+   run 47573849048, sonda A1 «no shell, read only», `DR_RPO_COMPLIANT` sobre
+   `yekora_20261205T215050.189Z.sql.gz.hyb` con 4.3 min de edad.
+6. **Rotar la llave SSH**: generar otra ed25519, reemplazar la línea `yekora-backup-ci` de
+   `authorized_keys` con el mismo `command=`, y actualizar el secreto. **Rotar el par RSA**:
+   reemplazar `backup_public.pem`; las copias anteriores siguen abriendo solo con la privada vieja,
+   que se guarda hasta que pasen sus 48 horas.
 
 ## 6. Restaurar un respaldo real (`--from`)
 
-Solo Ω, en su equipo, hacia una base local de trabajo.
+Solo Ω, en su equipo (o quien él indique, en ese equipo), hacia una base local de trabajo.
 
 1. Descarga el respaldo: el artifact del run (`db-migrations.yml` o `backup-rpo-check.yml`) o una
    copia horaria de Hostinger.
@@ -107,7 +118,12 @@ Solo Ω, en su equipo, hacia una base local de trabajo.
 6. El comando sale con error si la llave no abre el archivo, si un byte fue alterado (incluida la
    marca `createdAt`), si una imagen no coincide con su SHA-256 o si pasó de 15 min.
 7. Solo después de revisar la copia en `yekora_restore` se decide si y cómo llevarla a producción,
-   desde el equipo autorizado.
+   desde el equipo autorizado. Al terminar, borra `yekora_restore`: tiene datos personales reales.
+
+Los volcados de producción salen de MariaDB 11.8.9 y empiezan con la directiva
+`/*M!999999\- enable the sandbox mode */`, que un cliente 10.x (el de XAMPP) rechaza como `\-`.
+`restoreDbBackup.ts` quita esa primera línea, y solo esa, antes de cargar. Es seguro porque el
+archivo ya pasó su etiqueta GCM: nadie pudo añadirle un comando `\!`.
 
 ## 7. El simulacro del CI (`--rehearse`)
 
@@ -133,7 +149,24 @@ mismas filas, 6 de 6 imágenes (1 228 800 bytes, 0 distintas), misma huella
 Los workflows con secretos no corren para pull requests de forks. **K-12 #2 sigue abierta**: falta
 probarlo con una cuenta de GitHub externa que abra un PR desde un fork.
 
-## 9. Evidencia K-12 #1 (corrida obligatoria de Ω)
+## 9. Evidencia K-12 #1 (corrida obligatoria)
 
-Pendiente de F2. Se registra aquí: fecha, archivo y formato, tablas restauradas, imágenes y su
-verificación, huella y tiempo medido de descifrado y carga.
+**2026-12-05, cerrada.** Por instrucción de Ω, que no podía correrla en ese momento, la ejecutó
+Charlie en el equipo de Ω, con la clave privada de Ω, hacia su XAMPP local (MariaDB 10.4.32).
+
+- **Archivo**: `yekora_20261205T215050.189Z.sql.gz.hyb` (`YEKORA_HYB_V1`, 58 540 bytes), copia
+  horaria real de producción hecha por el cron de Hostinger y bajada del artifact del run
+  47573849048 de `backup-rpo-check.yml`.
+- **Comando**: `bun scripts/restoreDbBackup.ts --from <archivo> --expect-tables 56` con
+  `RESTORE_PRIVATE_KEY` apuntando al `.pem` de Ω y `RESTORE_DB_NAME=yekora_restore`.
+- **Resultado**:
+  - `[RPO]` createdAt 2026-12-05T21:50:50.189Z, autenticado por la etiqueta GCM.
+  - `[OK]` 56 tablas restauradas, las que pide `--expect-tables`.
+  - `[MEDIA]` 1 imagen, 22 076 bytes, 0 con otra SHA-256.
+  - `[PARITY]` `6299a5f62c530074813ce4bb374d75fb` (1020 elementos), igual a
+    `EXPECTED_FINGERPRINT` de `deploy.yml`.
+  - `[RTO]` descifrado y carga en **1.4 s** (presupuesto 900 s).
+- La primera corrida falló antes de cargar (`Unknown command '\-'`, la directiva de sandbox de
+  11.8.9 en un cliente 10.4) y no tocó nada. Se corrigió en `restoreDbBackup.ts` (sección 6) y la
+  segunda corrida es la de arriba.
+- Al terminar se borró `yekora_restore` y los archivos descifrados intermedios.

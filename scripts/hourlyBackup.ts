@@ -27,6 +27,7 @@
  */
 import { spawn } from 'node:child_process';
 import {
+  chmodSync,
   closeSync,
   openSync,
   readdirSync,
@@ -113,6 +114,8 @@ async function backUp(): Promise<void> {
     ]);
     if (statSync(partial).size < 1024)
       throw new Error('backup is suspiciously small (< 1 KB)');
+    // Owner only, whatever umask the cron runs with (the folder is 700 too).
+    chmodSync(partial, 0o600);
     renameSync(partial, join(dir, name));
   } finally {
     rmSync(partial, { force: true });

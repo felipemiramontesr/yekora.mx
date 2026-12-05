@@ -52,6 +52,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import mysql from 'mysql2/promise';
@@ -159,6 +160,38 @@ function headOf(file: string, bytes = 4096): Buffer {
   }
 }
 
+/** The first line of a MariaDB 11.x dump, which a 10.x client (XAMPP) refuses as `\-`. */
+const SANDBOX_LINE = /^\/\*M!999999\\- enable the sandbox mode \*\/\s*$/;
+
+/**
+ * Drops the sandbox directive of a MariaDB 11.x dump when it is the very first line, so a 10.x
+ * client can load production's backup (FC 090 F2, K-12 #1). Safe here only because the file was
+ * authenticated by its GCM tag before this point: nobody could have added a `\!` command to it.
+ * Every other byte passes through untouched.
+ */
+function withoutSandboxLine(): Transform {
+  let head: Buffer | null = Buffer.alloc(0);
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      if (head === null) return done(null, chunk);
+      head = Buffer.concat([head, chunk]);
+      const newline = head.indexOf(0x0a);
+      if (newline === -1 && head.length < 4096) return done();
+      const first = head.subarray(
+        0,
+        newline === -1 ? head.length : newline + 1
+      );
+      const all = head;
+      head = null;
+      const drop = SANDBOX_LINE.test(first.toString('latin1'));
+      done(null, drop ? all.subarray(first.length) : all);
+    },
+    flush(done) {
+      done(null, head !== null && head.length > 0 ? head : undefined);
+    },
+  });
+}
+
 /** gzipped dump on disk | gunzip | mysql → target database. */
 async function load(gzFile: string): Promise<void> {
   const client = spawn(join(mysqlBin, 'mysql'), [...connectionArgs, target], {
@@ -166,7 +199,12 @@ async function load(gzFile: string): Promise<void> {
     stdio: ['pipe', 'inherit', 'inherit'],
   });
   await Promise.all([
-    pipeline(createReadStream(gzFile), createGunzip(), client.stdin!),
+    pipeline(
+      createReadStream(gzFile),
+      createGunzip(),
+      withoutSandboxLine(),
+      client.stdin!
+    ),
     exited('mysql', client),
   ]);
 }
