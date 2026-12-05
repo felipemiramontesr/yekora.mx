@@ -100884,6 +100884,16 @@ var RESERVED_ROLE_IDS = /* @__PURE__ */ new Set([
   "staff_orders",
   "staff_catalog"
 ]);
+var GOVERNANCE_PERMISSIONS = /* @__PURE__ */ new Set([
+  "roles:manage",
+  "users:manage",
+  "sellers:manage"
+]);
+function withinAuthority(held, named) {
+  return named.every(
+    (permission) => held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
+  );
+}
 var roleId = external_exports.string().regex(ROLE_ID_PATTERN);
 var permissionId = external_exports.string().regex(/^[a-z]+:[a-z]+$/);
 var staffCreateRequestSchema = external_exports.strictObject({
@@ -112916,16 +112926,6 @@ function decideRoleMutation(inputs) {
   if (!inputs.notSystem) return "SYSTEM_ROLE_PROTECTED_403";
   if (!inputs.inScope) return "ADMIN_SCOPE_FORBIDDEN_403";
   return inputs.withinActor ? "ROLE_MUTATION_PERMITTED_200" : "PERMISSION_ESCALATION_FORBIDDEN_403";
-}
-var GOVERNANCE_PERMISSIONS = /* @__PURE__ */ new Set([
-  "roles:manage",
-  "users:manage",
-  "sellers:manage"
-]);
-function withinAuthority(held, named) {
-  return named.every(
-    (permission) => held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
-  );
 }
 
 // src/services/adminRoles.ts
@@ -132645,7 +132645,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "738111a265942651d3cba31a6b8708a7efa8e1a2" : void 0;
+var sha = true ? "df09a1180ea37e69fe6e238ebc2069ed4e924657" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
