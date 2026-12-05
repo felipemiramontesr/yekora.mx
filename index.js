@@ -103965,8 +103965,8 @@ var ROUTE_CONTRACTS = [
   {
     method: "POST",
     path: "/v1/admin/roles",
-    summary: "Creates a role of support with its matrix; only the owner (audited)",
-    permission: "roles:manage",
+    summary: "Creates a role of support with its matrix; the owner, or an administrator with permissions it holds (audited)",
+    permission: "sellers:manage",
     request: { headers: mutationHeaders, body: roleCreateRequestSchema },
     responses: {
       201: roleSchema,
@@ -103978,8 +103978,8 @@ var ROUTE_CONTRACTS = [
   {
     method: "PATCH",
     path: "/v1/admin/roles/:id",
-    summary: "Edits a role and its matrix; only the owner, never a role of the system (audited)",
-    permission: "roles:manage",
+    summary: "Edits a role and its matrix; the owner, or an administrator only downwards; never a role of the system (audited)",
+    permission: "sellers:manage",
     request: {
       params: roleParams,
       headers: mutationHeaders,
@@ -105662,8 +105662,8 @@ function registerAccountRoutes(app, deps) {
     );
   });
   app.patch("/v1/account/profile", async (request2, reply) => {
-    const gate2 = writeGate(deps, request2, reply);
-    if (gate2 === null) return reply;
+    const gate = writeGate(deps, request2, reply);
+    if (gate === null) return reply;
     if (unsupportedLocale(request2.body, "preferredLocale")) {
       return refuse(
         reply,
@@ -105676,8 +105676,8 @@ function registerAccountRoutes(app, deps) {
     if (!body.success) {
       return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
     }
-    return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
-      await updateProfile(tx, gate2.pii, userId, body.data);
+    return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
+      await updateProfile(tx, gate.pii, userId, body.data);
       await recordAudit(tx, {
         userId,
         action: "ACCOUNT_PROFILE_UPDATED",
@@ -105715,17 +105715,17 @@ function registerAccountRoutes(app, deps) {
     return addressListSchema.parse({ items, max: MAX_USER_ADDRESSES });
   });
   app.post("/v1/account/addresses", async (request2, reply) => {
-    const gate2 = writeGate(deps, request2, reply);
-    if (gate2 === null) return reply;
+    const gate = writeGate(deps, request2, reply);
+    if (gate === null) return reply;
     const body = addressUpsertRequestSchema.safeParse(request2.body);
     if (!body.success) {
       return refuse(reply, 400, "Invalid address", "INVALID_ADDRESS");
     }
     const { isDefault, ...address } = body.data;
-    return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+    return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
       const saved = await createAddress(
         tx,
-        gate2.pii,
+        gate.pii,
         userId,
         address,
         isDefault === true
@@ -105736,17 +105736,17 @@ function registerAccountRoutes(app, deps) {
     });
   });
   app.patch("/v1/account/addresses/:id", async (request2, reply) => {
-    const gate2 = writeGate(deps, request2, reply);
-    if (gate2 === null) return reply;
+    const gate = writeGate(deps, request2, reply);
+    if (gate === null) return reply;
     const params = addressParams.safeParse(request2.params);
     const body = addressPatchRequestSchema.safeParse(request2.body);
     if (!params.success || !body.success) {
       return refuse(reply, 400, "Invalid address", "INVALID_ADDRESS");
     }
-    return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+    return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
       const saved = await updateAddress(
         tx,
-        gate2.pii,
+        gate.pii,
         userId,
         params.data.id,
         body.data
@@ -105757,13 +105757,13 @@ function registerAccountRoutes(app, deps) {
     });
   });
   app.delete("/v1/account/addresses/:id", async (request2, reply) => {
-    const gate2 = writeGate(deps, request2, reply);
-    if (gate2 === null) return reply;
+    const gate = writeGate(deps, request2, reply);
+    if (gate === null) return reply;
     const params = addressParams.safeParse(request2.params);
     if (!params.success) {
       return refuse(reply, 400, "Invalid address", "INVALID_ADDRESS");
     }
-    return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+    return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
       const refusal = await deleteAddress(tx, userId, params.data.id);
       if (refusal !== null) return refusalOf(refusal);
       await auditAddress(tx, request2, userId, "ADDRESS_DELETED", {
@@ -105810,13 +105810,13 @@ function registerAccountRoutes(app, deps) {
     "/v1/account/payment-methods/setup",
     CARDS_LIMIT,
     async (request2, reply) => {
-      const gate2 = cardsWriteGate(deps, request2, reply);
-      if (gate2 === null) return reply;
+      const gate = cardsWriteGate(deps, request2, reply);
+      if (gate === null) return reply;
       const lang = request2.query.lang === "en" ? "en" : "es-MX";
       const page = `${deps.siteUrl}${CARDS_PAGE[lang]}`;
-      return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+      return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
         try {
-          const redirectUrl = await startCardSetup(tx, gate2.cards, userId, {
+          const redirectUrl = await startCardSetup(tx, gate.cards, userId, {
             successUrl: `${page}${CARD_ADDED_MARK}`,
             cancelUrl: page
           });
@@ -105839,17 +105839,17 @@ function registerAccountRoutes(app, deps) {
     "/v1/account/payment-methods/:id",
     CARDS_LIMIT,
     async (request2, reply) => {
-      const gate2 = cardsWriteGate(deps, request2, reply);
-      if (gate2 === null) return reply;
+      const gate = cardsWriteGate(deps, request2, reply);
+      if (gate === null) return reply;
       const params = paymentMethodParams.safeParse(request2.params);
       if (!params.success) {
         return refuse(reply, 404, "Not found", "PAYMENT_METHOD_NOT_FOUND");
       }
-      return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+      return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
         try {
           const refusal = await detachSavedCard(
             tx,
-            gate2.cards,
+            gate.cards,
             userId,
             params.data.id
           );
@@ -105886,11 +105886,11 @@ function registerAccountRoutes(app, deps) {
     "/v1/account/payment-methods/settle",
     CARDS_LIMIT,
     async (request2, reply) => {
-      const gate2 = cardsWriteGate(deps, request2, reply);
-      if (gate2 === null) return reply;
-      return runOnce(deps, request2, reply, gate2.key, async (tx, userId) => {
+      const gate = cardsWriteGate(deps, request2, reply);
+      if (gate === null) return reply;
+      return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
         try {
-          const settled = await settleSavedCards(tx, gate2.cards, userId);
+          const settled = await settleSavedCards(tx, gate.cards, userId);
           if (settled === "CARD_ATTACH_FAILED") {
             return {
               status: 400,
@@ -112912,15 +112912,29 @@ function decideStaffMutation(inputs) {
   return inputs.valid ? "MUTATION_PERMITTED_200" : "VALIDATION_OR_2FA_FAILED_400";
 }
 function decideRoleMutation(inputs) {
-  if (!inputs.owner || !inputs.manager) return "OWNER_ONLY_FORBIDDEN_403";
+  if (!inputs.authorized) return "OWNER_ONLY_FORBIDDEN_403";
   if (!inputs.notSystem) return "SYSTEM_ROLE_PROTECTED_403";
-  return inputs.valid ? "ROLE_MUTATION_PERMITTED_200" : "TWO_FACTOR_REQUIRED_403";
+  if (!inputs.inScope) return "ADMIN_SCOPE_FORBIDDEN_403";
+  return inputs.withinActor ? "ROLE_MUTATION_PERMITTED_200" : "PERMISSION_ESCALATION_FORBIDDEN_403";
+}
+var GOVERNANCE_PERMISSIONS = /* @__PURE__ */ new Set([
+  "roles:manage",
+  "users:manage",
+  "sellers:manage"
+]);
+function withinAuthority(held, named) {
+  return named.every(
+    (permission) => held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
+  );
 }
 
 // src/services/adminRoles.ts
-function refusalOf6(code2) {
-  if (code2 === "OWNER_ONLY_FORBIDDEN_403") return "OWNER_ONLY_FORBIDDEN";
-  return code2 === "SYSTEM_ROLE_PROTECTED_403" ? "SYSTEM_ROLE_PROTECTED" : "TWO_FACTOR_REQUIRED";
+var refusalOf6 = (code2) => code2.slice(0, -4);
+function reachOf(actor) {
+  if (!actor.totpEnabled) return null;
+  const holds = (permission) => actor.permissions.includes(permission);
+  if (actor.roles.includes("owner") && holds("roles:manage")) return "owner";
+  return actor.roles.includes("admin") && holds("users:manage") && holds("sellers:manage") ? "admin" : null;
 }
 var CATALOG = [...PERMISSIONS].sort(
   (first, second) => first.localeCompare(second)
@@ -112952,14 +112966,6 @@ async function roleOf(tx, id) {
   );
   return toRoleView(row5);
 }
-function gate(actor, notSystem) {
-  return decideRoleMutation({
-    owner: actor.roles.includes("owner"),
-    manager: actor.permissions.includes("roles:manage"),
-    notSystem,
-    valid: actor.totpEnabled
-  });
-}
 async function setPermissions(tx, roleId2, permissions) {
   await tx.query("DELETE FROM role_permissions WHERE role_id = ?", [roleId2]);
   await tx.query(
@@ -112968,7 +112974,13 @@ async function setPermissions(tx, roleId2, permissions) {
   );
 }
 async function createRole(tx, input2, actor) {
-  const verdict = gate(actor, true);
+  const reach = reachOf(actor);
+  const verdict = decideRoleMutation({
+    authorized: reach !== null,
+    notSystem: true,
+    inScope: reach === "owner" || input2.assignableByAdmin,
+    withinActor: reach === "owner" || withinAuthority(actor.permissions, input2.permissions)
+  });
   if (verdict !== "ROLE_MUTATION_PERMITTED_200") return refusalOf6(verdict);
   if (RESERVED_ROLE_IDS.has(input2.id)) return "ROLE_ID_RESERVED";
   if (breaksMatrix(input2.id, input2.permissions))
@@ -112997,21 +113009,29 @@ async function createRole(tx, input2, actor) {
     before: null,
     after: {
       assignableByAdmin: created.assignableByAdmin,
-      permissions: created.permissions
+      permissions: created.permissions,
+      actorRole: reach
     },
     ip: actor.ip
   });
   return created;
 }
 async function patchRole(tx, id, input2, actor) {
-  const closed = gate(actor, true);
-  if (closed === "OWNER_ONLY_FORBIDDEN_403") return refusalOf6(closed);
+  const reach = reachOf(actor);
+  if (reach === null) return "OWNER_ONLY_FORBIDDEN";
   const [target2] = await tx.query(
     "SELECT is_system FROM roles WHERE id = ? FOR UPDATE",
     [id]
   );
   if (target2 === void 0) return "ROLE_NOT_FOUND";
-  const verdict = gate(actor, Number(target2.is_system) === 0);
+  const before = await roleOf(tx, id);
+  const asOwner = reach === "owner";
+  const verdict = decideRoleMutation({
+    authorized: true,
+    notSystem: Number(target2.is_system) === 0,
+    inScope: asOwner || id !== "admin" && before.assignableByAdmin && input2.assignableByAdmin !== false,
+    withinActor: asOwner || withinAuthority(actor.permissions, before.permissions) && withinAuthority(actor.permissions, input2.permissions ?? [])
+  });
   if (verdict !== "ROLE_MUTATION_PERMITTED_200") return refusalOf6(verdict);
   if (id === "admin" && (input2.assignableByAdmin === true || input2.isActive === false)) {
     return "ROLE_INVARIANT_VIOLATED";
@@ -113019,7 +113039,6 @@ async function patchRole(tx, id, input2, actor) {
   if (input2.permissions && breaksMatrix(id, input2.permissions)) {
     return "MATRIX_INVARIANT_VIOLATED";
   }
-  const before = await roleOf(tx, id);
   await tx.query(
     "UPDATE roles SET name = COALESCE(?, name), description = COALESCE(?, description), is_active = COALESCE(?, is_active), assignable_by_admin = COALESCE(?, assignable_by_admin) WHERE id = ?",
     [
@@ -113045,7 +113064,8 @@ async function patchRole(tx, id, input2, actor) {
     after: {
       isActive: after.isActive,
       assignableByAdmin: after.assignableByAdmin,
-      permissions: after.permissions
+      permissions: after.permissions,
+      actorRole: reach
     },
     ip: actor.ip
   });
@@ -113054,9 +113074,13 @@ async function patchRole(tx, id, input2, actor) {
 
 // src/routes/adminRoles.ts
 var REFUSALS5 = {
-  OWNER_ONLY_FORBIDDEN: [403, "Only the owner edits the roles"],
+  OWNER_ONLY_FORBIDDEN: [403, "Your account cannot edit roles"],
   SYSTEM_ROLE_PROTECTED: [403, "A role of the system cannot be edited"],
-  TWO_FACTOR_REQUIRED: [403, "The second factor is required"],
+  ADMIN_SCOPE_FORBIDDEN: [403, "That role is outside your reach"],
+  PERMISSION_ESCALATION_FORBIDDEN: [
+    403,
+    "A role cannot get permissions you do not hold"
+  ],
   ROLE_NOT_FOUND: [404, "Not found"],
   ROLE_ALREADY_EXISTS: [409, "That role already exists"],
   ROLE_ID_RESERVED: [409, "That slug belongs to the system"],
@@ -113824,15 +113848,31 @@ async function lockedRoles(tx, userId) {
   return rows.map((row5) => row5.role_id);
 }
 var OUT_OF_BAND = /* @__PURE__ */ new Set(["owner", "customer"]);
-async function checkRoles(tx, requested, asOwner) {
+async function checkRoles(tx, requested, actor) {
+  const asOwner = actor.roles.includes("owner");
   const wanted = [...new Set(requested)];
   const rows = await tx.query("SELECT id, is_active, assignable_by_admin FROM roles WHERE id IN (?)", [
     wanted
   ]);
   const active = rows.filter((row5) => Number(row5.is_active) === 1);
+  const found = active.length === wanted.length;
+  if (asOwner) {
+    return { found, permitted: wanted.every((id) => !OUT_OF_BAND.has(id)) };
+  }
+  if (!active.every((row5) => Number(row5.assignable_by_admin) === 1)) {
+    return { found, permitted: false };
+  }
+  if (active.length === 0) return { found, permitted: true };
+  const granted = await tx.query(
+    "SELECT permission_id FROM role_permissions WHERE role_id IN (?)",
+    [active.map((row5) => row5.id)]
+  );
   return {
-    found: active.length === wanted.length,
-    permitted: asOwner ? wanted.every((id) => !OUT_OF_BAND.has(id)) : active.every((row5) => Number(row5.assignable_by_admin) === 1)
+    found,
+    permitted: withinAuthority(
+      actor.permissions,
+      granted.map((row5) => row5.permission_id)
+    )
   };
 }
 function refusalOf8(code2, asOwner) {
@@ -113845,7 +113885,7 @@ var isStaff = (roles) => roles.some((role) => role !== "customer");
 async function createStaff(tx, input2, actor) {
   const asOwner = actor.roles.includes("owner");
   const privileged = asOwner || actor.roles.includes("admin");
-  const check2 = await checkRoles(tx, input2.roles, asOwner);
+  const check2 = await checkRoles(tx, input2.roles, actor);
   if (privileged && !check2.found) return "ROLE_NOT_FOUND";
   const verdict = decideStaffMutation({
     privileged,
@@ -113890,7 +113930,7 @@ async function updateStaff(tx, input2, actor) {
   const asOwner = actor.roles.includes("owner");
   const privileged = asOwner || actor.roles.includes("admin");
   const held = await lockedRoles(tx, input2.id);
-  const check2 = input2.roles ? await checkRoles(tx, input2.roles, asOwner) : { found: true, permitted: true };
+  const check2 = input2.roles ? await checkRoles(tx, input2.roles, actor) : { found: true, permitted: true };
   if (privileged && !check2.found) return "ROLE_NOT_FOUND";
   const verdict = decideStaffMutation({
     privileged,
@@ -113904,7 +113944,7 @@ async function updateStaff(tx, input2, actor) {
     const own2 = await checkRoles(
       tx,
       held.filter((role) => role !== "customer"),
-      false
+      actor
     );
     if (!own2.permitted) return "ADMIN_CANNOT_ELEVATE_ADMIN";
   }
@@ -113966,6 +114006,7 @@ function actorOf3(request2) {
   return {
     userId: user.userId,
     roles: user.roles,
+    permissions: user.permissions,
     totpEnabled: user.totpEnabled,
     ip: request2.ip
   };
@@ -132604,7 +132645,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c7d77878b9014025f46dfb49f8d7f5a865e5b999" : void 0;
+var sha = true ? "738111a265942651d3cba31a6b8708a7efa8e1a2" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
