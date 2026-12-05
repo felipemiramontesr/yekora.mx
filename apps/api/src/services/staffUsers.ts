@@ -18,16 +18,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { AdminUser } from '../../../../lib/account/adminUserTypes';
+import { withinAuthority } from '../../../../lib/account/staffTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
 import { revokeAccess } from './identity';
 import { mailResetLink } from './passwordResets';
 import { unmatchableHash } from './passwords';
-import {
-  decideStaffMutation,
-  type StaffMutationCode,
-  withinAuthority,
-} from './staffGates';
+import { decideStaffMutation, type StaffMutationCode } from './staffGates';
 
 /** Why a write changed nothing; the route answers with it as the problem's detail. */
 export type StaffRefusal =

@@ -2,7 +2,7 @@
 
 import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
 import type { AdminUser } from '@/lib/account/adminUserTypes';
-import type { RoleView } from '@/lib/account/staffTypes';
+import { type RoleView, withinAuthority } from '@/lib/account/staffTypes';
 import {
   inviteStaffUser,
   listStaffRoles,
@@ -14,9 +14,22 @@ import { Field } from '../ui/Field';
 import { Account2faRecoveryPanel } from './Account2faRecoveryPanel';
 import { AccountMatrixPanel } from './AccountMatrixPanel';
 import { AccountRolesPanel } from './AccountRolesPanel';
-import { FIELD, failureText, type Note, type UsersTexts } from './usersShared';
+import {
+  FIELD,
+  failureText,
+  type Note,
+  type Reach,
+  reachOf,
+  type UsersTexts,
+} from './usersShared';
 
 export type { UsersTexts } from './usersShared';
+
+/** What the console needs of the session: its roles and its permissions. */
+export interface StaffSession {
+  roles: readonly string[];
+  permissions: readonly string[];
+}
 
 /** The tabs of the panel, in order. */
 const TABS = ['staff', 'roles', 'matrix'] as const;
@@ -40,30 +53,40 @@ function rolesOf(form: HTMLFormElement): string[] {
   );
 }
 
-/** The roles the session may give: the owner any but its own and the buyer's, an administrator those marked for it. */
-function grantableRoles(roles: readonly RoleView[], owner: boolean) {
+/**
+ * The roles the session may give: the owner any but its own and the buyer's, an administrator
+ * those marked for it whose permissions are all within its own (FC 089 T1.3).
+ */
+function grantableRoles(roles: readonly RoleView[], reach: Reach) {
   return roles.filter(
     (role) =>
       role.isActive &&
       !OUT_OF_BAND.has(role.id) &&
-      (owner || role.assignableByAdmin)
+      (reach.owner ||
+        (role.assignableByAdmin &&
+          withinAuthority(reach.held, role.permissions)))
   );
 }
 
 /**
  * The panel of users and roles of `/cuenta/usuarios` (FC 072 F2, F3): the tabs of the staff, the
  * roles and the matrix of permissions, and for the owner alone the recovery of a customer's second
- * factor (FC 083). It is shown to the owner and to an administrator, and only
- * as a convenience, since the API decides by the hierarchy: the owner edits the roles and the
- * matrix, an administrator reads them. The roles are read once here and shared by the three tabs.
+ * factor (FC 083). It is shown to the owner and to an administrator, and only as a convenience,
+ * since the API decides by the hierarchy Dueño › Administrador › the rest: the owner edits every
+ * role and the matrix, an administrator with `users:manage` and `sellers:manage` the roles of
+ * support below it, with permissions it holds (FC 089). The roles are read once here and shared
+ * by the three tabs.
  *
  * @param texts - `account.users` texts.
- * @param owner - Whether the session is the owner's: it may give every role of support and the administrator.
+ * @param session - The roles and permissions of the session; where it stands in the hierarchy is
+ *   read here, in the chunk of the panel, so the area does not load it.
  */
 export function AccountUsersConsole({
   texts,
-  owner,
-}: Readonly<{ texts: UsersTexts; owner: boolean }>) {
+  session,
+}: Readonly<{ texts: UsersTexts; session: StaffSession }>) {
+  const reach = reachOf(session.roles, session.permissions);
+  const { owner } = reach;
   const [tab, setTab] = useState<Tab>('staff');
   const [roles, setRoles] = useState<RoleView[]>([]);
   const [catalog, setCatalog] = useState<string[]>([]);
@@ -110,12 +133,12 @@ export function AccountUsersConsole({
         aria-labelledby={`users-tab-${tab}`}
       >
         {tab === 'staff' && (
-          <StaffPanel texts={texts} owner={owner} roles={roles} />
+          <StaffPanel texts={texts} reach={reach} roles={roles} />
         )}
         {tab === 'roles' && (
           <AccountRolesPanel
             texts={texts}
-            owner={owner}
+            reach={reach}
             roles={roles}
             onChanged={loadRoles}
           />
@@ -124,7 +147,7 @@ export function AccountUsersConsole({
         {tab === 'matrix' && (
           <AccountMatrixPanel
             texts={texts}
-            owner={owner}
+            reach={reach}
             roles={roles}
             catalog={catalog}
             onChanged={loadRoles}
@@ -142,11 +165,11 @@ export function AccountUsersConsole({
  */
 function StaffPanel({
   texts,
-  owner,
+  reach,
   roles,
 }: Readonly<{
   texts: UsersTexts;
-  owner: boolean;
+  reach: Reach;
   roles: readonly RoleView[];
 }>) {
   const [accounts, setAccounts] = useState<AdminUser[] | null>(null);
@@ -201,7 +224,7 @@ function StaffPanel({
   }
 
   const names = new Map(roles.map((role) => [role.id, role.name]));
-  const grantable = grantableRoles(roles, owner);
+  const grantable = grantableRoles(roles, reach);
 
   return (
     <section className="flex flex-col gap-6">

@@ -3,7 +3,14 @@
 import { useState } from 'react';
 import type { RoleView } from '@/lib/account/staffTypes';
 import { updateStaffRole } from '@/lib/api/staffClient';
-import { failureText, type Note, type UsersTexts } from './usersShared';
+import {
+  failureText,
+  givable,
+  type Note,
+  type Reach,
+  roleInReach,
+  type UsersTexts,
+} from './usersShared';
 
 /** What a role gains and loses when the matrix is saved. */
 interface Change {
@@ -13,7 +20,7 @@ interface Change {
   permissions: string[];
 }
 
-/** The roles whose permissions the owner has changed, with what they hold now; the rest are as the API says. */
+/** The roles whose permissions the session has changed, with what they hold now; the rest are as the API says. */
 type Edits = Readonly<Record<string, readonly string[]>>;
 
 /** The area of a permission: what comes before the colon. */
@@ -25,14 +32,16 @@ const OWNER_ONLY = 'roles:manage';
 const ADMIN_ONLY = 'users:manage';
 
 /**
- * Whether the matrix lets a cell change (T2.7): never in a role of the system or for a session
- * that is not the owner's, never `account:self` (every role keeps it), never `roles:manage` (the
- * owner alone holds it) and `users:manage` only in the administrator role.
+ * Whether the matrix lets a cell change (FC 072 T2.7, FC 089 T2.5): never in a role out of the
+ * reach of the session (a role of the system for anyone; for an administrator also `admin`, a role
+ * only the owner gives or one with a permission it lacks), never a permission it may not give,
+ * never `account:self` (every role keeps it), never `roles:manage` (the owner alone holds it) and
+ * `users:manage` only in the administrator role.
  */
-function lockedCell(owner: boolean, role: RoleView, permission: string) {
+function lockedCell(reach: Reach, role: RoleView, permission: string) {
   return (
-    !owner ||
-    role.isSystem ||
+    !roleInReach(reach, role) ||
+    !givable(reach, permission) ||
     permission === ALWAYS ||
     permission === OWNER_ONLY ||
     (permission === ADMIN_ONLY && role.id !== 'admin')
@@ -40,27 +49,29 @@ function lockedCell(owner: boolean, role: RoleView, permission: string) {
 }
 
 /**
- * The «Permisos» tab of the panel of users and roles (FC 072 F3): the matrix of permissions in the
- * style of Drupal, the permissions in rows grouped by area and the roles in columns. The owner
- * ticks and unticks the roles that are not of the system, sees a summary of what each role gains
- * and loses and confirms it; an administrator only reads. The rules of T2.7 are drawn into the
- * matrix (a locked cell cannot change) and the API enforces them anyway.
+ * The «Permisos» tab of the panel of users and roles (FC 072 F3, FC 089 F1): the matrix of
+ * permissions in the style of Drupal, the permissions in rows grouped by area and the roles in
+ * columns. The owner ticks and unticks the roles that are not of the system; an administrator with
+ * `users:manage` and `sellers:manage` only the columns of the roles of support within its reach
+ * and the rows of the permissions it holds that are not of government. Either sees a summary of
+ * what each role gains and loses and confirms it. The rules are drawn into the matrix (a locked
+ * cell cannot change) and the API enforces them anyway.
  *
  * @param texts - `account.users` texts.
- * @param owner - Whether the session is the owner's.
+ * @param reach - Where the session stands in the hierarchy.
  * @param roles - The roles, with their permissions.
  * @param catalog - Every permission the matrix is made of.
  * @param onChanged - Reloads the roles after a save.
  */
 export function AccountMatrixPanel({
   texts,
-  owner,
+  reach,
   roles,
   catalog,
   onChanged,
 }: Readonly<{
   texts: UsersTexts;
-  owner: boolean;
+  reach: Reach;
   roles: readonly RoleView[];
   catalog: readonly string[];
   onChanged: () => Promise<void>;
@@ -71,7 +82,7 @@ export function AccountMatrixPanel({
   const [confirming, setConfirming] = useState<Change[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** What a role holds in the matrix now: what the owner set, or what the API says. */
+  /** What a role holds in the matrix now: what the session set, or what the API says. */
   const heldBy = (role: RoleView) => edits[role.id] ?? role.permissions;
 
   const names = t.names as Record<string, string>;
@@ -89,7 +100,7 @@ export function AccountMatrixPanel({
     setNote(null);
   }
 
-  /** What the owner changed, role by role. */
+  /** What the session changed, role by role. */
   function changes(): Change[] {
     return roles
       .filter((role) => !role.isSystem)
@@ -161,6 +172,7 @@ export function AccountMatrixPanel({
           <button
             type="button"
             disabled={busy}
+            aria-busy={busy}
             onClick={() => void save(confirming)}
             className="tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
           >
@@ -189,7 +201,11 @@ export function AccountMatrixPanel({
           {note.text}
         </output>
       )}
-      {!owner && <p className="text-sm">{t.readOnly}</p>}
+      {!reach.owner && (
+        <p className="text-sm">
+          {reach.support ? t.adminScopeNote : t.readOnly}
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">{t.caption}</caption>
@@ -223,7 +239,7 @@ export function AccountMatrixPanel({
                           type="checkbox"
                           aria-label={`${label(permission)}: ${role.name}`}
                           checked={heldBy(role).includes(permission)}
-                          disabled={lockedCell(owner, role, permission)}
+                          disabled={lockedCell(reach, role, permission)}
                           onChange={() => toggle(role, permission)}
                           className="size-5 accent-petroleo"
                         />
@@ -235,7 +251,7 @@ export function AccountMatrixPanel({
           ))}
         </table>
       </div>
-      {owner && (
+      {reach.support && (
         <span className="flex gap-3">
           <button
             type="button"

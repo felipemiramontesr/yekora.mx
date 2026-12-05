@@ -108,14 +108,40 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
       permissions: ['account:self', 'orders:manage'],
       assignableByAdmin: true,
     };
-    await expect(createStaffRole(input, fetchImpl)).resolves.toEqual({
-      ok: true,
-      data: ROLE,
-    });
+    await expect(createStaffRole(input, undefined, fetchImpl)).resolves.toEqual(
+      {
+        ok: true,
+        data: ROLE,
+      }
+    );
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe('https://apiv1.yekora.mx/v1/admin/roles');
     expect(init).toMatchObject({ method: 'POST' });
     expect(init?.headers).toHaveProperty('Idempotency-Key');
+  });
+
+  it('repeats a role write under the key the console gives, and draws a new one otherwise (FC 089 T0.3)', async () => {
+    const fetchImpl = answering(200, ROLE);
+    const input = {
+      id: 'warehouse',
+      name: 'Bodeguero',
+      permissions: ['account:self'],
+      assignableByAdmin: true,
+    };
+    await createStaffRole(input, 'key-1', fetchImpl);
+    await createStaffRole(input, 'key-1', fetchImpl);
+    await updateStaffRole('warehouse', { isActive: false }, 'key-2', fetchImpl);
+    await updateStaffRole(
+      'warehouse',
+      { isActive: true },
+      undefined,
+      fetchImpl
+    );
+    const keys = fetchImpl.mock.calls.map(
+      ([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key']
+    );
+    expect(keys.slice(0, 3)).toEqual(['key-1', 'key-1', 'key-2']);
+    expect(keys[3]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('sends a PATCH to the role with the change', async () => {
@@ -124,6 +150,7 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
       updateStaffRole(
         'staff_orders',
         { permissions: ['account:self'] },
+        undefined,
         fetchImpl
       )
     ).resolves.toMatchObject({ ok: true, data: { id: 'staff_orders' } });
@@ -150,7 +177,12 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
     [409, { detail: 'STAFF_ALREADY_EXISTS' }, 'STAFF_ALREADY_EXISTS'],
     [403, { detail: 'OWNER_ONLY_FORBIDDEN' }, 'OWNER_ONLY_FORBIDDEN'],
     [403, { detail: 'SYSTEM_ROLE_PROTECTED' }, 'SYSTEM_ROLE_PROTECTED'],
-    [403, { detail: 'TWO_FACTOR_REQUIRED' }, 'TWO_FACTOR_REQUIRED'],
+    [403, { detail: 'ADMIN_SCOPE_FORBIDDEN' }, 'ADMIN_SCOPE_FORBIDDEN'],
+    [
+      403,
+      { detail: 'PERMISSION_ESCALATION_FORBIDDEN' },
+      'PERMISSION_ESCALATION_FORBIDDEN',
+    ],
     [409, { detail: 'ROLE_ALREADY_EXISTS' }, 'ROLE_ALREADY_EXISTS'],
     [409, { detail: 'ROLE_ID_RESERVED' }, 'ROLE_ID_RESERVED'],
     [400, { detail: 'MATRIX_INVARIANT_VIOLATED' }, 'MATRIX_INVARIANT_VIOLATED'],

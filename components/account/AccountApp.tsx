@@ -46,7 +46,7 @@ import { AccountFiscalProfile } from './AccountFiscalProfile';
 import { Breadcrumbs } from '../ui/Breadcrumbs';
 import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
-import type { UsersTexts } from './AccountUsersConsole';
+import type { StaffSession, UsersTexts } from './AccountUsersConsole';
 import type { PosTexts } from './AccountPosConsole';
 import type { ReturnsTexts } from './ReturnsConsole';
 import type { ShippingAdminTexts } from './ShippingAdminConsole';
@@ -77,7 +77,10 @@ const CatalogConsole = dynamic<{
  * The panel of users and roles, in its own chunk too (FC 072 F2): only the owner and the
  * administrators open it, so nobody else downloads it with `/cuenta/`.
  */
-const AccountUsersConsole = dynamic<{ texts: UsersTexts; owner: boolean }>(
+const AccountUsersConsole = dynamic<{
+  texts: UsersTexts;
+  session: StaffSession;
+}>(
   () =>
     import('./AccountUsersConsole').then(
       (module) => module.AccountUsersConsole
@@ -734,10 +737,7 @@ function Dashboard({
         />
       )}
       {tab === 'users' && (
-        <AccountUsersConsole
-          texts={texts.account.users}
-          owner={user.roles.includes('owner')}
-        />
+        <AccountUsersConsole texts={texts.account.users} session={user} />
       )}
       {tab === 'pos' && (
         <AccountPosConsole texts={texts.account.pos} locale={locale} />

@@ -15,15 +15,14 @@
  * @module
  */
 import type { RoleView } from '../../../../lib/account/staffTypes';
-import { RESERVED_ROLE_IDS } from '../../../../lib/account/staffTypes';
+import {
+  RESERVED_ROLE_IDS,
+  withinAuthority,
+} from '../../../../lib/account/staffTypes';
 import { PERMISSIONS } from '../lib/permissions';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
-import {
-  decideRoleMutation,
-  type RoleMutationCode,
-  withinAuthority,
-} from './staffGates';
+import { decideRoleMutation, type RoleMutationCode } from './staffGates';
 
 /** Why a write changed nothing; the route answers with it as the problem's detail. */
 export type RoleRefusal =

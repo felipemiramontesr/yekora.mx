@@ -1505,7 +1505,8 @@
         "unknown": "Algo falló. Inténtalo de nuevo.",
         "OWNER_ONLY_FORBIDDEN": "Solo el dueño puede crear y editar roles.",
         "SYSTEM_ROLE_PROTECTED": "Los roles del sistema (dueño y cliente) no se pueden editar.",
-        "TWO_FACTOR_REQUIRED": "Se necesita tu verificación en dos pasos activa.",
+        "ADMIN_SCOPE_FORBIDDEN": "Como administrador solo puedes gestionar roles de apoyo asignables; no puedes tocar el rol de Dueño, Administrador ni roles reservados.",
+        "PERMISSION_ESCALATION_FORBIDDEN": "No puedes otorgar permisos que tu cuenta no posee ni permisos de administración de usuarios o roles.",
         "ROLE_ALREADY_EXISTS": "Ya existe un rol con ese identificador.",
         "ROLE_ID_RESERVED": "Ese identificador pertenece al sistema; elige otro.",
         "MATRIX_INVARIANT_VIOLATED": "La matriz rompe una regla de los permisos: revisa los cambios.",
@@ -1558,6 +1559,8 @@
         "create": "Crear rol",
         "creating": "Creando…",
         "readOnly": "Solo el dueño crea y edita roles. Aquí puedes consultarlos.",
+        "adminIntro": "Como administrador puedes crear y editar roles de apoyo usando únicamente permisos que tu propia cuenta posee (sin tocar Dueño, Administrador ni permisos de gestión de usuarios o roles).",
+        "assignableFixed": "Siempre asignable por administradores",
         "templateList": {
           "customer_care": {
             "name": "Atención al cliente",
@@ -1577,6 +1580,7 @@
         "caption": "Matriz de permisos por rol",
         "permission": "Permiso",
         "readOnly": "Solo el dueño edita la matriz. Aquí puedes consultarla.",
+        "adminScopeNote": "Solo puedes editar columnas de roles de apoyo asignables cuyos permisos estén dentro de los que tu cuenta posee.",
         "save": "Guardar cambios",
         "saving": "Guardando…",
         "reset": "Descartar cambios",

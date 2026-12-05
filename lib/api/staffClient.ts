@@ -3,8 +3,10 @@
  * `/v1/admin/users` and `/v1/admin/roles`. The owner's and the administrator's sessions get an
  * answer; the API decides by the hierarchy, this client only carries the request.
  *
- * Every request carries credentials (the session cookie), and every write a fresh
- * `Idempotency-Key`, so a double click or a retried request never applies twice (ADR 0014).
+ * Every request carries credentials (the session cookie), and every write an `Idempotency-Key`,
+ * so a double click or a retried request never applies twice (ADR 0014). A write of a role takes
+ * the key from the console, which keeps it to repeat a request that got no answer and draws a new
+ * one for a new intent (FC 089 T0.3).
  * Answers are checked against the same schemas the API uses (lib/account/adminUserTypes.ts and
  * lib/account/staffTypes.ts). Like the other clients it never throws: offline, a timeout, an
  * answer outside the contract or a refusal become a typed reason, the refusal by its machine code
@@ -42,7 +44,8 @@ const CODES = [
   'STAFF_ALREADY_EXISTS',
   'OWNER_ONLY_FORBIDDEN',
   'SYSTEM_ROLE_PROTECTED',
-  'TWO_FACTOR_REQUIRED',
+  'ADMIN_SCOPE_FORBIDDEN',
+  'PERMISSION_ESCALATION_FORBIDDEN',
   'ROLE_ALREADY_EXISTS',
   'ROLE_ID_RESERVED',
   'MATRIX_INVARIANT_VIOLATED',
@@ -62,17 +65,18 @@ function refusal(status: number, body: unknown): StaffFailure {
   return CODES.find((code) => code === detail) ?? 'unknown';
 }
 
-/** One request with the session cookie; a write carries a new Idempotency-Key. */
+/** One request with the session cookie; a write carries its Idempotency-Key, a new one unless given. */
 function request<T>(
   path: string,
   schema: z.ZodType<T>,
   method: 'GET' | 'POST' | 'PATCH',
   body: object | undefined,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  idempotencyKey: string = crypto.randomUUID()
 ) {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body) {
-    headers['Idempotency-Key'] = crypto.randomUUID();
+    headers['Idempotency-Key'] = idempotencyKey;
     headers['Content-Type'] = 'application/json';
   }
   return sessionRequest(
@@ -156,30 +160,43 @@ export function updateStaffUser(
 }
 
 /**
- * Creates a role of support with its matrix; only the owner may (FC 072 T1.2).
+ * Creates a role of support with its matrix: the owner any, an administrator one below it with
+ * permissions it holds (FC 072 T1.2, FC 089 T1.1).
  *
  * @param input - Identifier, name, description, permissions and whether administrators may give it.
+ * @param idempotencyKey - The same for a repeat of a request that got no answer.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The role, or why it was refused.
  */
 export function createStaffRole(
   input: z.input<typeof roleCreateRequestSchema>,
+  idempotencyKey: string = crypto.randomUUID(),
   fetchImpl: typeof fetch = fetch
 ) {
-  return request('/v1/admin/roles', roleSchema, 'POST', input, fetchImpl);
+  return request(
+    '/v1/admin/roles',
+    roleSchema,
+    'POST',
+    input,
+    fetchImpl,
+    idempotencyKey
+  );
 }
 
 /**
- * Edits a role and its matrix; only the owner may, and never a role of the system.
+ * Edits a role and its matrix, never a role of the system: the owner any other, an administrator
+ * only a role of support within its reach (FC 072 T1.2, FC 089 T1.2).
  *
  * @param id - The role.
  * @param change - What to change.
+ * @param idempotencyKey - The same for a repeat of a request that got no answer.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The role after the change, or why it was refused.
  */
 export function updateStaffRole(
   id: string,
   change: z.input<typeof rolePatchRequestSchema>,
+  idempotencyKey: string = crypto.randomUUID(),
   fetchImpl: typeof fetch = fetch
 ) {
   return request(
@@ -187,6 +204,7 @@ export function updateStaffRole(
     roleSchema,
     'PATCH',
     change,
-    fetchImpl
+    fetchImpl,
+    idempotencyKey
   );
 }

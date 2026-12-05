@@ -17,7 +17,7 @@ import {
   listStaffUsers,
   updateStaffRole,
 } from '@/lib/api/staffClient';
-import { AccountUsersConsole } from './AccountUsersConsole';
+import { AccountUsersConsole, type StaffSession } from './AccountUsersConsole';
 
 vi.mock('@/lib/api/staffClient', () => ({
   listStaffUsers: vi.fn(),
@@ -92,14 +92,46 @@ const ROLES: RoleView[] = [
   role('retired', 'Retirado', { isActive: false, assignableByAdmin: false }),
 ];
 
+/** A cell of the matrix, by the name of its permission and of its role. */
+const cell = (permission: string, name: string) =>
+  screen.getByRole('checkbox', {
+    name: `${(m.names as Record<string, string>)[permission] ?? permission}: ${name}`,
+  }) as HTMLInputElement;
+
+/** The owner, an administrator with the powers of FC 089, and one without them who only reads. */
+const OWNER: StaffSession = {
+  roles: ['customer', 'owner'],
+  permissions: [
+    'account:self',
+    'orders:read',
+    'roles:manage',
+    'sellers:manage',
+    'users:manage',
+  ],
+};
+const ADMIN: StaffSession = {
+  roles: ['admin', 'customer'],
+  permissions: [
+    'account:self',
+    'orders:manage',
+    'orders:read',
+    'sellers:manage',
+    'users:manage',
+  ],
+};
+const READER: StaffSession = {
+  roles: ['admin', 'customer'],
+  permissions: ['account:self', 'orders:read'],
+};
+
 /** Opens the console on a tab, with the roles listed. */
-async function open(owner: boolean, tab?: string) {
+async function open(session: StaffSession, tab?: string) {
   api.users.mockResolvedValue(ok({ items: [] }));
   // Each read of the API answers with new objects, as a real answer does.
   api.roles.mockImplementation(async () =>
     ok({ items: ROLES.map((item) => ({ ...item })), catalog: CATALOG })
   );
-  render(<AccountUsersConsole texts={texts} owner={owner} />);
+  render(<AccountUsersConsole texts={texts} session={session} />);
   await screen.findByText(texts.caption);
   if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }));
 }
@@ -118,7 +150,7 @@ afterEach(cleanup);
 
 describe('the tabs of the panel of users and roles (FC 072 F3)', () => {
   it('opens on the staff and moves between the three tabs, each tab labelled by its panel', async () => {
-    await open(true);
+    await open(OWNER);
     expect(
       screen
         .getByRole('tab', { name: texts.tabs.staff })
@@ -136,7 +168,7 @@ describe('the tabs of the panel of users and roles (FC 072 F3)', () => {
   it('keeps the tabs usable when the roles cannot be read: the roles tab is empty', async () => {
     api.users.mockResolvedValue(ok({ items: [] }));
     api.roles.mockResolvedValue(no('unknown'));
-    render(<AccountUsersConsole texts={texts} owner />);
+    render(<AccountUsersConsole texts={texts} session={OWNER} />);
     await screen.findByText(texts.caption);
     fireEvent.click(screen.getByRole('tab', { name: texts.tabs.roles }));
     expect(screen.getAllByRole('row')).toHaveLength(1);
@@ -145,7 +177,7 @@ describe('the tabs of the panel of users and roles (FC 072 F3)', () => {
 
 describe('the roles tab', () => {
   it('lists the roles for the owner, with who gives each, its permissions and its actions; the system role has none', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     const rows = screen.getAllByRole('row').map((row) => row.textContent);
     expect(rows[1]).toContain('Dueñoowner');
     expect(rows[1]).toContain(t.system);
@@ -171,8 +203,8 @@ describe('the roles tab', () => {
     ).toBeTruthy();
   });
 
-  it('shows an administrator the roles and no control to change them', async () => {
-    await open(false, texts.tabs.roles);
+  it('shows an administrator without users:manage the roles and no control to change them', async () => {
+    await open(READER, texts.tabs.roles);
     expect(screen.queryByRole('columnheader', { name: t.actions })).toBeNull();
     expect(
       screen.queryByRole('button', { name: new RegExp(t.deactivate) })
@@ -182,7 +214,7 @@ describe('the roles tab', () => {
   });
 
   it('switches a role off and on, and lets the administrators give it or not', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     api.update.mockResolvedValue(ok(ROLES[2]));
     fireEvent.click(
       screen.getByRole('button', { name: `${t.deactivate}: Vendedor` })
@@ -211,7 +243,7 @@ describe('the roles tab', () => {
   });
 
   it('names the refusal of a change', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     api.update.mockResolvedValue(no('SYSTEM_ROLE_PROTECTED'));
     fireEvent.click(
       screen.getByRole('button', { name: `${t.deactivate}: Vendedor` })
@@ -222,7 +254,7 @@ describe('the roles tab', () => {
   });
 
   it('creates a role from a quick template, and clears the form', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     fireEvent.click(
       screen.getByRole('button', { name: t.templateList.warehouse.name })
     );
@@ -237,13 +269,16 @@ describe('the roles tab', () => {
     await screen.findByText(
       `Listo. Creamos el rol ${t.templateList.warehouse.name}.`
     );
-    expect(api.create).toHaveBeenCalledWith({
-      id: 'warehouse',
-      name: t.templateList.warehouse.name,
-      description: t.templateList.warehouse.description,
-      permissions: ['account:self', 'orders:manage', 'orders:read'],
-      assignableByAdmin: true,
-    });
+    expect(api.create).toHaveBeenCalledWith(
+      {
+        id: 'warehouse',
+        name: t.templateList.warehouse.name,
+        description: t.templateList.warehouse.description,
+        permissions: ['account:self', 'orders:manage', 'orders:read'],
+        assignableByAdmin: true,
+      },
+      expect.any(String)
+    );
     expect((screen.getByLabelText(t.fieldSlug) as HTMLInputElement).value).toBe(
       ''
     );
@@ -252,7 +287,7 @@ describe('the roles tab', () => {
   it.each(['customer_care', 'accountant'] as const)(
     'fills the form from the %s template',
     async (key) => {
-      await open(true, texts.tabs.roles);
+      await open(OWNER, texts.tabs.roles);
       fireEvent.click(
         screen.getByRole('button', { name: t.templateList[key].name })
       );
@@ -263,7 +298,7 @@ describe('the roles tab', () => {
   );
 
   it('creates a role from nothing: only what was typed, with no description when it is empty, and a role the administrators may not give', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     fireEvent.change(screen.getByLabelText(t.fieldSlug), {
       target: { value: 'bodega' },
     });
@@ -275,16 +310,19 @@ describe('the roles tab', () => {
     fireEvent.click(screen.getByRole('button', { name: t.create }));
     expect(screen.getByRole('button', { name: t.creating })).toBeTruthy();
     await screen.findByText('Listo. Creamos el rol Bodega.');
-    expect(api.create).toHaveBeenCalledWith({
-      id: 'bodega',
-      name: 'Bodega',
-      permissions: ['account:self'],
-      assignableByAdmin: false,
-    });
+    expect(api.create).toHaveBeenCalledWith(
+      {
+        id: 'bodega',
+        name: 'Bodega',
+        permissions: ['account:self'],
+        assignableByAdmin: false,
+      },
+      expect.any(String)
+    );
   });
 
   it('keeps what was typed and names the refusal when the role is refused', async () => {
-    await open(true, texts.tabs.roles);
+    await open(OWNER, texts.tabs.roles);
     fireEvent.change(screen.getByLabelText(t.fieldSlug), {
       target: { value: 'bodega' },
     });
@@ -331,13 +369,8 @@ describe('the matrix tab', () => {
     ]);
   });
 
-  const cell = (permission: string, name: string) =>
-    screen.getByRole('checkbox', {
-      name: `${(m.names as Record<string, string>)[permission] ?? permission}: ${name}`,
-    }) as HTMLInputElement;
-
   it('draws the permissions grouped by area and the roles in columns, with the rules of T2.7 locked into it', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     expect(screen.getByRole('columnheader', { name: 'Vendedor' })).toBeTruthy();
     expect(screen.getByText(m.modules.orders)).toBeTruthy();
     expect(screen.getByText('ghost')).toBeTruthy();
@@ -354,22 +387,22 @@ describe('the matrix tab', () => {
     expect(cell('orders:manage', 'Administrador').checked).toBe(false);
   });
 
-  it('shows an administrator the matrix and no button to change it', async () => {
-    await open(false, texts.tabs.matrix);
+  it('shows an administrator without users:manage the matrix and no button to change it', async () => {
+    await open(READER, texts.tabs.matrix);
     expect(screen.getByText(m.readOnly)).toBeTruthy();
     expect(cell('orders:manage', 'Vendedor').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: m.save })).toBeNull();
   });
 
   it('says there is nothing to save when nothing changed', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     fireEvent.click(screen.getByRole('button', { name: m.save }));
     expect(screen.getByText(m.noChanges)).toBeTruthy();
     expect(api.update).not.toHaveBeenCalled();
   });
 
   it('shows what each role gains and loses, and saves only after the owner confirms', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     fireEvent.click(cell('orders:manage', 'Vendedor'));
     fireEvent.click(cell('orders:manage', 'Administrador'));
     fireEvent.click(screen.getByRole('button', { name: m.save }));
@@ -400,7 +433,7 @@ describe('the matrix tab', () => {
   });
 
   it('goes back from the summary without saving, and starts again when the changes are discarded', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     fireEvent.click(cell('orders:manage', 'Vendedor'));
     fireEvent.click(screen.getByRole('button', { name: m.save }));
     fireEvent.click(screen.getByRole('button', { name: m.back }));
@@ -411,7 +444,7 @@ describe('the matrix tab', () => {
   });
 
   it('names the refusal when a save is refused, and reloads the roles as the API holds them', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     fireEvent.click(cell('orders:manage', 'Vendedor'));
     fireEvent.click(screen.getByRole('button', { name: m.save }));
     api.update.mockResolvedValue(no('MATRIX_INVARIANT_VIOLATED'));
@@ -426,7 +459,7 @@ describe('the matrix tab', () => {
   });
 
   it('shows the busy label while the changes are being saved', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     fireEvent.click(cell('orders:manage', 'Vendedor'));
     fireEvent.click(screen.getByRole('button', { name: m.save }));
     let finish!: (value: unknown) => void;
@@ -440,12 +473,169 @@ describe('the matrix tab', () => {
   });
 
   it('labels a permission the texts do not know by its slug', async () => {
-    await open(true, texts.tabs.matrix);
+    await open(OWNER, texts.tabs.matrix);
     expect(
       within(screen.getByRole('table', { name: m.caption })).getByText(
         'ghost:power'
       )
     ).toBeTruthy();
+  });
+});
+
+describe('an administrator shapes the roles of support below it (FC 089 T2.5)', () => {
+  const createButton = () => screen.getByRole('button', { name: t.create });
+  const keys = () => api.create.mock.calls.map((call) => call[1]);
+
+  /** Fills the form of a new role from the template of the warehouse. */
+  async function fromWarehouse() {
+    await open(ADMIN, texts.tabs.roles);
+    fireEvent.click(
+      screen.getByRole('button', { name: t.templateList.warehouse.name })
+    );
+  }
+
+  it('reads its scope, acts only on the roles within its reach and never chooses who gives a role', async () => {
+    await open(ADMIN, texts.tabs.roles);
+    expect(screen.getByText(t.adminIntro)).toBeTruthy();
+    expect(screen.getByText(t.assignableFixed)).toBeTruthy();
+    expect(screen.queryByLabelText(t.assignable)).toBeNull();
+    const rows = screen.getAllByRole('row').map((row) => row.textContent);
+    expect(rows[1]).toContain(t.system);
+    expect(rows[2]).toContain(`Administradoradmin`);
+    expect(rows[2]).toMatch(new RegExp(`${t.ownerOnly}$`));
+    expect(rows[4]).toMatch(new RegExp(`${t.ownerOnly}$`));
+    expect(
+      screen.getByRole('button', { name: `${t.deactivate}: Vendedor` })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: new RegExp(t.denyAdmin) })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: new RegExp(t.allowAdmin) })
+    ).toBeNull();
+  });
+
+  it('offers only the templates made of permissions it holds, and creates a role always assignable by administrators', async () => {
+    await fromWarehouse();
+    expect(
+      screen.queryByRole('button', { name: t.templateList.customer_care.name })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: t.templateList.accountant.name })
+    ).toBeNull();
+    api.create.mockResolvedValue(ok(ROLES[2]));
+    fireEvent.click(createButton());
+    await screen.findByText(
+      `Listo. Creamos el rol ${t.templateList.warehouse.name}.`
+    );
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        permissions: ['account:self', 'orders:manage', 'orders:read'],
+        assignableByAdmin: true,
+      }),
+      expect.any(String)
+    );
+  });
+
+  it('locks the button while the role is on its way', async () => {
+    await fromWarehouse();
+    let finish!: (value: unknown) => void;
+    api.create.mockReturnValue(
+      new Promise((resolve) => (finish = resolve)) as never
+    );
+    fireEvent.click(createButton());
+    const busy = screen.getByRole('button', { name: t.creating });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.hasAttribute('disabled')).toBe(true);
+    finish(ok(ROLES[2]));
+    await screen.findByText(
+      `Listo. Creamos el rol ${t.templateList.warehouse.name}.`
+    );
+  });
+
+  it.each([
+    'ADMIN_SCOPE_FORBIDDEN',
+    'PERMISSION_ESCALATION_FORBIDDEN',
+  ] as const)('words the refusal %s in both languages', async (code) => {
+    await fromWarehouse();
+    api.create.mockResolvedValue(no(code));
+    fireEvent.click(createButton());
+    expect(await screen.findByText(texts.errors[code])).toBeTruthy();
+    expect(getMessages('en').account.users.errors[code]).toMatch(/^[A-Z]/);
+  });
+
+  it.each(['offline', 'timeout'])(
+    'repeats the key only to send again what got no answer (%s), and draws a new one for a new draft (T0.3)',
+    async (reason) => {
+      await fromWarehouse();
+      api.create.mockResolvedValue(no(reason));
+      fireEvent.click(createButton());
+      await screen.findByText(texts.errors[reason as 'offline']);
+      fireEvent.click(createButton());
+      await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+      expect(keys()[1]).toBe(keys()[0]);
+      fireEvent.change(screen.getByLabelText(t.fieldName), {
+        target: { value: 'Bodega norte' },
+      });
+      fireEvent.click(createButton());
+      await waitFor(() => expect(api.create).toHaveBeenCalledTimes(3));
+      expect(keys()[2]).not.toBe(keys()[1]);
+    }
+  );
+
+  it('takes a new key after any answer (T0.3)', async () => {
+    await fromWarehouse();
+    api.create.mockResolvedValue(no('ROLE_ALREADY_EXISTS'));
+    fireEvent.click(createButton());
+    await screen.findByText(texts.errors.ROLE_ALREADY_EXISTS);
+    fireEvent.click(createButton());
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+    expect(keys()[1]).not.toBe(keys()[0]);
+  });
+
+  it('edits the matrix only in the columns within its reach and the rows it may give, and saves after confirming', async () => {
+    await open(ADMIN, texts.tabs.matrix);
+    expect(screen.getByText(m.adminScopeNote)).toBeTruthy();
+    expect(screen.queryByText(m.readOnly)).toBeNull();
+    expect(cell('orders:read', 'Dueño').disabled).toBe(true);
+    expect(cell('orders:read', 'Administrador').disabled).toBe(true);
+    expect(cell('orders:read', 'Retirado').disabled).toBe(true);
+    expect(cell('users:manage', 'Vendedor').disabled).toBe(true);
+    expect(cell('roles:manage', 'Vendedor').disabled).toBe(true);
+    expect(cell('ghost:power', 'Vendedor').disabled).toBe(true);
+    expect(cell('account:self', 'Vendedor').disabled).toBe(true);
+    expect(cell('orders:manage', 'Vendedor').disabled).toBe(false);
+    fireEvent.click(cell('orders:manage', 'Vendedor'));
+    fireEvent.click(screen.getByRole('button', { name: m.save }));
+    api.update.mockResolvedValue(ok(ROLES[2]));
+    const confirm = screen.getByRole('button', { name: m.confirm });
+    expect(confirm.getAttribute('aria-busy')).toBe('false');
+    fireEvent.click(confirm);
+    await screen.findByText(m.saved);
+    expect(api.update).toHaveBeenCalledWith('staff_orders', {
+      permissions: ['account:self', 'orders:read'],
+    });
+  });
+
+  it('treats a role with a permission it lacks as out of its reach', async () => {
+    api.users.mockResolvedValue(ok({ items: [] }));
+    api.roles.mockResolvedValue(
+      ok({
+        items: [
+          role('bodega', 'Bodega', {
+            permissions: ['account:self', 'ghost:power'],
+          }),
+        ],
+        catalog: CATALOG,
+      })
+    );
+    render(<AccountUsersConsole texts={texts} session={ADMIN} />);
+    await screen.findByText(texts.caption);
+    fireEvent.click(screen.getByRole('tab', { name: texts.tabs.roles }));
+    expect(screen.getAllByRole('row')[1].textContent).toMatch(
+      new RegExp(`${t.ownerOnly}$`)
+    );
+    expect(screen.queryByRole('button', { name: /Bodega/ })).toBeNull();
   });
 });
 
@@ -474,7 +664,7 @@ describe('the recovery of a second factor (FC 083)', () => {
   const keys = () => api.recover.mock.calls.map((call) => call[1]);
 
   async function filled() {
-    await open(true, r.tab);
+    await open(OWNER, r.tab);
     write('targetEmail', ` ${VALID.targetEmail} `);
     write('reason', VALID.reason);
     write('ownerTotpCode', VALID.ownerTotpCode);
@@ -488,14 +678,14 @@ describe('the recovery of a second factor (FC 083)', () => {
   }
 
   it('is not there for an administrator (T2.1)', async () => {
-    await open(false);
+    await open(ADMIN);
     expect(screen.queryByRole('tab', { name: r.tab })).toBeNull();
     expect(screen.queryByText(r.title)).toBeNull();
     expect(screen.getAllByRole('tab')).toHaveLength(3);
   });
 
   it('is the fourth tab of the owner, with its warning and its three required fields (T2.2)', async () => {
-    await open(true, r.tab);
+    await open(OWNER, r.tab);
     expect(screen.getByRole('heading', { name: r.title })).toBeTruthy();
     expect(screen.getByText(r.description)).toBeTruthy();
     expect(

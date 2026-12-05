@@ -20,6 +20,36 @@ export const RESERVED_ROLE_IDS: ReadonlySet<string> = new Set([
   'staff_catalog',
 ]);
 
+/**
+ * The permissions of government (FC 089): who edits the roles, who manages the administrators and
+ * who manages the sellers. No administrator gives any of them to a role of support; the API
+ * refuses it and the console does not offer it.
+ */
+export const GOVERNANCE_PERMISSIONS: ReadonlySet<string> = new Set([
+  'roles:manage',
+  'users:manage',
+  'sellers:manage',
+]);
+
+/**
+ * Whether an administrator may hand out every permission named (FC 089 T1.1 E, T1.2 E, T1.3 P;
+ * the console draws the same line):
+ * each one is its own and none is of government.
+ *
+ * @param held - The permissions of the administrator.
+ * @param named - The permissions it would give.
+ * @returns True when all of them are within its authority.
+ */
+export function withinAuthority(
+  held: readonly string[],
+  named: readonly string[]
+): boolean {
+  return named.every(
+    (permission) =>
+      held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
+  );
+}
+
 const roleId = z.string().regex(ROLE_ID_PATTERN);
 
 /** A permission slug as the catalog of the API names it, e.g. `orders:manage`. */

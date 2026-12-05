@@ -6,6 +6,7 @@ import {
   passwordViolation,
 } from '../../lib/account/passwordPolicy';
 import type { ReturnView } from '../../lib/account/returnTypes';
+import { withinAuthority } from '../../lib/account/staffTypes';
 
 /**
  * The account API as the E2E suites see it (FC 028 F2): `/v1/auth/*` and `/v1/account/*`,
@@ -16,7 +17,8 @@ import type { ReturnView } from '../../lib/account/returnTypes';
  * the reset through {@link E2E_RESET_TOKEN}, refusing a new password with the shared policy, as
  * the API does. Enmienda 2: `reset-password/check` names the account of that link.
  * FC 072 F2: the owner persona gets `/v1/admin/users` and `/v1/admin/roles`, which keeps its accounts in memory, never
- * changes the owner's and answers everyone else 403, as the API does.
+ * changes the owner's and answers everyone else 403, as the API does. FC 089 F1: the admin persona
+ * gets the same two, and the roles answer it with the gates of 089 T1.1 and T1.2.
  * FC 029 F3d: {@link mockCatalogApi} stands in for the catalog backoffice and records every image
  * the browser uploads, with the size it really has.
  */
@@ -114,10 +116,22 @@ const DETAIL = {
   ],
 };
 
-/** Who signs in: a buyer, staff with the panel, or the owner. */
-type Persona = 'buyer' | 'staff' | 'owner';
+/** Who signs in: a buyer, staff with the panel, an administrator (FC 089) or the owner. */
+type Persona = 'buyer' | 'staff' | 'admin' | 'owner';
 
 const OWNER_ID = 'd0000000-0000-4000-8000-000000000003';
+
+/** The consoles the administrator persona reaches. */
+const ADMIN_CONSOLES = ['/v1/admin/users', '/v1/admin/roles'];
+
+/** What the administrator persona holds: the operation of the orders and the panel of the staff. */
+const ADMIN_PERMISSIONS = [
+  'account:self',
+  'orders:read',
+  'orders:manage',
+  'users:manage',
+  'sellers:manage',
+];
 
 const USERS: Record<Persona, object> = {
   buyer: {
@@ -133,6 +147,13 @@ const USERS: Record<Persona, object> = {
     fullName: 'Luis E2E',
     roles: ['staff_orders'],
     permissions: ['account:self', 'orders:read'],
+  },
+  admin: {
+    id: 'd0000000-0000-4000-8000-000000000004',
+    email: 'zoe@example.test',
+    fullName: 'Zoe E2E',
+    roles: ['admin', 'customer'],
+    permissions: ADMIN_PERMISSIONS,
   },
   owner: {
     id: OWNER_ID,
@@ -256,11 +277,34 @@ const staffRoles = (): StaffRole[] =>
   }));
 
 /**
- * `/v1/admin/roles` for the owner (FC 072 T1.2): the roles with the catalog of the matrix, a role
- * of support that is created, and the changes of a role and its permissions. Writes need an
- * Idempotency-Key and a role of the system is protected.
+ * Why the API refuses a write of an administrator on the roles (FC 089 T1.1 F E, T1.2 S D E), or
+ * null when it may: a role of the system is protected, only a role of support it may give is in
+ * its scope, and every permission, held and asked, must be its own and not of government.
  */
-function answerRoles(route: Route, roles: StaffRole[]) {
+function adminRefusal(body: Record<string, unknown>, role?: StaffRole) {
+  if (role?.isSystem) return 'SYSTEM_ROLE_PROTECTED';
+  const outOfScope =
+    body.assignableByAdmin === false ||
+    (role !== undefined && (role.id === 'admin' || !role.assignableByAdmin));
+  if (outOfScope) return 'ADMIN_SCOPE_FORBIDDEN';
+  const asked = Array.isArray(body.permissions)
+    ? (body.permissions as string[])
+    : [];
+  return withinAuthority(ADMIN_PERMISSIONS, [
+    ...(role?.permissions ?? []),
+    ...asked,
+  ])
+    ? null
+    : 'PERMISSION_ESCALATION_FORBIDDEN';
+}
+
+/**
+ * `/v1/admin/roles` for the owner and an administrator (FC 072 T1.2, FC 089 T1.1, T1.2): the roles
+ * with the catalog of the matrix, a role of support that is created, and the changes of a role and
+ * its permissions. Writes need an Idempotency-Key, a role of the system is protected and an
+ * administrator only acts downwards.
+ */
+function answerRoles(route: Route, roles: StaffRole[], actor: Persona) {
   const request = route.request();
   const method = request.method();
   if (method === 'GET') {
@@ -270,6 +314,12 @@ function answerRoles(route: Route, roles: StaffRole[]) {
     return problem(route, 400, 'IDEMP_KEY_MISSING');
   }
   const body = request.postDataJSON() as Record<string, unknown>;
+  const id = new URL(request.url()).pathname.split('/').pop();
+  const role = roles.find((candidate) => candidate.id === id);
+  const refused =
+    actor === 'admin' &&
+    adminRefusal(body, method === 'POST' ? undefined : role);
+  if (refused) return problem(route, 403, refused);
   if (method === 'POST') {
     if (roles.some((candidate) => candidate.id === body.id)) {
       return problem(route, 409, 'ROLE_ALREADY_EXISTS');
@@ -287,8 +337,6 @@ function answerRoles(route: Route, roles: StaffRole[]) {
     roles.push(created);
     return json(route, 201, created);
   }
-  const id = new URL(request.url()).pathname.split('/').pop();
-  const role = roles.find((candidate) => candidate.id === id);
   if (!role) return problem(route, 404, 'ROLE_NOT_FOUND');
   if (role.isSystem) return problem(route, 403, 'SYSTEM_ROLE_PROTECTED');
   if (Array.isArray(body.permissions)) {
@@ -1086,7 +1134,10 @@ export async function mockAccountApi(
           () => answerRecovery(route, customer, staffRows),
         ],
         ['/v1/admin/users', () => answerStaff(route, staffRows)],
-        ['/v1/admin/roles', () => answerRoles(route, roleRows)],
+        [
+          '/v1/admin/roles',
+          () => answerRoles(route, roleRows, user as Persona),
+        ],
         [
           '/v1/admin/shipping',
           () => answerShipping(route, shippingStates, shippingConfig),
@@ -1100,8 +1151,11 @@ export async function mockAccountApi(
         ['/v1/admin/campaigns', () => answerCampaigns(route, campaigns)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
+      // An administrator reaches the staff and the roles, never the recovery of a factor (FC 089).
+      const forAdmin =
+        user === 'admin' && ADMIN_CONSOLES.includes(found?.[0] ?? '');
       if (found) {
-        return user === 'owner'
+        return user === 'owner' || forAdmin
           ? (found[1]() as Promise<void>)
           : problem(route, 403, 'PERMISSION_DENIED');
       }
@@ -1112,7 +1166,7 @@ export async function mockAccountApi(
       ) {
         return problem(route, 403, 'PERMISSION_DENIED');
       }
-      return user === 'staff' || user === 'owner'
+      return user === 'staff' || user === 'admin' || user === 'owner'
         ? answerOrders(route, fulfillment, returns)
         : problem(route, 403, 'PERMISSION_DENIED');
     })

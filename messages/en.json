@@ -1505,7 +1505,8 @@
         "unknown": "Something went wrong. Try again.",
         "OWNER_ONLY_FORBIDDEN": "Only the owner creates and edits roles.",
         "SYSTEM_ROLE_PROTECTED": "The roles of the system (owner and customer) cannot be edited.",
-        "TWO_FACTOR_REQUIRED": "Your two-step verification has to be on.",
+        "ADMIN_SCOPE_FORBIDDEN": "As an administrator you can only manage assignable support roles; you cannot touch Owner, Administrator or restricted roles.",
+        "PERMISSION_ESCALATION_FORBIDDEN": "You cannot grant permissions your account does not hold or user/role management permissions.",
         "ROLE_ALREADY_EXISTS": "A role with that identifier already exists.",
         "ROLE_ID_RESERVED": "That identifier belongs to the system; choose another.",
         "MATRIX_INVARIANT_VIOLATED": "The matrix breaks a rule of the permissions: check the changes.",
@@ -1558,6 +1559,8 @@
         "create": "Create role",
         "creating": "Creating…",
         "readOnly": "Only the owner creates and edits roles. Here you can read them.",
+        "adminIntro": "As an administrator you can create and edit support roles using only permissions your own account holds (without touching Owner, Administrator, or user/role management permissions).",
+        "assignableFixed": "Always assignable by administrators",
         "templateList": {
           "customer_care": {
             "name": "Customer care",
@@ -1577,6 +1580,7 @@
         "caption": "Matrix of permissions by role",
         "permission": "Permission",
         "readOnly": "Only the owner edits the matrix. Here you can read it.",
+        "adminScopeNote": "You can only edit assignable support role columns whose permissions are within the permissions your own account holds.",
         "save": "Save changes",
         "saving": "Saving…",
         "reset": "Discard changes",

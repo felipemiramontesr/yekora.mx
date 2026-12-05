@@ -65,31 +65,3 @@ export function decideRoleMutation(inputs: {
     ? 'ROLE_MUTATION_PERMITTED_200'
     : 'PERMISSION_ESCALATION_FORBIDDEN_403';
 }
-
-/**
- * The permissions of government (FC 089): who edits the roles, who manages the administrators and
- * who manages the sellers. No administrator gives any of them to a role of support.
- */
-const GOVERNANCE_PERMISSIONS: ReadonlySet<string> = new Set([
-  'roles:manage',
-  'users:manage',
-  'sellers:manage',
-]);
-
-/**
- * Whether an administrator may hand out every permission named (FC 089 T1.1 E, T1.2 E, T1.3 P):
- * each one is its own and none is of government.
- *
- * @param held - The permissions of the administrator.
- * @param named - The permissions it would give.
- * @returns True when all of them are within its authority.
- */
-export function withinAuthority(
-  held: readonly string[],
-  named: readonly string[]
-): boolean {
-  return named.every(
-    (permission) =>
-      held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
-  );
-}
