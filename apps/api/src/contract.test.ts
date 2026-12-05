@@ -133,11 +133,10 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
     )
   )
     return 'orders:manage';
-  // FC 072: the staff and the roles; only the owner writes the matrix.
+  // FC 072, FC 089: the staff and the roles; the owner and the administrators reach them, and the
+  // service keeps each one in its place in the hierarchy.
   // FC 079: only the owner turns off the second factor of a customer.
   if (route.path === '/v1/admin/users/recover-2fa') return 'roles:manage';
-  if (route.path.startsWith('/v1/admin/roles') && route.method !== 'GET')
-    return 'roles:manage';
   if (/^\/v1\/admin\/(users|roles)/.test(route.path)) return 'sellers:manage';
   // FC 076: the till of the point of sale and the sale.
   if (route.path.startsWith('/v1/admin/pos/')) return posPermission(route.path);

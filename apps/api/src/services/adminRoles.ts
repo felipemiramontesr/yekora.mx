@@ -1,10 +1,12 @@
 /**
- * The roles and the matrix of permissions, as the owner edits them (FC 072 F1, K-78 and K-58).
- * A permission is a unit of the code (the catalog of `lib/permissions.ts`); a role is a row of the
- * database that groups some of them, so the owner can make roles of support without a deploy. The
- * session reads `role_permissions` on every request, so an edit takes effect at once.
+ * The roles and the matrix of permissions (FC 072 F1 K-78, FC 089 K-58). A permission is a unit
+ * of the code (the catalog of `lib/permissions.ts`); a role is a row of the database that groups
+ * some of them, so roles of support are made without a deploy. The session reads
+ * `role_permissions` on every request, so an edit takes effect at once.
  *
- * Only the owner edits, and only a role that is not of the system (T1.2). The matrix keeps five
+ * The owner edits every role that is not of the system (072 T1.2). An administrator, below it,
+ * edits only downwards (089 T1.1, T1.2): roles of support an administrator may give, never `admin`,
+ * and only with permissions it holds itself, none of them of government. The matrix keeps five
  * invariants (T2.7): `roles:manage` belongs to the owner alone, `users:manage` to the owner and the
  * administrator, `account:self` is in every role, nothing outside the catalog is assigned, and the
  * row of the owner, which holds every permission, is never edited. Every write audits its before
@@ -17,13 +19,18 @@ import { RESERVED_ROLE_IDS } from '../../../../lib/account/staffTypes';
 import { PERMISSIONS } from '../lib/permissions';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
-import { decideRoleMutation, type RoleMutationCode } from './staffGates';
+import {
+  decideRoleMutation,
+  type RoleMutationCode,
+  withinAuthority,
+} from './staffGates';
 
 /** Why a write changed nothing; the route answers with it as the problem's detail. */
 export type RoleRefusal =
   | 'OWNER_ONLY_FORBIDDEN'
   | 'SYSTEM_ROLE_PROTECTED'
-  | 'TWO_FACTOR_REQUIRED'
+  | 'ADMIN_SCOPE_FORBIDDEN'
+  | 'PERMISSION_ESCALATION_FORBIDDEN'
   | 'ROLE_NOT_FOUND'
   | 'ROLE_ALREADY_EXISTS'
   | 'ROLE_ID_RESERVED'
@@ -44,14 +51,27 @@ interface RoleActor {
   ip: string | null;
 }
 
-/** The refusal a closed gate gives. */
-function refusalOf(
+/** The refusal a closed gate gives: its row without the status. */
+const refusalOf = (
   code: Exclude<RoleMutationCode, 'ROLE_MUTATION_PERMITTED_200'>
-): RoleRefusal {
-  if (code === 'OWNER_ONLY_FORBIDDEN_403') return 'OWNER_ONLY_FORBIDDEN';
-  return code === 'SYSTEM_ROLE_PROTECTED_403'
-    ? 'SYSTEM_ROLE_PROTECTED'
-    : 'TWO_FACTOR_REQUIRED';
+) => code.slice(0, -4) as RoleRefusal;
+
+/** How far the actor reaches: the owner, an administrator below it, or neither. */
+type Reach = 'owner' | 'admin' | null;
+
+/**
+ * Who the actor is in the hierarchy (089 T1.1 A, T1.2 A): the owner with `roles:manage`, or an
+ * administrator with `users:manage` and `sellers:manage`, in a session with its second factor.
+ */
+function reachOf(actor: RoleActor): Reach {
+  if (!actor.totpEnabled) return null;
+  const holds = (permission: string) => actor.permissions.includes(permission);
+  if (actor.roles.includes('owner') && holds('roles:manage')) return 'owner';
+  return actor.roles.includes('admin') &&
+    holds('users:manage') &&
+    holds('sellers:manage')
+    ? 'admin'
+    : null;
 }
 
 /** The catalog of permissions the matrix is made of, in alphabetical order. */
@@ -126,16 +146,6 @@ async function roleOf(tx: TxQuery, id: string): Promise<RoleView> {
   return toRoleView(row);
 }
 
-/** The gate for a write that targets `notSystem`, with who acts. */
-function gate(actor: RoleActor, notSystem: boolean): RoleMutationCode {
-  return decideRoleMutation({
-    owner: actor.roles.includes('owner'),
-    manager: actor.permissions.includes('roles:manage'),
-    notSystem,
-    valid: actor.totpEnabled,
-  });
-}
-
 /** Replaces the permissions of a role, in the caller's transaction. */
 async function setPermissions(
   tx: TxQuery,
@@ -150,8 +160,9 @@ async function setPermissions(
 }
 
 /**
- * Creates a role of support (T1.2): its slug is valid and not reserved, and its matrix keeps the
- * invariants of T2.7.
+ * Creates a role of support (089 T1.1): the owner as in FC 072; an administrator only a role it
+ * may give, with permissions it holds and none of government. Its slug is not reserved and its
+ * matrix keeps the invariants of 072 T2.7.
  *
  * @param tx - Transaction of the request.
  * @param input - Slug, name, description, permissions and whether an administrator may give it.
@@ -169,7 +180,15 @@ export async function createRole(
   },
   actor: RoleActor
 ): Promise<RoleView | RoleRefusal> {
-  const verdict = gate(actor, true);
+  const reach = reachOf(actor);
+  const verdict = decideRoleMutation({
+    authorized: reach !== null,
+    notSystem: true,
+    inScope: reach === 'owner' || input.assignableByAdmin,
+    withinActor:
+      reach === 'owner' ||
+      withinAuthority(actor.permissions, input.permissions),
+  });
   if (verdict !== 'ROLE_MUTATION_PERMITTED_200') return refusalOf(verdict);
   if (RESERVED_ROLE_IDS.has(input.id)) return 'ROLE_ID_RESERVED';
   if (breaksMatrix(input.id, input.permissions))
@@ -199,6 +218,7 @@ export async function createRole(
     after: {
       assignableByAdmin: created.assignableByAdmin,
       permissions: created.permissions,
+      actorRole: reach,
     },
     ip: actor.ip,
   });
@@ -207,9 +227,11 @@ export async function createRole(
 
 /**
  * Edits a role: its name and description, whether it is active, whether an administrator may give
- * it, and its matrix (T1.2, T2.7). A role of the system is protected. The administrator stays out
- * of its own gift: it cannot become assignable by an administrator and cannot be switched off,
- * since either would lock the administrators out or let them raise themselves.
+ * it, and its matrix (089 T1.2, 072 T2.7). A role of the system is protected. An administrator
+ * edits only downwards: a role it may give, other than `admin`, kept assignable, whose permissions
+ * now and after are its own and none of government. The role `admin` stays out of its own gift:
+ * it cannot become assignable by an administrator and cannot be switched off, since either would
+ * lock the administrators out or let them raise themselves.
  *
  * @param tx - Transaction of the request.
  * @param id - Slug of the role.
@@ -229,14 +251,28 @@ export async function patchRole(
   },
   actor: RoleActor
 ): Promise<RoleView | RoleRefusal> {
-  const closed = gate(actor, true);
-  if (closed === 'OWNER_ONLY_FORBIDDEN_403') return refusalOf(closed);
+  const reach = reachOf(actor);
+  if (reach === null) return 'OWNER_ONLY_FORBIDDEN';
   const [target] = await tx.query<{ is_system: number }>(
     'SELECT is_system FROM roles WHERE id = ? FOR UPDATE',
     [id]
   );
   if (target === undefined) return 'ROLE_NOT_FOUND';
-  const verdict = gate(actor, Number(target.is_system) === 0);
+  const before = await roleOf(tx, id);
+  const asOwner = reach === 'owner';
+  const verdict = decideRoleMutation({
+    authorized: true,
+    notSystem: Number(target.is_system) === 0,
+    inScope:
+      asOwner ||
+      (id !== 'admin' &&
+        before.assignableByAdmin &&
+        input.assignableByAdmin !== false),
+    withinActor:
+      asOwner ||
+      (withinAuthority(actor.permissions, before.permissions) &&
+        withinAuthority(actor.permissions, input.permissions ?? [])),
+  });
   if (verdict !== 'ROLE_MUTATION_PERMITTED_200') return refusalOf(verdict);
   if (
     id === 'admin' &&
@@ -247,7 +283,6 @@ export async function patchRole(
   if (input.permissions && breaksMatrix(id, input.permissions)) {
     return 'MATRIX_INVARIANT_VIOLATED';
   }
-  const before = await roleOf(tx, id);
   await tx.query(
     'UPDATE roles SET name = COALESCE(?, name), description = COALESCE(?, description), is_active = COALESCE(?, is_active), assignable_by_admin = COALESCE(?, assignable_by_admin) WHERE id = ?',
     [
@@ -274,6 +309,7 @@ export async function patchRole(
       isActive: after.isActive,
       assignableByAdmin: after.assignableByAdmin,
       permissions: after.permissions,
+      actorRole: reach,
     },
     ip: actor.ip,
   });

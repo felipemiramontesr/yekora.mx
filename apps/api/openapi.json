@@ -14605,8 +14605,8 @@
         }
       },
       "post": {
-        "summary": "Creates a role of support with its matrix; only the owner (audited)",
-        "x-permission": "roles:manage",
+        "summary": "Creates a role of support with its matrix; the owner, or an administrator with permissions it holds (audited)",
+        "x-permission": "sellers:manage",
         "parameters": [
           {
             "name": "idempotency-key",
@@ -14851,8 +14851,8 @@
     },
     "/v1/admin/roles/{id}": {
       "patch": {
-        "summary": "Edits a role and its matrix; only the owner, never a role of the system (audited)",
-        "x-permission": "roles:manage",
+        "summary": "Edits a role and its matrix; the owner, or an administrator only downwards; never a role of the system (audited)",
+        "x-permission": "sellers:manage",
         "parameters": [
           {
             "name": "id",

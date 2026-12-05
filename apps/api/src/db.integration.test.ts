@@ -2985,7 +2985,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
   });
 });
 
-describe('the staff, the roles and the matrix on real SQL (migration 018, staffUsers.ts, adminRoles.ts, FC 072 F0 F1)', () => {
+describe('the staff, the roles and the matrix on real SQL (migration 018, staffUsers.ts, adminRoles.ts, FC 072 F0 F1, FC 089 F0)', () => {
   const OWNER_ROLES = ['owner', 'customer'];
   const ADMIN_ROLES = ['admin', 'customer'];
   const EMAIL = 'staff.itest@example.test';
@@ -2994,24 +2994,35 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
     const [owner] = await db.query<{ id: string }>(
       "SELECT user_id AS id FROM user_roles WHERE role_id = 'owner' LIMIT 1"
     );
-    const permissions = await db.query<{ permission_id: string }>(
-      "SELECT permission_id FROM role_permissions WHERE role_id = 'owner'"
-    );
+    const matrixOf = async (role: string) =>
+      (
+        await db.query<{ permission_id: string }>(
+          'SELECT permission_id FROM role_permissions WHERE role_id = ?',
+          [role]
+        )
+      ).map((row) => row.permission_id);
     const asOwner = {
       userId: owner.id,
       roles: OWNER_ROLES,
-      permissions: permissions.map((row) => row.permission_id),
+      permissions: await matrixOf('owner'),
       totpEnabled: true,
       ip: null,
     };
+    // The administrator with the matrix the migrations give it, as its session reads it.
     const asAdmin = {
       userId: owner.id,
       roles: ADMIN_ROLES,
-      permissions: ['account:self', 'sellers:manage'],
+      permissions: await matrixOf('admin'),
       totpEnabled: true,
       ip: null,
     };
-    return { asOwner, asAdmin };
+    // Someone of the staff below the administrators.
+    const asSeller = {
+      ...asAdmin,
+      roles: ['staff_orders', 'customer'],
+      permissions: await matrixOf('staff_orders'),
+    };
+    return { asOwner, asAdmin, asSeller };
   }
 
   async function cleanUp() {
@@ -3025,9 +3036,11 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
     );
     await db.query('DELETE FROM users WHERE email = ?', [EMAIL]);
     await db.query(
-      "DELETE FROM role_permissions WHERE role_id = 'itest_bodega'"
+      "DELETE FROM role_permissions WHERE role_id IN ('itest_bodega', 'itest_apoyo', 'itest_reservado')"
     );
-    await db.query("DELETE FROM roles WHERE id = 'itest_bodega'");
+    await db.query(
+      "DELETE FROM roles WHERE id IN ('itest_bodega', 'itest_apoyo', 'itest_reservado')"
+    );
   }
 
   it('flags the system roles, names the seller and the support role, and opens the two permissions (T0.1)', async () => {
@@ -3121,7 +3134,7 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
   });
 
   it('lets the owner create and edit a role of support, keeps the matrix inside its rules and the system roles untouched (T1.2, T2.7)', async () => {
-    const { asOwner, asAdmin } = await actors();
+    const { asOwner, asSeller } = await actors();
     const made = await db.transaction((tx) =>
       createRole(
         tx,
@@ -3166,13 +3179,123 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
     ).resolves.toBe('SYSTEM_ROLE_PROTECTED');
     await expect(
       db.transaction((tx) =>
-        patchRole(tx, 'itest_bodega', { name: 'Otro' }, asAdmin)
+        patchRole(tx, 'itest_bodega', { name: 'Otro' }, asSeller)
       )
     ).resolves.toBe('OWNER_ONLY_FORBIDDEN');
     const { items, catalog } = await listRoles(db);
     expect(items.find((role) => role.id === 'owner')?.permissions).toEqual(
       catalog
     );
+    await cleanUp();
+  });
+
+  it('lets an administrator create a role below it, edit it and give it, and refuses every reach upwards without writing (FC 089 T1.1–T1.3)', async () => {
+    const { asOwner, asAdmin } = await actors();
+    const snapshot = () =>
+      db.query<{ id: string; is_active: number; permissions: string }>(
+        "SELECT r.id, r.is_active, r.assignable_by_admin, GROUP_CONCAT(rp.permission_id ORDER BY rp.permission_id) AS permissions FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id WHERE r.id IN ('owner', 'admin', 'staff_orders', 'itest_apoyo', 'itest_reservado') GROUP BY r.id, r.is_active, r.assignable_by_admin ORDER BY r.id"
+      );
+    const made = await db.transaction((tx) =>
+      createRole(
+        tx,
+        {
+          id: 'itest_apoyo',
+          name: 'Apoyo',
+          permissions: ['account:self', 'orders:read'],
+          assignableByAdmin: true,
+        },
+        asAdmin
+      )
+    );
+    expect(made).toMatchObject({ id: 'itest_apoyo', assignableByAdmin: true });
+    const edited = await db.transaction((tx) =>
+      patchRole(
+        tx,
+        'itest_apoyo',
+        { permissions: ['account:self', 'orders:read', 'orders:manage'] },
+        asAdmin
+      )
+    );
+    expect(edited).toMatchObject({
+      permissions: ['account:self', 'orders:manage', 'orders:read'],
+    });
+    const [audit] = await db.query<{ after_state: string }>(
+      "SELECT after_state FROM audit_log WHERE action = 'ROLE_UPDATED' AND entity_id = 'itest_apoyo' ORDER BY id DESC LIMIT 1"
+    );
+    expect(JSON.parse(audit.after_state)).toMatchObject({ actorRole: 'admin' });
+    const given = await db.transaction((tx) =>
+      createStaff(
+        tx,
+        {
+          email: EMAIL,
+          fullName: 'Prueba Apoyo',
+          roles: ['itest_apoyo'],
+          totpKey: Buffer.alloc(32, 7),
+          now: new Date(),
+        },
+        asAdmin
+      )
+    );
+    expect(given).toMatchObject({ roles: ['customer', 'itest_apoyo'] });
+    // The owner makes a role no administrator may give.
+    await db.transaction((tx) =>
+      createRole(
+        tx,
+        {
+          id: 'itest_reservado',
+          name: 'Reservado',
+          permissions: ['account:self', 'orders:read'],
+          assignableByAdmin: false,
+        },
+        asOwner
+      )
+    );
+    const before = await snapshot();
+    const refusals = await Promise.all([
+      db.transaction((tx) =>
+        patchRole(
+          tx,
+          'itest_apoyo',
+          { permissions: ['account:self', 'users:manage'] },
+          asAdmin
+        )
+      ),
+      db.transaction((tx) =>
+        patchRole(
+          tx,
+          'itest_apoyo',
+          { permissions: ['account:self', 'roles:manage'] },
+          asAdmin
+        )
+      ),
+      db.transaction((tx) => patchRole(tx, 'admin', { name: 'Otro' }, asAdmin)),
+      db.transaction((tx) =>
+        patchRole(tx, 'itest_reservado', { isActive: false }, asAdmin)
+      ),
+      db.transaction((tx) => patchRole(tx, 'owner', { name: 'Otro' }, asAdmin)),
+      db.transaction((tx) =>
+        updateStaff(
+          tx,
+          { id: (given as { id: string }).id, roles: ['itest_reservado'] },
+          asAdmin
+        )
+      ),
+    ]);
+    expect(refusals).toEqual([
+      'PERMISSION_ESCALATION_FORBIDDEN',
+      'PERMISSION_ESCALATION_FORBIDDEN',
+      'ADMIN_SCOPE_FORBIDDEN',
+      'ADMIN_SCOPE_FORBIDDEN',
+      'SYSTEM_ROLE_PROTECTED',
+      'ADMIN_CANNOT_ELEVATE_ADMIN',
+    ]);
+    expect(await snapshot()).toEqual(before);
+    // The owner keeps every power of FC 072 over the same role.
+    await expect(
+      db.transaction((tx) =>
+        patchRole(tx, 'itest_reservado', { isActive: false }, asOwner)
+      )
+    ).resolves.toMatchObject({ isActive: false });
     await cleanUp();
   });
 });

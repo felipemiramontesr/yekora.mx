@@ -40,7 +40,7 @@ const ROLE_OF: Record<string, string> = {
 };
 const PERMISSIONS: Record<string, string[]> = {
   owner: ['account:self', 'sellers:manage', 'roles:manage'],
-  admin: ['account:self', 'sellers:manage'],
+  admin: ['account:self', 'orders:read', 'sellers:manage', 'users:manage'],
   staff_orders: ['account:self', 'orders:read'],
 };
 
@@ -244,17 +244,47 @@ describe('the guard of the panel (FC 072 T1.1, T1.2)', () => {
     }
   );
 
-  it('shows the matrix to an administrator, who cannot edit it', async () => {
+  it('lets an administrator create a role below it, and only with permissions it holds (FC 089 T1.1)', async () => {
     expect(
       (await send('GET', '/v1/admin/roles', { who: 'a' })).statusCode
     ).toBe(200);
-    const edit = await send('POST', '/v1/admin/roles', {
+    const below = await send('POST', '/v1/admin/roles', {
       who: 'a',
       key: 'k-guard',
-      payload: { id: 'bodega', name: 'Bodega', permissions: ['account:self'] },
+      payload: {
+        id: 'bodega',
+        name: 'Bodega',
+        permissions: ['account:self', 'orders:read'],
+        assignableByAdmin: true,
+      },
     });
-    expect(edit.statusCode).toBe(403);
-    expect(edit.json().detail).toBe('PERMISSION_DENIED');
+    expect(below.statusCode).toBe(201);
+    const above = await send('POST', '/v1/admin/roles', {
+      who: 'a',
+      key: 'k-guard-2',
+      payload: {
+        id: 'bodega',
+        name: 'Bodega',
+        permissions: ['account:self', 'sellers:manage'],
+        assignableByAdmin: true,
+      },
+    });
+    expect(above.statusCode).toBe(403);
+    expect(above.json()).toMatchObject({
+      title: 'A role cannot get permissions you do not hold',
+      detail: 'PERMISSION_ESCALATION_FORBIDDEN',
+    });
+    const outOfGift = await send('POST', '/v1/admin/roles', {
+      who: 'a',
+      key: 'k-guard-3',
+      payload: {
+        id: 'bodega',
+        name: 'Bodega',
+        permissions: ['account:self'],
+        assignableByAdmin: false,
+      },
+    });
+    expect(outOfGift.json().detail).toBe('ADMIN_SCOPE_FORBIDDEN');
   });
 });
 

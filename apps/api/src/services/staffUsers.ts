@@ -5,8 +5,9 @@
  *
  * Two people act here, and what each can do is the hierarchy Dueño › Administrador › Vendedor:
  * - the owner may give any role but `owner` and `customer`;
- * - an administrator may only give the roles an owner marked `assignable_by_admin`, and neither
- *   sees nor touches an account that holds a role outside that set (T2.2).
+ * - an administrator may only give the roles marked `assignable_by_admin` whose permissions it
+ *   holds itself, none of them of government (FC 089 T1.3), and neither sees nor touches an
+ *   account that holds a role outside that set (T2.2).
  * An `owner` account is immutable (T2.1). A new account of the staff has no temporary password
  * (T2.4): an unmatchable hash and the 15-minute link of FC 042, queued in the same transaction.
  * Switching an account off, or changing its roles, ends every session and forgets every remembered
@@ -22,7 +23,11 @@ import type { TxQuery } from './db';
 import { revokeAccess } from './identity';
 import { mailResetLink } from './passwordResets';
 import { unmatchableHash } from './passwords';
-import { decideStaffMutation, type StaffMutationCode } from './staffGates';
+import {
+  decideStaffMutation,
+  type StaffMutationCode,
+  withinAuthority,
+} from './staffGates';
 
 /** Why a write changed nothing; the route answers with it as the problem's detail. */
 export type StaffRefusal =
@@ -41,6 +46,8 @@ interface StaffActor {
   userId: string;
   /** Role slugs of the session. */
   roles: readonly string[];
+  /** Permission slugs of the session: an administrator gives only roles within them (FC 089). */
+  permissions: readonly string[];
   /** Whether the authenticator is on (the second factor of the session). */
   totpEnabled: boolean;
   /** Client address. */
@@ -120,11 +127,17 @@ interface RoleCheck {
 /** The roles an account cannot hold through this panel, whoever acts: the owner and the buyer. */
 const OUT_OF_BAND = new Set(['owner', 'customer']);
 
+/**
+ * Whether the roles asked exist and are active, and whether the actor may give them (FC 089 T1.3):
+ * the owner any but `owner` and `customer` (O); an administrator only the roles marked
+ * `assignable_by_admin` (A) whose permissions it holds, none of them of government (P).
+ */
 async function checkRoles(
   tx: TxQuery,
   requested: readonly string[],
-  asOwner: boolean
+  actor: StaffActor
 ): Promise<RoleCheck> {
+  const asOwner = actor.roles.includes('owner');
   const wanted = [...new Set(requested)];
   const rows = await tx.query<{
     id: string;
@@ -134,11 +147,24 @@ async function checkRoles(
     wanted,
   ]);
   const active = rows.filter((row) => Number(row.is_active) === 1);
+  const found = active.length === wanted.length;
+  if (asOwner) {
+    return { found, permitted: wanted.every((id) => !OUT_OF_BAND.has(id)) };
+  }
+  if (!active.every((row) => Number(row.assignable_by_admin) === 1)) {
+    return { found, permitted: false };
+  }
+  if (active.length === 0) return { found, permitted: true };
+  const granted = await tx.query<{ permission_id: string }>(
+    'SELECT permission_id FROM role_permissions WHERE role_id IN (?)',
+    [active.map((row) => row.id)]
+  );
   return {
-    found: active.length === wanted.length,
-    permitted: asOwner
-      ? wanted.every((id) => !OUT_OF_BAND.has(id))
-      : active.every((row) => Number(row.assignable_by_admin) === 1),
+    found,
+    permitted: withinAuthority(
+      actor.permissions,
+      granted.map((row) => row.permission_id)
+    ),
   };
 }
 
@@ -180,7 +206,7 @@ export async function createStaff(
 ): Promise<AdminUser | StaffRefusal> {
   const asOwner = actor.roles.includes('owner');
   const privileged = asOwner || actor.roles.includes('admin');
-  const check = await checkRoles(tx, input.roles, asOwner);
+  const check = await checkRoles(tx, input.roles, actor);
   if (privileged && !check.found) return 'ROLE_NOT_FOUND';
   const verdict = decideStaffMutation({
     privileged,
@@ -242,7 +268,7 @@ export async function updateStaff(
   const privileged = asOwner || actor.roles.includes('admin');
   const held = await lockedRoles(tx, input.id);
   const check = input.roles
-    ? await checkRoles(tx, input.roles, asOwner)
+    ? await checkRoles(tx, input.roles, actor)
     : { found: true, permitted: true };
   if (privileged && !check.found) return 'ROLE_NOT_FOUND';
   const verdict = decideStaffMutation({
@@ -257,7 +283,7 @@ export async function updateStaff(
     const own = await checkRoles(
       tx,
       held.filter((role) => role !== 'customer'),
-      false
+      actor
     );
     if (!own.permitted) return 'ADMIN_CANNOT_ELEVATE_ADMIN';
   }

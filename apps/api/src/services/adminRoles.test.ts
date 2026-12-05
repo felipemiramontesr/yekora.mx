@@ -1,6 +1,8 @@
 /**
- * FC 072 F1 evidence of the roles and the matrix: the 16 rows of T1.2, the owner alone as editor,
- * the system roles that stay as they are, the invariants of the matrix (T2.7) and the audit (T2.5).
+ * FC 072 F1 and FC 089 F0 evidence of the roles and the matrix: the 8 rows of 089 T1.1 and the 16
+ * of 089 T1.2, the owner with every power of FC 072 and the administrator only downwards with
+ * permissions it holds, the system roles that stay as they are, the invariants of the matrix
+ * (072 T2.7) and the audit with who acted (089 T2.4).
  */
 import { describe, expect, it } from 'vitest';
 import { PERMISSIONS } from '../lib/permissions';
@@ -18,9 +20,22 @@ const OWNER = {
 const ADMIN = {
   userId: 'admin-1',
   roles: ['admin', 'customer'],
-  permissions: ['account:self', 'sellers:manage'],
+  permissions: [
+    'account:self',
+    'orders:manage',
+    'orders:read',
+    'sellers:manage',
+    'users:manage',
+  ],
   totpEnabled: true,
   ip: '203.0.113.10',
+};
+/** Someone of the staff below the administrators: it reaches no role. */
+const SELLER = {
+  ...ADMIN,
+  userId: 'seller-1',
+  roles: ['staff_orders', 'customer'],
+  permissions: ['account:self', 'orders:read', 'sellers:manage'],
 };
 
 /** What the fake database answers. */
@@ -31,19 +46,22 @@ interface Scenario {
   list: Record<string, unknown>[];
 }
 
+/** A role of support an administrator may give, with permissions the administrator holds. */
+const BODEGA = {
+  id: 'bodega',
+  name: 'Bodega',
+  description: null,
+  is_active: 1,
+  is_system: 0,
+  assignable_by_admin: 1,
+  permissions: 'account:self,orders:read',
+};
+
 function fakeDb(over: Partial<Scenario> = {}) {
   const s: Scenario = {
     taken: false,
     system: 0,
-    row: {
-      id: 'bodega',
-      name: 'Bodega',
-      description: null,
-      is_active: 1,
-      is_system: 0,
-      assignable_by_admin: 1,
-      permissions: 'account:self,orders:read',
-    },
+    row: BODEGA,
     list: [],
     ...over,
   };
@@ -71,26 +89,65 @@ function fakeDb(over: Partial<Scenario> = {}) {
   return { db, wrote };
 }
 
-describe('T1.2 · RoleAndPermissionMatrixGate(O, M, S, V), the 16 rows', () => {
-  const ROWS = Array.from({ length: 16 }, (_unused, index) => {
-    const [owner, manager, notSystem, valid] = [3, 2, 1, 0].map(
-      (shift) => ((index >> shift) & 1) === 0
-    );
-    let code = 'ROLE_MUTATION_PERMITTED_200';
-    if (!owner || !manager) code = 'OWNER_ONLY_FORBIDDEN_403';
-    else if (!notSystem) code = 'SYSTEM_ROLE_PROTECTED_403';
-    else if (!valid) code = 'TWO_FACTOR_REQUIRED_403';
-    return {
-      label: [owner, manager, notSystem, valid]
-        .map((bit) => (bit ? '⊤' : '⊥'))
-        .join(''),
-      inputs: { owner, manager, notSystem, valid },
-      code,
-    };
+/** Every combination of `count` truth values, ⊤ first, as the tables write them. */
+const combinations = (count: number) =>
+  Array.from({ length: 2 ** count }, (_unused, index) =>
+    Array.from(
+      { length: count },
+      (_bit, position) => ((index >> (count - 1 - position)) & 1) === 0
+    )
+  );
+const labelOf = (bits: readonly boolean[]) =>
+  bits.map((bit) => (bit ? '⊤' : '⊥')).join('');
+
+/** The row a gate gives: the first input that fails, in the order of the table. */
+function expected(bits: readonly boolean[], codes: readonly string[]) {
+  const failed = bits.findIndex((bit) => !bit);
+  return failed === -1 ? 'ROLE_MUTATION_PERMITTED_200' : codes[failed];
+}
+
+describe('089 T1.1 · SupportRoleCreateGate(A, F, E), the 8 rows', () => {
+  const ROWS = combinations(3).map((bits) => ({
+    label: labelOf(bits),
+    bits,
+    code: expected(bits, [
+      'OWNER_ONLY_FORBIDDEN_403',
+      'ADMIN_SCOPE_FORBIDDEN_403',
+      'PERMISSION_ESCALATION_FORBIDDEN_403',
+    ]),
+  }));
+
+  it.each(ROWS)('$label → $code', ({ bits, code }) => {
+    const [authorized, inScope, withinActor] = bits;
+    expect(
+      decideRoleMutation({ authorized, notSystem: true, inScope, withinActor })
+    ).toBe(code);
   });
 
-  it.each(ROWS)('$label → $code', ({ inputs, code }) => {
-    expect(decideRoleMutation(inputs)).toBe(code);
+  it('permits in exactly one row', () => {
+    expect(
+      ROWS.filter((row) => row.code === 'ROLE_MUTATION_PERMITTED_200')
+    ).toHaveLength(1);
+  });
+});
+
+describe('089 T1.2 · SupportRolePatchGate(A, S, D, E), the 16 rows', () => {
+  const ROWS = combinations(4).map((bits) => ({
+    label: labelOf(bits),
+    bits,
+    code: expected(bits, [
+      'OWNER_ONLY_FORBIDDEN_403',
+      'SYSTEM_ROLE_PROTECTED_403',
+      'ADMIN_SCOPE_FORBIDDEN_403',
+      'PERMISSION_ESCALATION_FORBIDDEN_403',
+    ]),
+  }));
+
+  it.each(ROWS)('$label → $code', ({ bits, code }) => {
+    const [authorized, notSystem, inScope, withinActor] = bits;
+    expect(
+      decideRoleMutation({ authorized, notSystem, inScope, withinActor })
+    ).toBe(code);
   });
 
   it('permits in exactly one row', () => {
@@ -189,19 +246,68 @@ describe('createRole', () => {
     ]);
   });
 
-  it('refuses everyone but the owner: an administrator, and an owner without the permission', async () => {
-    await expect(create({}, ADMIN).result).resolves.toBe(
-      'OWNER_ONLY_FORBIDDEN'
-    );
-    await expect(
-      create({}, { ...OWNER, permissions: ['account:self'] }).result
-    ).resolves.toBe('OWNER_ONLY_FORBIDDEN');
+  it('lets an administrator create a role below it, with permissions it holds, and audits who acted', async () => {
+    const { harness, result } = create({}, ADMIN);
+    await expect(result).resolves.toMatchObject({ id: 'bodega' });
+    expect(harness.wrote('INSERT INTO roles')[0].params).toEqual([
+      'bodega',
+      'Bodega',
+      null,
+      1,
+    ]);
+    expect(
+      String(harness.wrote('INSERT INTO audit_log')[0].params[5])
+    ).toContain('"actorRole":"admin"');
   });
 
-  it('asks for the second factor of the session', async () => {
-    await expect(
-      create({}, { ...OWNER, totpEnabled: false }).result
-    ).resolves.toBe('TWO_FACTOR_REQUIRED');
+  it('keeps a role an administrator creates within its own gift (ADMIN_SCOPE_FORBIDDEN)', async () => {
+    const { harness, result } = create({ assignableByAdmin: false }, ADMIN);
+    await expect(result).resolves.toBe('ADMIN_SCOPE_FORBIDDEN');
+    expect(harness.wrote('INSERT')).toEqual([]);
+  });
+
+  it.each([
+    ['a permission it does not hold', ['account:self', 'inventory:write']],
+    ['sellers:manage, of government', ['account:self', 'sellers:manage']],
+    ['users:manage, of government', ['account:self', 'users:manage']],
+  ])(
+    'refuses an administrator that would give %s (PERMISSION_ESCALATION_FORBIDDEN)',
+    async (_name, permissions) => {
+      const { harness, result } = create({ permissions }, ADMIN);
+      await expect(result).resolves.toBe('PERMISSION_ESCALATION_FORBIDDEN');
+      expect(harness.wrote('INSERT')).toEqual([]);
+    }
+  );
+
+  it.each([
+    ['someone below the administrators', SELLER],
+    [
+      'an owner without roles:manage',
+      { ...OWNER, permissions: ['account:self'] },
+    ],
+    [
+      'an administrator without users:manage',
+      {
+        ...ADMIN,
+        permissions: ADMIN.permissions.filter((p) => p !== 'users:manage'),
+      },
+    ],
+    [
+      'an administrator without sellers:manage',
+      {
+        ...ADMIN,
+        permissions: ADMIN.permissions.filter((p) => p !== 'sellers:manage'),
+      },
+    ],
+    ['an owner without the second factor', { ...OWNER, totpEnabled: false }],
+    [
+      'an administrator without the second factor',
+      { ...ADMIN, totpEnabled: false },
+    ],
+  ])('refuses %s (OWNER_ONLY_FORBIDDEN)', async (_name, actor) => {
+    await expect(create({}, actor).result).resolves.toBe(
+      'OWNER_ONLY_FORBIDDEN'
+    );
   });
 
   it.each(['owner', 'admin', 'customer', 'staff_orders', 'staff_catalog'])(
@@ -294,19 +400,85 @@ describe('patchRole', () => {
     expect(harness.wrote('UPDATE roles')).toEqual([]);
   });
 
-  it('refuses everyone but the owner before it even looks at the role', async () => {
-    const { harness, result } = patch('bodega', { name: 'X1' }, ADMIN);
-    await expect(result).resolves.toBe('OWNER_ONLY_FORBIDDEN');
-    expect(harness.wrote('SELECT is_system')).toEqual([]);
+  it('refuses anyone outside the hierarchy before it even looks at the role', async () => {
+    for (const actor of [SELLER, { ...OWNER, totpEnabled: false }]) {
+      const { harness, result } = patch('bodega', { name: 'X1' }, actor);
+      await expect(result).resolves.toBe('OWNER_ONLY_FORBIDDEN');
+      expect(harness.wrote('SELECT is_system')).toEqual([]);
+    }
   });
 
-  it('knows no role that does not exist, and asks for the second factor', async () => {
+  it('knows no role that does not exist', async () => {
     await expect(
       patch('nada', { name: 'X1' }, OWNER, { system: null }).result
     ).resolves.toBe('ROLE_NOT_FOUND');
+  });
+
+  it('lets an administrator edit a role below it, within its permissions, and audits who acted', async () => {
+    const { harness, result } = patch(
+      'bodega',
+      { isActive: false, permissions: ['account:self', 'orders:manage'] },
+      ADMIN
+    );
+    await expect(result).resolves.toMatchObject({ id: 'bodega' });
+    expect(harness.wrote('UPDATE roles')).toHaveLength(1);
+    expect(
+      String(harness.wrote('INSERT INTO audit_log')[0].params[5])
+    ).toContain('"actorRole":"admin"');
+  });
+
+  it.each([
+    ['the role admin', 'admin', {}, {}],
+    [
+      'a role it may not give',
+      'bodega',
+      {},
+      { row: { ...BODEGA, assignable_by_admin: 0 } },
+    ],
+    [
+      'taking a role out of its gift',
+      'bodega',
+      { assignableByAdmin: false },
+      {},
+    ],
+  ] as const)(
+    'keeps an administrator off %s (ADMIN_SCOPE_FORBIDDEN)',
+    async (_name, id, input, over) => {
+      const { harness, result } = patch(id, input, ADMIN, over);
+      await expect(result).resolves.toBe('ADMIN_SCOPE_FORBIDDEN');
+      expect(harness.wrote('UPDATE roles')).toEqual([]);
+    }
+  );
+
+  it.each([
+    [
+      'a role that already holds a permission it lacks',
+      {},
+      { row: { ...BODEGA, permissions: 'account:self,inventory:write' } },
+    ],
+    [
+      'a permission it does not hold',
+      { permissions: ['account:self', 'inventory:write'] },
+      {},
+    ],
+    [
+      'a permission of government',
+      { permissions: ['account:self', 'sellers:manage'] },
+      {},
+    ],
+  ] as const)(
+    'refuses an administrator over %s (PERMISSION_ESCALATION_FORBIDDEN)',
+    async (_name, input, over) => {
+      const { harness, result } = patch('bodega', input, ADMIN, over);
+      await expect(result).resolves.toBe('PERMISSION_ESCALATION_FORBIDDEN');
+      expect(harness.wrote('UPDATE roles')).toEqual([]);
+    }
+  );
+
+  it('keeps an administrator off a role of the system too', async () => {
     await expect(
-      patch('bodega', { name: 'X1' }, { ...OWNER, totpEnabled: false }).result
-    ).resolves.toBe('TWO_FACTOR_REQUIRED');
+      patch('owner', { name: 'Otro' }, ADMIN, { system: 1 }).result
+    ).resolves.toBe('SYSTEM_ROLE_PROTECTED');
   });
 
   it('keeps the administrator role out of its own gift and switched on', async () => {

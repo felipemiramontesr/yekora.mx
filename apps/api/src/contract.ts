@@ -1306,8 +1306,8 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'POST',
     path: '/v1/admin/roles',
     summary:
-      'Creates a role of support with its matrix; only the owner (audited)',
-    permission: 'roles:manage',
+      'Creates a role of support with its matrix; the owner, or an administrator with permissions it holds (audited)',
+    permission: 'sellers:manage',
     request: { headers: mutationHeaders, body: roleCreateRequestSchema },
     responses: {
       201: roleSchema,
@@ -1320,8 +1320,8 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'PATCH',
     path: '/v1/admin/roles/:id',
     summary:
-      'Edits a role and its matrix; only the owner, never a role of the system (audited)',
-    permission: 'roles:manage',
+      'Edits a role and its matrix; the owner, or an administrator only downwards; never a role of the system (audited)',
+    permission: 'sellers:manage',
     request: {
       params: roleParams,
       headers: mutationHeaders,

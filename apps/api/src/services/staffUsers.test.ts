@@ -1,6 +1,7 @@
 /**
- * FC 072 F1 evidence of the staff: the 8 rows of T1.1, the hierarchy Dueño › Administrador ›
- * Vendedor (T2.2), the owner that nothing reaches (T2.1), the access that ends with a switch off
+ * FC 072 F1 and FC 089 F0 evidence of the staff: the 8 rows of T1.1, the hierarchy Dueño ›
+ * Administrador › Vendedor (T2.2) with an administrator that only gives roles within its own
+ * permissions (089 T1.3), the owner that nothing reaches (T2.1), the access that ends with a switch off
  * or a change of roles (T2.3), no password for a new account (T2.4) and the audit (T2.5).
  */
 import { describe, expect, it } from 'vitest';
@@ -14,18 +15,27 @@ const KEY = Buffer.alloc(32, 7);
 const OWNER = {
   userId: 'owner-1',
   roles: ['owner', 'customer'],
+  permissions: ['account:self', 'roles:manage', 'users:manage'],
   totpEnabled: true,
   ip: '203.0.113.9',
 };
 const ADMIN = {
   userId: 'admin-1',
   roles: ['admin', 'customer'],
+  permissions: [
+    'account:self',
+    'catalog:write',
+    'orders:read',
+    'sellers:manage',
+    'users:manage',
+  ],
   totpEnabled: true,
   ip: '203.0.113.9',
 };
 const SELLER = {
   userId: 'seller-1',
   roles: ['staff_orders', 'customer'],
+  permissions: ['account:self', 'orders:read'],
   totpEnabled: true,
   ip: '203.0.113.11',
 };
@@ -36,6 +46,8 @@ const CATALOG = [
   { id: 'staff_orders', is_active: 1, assignable_by_admin: 1 },
   { id: 'staff_catalog', is_active: 1, assignable_by_admin: 1 },
   { id: 'retired', is_active: 0, assignable_by_admin: 1 },
+  { id: 'bodega', is_active: 1, assignable_by_admin: 1 },
+  { id: 'gerente', is_active: 1, assignable_by_admin: 1 },
   { id: 'owner', is_active: 1, assignable_by_admin: 0 },
   { id: 'customer', is_active: 1, assignable_by_admin: 0 },
 ];
@@ -50,6 +62,16 @@ interface Scenario {
   isActive: number;
   list: Record<string, unknown>[];
 }
+
+/** The matrix of each role, as the check of FC 089 T1.3 reads it. */
+const MATRIX: Readonly<Record<string, readonly string[]>> = {
+  staff_orders: ['account:self', 'orders:read'],
+  staff_catalog: ['account:self', 'catalog:write'],
+  // A role of support an administrator may give that holds a permission the administrator lacks.
+  bodega: ['account:self', 'inventory:write'],
+  // A role of support an administrator may give that holds a permission of government.
+  gerente: ['account:self', 'sellers:manage'],
+};
 
 function fakeDb(over: Partial<Scenario> = {}) {
   const s: Scenario = {
@@ -79,6 +101,12 @@ function fakeDb(over: Partial<Scenario> = {}) {
     ) {
       const wanted = (params[0] as string[]) ?? [];
       return CATALOG.filter((item) => wanted.includes(item.id)) as Row[];
+    }
+    if (sql.startsWith('SELECT permission_id FROM role_permissions')) {
+      const wanted = params[0] as string[];
+      return wanted.flatMap((role) =>
+        (MATRIX[role] ?? []).map((permission_id) => ({ permission_id }))
+      ) as Row[];
     }
     if (sql.startsWith('SELECT id FROM users WHERE email')) {
       return (s.existing === null ? [] : [{ id: s.existing }]) as Row[];
@@ -201,6 +229,24 @@ describe('createStaff', () => {
     const { harness, result } = create(ADMIN, ['admin']);
     await expect(result).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
     expect(harness.wrote('INSERT')).toEqual([]);
+  });
+
+  it.each([
+    ['a permission it does not hold', 'bodega'],
+    ['a permission of government', 'gerente'],
+  ])(
+    'refuses an administrator giving a role with %s (089 T1.3 P)',
+    async (_name, role) => {
+      const { harness, result } = create(ADMIN, ['staff_orders', role]);
+      await expect(result).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
+      expect(harness.wrote('INSERT')).toEqual([]);
+    }
+  );
+
+  it('lets the owner give a role with permissions no administrator holds (089 T1.3 O)', async () => {
+    await expect(create(OWNER, ['bodega']).result).resolves.toMatchObject({
+      id: 'u-1',
+    });
   });
 
   it.each([['owner'], ['customer']])(
@@ -334,6 +380,27 @@ describe('updateStaff', () => {
     await expect(
       update(ADMIN, { roles: ['admin'] }, ['customer', 'staff_orders']).result
     ).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
+  });
+
+  it('keeps an administrator off an account whose role holds more than it does (089 T1.3)', async () => {
+    const { harness, result } = update(ADMIN, { isActive: false }, [
+      'customer',
+      'bodega',
+    ]);
+    await expect(result).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
+    expect(harness.wrote('UPDATE')).toEqual([]);
+    await expect(
+      update(ADMIN, { roles: ['gerente'] }, ['customer', 'staff_orders']).result
+    ).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
+  });
+
+  it('reads no matrix when an account of the staff holds only retired roles', async () => {
+    const { harness, result } = update(ADMIN, { isActive: true }, [
+      'customer',
+      'retired',
+    ]);
+    await expect(result).resolves.toMatchObject({ id: 'u-1' });
+    expect(harness.wrote('SELECT permission_id')).toEqual([]);
   });
 
   it('knows no buyer and no unknown account as staff: 404 USER_NOT_FOUND', async () => {

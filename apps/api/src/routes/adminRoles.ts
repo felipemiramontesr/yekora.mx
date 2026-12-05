@@ -3,10 +3,11 @@
  *
  * - `GET /v1/admin/roles` (`sellers:manage`, the owner and the administrator) lists the roles with
  *   their permissions and the catalog the matrix is made of.
- * - `POST /v1/admin/roles` and `PATCH /v1/admin/roles/:id` (`roles:manage`) create a role of
- *   support and edit a role and its matrix. Only the owner reaches them, and never a role of the
- *   system (T1.2); the matrix keeps the invariants of T2.7 (services/adminRoles.ts).
- * Writes run once per `Idempotency-Key` (FC 029 T1.3), in the order key, payload, rule of the owner.
+ * - `POST /v1/admin/roles` and `PATCH /v1/admin/roles/:id` (`sellers:manage`) create a role of
+ *   support and edit a role and its matrix. The owner edits every role but those of the system; an
+ *   administrator only downwards, with permissions it holds (FC 089 T1.1, T1.2); the matrix keeps
+ *   the invariants of FC 072 T2.7 (services/adminRoles.ts).
+ * Writes run once per `Idempotency-Key` (FC 029 T1.3), in the order key, payload, hierarchy.
  * The second factor is the one of the session, which the guard already demands.
  *
  * @module
@@ -43,9 +44,13 @@ interface AdminRolesDeps {
 
 /** Status and title of each refusal of a write. */
 const REFUSALS: Readonly<Record<RoleRefusal, readonly [number, string]>> = {
-  OWNER_ONLY_FORBIDDEN: [403, 'Only the owner edits the roles'],
+  OWNER_ONLY_FORBIDDEN: [403, 'Your account cannot edit roles'],
   SYSTEM_ROLE_PROTECTED: [403, 'A role of the system cannot be edited'],
-  TWO_FACTOR_REQUIRED: [403, 'The second factor is required'],
+  ADMIN_SCOPE_FORBIDDEN: [403, 'That role is outside your reach'],
+  PERMISSION_ESCALATION_FORBIDDEN: [
+    403,
+    'A role cannot get permissions you do not hold',
+  ],
   ROLE_NOT_FOUND: [404, 'Not found'],
   ROLE_ALREADY_EXISTS: [409, 'That role already exists'],
   ROLE_ID_RESERVED: [409, 'That slug belongs to the system'],

@@ -76,6 +76,7 @@ function actorOf(request: FastifyRequest) {
   return {
     userId: user.userId,
     roles: user.roles,
+    permissions: user.permissions,
     totpEnabled: user.totpEnabled,
     ip: request.ip,
   };
