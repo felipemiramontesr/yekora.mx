@@ -21,6 +21,9 @@
  *      this commit with status ok and its database connected.
  *   l) FC 043 T2.4: the catalog console of the account area is a lazy chunk (next/dynamic with
  *      ssr: false), never imported statically, so buyers do not download it with /cuenta/.
+ *   m) FC 090: deploy.yml runs the restore drill in database-validation and ships the hourly
+ *      backup with the API; backup-rpo-check.yml decides T1.2 every hour on ubuntu-24.04 with
+ *      pinned actions and its own read-only key.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -28,6 +31,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   auditCronViolations,
+  backupRpoCheckViolations,
   dependabotAutomergeViolations,
   dependabotViolations,
   dependencyViolations,
@@ -129,6 +133,16 @@ if (existsSync(auditCronPath)) {
 } else {
   failures.push('g) .github/workflows/dependency-audit-cron.yml is missing');
 }
+const rpoCheckPath = join(workflowsDir, 'backup-rpo-check.yml');
+if (existsSync(rpoCheckPath)) {
+  for (const violation of backupRpoCheckViolations(
+    readFileSync(rpoCheckPath, 'utf8')
+  )) {
+    failures.push(`m) backup-rpo-check.yml: ${violation}`);
+  }
+} else {
+  failures.push('m) .github/workflows/backup-rpo-check.yml is missing');
+}
 const automergePath = join(workflowsDir, 'dependabot-automerge.yml');
 if (existsSync(automergePath)) {
   for (const violation of dependabotAutomergeViolations(
@@ -211,5 +225,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations workflow manual-only and the only one on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations workflow manual-only and the only one on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place.'
 );

@@ -114,11 +114,155 @@ export function deployWorkflowViolations(workflow: string): string[] {
   }
   violations.push(
     ...stageOneViolations(workflow),
+    ...drDrillViolations(workflow),
     ...concurrencyViolations(workflow),
     ...e2eMatrixViolations(workflow),
     ...jobTimeoutViolations(workflow, DEPLOY_TIMEOUTS),
     ...boundedNetworkViolations(workflow)
   );
+  return violations;
+}
+
+/** FC 090 T1.1: the name of the restore drill step of `database-validation`. */
+const DR_DRILL_STEP =
+  '- name: 🛡️ DR Restore Drill (RTO ≤ 15 min + media_blobs SHA-256)';
+
+/** The fewest images the drill must carry across (FC 090 T2.2, `--min-media 6`). */
+const DR_MIN_MEDIA = 6;
+
+/** What the drill step must hold: the 11.8.9 tools through docker exec, the seed, the verdict. */
+const DR_DRILL_COMMANDS = [
+  'MARIADB_CONTAINER: ${{ job.services.mariadb.id }}',
+  'RESTORE_DB_NAME: yekora_restore',
+  'exec docker exec -i -e MYSQL_PWD',
+  'bun scripts/seedDrFixture.ts',
+  "grep -qx '\\[DR_DRILL_CERTIFIED\\]' drill.log",
+];
+
+/**
+ * FC 090 T2.5: `database-validation` runs the restore drill on MariaDB 11.8.9, unconditional and
+ * never allowed to fail, with `--rehearse` and at least six images; and the API release carries
+ * the hourly backup the cron of Hostinger runs.
+ */
+function drDrillViolations(workflow: string): string[] {
+  const blocks = jobBlocks(workflow);
+  const block = (blocks.get('database-validation') ?? []).map((line) =>
+    line.trim()
+  );
+  const start = block.indexOf(DR_DRILL_STEP);
+  if (start === -1)
+    return ['database-validation must run the DR Restore Drill step (FC 090)'];
+  const next = block.findIndex(
+    (line, index) => index > start && line.startsWith('- ')
+  );
+  const step = block.slice(start + 1, next === -1 ? block.length : next);
+  const violations: string[] = [];
+  if (
+    step.some(
+      (line) => line.startsWith('if:') || line.startsWith('continue-on-error:')
+    )
+  ) {
+    violations.push(
+      'the DR Restore Drill must be unconditional and never allowed to fail'
+    );
+  }
+  const minMedia = step
+    .map((line) => /--rehearse --min-media (\d+)\b/.exec(line)?.[1])
+    .find((value) => value !== undefined);
+  if (minMedia === undefined || Number(minMedia) < DR_MIN_MEDIA) {
+    violations.push(
+      `the DR Restore Drill must run restoreDbBackup.ts --rehearse --min-media ${DR_MIN_MEDIA} or more`
+    );
+  }
+  for (const command of DR_DRILL_COMMANDS) {
+    if (!step.some((line) => line.includes(command)))
+      violations.push(`the DR Restore Drill must hold: ${command}`);
+  }
+  const release = (blocks.get('api-release') ?? []).join('\n');
+  if (
+    !release.includes('--outfile apps/api/dist/hourlyBackup.mjs') ||
+    !release.includes('apps/api/dist/hourlyBackup.mjs release/')
+  ) {
+    violations.push(
+      'api-release must bundle scripts/hourlyBackup.ts and publish hourlyBackup.mjs'
+    );
+  }
+  return violations;
+}
+
+/** The line that keeps the hourly check off until Ω activates the cron (FC 090 F2). */
+const RPO_ACTIVATION = "if: vars.DR_HOURLY_BACKUP_ACTIVE == 'true'";
+
+/** What the hourly check must hold, line by line. */
+const RPO_CHECK_LINES = [
+  "- cron: '15 * * * *'",
+  'run: rm -f ~/.ssh/yekora_backup',
+  'retention-days: 3',
+  'BACKUP_SSH_PRIVATE_KEY: ${{ secrets.BACKUP_SSH_PRIVATE_KEY }}',
+  '- name: 🛡️ A1 probe — the key only reads the backup folder',
+];
+
+/**
+ * Every violation of the hourly RPO check (FC 090 T2.4, T2.5, A08). It runs on a schedule or by
+ * hand on GitHub's Ubuntu only, with pinned actions; it decides T1.2 with the tested script; it
+ * reads the backups with their own read-only key (never the deploy key) against the pinned host
+ * key; it never holds a private key of the backups nor lets a step fail quietly.
+ *
+ * @param workflow - Text of backup-rpo-check.yml.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function backupRpoCheckViolations(workflow: string): string[] {
+  const violations: string[] = [];
+  const triggers = workflowTriggers(workflow).sort((a, b) =>
+    a.localeCompare(b)
+  );
+  if (triggers.join() !== 'schedule,workflow_dispatch') {
+    violations.push(
+      `triggers must be schedule and workflow_dispatch, found: ${triggers.join(', ') || 'none'}`
+    );
+  }
+  const runners = [...jobRunners(workflow).values()];
+  if (runners.length === 0 || runners.some((r) => r !== 'ubuntu-24.04')) {
+    violations.push('every job must run on ubuntu-24.04');
+  }
+  if (mentionsSelfHosted(workflow)) {
+    violations.push('it must never target a self-hosted runner');
+  }
+  for (const uses of unpinnedActions(workflow)) {
+    violations.push(`${uses} is not pinned by full commit SHA`);
+  }
+  const code = workflow.split(/\r?\n/).map((line) => line.split('#')[0]);
+  const lines = code.map((line) => line.trim());
+  if (
+    !lines.some((line) =>
+      line.startsWith('bun scripts/hourlyBackup.ts --verify')
+    )
+  ) {
+    violations.push(
+      'it must decide T1.2 with scripts/hourlyBackup.ts --verify'
+    );
+  }
+  for (const needle of RPO_CHECK_LINES) {
+    if (!lines.includes(needle)) violations.push(`it must hold: ${needle}`);
+  }
+  if (!lines.includes(RPO_ACTIVATION)) {
+    violations.push(`the rpo-check job must be gated by ${RPO_ACTIVATION}`);
+  }
+  if (!code.some((line) => line.includes('StrictHostKeyChecking=yes'))) {
+    violations.push(
+      'SSH must check the pinned host key (StrictHostKeyChecking=yes)'
+    );
+  }
+  for (const forbidden of [
+    'secrets.SSH_PRIVATE_KEY',
+    'RESTORE_PRIVATE_KEY',
+    'RESTORE_BACKUP_KEY',
+    'continue-on-error',
+  ]) {
+    if (code.some((line) => line.includes(forbidden)))
+      violations.push(`it must never use ${forbidden}`);
+  }
+  violations.push(...jobTimeoutViolations(workflow, { 'rpo-check': 10 }));
   return violations;
 }
 

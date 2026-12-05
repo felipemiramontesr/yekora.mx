@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   auditCronViolations,
+  backupRpoCheckViolations,
   dependabotAutomergeViolations,
   dependabotViolations,
   dependencyViolations,
@@ -32,6 +33,7 @@ describe('yamlSyntaxViolations (A08 i: GitHub refuses invalid YAML outright)', (
       '.github/workflows/deploy.yml',
       '.github/workflows/db-migrations.yml',
       '.github/workflows/dependency-audit-cron.yml',
+      '.github/workflows/backup-rpo-check.yml',
       '.github/dependabot.yml',
     ]) {
       expect(yamlSyntaxViolations(readFileSync(path, 'utf8'))).toEqual([]);
@@ -1295,5 +1297,153 @@ describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3, FC 088 F3 · every release prove
     const tampered = tamper(lf);
     expect(tampered).not.toBe(lf);
     expect(deployWorkflowViolations(tampered)).toEqual(expected);
+  });
+});
+
+describe('FC 090 T2.5 · the restore drill runs on every CI and the API carries the hourly backup', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const STEP =
+    '- name: 🛡️ DR Restore Drill (RTO ≤ 15 min + media_blobs SHA-256)';
+  const REHEARSE = 'bun scripts/restoreDbBackup.ts --rehearse --min-media 6';
+
+  it('the real deploy.yml runs it', () => {
+    expect(deployWorkflowViolations(lf)).toEqual([]);
+  });
+
+  it('flags a missing drill step', () => {
+    expect(deployWorkflowViolations(lf.replace(STEP, '- name: other'))).toEqual(
+      ['database-validation must run the DR Restore Drill step (FC 090)']
+    );
+  });
+
+  it.each(["if: github.event_name == 'push'", 'continue-on-error: true'])(
+    'flags a drill under %s',
+    (line) => {
+      expect(
+        deployWorkflowViolations(lf.replace(STEP, `${STEP}\n        ${line}`))
+      ).toEqual([
+        'the DR Restore Drill must be unconditional and never allowed to fail',
+      ]);
+    }
+  );
+
+  it.each([
+    'bun scripts/restoreDbBackup.ts --rehearse --min-media 5',
+    'bun scripts/restoreDbBackup.ts --rehearse',
+  ])('flags fewer than six images: %s', (command) => {
+    expect(deployWorkflowViolations(lf.replace(REHEARSE, command))).toEqual([
+      'the DR Restore Drill must run restoreDbBackup.ts --rehearse --min-media 6 or more',
+    ]);
+  });
+
+  it('accepts more images than six', () => {
+    expect(
+      deployWorkflowViolations(
+        lf.replace(REHEARSE, REHEARSE.replace('6', '12'))
+      )
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'MARIADB_CONTAINER: ${{ job.services.mariadb.id }}',
+      'MARIADB_CONTAINER: x',
+    ],
+    ['RESTORE_DB_NAME: yekora_restore', 'RESTORE_DB_NAME: yekora_ci'],
+    ['exec docker exec -i -e MYSQL_PWD', 'exec mysql'],
+    ['bun scripts/seedDrFixture.ts', 'echo no seed'],
+    [String.raw`grep -qx '\[DR_DRILL_CERTIFIED\]' drill.log`, 'true'],
+  ])('flags a drill without %s', (needle, other) => {
+    expect(deployWorkflowViolations(lf.replace(needle, other))).toEqual([
+      `the DR Restore Drill must hold: ${needle}`,
+    ]);
+  });
+
+  it('flags an API release without the hourly backup', () => {
+    const message =
+      'api-release must bundle scripts/hourlyBackup.ts and publish hourlyBackup.mjs';
+    expect(
+      deployWorkflowViolations(
+        lf.replace(' apps/api/dist/hourlyBackup.mjs release/', ' release/')
+      )
+    ).toEqual([message]);
+    expect(
+      deployWorkflowViolations(
+        lf.replace(
+          '--outfile apps/api/dist/hourlyBackup.mjs',
+          '--outfile x.mjs'
+        )
+      )
+    ).toEqual([message]);
+  });
+
+  it('reads the last step of the job too', () => {
+    const [database, rest] = lf.split('\n  security-scan:');
+    const before = database.slice(0, database.indexOf('      ' + STEP));
+    const lastStepOnly = `${before}      ${STEP}\n        run: echo nothing\n\n  security-scan:${rest}`;
+    expect(deployWorkflowViolations(lastStepOnly)).toContain(
+      'the DR Restore Drill must hold: bun scripts/seedDrFixture.ts'
+    );
+  });
+});
+
+describe('backupRpoCheckViolations (FC 090 T2.4 · T2.5 · A08)', () => {
+  const rpo = readFileSync(
+    '.github/workflows/backup-rpo-check.yml',
+    'utf8'
+  ).replace(/\r\n/g, '\n');
+
+  it('the real backup-rpo-check.yml is conformant', () => {
+    expect(backupRpoCheckViolations(rpo)).toEqual([]);
+  });
+
+  it('flags every missing piece of an empty workflow', () => {
+    expect(backupRpoCheckViolations('name: x\n')).toEqual([
+      'triggers must be schedule and workflow_dispatch, found: none',
+      'every job must run on ubuntu-24.04',
+      'it must decide T1.2 with scripts/hourlyBackup.ts --verify',
+      "it must hold: - cron: '15 * * * *'",
+      'it must hold: run: rm -f ~/.ssh/yekora_backup',
+      'it must hold: retention-days: 3',
+      'it must hold: BACKUP_SSH_PRIVATE_KEY: ${{ secrets.BACKUP_SSH_PRIVATE_KEY }}',
+      'it must hold: - name: 🛡️ A1 probe — the key only reads the backup folder',
+      "the rpo-check job must be gated by if: vars.DR_HOURLY_BACKUP_ACTIVE == 'true'",
+      'SSH must check the pinned host key (StrictHostKeyChecking=yes)',
+      'the rpo-check job must have timeout-minutes: 10, found: none',
+    ]);
+  });
+
+  it('flags a push trigger, a self-hosted runner and an unpinned action', () => {
+    const tampered = rpo
+      .replace('  workflow_dispatch:', '  workflow_dispatch:\n  push:')
+      .replace('runs-on: ubuntu-24.04', 'runs-on: [self-hosted, yekora-db]')
+      .replace(/actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v5');
+    expect(backupRpoCheckViolations(tampered)).toEqual([
+      'triggers must be schedule and workflow_dispatch, found: push, schedule, workflow_dispatch',
+      'every job must run on ubuntu-24.04',
+      'it must never target a self-hosted runner',
+      'actions/checkout@v5 is not pinned by full commit SHA',
+    ]);
+  });
+
+  it.each([
+    'secrets.SSH_PRIVATE_KEY',
+    'RESTORE_PRIVATE_KEY',
+    'RESTORE_BACKUP_KEY',
+    'continue-on-error',
+  ])('flags any use of %s, but not in a comment', (forbidden) => {
+    const line = `\n      - run: echo \${{ ${forbidden} }}\n`;
+    expect(backupRpoCheckViolations(`${rpo}${line}`)).toEqual([
+      `it must never use ${forbidden}`,
+    ]);
+    expect(backupRpoCheckViolations(`${rpo}\n# ${forbidden}\n`)).toEqual([]);
+  });
+
+  it('flags a verdict taken without the tested script', () => {
+    expect(
+      backupRpoCheckViolations(
+        rpo.replaceAll('bun scripts/hourlyBackup.ts --verify', 'echo ok')
+      )
+    ).toEqual(['it must decide T1.2 with scripts/hourlyBackup.ts --verify']);
   });
 });

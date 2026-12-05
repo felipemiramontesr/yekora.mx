@@ -42,8 +42,13 @@ cambia un byte de la marca o del contenido, la etiqueta falla y no se escribe na
   `mtime` del archivo: un respaldo viejo descargado ahora seguiría pareciendo nuevo.
 - Si el reloj del servidor va adelantado hasta 5 min, la edad cuenta como 0. Si va más adelantado,
   la edad sale negativa y el chequeo falla (`DR_RPO_EXCEEDED`).
-- El nombre del archivo lleva la misma marca (`yekora_<createdAt ISO>.sql.gz.hyb`) y el workflow
-  exige que nombre y cabecera coincidan.
+- El nombre del archivo lleva la misma marca (`yekora_<createdAt ISO>.sql.gz.hyb`, por ejemplo
+  `yekora_20261205T130000.000Z.sql.gz.hyb`) y el workflow exige que nombre y cabecera coincidan.
+- `backup-rpo-check.yml` corre al minuto 15 de cada hora, baja la copia más nueva y decide con
+  `bun scripts/hourlyBackup.ts --verify <archivo>`: `DR_RPO_COMPLIANT`, `DR_RPO_EXCEEDED` o
+  `DR_NO_BACKUP_EVIDENCE` (sin copia, de menos de 1 KB, sin cabecera `YEKORA_HYB_V1`, o con nombre
+  y cabecera distintos). Si no cumple, la corrida queda en rojo. La copia cifrada se guarda como
+  artifact 3 días.
 
 **Límite honesto.** `backup-rpo-check.yml` no tiene la clave privada, así que lee `createdAt` en
 claro y **no puede comprobar la etiqueta GCM cada hora**. Quien controle el servidor podría escribir
@@ -58,6 +63,27 @@ el rechazo.
 - La **clave pública** es la única que va a Hostinger, para cifrar.
 - `RESTORE_BACKUP_KEY` y `RESTORE_PRIVATE_KEY` se ponen solo para el comando de restauración; no
   viven en `.env.local`.
+- El workflow horario baja las copias con su **propia llave SSH** (`BACKUP_SSH_PRIVATE_KEY`),
+  limitada con `rrsync -ro` a la carpeta de respaldos: sin shell y sin escritura. Nunca usa la llave
+  del deploy, que solo llega a `public_html`. Cada corrida lo comprueba (sonda A1) antes de bajar.
+
+## 5.1 Activación del respaldo horario (F2, con Ω)
+
+Nada de esto se toca en Hostinger sin la aprobación de Ω.
+
+1. Ω genera el par RSA de 3072 bits en su equipo y guarda la privada en su gestor.
+2. En Hostinger, fuera de `public_html`: la carpeta de respaldos, la clave pública y un archivo de
+   entorno con permisos `600` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`,
+   `MYSQLDUMP_BIN`, `BACKUP_PUBLIC_KEY`, `BACKUP_DIR`).
+3. El script llega con cada despliegue de la API: la rama `api-release` lleva `hourlyBackup.mjs`
+   junto a `index.js`. El cron de cada hora corre
+   `node --env-file=<archivo de entorno> <carpeta de la app>/hourlyBackup.mjs`. Escribe la copia
+   como `.partial` y la renombra solo cuando está completa; si `mysqldump` falla no queda nada.
+4. La llave SSH de respaldos se agrega con `rrsync -ro <carpeta de respaldos>`, y en GitHub se
+   guarda como el secreto `BACKUP_SSH_PRIVATE_KEY`.
+5. Con la primera copia en el servidor, Ω crea la variable del repositorio
+   `DR_HOURLY_BACKUP_ACTIVE = true`. Hasta entonces el workflow no corre, para no quedar en rojo
+   sin nada que revisar.
 
 ## 6. Restaurar un respaldo real (`--from`)
 

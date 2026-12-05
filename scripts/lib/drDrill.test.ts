@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  assessHourlyBackup,
+  backupsToPrune,
   computeBackupAgeMs,
+  createdAtOfName,
   evaluateRestoreDrill,
   evaluateRpoCompliance,
+  HOURLY_BACKUPS_KEPT,
+  hourlyBackupName,
+  hourlyBackups,
   RPO_BUDGET_MS,
   RPO_MAX_FUTURE_SKEW_MS,
   RTO_BUDGET_MS,
@@ -183,5 +189,96 @@ describe('verifyMediaBlobs (T2.2)', () => {
       mismatches: 0,
     });
     expect(connection.query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the names of the hourly backups (T0.2)', () => {
+  const created = Date.UTC(2026, 11, 5, 13, 0, 7, 42);
+
+  it('state the createdAt of the header, to the millisecond, and read back', () => {
+    const name = hourlyBackupName(created);
+    expect(name).toBe('yekora_20261205T130007.042Z.sql.gz.hyb');
+    expect(createdAtOfName(name)).toBe(created);
+  });
+
+  it('refuse any other name, and a date that does not exist', () => {
+    for (const name of [
+      'yekora_20261205T130007Z.sql.gz.hyb',
+      'yekora_20261205T130007.042Z.sql.gz.enc',
+      'backup_yekora.sql.gz.hyb',
+      'yekora_20261305T130007.042Z.sql.gz.hyb',
+      'yekora_20260230T130007.042Z.sql.gz.hyb',
+      'x/yekora_20261205T130007.042Z.sql.gz.hyb',
+    ]) {
+      expect(createdAtOfName(name)).toBeNull();
+    }
+  });
+
+  it('are listed oldest first, ignoring every other file', () => {
+    const later = hourlyBackupName(created + 3_600_000);
+    const earlier = hourlyBackupName(created);
+    expect(
+      hourlyBackups([later, 'notes.txt', earlier, `${earlier}.partial`])
+    ).toEqual([earlier, later]);
+  });
+
+  it('keep the newest 48 and prune the rest, oldest first', () => {
+    const names = Array.from({ length: HOURLY_BACKUPS_KEPT + 2 }, (_, hour) =>
+      hourlyBackupName(created + hour * 3_600_000)
+    ).reverse();
+    expect(HOURLY_BACKUPS_KEPT).toBe(48);
+    expect(backupsToPrune(names)).toEqual([
+      hourlyBackupName(created),
+      hourlyBackupName(created + 3_600_000),
+    ]);
+    expect(backupsToPrune(names.slice(0, HOURLY_BACKUPS_KEPT))).toEqual([]);
+  });
+});
+
+describe('T1.2 on the newest hourly backup (T2.4)', () => {
+  const created = Date.UTC(2026, 11, 5, 13, 0, 0);
+  const valid = {
+    name: hourlyBackupName(created),
+    size: 2048,
+    headerCreatedAtMs: created,
+  };
+
+  it('is compliant within the hour, by the createdAt of the header', () => {
+    expect(assessHourlyBackup(valid, created + 600_000)).toEqual({
+      code: 'DR_RPO_COMPLIANT',
+      createdAtMs: created,
+      ageMs: 600_000,
+    });
+  });
+
+  it('is exceeded past the hour, and when the server clock runs over five minutes ahead', () => {
+    expect(assessHourlyBackup(valid, created + RPO_BUDGET_MS + 1).code).toBe(
+      'DR_RPO_EXCEEDED'
+    );
+    expect(
+      assessHourlyBackup(valid, created - RPO_MAX_FUTURE_SKEW_MS - 1).code
+    ).toBe('DR_RPO_EXCEEDED');
+  });
+
+  it.each([
+    [null, 'no hourly backup on the server'],
+    [{ ...valid, size: 1023 }, 'the backup is under 1 KB'],
+    [
+      { ...valid, headerCreatedAtMs: null },
+      'the file has no YEKORA_HYB_V1 header',
+    ],
+    [
+      { ...valid, name: 'backup.sql.gz.hyb' },
+      'the file name is not an hourly backup name',
+    ],
+    [
+      { ...valid, headerCreatedAtMs: created + 1 },
+      'the name and the header state different createdAt',
+    ],
+  ])('has no evidence (B false) when %o', (evidence, reason) => {
+    expect(assessHourlyBackup(evidence, created + 60_000)).toEqual({
+      code: 'DR_NO_BACKUP_EVIDENCE',
+      reason,
+    });
   });
 });

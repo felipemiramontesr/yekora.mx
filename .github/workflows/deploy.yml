@@ -348,6 +348,29 @@ jobs:
         with:
           name: database-results
           path: test-results.xml
+      # FC 090 (K-50, T1.1): the restore drill on production's engine. mysqldump and mysql run
+      # inside the MariaDB 11.8.9 service through docker exec wrappers (whichever of mariadb-dump
+      # or mysqldump, mariadb or mysql the image ships), so the dump and the load are 11.8.9's own.
+      # The keys are made for this run only and never leave it.
+      - name: 🛡️ DR Restore Drill (RTO ≤ 15 min + media_blobs SHA-256)
+        env:
+          MARIADB_CONTAINER: ${{ job.services.mariadb.id }}
+          RESTORE_DB_NAME: yekora_restore
+        run: |
+          set -euo pipefail
+          export MYSQL_BIN="$RUNNER_TEMP/mariadb-bin"
+          mkdir -p "$MYSQL_BIN"
+          for tool in mysqldump:mariadb-dump mysql:mariadb; do
+            name=${tool%%:*}
+            modern=${tool##*:}
+            printf '%s\n' '#!/usr/bin/env bash' \
+              "exec docker exec -i -e MYSQL_PWD \"\$MARIADB_CONTAINER\" sh -c 'exec \"\$(command -v $modern || command -v $name)\" \"\$@\"' $name \"\$@\"" \
+              > "$MYSQL_BIN/$name"
+            chmod +x "$MYSQL_BIN/$name"
+          done
+          bun scripts/seedDrFixture.ts
+          bun scripts/restoreDbBackup.ts --rehearse --min-media 6 | tee drill.log
+          grep -qx '\[DR_DRILL_CERTIFIED\]' drill.log
 
   security-scan:
     name: 🔍 Secret Scan (TruffleHog)
@@ -797,9 +820,13 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build the certified bundle (stamped with this commit)
         run: bun run --cwd apps/api build
+      # FC 090: the hourly backup travels with the API, so the cron of Hostinger runs the certified
+      # script with node and nothing is installed or built there.
+      - name: Bundle the hourly backup (scripts/hourlyBackup.ts → hourlyBackup.mjs)
+        run: bun build scripts/hourlyBackup.ts --target=node --format=esm --outfile apps/api/dist/hourlyBackup.mjs
       - name: Publish to the api-release branch
-        # A worktree shares the checkout credentials; the branch holds only index.js and its
-        # dependency-free package.json, one commit per release.
+        # A worktree shares the checkout credentials; the branch holds only index.js, its
+        # dependency-free package.json and hourlyBackup.mjs (FC 090), one commit per release.
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
@@ -813,7 +840,7 @@ jobs:
             git -C release rm -rfq .
           fi
           find release -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp apps/api/dist/index.js apps/api/dist/package.json release/
+          cp apps/api/dist/index.js apps/api/dist/package.json apps/api/dist/hourlyBackup.mjs release/
           git -C release add -A
           # A re-run of the same commit rebuilds identical bytes: already published, not an error.
           if git -C release diff --cached --quiet; then

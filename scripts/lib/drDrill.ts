@@ -1,8 +1,9 @@
 /**
  * The gates of the disaster-recovery drill (FC 090 · K-50, S06): whether a restore rehearsal is
  * certified (T1.1 RestoreIntegrityGate) and whether the newest real backup meets the recovery
- * point objective (T1.2 RpoComplianceGate). Each gate answers with the first input that fails, in
- * the order of its table. Pure, except {@link verifyMediaBlobs}, which reads one schema.
+ * point objective (T1.2 RpoComplianceGate), and the names and retention of the hourly backups.
+ * Each gate answers with the first input that fails, in the order of its table. Pure, except
+ * {@link verifyMediaBlobs}, which reads one schema.
  *
  * @module
  */
@@ -104,6 +105,133 @@ export function evaluateRpoCompliance(inputs: {
   return inputs.backupAgeMs >= 0 && inputs.backupAgeMs <= RPO_BUDGET_MS
     ? 'DR_RPO_COMPLIANT'
     : 'DR_RPO_EXCEEDED';
+}
+
+/** How many hourly backups stay on the server: two days. */
+export const HOURLY_BACKUPS_KEPT = 48;
+
+/** The smallest hourly backup that can hold a dump: a smaller one is not evidence (B). */
+const MIN_BACKUP_BYTES = 1024;
+
+/** `yekora_<createdAt as compact ISO UTC, ms>.sql.gz.hyb`, the only name an hourly backup has. */
+const HOURLY_NAME =
+  /^yekora_(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\.(\d{3})Z\.sql\.gz\.hyb$/;
+
+/**
+ * The name of the hourly backup made at `createdAtMs` (FC 090 T0.2): its createdAt, so the name
+ * and the header say the same instant.
+ *
+ * @param createdAtMs - The createdAt of its header (epoch ms UTC).
+ * @returns For example `yekora_20261205T130000.000Z.sql.gz.hyb`.
+ */
+export function hourlyBackupName(createdAtMs: number): string {
+  const iso = new Date(createdAtMs).toISOString().replaceAll(/[-:]/g, '');
+  return `yekora_${iso}.sql.gz.hyb`;
+}
+
+/**
+ * The createdAt a file name states.
+ *
+ * @param name - A file name, without folders.
+ * @returns Epoch ms UTC, or null when it is not the name of an hourly backup.
+ */
+export function createdAtOfName(name: string): number | null {
+  const parts = HOURLY_NAME.exec(name);
+  if (parts === null) return null;
+  const [year, month, day, hour, minute, second, ms] = parts
+    .slice(1)
+    .map(Number);
+  const createdAtMs = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  // A date that does not exist (month 13, February 30) is not a name this script wrote.
+  return hourlyBackupName(createdAtMs) === name ? createdAtMs : null;
+}
+
+/**
+ * The hourly backups of a folder listing, oldest first; anything else is ignored.
+ *
+ * @param names - File names, without folders.
+ * @returns The hourly backups, by createdAt.
+ */
+export function hourlyBackups(names: readonly string[]): string[] {
+  return names
+    .filter((name) => createdAtOfName(name) !== null)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The hourly backups beyond the newest {@link HOURLY_BACKUPS_KEPT}, which the cron deletes.
+ *
+ * @param names - File names of the backup folder.
+ * @returns The ones to delete, oldest first.
+ */
+export function backupsToPrune(names: readonly string[]): string[] {
+  const backups = hourlyBackups(names);
+  return backups.slice(0, Math.max(0, backups.length - HOURLY_BACKUPS_KEPT));
+}
+
+/** What the clear part of a downloaded hourly backup says, as T1.2 reads it. */
+export interface HourlyBackupEvidence {
+  /** Its file name. */
+  name: string;
+  /** Its size in bytes. */
+  size: number;
+  /** The createdAt of its `YEKORA_HYB_V1` header; null when it has no valid header. */
+  headerCreatedAtMs: number | null;
+}
+
+/** The verdict of T1.2 on the newest hourly backup, with what it measured. */
+export interface RpoAssessment {
+  /** The row of T1.2. */
+  code: RpoCode;
+  /** Why B is false; absent when it is true. */
+  reason?: string;
+  /** The createdAt of the backup, when B is true. */
+  createdAtMs?: number;
+  /** Its age by the runner's clock, when B is true. */
+  ageMs?: number;
+}
+
+/**
+ * T1.2 on the newest hourly backup (FC 090 T0.2, T2.4). B: a file exists, holds at least 1 KB,
+ * carries a `YEKORA_HYB_V1` header and its name states the same createdAt as that header. F: its
+ * age by the runner's clock against that createdAt ({@link computeBackupAgeMs}), never by when it
+ * was downloaded.
+ *
+ * @param evidence - The newest backup, or null when the server holds none.
+ * @param runnerNowUtcMs - Now, by the runner's clock (epoch ms UTC).
+ * @returns The verdict and what it measured.
+ */
+export function assessHourlyBackup(
+  evidence: HourlyBackupEvidence | null,
+  runnerNowUtcMs: number
+): RpoAssessment {
+  const reason = backupEvidenceGap(evidence);
+  if (reason !== null) {
+    return {
+      code: evaluateRpoCompliance({ hasValidBackup: false, backupAgeMs: 0 }),
+      reason,
+    };
+  }
+  const createdAtMs = evidence!.headerCreatedAtMs!;
+  const ageMs = computeBackupAgeMs(runnerNowUtcMs, createdAtMs);
+  return {
+    code: evaluateRpoCompliance({ hasValidBackup: true, backupAgeMs: ageMs }),
+    createdAtMs,
+    ageMs,
+  };
+}
+
+/** Why a backup is no evidence (B false), or null when it is. */
+function backupEvidenceGap(evidence: HourlyBackupEvidence | null) {
+  if (evidence === null) return 'no hourly backup on the server';
+  if (evidence.size < MIN_BACKUP_BYTES) return 'the backup is under 1 KB';
+  if (evidence.headerCreatedAtMs === null)
+    return 'the file has no YEKORA_HYB_V1 header';
+  const named = createdAtOfName(evidence.name);
+  if (named === null) return 'the file name is not an hourly backup name';
+  return named === evidence.headerCreatedAtMs
+    ? null
+    : 'the name and the header state different createdAt';
 }
 
 /** What the images of one schema hold. */

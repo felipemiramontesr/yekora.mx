@@ -1,0 +1,105 @@
+name: ⏱️ Backup RPO Check (hourly)
+
+# FC 090 (K-50, T1.2 · T2.4): every hour, the newest hourly backup of production must be at most
+# one hour old. It downloads that backup over SSH with a key confined (rrsync -ro) to the backup
+# folder outside public_html, reads its clear YEKORA_HYB_V1 header and decides T1.2 with
+# scripts/hourlyBackup.ts --verify: the name must state the createdAt of the header (B) and the
+# age is the runner's clock minus that createdAt, never the download time nor the mtime (F). It
+# fails red on DR_NO_BACKUP_EVIDENCE or DR_RPO_EXCEEDED, and keeps the encrypted copy off-site
+# for 3 days.
+#
+# Honest limit: this workflow has no private key, so it cannot check the GCM tag; the createdAt
+# it reads is authenticated on every restore with --from (Ω) and in the CI drill.
+# docs/runbooks/backup-disaster-recovery.md.
+#
+# It runs only once the hourly cron is active on Hostinger (repository variable
+# DR_HOURLY_BACKUP_ACTIVE = true, set by Ω in FC 090 F2), so it never fails red before there is a
+# backup to check. Public runner only (never self-hosted, A08); every action pinned by full SHA.
+
+on:
+  schedule:
+    - cron: '15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-rpo-check
+  cancel-in-progress: false
+
+jobs:
+  rpo-check:
+    name: ⏱️ RPO ≤ 1 h (T1.2 on the newest hourly backup)
+    if: vars.DR_HOURLY_BACKUP_ACTIVE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.3.14'
+      - name: 🔑 Setup the backup key and the pinned host key
+        # known_hosts comes only from the secret, never from scanning the host.
+        env:
+          BACKUP_SSH_PRIVATE_KEY: ${{ secrets.BACKUP_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$BACKUP_SSH_PRIVATE_KEY" > ~/.ssh/yekora_backup
+          chmod 600 ~/.ssh/yekora_backup
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          echo "SSH_CMD=ssh -p $SSH_PORT -i $HOME/.ssh/yekora_backup -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30" >> "$GITHUB_ENV"
+      - name: 🛡️ A1 probe — the key only reads the backup folder
+        # The account is shared with Archon (production): the key must open no shell and write
+        # nothing (rrsync -ro on the backup folder).
+        run: |
+          if $SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>&1; then
+            echo "FATAL A1: the backup key opens a shell on the account. Restrict it with rrsync -ro."
+            exit 1
+          fi
+          printf 'probe\n' > rpo-write-probe
+          if rsync -e "$SSH_CMD" rpo-write-probe "$SSH_USERNAME@$SSH_HOST:./" > /dev/null 2>&1; then
+            echo "FATAL A1: the backup key can write. Restrict it with rrsync -ro."
+            exit 1
+          fi
+          echo "[OK] A1 backup key confined: no shell, read only."
+      - name: Download the newest hourly backup
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          # A failed listing fails here, as a connection problem, not as a missing backup.
+          rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:./" > listing.txt
+          NEWEST=$(awk '{print $NF}' listing.txt \
+            | grep -E '^yekora_[0-9]{8}T[0-9]{6}\.[0-9]{3}Z\.sql\.gz\.hyb$' \
+            | sort | tail -n 1 || true)
+          if [ -n "$NEWEST" ]; then
+            rsync -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:./$NEWEST" backup/
+          fi
+          echo "NEWEST=$NEWEST" >> "$GITHUB_ENV"
+      - name: T1.2 — RpoComplianceGate on the createdAt of its header
+        run: |
+          if [ -n "$NEWEST" ]; then
+            bun scripts/hourlyBackup.ts --verify "backup/$NEWEST"
+          else
+            bun scripts/hourlyBackup.ts --verify
+          fi
+      - name: Keep the encrypted copy off-site (3 days)
+        if: always() && env.NEWEST != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: hourly-backup
+          path: backup/*.sql.gz.hyb
+          retention-days: 3
+          if-no-files-found: error
+      - name: Remove the SSH key from the runner
+        if: always()
+        run: rm -f ~/.ssh/yekora_backup
