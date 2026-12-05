@@ -49,6 +49,8 @@ export default defineConfig({
         'scripts/lib/sandboxPurge.ts',
         // FC 070: the go-live checks decide whether payments may be switched on; same bar.
         'scripts/lib/paymentsBunker.ts',
+        // FC 090: the drill gates certify a restore and the age of the newest backup; same bar.
+        'scripts/lib/drDrill.ts',
       ],
       exclude: [
         'app/**/*.{test,spec}.{ts,tsx}',
@@ -58,8 +60,8 @@ export default defineConfig({
         // Process wiring only (node dist/index.js on Hostinger); its logic is start() in index.ts.
         'apps/api/src/server.ts',
         // Vitest 4 matches these globs anywhere in the path, so `lib/**` above also catches
-        // scripts/lib: keep the gate rules out, except the six held to product coverage.
-        'scripts/lib/!(backupCrypto|certification|dbParity|e2eStackSeed|sandboxPurge|paymentsBunker).ts',
+        // scripts/lib: keep the gate rules out, except the seven held to product coverage.
+        'scripts/lib/!(backupCrypto|certification|dbParity|drDrill|e2eStackSeed|sandboxPurge|paymentsBunker).ts',
       ],
       thresholds: {
         lines: 100,

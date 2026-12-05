@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdtempSync,
@@ -16,9 +16,18 @@ import {
   BACKUP_MAGIC,
   createDecryptStream,
   createEncryptStream,
+  createHybridDecryptStream,
+  createHybridEncryptStream,
+  decryptHybridToFile,
   decryptToFile,
+  encryptHybridToFile,
   encryptToFile,
+  GCM_HEADER_BYTES,
+  HYB_MAGIC,
   isGcmBackup,
+  isHybBackup,
+  readHybHeader,
+  TAG_BYTES,
   verifyBackup,
 } from './backupCrypto';
 
@@ -184,5 +193,152 @@ describe('files', () => {
     altered[altered.length - 1] ^= 0x80;
     writeFileSync(sealed, altered);
     await expect(verifyBackup(sealed, SECRET)).rejects.toThrow();
+  });
+});
+
+/** A pair of RSA keys like the one of the hourly backup: the public key encrypts, the private one opens. */
+const pemPair = () =>
+  generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+const KEYS = pemPair();
+const CREATED_AT = Date.UTC(2026, 11, 5, 13, 0, 0, 123);
+// Magic, createdAt, key length, a 2048-bit wrapped key and the IV.
+const HYB_HEADER = 13 + 8 + 2 + 256 + 12;
+
+const seal = (plain: Buffer, createdAt = CREATED_AT) =>
+  through(createHybridEncryptStream(KEYS.publicKey, createdAt), plain);
+const open = (sealed: Buffer, privateKey = KEYS.privateKey, size?: number) =>
+  through(createHybridDecryptStream(privateKey), sealed, size);
+
+describe('YEKORA_HYB_V1 format (FC 090 T2.1)', () => {
+  it('exports the sizes the restore drill flips a byte between', () => {
+    expect(GCM_HEADER_BYTES).toBe(HEADER);
+    expect(TAG_BYTES).toBe(TAG);
+  });
+
+  it('writes the magic, the createdAt in clear, the wrapped key and the IV, then the ciphertext and the tag', async () => {
+    const plain = Buffer.from('dump');
+    const sealed = await seal(plain);
+    expect(sealed.subarray(0, 13).toString('ascii')).toBe('YEKORA_HYB_V1');
+    expect(isHybBackup(sealed)).toBe(true);
+    expect(isGcmBackup(sealed)).toBe(false);
+    expect(readHybHeader(sealed)).toEqual({
+      createdAtMs: CREATED_AT,
+      headerBytes: HYB_HEADER,
+    });
+    expect(sealed).toHaveLength(HYB_HEADER + plain.length + TAG);
+    // A fresh AES key and IV every time.
+    expect(sealed.equals(await seal(plain))).toBe(false);
+  });
+
+  it('reads no header from too few bytes, and refuses a foreign or malformed one', async () => {
+    const sealed = await seal(Buffer.from('dump'));
+    expect(readHybHeader(sealed.subarray(0, 22))).toBeNull();
+    expect(readHybHeader(sealed.subarray(0, 100))).toBeNull();
+    expect(() =>
+      readHybHeader(Buffer.concat([BACKUP_MAGIC, randomBytes(28)]))
+    ).toThrow('not a YEKORA_HYB_V1 backup');
+    const late = Buffer.from(sealed);
+    late.writeBigUInt64BE(BigInt(2) ** BigInt(63), 13);
+    expect(() => readHybHeader(late)).toThrow('invalid createdAt');
+    const keyless = Buffer.from(sealed);
+    keyless.writeUInt16BE(0, 21);
+    expect(() => readHybHeader(keyless)).toThrow('no wrapped key');
+    expect(isHybBackup(Buffer.concat([HYB_MAGIC, randomBytes(4)]))).toBe(true);
+  });
+
+  it('refuses a createdAt that is not a non-negative epoch in ms', () => {
+    for (const createdAt of [-1, 1.5, Number.NaN]) {
+      expect(() =>
+        createHybridEncryptStream(KEYS.publicKey, createdAt)
+      ).toThrow('createdAt must be a non-negative epoch in ms');
+    }
+  });
+
+  it('opens with the private key exactly what was sealed, whatever the chunk size', async () => {
+    const plain = randomBytes(200_000);
+    expect((await open(await seal(plain))).equals(plain)).toBe(true);
+    const small = randomBytes(100);
+    expect(
+      (await open(await seal(small), KEYS.privateKey, 1)).equals(small)
+    ).toBe(true);
+  });
+
+  it('fails the tag when one byte of the ciphertext, the createdAt, the IV or the tag changed', async () => {
+    const sealed = await seal(randomBytes(1000));
+    for (const offset of [
+      HYB_HEADER + 10,
+      13 + 7,
+      HYB_HEADER - 1,
+      sealed.length - 1,
+    ]) {
+      const altered = Buffer.from(sealed);
+      altered[offset] ^= 0x01;
+      await expect(open(altered)).rejects.toThrow(/failed authentication/);
+    }
+  });
+
+  it('refuses a changed wrapped key and another private key before any plaintext', async () => {
+    const sealed = await seal(randomBytes(1000));
+    const altered = Buffer.from(sealed);
+    altered[23 + 5] ^= 0x01;
+    await expect(open(altered)).rejects.toThrow();
+    await expect(open(sealed, pemPair().privateKey)).rejects.toThrow();
+  });
+
+  it('refuses a GCM backup and a truncated hybrid one', async () => {
+    await expect(open(await encrypt(randomBytes(100)))).rejects.toThrow(
+      'not a YEKORA_HYB_V1 backup'
+    );
+    const sealed = await seal(randomBytes(1000));
+    await expect(open(sealed.subarray(0, 50))).rejects.toThrow(
+      'backup is truncated'
+    );
+  });
+});
+
+describe('hybrid files (FC 090 T2.1)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'yekora-hyb-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('seals a dump with the public key and opens it with the private one', async () => {
+    const dump = gzipSync('CREATE TABLE media_blobs (sha256 CHAR(64));\n');
+    const sealed = join(dir, 'yekora_20261205T130000.123Z.sql.gz.hyb');
+    const opened = join(dir, 'backup.sql.gz');
+    await encryptHybridToFile(
+      Readable.from([dump]),
+      sealed,
+      KEYS.publicKey,
+      CREATED_AT
+    );
+    expect(readHybHeader(readFileSync(sealed))?.createdAtMs).toBe(CREATED_AT);
+    await decryptHybridToFile(sealed, opened, KEYS.privateKey);
+    expect(readFileSync(opened).equals(dump)).toBe(true);
+  });
+
+  it('deletes the output when the createdAt of the file was changed', async () => {
+    const sealed = join(dir, 'backup.sql.gz.hyb');
+    const opened = join(dir, 'backup.sql.gz');
+    await encryptHybridToFile(
+      Readable.from([randomBytes(5000)]),
+      sealed,
+      KEYS.publicKey,
+      CREATED_AT
+    );
+    const altered = readFileSync(sealed);
+    altered[13 + 7] ^= 0x01;
+    writeFileSync(sealed, altered);
+    await expect(
+      decryptHybridToFile(sealed, opened, KEYS.privateKey)
+    ).rejects.toThrow(/failed authentication/);
+    expect(existsSync(opened)).toBe(false);
   });
 });
