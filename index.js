@@ -132664,7 +132664,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c52e34d2267b7e304913aacb6251d3579c4a232e" : void 0;
+var sha = true ? "978bd8d5e5978a5067742ebf7b0eff60f0acaee0" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
