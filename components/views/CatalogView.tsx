@@ -6,8 +6,10 @@ import { priceNote } from '@/lib/catalog/format';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 import { productPath, routeFor } from '@/lib/routes';
+import { breadcrumbLd, collectionLd } from '@/lib/seo/jsonLd';
 import { CatalogGrid, type GridItem } from '../catalog/CatalogGrid';
 import { CatalogTrail } from '../catalog/CatalogTrail';
+import { JsonLd } from '../seo/JsonLd';
 
 function gridItem(product: Product, locale: Locale): GridItem {
   return {
@@ -67,10 +69,21 @@ export function CatalogView({
   locale,
   snapshot,
 }: Readonly<{ locale: Locale; snapshot: CatalogSnapshot }>) {
-  const { catalog } = getMessages(locale);
+  const { catalog, breadcrumbs } = getMessages(locale);
   const products = snapshot.products[locale];
   return (
     <div className="mx-auto max-w-adaptive px-4 py-16">
+      {/* FC 091 F1: the products listed and the trail of the prerendered page. */}
+      <JsonLd
+        data={[
+          collectionLd(
+            { name: catalog.title, path: routeFor('catalog', locale) },
+            products,
+            locale
+          ),
+          breadcrumbLd(locale, [{ label: breadcrumbs.catalog }]),
+        ]}
+      />
       <CatalogTrail locale={locale} />
       <h1 className="mt-4 text-4xl font-semibold">{catalog.title}</h1>
       <p className="mt-4 max-w-3xl text-lg text-petroleo/80">{catalog.lede}</p>

@@ -5,10 +5,13 @@ import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
 import { priceNote } from '@/lib/catalog/format';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
 import { routeFor } from '@/lib/routes';
+import { breadcrumbLd, productLd } from '@/lib/seo/jsonLd';
+import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { AddToCartButton } from '../cart/AddToCartButton';
 import { LiveProductPrice } from '../catalog/OfferPrice';
 import { ProductVisual } from '../catalog/ProductVisual';
 import { PageTrail } from '../PageTrail';
+import { JsonLd } from '../seo/JsonLd';
 
 /** Props of {@link ProductView}. */
 interface ProductViewProps {
@@ -32,19 +35,21 @@ export function ProductView({
 }: Readonly<ProductViewProps>) {
   const { catalog, breadcrumbs } = getMessages(locale);
   const gallery = product.images.length > 0 ? product.images : [null];
+  const steps: Crumb[] = [
+    { label: breadcrumbs.catalog, href: routeFor('catalog', locale) },
+    {
+      label: product.disciplineName,
+      href: `${routeFor('catalog', locale)}?disciplina=${product.discipline}`,
+    },
+    { label: product.name },
+  ];
   return (
     <article className="mx-auto max-w-adaptive px-4 py-12">
-      <PageTrail
-        locale={locale}
-        steps={[
-          { label: breadcrumbs.catalog, href: routeFor('catalog', locale) },
-          {
-            label: product.disciplineName,
-            href: `${routeFor('catalog', locale)}?disciplina=${product.discipline}`,
-          },
-          { label: product.name },
-        ]}
+      {/* FC 091 F1: the product with the offer this page shows, and its trail. */}
+      <JsonLd
+        data={[productLd(product, locale), breadcrumbLd(locale, steps)]}
       />
+      <PageTrail locale={locale} steps={steps} />
       <Link
         href={routeFor('catalog', locale)}
         className="tap-target gap-2 text-sm underline-offset-4 hover:underline"
@@ -100,12 +105,22 @@ export function ProductView({
           <p className="mt-2 text-sm text-petroleo/80">
             {priceNote(catalog.price, exchangeRate, locale)}
           </p>
-          <p className="mt-6 font-semibold">
+          {/* data-availability and data-return-policy let T1.1 J compare the JSON-LD with this
+              page (scripts/verifySeoOut.ts). */}
+          <p
+            className="mt-6 font-semibold"
+            data-availability={product.inStock ? 'InStock' : 'OutOfStock'}
+          >
             {product.inStock
               ? catalog.product.inStock
               : catalog.product.outOfStock}
           </p>
-          <p className="mt-2 text-sm text-petroleo/80">
+          <p
+            className="mt-2 text-sm text-petroleo/80"
+            data-return-policy={
+              product.allowsReturn ? 'returnable' : 'final-sale'
+            }
+          >
             {product.allowsReturn
               ? catalog.product.returnable
               : catalog.product.finalSale}

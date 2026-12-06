@@ -2,8 +2,10 @@ import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
 import { disciplines, getMessages, type Locale } from '@/app/i18n';
 import { routeFor } from '@/lib/routes';
+import { organizationLd, websiteLd } from '@/lib/seo/jsonLd';
 import { ActivityCard } from '../ActivityCard';
 import { BrandBanner } from '../BrandBanner';
+import { JsonLd } from '../seo/JsonLd';
 
 /**
  * Hero backdrop (FC 004): original thin-line drawing, three mountain ridges and a set of
@@ -66,6 +68,8 @@ export function HomeView({ locale }: Readonly<{ locale: Locale }>) {
   const { hero, mexicanTalent } = messages.home;
   return (
     <>
+      {/* FC 091 F1: the store and the site, for search engines. */}
+      <JsonLd data={[organizationLd(), websiteLd(locale)]} />
       <section
         data-hero
         className="relative isolate overflow-hidden bg-petroleo text-marfil"

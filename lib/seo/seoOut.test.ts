@@ -17,6 +17,7 @@ const EXPECT = {
   origin: ORIGIN,
   privatePrefixes: ['/carrito/', '/en/cart/'],
   sitemapUrl: `${ORIGIN}/sitemap.xml`,
+  productPrefixes: ['/catalogo/', '/en/catalog/'],
 };
 
 interface PageSpec {
@@ -242,26 +243,85 @@ describe('auditSeoOut (FC 091 T1.1)', () => {
     ]);
   });
 
-  it('J and N: refuses JSON-LD that is not JSON and any rating or review', () => {
+  it('J and N: refuses JSON-LD that is not JSON or not schema.org, and any rating or review', () => {
+    const ctx = '"@context":"https://schema.org"';
     const pages = [
       ...pair(1, {
         jsonLd: [
-          '{"@type":"Product","offers":{"price":"1.00"}}',
+          `{${ctx},"@type":"Thing"}`,
           '{broken',
-          '[{"@type":"Product","aggregateRating":{}}]',
+          `[{${ctx},"@type":"Thing","aggregateRating":{}}]`,
         ],
       }),
-      ...pair(2, { jsonLd: ['{"@type":"Product","review":[]}'] }),
-      ...pair(3, { jsonLd: ['{"@graph":[{"@type":"Review"}],"n":null}'] }),
+      ...pair(2, { jsonLd: [`{${ctx},"@type":"Thing","review":[]}`] }),
+      ...pair(3, {
+        jsonLd: [
+          `{${ctx},"@type":"Thing","@graph":[{"@type":"Review"}],"n":null}`,
+        ],
+      }),
+      ...pair(4, { jsonLd: ['{"@type":"Thing"}'] }),
     ];
     const result = audit(pages, sitemap(pages.map(({ path }) => path)));
     expect(result.inputs.jsonLdValidAndConsistent).toBe(false);
     expect(result.inputs.noRatingsPresent).toBe(false);
     expect(result.problems).toEqual([
       '/p1/: JSON-LD is not valid JSON',
+      '/p4/: JSON-LD node without schema.org context or type',
       '/p1/: JSON-LD carries a rating or review',
       '/p2/: JSON-LD carries a rating or review',
       '/p3/: JSON-LD carries a rating or review',
     ]);
+  });
+
+  it('J: checks the Product of a product page against what the page shows', () => {
+    const offer = {
+      '@type': 'Offer',
+      url: `${ORIGIN}/catalogo/arnes/`,
+      price: '4850.00',
+      priceCurrency: 'MXN',
+      availability: 'https://schema.org/InStock',
+      hasMerchantReturnPolicy: {
+        applicableCountry: 'MX',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+      },
+    };
+    const productPage = (price: string): OutPage => ({
+      path: '/catalogo/arnes/',
+      html: html({
+        path: '/catalogo/arnes/',
+        other: '/en/catalog/arnes/',
+        title: 'Arnés',
+        description: DESCRIPTION(5),
+        jsonLd: [
+          JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'Product',
+            name: 'Arnés',
+            sku: 'A-1',
+            url: `${ORIGIN}/catalogo/arnes/`,
+            offers: offer,
+          }),
+        ],
+      }).replace(
+        '<body>',
+        `<body><p data-price="true" class="x">${price}<!-- --> <span>IVA</span></p><p data-availability="InStock"></p><p data-return-policy="final-sale"></p>`
+      ),
+    });
+    const english: OutPage = {
+      path: '/en/catalog/arnes/',
+      html: html({
+        path: '/en/catalog/arnes/',
+        other: '/catalogo/arnes/',
+        title: 'Harness',
+        description: `${DESCRIPTION(5)} (en)`,
+      }),
+    };
+    const paths = ['/catalogo/arnes/', '/en/catalog/arnes/'];
+    expect(
+      audit([productPage('$4,850.00 MXN'), english], sitemap(paths)).problems
+    ).toEqual(['/en/catalog/arnes/: a product page needs exactly one Product']);
+    expect(
+      audit([productPage('$4,800.00 MXN'), english], sitemap(paths)).problems
+    ).toContain('/catalogo/arnes/: price 4850.00 is not the visible 4800.00');
   });
 });

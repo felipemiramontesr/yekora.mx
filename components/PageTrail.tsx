@@ -1,5 +1,5 @@
 import { getMessages, type Locale } from '@/app/i18n';
-import { routeFor } from '@/lib/routes';
+import { trailFrom } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { Breadcrumbs } from './ui/Breadcrumbs';
 
@@ -16,12 +16,6 @@ export function PageTrail({
 }: Readonly<{ locale: Locale; steps: readonly Crumb[] }>) {
   const { breadcrumbs } = getMessages(locale);
   return (
-    <Breadcrumbs
-      label={breadcrumbs.label}
-      steps={[
-        { label: breadcrumbs.home, href: routeFor('home', locale) },
-        ...steps,
-      ]}
-    />
+    <Breadcrumbs label={breadcrumbs.label} steps={trailFrom(locale, steps)} />
   );
 }

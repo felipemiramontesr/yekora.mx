@@ -13,7 +13,7 @@ import { join, relative, sep } from 'node:path';
 import { auditSeoOut, type OutPage } from '../lib/seo/seoOut';
 import { privatePathPrefixes, SITEMAP_URL } from '../lib/seo/crawl';
 import { evaluateSeoStaticIntegrity } from '../lib/seo/seoGate';
-import { SITE_ORIGIN } from '../lib/routes';
+import { routeFor, SITE_ORIGIN } from '../lib/routes';
 
 function htmlPages(root: string, dir = root): OutPage[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -46,6 +46,7 @@ const audit = auditSeoOut(
     origin: SITE_ORIGIN,
     privatePrefixes: privatePathPrefixes(),
     sitemapUrl: SITEMAP_URL,
+    productPrefixes: [routeFor('catalog', 'es-MX'), routeFor('catalog', 'en')],
   }
 );
 const verdict = evaluateSeoStaticIntegrity(audit.inputs);

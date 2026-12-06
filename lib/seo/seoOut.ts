@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { jsonLdProblems } from './jsonLdAudit';
 import { isDescriptionInRange } from './metaDescription';
 import { type SeoStaticInputs } from './seoGate';
 
@@ -125,6 +126,7 @@ const REQUIRED_SOCIAL = [
 interface ReadPage {
   path: string;
   url: string;
+  html: string;
   head: PageHead;
 }
 
@@ -302,6 +304,8 @@ interface SeoOutExpectations {
   privatePrefixes: readonly string[];
   /** URL robots.txt must declare as the sitemap. */
   sitemapUrl: string;
+  /** Paths whose sub-folders are product pages (`/catalogo/`, `/en/catalog/`). */
+  productPrefixes: readonly string[];
 }
 
 /**
@@ -315,10 +319,11 @@ export function auditSeoOut(
   expected: SeoOutExpectations
 ): SeoOutAudit {
   const { pages, sitemapXml, robotsTxt } = files;
-  const { origin, privatePrefixes, sitemapUrl } = expected;
+  const { origin, privatePrefixes, sitemapUrl, productPrefixes } = expected;
   const read: ReadPage[] = pages.map(({ path, html }) => ({
     path,
     url: `${origin}${path}`,
+    html,
     head: readHead(html),
   }));
   const indexable = read.filter(({ head }) => !isNoindex(head));
@@ -353,11 +358,30 @@ export function auditSeoOut(
   const blocks = read.flatMap(({ path, head }) =>
     head.jsonLd.map((text) => ({ path, parsed: parseJson(text) }))
   );
-  const jsonLd = blocks
-    .filter(({ parsed }) => !parsed.ok)
-    .map(({ path }) => `${path}: JSON-LD is not valid JSON`);
-  const ratings = blocks
-    .filter(({ parsed }) => parsed.ok && hasRatings(parsed.value))
+  const parsedBlocks = blocks.flatMap(({ path, parsed }) =>
+    parsed.ok ? [{ path, value: parsed.value }] : []
+  );
+  const isProductPage = (path: string) =>
+    productPrefixes.some(
+      (prefix) => path.startsWith(prefix) && path.length > prefix.length
+    );
+  const jsonLd = [
+    ...blocks
+      .filter(({ parsed }) => !parsed.ok)
+      .map(({ path }) => `${path}: JSON-LD is not valid JSON`),
+    ...indexable.flatMap((page) =>
+      jsonLdProblems(
+        page,
+        parsedBlocks
+          .filter(({ path }) => path === page.path)
+          .map(({ value }) => value),
+        isProductPage(page.path),
+        origin
+      )
+    ),
+  ];
+  const ratings = parsedBlocks
+    .filter(({ value }) => hasRatings(value))
     .map(({ path }) => `${path}: JSON-LD carries a rating or review`);
   return {
     inputs: {

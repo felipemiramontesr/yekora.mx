@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import type { Product } from '@/lib/api/catalogClient';
+import { API_URL } from '@/lib/api/http';
+import {
+  breadcrumbLd,
+  collectionLd,
+  organizationLd,
+  productLd,
+  serializeJsonLd,
+  trailFrom,
+  websiteLd,
+} from './jsonLd';
+
+const product = (overrides: Partial<Product> = {}): Product =>
+  ({
+    sku: 'ARN-01',
+    slug: 'arnes-alpino',
+    name: 'Arnés alpino',
+    description: 'Arnés ligero.',
+    discipline: 'escalada',
+    disciplineName: 'Escalada',
+    brand: null,
+    brandName: null,
+    properties: [],
+    priceMxnCents: 485000,
+    priceUsdCents: null,
+    regularPriceMxnCents: null,
+    promoEndsAt: null,
+    inStock: true,
+    allowsReturn: true,
+    images: [],
+    ...overrides,
+  }) as Product;
+
+type Offer = Record<string, unknown>;
+const offerOf = (node: Record<string, unknown>) => node.offers as Offer;
+
+describe('JSON-LD serialization (FC 091 T2.2, OWASP A03)', () => {
+  it('escapes <, > and & so catalog text cannot close the script, and parses back the same', () => {
+    const data = { '@type': 'Product', name: '</script><b>A & B</b>' };
+    const text = serializeJsonLd(data);
+    expect(text).not.toMatch(/[<>&]/u);
+    expect(text).toContain(String.raw`\u003c/script\u003e`);
+    expect(JSON.parse(text)).toEqual(data);
+    expect(JSON.parse(serializeJsonLd([data, data]))).toHaveLength(2);
+  });
+});
+
+describe('store and site', () => {
+  it('describes the store with its logo, e-mail and legal address, and no social links', () => {
+    expect(organizationLd()).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'OnlineStore',
+      '@id': 'https://yekora.mx/#organization',
+      name: 'YĒKORA',
+      url: 'https://yekora.mx/',
+      logo: 'https://yekora.mx/icons/icon-512.png',
+      email: 'contacto@yekora.mx',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: 'Av. Barones 209, Las Américas',
+        addressLocality: 'Guadalupe',
+        addressRegion: 'Zacatecas',
+        postalCode: '98612',
+        addressCountry: 'MX',
+      },
+    });
+  });
+
+  it('describes the site of each language without a SearchAction', () => {
+    expect(websiteLd('en')).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'YĒKORA',
+      url: 'https://yekora.mx/en/',
+      inLanguage: 'en',
+      publisher: { '@id': 'https://yekora.mx/#organization' },
+    });
+    expect(websiteLd('es-MX')).not.toHaveProperty('potentialAction');
+  });
+});
+
+describe('trails and lists', () => {
+  it('puts «Inicio» first, as the page shows it', () => {
+    expect(trailFrom('es-MX', [{ label: 'Catálogo' }])).toEqual([
+      { label: 'Inicio', href: '/' },
+      { label: 'Catálogo' },
+    ]);
+  });
+
+  it('numbers the trail and links every step but the page itself', () => {
+    expect(
+      breadcrumbLd('en', [
+        { label: 'Catalog', href: '/en/catalog/' },
+        { label: 'Harness' },
+      ])
+    ).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Home',
+          item: 'https://yekora.mx/en/',
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Catalog',
+          item: 'https://yekora.mx/en/catalog/',
+        },
+        { '@type': 'ListItem', position: 3, name: 'Harness' },
+      ],
+    });
+  });
+
+  it('lists the products of a page in the order shown, with their URL in its language', () => {
+    expect(
+      collectionLd(
+        { name: 'Catálogo', path: '/catalogo/' },
+        [product(), product({ slug: 'mochila', name: 'Mochila' })],
+        'es-MX'
+      )
+    ).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'Catálogo',
+      url: 'https://yekora.mx/catalogo/',
+      inLanguage: 'es-MX',
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: 2,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Arnés alpino',
+            url: 'https://yekora.mx/catalogo/arnes-alpino/',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Mochila',
+            url: 'https://yekora.mx/catalogo/mochila/',
+          },
+        ],
+      },
+    });
+  });
+});
+
+describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
+  it('states the price with VAT in pesos, stock, condition, the 60-day policy and Mexico without a rate', () => {
+    const node = productLd(product(), 'es-MX');
+    expect(node).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: 'Arnés alpino',
+      description: 'Arnés ligero.',
+      sku: 'ARN-01',
+      category: 'Escalada',
+      url: 'https://yekora.mx/catalogo/arnes-alpino/',
+    });
+    expect(node).not.toHaveProperty('image');
+    expect(node).not.toHaveProperty('brand');
+    expect(offerOf(node)).toEqual({
+      '@type': 'Offer',
+      url: 'https://yekora.mx/catalogo/arnes-alpino/',
+      price: '4850.00',
+      priceCurrency: 'MXN',
+      availability: 'https://schema.org/InStock',
+      itemCondition: 'https://schema.org/NewCondition',
+      hasMerchantReturnPolicy: {
+        '@type': 'MerchantReturnPolicy',
+        applicableCountry: 'MX',
+        returnPolicyCategory:
+          'https://schema.org/MerchantReturnFiniteReturnWindow',
+        merchantReturnDays: 60,
+        returnMethod: 'https://schema.org/ReturnByMail',
+        customerRemorseReturnFees:
+          'https://schema.org/ReturnFeesCustomerResponsibility',
+        itemDefectReturnFees: 'https://schema.org/FreeReturn',
+      },
+      shippingDetails: {
+        '@type': 'OfferShippingDetails',
+        shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'MX' },
+      },
+      seller: { '@id': 'https://yekora.mx/#organization' },
+    });
+    expect(JSON.stringify(node)).not.toMatch(/Rating|review|shippingRate/u);
+  });
+
+  it('adds photos from the API and the brand, in the page language', () => {
+    const node = productLd(
+      product({
+        brandName: 'Andes',
+        images: [{ path: `/v1/media/${'a'.repeat(64)}`, alt: 'Frente' }],
+      }),
+      'en'
+    );
+    expect(node.image).toEqual([`${API_URL}/v1/media/${'a'.repeat(64)}`]);
+    expect(node.brand).toEqual({ '@type': 'Brand', name: 'Andes' });
+    expect(node.url).toBe('https://yekora.mx/en/catalog/arnes-alpino/');
+  });
+
+  it('states the offer price until its last day in Mexico City while it is in force', () => {
+    const offer = offerOf(
+      productLd(
+        product({
+          priceMxnCents: 400000,
+          regularPriceMxnCents: 485000,
+          promoEndsAt: '2026-12-31T06:00:00.000Z',
+        }),
+        'es-MX'
+      )
+    );
+    expect(offer.price).toBe('4000.00');
+    expect(offer.priceValidUntil).toBe('2026-12-30');
+  });
+
+  it('gives no end date to a lower price without one, nor to a regular price that is not higher', () => {
+    expect(
+      offerOf(
+        productLd(
+          product({ priceMxnCents: 400000, regularPriceMxnCents: 485000 }),
+          'es-MX'
+        )
+      )
+    ).not.toHaveProperty('priceValidUntil');
+    expect(
+      offerOf(
+        productLd(
+          product({
+            regularPriceMxnCents: 485000,
+            promoEndsAt: '2026-12-31T06:00:00.000Z',
+          }),
+          'es-MX'
+        )
+      )
+    ).not.toHaveProperty('priceValidUntil');
+  });
+
+  it('marks a final sale as not returnable and a product without stock as out of stock', () => {
+    const offer = offerOf(
+      productLd(product({ allowsReturn: false, inStock: false }), 'es-MX')
+    );
+    expect(offer.availability).toBe('https://schema.org/OutOfStock');
+    expect(offer.hasMerchantReturnPolicy).toEqual({
+      '@type': 'MerchantReturnPolicy',
+      applicableCountry: 'MX',
+      returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+    });
+  });
+});

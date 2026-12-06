@@ -7,7 +7,7 @@
  * data search engines read is never more than an hour behind the store. Fail-closed: a side
  * that cannot be read is CATALOG_UNREADABLE, never CATALOG_FRESH.
  *
- * Env: GITHUB_TOKEN (Actions: write) to dispatch; CATALOG_API_URL and SITE_URL override the
+ * Env: GITHUB_TOKEN (Actions: write) to dispatch; CATALOG_API_URL and FRESHNESS_SITE_URL override the
  * production origins. `--dry-run` compares without dispatching.
  * Prints `[CATALOG_FRESH]` or `[CATALOG_REBUILD_DISPATCHED]` and exits 0; any other code exits 1.
  *
@@ -25,7 +25,7 @@ import {
 } from '../lib/seo/catalogFreshness';
 
 const API = process.env.CATALOG_API_URL ?? 'https://apiv1.yekora.mx';
-const SITE = process.env.SITE_URL ?? SITE_ORIGIN;
+const SITE = process.env.FRESHNESS_SITE_URL ?? SITE_ORIGIN;
 const TOKEN = process.env.GITHUB_TOKEN;
 const DRY_RUN = process.argv.includes('--dry-run');
 const ATTEMPTS = 3;
@@ -38,7 +38,10 @@ async function withRetries(
   read: () => Promise<CatalogFingerprint | null>
 ): Promise<CatalogFingerprint | null> {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    const value = await read().catch(() => null);
+    const value = await read().catch((error: unknown) => {
+      console.log(`  ${label}: ${String(error)}`);
+      return null;
+    });
     if (value) return value;
     console.log(`  ${label}: attempt ${attempt}/${ATTEMPTS} unreadable`);
     if (attempt < ATTEMPTS)

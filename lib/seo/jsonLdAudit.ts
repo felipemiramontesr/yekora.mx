@@ -1,0 +1,173 @@
+/**
+ * T1.1 J of FC 091 on one page of `out/`: every JSON-LD node is schema.org, a product page carries
+ * exactly one `Product`, and its offer states the price, stock and return policy the page shows
+ * the visitor. The visible facts are read from the rendered HTML: the price text of `data-price`
+ * and the `data-availability` and `data-return-policy` marks of the product view.
+ *
+ * @module
+ */
+
+const SCHEMA = 'https://schema.org';
+
+type JsonNode = Record<string, unknown>;
+
+function isNode(value: unknown): value is JsonNode {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** What the visitor sees on a product page. */
+interface Visible {
+  price: string | null;
+  availability: string | null;
+  returnPolicy: string | null;
+}
+
+function readVisible(html: string): Visible {
+  const priceText = /data-price="true"[^>]*>([^<]*)/u.exec(html)?.[1] ?? '';
+  // «$4,850.00 MXN» → «4850.00»: keep digits and the decimal point only.
+  const amount = [...priceText]
+    .filter((char) => char === '.' || (char >= '0' && char <= '9'))
+    .join('');
+  return {
+    price: /^\d+\.\d{2}$/u.test(amount) ? amount : null,
+    availability: /data-availability="(\w+)"/u.exec(html)?.[1] ?? null,
+    returnPolicy: /data-return-policy="([\w-]+)"/u.exec(html)?.[1] ?? null,
+  };
+}
+
+function failed(path: string, checks: [boolean, string][]): string[] {
+  return checks.filter(([bad]) => bad).map(([, what]) => `${path}: ${what}`);
+}
+
+function returnPolicyMatches(policy: unknown, shown: string | null): boolean {
+  if (!isNode(policy) || policy.applicableCountry !== 'MX') return false;
+  if (shown === 'final-sale')
+    return (
+      policy.returnPolicyCategory === `${SCHEMA}/MerchantReturnNotPermitted`
+    );
+  return (
+    shown === 'returnable' &&
+    policy.returnPolicyCategory ===
+      `${SCHEMA}/MerchantReturnFiniteReturnWindow` &&
+    policy.merchantReturnDays === 60
+  );
+}
+
+function productProblems(
+  path: string,
+  url: string,
+  product: JsonNode,
+  shown: Visible
+): string[] {
+  const offer = product.offers;
+  if (!isNode(offer)) return [`${path}: Product without an offer`];
+  return failed(path, [
+    [
+      typeof product.name !== 'string' || product.name === '',
+      'Product without a name',
+    ],
+    [
+      typeof product.sku !== 'string' || product.sku === '',
+      'Product without a SKU',
+    ],
+    [product.url !== url || offer.url !== url, 'Product URL is not the page'],
+    [
+      shown.price === null || offer.price !== shown.price,
+      `price ${String(offer.price)} is not the visible ${String(shown.price)}`,
+    ],
+    [offer.priceCurrency !== 'MXN', 'price is not in MXN'],
+    [
+      shown.availability === null ||
+        offer.availability !== `${SCHEMA}/${shown.availability}`,
+      'availability is not the visible one',
+    ],
+    [
+      !returnPolicyMatches(offer.hasMerchantReturnPolicy, shown.returnPolicy),
+      'return policy is not the visible one',
+    ],
+  ]);
+}
+
+function breadcrumbProblems(
+  path: string,
+  trail: JsonNode,
+  origin: string
+): string[] {
+  const steps = Array.isArray(trail.itemListElement)
+    ? trail.itemListElement
+    : [];
+  const sound =
+    steps.length > 0 &&
+    steps.every(
+      (step, index) =>
+        isNode(step) &&
+        step.position === index + 1 &&
+        typeof step.name === 'string' &&
+        (step.item === undefined ||
+          (typeof step.item === 'string' && step.item.startsWith(origin)))
+    );
+  return sound
+    ? []
+    : [`${path}: BreadcrumbList is not a numbered trail of this site`];
+}
+
+/** One page as the audit reads it. */
+interface AuditedPage {
+  /** Its path. */
+  path: string;
+  /** Its absolute URL. */
+  url: string;
+  /** Its whole HTML. */
+  html: string;
+}
+
+/**
+ * The J problems of one page: nodes without schema.org context or type, a product page without
+ * exactly one `Product` (or a `Product` elsewhere), an offer that differs from what the page
+ * shows, and a trail that is not numbered or leaves the site.
+ *
+ * @param page - Path, URL and HTML of the page.
+ * @param blocks - The parsed contents of its JSON-LD scripts.
+ * @param isProductPage - Whether the page is a product page.
+ * @param origin - Origin of the site.
+ */
+export function jsonLdProblems(
+  page: AuditedPage,
+  blocks: readonly unknown[],
+  isProductPage: boolean,
+  origin: string
+): string[] {
+  const nodes = blocks.flatMap((block) =>
+    Array.isArray(block) ? block : [block]
+  );
+  const problems = nodes.some(
+    (node) =>
+      !isNode(node) ||
+      node['@context'] !== SCHEMA ||
+      typeof node['@type'] !== 'string'
+  )
+    ? [`${page.path}: JSON-LD node without schema.org context or type`]
+    : [];
+  const typed = nodes.filter(isNode);
+  const products = typed.filter((node) => node['@type'] === 'Product');
+  if (isProductPage && products.length !== 1)
+    problems.push(`${page.path}: a product page needs exactly one Product`);
+  if (!isProductPage && products.length > 0)
+    problems.push(`${page.path}: Product outside a product page`);
+  if (isProductPage && products.length === 1) {
+    problems.push(
+      ...productProblems(
+        page.path,
+        page.url,
+        products[0],
+        readVisible(page.html)
+      )
+    );
+  }
+  for (const trail of typed.filter(
+    (node) => node['@type'] === 'BreadcrumbList'
+  )) {
+    problems.push(...breadcrumbProblems(page.path, trail, origin));
+  }
+  return problems;
+}
