@@ -14,6 +14,11 @@ import {
   type Messages,
 } from '@/app/i18n';
 import { API_URL } from '@/lib/api/http';
+import {
+  disciplineCopy,
+  isIndexableDiscipline,
+  type DisciplinePage,
+} from '@/lib/catalog/disciplinePages';
 import { productMetaDescription } from '@/lib/seo/metaDescription';
 
 /** Origin of the published site: base of every canonical, hreflang and Open Graph URL. */
@@ -133,6 +138,28 @@ export function productPath(slug: string, locale: Locale): string {
 }
 
 /**
+ * Prefix of the discipline pages (FC 091 F2), apart from the catalog's so a discipline slug and
+ * a product slug can never meet on one path. It is not a page of the route map: the folder alone
+ * has no page, and robots.txt must not block the pages under it.
+ */
+const DISCIPLINE_PREFIX: Record<Locale, string> = {
+  'es-MX': '/disciplina/',
+  en: '/en/discipline/',
+};
+
+/**
+ * URL path of a discipline page. The slug is the same in both languages; only the prefix is
+ * translated.
+ *
+ * @param slug - Discipline slug.
+ * @param locale - Which language.
+ * @returns e.g. `/disciplina/escalada/` or `/en/discipline/escalada/`.
+ */
+export function disciplinePath(slug: string, locale: Locale): string {
+  return `${DISCIPLINE_PREFIX[locale]}${slug}/`;
+}
+
+/**
  * Where the product search index of a language is served from (FC 047 T0.2): a static file written
  * with the site, one per language, next to the catalog it describes.
  *
@@ -147,8 +174,8 @@ export function searchIndexPath(locale: Locale): string {
 
 /**
  * The current page in another language, for the language switcher: a product page maps to the
- * same product, a path inside the account area to the same view (lib/account/accountPaths.ts),
- * any other path to its page in the route map.
+ * same product, a discipline page to the same discipline, a path inside the account area to the
+ * same view (lib/account/accountPaths.ts), any other path to its page in the route map.
  *
  * @param pathname - Current URL path, with or without the final slash.
  * @param target - Language to switch to.
@@ -159,6 +186,11 @@ export function translatePath(pathname: string, target: Locale): string {
   for (const prefix of Object.values(ROUTE_MAP.catalog)) {
     if (path.startsWith(prefix) && path.length > prefix.length) {
       return productPath(path.slice(prefix.length, -1), target);
+    }
+  }
+  for (const prefix of Object.values(DISCIPLINE_PREFIX)) {
+    if (path.startsWith(prefix) && path.length > prefix.length) {
+      return disciplinePath(path.slice(prefix.length, -1), target);
     }
   }
   for (const prefix of Object.values(ROUTE_MAP.account)) {
@@ -255,6 +287,34 @@ export function productMetadata(
         ? { url: `${API_URL}${photo.path}`, alt: photo.alt }
         : undefined,
     }),
+  };
+}
+
+/**
+ * A discipline page's metadata (FC 091 F2): its own title and description, canonical and
+ * hreflang to the same discipline in the other language, and the share cards with the brand
+ * image. A discipline with no products yet is `noindex, follow` (T2.4): its links still lead
+ * crawlers to the rest of the site.
+ *
+ * @param page - Slug, name and products of the discipline, in this language.
+ * @param locale - Language of this copy of the page.
+ */
+export function disciplineMetadata(
+  page: DisciplinePage,
+  locale: Locale
+): Metadata {
+  const { metaTitle: title, metaDescription: description } = disciplineCopy(
+    page,
+    locale
+  );
+  const pathIn = (target: Locale) => disciplinePath(page.slug, target);
+  return {
+    ...localizedMetadata(title, pathIn, locale),
+    description,
+    ...shareCards({ title, description, path: pathIn(locale), locale }),
+    ...(isIndexableDiscipline(page)
+      ? {}
+      : { robots: { index: false, follow: true } }),
   };
 }
 

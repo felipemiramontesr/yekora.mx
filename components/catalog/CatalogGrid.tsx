@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Suspense,
@@ -14,44 +13,9 @@ import {
 } from 'react';
 import { isDiscipline, type Locale, type Messages } from '@/app/i18n';
 import { fill } from '@/lib/catalog/format';
-import { fetchShownPrices, type ShownPrice } from '@/lib/catalog/livePrice';
+import type { GridItem } from '@/lib/catalog/gridItem';
 import { matchEntries } from '@/lib/catalog/search';
-import { OfferPrice } from './OfferPrice';
-import { ProductVisual } from './ProductVisual';
-
-/** A product card, prepared on the server (prices already formatted). */
-export interface GridItem {
-  /** Product slug, React key. */
-  slug: string;
-  /** Product page in this language. */
-  href: string;
-  /** Product name. */
-  name: string;
-  /** Discipline slug (filter value) and its localized name. */
-  discipline: string;
-  disciplineName: string;
-  /** Name of its brand, or null: the search finds a product by it too. */
-  brandName: string | null;
-  /** Its properties (FC 048): the filterable ones become filters of the grid. */
-  properties: readonly GridProperty[];
-  /** Price in MXN cents, for sorting. */
-  priceMxnCents: number;
-  /** The price it shows (FC 085: with the offer in force), confirmed against the API on load. */
-  shown: ShownPrice;
-  /** Whether it can be bought now. */
-  inStock: boolean;
-  /** First photo, or null for the pictogram. */
-  image: { path: string; alt: string } | null;
-}
-
-/** One property of a product, as the page shows it. */
-interface GridProperty {
-  groupCode: string;
-  groupName: string;
-  valueCode: string;
-  valueName: string;
-  isFilterable: boolean;
-}
+import { ProductCard, useLiveItems } from './ProductCards';
 
 /** A filter built from the properties the products really carry (FC 048 T1.2). */
 interface PropertyFilter {
@@ -188,74 +152,6 @@ function UrlFilters({
     onChange({ discipline, query });
   }, [discipline, query, onChange]);
   return null;
-}
-
-/**
- * The items of the build with the prices in force (FC 085 T2.10): the grid asks the public
- * catalog once it loads and shows those prices, offers included, so a card never keeps an offer
- * that ended after the build. Without an answer the build's prices stay.
- */
-function useLiveItems(
-  built: readonly GridItem[],
-  locale: Locale
-): readonly GridItem[] {
-  const [live, setLive] = useState<Map<string, ShownPrice> | null>(null);
-  useEffect(() => {
-    let current = true;
-    void fetchShownPrices(locale).then((prices) => {
-      if (current) setLive(prices);
-    });
-    return () => {
-      current = false;
-    };
-  }, [locale]);
-  return useMemo(
-    () =>
-      live === null
-        ? built
-        : built.map((item) => {
-            const shown = live.get(item.slug);
-            return shown === undefined
-              ? item
-              : { ...item, shown, priceMxnCents: shown.priceMxnCents };
-          }),
-    [built, live]
-  );
-}
-
-function ProductCard({
-  item,
-  locale,
-  messages,
-}: Readonly<{
-  item: GridItem;
-  locale: Locale;
-  messages: Messages['catalog'];
-}>) {
-  return (
-    <Link
-      href={item.href}
-      className="group flex h-full flex-col gap-4 rounded-xl border border-petroleo/15 bg-white/60 p-4 hover:border-petroleo/40"
-    >
-      <ProductVisual image={item.image} discipline={item.discipline} />
-      <div className="flex flex-1 flex-col gap-2">
-        <p className="text-xs uppercase tracking-wider text-petroleo/80">
-          {item.disciplineName}
-        </p>
-        <h2 className="text-lg font-semibold group-hover:underline">
-          {item.name}
-        </h2>
-        <div className="mt-auto">
-          <OfferPrice shown={item.shown} locale={locale} messages={messages} />
-        </div>
-        <p className="text-sm">
-          {item.inStock
-            ? messages.product.inStock
-            : messages.product.outOfStock}
-        </p>
-      </div>
-    </Link>
-  );
 }
 
 /**

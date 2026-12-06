@@ -18,9 +18,10 @@ describe('ProductVisual', () => {
     );
     expect(html).toContain('alt="Alpine harness"');
     expect(html).toContain('loading="lazy"');
+    expect(html).not.toContain('fetchPriority');
   });
 
-  it('loads the first photo of a product page eagerly', () => {
+  it('loads and fetches the first photo of a product page first (FC 091 T2.5)', () => {
     const html = renderToStaticMarkup(
       <ProductVisual
         image={{
@@ -32,6 +33,8 @@ describe('ProductVisual', () => {
       />
     );
     expect(html).toContain('loading="eager"');
+    expect(html).toContain('fetchPriority="high"');
+    expect(html).toContain('width="800" height="800"');
   });
 
   it('falls back to the discipline pictogram, hidden from assistive tech', () => {

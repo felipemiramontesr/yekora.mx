@@ -9,7 +9,10 @@ interface ProductVisualProps {
   image: { path: string; alt: string } | null;
   /** Discipline slug: picks the pictogram shown when there is no photo. */
   discipline: string;
-  /** `eager` for the first photo of a product page; cards below the fold load lazily. */
+  /**
+   * `eager` for the first photo of a product page, which is also fetched first (FC 091 T2.5: it
+   * is the largest paint of the page); cards below the fold load lazily.
+   */
   loading?: 'eager' | 'lazy';
 }
 
@@ -31,6 +34,7 @@ export function ProductVisual({
         width={800}
         height={800}
         loading={loading}
+        fetchPriority={loading === 'eager' ? 'high' : undefined}
         className="aspect-square w-full rounded-lg object-cover"
       />
     );

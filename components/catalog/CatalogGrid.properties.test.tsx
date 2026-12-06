@@ -8,7 +8,8 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getMessages } from '@/app/i18n';
-import { CatalogGrid, type GridItem } from './CatalogGrid';
+import type { GridItem } from '@/lib/catalog/gridItem';
+import { CatalogGrid } from './CatalogGrid';
 
 type GridProperty = GridItem['properties'][number];
 

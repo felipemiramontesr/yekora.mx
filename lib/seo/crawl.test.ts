@@ -33,7 +33,7 @@ describe('robots.txt rules (FC 091 T1.1 R)', () => {
 });
 
 describe('sitemap entries (FC 091 T1.1 S)', () => {
-  it('lists the seven indexable pages in both languages, with their hreflang set and no lastmod', () => {
+  it('lists the seven indexable pages in both languages, with their hreflang set and no lastmod, and no empty discipline', () => {
     const entries = sitemapEntries(EMPTY_SNAPSHOT);
     expect(entries).toHaveLength(14);
     expect(entries[0]).toEqual({
@@ -51,23 +51,29 @@ describe('sitemap entries (FC 091 T1.1 S)', () => {
     );
     expect(entries.some((entry) => 'lastModified' in entry)).toBe(false);
     expect(entries.map(({ url }) => url).join(' ')).not.toMatch(
-      /carrito|checkout|cuenta|offline|desuscribir/u
+      /carrito|checkout|cuenta|offline|desuscribir|disciplin/u
     );
   });
 
-  it('adds every product of the catalog in both languages', () => {
+  it('adds every product and the disciplines that have one, in both languages (FC 091 T2.4)', () => {
     const product = {
       slug: 'arnes-alpino',
+      discipline: 'escalada',
+      disciplineName: 'Escalada',
     } as CatalogSnapshot['products']['es-MX'][number];
     const snapshot: CatalogSnapshot = {
       ...EMPTY_SNAPSHOT,
       products: { 'es-MX': [product], en: [product] },
     };
     const urls = sitemapEntries(snapshot).map(({ url }) => url);
-    expect(urls).toHaveLength(16);
-    expect(urls.slice(-2)).toEqual([
+    expect(urls).toHaveLength(18);
+    expect(urls.slice(-4)).toEqual([
+      'https://yekora.mx/disciplina/escalada/',
+      'https://yekora.mx/en/discipline/escalada/',
       'https://yekora.mx/catalogo/arnes-alpino/',
       'https://yekora.mx/en/catalog/arnes-alpino/',
     ]);
+    // A discipline with no products stays out until one arrives (anti-thin-content).
+    expect(urls.join(' ')).not.toContain('/disciplina/montana/');
   });
 });

@@ -1,11 +1,28 @@
 import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
-import { disciplines, getMessages, type Locale } from '@/app/i18n';
-import { routeFor } from '@/lib/routes';
+import {
+  disciplines,
+  getMessages,
+  type Locale,
+  type Messages,
+} from '@/app/i18n';
+import type { Product } from '@/lib/api/catalogClient';
+import {
+  disciplinePages,
+  isIndexableDiscipline,
+} from '@/lib/catalog/disciplinePages';
+import { fill } from '@/lib/catalog/format';
+import { gridItem } from '@/lib/catalog/gridItem';
+import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
+import { disciplinePath, routeFor } from '@/lib/routes';
 import { organizationLd, websiteLd } from '@/lib/seo/jsonLd';
 import { ActivityCard } from '../ActivityCard';
 import { BrandBanner } from '../BrandBanner';
+import { ProductCards } from '../catalog/ProductCards';
 import { JsonLd } from '../seo/JsonLd';
+
+/** Products each featured section of the home page shows (FC 091 F2). */
+const FEATURED_PER_DISCIPLINE = 3;
 
 /**
  * Hero backdrop (FC 004): original thin-line drawing, three mountain ridges and a set of
@@ -58,12 +75,82 @@ function HeroBackdrop() {
 }
 
 /**
- * Home page body, shared by `/` and `/en/`: hero with the brand promise, the five discipline
- * cards (anchors for the header menu), the brand banner and the Mexican-brands section.
+ * The products a featured section shows: the ones in stock first, in the order of the catalog,
+ * up to {@link FEATURED_PER_DISCIPLINE}.
  *
- * @param locale - Language of the page; picks the dictionary and the localized links.
+ * @param products - The products of one discipline.
  */
-export function HomeView({ locale }: Readonly<{ locale: Locale }>) {
+function featuredOf(products: readonly Product[]): Product[] {
+  return [
+    ...products.filter((product) => product.inStock),
+    ...products.filter((product) => !product.inStock),
+  ].slice(0, FEATURED_PER_DISCIPLINE);
+}
+
+/**
+ * «Destacados por disciplina» (FC 091 F2, T2.5): for each discipline with products, a few of
+ * them in the static HTML, with prices confirmed against the API once the page loads, and a
+ * link to its page. A discipline with no products is left out; with none at all, the section is.
+ */
+function FeaturedSections({
+  locale,
+  snapshot,
+  messages,
+}: Readonly<{
+  locale: Locale;
+  snapshot: CatalogSnapshot;
+  messages: Messages;
+}>) {
+  const pages = disciplinePages(snapshot, locale).filter(isIndexableDiscipline);
+  if (pages.length === 0) return null;
+  const { featured } = messages.home;
+  return (
+    <section
+      id="destacados"
+      className="mx-auto max-w-adaptive scroll-mt-24 px-4 py-20"
+    >
+      <h2 className="text-3xl font-semibold">{featured.title}</h2>
+      <p className="mt-3 text-petroleo/80">{featured.lede}</p>
+      {pages.map((page) => (
+        <section key={page.slug} data-featured={page.slug} className="mt-12">
+          <div className="flex flex-wrap items-baseline justify-between gap-4">
+            <h3 className="text-2xl font-semibold">{page.name}</h3>
+            <Link
+              href={disciplinePath(page.slug, locale)}
+              className="tap-target gap-2 font-semibold underline-offset-4 hover:underline"
+            >
+              {fill(featured.cta, { discipline: page.name })}
+              <ArrowRight aria-hidden="true" size={18} />
+            </Link>
+          </div>
+          <ProductCards
+            locale={locale}
+            items={featuredOf(page.products).map((product) =>
+              gridItem(product, locale)
+            )}
+            messages={messages.catalog}
+            heading="h3"
+          />
+        </section>
+      ))}
+    </section>
+  );
+}
+
+/** Props of {@link HomeView}. */
+interface HomeViewProps {
+  /** Language of the page; picks the dictionary and the localized links. */
+  locale: Locale;
+  /** Catalog the build was prepared with (lib/catalog/snapshot). */
+  snapshot: CatalogSnapshot;
+}
+
+/**
+ * Home page body, shared by `/` and `/en/`: hero with the brand promise, the discipline cards
+ * (anchors for the header menu, each a link to its discipline page), the featured products of
+ * each discipline, the brand banner and the Mexican-brands section.
+ */
+export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
   const messages = getMessages(locale);
   const { hero, mexicanTalent } = messages.home;
   return (
@@ -129,11 +216,17 @@ export function HomeView({ locale }: Readonly<{ locale: Locale }>) {
               discipline={discipline}
               name={messages.disciplines[discipline]}
               activity={messages.activities.items[discipline]}
-              href={`${routeFor('catalog', locale)}?disciplina=${discipline}`}
+              href={disciplinePath(discipline, locale)}
             />
           ))}
         </div>
       </section>
+
+      <FeaturedSections
+        locale={locale}
+        snapshot={snapshot}
+        messages={messages}
+      />
 
       <BrandBanner messages={messages.brandBanner} />
 

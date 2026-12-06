@@ -18,6 +18,8 @@ const ROUTES = [
   '/nosotros/',
   '/catalogo/',
   '/catalogo/e2e-arnes-alpino/',
+  '/disciplina/escalada/',
+  '/disciplina/campismo/',
   '/carrito/',
   '/checkout/',
   '/privacidad/',

@@ -19,6 +19,11 @@
       "title": "Talento y fabricación mexicana",
       "lede": "Abrimos espacio a marcas y fabricantes nacionales que diseñan equipo para la aventura, junto a marcas internacionales de confianza.",
       "note": "Pronto conocerás aquí a las marcas con las que trabajamos."
+    },
+    "featured": {
+      "title": "Destacados por disciplina",
+      "lede": "Selección de productos disponibles por actividad, con precios y existencias actualizados.",
+      "cta": "Ver todo en {discipline}"
     }
   },
   "about": {
@@ -3136,5 +3141,49 @@
       "shipping": "Política de envíos a todo México y devoluciones en YĒKORA: plazos de entrega, cobertura nacional y devoluciones de 60 días en productos elegibles."
     },
     "productSuffix": "{name} para {discipline} en YĒKORA, con envío a todo México."
+  },
+  "disciplinePage": {
+    "items": {
+      "senderismo": {
+        "metaTitle": "Senderismo | YĒKORA",
+        "metaDescription": "Equipo, calzado, mochilas y accesorios de senderismo en YĒKORA. Opciones confiables para caminatas de un día o travesías de varios días en México.",
+        "intro": "El senderismo pide equipo ligero, cómodo y resistente que acompañe cada kilómetro sin sumar peso innecesario. Aquí reunimos mochilas, calzado, bastones y accesorios pensados para rutas cortas de fin de semana y travesías de varios días en México."
+      },
+      "montana": {
+        "metaTitle": "Montaña | YĒKORA",
+        "metaDescription": "Equipamiento técnico para alta montaña y media montaña en YĒKORA: abrigo, protección y accesorios para rutas exigentes en México.",
+        "intro": "En media y alta montaña el clima cambia en minutos y cada capa cuenta. Seleccionamos equipamiento técnico de abrigo, protección y progresión para acompañarte con seguridad en ascensos exigentes."
+      },
+      "escalada": {
+        "metaTitle": "Escalada | YĒKORA",
+        "metaDescription": "Equipo de escalada deportiva, tradicional y boulder en YĒKORA: arneses, mosquetones, cascos y accesorios certificados para roca y muro.",
+        "intro": "La escalada exige confianza absoluta en cada pieza de protección. Encuentra arneses, cascos, aseguradores, mosquetones y accesorios para escalada deportiva, tradicional y boulder tanto en muro como en roca."
+      },
+      "canonismo": {
+        "metaTitle": "Cañonismo | YĒKORA",
+        "metaDescription": "Equipo especializado para cañonismo en YĒKORA: arneses, descensores, bolsas estancas y accesorios resistentes al agua y la abrasión.",
+        "intro": "El cañonismo combina agua, roca y rapel en un entorno que pone a prueba el desgaste del equipo. Aquí agrupamos arneses, descensores, bolsas estancas y accesorios diseñados para resistir humedad constante y abrasión."
+      },
+      "trail-running": {
+        "metaTitle": "Trail running | YĒKORA",
+        "metaDescription": "Equipo ligero de trail running en YĒKORA: chalecos de hidratación, bastones, lámparas y accesorios para correr en senderos y montaña.",
+        "intro": "Correr en montaña exige ligereza, hidratación accesible y estabilidad en terreno técnico. Explora chalecos, bastones plegables, lámparas frontales y accesorios diseñados para entrenamientos y carreras de larga distancia."
+      },
+      "campismo": {
+        "metaTitle": "Campismo | YĒKORA",
+        "metaDescription": "Equipo de campismo en YĒKORA: casas de campaña, bolsas de dormir, colchonetas, estufas y accesorios para dormir cómodo al aire libre.",
+        "intro": "Un buen descanso marca la diferencia en cualquier salida al aire libre. Reúne casas de campaña, bolsas de dormir, colchonetas aislantes y equipo de cocina pensados para acampar con comodidad y practicidad."
+      },
+      "preparacionismo": {
+        "metaTitle": "Preparacionismo | YĒKORA",
+        "metaDescription": "Equipo de preparacionismo y autonomía en YĒKORA: iluminación, filtración de agua, herramientas y botiquines para emergencias y exteriores.",
+        "intro": "Estar preparado significa contar con soluciones simples y confiables cuando faltan los servicios básicos. Encuentra iluminación, filtración de agua, herramientas multifunción y accesorios para autonomía en exteriores y emergencias."
+      }
+    },
+    "fallback": {
+      "metaDescription": "Equipo y accesorios de {discipline} en YĒKORA, seleccionados para salir al aire libre con confianza y con envío a todo México.",
+      "intro": "Reunimos el equipo de {discipline} disponible en YĒKORA, elegido para acompañarte con confianza en cada salida al aire libre."
+    },
+    "empty": "Pronto sumaremos productos de {discipline}. Mientras tanto, explora el catálogo completo."
   }
 }

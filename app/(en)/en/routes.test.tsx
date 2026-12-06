@@ -25,6 +25,7 @@ import Checkout, { metadata as CheckoutMeta } from './checkout/page';
 import Account, { metadata as AccountMeta } from './account/page';
 import Success, { metadata as SuccessMeta } from './checkout/success/page';
 import Cancel, { metadata as CancelMeta } from './checkout/cancel/page';
+import * as DisciplinePage from './discipline/[slug]/page';
 import * as ProductPage from './catalog/[slug]/page';
 import Home, { metadata as HomeMeta } from './page';
 import About, { metadata as AboutMeta } from './about/page';
@@ -133,6 +134,17 @@ describe('en routes', () => {
     expect(ProductPage.generateStaticParams()).toEqual([{ slug: '__none__' }]);
     expect(typeof ProductPage.default).toBe('function');
     expect(typeof ProductPage.generateMetadata).toBe('function');
+  });
+
+  it('prerenders the seven discipline pages, empty ones noindex, follow (FC 091 T2.4)', async () => {
+    expect(DisciplinePage.dynamicParams).toBe(false);
+    expect(DisciplinePage.generateStaticParams()).toHaveLength(7);
+    const params = { params: Promise.resolve({ slug: 'montana' }) };
+    const meta = await DisciplinePage.generateMetadata(params);
+    expect(meta.alternates?.canonical).toBe('/en/discipline/montana/');
+    expect(meta.robots).toEqual({ index: false, follow: true });
+    const html = renderToStaticMarkup(await DisciplinePage.default(params));
+    expect(html).toContain('>Mountaineering</h1>');
   });
 
   it('home shows the brand promise', () => {

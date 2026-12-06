@@ -7,7 +7,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import { fetchShownPrices } from '@/lib/catalog/livePrice';
-import { CatalogGrid, type GridItem } from './CatalogGrid';
+import type { GridItem } from '@/lib/catalog/gridItem';
+import { CatalogGrid } from './CatalogGrid';
 
 vi.mock('@/lib/catalog/livePrice', () => ({ fetchShownPrices: vi.fn() }));
 

@@ -50,6 +50,9 @@ const PAGES = [
   '/checkout/cancelado/',
   '/en/checkout/success/',
   '/en/checkout/cancel/',
+  // FC 091 F2: a discipline page with products and an empty one.
+  '/disciplina/escalada/',
+  '/en/discipline/campismo/',
   // Branded 404 (FC 004): any unknown path.
   '/no-existe/',
 ];

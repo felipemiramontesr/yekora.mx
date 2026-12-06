@@ -4,7 +4,7 @@ import { getMessages, type Locale } from '@/app/i18n';
 import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
 import { priceNote } from '@/lib/catalog/format';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
-import { routeFor } from '@/lib/routes';
+import { disciplinePath, routeFor } from '@/lib/routes';
 import { breadcrumbLd, productLd } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { AddToCartButton } from '../cart/AddToCartButton';
@@ -39,7 +39,7 @@ export function ProductView({
     { label: breadcrumbs.catalog, href: routeFor('catalog', locale) },
     {
       label: product.disciplineName,
-      href: `${routeFor('catalog', locale)}?disciplina=${product.discipline}`,
+      href: disciplinePath(product.discipline, locale),
     },
     { label: product.name },
   ];

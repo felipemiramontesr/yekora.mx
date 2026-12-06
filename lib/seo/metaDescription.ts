@@ -43,7 +43,7 @@ export function isDescriptionInRange(text: string): boolean {
  *
  * @param text - Text with its spaces already collapsed.
  */
-function clampDescription(text: string): string {
+export function clampDescription(text: string): string {
   if (visibleLength(text) <= META_DESCRIPTION_MAX) return text;
   const room = [...text].slice(0, META_DESCRIPTION_MAX - 1).join('');
   const lastSpace = room.lastIndexOf(' ');

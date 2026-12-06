@@ -56,7 +56,7 @@ describe('Header', () => {
     expect(html).not.toMatch(/<form[^>]*class="[^"]*w-\[90%\]/);
   });
 
-  it('puts the disciplines in a strip under the bar, each leading to its products', () => {
+  it('puts the disciplines in a strip under the bar, each leading to its page (FC 091 F2)', () => {
     for (const slug of [
       'senderismo',
       'montana',
@@ -66,13 +66,13 @@ describe('Header', () => {
       'campismo',
       'preparacionismo',
     ]) {
-      expect(html).toContain(`href="/en/catalog/?disciplina=${slug}"`);
-      expect(spanish).toContain(`href="/catalogo/?disciplina=${slug}"`);
+      expect(html).toContain(`href="/en/discipline/${slug}/"`);
+      expect(spanish).toContain(`href="/disciplina/${slug}/"`);
     }
     expect(html).toContain('Mountaineering');
     expect(spanish).toContain('Cañonismo');
     expect(html.indexOf('role="search"')).toBeLessThan(
-      html.indexOf('?disciplina=senderismo')
+      html.indexOf('/en/discipline/senderismo/')
     );
   });
 

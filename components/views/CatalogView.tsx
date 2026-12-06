@@ -1,31 +1,14 @@
 import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import { getMessages, type Locale, type Messages } from '@/app/i18n';
-import type { Product } from '@/lib/api/catalogClient';
 import { priceNote } from '@/lib/catalog/format';
-import { shownPriceOf } from '@/lib/catalog/livePrice';
+import { gridItem } from '@/lib/catalog/gridItem';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
-import { productPath, routeFor } from '@/lib/routes';
+import { routeFor } from '@/lib/routes';
 import { breadcrumbLd, collectionLd } from '@/lib/seo/jsonLd';
-import { CatalogGrid, type GridItem } from '../catalog/CatalogGrid';
+import { CatalogGrid } from '../catalog/CatalogGrid';
 import { CatalogTrail } from '../catalog/CatalogTrail';
 import { JsonLd } from '../seo/JsonLd';
-
-function gridItem(product: Product, locale: Locale): GridItem {
-  return {
-    slug: product.slug,
-    href: productPath(product.slug, locale),
-    name: product.name,
-    discipline: product.discipline,
-    disciplineName: product.disciplineName,
-    brandName: product.brandName,
-    properties: product.properties,
-    priceMxnCents: product.priceMxnCents,
-    shown: shownPriceOf(product),
-    inStock: product.inStock,
-    image: product.images[0] ?? null,
-  };
-}
 
 // Empty catalog (production until the backoffice, K-07, loads products): a real state, never a
 // broken page. It points to the disciplines so the visit still has somewhere to go.

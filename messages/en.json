@@ -19,6 +19,11 @@
       "title": "Mexican talent and craftsmanship",
       "lede": "We make room for Mexican brands and makers who design gear for adventure, alongside trusted international brands.",
       "note": "Soon you will meet the brands we work with here."
+    },
+    "featured": {
+      "title": "Featured by discipline",
+      "lede": "Selected products available by activity, with up-to-date pricing and stock.",
+      "cta": "View all in {discipline}"
     }
   },
   "about": {
@@ -3136,5 +3141,49 @@
       "shipping": "YĒKORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 60-day returns on eligible outdoor products."
     },
     "productSuffix": "{name} for {discipline} at YĒKORA, shipped across Mexico."
+  },
+  "disciplinePage": {
+    "items": {
+      "senderismo": {
+        "metaTitle": "Hiking | YĒKORA",
+        "metaDescription": "Hiking gear, footwear, backpacks and accessories at YĒKORA. Reliable options for day hikes and multi-day treks across Mexico.",
+        "intro": "Hiking calls for lightweight, comfortable and durable gear that supports every kilometer without unnecessary bulk. Explore backpacks, footwear, trekking poles and accessories suited for day hikes and multi-day treks across Mexico."
+      },
+      "montana": {
+        "metaTitle": "Mountaineering | YĒKORA",
+        "metaDescription": "Technical mountaineering gear at YĒKORA: insulation, protection and accessories designed for demanding alpine and mountain routes in Mexico.",
+        "intro": "In mid- and high-altitude terrain, weather shifts in minutes and every layer matters. Browse technical insulation, protection and progression gear built for demanding mountain ascents."
+      },
+      "escalada": {
+        "metaTitle": "Climbing | YĒKORA",
+        "metaDescription": "Sport, trad and bouldering climbing gear at YĒKORA: harnesses, carabiners, helmets and certified accessories for rock and gym climbing.",
+        "intro": "Climbing demands complete trust in every piece of protection. Discover harnesses, helmets, belay devices, carabiners and accessories for sport, trad and bouldering indoors and on rock."
+      },
+      "canonismo": {
+        "metaTitle": "Canyoning | YĒKORA",
+        "metaDescription": "Specialized canyoning gear at YĒKORA: harnesses, descenders, dry bags and abrasion-resistant equipment built for wet canyon environments.",
+        "intro": "Canyoning combines water, rock and rappelling in environments that test gear durability. Find harnesses, descenders, dry bags and accessories built to withstand constant water exposure and abrasion."
+      },
+      "trail-running": {
+        "metaTitle": "Trail running | YĒKORA",
+        "metaDescription": "Lightweight trail running gear at YĒKORA: hydration vests, poles, headlamps and accessories built for mountain trails and long distances.",
+        "intro": "Mountain running demands low weight, accessible hydration and stability on technical trails. Explore hydration vests, foldable poles, headlamps and accessories built for training and long-distance races."
+      },
+      "campismo": {
+        "metaTitle": "Camping | YĒKORA",
+        "metaDescription": "Camping gear at YĒKORA: tents, sleeping bags, pads, stoves and outdoor accessories built for comfortable nights under the open sky.",
+        "intro": "Restful nights make all the difference on any outdoor trip. Explore tents, sleeping bags, insulated pads and camp kitchen gear designed for comfort and practicality in the outdoors."
+      },
+      "preparacionismo": {
+        "metaTitle": "Prepping | YĒKORA",
+        "metaDescription": "Prepping and self-reliance gear at YĒKORA: lighting, water filtration, multi-tools and emergency kits for outdoor resilience and preparedness.",
+        "intro": "Being prepared means relying on simple, dependable tools when basic services are unavailable. Browse lighting, water filtration, multi-tools and accessories built for outdoor autonomy and emergency readiness."
+      }
+    },
+    "fallback": {
+      "metaDescription": "{discipline} gear and accessories at YĒKORA, chosen to head outdoors with confidence and shipped across Mexico.",
+      "intro": "Explore the {discipline} gear available at YĒKORA, chosen to support you with confidence on every outdoor trip."
+    },
+    "empty": "Products for {discipline} are coming soon. In the meantime, explore the full catalog."
   }
 }

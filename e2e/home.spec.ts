@@ -53,17 +53,17 @@ test('the English home page lives under /en/ with its hreflang pair', async ({
   );
 });
 
-test('each discipline of the strip leads to its products, in the current language (FC 047 T2.1)', async ({
+test('each discipline of the strip leads to its page, in the current language (FC 047 T2.1, FC 091 F2)', async ({
   page,
 }) => {
   await page.goto('/');
   const strip = page.getByRole('navigation', { name: 'Disciplinas' }).first();
   await expect(strip.getByRole('link', { name: 'Escalada' })).toHaveAttribute(
     'href',
-    '/catalogo/?disciplina=escalada'
+    '/disciplina/escalada/'
   );
   await strip.getByRole('link', { name: 'Escalada' }).click();
-  await expect(page).toHaveURL(/\/catalogo\/\?disciplina=escalada$/);
+  await expect(page).toHaveURL(/\/disciplina\/escalada\/$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.goto('/en/');
   await expect(
@@ -71,11 +71,32 @@ test('each discipline of the strip leads to its products, in the current languag
       .getByRole('navigation', { name: 'Disciplines' })
       .first()
       .getByRole('link', { name: 'Mountaineering' })
-  ).toHaveAttribute('href', '/en/catalog/?disciplina=montana');
+  ).toHaveAttribute('href', '/en/discipline/montana/');
   // The header has no «Catálogo» link any more: the disciplines are the way in.
   await expect(
     page.getByRole('banner').getByRole('link', { name: /^Catálogo$/ })
   ).toHaveCount(0);
+});
+
+test('each discipline card leads to its page, and the featured products to theirs (FC 091 T2.5)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.locator('#escalada').click();
+  await expect(page).toHaveURL(/\/disciplina\/escalada\/$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Escalada');
+  await expect(
+    page.getByRole('link', { name: /Arnés alpino \(prueba E2E\)/ })
+  ).toBeVisible();
+
+  await page.goto('/en/');
+  const featured = page.locator('#destacados');
+  await expect(
+    featured.getByRole('heading', { name: 'Featured by discipline' })
+  ).toBeVisible();
+  await featured.getByRole('link', { name: 'View all in Hiking' }).click();
+  await expect(page).toHaveURL(/\/en\/discipline\/senderismo\/$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hiking');
 });
 
 test('switching language opens the same page in the other language, with no cookie', async ({
@@ -168,7 +189,7 @@ test('internal links change page without reloading the document (FC 043 T2.3)', 
     .first()
     .getByRole('link', { name: 'Escalada' })
     .click();
-  await expect(page).toHaveURL(/\/catalogo\/\?disciplina=escalada$/);
+  await expect(page).toHaveURL(/\/disciplina\/escalada\/$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   expect(
     await page.evaluate(

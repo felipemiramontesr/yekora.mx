@@ -10,15 +10,15 @@ interface ActivityCardProps {
   name: string;
   /** Localized description of the discipline. */
   activity: Messages['activities']['items'][Discipline];
-  /** The catalog filtered by this discipline, in the page's language. */
+  /** The page of this discipline, in the page's language (FC 091 F2). */
   href: string;
 }
 
 /**
  * One discipline on the home page: its pictogram, name and what it involves. The whole card is a
- * link to the catalog filtered by it (FC 078, K-82), the same place the header and the footer
- * lead to. The pictogram is decorative; the link is read with all the text it shows. The `id`
- * stays, so `/#escalada` still lands on the card.
+ * link to the page of the discipline (FC 091 F2), where its products are listed. The pictogram
+ * is decorative; the link is read with all the text it shows. The `id` stays, so `/#escalada`
+ * still lands on the card.
  */
 export function ActivityCard({
   discipline,

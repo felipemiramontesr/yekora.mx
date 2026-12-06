@@ -3,6 +3,8 @@ import { CHECKOUT_RETURN_PATHS } from './checkout/checkoutTypes';
 import { getMessages } from '@/app/i18n';
 import { API_URL } from './api/http';
 import {
+  disciplineMetadata,
+  disciplinePath,
   INDEXABLE_PAGES,
   isIndexablePage,
   pageMetadata,
@@ -71,6 +73,47 @@ describe('routes', () => {
     expect(translatePath('/en/catalog/arnes-alpino/', 'en')).toBe(
       '/en/catalog/arnes-alpino/'
     );
+  });
+
+  it('puts each discipline under its own prefix, apart from the catalog, and keeps it across languages (FC 091 T2.4)', () => {
+    expect(disciplinePath('escalada', 'es-MX')).toBe('/disciplina/escalada/');
+    expect(disciplinePath('escalada', 'en')).toBe('/en/discipline/escalada/');
+    expect(translatePath('/disciplina/trail-running/', 'en')).toBe(
+      '/en/discipline/trail-running/'
+    );
+    expect(translatePath('/en/discipline/campismo', 'es-MX')).toBe(
+      '/disciplina/campismo/'
+    );
+    // The bare prefix is no page: it falls back to the home page.
+    expect(translatePath('/disciplina/', 'en')).toBe('/en/');
+  });
+
+  it('builds discipline metadata from the approved texts, indexable only with products (FC 091 T2.4)', () => {
+    const empty = { slug: 'montana', name: 'Montaña', products: [] };
+    const metadata = disciplineMetadata(empty, 'es-MX');
+    expect(metadata.title).toBe('Montaña | YĒKORA');
+    expect(metadata.description).toBe(
+      getMessages('es-MX').disciplinePage.items.montana.metaDescription
+    );
+    expect(metadata.alternates).toEqual({
+      canonical: '/disciplina/montana/',
+      languages: {
+        'es-MX': '/disciplina/montana/',
+        en: '/en/discipline/montana/',
+        'x-default': '/disciplina/montana/',
+      },
+    });
+    expect(metadata.openGraph).toMatchObject({
+      url: '/disciplina/montana/',
+      locale: 'es_MX',
+    });
+    expect(metadata.robots).toEqual({ index: false, follow: true });
+    const stocked = disciplineMetadata(
+      { ...empty, products: [{} as never] },
+      'en'
+    );
+    expect(stocked.title).toBe('Mountaineering | YĒKORA');
+    expect(stocked.robots).toBeUndefined();
   });
 
   it('builds product metadata from the product, with hreflang to the same product and the brand card without a photo', () => {

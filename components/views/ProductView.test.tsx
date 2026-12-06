@@ -30,6 +30,8 @@ describe('ProductView', () => {
     expect(html).toContain('In stock');
     expect(html).toContain('E2E-0001');
     expect(html).toContain('href="/en/catalog/"');
+    // FC 091 F2: the discipline step of the trail is its page.
+    expect(html).toContain('href="/en/discipline/escalada/"');
     // No photo: the discipline pictogram stands in.
     expect(html).toContain('data-discipline="escalada"');
   });

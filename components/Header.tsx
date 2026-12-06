@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { disciplines, type Locale, type Messages } from '@/app/i18n';
 import { accountPath } from '@/lib/account/accountPaths';
-import { routeFor, searchIndexPath } from '@/lib/routes';
+import { disciplinePath, routeFor, searchIndexPath } from '@/lib/routes';
 import { AccountMenu } from './AccountMenu';
 import { CartButton } from './cart/CartButton';
 import { DeliveryIndicator } from './DeliveryIndicator';
@@ -16,8 +16,8 @@ interface HeaderProps {
 }
 
 /**
- * The strip of disciplines under the bar (FC 047 T2.1): each one leads to its products in the
- * catalog (`?disciplina=`). On a phone it scrolls sideways and fades at its edge, so nothing is
+ * The strip of disciplines under the bar (FC 047 T2.1): each one leads to its own page (FC 091
+ * F2, Enmienda 3), where its products are listed. On a phone it scrolls sideways and fades at its edge, so nothing is
  * hidden and nothing wraps onto a second line.
  */
 function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
@@ -30,7 +30,7 @@ function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
         {disciplines.map((discipline) => (
           <li key={discipline} className="shrink-0">
             <Link
-              href={`${routeFor('catalog', locale)}?disciplina=${discipline}`}
+              href={disciplinePath(discipline, locale)}
               className="tap-target px-3 underline-offset-4 hover:underline"
             >
               {messages.disciplines[discipline]}
