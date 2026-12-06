@@ -44,6 +44,7 @@ import { registerCatalogRoutes } from './routes/catalog';
 import { registerCatalogAdminRoutes } from './routes/catalogAdmin';
 import { registerCheckoutRoutes } from './routes/checkout';
 import { registerExchangeRateRoute } from './routes/exchangeRate';
+import { registerRobotsRoute } from './routes/robots';
 import { registerMediaRoutes } from './routes/media';
 import {
   registerOrderRoutes,
@@ -183,6 +184,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         .send({ status: 'degraded', ...base, db: 'unreachable' });
     }
   });
+  // FC 091 R2: crawlers may index the product images, nothing else of the API.
+  registerRobotsRoute(app);
   registerCatalogRoutes(app, { db: deps.db, rate: deps.rate });
   // FC 029 F1 (ADR 0012): product images from MariaDB, by digest.
   registerMediaRoutes(app, { db: deps.db });

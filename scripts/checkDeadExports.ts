@@ -36,6 +36,8 @@ const SERVER_FILES = new Set(['.htaccess']);
 const OPERATOR_SCRIPTS = [
   'scripts/provisionOwner.ts',
   'scripts/lib/spaExportValidation.ts',
+  // FC 091 T1.3: the only entry point of the hourly catalog freshness check.
+  'scripts/checkCatalogFreshness.ts',
 ];
 
 const MODIFIERS = new Set(['declare', 'async']);

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "YĒKORA | Tienda Outdoor",
+    "title": "YĒKORA | Outdoor Store",
     "description": "Gear, clothing and accessories for hiking, mountaineering, climbing, canyoning and adventure. Mexican and international brands for different experiences, needs and budgets."
   },
   "home": {
@@ -3124,5 +3124,17 @@
     "unavailable": "We could not update your preference right now. Please try again in a few minutes.",
     "backHome": "Back to the store",
     "privacyLink": "Go to My account › Privacy"
+  },
+  "seo": {
+    "descriptions": {
+      "home": "Outdoor gear, clothing and accessories for hiking, mountaineering, climbing, canyoning, trail and camping in Mexico. Mexican and international brands.",
+      "about": "Meet YĒKORA, a Mexican outdoor store bringing together functional gear and national and international brands for every stage of your adventure.",
+      "catalog": "Explore the YĒKORA outdoor catalog: gear, clothing and accessories for mountaineering, climbing, hiking, canyoning, trail running and camping in Mexico.",
+      "privacy": "YĒKORA privacy notice under Mexican law (LFPDPPP): how we protect your personal data, purposes of use and how to exercise your ARCO rights.",
+      "cookies": "YĒKORA cookie policy: we only use our own technical cookies, with no analytics or advertising, and explain how to manage them in your browser.",
+      "terms": "YĒKORA terms and conditions of purchase: Mexican peso pricing with VAT included, secure payments, nationwide shipping and applicable warranties.",
+      "shipping": "YĒKORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 60-day returns on eligible outdoor products."
+    },
+    "productSuffix": "{name} for {discipline} at YĒKORA, shipped across Mexico."
   }
 }

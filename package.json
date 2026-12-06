@@ -8,7 +8,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "next dev",
-    "build": "bun scripts/buildCatalog.ts && next build && bun scripts/pruneCatalogPlaceholder.ts",
+    "build": "bun scripts/buildCatalog.ts && next build && bun scripts/pruneCatalogPlaceholder.ts && bun scripts/verifySeoOut.ts",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

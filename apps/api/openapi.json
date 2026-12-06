@@ -70,6 +70,26 @@
         }
       }
     },
+    "/robots.txt": {
+      "get": {
+        "summary": "Crawler rules: product images may be indexed, nothing else (FC 091)",
+        "x-permission": "public",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "text/plain"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/catalog": {
       "get": {
         "summary": "Active products, filtered, sorted and paged, in one language",

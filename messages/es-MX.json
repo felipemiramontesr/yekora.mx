@@ -3124,5 +3124,17 @@
     "unavailable": "No pudimos actualizar tu preferencia en este momento. Inténtalo de nuevo en unos minutos.",
     "backHome": "Volver a la tienda",
     "privacyLink": "Ir a Mi cuenta › Privacidad"
+  },
+  "seo": {
+    "descriptions": {
+      "home": "Equipamiento, ropa y accesorios para senderismo, montaña, escalada, cañonismo, trail y campismo en México. Marcas nacionales e internacionales.",
+      "about": "Conoce YĒKORA, tienda outdoor mexicana que reúne equipamiento funcional y marcas nacionales e internacionales para cada etapa de tu aventura.",
+      "catalog": "Explora el catálogo outdoor de YĒKORA: equipo, ropa y accesorios para montaña, escalada, senderismo, cañonismo, trail running y campismo en México.",
+      "privacy": "Aviso de privacidad de YĒKORA conforme a la LFPDPPP: cómo protegemos tus datos personales, finalidades de uso y ejercicio de derechos ARCO.",
+      "cookies": "Política de cookies de YĒKORA: solo usamos cookies técnicas propias, sin analítica ni publicidad, y te decimos cómo administrarlas en tu navegador.",
+      "terms": "Términos y condiciones de compra en YĒKORA: precios en pesos mexicanos con IVA incluido, pagos seguros, envíos nacionales y garantías vigentes.",
+      "shipping": "Política de envíos a todo México y devoluciones en YĒKORA: plazos de entrega, cobertura nacional y devoluciones de 60 días en productos elegibles."
+    },
+    "productSuffix": "{name} para {discipline} en YĒKORA, con envío a todo México."
   }
 }

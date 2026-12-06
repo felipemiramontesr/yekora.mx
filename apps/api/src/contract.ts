@@ -276,7 +276,10 @@ interface RouteContract {
   request: RequestContract;
   /** Schema of each answer by status; {@link problemSchema} marks an RFC 7807 error. */
   responses: Readonly<Record<number, z.ZodType>>;
-  /** Media types of a binary 200 (images), instead of JSON; its schema is {@link binarySchema}. */
+  /**
+   * Media types of a 200 that is not JSON: bytes of an image or invoice ({@link binarySchema}),
+   * or plain text (robots.txt).
+   */
   binary?: readonly string[];
 }
 
@@ -475,6 +478,16 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     permission: 'public',
     request: {},
     responses: { 200: healthSchema, 503: healthSchema },
+  },
+  {
+    method: 'GET',
+    path: '/robots.txt',
+    summary:
+      'Crawler rules: product images may be indexed, nothing else (FC 091)',
+    permission: 'public',
+    request: {},
+    responses: { 200: z.string() },
+    binary: ['text/plain'],
   },
   {
     method: 'GET',

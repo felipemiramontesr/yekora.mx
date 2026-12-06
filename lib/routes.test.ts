@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKOUT_RETURN_PATHS } from './checkout/checkoutTypes';
+import { getMessages } from '@/app/i18n';
+import { API_URL } from './api/http';
 import {
+  INDEXABLE_PAGES,
+  isIndexablePage,
   pageMetadata,
   productMetadata,
   productPath,
@@ -69,15 +73,22 @@ describe('routes', () => {
     );
   });
 
-  it('builds product metadata from the product, with hreflang to the same product', () => {
-    expect(
-      productMetadata(
-        { slug: 'arnes-alpino', name: 'Alpine harness', description: 'Light.' },
-        'en'
-      )
-    ).toEqual({
+  it('builds product metadata from the product, with hreflang to the same product and the brand card without a photo', () => {
+    const metadata = productMetadata(
+      {
+        slug: 'arnes-alpino',
+        name: 'Alpine harness',
+        description: 'Light.',
+        disciplineName: 'Climbing',
+        images: [],
+      },
+      'en'
+    );
+    const description =
+      'Light. Alpine harness for Climbing at YĒKORA, shipped across Mexico.';
+    expect(metadata).toEqual({
       title: 'Alpine harness | YĒKORA',
-      description: 'Light.',
+      description,
       alternates: {
         canonical: '/en/catalog/arnes-alpino/',
         languages: {
@@ -86,18 +97,64 @@ describe('routes', () => {
           'x-default': '/catalogo/arnes-alpino/',
         },
       },
+      openGraph: {
+        type: 'website',
+        siteName: 'YĒKORA',
+        title: 'Alpine harness | YĒKORA',
+        description,
+        url: '/en/catalog/arnes-alpino/',
+        locale: 'en_US',
+        alternateLocale: ['es_MX'],
+        images: [
+          {
+            url: '/og/yekora-og.png',
+            width: 1200,
+            height: 630,
+            alt: 'YĒKORA | Outdoor Store',
+          },
+        ],
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title: 'Alpine harness | YĒKORA',
+        description,
+        images: ['/og/yekora-og.png'],
+      },
+    });
+  });
+
+  it('shares a product with its first photo, served by the API', () => {
+    const metadata = productMetadata(
+      {
+        slug: 'arnes-alpino',
+        name: 'Arnés alpino',
+        description: 'Arnés ligero.',
+        disciplineName: 'Escalada',
+        images: [
+          { path: `/v1/media/${'a'.repeat(64)}`, alt: 'Arnés de frente' },
+          { path: `/v1/media/${'b'.repeat(64)}`, alt: 'Arnés de lado' },
+        ],
+      },
+      'es-MX'
+    );
+    expect(metadata.openGraph?.images).toEqual([
+      { url: `${API_URL}/v1/media/${'a'.repeat(64)}`, alt: 'Arnés de frente' },
+    ]);
+    expect(metadata.openGraph).toMatchObject({
+      locale: 'es_MX',
+      alternateLocale: ['en_US'],
     });
   });
 
   it('builds page metadata: canonical in its language, hreflang pair, Spanish x-default', () => {
-    expect(pageMetadata('about', 'en')).toEqual({
-      title: 'About us | YĒKORA',
+    expect(pageMetadata('cart', 'en')).toEqual({
+      title: 'Your pack | YĒKORA',
       alternates: {
-        canonical: '/en/about/',
+        canonical: '/en/cart/',
         languages: {
-          'es-MX': '/nosotros/',
-          en: '/en/about/',
-          'x-default': '/nosotros/',
+          'es-MX': '/carrito/',
+          en: '/en/cart/',
+          'x-default': '/carrito/',
         },
       },
     });
@@ -114,6 +171,37 @@ describe('routes', () => {
       'Unsubscribe from marketing e-mails | YĒKORA'
     );
     expect(translatePath('/desuscribir/', 'en')).toBe('/en/unsubscribe/');
+  });
+
+  it('gives each indexable page its own description and share cards with the brand image (FC 091 F0)', () => {
+    for (const locale of ['es-MX', 'en'] as const) {
+      const { seo } = getMessages(locale);
+      for (const page of INDEXABLE_PAGES) {
+        const metadata = pageMetadata(page, locale);
+        expect(metadata.description).toBe(seo.descriptions[page]);
+        expect(metadata.openGraph).toMatchObject({
+          title: metadata.title,
+          description: metadata.description,
+          url: routeFor(page, locale),
+          images: [{ url: '/og/yekora-og.png', width: 1200, height: 630 }],
+        });
+        expect(metadata.twitter).toMatchObject({
+          card: 'summary_large_image',
+        });
+      }
+    }
+    expect(pageMetadata('about', 'en').openGraph).toMatchObject({
+      locale: 'en_US',
+      alternateLocale: ['es_MX'],
+    });
+  });
+
+  it('keeps private pages without a description or share cards', () => {
+    expect(isIndexablePage('home')).toBe(true);
+    expect(isIndexablePage('cart')).toBe(false);
+    const metadata = pageMetadata('checkout', 'es-MX');
+    expect(metadata.description).toBeUndefined();
+    expect(metadata.openGraph).toBeUndefined();
   });
 
   it('builds site metadata with the absolute base URL', () => {

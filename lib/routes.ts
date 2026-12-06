@@ -13,6 +13,24 @@ import {
   type Locale,
   type Messages,
 } from '@/app/i18n';
+import { API_URL } from '@/lib/api/http';
+import { productMetaDescription } from '@/lib/seo/metaDescription';
+
+/** Origin of the published site: base of every canonical, hreflang and Open Graph URL. */
+export const SITE_ORIGIN = 'https://yekora.mx';
+
+/**
+ * The brand image every shared link shows when the page has no photo of its own (FC 091, R5):
+ * 1200×630, the size Open Graph and Twitter cards expect.
+ */
+const OG_BRAND_IMAGE = {
+  url: '/og/yekora-og.png',
+  width: 1200,
+  height: 630,
+} as const;
+
+/** Open Graph spelling of each language (underscore, not hyphen). */
+const OG_LOCALE: Record<Locale, string> = { 'es-MX': 'es_MX', en: 'en_US' };
 
 const ROUTE_MAP = {
   home: { 'es-MX': '/', en: '/en/' },
@@ -47,6 +65,35 @@ const ROUTE_MAP = {
 
 /** A page that exists in every language (key of the route map). */
 export type Page = keyof typeof ROUTE_MAP;
+
+/** Every page of the route map, private ones included. */
+export const PAGES = Object.keys(ROUTE_MAP) as Page[];
+
+/**
+ * The pages search engines may index (FC 091): each has its own description and Open Graph card
+ * and is listed in the sitemap. Every other page is `noindex` and blocked in robots.txt.
+ */
+export const INDEXABLE_PAGES = [
+  'home',
+  'about',
+  'catalog',
+  'privacy',
+  'cookies',
+  'terms',
+  'shipping',
+] as const satisfies readonly Page[];
+
+/** One of the indexable pages. */
+type IndexablePage = (typeof INDEXABLE_PAGES)[number];
+
+/**
+ * Whether a page may be indexed.
+ *
+ * @param page - Any page of the route map.
+ */
+export function isIndexablePage(page: Page): page is IndexablePage {
+  return (INDEXABLE_PAGES as readonly Page[]).includes(page);
+}
 
 /**
  * URL path of a page in a language.
@@ -146,7 +193,7 @@ function pageTitle(messages: Messages, page: Page): string {
 export function siteMetadata(locale: Locale): Metadata {
   const { meta } = getMessages(locale);
   return {
-    metadataBase: new URL('https://yekora.mx'),
+    metadataBase: new URL(SITE_ORIGIN),
     title: meta.title,
     description: meta.description,
   };
@@ -154,37 +201,107 @@ export function siteMetadata(locale: Locale): Metadata {
 
 /**
  * A page's metadata: localized title, canonical in its own language and the hreflang set,
- * with Spanish as `x-default`.
+ * with Spanish as `x-default`. An indexable page also carries its own description and the
+ * Open Graph and Twitter cards with the brand image (FC 091 F0).
  *
  * @param page - Which page.
  * @param locale - Language of this copy of the page.
  */
 export function pageMetadata(page: Page, locale: Locale): Metadata {
-  return localizedMetadata(
-    pageTitle(getMessages(locale), page),
-    (target) => routeFor(page, target),
-    locale
-  );
+  const messages = getMessages(locale);
+  const title = pageTitle(messages, page);
+  const pathIn = (target: Locale) => routeFor(page, target);
+  const base = localizedMetadata(title, pathIn, locale);
+  if (!isIndexablePage(page)) return base;
+  const description = messages.seo.descriptions[page];
+  return {
+    ...base,
+    description,
+    ...shareCards({ title, description, path: pathIn(locale), locale }),
+  };
 }
 
 /**
- * A product page's metadata: the product name as title, its description, canonical and hreflang
- * to the same product in the other language.
+ * A product page's metadata: the product name as title, a description of 70 to 160 characters
+ * (`productMetaDescription`), canonical and hreflang to the same product in the other language,
+ * and share cards with its first photo, or the brand image when it has none.
  *
- * @param product - Name, description and slug of the product in this language.
+ * @param product - Slug, name, description, discipline name and photos of the product.
  * @param locale - Language of this copy of the page.
  */
 export function productMetadata(
-  product: { slug: string; name: string; description: string },
+  product: {
+    slug: string;
+    name: string;
+    description: string;
+    disciplineName: string;
+    images: readonly { path: string; alt: string }[];
+  },
   locale: Locale
 ): Metadata {
+  const title = `${product.name} | YĒKORA`;
+  const description = productMetaDescription(product, locale);
+  const pathIn = (target: Locale) => productPath(product.slug, target);
+  const [photo] = product.images;
   return {
-    ...localizedMetadata(
-      `${product.name} | YĒKORA`,
-      (target) => productPath(product.slug, target),
-      locale
-    ),
-    description: product.description,
+    ...localizedMetadata(title, pathIn, locale),
+    description,
+    ...shareCards({
+      title,
+      description,
+      path: pathIn(locale),
+      locale,
+      image: photo
+        ? { url: `${API_URL}${photo.path}`, alt: photo.alt }
+        : undefined,
+    }),
+  };
+}
+
+/** What a share card shows. */
+interface ShareCard {
+  /** Title of the page. */
+  title: string;
+  /** Its meta description. */
+  description: string;
+  /** Its path in this language. */
+  path: string;
+  /** Language of this copy. */
+  locale: Locale;
+  /** Its own photo; the brand image when absent. */
+  image?: { url: string; alt: string };
+}
+
+function shareCards({
+  title,
+  description,
+  path,
+  locale,
+  image,
+}: ShareCard): Pick<Metadata, 'openGraph' | 'twitter'> {
+  const picture = image ?? {
+    ...OG_BRAND_IMAGE,
+    alt: getMessages(locale).meta.title,
+  };
+  return {
+    openGraph: {
+      type: 'website',
+      siteName: 'YĒKORA',
+      title,
+      description,
+      url: path,
+      locale: OG_LOCALE[locale],
+      alternateLocale: (Object.keys(OG_LOCALE) as Locale[])
+        .filter((other) => other !== locale)
+        .map((other) => OG_LOCALE[other]),
+      images: [picture],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [picture.url],
+    },
   };
 }
 

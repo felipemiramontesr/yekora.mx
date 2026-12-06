@@ -16,6 +16,8 @@ import type { Db, Transactional } from '../services/db';
 // so nothing is exposed without updating the inventory in the same commit.
 const INVENTORY = [
   '├── /health (GET, HEAD)',
+  // FC 091 R2: crawler rules; product images open, nothing else (public, read-only text).
+  '├── /robots.txt (GET, HEAD)',
   '├── /v1/catalog (GET, HEAD)',
   '│   └── /:slug (GET, HEAD)',
   '├── /v1/cart/quote (POST)',
