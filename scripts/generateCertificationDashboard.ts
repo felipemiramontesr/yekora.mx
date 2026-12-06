@@ -11,8 +11,8 @@
  *   modules and matched to the OWASP evidence by file and describe block;
  * - `tsc-result/tsc-result.json` of the Static Analysis job's type check;
  * - job results: STATIC_RESULT, AUDIT_RESULT, FRONTEND_RESULT, TOOLING_RESULT, BACKEND_RESULT,
- *   DB_RESULT, E2E_RESULT, E2E_STACK_RESULT, SONAR_RESULT (coverage 100 % is enforced there) and
- *   SECURITY_RESULT;
+ *   DB_RESULT, E2E_RESULT, SEO_RESULT (FC 091), E2E_STACK_RESULT, SONAR_RESULT (coverage 100 %
+ *   is enforced there) and SECURITY_RESULT;
  * - gate script exit codes: A03_EXIT, A04_EXIT, A06_EXIT, A08_EXIT.
  *
  * T2 (T1.4): exit 1 unless every module and every OWASP row is PASSED or RESERVED SLOT. FC 025
@@ -120,6 +120,10 @@ const modules: ModuleRow[] = [
   {
     name: '🧪 E2E Multi-Browser & A11y (Chromium · WebKit · Android · axe)',
     status: jobStatus(env.E2E_RESULT),
+  },
+  {
+    name: '🔍 SEO & Core Web Vitals (Out + Lighthouse)',
+    status: jobStatus(env.SEO_RESULT),
   },
   {
     name: '🧪 E2E Real Stack (Site + API + MariaDB 11.8.9)',

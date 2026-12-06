@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateSeoStaticIntegrity } from './seoGate';
+import {
+  CWV_MAX_CLS,
+  CWV_MAX_LCP_MS,
+  CWV_MIN_A11Y,
+  CWV_MIN_PERF,
+  CWV_MIN_SEO,
+  evaluateCoreWebVitalsSeo,
+  evaluateSeoStaticIntegrity,
+} from './seoGate';
 
 type SeoStaticCode = ReturnType<typeof evaluateSeoStaticIntegrity>['code'];
 
@@ -34,5 +42,72 @@ describe('T1.1 · SeoStaticIntegrityGate(M, S, R, J, N) — 32 rows', () => {
         noRatingsPresent: n,
       })
     ).toEqual({ certified: m && s && r && j && n, code });
+  });
+});
+
+describe('T1.2 · CoreWebVitalsSeoGate(S, P, A, V) — 16 rows', () => {
+  it('keeps the budgets of the FC', () => {
+    expect([CWV_MIN_SEO, CWV_MIN_PERF, CWV_MIN_A11Y]).toEqual([100, 90, 95]);
+    expect([CWV_MAX_LCP_MS, CWV_MAX_CLS]).toEqual([2500, 0.1]);
+  });
+
+  const good = {
+    seoScore: 100,
+    performanceScore: 90,
+    accessibilityScore: 95,
+    lcpMs: 2500,
+    cls: 0.1,
+  };
+  const bad = {
+    seoScore: 99,
+    performanceScore: 89,
+    accessibilityScore: 94,
+    lcpMs: 2501,
+    cls: 0.11,
+  };
+  const rows = combinations(4);
+  it('has the 16 rows of the table', () => {
+    expect(rows).toHaveLength(16);
+  });
+  it.each(rows)('S=%s P=%s A=%s V=%s', (s, p, a, v) => {
+    const code = (() => {
+      if (!s) return 'CWV_SEO_SCORE_LOW';
+      if (!p) return 'CWV_PERFORMANCE_LOW';
+      if (!a) return 'CWV_A11Y_SCORE_LOW';
+      if (!v) return 'CWV_VITALS_EXCEEDED';
+      return 'CWV_SEO_CERTIFIED';
+    })();
+    expect(
+      evaluateCoreWebVitalsSeo({
+        seoScore: s ? good.seoScore : bad.seoScore,
+        performanceScore: p ? good.performanceScore : bad.performanceScore,
+        accessibilityScore: a
+          ? good.accessibilityScore
+          : bad.accessibilityScore,
+        lcpMs: v ? good.lcpMs : bad.lcpMs,
+        cls: v ? good.cls : bad.cls,
+      })
+    ).toEqual({ certified: s && p && a && v, code });
+  });
+
+  it('fails the vitals when only one of LCP and CLS is over budget', () => {
+    expect(evaluateCoreWebVitalsSeo({ ...good, lcpMs: 2501 }).code).toBe(
+      'CWV_VITALS_EXCEEDED'
+    );
+    expect(evaluateCoreWebVitalsSeo({ ...good, cls: 0.1001 }).code).toBe(
+      'CWV_VITALS_EXCEEDED'
+    );
+  });
+
+  it('never certifies a measurement that is not a number', () => {
+    expect(evaluateCoreWebVitalsSeo({ ...good, seoScore: NaN }).code).toBe(
+      'CWV_SEO_SCORE_LOW'
+    );
+    expect(evaluateCoreWebVitalsSeo({ ...good, lcpMs: NaN }).code).toBe(
+      'CWV_VITALS_EXCEEDED'
+    );
+    expect(evaluateCoreWebVitalsSeo({ ...good, cls: NaN }).code).toBe(
+      'CWV_VITALS_EXCEEDED'
+    );
   });
 });

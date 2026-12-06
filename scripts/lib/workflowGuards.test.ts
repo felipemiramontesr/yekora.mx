@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   auditCronViolations,
   backupRpoCheckViolations,
+  catalogFreshnessViolations,
   dependabotAutomergeViolations,
   dependabotViolations,
   dependencyViolations,
@@ -146,7 +147,7 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
   // global-certification's needs as Prettier prints it, and the same list on one line.
   const NEEDS_BLOCK = /( {4}needs:\n {6}\[\n)((?: {8}[\w-]+,\n)+)( {6}\])/;
   const ONE_LINE =
-    '    needs: [static-analysis, dependency-audit, frontend-validation, tooling-validation, backend-validation, database-validation, security-scan, e2e-validation, e2e-stack-validation, sonar-scan]';
+    '    needs: [static-analysis, dependency-audit, frontend-validation, tooling-validation, backend-validation, database-validation, security-scan, e2e-validation, seo-lighthouse, e2e-stack-validation, sonar-scan]';
   const SITE_TESTS = '      - name: Site tests (app, components, lib)\n';
 
   it.each([
@@ -287,8 +288,56 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
       'a certification that waits for nothing',
       (w: string) => w.replace(NEEDS_BLOCK, ''),
       [
-        'global-certification must wait for: static-analysis, dependency-audit, frontend-validation, tooling-validation, backend-validation, database-validation, security-scan, e2e-validation, e2e-stack-validation, sonar-scan',
+        'global-certification must wait for: static-analysis, dependency-audit, frontend-validation, tooling-validation, backend-validation, database-validation, security-scan, e2e-validation, seo-lighthouse, e2e-stack-validation, sonar-scan',
       ],
+    ],
+    [
+      'a certification that no longer waits for the SEO gate (FC 091)',
+      (w: string) => w.replace('        seo-lighthouse,\n', ''),
+      ['global-certification must wait for: seo-lighthouse'],
+    ],
+    [
+      'the SEO gate waiting for the Frontend job',
+      (w: string) =>
+        w.replace(
+          "    needs: [e2e-build]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5\n      - name: Setup Node.js\n        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6\n        with:\n          node-version: '24'\n      - name: Setup Bun\n        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2\n        with:\n          bun-version: '1.3.14'\n      - name: Install dependencies\n        run: bun install --frozen-lockfile\n      - name: Download the static site\n        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8\n        with:\n          name: e2e-static-out\n          path: out\n      - name: T1.1",
+          "    needs: [e2e-build, frontend-validation]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5\n      - name: Setup Node.js\n        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6\n        with:\n          node-version: '24'\n      - name: Setup Bun\n        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2\n        with:\n          bun-version: '1.3.14'\n      - name: Install dependencies\n        run: bun install --frozen-lockfile\n      - name: Download the static site\n        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8\n        with:\n          name: e2e-static-out\n          path: out\n      - name: T1.1"
+        ),
+      [
+        'the seo-lighthouse job must wait for e2e-build, found: e2e-build, frontend-validation',
+      ],
+    ],
+    [
+      'an SEO gate without the static check of out/',
+      (w: string) =>
+        w.replace('bun scripts/verifySeoOut.ts out', 'echo skipped'),
+      ['the seo-lighthouse job must run: bun scripts/verifySeoOut.ts out'],
+    ],
+    [
+      'an SEO gate without Lighthouse on a phone',
+      (w: string) =>
+        w.replace(
+          'bun scripts/runSeoLighthouse.ts http://localhost:3100',
+          'echo skipped'
+        ),
+      [
+        'the seo-lighthouse job must run: bun scripts/runSeoLighthouse.ts http://localhost:3100',
+      ],
+    ],
+    [
+      'an SEO gate switched off',
+      (w: string) =>
+        w.replace('  seo-lighthouse:\n', '  seo-lighthouse:\n    if: false\n'),
+      ['the seo-lighthouse job is switched off (if: false)'],
+    ],
+    [
+      'an SEO gate with no time limit',
+      (w: string) =>
+        w.replace(
+          "    needs: [e2e-build]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5\n      - name: Setup Node.js\n        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6\n        with:\n          node-version: '24'\n      - name: Setup Bun\n        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2\n        with:\n          bun-version: '1.3.14'\n      - name: Install dependencies\n        run: bun install --frozen-lockfile\n      - name: Download the static site\n        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8\n        with:\n          name: e2e-static-out\n          path: out\n      - name: T1.1",
+          "    needs: [e2e-build]\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5\n      - name: Setup Node.js\n        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6\n        with:\n          node-version: '24'\n      - name: Setup Bun\n        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2\n        with:\n          bun-version: '1.3.14'\n      - name: Install dependencies\n        run: bun install --frozen-lockfile\n      - name: Download the static site\n        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8\n        with:\n          name: e2e-static-out\n          path: out\n      - name: T1.1"
+        ),
+      ['the seo-lighthouse job must have timeout-minutes: 15, found: none'],
     ],
     [
       'a missing Backend job',
@@ -1454,5 +1503,105 @@ describe('backupRpoCheckViolations (FC 090 T2.4 · T2.5 · A08)', () => {
         rpo.replaceAll('bun scripts/hourlyBackup.ts --verify', 'echo ok')
       )
     ).toEqual(['it must decide T1.2 with scripts/hourlyBackup.ts --verify']);
+  });
+});
+
+describe('catalogFreshnessViolations (FC 091 T1.3 · hourly freshness, A08)', () => {
+  const freshness = readFileSync(
+    '.github/workflows/catalog-freshness.yml',
+    'utf8'
+  ).replace(/\r\n/g, '\n');
+
+  it('the real catalog-freshness.yml is conformant', () => {
+    expect(catalogFreshnessViolations(freshness)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a push trigger',
+      'workflow_dispatch:',
+      'workflow_dispatch:\n  push:',
+      'triggers must be schedule and workflow_dispatch, found: push, schedule, workflow_dispatch',
+    ],
+    [
+      'another hour',
+      "- cron: '45 * * * *'",
+      "- cron: '0 3 * * *'",
+      "it must run every hour at :45 (cron '45 * * * *')",
+    ],
+    [
+      'a floating runner',
+      'runs-on: ubuntu-24.04',
+      'runs-on: ubuntu-latest',
+      'every job must run on ubuntu-24.04',
+    ],
+    [
+      'an unpinned action',
+      'actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd',
+      'actions/checkout@v5',
+      'actions/checkout@v5 is not pinned by full commit SHA',
+    ],
+    [
+      'another check',
+      'run: bun scripts/checkCatalogFreshness.ts',
+      'run: echo fresh',
+      'it must run scripts/checkCatalogFreshness.ts',
+    ],
+    [
+      'a run from any branch',
+      "if: github.ref == 'refs/heads/main'",
+      'if: always()',
+      'it must run only from main',
+    ],
+    [
+      'no permission to dispatch',
+      'actions: write',
+      'actions: read',
+      'it needs exactly contents: read and actions: write',
+    ],
+    [
+      'a write to the repository',
+      'contents: read',
+      'contents: write',
+      'it needs exactly contents: read and actions: write',
+    ],
+    [
+      'no time limit',
+      'timeout-minutes: 10',
+      'timeout-minutes: 30',
+      'the freshness job must have timeout-minutes: 10, found: 30',
+    ],
+  ])('flags %s', (_case, from, to, violation) => {
+    expect(freshness).toContain(from);
+    expect(catalogFreshnessViolations(freshness.replace(from, to))).toContain(
+      violation
+    );
+  });
+
+  it('flags a self-hosted runner and a write to issues or pull requests', () => {
+    const tampered = freshness.replace(
+      'actions: write',
+      'actions: write\n  issues: write'
+    );
+    expect(catalogFreshnessViolations(tampered)).toEqual([
+      'it must not write to the repository, issues or pull requests',
+    ]);
+    expect(
+      catalogFreshnessViolations(
+        freshness.replace('ubuntu-24.04', 'self-hosted')
+      )
+    ).toContain('it must never target a self-hosted runner');
+  });
+
+  it('flags every missing piece of an empty workflow', () => {
+    expect(catalogFreshnessViolations('name: x\n')).toEqual([
+      'triggers must be schedule and workflow_dispatch, found: none',
+      "it must run every hour at :45 (cron '45 * * * *')",
+      'every job must run on ubuntu-24.04',
+      'it must run scripts/checkCatalogFreshness.ts',
+      'it must run only from main',
+      'it needs exactly contents: read and actions: write',
+      'the freshness job must have timeout-minutes: 10, found: none',
+    ]);
   });
 });

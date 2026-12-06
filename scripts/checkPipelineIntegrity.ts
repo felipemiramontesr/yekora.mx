@@ -24,6 +24,9 @@
  *   m) FC 090: deploy.yml runs the restore drill in database-validation and ships the hourly
  *      backup with the API; backup-rpo-check.yml decides T1.2 every hour on ubuntu-24.04 with
  *      pinned actions and its own read-only key.
+ *   n) FC 091: deploy.yml runs the seo-lighthouse job (T1.1 on out/, Lighthouse on a phone, median of
+ *      three) and catalog-freshness.yml compares the live catalog with the published one every
+ *      hour at :45 on ubuntu-24.04, from main, with pinned actions.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -32,6 +35,7 @@ import { join } from 'node:path';
 import {
   auditCronViolations,
   backupRpoCheckViolations,
+  catalogFreshnessViolations,
   dependabotAutomergeViolations,
   dependabotViolations,
   dependencyViolations,
@@ -142,6 +146,16 @@ if (existsSync(rpoCheckPath)) {
   }
 } else {
   failures.push('m) .github/workflows/backup-rpo-check.yml is missing');
+}
+const freshnessPath = join(workflowsDir, 'catalog-freshness.yml');
+if (existsSync(freshnessPath)) {
+  for (const violation of catalogFreshnessViolations(
+    readFileSync(freshnessPath, 'utf8')
+  )) {
+    failures.push(`n) catalog-freshness.yml: ${violation}`);
+  }
+} else {
+  failures.push('n) .github/workflows/catalog-freshness.yml is missing');
 }
 const automergePath = join(workflowsDir, 'dependabot-automerge.yml');
 if (existsSync(automergePath)) {

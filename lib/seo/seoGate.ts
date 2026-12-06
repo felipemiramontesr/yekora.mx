@@ -1,6 +1,7 @@
 /**
- * T1.1 of FC 091: certifies the static export (`out/`). It reads its inputs in the order of its
- * truth table and returns the effect of the first one that fails.
+ * The two SEO gates of FC 091 that judge the build: T1.1 certifies the static export (`out/`) and
+ * T1.2 the Lighthouse budget of a phone. Each reads its inputs in the order of its truth table and
+ * returns the effect of the first one that fails.
  *
  * @module
  */
@@ -58,4 +59,69 @@ export function evaluateSeoStaticIntegrity(
   if (!jsonLdValidAndConsistent) return failed('SEO_JSONLD_INVALID');
   if (!noRatingsPresent) return failed('SEO_FAKE_RATINGS_FORBIDDEN');
   return { certified: true, code: 'SEO_STATIC_CERTIFIED' };
+}
+
+/** Lowest Lighthouse SEO score a page may have (FC 091 T1.2 S). */
+export const CWV_MIN_SEO = 100;
+
+/** Lowest Lighthouse performance score on a phone (FC 091 T1.2 P). */
+export const CWV_MIN_PERF = 90;
+
+/** Lowest Lighthouse accessibility score (FC 091 T1.2 A). */
+export const CWV_MIN_A11Y = 95;
+
+/** Slowest Largest Contentful Paint, in milliseconds (FC 091 T1.2 V; FC 043 T0.1). */
+export const CWV_MAX_LCP_MS = 2500;
+
+/** Largest Cumulative Layout Shift (FC 091 T1.2 V; FC 043 T0.1). */
+export const CWV_MAX_CLS = 0.1;
+
+/** Outcome codes of T1.2. */
+type CoreWebVitalsCode =
+  | 'CWV_SEO_CERTIFIED'
+  | 'CWV_SEO_SCORE_LOW'
+  | 'CWV_PERFORMANCE_LOW'
+  | 'CWV_A11Y_SCORE_LOW'
+  | 'CWV_VITALS_EXCEEDED';
+
+/** What Lighthouse measured on a phone: scores out of 100, LCP in ms, CLS unitless. */
+export interface CoreWebVitalsInputs {
+  /** SEO category score. */
+  seoScore: number;
+  /** Performance category score. */
+  performanceScore: number;
+  /** Accessibility category score. */
+  accessibilityScore: number;
+  /** Largest Contentful Paint. */
+  lcpMs: number;
+  /** Cumulative Layout Shift. */
+  cls: number;
+}
+
+/**
+ * T1.2 · CoreWebVitalsSeoGate(S, P, A, V): VitalsCertified ⟺ S ∧ P ∧ A ∧ V, with S the SEO score,
+ * P the performance score, A the accessibility score and V the vitals (LCP and CLS) within
+ * budget. A measurement that is not a number fails its row, so a run that produced nothing never
+ * certifies.
+ *
+ * @param inputs - The medians Lighthouse measured for one page.
+ */
+export function evaluateCoreWebVitalsSeo(
+  inputs: CoreWebVitalsInputs
+): GateVerdict<CoreWebVitalsCode> {
+  const { seoScore, performanceScore, accessibilityScore, lcpMs, cls } = inputs;
+  const failed = (code: CoreWebVitalsCode) => ({ certified: false, code });
+  // `NaN` is neither below nor above anything, so it is named: nothing measured fails.
+  const under = (value: number, least: number) =>
+    Number.isNaN(value) || value < least;
+  const over = (value: number, most: number) =>
+    Number.isNaN(value) || value > most;
+  if (under(seoScore, CWV_MIN_SEO)) return failed('CWV_SEO_SCORE_LOW');
+  if (under(performanceScore, CWV_MIN_PERF))
+    return failed('CWV_PERFORMANCE_LOW');
+  if (under(accessibilityScore, CWV_MIN_A11Y))
+    return failed('CWV_A11Y_SCORE_LOW');
+  if (over(lcpMs, CWV_MAX_LCP_MS) || over(cls, CWV_MAX_CLS))
+    return failed('CWV_VITALS_EXCEEDED');
+  return { certified: true, code: 'CWV_SEO_CERTIFIED' };
 }

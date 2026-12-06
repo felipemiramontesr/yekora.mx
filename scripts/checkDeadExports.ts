@@ -38,6 +38,8 @@ const OPERATOR_SCRIPTS = [
   'scripts/lib/spaExportValidation.ts',
   // FC 091 T1.3: the only entry point of the hourly catalog freshness check.
   'scripts/checkCatalogFreshness.ts',
+  // FC 091 T1.2: the only entry point of the Lighthouse budget run by the seo-lighthouse job.
+  'scripts/runSeoLighthouse.ts',
 ];
 
 const MODIFIERS = new Set(['declare', 'async']);

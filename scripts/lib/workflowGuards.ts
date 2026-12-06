@@ -353,6 +353,16 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
     "E2E_PERF: '1'",
     'playwright test --config=playwright.local.config.ts --project=mobile-chrome --workers=1 e2e/perf.spec.ts',
   ],
+  // FC 091 T1.1 + T1.2: what search engines read from out/ and what a phone measures, on the
+  // build of the E2E suites served by Apache, apart from the site's unit tests.
+  'seo-lighthouse': [
+    'name: e2e-static-out',
+    'bun scripts/verifySeoOut.ts out',
+    'httpd:2.4',
+    ...APACHE_PROBE,
+    'playwright install --with-deps chromium',
+    'bun scripts/runSeoLighthouse.ts http://localhost:3100',
+  ],
   'e2e-stack-validation': [
     'image: mariadb:11.8.9',
     'bun scripts/migrateDb.ts',
@@ -391,6 +401,7 @@ const CERTIFIED_JOBS = [
   'database-validation',
   'security-scan',
   'e2e-validation',
+  'seo-lighthouse',
   'e2e-stack-validation',
   'sonar-scan',
 ];
@@ -399,6 +410,7 @@ const CERTIFIED_JOBS = [
 const E2E_NEEDS: Readonly<Record<string, string>> = {
   'e2e-build': '',
   'e2e-validation': 'e2e-build',
+  'seo-lighthouse': 'e2e-build',
   'e2e-stack-validation': '',
 };
 
@@ -488,6 +500,7 @@ const DEPLOY_TIMEOUTS: Readonly<Record<string, number>> = {
   'e2e-build': 15,
   'site-build': 15,
   'e2e-validation': 15,
+  'seo-lighthouse': 15,
   'e2e-stack-validation': 15,
   'hostinger-deployment': 15,
   'global-certification': 10,
@@ -1175,6 +1188,63 @@ export function auditCronViolations(workflow: string): string[] {
       'token-expiration-check': 5,
     })
   );
+  return violations;
+}
+
+/**
+ * Every violation of the hourly catalog freshness check (FC 091 T1.3, A08). It runs the check on
+ * a public runner only, every hour at :45 and by hand, from main, with pinned actions, and gives
+ * the run only the permission to dispatch deploy.yml (Actions: write, no other write).
+ *
+ * @param workflow - Text of catalog-freshness.yml.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function catalogFreshnessViolations(workflow: string): string[] {
+  const violations: string[] = [];
+  const triggers = workflowTriggers(workflow).sort((a, b) =>
+    a.localeCompare(b)
+  );
+  if (triggers.join() !== 'schedule,workflow_dispatch') {
+    violations.push(
+      `triggers must be schedule and workflow_dispatch, found: ${triggers.join(', ') || 'none'}`
+    );
+  }
+  const lines = workflow.split(/\r?\n/).map((line) => line.trim());
+  if (!lines.includes("- cron: '45 * * * *'")) {
+    violations.push("it must run every hour at :45 (cron '45 * * * *')");
+  }
+  const runners = lines
+    .filter((line) => line.startsWith('runs-on:'))
+    .map((line) => line.slice('runs-on:'.length).trim());
+  if (
+    runners.length === 0 ||
+    runners.some((runner) => runner !== 'ubuntu-24.04')
+  ) {
+    violations.push('every job must run on ubuntu-24.04');
+  }
+  if (mentionsSelfHosted(workflow)) {
+    violations.push('it must never target a self-hosted runner');
+  }
+  for (const uses of unpinnedActions(workflow)) {
+    violations.push(`${uses} is not pinned by full commit SHA`);
+  }
+  if (!lines.includes('run: bun scripts/checkCatalogFreshness.ts')) {
+    violations.push('it must run scripts/checkCatalogFreshness.ts');
+  }
+  if (!lines.includes("if: github.ref == 'refs/heads/main'")) {
+    violations.push('it must run only from main');
+  }
+  if (!lines.includes('actions: write') || !lines.includes('contents: read')) {
+    violations.push('it needs exactly contents: read and actions: write');
+  }
+  if (
+    lines.some((line) => /^(?:contents|pull-requests|issues): write/.test(line))
+  ) {
+    violations.push(
+      'it must not write to the repository, issues or pull requests'
+    );
+  }
+  violations.push(...jobTimeoutViolations(workflow, { freshness: 10 }));
   return violations;
 }
 
