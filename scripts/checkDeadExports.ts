@@ -26,6 +26,9 @@ import {
 const root = process.cwd();
 const PUBLIC_DIR = 'public';
 const SERVER_FILES = new Set(['.htaccess']);
+// FC 091 F3: the file a search engine asks for to confirm the owner of the site (Google Search
+// Console, Bing Webmaster Tools). It is fetched by the engine's crawler, never linked.
+const SITE_VERIFICATION_FILE = /^(?:google[0-9a-f]+\.html|BingSiteAuth\.xml)$/;
 
 /**
  * Scripts that count as consumers although they are not the product: the one the operator runs
@@ -122,7 +125,8 @@ for (const [file, source] of contents) {
 
 // public/brand/x.svg is served at /brand/x.svg: a source file must name that path.
 const publicFiles = walk(join(root, PUBLIC_DIR)).filter(
-  (f) => !SERVER_FILES.has(basename(f))
+  (f) =>
+    !SERVER_FILES.has(basename(f)) && !SITE_VERIFICATION_FILE.test(basename(f))
 );
 for (const file of publicFiles) {
   const urlPath = `/${relative(join(root, PUBLIC_DIR), file).replaceAll('\\', '/')}`;
