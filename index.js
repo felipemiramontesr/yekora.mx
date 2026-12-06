@@ -103180,6 +103180,15 @@ var ROUTE_CONTRACTS = [
   },
   {
     method: "GET",
+    path: "/robots.txt",
+    summary: "Crawler rules: product images may be indexed, nothing else (FC 091)",
+    permission: "public",
+    request: {},
+    responses: { 200: external_exports.string() },
+    binary: ["text/plain"]
+  },
+  {
+    method: "GET",
     path: "/v1/catalog",
     summary: "Active products, filtered, sorted and paged, in one language",
     permission: "public",
@@ -116553,6 +116562,15 @@ function registerExchangeRateRoute(app, rate) {
     }
     return current;
   });
+}
+
+// src/routes/robots.ts
+var API_ROBOTS_TXT = "User-agent: *\nAllow: /v1/media/\nDisallow: /\n";
+function registerRobotsRoute(app) {
+  app.get(
+    "/robots.txt",
+    async (_request, reply) => reply.type("text/plain; charset=utf-8").header("cache-control", "public, max-age=86400").send(API_ROBOTS_TXT)
+  );
 }
 
 // src/services/campaignTokens.ts
@@ -132150,6 +132168,7 @@ async function buildApp(deps) {
       return reply.code(503).send({ status: "degraded", ...base2, db: "unreachable" });
     }
   });
+  registerRobotsRoute(app);
   registerCatalogRoutes(app, { db: deps.db, rate: deps.rate });
   registerMediaRoutes(app, { db: deps.db });
   const shipping = createTableRateProvider(deps.db);
@@ -132645,7 +132664,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "00665c6f42b41025a160964ef6545ad56a8cd3da" : void 0;
+var sha = true ? "0a01ab5dc096d2fca0504ba9d5ef934e187512bf" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
