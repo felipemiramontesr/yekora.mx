@@ -4,6 +4,17 @@ import { BellRing } from 'lucide-react';
 import type { Locale, Messages } from '@/app/i18n';
 import { EngagementButton } from './EngagementButton';
 
+/** The bell, which fills in when the alert is on. */
+function BellIcon({ on }: Readonly<{ on: boolean }>) {
+  return (
+    <BellRing
+      aria-hidden="true"
+      size={20}
+      fill={on ? 'currentColor' : 'none'}
+    />
+  );
+}
+
 /** Props of {@link StockAlertButton}. */
 interface StockAlertButtonProps {
   /** The product, which is out of stock. */
@@ -43,13 +54,7 @@ export function StockAlertButton({
           full: texts.alertFull,
           error: texts.engagementError,
         }}
-        icon={(on) => (
-          <BellRing
-            aria-hidden="true"
-            size={20}
-            fill={on ? 'currentColor' : 'none'}
-          />
-        )}
+        icon={BellIcon}
       />
     </div>
   );

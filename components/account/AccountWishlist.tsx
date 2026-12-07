@@ -109,7 +109,7 @@ export function AccountWishlist({
     setNote({ slug, text: texts.addedToBag });
   };
 
-  if (phase === 'loading') return <p role="status">{texts.loading}</p>;
+  if (phase === 'loading') return <output>{texts.loading}</output>;
   if (phase === 'failed') {
     return (
       <div className="flex flex-col items-start gap-3">
@@ -159,9 +159,7 @@ export function AccountWishlist({
                 </p>
               )}
               {note?.slug === slug && (
-                <p role="status" className="text-sm">
-                  {note.text}
-                </p>
+                <output className="text-sm">{note.text}</output>
               )}
             </div>
             <div className="flex flex-wrap gap-2">

@@ -4,6 +4,18 @@ import { Heart } from 'lucide-react';
 import type { Locale, Messages } from '@/app/i18n';
 import { EngagementButton } from './EngagementButton';
 
+/** The heart, which fills in when the product is saved. */
+function HeartIcon({ on }: Readonly<{ on: boolean }>) {
+  return (
+    <Heart
+      aria-hidden="true"
+      size={22}
+      className="text-petroleo"
+      fill={on ? 'currentColor' : 'none'}
+    />
+  );
+}
+
 /** Props of {@link WishlistButton}. */
 interface WishlistButtonProps {
   /** The product. */
@@ -45,14 +57,7 @@ export function WishlistButton({
         full: texts.wishFull,
         error: texts.engagementError,
       }}
-      icon={(on) => (
-        <Heart
-          aria-hidden="true"
-          size={22}
-          className="text-petroleo"
-          fill={on ? 'currentColor' : 'none'}
-        />
-      )}
+      icon={HeartIcon}
     />
   );
 }

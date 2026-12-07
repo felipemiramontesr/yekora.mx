@@ -52,7 +52,7 @@ interface EngagementButtonProps {
   /** The words of the control. */
   labels: EngagementLabels;
   /** The icon, which fills in when the control is on. */
-  icon: (on: boolean) => ReactNode;
+  icon: (props: { on: boolean }) => ReactNode;
   /** Whether the name shows as text next to the icon, or only the icon is seen. */
   showText: boolean;
   /** Extra classes of the button (its place in a card). */
@@ -77,7 +77,7 @@ export function EngagementButton({
   productPath,
   locale,
   labels,
-  icon,
+  icon: Icon,
   showText,
   className = '',
 }: Readonly<EngagementButtonProps>) {
@@ -134,16 +134,13 @@ export function EngagementButton({
         onClick={() => void toggle()}
         className={`inline-flex min-h-11 items-center justify-center gap-2 disabled:cursor-wait ${showText ? 'min-w-11 rounded-md border border-petroleo/40 px-4 font-semibold' : 'size-11 rounded-full bg-white/90'} ${className}`}
       >
-        {icon(on)}
+        <Icon on={on} />
         {showText && <span>{name}</span>}
       </button>
       {said !== '' && (
-        <span
-          role="status"
-          className={showText ? 'mt-2 block text-sm' : 'sr-only'}
-        >
+        <output className={showText ? 'mt-2 block text-sm' : 'sr-only'}>
           {said}
-        </span>
+        </output>
       )}
     </>
   );

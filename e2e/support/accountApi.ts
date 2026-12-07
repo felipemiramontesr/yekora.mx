@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Page, Request, Route } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 import {
   PASSWORD_PROBLEMS,
   type PasswordContext,
@@ -2475,6 +2475,13 @@ export async function mockCatalogApi(
  * @param page - Any page of the site.
  */
 export async function openAccountMenu(page: Page): Promise<void> {
+  // The menu has grown past a small screen: the cookie notice, fixed at the bottom, would cover
+  // its last entries, so a person answers it first, as the test does.
+  const notice = page.getByRole('region', { name: 'Aviso de cookies' });
+  if (await notice.isVisible()) {
+    await notice.getByRole('button', { name: 'No acepto' }).click();
+    await expect(notice).toBeHidden();
+  }
   const menu = page.getByRole('banner').locator('details');
   if (await menu.evaluate((element) => !(element as HTMLDetailsElement).open)) {
     await menu.locator('summary').click();
