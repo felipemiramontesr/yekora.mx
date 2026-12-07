@@ -800,6 +800,7 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'returns:confirm',
       'returns:prepare',
       'returns:view',
+      'reviews:moderate',
       'sellers:manage',
       'shipping:manage',
       'users:manage',
@@ -5054,5 +5055,76 @@ describe('the wishlist and the stock alerts on real SQL (migration 029, engageme
       [ANA, ANA]
     );
     expect(Number(left.n)).toBe(0);
+  });
+});
+
+describe('the verified-purchase reviews on real SQL (migration 030, FC 094 F0)', () => {
+  const ANA = 'f0940000-0000-4000-8000-0000000000a1';
+  let productId = 0;
+  let lineId = 0;
+
+  /** One review straight in the table; each argument is what a case changes. */
+  const review = (
+    over: { rating?: number; status?: string; code?: string | null } = {}
+  ) =>
+    db.query(
+      "INSERT INTO product_reviews (product_id, order_item_id, user_id, rating, title, body, display_name, locale, status, rejection_code) VALUES (?, ?, ?, ?, 'Muy buena', 'Cumple lo que promete', 'Ana P.', 'es-MX', ?, ?)",
+      [
+        productId,
+        lineId,
+        ANA,
+        over.rating ?? 5,
+        over.status ?? 'PENDING',
+        over.code ?? null,
+      ]
+    );
+
+  it('keeps one review per order line, inside the stars, the states and the closed rejection codes', async () => {
+    await db.query(
+      "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, 'ana94@example.test', '$argon2id$x', 'Ana Prueba')",
+      [ANA]
+    );
+    await addProduct('ITEST-094-TENT', 'itest-094-tent', 3);
+    [{ id: productId }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE slug = 'itest-094-tent'"
+    );
+    const order = await db.query(
+      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT 'YEK-2026-REV00001', ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev-mail', 256)), UNHEX(SHA2('rev-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      [ANA]
+    );
+    const orderId = (order as unknown as { insertId: number }).insertId;
+    const line = await db.query(
+      "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES (?, ?, 'ITEST-094-TENT', 1, 1000, 1000, 0, 1000)",
+      [orderId, productId]
+    );
+    lineId = (line as unknown as { insertId: number }).insertId;
+
+    await expect(review({ rating: 0 })).rejects.toThrow();
+    await expect(review({ rating: 6 })).rejects.toThrow();
+    await expect(review({ status: 'DELETED' })).rejects.toThrow();
+    // A code only goes with a rejection, and only from the closed catalog.
+    await expect(review({ code: 'SPAM' })).rejects.toThrow();
+    await expect(
+      review({ status: 'REJECTED', code: 'TOO_LOW' })
+    ).rejects.toThrow();
+    await review({ rating: 1 });
+    await expect(review()).rejects.toThrow();
+    const [row] = await db.query<{ status: string; rating: number }>(
+      'SELECT status, rating FROM product_reviews WHERE order_item_id = ?',
+      [lineId]
+    );
+    expect(row).toEqual({ status: 'PENDING', rating: 1 });
+  });
+
+  it('keeps the review as an anonymous one when the account goes, and never lets the purchased line go', async () => {
+    await expect(
+      db.query('DELETE FROM order_items WHERE id = ?', [lineId])
+    ).rejects.toThrow();
+    await db.query('DELETE FROM users WHERE id = ?', [ANA]);
+    const [still] = await db.query<{ n: number; nobody: number }>(
+      'SELECT COUNT(*) AS n, SUM(user_id IS NULL) AS nobody FROM product_reviews WHERE order_item_id = ?',
+      [lineId]
+    );
+    expect([Number(still.n), Number(still.nobody)]).toEqual([1, 1]);
   });
 });

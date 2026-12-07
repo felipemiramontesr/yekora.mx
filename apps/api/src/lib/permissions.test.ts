@@ -24,6 +24,7 @@ const migration023 = migration('023');
 const migration025 = migration('025');
 const migration027 = migration('027');
 const migration028 = migration('028');
+const migration030 = migration('030');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -49,7 +50,8 @@ describe('permission catalog (FC 028)', () => {
           !permission.startsWith('inventory:') &&
           !permission.startsWith('pricing:') &&
           !permission.startsWith('crm:') &&
-          !permission.startsWith('campaigns:')
+          !permission.startsWith('campaigns:') &&
+          permission !== 'reviews:moderate'
       ).sort()
     );
   });
@@ -131,6 +133,14 @@ describe('permission catalog (FC 028)', () => {
     expect(PERMISSIONS).toEqual(
       expect.arrayContaining(['campaigns:read', 'campaigns:write'])
     );
+  });
+
+  it('opens reviews:moderate in migration 030 for owner and admin only, never a rating filter (FC 094 F0)', () => {
+    expect(migration030).toContain("('reviews:moderate', 'reviews', ");
+    expect(migration030).toMatch(
+      /SELECT r\.id, 'reviews:moderate' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
+    );
+    expect(PERMISSIONS).toContain('reviews:moderate');
   });
 
   it('opens the two crm:* in migration 027: read for both staff roles, write for the order staff (FC 087 F0)', () => {

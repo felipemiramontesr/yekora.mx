@@ -411,3 +411,51 @@ describe('028, the email campaigns and their deliveries (FC 088 F0, T2.6)', () =
     );
   });
 });
+
+describe('030, the verified-purchase reviews (FC 094 F0, T2.3)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('030_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('creates one table without ENUM, SET or data changes, and can run twice', () => {
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS product_reviews (');
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+    expect(sql).not.toMatch(/^(UPDATE|DELETE) /m);
+    expect(sql).toContain('INSERT IGNORE INTO permissions');
+  });
+
+  it('types the keys like the tables they point to, and one review per order line', () => {
+    expect(sql).toContain('product_id INT UNSIGNED NOT NULL');
+    expect(sql).toContain('order_item_id INT UNSIGNED NOT NULL');
+    expect(sql).toContain('UNIQUE KEY uq_product_reviews_line (order_item_id)');
+  });
+
+  it('lets a cancelled account go (user_id SET NULL) and never lets a purchased line go (RESTRICT)', () => {
+    expect(sql).toMatch(
+      /fk_product_reviews_user FOREIGN KEY \(user_id\)\s+REFERENCES users \(id\) ON DELETE SET NULL/
+    );
+    expect(sql).toMatch(
+      /fk_product_reviews_line FOREIGN KEY \(order_item_id\)\s+REFERENCES order_items \(id\) ON DELETE RESTRICT/
+    );
+  });
+
+  it('closes the rating, the four states and the five rejection codes in the table itself', () => {
+    expect(sql).toContain('CHECK (rating BETWEEN 1 AND 5)');
+    expect(sql).toContain("'PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'");
+    expect(sql).toContain(
+      "'SPAM', 'OFFENSIVE', 'PERSONAL_DATA', 'OFF_TOPIC', 'OTHER'"
+    );
+  });
+
+  it('drops the table and the permission on the way down', () => {
+    const down = readFileSync('migrations/030_down.sql', 'utf8');
+    expect(down).toContain('DROP TABLE IF EXISTS product_reviews');
+    expect(down).toContain(
+      "DELETE FROM permissions WHERE id = 'reviews:moderate'"
+    );
+  });
+});
