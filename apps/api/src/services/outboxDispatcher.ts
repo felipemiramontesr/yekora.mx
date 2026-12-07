@@ -25,7 +25,7 @@ import { retryDelaySeconds } from '../../../../scripts/lib/outboxValidation';
 import type { MailConfig } from '../config';
 import { decryptTotpSecret } from './authCrypto';
 import { decryptPii } from './checkoutCrypto';
-import { issueUnsubscribeToken } from './campaignTokens';
+import { issueStockAlertToken, issueUnsubscribeToken } from './campaignTokens';
 import {
   type CampaignMail,
   type CampaignMailEvent,
@@ -89,6 +89,9 @@ interface OutboxDispatcher {
 
 /** The queued confirmation of a cancelled account. */
 type CancellationEvent = Extract<MailEvent, { type: 'ACCOUNT_CANCELLED' }>;
+
+/** The alert of a product that is back in stock (FC 093). */
+type StockAlertEvent = Extract<MailEvent, { type: 'STOCK_BACK_IN_STOCK' }>;
 
 /** A due row of `outbox_events`. */
 interface OutboxRow {
@@ -372,7 +375,10 @@ const COPY = {
  */
 function copyOf(
   keys: { totpKey: Buffer; siteUrl: string },
-  event: Exclude<MailEvent, OrderEvent | InvoiceEvent | CancellationEvent>,
+  event: Exclude<
+    MailEvent,
+    OrderEvent | InvoiceEvent | CancellationEvent | StockAlertEvent
+  >,
   locale: MailLocale
 ): Copy {
   switch (event.type) {
@@ -970,13 +976,108 @@ function renderCancellation(
 }
 
 /**
+ * The words of the back-in-stock alert (FC 093, 859_AN §3.2): the product, a link to it and the
+ * note that availability and price are those of the inventory at the moment of buying (LFPC), as
+ * nothing is reserved and no price is frozen.
+ */
+const STOCK_ALERT_COPY = {
+  'es-MX': (name: string, site: string, slug: string): Copy => ({
+    subject: `${name} volvió a estar disponible en YĒKORA`,
+    content: {
+      heading: 'Volvió a estar disponible',
+      paragraphs: [
+        `${name}, que pediste que te avisáramos, ya tiene existencias.`,
+        'La disponibilidad y el precio corresponden al inventario vigente al momento de tu compra.',
+      ],
+      button: { label: 'Ver el producto', url: `${site}/catalogo/${slug}/` },
+    },
+  }),
+  en: (name: string, site: string, slug: string): Copy => ({
+    subject: `${name} is back in stock at YĒKORA`,
+    content: {
+      heading: 'It is back in stock',
+      paragraphs: [
+        `${name}, which you asked us to tell you about, is available again.`,
+        'Availability and price are subject to current inventory at the time of purchase.',
+      ],
+      button: {
+        label: 'View the product',
+        url: `${site}/en/catalog/${slug}/`,
+      },
+    },
+  }),
+} as const;
+
+/**
+ * The message of one back-in-stock alert (FC 093): in the language of the account, with the link
+ * that removes all its alerts at once in the footer and the RFC 8058 headers.
+ */
+async function renderStockAlert(
+  db: Db,
+  keys: { authSecret: Buffer; siteUrl: string; apiUrl: string },
+  event: StockAlertEvent,
+  now: Date
+): Promise<MailMessage> {
+  const to = await emailOf(db, event.userId);
+  const [account] = await db.query<{ preferred_locale: string }>(
+    'SELECT preferred_locale FROM users WHERE id = ?',
+    [event.userId]
+  );
+  const [product] = await db.query<{
+    slug: string;
+    name_es: string;
+    name_en: string | null;
+  }>('SELECT slug, name_es, name_en FROM products WHERE id = ?', [
+    event.productId,
+  ]);
+  if (!product) throw new Error('STOCK_ALERT_PRODUCT_GONE');
+  const locale = pickMailLocale(event.locale, account?.preferred_locale);
+  const name =
+    locale === 'en' ? (product.name_en ?? product.name_es) : product.name_es;
+  const { subject, content } = STOCK_ALERT_COPY[locale](
+    name,
+    keys.siteUrl,
+    product.slug
+  );
+  const token = issueStockAlertToken(keys.authSecret, event.userId, now);
+  const page = locale === 'en' ? '/en/unsubscribe/' : '/desuscribir/';
+  const { html, text } = renderEmail(
+    {
+      ...content,
+      locale,
+      unsubscribeKind: 'stock-alerts',
+      unsubscribeUrl: `${keys.siteUrl}${page}?kind=stock-alerts&token=${token}`,
+    },
+    keys.siteUrl
+  );
+  assertMultipart(html, text);
+  return {
+    to,
+    subject,
+    text,
+    html,
+    headers: {
+      'List-Unsubscribe': `<${keys.apiUrl}/v1/stock-alerts/unsubscribe?token=${token}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
+/**
  * The message of one queued event: both bodies, in one language, addressed to the account's
  * current e-mail.
  */
 async function render(
   db: Db,
-  keys: { totpKey: Buffer; piiKey: Buffer | null; siteUrl: string },
-  row: OutboxRow
+  keys: {
+    totpKey: Buffer;
+    piiKey: Buffer | null;
+    siteUrl: string;
+    authSecret: Buffer;
+    apiUrl: string;
+  },
+  row: OutboxRow,
+  now: Date
 ): Promise<MailMessage> {
   const event = {
     type: row.event_type,
@@ -985,6 +1086,9 @@ async function render(
   if (event.type === 'INVOICE_DELIVERED') return renderInvoice(db, keys, event);
   if (event.type === 'ACCOUNT_CANCELLED')
     return renderCancellation(keys, event);
+  if (event.type === 'STOCK_BACK_IN_STOCK') {
+    return renderStockAlert(db, keys, event, now);
+  }
   if ('orderId' in event) return renderOrder(db, keys, event);
   const to = await emailOf(db, event.userId);
   // FC 067 T1.1: what the event asked for, then the account's preference.
@@ -1122,7 +1226,7 @@ export function createOutboxDispatcher(deps: {
   /** Sends the mail of a row, or does the one thing queued that is not mail. */
   async function carryOut(row: OutboxRow): Promise<void> {
     if (row.event_type !== CUSTOMER_DELETION) {
-      await deps.send(await render(db, deps, row));
+      await deps.send(await render(db, deps, row, deps.now()));
       return;
     }
     if (!deps.forgetCustomer) throw new Error('STRIPE_NOT_CONFIGURED');

@@ -130,6 +130,8 @@ function fakeDb(s: Scenario) {
     ['SELECT r.order_id, r.status', () => (s.prep ? [s.prep] : [])],
     ['SELECT r.order_id, o.order_number', () => (s.begin ? [s.begin] : [])],
     ['SELECT status, restock FROM order_returns', () => [s.fin]],
+    // The alerts of a restocked product (FC 093): no unit was out of stock here.
+    ['SELECT product_id, stock_before', () => []],
     ['SELECT status_id, total_mxn_cents FROM orders', () => [s.orderNow]],
     [
       'SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ? AND processor_refund_id',

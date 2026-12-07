@@ -54,6 +54,8 @@ const OWN_DATA_DELETES: ReadonlySet<string> = new Set([
   'DELETE /v1/account/sessions/:id',
   'DELETE /v1/account/devices',
   'DELETE /v1/account/devices/:id',
+  'DELETE /v1/account/wishlist/:slug',
+  'DELETE /v1/account/stock-alerts/:slug',
 ]);
 
 /** What the session guard may answer before a guarded route runs (lib/guard.ts). */

@@ -133,6 +133,13 @@ export type MailEvent = (
       type: 'ORDER_SHIPPED';
       orderId: number;
     }
+  | {
+      /** A product the account asked about is back in stock (FC 093, K-39). */
+      type: 'STOCK_BACK_IN_STOCK';
+      userId: string;
+      /** `products.id`: its name and link are read when the mail is sent. */
+      productId: number;
+    }
 ) & {
   /** The language the message asks for, if any. */
   locale?: string;

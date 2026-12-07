@@ -209,6 +209,15 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     'SELECT body, created_at FROM customer_notes',
     () => [{ body: 'Prefiere DHL', created_at: WHEN }],
   ],
+  // FC 093: what the person saved and waits for travels in the copy too.
+  [
+    'SELECT p.slug, w.created_at FROM wishlist_items',
+    () => [{ slug: 'tent-2p', created_at: WHEN }],
+  ],
+  [
+    'SELECT p.slug, a.created_at FROM stock_alerts',
+    () => [{ slug: 'lamp-1', created_at: WHEN }],
+  ],
   ['SELECT (EXISTS', () => [{ n: store.staff }]],
   ['SELECT EXISTS (SELECT 1 FROM orders', () => [store.open]],
   [
@@ -410,6 +419,12 @@ describe('the copy of one’s data (FC 080 T1.2, T0.2, T2.4)', () => {
     expect(copy.returns[0]).toMatchObject({ status: 'REFUNDED' });
     expect(copy.crmNotes).toEqual([
       { body: 'Prefiere DHL', createdAt: WHEN.toISOString() },
+    ]);
+    expect(copy.wishlist).toEqual([
+      { slug: 'tent-2p', addedAt: WHEN.toISOString() },
+    ]);
+    expect(copy.stockAlerts).toEqual([
+      { slug: 'lamp-1', addedAt: WHEN.toISOString() },
     ]);
     expect(copy.security).toEqual({
       twoFactorEnabled: true,

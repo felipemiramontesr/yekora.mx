@@ -18,6 +18,7 @@
  */
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
+import { notifyStockAlertsAfterRestock } from './engagement';
 import { lockOrderProducts, recordRefundRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 
@@ -74,6 +75,7 @@ export async function applyRefund(
       [orderId]
     );
     await recordRefundRestock(tx, orderId);
+    await notifyStockAlertsAfterRestock(tx, { orderId });
   }
   await enqueueMail(tx, { type: 'ORDER_REFUNDED', orderId });
   await recordAudit(tx, {

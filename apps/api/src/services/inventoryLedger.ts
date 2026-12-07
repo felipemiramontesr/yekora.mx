@@ -23,6 +23,7 @@ import {
 import { pageOf } from '../lib/keyset';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
+import { notifyStockAlertsIfRestocked } from './engagement';
 
 /** Why a manual movement changed nothing (T1.2), in the order it is judged. */
 export type MovementRefusal =
@@ -186,6 +187,13 @@ export async function recordManualMovement(
     ]
   );
   const { insertId } = inserted as unknown as { insertId: number };
+  await notifyStockAlertsIfRestocked(tx, [
+    {
+      productId: request.productId,
+      previousStock: stockBefore,
+      nextStock: stockAfter,
+    },
+  ]);
   await recordAudit(tx, {
     userId: actor.userId,
     action: 'INVENTORY_MOVEMENT',

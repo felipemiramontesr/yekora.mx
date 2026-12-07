@@ -52,6 +52,7 @@ import {
 } from './routes/orders';
 import { auditTrail } from './services/audit';
 import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
+import { registerEngagementRoutes } from './routes/engagement';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CheckoutDeps } from './services/checkout';
 import type { Db, Transactional } from './services/db';
@@ -280,6 +281,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     auth: deps.config.auth,
     piiKey: deps.config.payments.checkout?.piiKey ?? null,
   });
+  // FC 093: the wishlist and the back-in-stock alerts of the account.
+  registerEngagementRoutes(app, { db: deps.db, now });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
     now,

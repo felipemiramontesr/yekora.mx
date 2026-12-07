@@ -40,6 +40,12 @@ import {
   productSchema,
 } from '../../../lib/api/catalogClient';
 import {
+  engagementListSchema,
+  engagementParams,
+  engagementSavedSchema,
+  stockAlertsUnsubscribedSchema,
+} from '../../../lib/account/engagementTypes';
+import {
   fiscalProfileRequestSchema,
   fiscalProfileSavedSchema,
   fiscalProfileSchema,
@@ -865,6 +871,70 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: cancellationProblemSchema,
       ...SIGNED_IN_REFUSALS,
     },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/wishlist',
+    summary: 'The saved products of the account, newest first (FC 093)',
+    permission: 'account:self',
+    request: {},
+    responses: { 200: engagementListSchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'PUT',
+    path: '/v1/account/wishlist/:slug',
+    summary:
+      'Adds a product to the saved products; asking twice answers the same (FC 093)',
+    permission: 'account:self',
+    request: { params: engagementParams, headers: mutationHeaders },
+    responses: {
+      200: engagementSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/account/wishlist/:slug',
+    summary:
+      'Takes a product out of the saved products; one that was not there is not an error (FC 093)',
+    permission: 'account:self',
+    request: { params: engagementParams, headers: mutationHeaders },
+    responses: { 204: z.null(), 400: problemSchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/stock-alerts',
+    summary: 'The back-in-stock alerts of the account, newest first (FC 093)',
+    permission: 'account:self',
+    request: {},
+    responses: { 200: engagementListSchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'PUT',
+    path: '/v1/account/stock-alerts/:slug',
+    summary:
+      'Adds a product to the back-in-stock alerts; asking twice answers the same (FC 093)',
+    permission: 'account:self',
+    request: { params: engagementParams, headers: mutationHeaders },
+    responses: {
+      200: engagementSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/account/stock-alerts/:slug',
+    summary:
+      'Takes a product out of the back-in-stock alerts; one that was not there is not an error (FC 093)',
+    permission: 'account:self',
+    request: { params: engagementParams, headers: mutationHeaders },
+    responses: { 204: z.null(), 400: problemSchema, ...SIGNED_IN_REFUSALS },
   },
   {
     method: 'GET',
@@ -1888,6 +1958,20 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: { query: z.object({ token: z.string().optional() }) },
     responses: {
       200: unsubscribeResultSchema,
+      400: problemSchema,
+      429: problemSchema,
+      503: problemSchema,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/stock-alerts/unsubscribe',
+    summary:
+      'One-click unsubscribe from back-in-stock alerts (RFC 8058) with the signed token of the mail, from the query, a form or JSON (30/min per IP)',
+    permission: 'public',
+    request: { query: z.object({ token: z.string().optional() }) },
+    responses: {
+      200: stockAlertsUnsubscribedSchema,
       400: problemSchema,
       429: problemSchema,
       503: problemSchema,

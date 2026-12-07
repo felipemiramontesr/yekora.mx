@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { encryptTotpSecret } from './authCrypto';
-import { readUnsubscribeToken } from './campaignTokens';
+import { readStockAlertToken, readUnsubscribeToken } from './campaignTokens';
 import { encryptPii } from './checkoutCrypto';
 import type { Db, Transactional } from './db';
 import { createOutboxDispatcher, smtpSender } from './outboxDispatcher';
@@ -1484,5 +1484,91 @@ describe('campaign mail (FC 088 T2.2)', () => {
     const closed = ran('UPDATE email_campaign_deliveries');
     expect(closed).toHaveLength(1);
     expect(closed[0].params.slice(0, 3)).toEqual(['FAILED', null, 2]);
+  });
+});
+
+describe('back-in-stock mail (FC 093)', () => {
+  const CUSTOMER = 'c0000000-0000-4000-8000-000000000002';
+  const alertRow = (over: Record<string, unknown> = {}) =>
+    row(1, {
+      event_type: 'STOCK_BACK_IN_STOCK',
+      payload: JSON.stringify({ userId: CUSTOMER, productId: 7 }),
+      ...over,
+    });
+
+  /** A database with one waiting alert: the account and the product it asked about. */
+  function alertDb(
+    locale: string,
+    product: Record<string, unknown> | null,
+    runs = [[alertRow()]]
+  ) {
+    const queue = [...runs];
+    return {
+      async query(text: string) {
+        if (text.startsWith('SELECT id, event_type'))
+          return queue.shift() ?? [];
+        if (text.startsWith("UPDATE outbox_events SET status = 'PROCESSING'"))
+          return { affectedRows: 1 };
+        if (text.startsWith('SELECT email FROM users'))
+          return [{ email: 'ana@example.test' }];
+        if (text.startsWith('SELECT preferred_locale FROM users'))
+          return [{ preferred_locale: locale }];
+        if (text.startsWith('SELECT slug, name_es, name_en FROM products'))
+          return product === null ? [] : [product];
+        return [];
+      },
+    } as unknown as Db & Transactional;
+  }
+
+  const TENT = { slug: 'tent-2p', name_es: 'Tienda 2P', name_en: 'Tent 2P' };
+
+  it('tells the account in Spanish, links the product and carries its own unsubscribe', async () => {
+    const { outbox, send } = dispatcher(alertDb('es-MX', TENT));
+    outbox.kick();
+    await outbox.drain();
+    const message = send.mock.calls[0][0] as Message & {
+      headers: Record<string, string>;
+    };
+    expect(message.subject).toBe(
+      'Tienda 2P volvió a estar disponible en YĒKORA'
+    );
+    expect(message.text).toContain('https://yekora.mx/catalogo/tent-2p/');
+    expect(message.text).toContain(
+      'La disponibilidad y el precio corresponden al inventario vigente al momento de tu compra.'
+    );
+    const token = /token=([^>&\s"]+)/.exec(
+      message.headers['List-Unsubscribe']
+    )?.[1] as string;
+    expect(message.headers).toEqual({
+      'List-Unsubscribe': `<https://apiv1.yekora.mx/v1/stock-alerts/unsubscribe?token=${token}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+    expect(readStockAlertToken(KEY, token, NOW)).toEqual({ userId: CUSTOMER });
+    expect(message.text).toContain(
+      `https://yekora.mx/desuscribir/?kind=stock-alerts&token=${token}`
+    );
+    expect(message.text).toContain('Dejar de recibir avisos de disponibilidad');
+  });
+
+  it('writes English with the English page, and falls back to the Spanish name when there is none', async () => {
+    const { outbox, send } = dispatcher(
+      alertDb('en', { ...TENT, name_en: null })
+    );
+    outbox.kick();
+    await outbox.drain();
+    const message = send.mock.calls[0][0];
+    expect(message.subject).toBe('Tienda 2P is back in stock at YĒKORA');
+    expect(message.text).toContain('https://yekora.mx/en/catalog/tent-2p/');
+    expect(message.text).toContain(
+      'https://yekora.mx/en/unsubscribe/?kind=stock-alerts'
+    );
+    expect(message.text).toContain('Stop receiving back-in-stock alerts');
+  });
+
+  it('fails, to be retried, when the product no longer exists', async () => {
+    const { outbox, send } = dispatcher(alertDb('es-MX', null));
+    outbox.kick();
+    await outbox.drain();
+    expect(send).not.toHaveBeenCalled();
   });
 });

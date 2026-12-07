@@ -794,6 +794,8 @@ function answerPrivacy(route: Route, privacy: Privacy, security: E2eSecurity) {
       returns: [],
       invoices: [],
       crmNotes: [],
+      wishlist: [],
+      stockAlerts: [],
       security: {
         twoFactorEnabled: security.twoFactor,
         openSessions: security.sessions.length,

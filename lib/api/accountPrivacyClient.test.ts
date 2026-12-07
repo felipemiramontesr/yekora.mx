@@ -35,6 +35,8 @@ const COPY = {
   returns: [],
   invoices: [],
   crmNotes: [],
+  wishlist: [],
+  stockAlerts: [],
   security: {
     twoFactorEnabled: false,
     openSessions: 1,

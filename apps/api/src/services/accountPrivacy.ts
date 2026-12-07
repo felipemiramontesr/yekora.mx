@@ -18,6 +18,7 @@ import { listAddresses } from './accountAddresses';
 import { listDevices, listSessions } from './accountSecurity';
 import { decryptPii } from './checkoutCrypto';
 import type { Db, TxQuery } from './db';
+import { listStockAlerts, listWishlist } from './engagement';
 import { readFiscalProfile } from './fiscalProfiles';
 import { totpOf } from './identity';
 
@@ -318,6 +319,8 @@ export async function exportAccount(
     returns: await returnsOf(db, userId),
     invoices: await invoicesOf(db, key, userId),
     crmNotes: await crmNotesOf(db, userId),
+    wishlist: await listWishlist(db, userId),
+    stockAlerts: await listStockAlerts(db, userId),
     security: {
       twoFactorEnabled: totp?.enabled ?? false,
       openSessions: sessions.length,

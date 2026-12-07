@@ -177,6 +177,15 @@ import {
   unsubscribe,
 } from './services/campaigns';
 import { readUnsubscribeToken } from './services/campaignTokens';
+import {
+  addStockAlert,
+  addWishlistItem,
+  listStockAlerts,
+  listWishlist,
+  removeAllStockAlerts,
+  removeStockAlert,
+  removeWishlistItem,
+} from './services/engagement';
 
 // Refuse any other database: this suite writes products, orders and payments.
 const DB_NAME = process.env.DB_NAME;
@@ -4908,5 +4917,142 @@ describe('the campaigns on real SQL (migration 028, campaigns.ts, FC 088 F1)', (
       ['SENT']
     );
     expect(Number(unlinked.n)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('the wishlist and the stock alerts on real SQL (migration 029, engagement.ts, FC 093)', () => {
+  const ANA = 'f0930000-0000-4000-8000-0000000000a1';
+  const BETO = 'f0930000-0000-4000-8000-0000000000a2';
+  const GONE = 'f0930000-0000-4000-8000-0000000000a3';
+  let tentId = 0;
+  let lampId = 0;
+
+  const alertsOf = async (userId: string) =>
+    db.query<{ notified_at: Date | null }>(
+      'SELECT notified_at FROM stock_alerts WHERE user_id = ? AND product_id = ?',
+      [userId, tentId]
+    );
+  const mailsOf = async (userId: string) =>
+    Number(
+      (
+        await db.query<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM outbox_events WHERE event_type = 'STOCK_BACK_IN_STOCK' AND JSON_EXTRACT(payload, '$.userId') = ?",
+          [userId]
+        )
+      )[0].n
+    );
+
+  it('keeps one row per pair, counts the caps and lists only active products', async () => {
+    for (const [id, email] of [
+      [ANA, 'ana93@example.test'],
+      [BETO, 'beto93@example.test'],
+      [GONE, 'gone93@example.test'],
+    ]) {
+      await db.query(
+        "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, '$argon2id$x', 'Prueba')",
+        [id, email]
+      );
+    }
+    await addProduct('ITEST-093-TENT', 'itest-093-tent', 0);
+    await addProduct('ITEST-093-LAMP', 'itest-093-lamp', 4);
+    const ids = await db.query<{ id: number; slug: string }>(
+      "SELECT id, slug FROM products WHERE slug IN ('itest-093-tent', 'itest-093-lamp')"
+    );
+    tentId = ids.find((row) => row.slug === 'itest-093-tent')?.id as number;
+    lampId = ids.find((row) => row.slug === 'itest-093-lamp')?.id as number;
+
+    const add = (user: string, slug: string, kind: 'w' | 'a') =>
+      db.transaction((tx) =>
+        kind === 'w'
+          ? addWishlistItem(tx, user, slug)
+          : addStockAlert(tx, user, slug)
+      );
+    await expect(add(ANA, 'itest-093-tent', 'w')).resolves.toBe(
+      'ENGAGEMENT_WRITE_ALLOWED'
+    );
+    await expect(add(ANA, 'itest-093-tent', 'w')).resolves.toBe(
+      'ENGAGEMENT_WRITE_ALLOWED'
+    );
+    await expect(add(ANA, 'itest-093-lamp', 'w')).resolves.toBe(
+      'ENGAGEMENT_WRITE_ALLOWED'
+    );
+    await expect(add(ANA, 'nope-093', 'w')).resolves.toBe('PRODUCT_NOT_FOUND');
+    expect((await listWishlist(db, ANA)).map((item) => item.slug)).toEqual([
+      'itest-093-lamp',
+      'itest-093-tent',
+    ]);
+    // An alert only on a product with no units.
+    await expect(add(ANA, 'itest-093-lamp', 'a')).resolves.toBe(
+      'ENGAGEMENT_PRODUCT_INELIGIBLE'
+    );
+    await expect(add(ANA, 'itest-093-tent', 'a')).resolves.toBe(
+      'ENGAGEMENT_WRITE_ALLOWED'
+    );
+    await expect(add(ANA, 'itest-093-tent', 'a')).resolves.toBe(
+      'ENGAGEMENT_WRITE_ALLOWED'
+    );
+    expect(await listStockAlerts(db, ANA)).toHaveLength(1);
+    // A retired product leaves the lists but its row stays.
+    await db.query('UPDATE products SET is_active = 0 WHERE id = ?', [lampId]);
+    expect(await listWishlist(db, ANA)).toHaveLength(1);
+    await db.query('UPDATE products SET is_active = 1 WHERE id = ?', [lampId]);
+    await db.transaction((tx) => removeWishlistItem(tx, ANA, 'itest-093-lamp'));
+    await db.transaction((tx) => removeWishlistItem(tx, ANA, 'itest-093-lamp'));
+    expect(await listWishlist(db, ANA)).toHaveLength(1);
+  });
+
+  it('answers a restock once, only to active accounts, and lets a new alert wait again', async () => {
+    const actorId = await anyUserId();
+    await db.transaction((tx) => addStockAlert(tx, BETO, 'itest-093-tent'));
+    await db.transaction((tx) => addStockAlert(tx, GONE, 'itest-093-tent'));
+    await db.query('UPDATE users SET is_active = 0 WHERE id = ?', [GONE]);
+    const stockIn = (quantityDelta: number) =>
+      db.transaction((tx) =>
+        recordManualMovement(
+          tx,
+          {
+            productId: tentId,
+            movementType: quantityDelta > 0 ? 'STOCK_IN' : 'SHRINKAGE',
+            quantityDelta,
+            reason: 'Conteo de la suite 093',
+          },
+          { userId: actorId, ip: null }
+        )
+      );
+    await stockIn(5);
+    expect(await mailsOf(ANA)).toBe(1);
+    expect(await mailsOf(BETO)).toBe(1);
+    expect(await mailsOf(GONE)).toBe(0);
+    expect((await alertsOf(ANA))[0].notified_at).not.toBeNull();
+    // A second entry with units already on the shelf answers nobody again.
+    await stockIn(3);
+    expect(await mailsOf(ANA)).toBe(1);
+    // Out of stock again and a new alert: it waits again and is answered once more.
+    await stockIn(-8);
+    await db.transaction((tx) => addStockAlert(tx, ANA, 'itest-093-tent'));
+    expect((await alertsOf(ANA))[0].notified_at).toBeNull();
+    await stockIn(2);
+    expect(await mailsOf(ANA)).toBe(2);
+  });
+
+  it('removes one alert or all of them, and the copy and the cancellation carry them', async () => {
+    // The tent ran out again, so an alert can be asked once more.
+    await db.query('UPDATE products SET stock = 0 WHERE id = ?', [tentId]);
+    await db.transaction((tx) => addStockAlert(tx, BETO, 'itest-093-tent'));
+    const copy = await exportAccount(db, Buffer.alloc(32, 7), BETO, new Date());
+    expect(copy.stockAlerts.map((item) => item.slug)).toEqual([
+      'itest-093-tent',
+    ]);
+    await db.transaction((tx) => removeStockAlert(tx, BETO, 'itest-093-tent'));
+    expect(await listStockAlerts(db, BETO)).toEqual([]);
+    await db.transaction((tx) => addStockAlert(tx, BETO, 'itest-093-tent'));
+    await db.transaction((tx) => removeAllStockAlerts(tx, BETO));
+    expect(await alertsOf(BETO)).toEqual([]);
+    await db.transaction((tx) => deleteAccount(tx, ANA));
+    const [left] = await db.query<{ n: number }>(
+      'SELECT (SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?) + (SELECT COUNT(*) FROM stock_alerts WHERE user_id = ?) AS n',
+      [ANA, ANA]
+    );
+    expect(Number(left.n)).toBe(0);
   });
 });

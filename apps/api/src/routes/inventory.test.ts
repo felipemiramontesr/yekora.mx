@@ -73,6 +73,9 @@ const INVENTORY = [
   // FC 079: the open sessions and the remembered devices of the account.
   '├── /v1/account/sessions (GET, HEAD, DELETE)',
   '│   └── /:id (DELETE)',
+  // FC 093: the alerts of the account.
+  '├── /v1/account/stock-alerts (GET, HEAD)',
+  '│   └── /:slug (PUT, DELETE)',
   // FC 079: the second factor of the account.
   '├── /v1/account/2fa (GET, HEAD)',
   '│   ├── /totp/setup (POST)',
@@ -81,6 +84,9 @@ const INVENTORY = [
   '│   └── /backup-codes/regenerate (POST)',
   '├── /v1/account/devices (GET, HEAD, DELETE)',
   '│   └── /:id (DELETE)',
+  // FC 093: the wishlist of the account.
+  '├── /v1/account/wishlist (GET, HEAD)',
+  '│   └── /:slug (PUT, DELETE)',
   // FC 072: the staff of the panel; FC 079: the owner's recovery of a customer's second factor.
   // Fastify prints the branch where its first route was registered.
   '├── /v1/admin/users (GET, HEAD, POST)',
@@ -172,7 +178,9 @@ const INVENTORY = [
   '├── * (OPTIONS)',
   // FC 012: payment notifications, accepted only with the processor's signature.
   '├── /v1/webhooks/stripe (POST)',
-  '└── /v1/webhooks/mercadopago (POST)',
+  '├── /v1/webhooks/mercadopago (POST)',
+  // FC 093: the one-click unsubscribe of the back-in-stock alerts.
+  '└── /v1/stock-alerts/unsubscribe (POST)',
   '',
 ].join('\n');
 

@@ -29,6 +29,7 @@ import { recordAudit } from './audit';
 import type { ProcessorCode } from './checkout';
 import type { Db, Transactional, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
+import { notifyStockAlertsAfterRestock } from './engagement';
 import { lockOrderProducts, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
@@ -649,6 +650,7 @@ async function finishRefund(
       orderId: intent.orderId,
       actorId: confirmer.userId,
     });
+    await notifyStockAlertsAfterRestock(tx, { returnId: intent.returnId });
   }
   const [order] = await tx.query<{
     status_id: number;

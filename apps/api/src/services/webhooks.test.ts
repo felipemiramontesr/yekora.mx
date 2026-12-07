@@ -63,6 +63,8 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
   };
   const sql: string[] = [];
   const handlers: [string, (p: unknown[]) => unknown][] = [
+    // FC 093: the alerts of a restocked product; none of these units was out of stock.
+    ['SELECT product_id, stock_before', () => []],
     // FC 085 T2.3: a paid order spends its coupon's use (none in these orders).
     [
       "UPDATE coupon_redemptions SET status = 'COMMITTED'",

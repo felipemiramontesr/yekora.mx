@@ -11,12 +11,17 @@
  *
  * @module
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
-import { readUnsubscribeToken } from '../services/campaignTokens';
+import { stockAlertsUnsubscribedSchema } from '../../../../lib/account/engagementTypes';
+import {
+  readStockAlertToken,
+  readUnsubscribeToken,
+} from '../services/campaignTokens';
 import { unsubscribe } from '../services/campaigns';
-import type { Db, Transactional } from '../services/db';
+import type { Db, Transactional, TxQuery } from '../services/db';
+import { removeAllStockAlerts } from '../services/engagement';
 
 /** Dependencies of the unsubscribe. */
 interface CampaignsPublicDeps {
@@ -55,30 +60,50 @@ export async function registerCampaignsPublicRoutes(
       (_request, body, parsed) =>
         parsed(null, Object.fromEntries(new URLSearchParams(body as string)))
     );
-    scope.post('/v1/campaigns/unsubscribe', LIMIT, async (request, reply) => {
-      const fail = (status: number, title: string, code: string) =>
-        reply
-          .code(status)
-          .type(PROBLEM_TYPE)
-          .send(problem(status, title, code));
-      if (deps.authSecret === null) {
-        return fail(503, 'Service unavailable', 'SERVICE_UNAVAILABLE');
-      }
-      const query = carrier.safeParse(request.query);
-      const body = carrier.safeParse(request.body ?? {});
-      const token =
-        (query.success ? query.data.token : undefined) ??
-        (body.success ? body.data.token : undefined) ??
-        '';
-      const verdict = readUnsubscribeToken(deps.authSecret, token, deps.now());
-      if (typeof verdict === 'string') {
-        return fail(400, 'Invalid unsubscribe link', verdict);
-      }
-      await deps.db.transaction((tx) =>
-        unsubscribe(tx, verdict.userId, request.ip)
-      );
-      return { unsubscribed: true };
-    });
+    /** The one-click unsubscribe of one kind of token: what it reads and what it undoes. */
+    const oneClick =
+      (
+        read: typeof readUnsubscribeToken,
+        undo: (tx: TxQuery, userId: string, ip: string) => Promise<unknown>,
+        answer: unknown
+      ) =>
+      async (request: FastifyRequest, reply: FastifyReply) => {
+        const fail = (status: number, title: string, code: string) =>
+          reply
+            .code(status)
+            .type(PROBLEM_TYPE)
+            .send(problem(status, title, code));
+        if (deps.authSecret === null) {
+          return fail(503, 'Service unavailable', 'SERVICE_UNAVAILABLE');
+        }
+        const query = carrier.safeParse(request.query);
+        const body = carrier.safeParse(request.body ?? {});
+        const token =
+          (query.success ? query.data.token : undefined) ??
+          (body.success ? body.data.token : undefined) ??
+          '';
+        const verdict = read(deps.authSecret, token, deps.now());
+        if (typeof verdict === 'string') {
+          return fail(400, 'Invalid unsubscribe link', verdict);
+        }
+        await deps.db.transaction((tx) => undo(tx, verdict.userId, request.ip));
+        return answer;
+      };
+    scope.post(
+      '/v1/campaigns/unsubscribe',
+      LIMIT,
+      oneClick(readUnsubscribeToken, unsubscribe, { unsubscribed: true })
+    );
+    // FC 093: the alerts have their own token and their own switch, apart from the marketing one.
+    scope.post(
+      '/v1/stock-alerts/unsubscribe',
+      LIMIT,
+      oneClick(
+        readStockAlertToken,
+        removeAllStockAlerts,
+        stockAlertsUnsubscribedSchema.parse({ unsubscribed: true })
+      )
+    );
     done();
   });
 }

@@ -5,7 +5,12 @@
  */
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { issueUnsubscribeToken, readUnsubscribeToken } from './campaignTokens';
+import {
+  issueStockAlertToken,
+  issueUnsubscribeToken,
+  readStockAlertToken,
+  readUnsubscribeToken,
+} from './campaignTokens';
 
 const SECRET = Buffer.alloc(32, 7);
 const USER = '0a1b2c3d-0000-4000-8000-000000000001';
@@ -68,5 +73,39 @@ describe('the campaign unsubscribe token (FC 088 T1.3)', () => {
     expect(
       readUnsubscribeToken(SECRET, token, new Date(NOW.getTime() + 1000))
     ).toBe('UNSUBSCRIBE_TOKEN_EXPIRED');
+  });
+});
+
+describe('the stock-alert unsubscribe token (FC 093)', () => {
+  it('has its own tag and reads back', () => {
+    const token = issueStockAlertToken(SECRET, USER, NOW);
+    expect(token.startsWith(`sa1.${USER}.`)).toBe(true);
+    expect(readStockAlertToken(SECRET, token, NOW)).toEqual({ userId: USER });
+  });
+
+  it('never opens the other kind, in either direction', () => {
+    const alert = issueStockAlertToken(SECRET, USER, NOW);
+    const campaign = issueUnsubscribeToken(SECRET, USER, NOW);
+    expect(readUnsubscribeToken(SECRET, alert, NOW)).toBe(
+      'UNSUBSCRIBE_TOKEN_INVALID'
+    );
+    expect(readStockAlertToken(SECRET, campaign, NOW)).toBe(
+      'UNSUBSCRIBE_TOKEN_INVALID'
+    );
+    // Even with the tag renamed, the mac of another domain does not verify.
+    expect(
+      readStockAlertToken(SECRET, campaign.replace('v1.', 'sa1.'), NOW)
+    ).toBe('UNSUBSCRIBE_TOKEN_INVALID');
+  });
+
+  it('expires after 90 days like the other kind', () => {
+    const token = issueStockAlertToken(
+      SECRET,
+      USER,
+      new Date(NOW.getTime() - 91 * DAY_MS)
+    );
+    expect(readStockAlertToken(SECRET, token, NOW)).toBe(
+      'UNSUBSCRIBE_TOKEN_EXPIRED'
+    );
   });
 });

@@ -44,6 +44,7 @@ describe('applyRefund', () => {
       'SELECT p.id',
       'UPDATE products',
       'INSERT INTO',
+      'SELECT product_id,',
       'INSERT INTO',
       'INSERT INTO',
     ]);
@@ -53,10 +54,11 @@ describe('applyRefund', () => {
     expect(sql[2].text).toContain('p.stock = p.stock + i.quantity');
     expect(sql[3].text).toContain("'ORDER_REFUND_RESTOCK'");
     expect(sql[3].params).toEqual([7]);
-    expect(sql[5].params[0]).toBeNull();
-    expect(sql[5].params[1]).toBe('ORDER_REFUNDED');
-    expect(sql[5].params[3]).toBe('YEK-2026-AB12CD34');
-    expect(sql[5].params[5]).toContain('"restocked":true');
+    expect(sql[4].params).toEqual([7]);
+    expect(sql[6].params[0]).toBeNull();
+    expect(sql[6].params[1]).toBe('ORDER_REFUNDED');
+    expect(sql[6].params[3]).toBe('YEK-2026-AB12CD34');
+    expect(sql[6].params[5]).toContain('"restocked":true');
   });
 
   it('with the units gone: no stock statement at all', async () => {

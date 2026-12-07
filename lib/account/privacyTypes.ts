@@ -43,6 +43,9 @@ export const privacyExportSchema = z.object({
   invoices: z.array(row),
   /** What the staff wrote about the person, without who wrote it (FC 087 T2.3). */
   crmNotes: z.array(z.object({ body: z.string(), createdAt: z.string() })),
+  /** The products the person saved and the ones they wait for (FC 093), by slug. */
+  wishlist: z.array(z.object({ slug: z.string(), addedAt: z.string() })),
+  stockAlerts: z.array(z.object({ slug: z.string(), addedAt: z.string() })),
   security: z.object({
     twoFactorEnabled: z.boolean(),
     openSessions: z.number().int(),
