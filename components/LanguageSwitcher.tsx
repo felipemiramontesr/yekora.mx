@@ -2,6 +2,9 @@
 
 import { usePathname } from 'next/navigation';
 import { locales, type Locale, type Messages } from '@/app/i18n';
+import { getHeaderUser } from '@/lib/account/headerSession';
+import { updateProfile } from '@/lib/api/accountDataClient';
+import { writeLocaleCookie } from '@/lib/i18n/localePreference';
 import { prefetchPage } from '@/lib/navigation/prefetchPage';
 import { routeFor, translatePath } from '@/lib/routes';
 
@@ -11,6 +14,20 @@ interface LanguageSwitcherProps {
   locale: Locale;
   /** Localized navigation label, language codes and names. */
   messages: Messages['languageSwitcher'];
+}
+
+/**
+ * Remembers the language the person chose (FC 092 T2.2): the cookie at once and, with a signed-in
+ * account, the language of the account too, so the two never disagree. The request is kept alive
+ * past the page change and its failure never stops the navigation. The profile route changes the
+ * language on its own (FC 092 F1b), so it is saved for every account, with a phone or without.
+ */
+function rememberLocale(target: Locale): void {
+  writeLocaleCookie(target);
+  if (getHeaderUser() === null) return;
+  void updateProfile({ preferredLocale: target }, (input, init) =>
+    fetch(input, { ...init, keepalive: true })
+  );
 }
 
 /**
@@ -47,6 +64,9 @@ export function LanguageSwitcher({
             onPointerEnter={target === locale ? undefined : warm(href)}
             onFocus={target === locale ? undefined : warm(href)}
             onTouchStart={target === locale ? undefined : warm(href)}
+            onClick={
+              target === locale ? undefined : () => rememberLocale(target)
+            }
             hrefLang={target}
             lang={target}
             aria-label={`${messages.codes[target]}, ${messages.names[target]}`}

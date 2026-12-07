@@ -26,6 +26,7 @@ import {
   verify,
 } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
+import { writeLocaleCookie } from '@/lib/i18n/localePreference';
 import { routeFor } from '@/lib/routes';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
@@ -244,6 +245,8 @@ export function RegisterForm({
     });
     setBusy(false);
     if (result.ok) {
+      // FC 092 T2.2: the language chosen at sign-up is the one the site remembers.
+      writeLocaleCookie(preferredLocale);
       onRegistered(email.trim());
       return;
     }

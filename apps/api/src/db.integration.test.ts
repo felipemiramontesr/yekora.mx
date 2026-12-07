@@ -2551,6 +2551,31 @@ describe('the language of the mail on real SQL (migration 015, identity.ts, acco
     expect(await read()).toBe('es-MX');
   });
 
+  it('FC 092 F1b · changes the language alone, with no phone, and leaves the name and the phone as they were', async () => {
+    const { id } = await signUp('lang-alone@example.test', 'es-MX');
+    const [before] = await db.query<{ full_name: string }>(
+      'SELECT full_name FROM users WHERE id = ?',
+      [id]
+    );
+    const name = await db.transaction((tx) =>
+      updateProfile(tx, KEY_PII, id, { preferredLocale: 'en' })
+    );
+    expect(name).toBe(before.full_name);
+    const [after] = await db.query<{
+      preferred_locale: string;
+      phone_enc: Buffer | null;
+    }>('SELECT preferred_locale, phone_enc FROM users WHERE id = ?', [id]);
+    expect(after.preferred_locale).toBe('en');
+    expect(after.phone_enc).toBeNull();
+    await db.transaction((tx) =>
+      updateProfile(tx, KEY_PII, id, { phone: '4929421780' })
+    );
+    await db.transaction((tx) =>
+      updateProfile(tx, KEY_PII, id, { fullName: 'Solo Nombre' })
+    );
+    expect((await accountDelivery(db, KEY_PII, id)).phone).toBe('4929421780');
+  });
+
   it('stores the language of every order the suite made, never outside the catalog (T2.4)', async () => {
     const [outside] = await db.query<{ n: number }>(
       "SELECT COUNT(*) AS n FROM orders WHERE locale NOT IN ('es-MX', 'en')"

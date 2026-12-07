@@ -31,7 +31,10 @@ beforeEach(async () => {
   await syncHeaderUser();
 });
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  document.cookie = 'yekora_locale=; Max-Age=0; Path=/';
+});
 
 describe('header session (FC 047 T1.1, T2.3)', () => {
   it('asks the API nothing without a hint, and knows no one', async () => {
@@ -65,6 +68,27 @@ describe('header session (FC 047 T1.1, T2.3)', () => {
     expect(kept).not.toContain('98000');
     await signOutFromHeader();
     expect(sessionStorage.getItem('yekora_session_cache_v1')).toBeNull();
+  });
+
+  it('makes the cookie follow the language of the account, and keeps it on sign-out (FC 092 T2.2)', async () => {
+    saveSessionFirstName('Old');
+    document.cookie = 'yekora_locale=es-MX; Path=/';
+    api.me.mockResolvedValue({
+      ok: true,
+      data: { ...USER, preferredLocale: 'en' },
+    } as never);
+    await syncHeaderUser();
+    expect(document.cookie).toContain('yekora_locale=en');
+    await signOutFromHeader();
+    expect(document.cookie).toContain('yekora_locale=en');
+  });
+
+  it('leaves the cookie alone when the account has no language yet', async () => {
+    saveSessionFirstName('Old');
+    document.cookie = 'yekora_locale=es-MX; Path=/';
+    api.me.mockResolvedValue(ok());
+    await syncHeaderUser();
+    expect(document.cookie).toContain('yekora_locale=es-MX');
   });
 
   it('asks once at a time, so two controls never ask twice', async () => {

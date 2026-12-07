@@ -3526,7 +3526,6 @@
                     "enum": ["es-MX", "en"]
                   }
                 },
-                "required": ["fullName", "phone"],
                 "additionalProperties": false
               }
             }

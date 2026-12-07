@@ -21,13 +21,19 @@ import { preferredLocaleSchema } from './authTypes';
 /** The most addresses an account keeps (Ω, 2026-11-15). */
 export const MAX_USER_ADDRESSES = 5;
 
-/** Body of `PATCH /v1/account/profile`: the e-mail is the account's identifier and never changes. */
-export const profileUpdateRequestSchema = z.strictObject({
-  fullName: z.string().trim().min(2).max(150),
-  phone: customerSchema.shape.phone,
-  /** The language of the account's mail (FC 067 T1.2); left as it is when absent. */
-  preferredLocale: preferredLocaleSchema.optional(),
-});
+/**
+ * Body of `PATCH /v1/account/profile`: the e-mail is the account's identifier and never changes.
+ * The change is partial (FC 092 F1b): each field is optional and a field left out stays as it was,
+ * but at least one must come, so an empty body is refused.
+ */
+export const profileUpdateRequestSchema = z
+  .strictObject({
+    fullName: z.string().trim().min(2).max(150).optional(),
+    phone: customerSchema.shape.phone.optional(),
+    /** The language of the account's mail and of the site (FC 067 T1.2, FC 092). */
+    preferredLocale: preferredLocaleSchema.optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0);
 
 /**
  * Answer of `PATCH /v1/account/profile`: the name and the language, never the phone (T1.1). The

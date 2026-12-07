@@ -9,6 +9,10 @@ export default defineConfig({
     // Server Components run in node; Client Component tests opt into
     // jsdom per file with `// @vitest-environment jsdom`.
     environment: 'node',
+    // The pre-commit hook runs the whole suite on a busy laptop: a cold import of Fastify or of a
+    // large view can pass the default 5 s without anything being wrong. 30 s is the bound the
+    // real-SQL suites already use (vitest.db.config.ts).
+    testTimeout: 30_000,
     // `next build` inlines this flag from `trailingSlash: true` (next.config.ts); without it,
     // next/link drops the final `/` that every route of the static export ends in (FC 043 T2.3).
     env: { __NEXT_TRAILING_SLASH: 'true' },

@@ -15,6 +15,7 @@ import {
 } from '@/lib/account/addressTypes';
 import type { MeResponse } from '@/lib/account/authTypes';
 import { syncHeaderUser } from '@/lib/account/headerSession';
+import { writeLocaleCookie } from '@/lib/i18n/localePreference';
 import {
   type AccountDataFailure,
   createAddress,
@@ -195,6 +196,8 @@ function ProfileForm({
     setBusy(true);
     const result = await updateProfile(parsed.data);
     setBusy(false);
+    // FC 092 T2.2: the language just saved is the one the site remembers.
+    if (result.ok) writeLocaleCookie(preferredLocale);
     onSaved(
       result.ok
         ? { kind: 'ok', text: t.saved }

@@ -112,7 +112,7 @@
           "title": "Datos personales que tratamos",
           "paragraphs": [
             "Si compras en el sitio, te pedimos tu nombre completo, correo electrónico, teléfono y dirección de entrega, y tu consentimiento expreso con una casilla antes de pagar. No te pedimos datos sensibles. Los datos de tu tarjeta o de tu cuenta los capturas directamente en la página de Stripe o de Mercado Pago y nunca llegan a YĒKORA.",
-            "Al navegar, tu navegador envía datos técnicos (como la dirección IP y el tipo de navegador) que el servidor de alojamiento registra por seguridad. Además usamos dos cookies técnicas propias, descritas en la Política de cookies.",
+            "Al navegar, tu navegador envía datos técnicos (como la dirección IP y el tipo de navegador) que el servidor de alojamiento registra por seguridad. Además usamos cookies técnicas propias (de preferencias del navegador y, si inicias sesión, de sesión y seguridad de cuenta), descritas en la Política de cookies.",
             "Si tienes una cuenta y decides guardar una tarjeta, Stripe, Inc. la conserva a tu nombre mediante tokenización; YĒKORA guarda solo un identificador opaco de tu cliente en Stripe y le consulta la marca, los últimos cuatro dígitos y el vencimiento únicamente para mostrártelos. YĒKORA no recibe, procesa ni conserva el número completo de tu tarjeta ni su código de seguridad."
           ]
         },
@@ -193,7 +193,7 @@
         {
           "title": "Cookies que usamos",
           "paragraphs": [
-            "Solo usamos cookies técnicas propias, necesarias para que el sitio funcione como esperas: una que recuerda que leíste el aviso de cookies y otra que recuerda, si lo permitiste, el uso de la ubicación de tu navegador. No usamos cookies de analítica, de publicidad ni de terceros."
+            "Solo usamos cookies técnicas propias, necesarias para que el sitio funcione como esperas: tres de preferencias en tu navegador (aviso de cookies, permiso de ubicación e idioma elegido) y, si inicias sesión en tu cuenta, dos cookies seguras de sesión y dispositivo de confianza. No usamos cookies de analítica, de publicidad ni de terceros."
           ]
         },
         {
@@ -254,6 +254,21 @@
             "name": "yekora_location_consent",
             "purpose": "Recordar que permitiste usar la ubicación de tu navegador para mostrar tu código postal o tu estado de entrega.",
             "duration": "1 año"
+          },
+          {
+            "name": "yekora_locale",
+            "purpose": "Recordar el idioma que elegiste en el sitio (español o inglés).",
+            "duration": "1 año"
+          },
+          {
+            "name": "__Host-yekora_session",
+            "purpose": "Mantener tu sesión iniciada en tu cuenta (solo cuando inicias sesión; inaccesible para scripts).",
+            "duration": "8 horas (2 horas personal)"
+          },
+          {
+            "name": "__Host-yekora_device",
+            "purpose": "Recordar tu dispositivo de confianza para no repetir el código de segundo factor en cada acceso (solo si lo autorizas; inaccesible para scripts).",
+            "duration": "30 días"
           }
         ]
       }
@@ -3185,5 +3200,11 @@
       "intro": "Reunimos el equipo de {discipline} disponible en YĒKORA, elegido para acompañarte con confianza en cada salida al aire libre."
     },
     "empty": "Pronto sumaremos productos de {discipline}. Mientras tanto, explora el catálogo completo."
+  },
+  "localeSuggestion": {
+    "label": "Idioma recordado",
+    "text": "Tu idioma preferido es inglés.",
+    "link": "Ver en English",
+    "dismiss": "Seguir en español"
   }
 }

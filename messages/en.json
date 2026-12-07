@@ -112,7 +112,7 @@
           "title": "Personal data we handle",
           "paragraphs": [
             "If you buy on the site, we ask for your full name, email, phone and delivery address, and for your express consent with a checkbox before paying. We do not ask for sensitive data. You enter your card or account details directly on the Stripe or Mercado Pago page, and they never reach YĒKORA.",
-            "When you browse, your browser sends technical data (such as your IP address and browser type) that the hosting server logs for security. We also use two first-party technical cookies, described in the Cookie policy.",
+            "When you browse, your browser sends technical data (such as your IP address and browser type) that the hosting server logs for security. We also use first-party technical cookies (for browser preferences and, if you sign in, for account session and security), described in the Cookie policy.",
             "If you have an account and choose to save a card, Stripe, Inc. keeps it in your name through tokenization; YĒKORA stores only an opaque identifier of your customer at Stripe and asks it for the brand, the last four digits and the expiry solely to show them to you. YĒKORA does not receive, process or keep your full card number or its security code."
           ]
         },
@@ -193,7 +193,7 @@
         {
           "title": "Cookies we use",
           "paragraphs": [
-            "We only use technical cookies of our own, needed for the site to work as you expect: one that remembers you read the cookie notice and another that remembers, if you allowed it, the use of your browser’s location. We use no analytics, advertising or third-party cookies."
+            "We only use first-party technical cookies, needed for the site to work as you expect: three for your browser preferences (cookie notice, location permission and chosen language) and, if you sign in to your account, two secure cookies for your session and trusted device. We use no analytics, advertising or third-party cookies."
           ]
         },
         {
@@ -254,6 +254,21 @@
             "name": "yekora_location_consent",
             "purpose": "Remember that you allowed the use of your browser’s location to show your delivery postal code or state.",
             "duration": "1 year"
+          },
+          {
+            "name": "yekora_locale",
+            "purpose": "Remember the language you chose on the site (Spanish or English).",
+            "duration": "1 year"
+          },
+          {
+            "name": "__Host-yekora_session",
+            "purpose": "Keep you signed in to your account (only when you sign in; inaccessible to scripts).",
+            "duration": "8 hours (2 hours staff)"
+          },
+          {
+            "name": "__Host-yekora_device",
+            "purpose": "Remember your trusted device so you do not have to enter a second-factor code on every sign-in (only if you allow it; inaccessible to scripts).",
+            "duration": "30 days"
           }
         ]
       }
@@ -3185,5 +3200,11 @@
       "intro": "Explore the {discipline} gear available at YĒKORA, chosen to support you with confidence on every outdoor trip."
     },
     "empty": "Products for {discipline} are coming soon. In the meantime, explore the full catalog."
+  },
+  "localeSuggestion": {
+    "label": "Remembered language",
+    "text": "Your preferred language is Spanish.",
+    "link": "View in Español",
+    "dismiss": "Stay in English"
   }
 }

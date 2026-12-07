@@ -275,7 +275,7 @@ export function registerAccountRoutes(
       return refuse(reply, 400, 'Invalid request', 'INVALID_REQUEST');
     }
     return runOnce(deps, request, reply, gate.key, async (tx, userId) => {
-      await updateProfile(tx, gate.pii, userId, body.data);
+      const fullName = await updateProfile(tx, gate.pii, userId, body.data);
       await recordAudit(tx, {
         userId,
         action: 'ACCOUNT_PROFILE_UPDATED',
@@ -283,17 +283,15 @@ export function registerAccountRoutes(
         entityId: userId,
         before: null,
         after: {
-          changed:
-            body.data.preferredLocale === undefined
-              ? ['fullName', 'phone']
-              : ['fullName', 'phone', 'preferredLocale'],
+          // Only the names of the fields, never their values (no PII in the audit).
+          changed: Object.keys(body.data),
         },
         ip: request.ip,
       });
       return {
         status: 200,
         body: profileUpdatedSchema.parse({
-          fullName: body.data.fullName,
+          fullName,
           preferredLocale: body.data.preferredLocale,
         }),
       };

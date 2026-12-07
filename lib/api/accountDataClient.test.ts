@@ -75,6 +75,20 @@ describe('data of the account client (FC 051)', () => {
     expect(headersOf(fetchImpl)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('FC 092 F1b · sends the language alone, without the name or the phone', async () => {
+    const fetchImpl = answering(200, {
+      fullName: 'Ana Pérez',
+      preferredLocale: 'en',
+    });
+    await expect(
+      updateProfile({ preferredLocale: 'en' }, fetchImpl)
+    ).resolves.toMatchObject({ ok: true });
+    expect(fetchImpl.mock.calls[0][1]).toMatchObject({
+      method: 'PATCH',
+      body: '{"preferredLocale":"en"}',
+    });
+  });
+
   it('adds an address with a new key each time', async () => {
     const fetchImpl = answering(201, {
       id: ID,

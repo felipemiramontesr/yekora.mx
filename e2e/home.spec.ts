@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // The static export as Hostinger serves it (FC 003): Spanish at the root, English under /en/
-// with translated slugs, no locale redirect and no language cookie.
+// with translated slugs and no locale redirect; the only language cookie is the one set by choosing
+// a language (FC 092), never by the language of the browser.
 
 /**
  * FC 047: the navigation that lives in the account menu of the header (the language, and the
@@ -99,16 +100,21 @@ test('each discipline card leads to its page, and the featured products to their
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hiking');
 });
 
-test('switching language opens the same page in the other language, with no cookie', async ({
+test('switching language opens the same page in the other language and remembers the choice in one cookie (FC 092)', async ({
   page,
   context,
 }) => {
   await page.goto('/nosotros/');
+  expect(await context.cookies()).toEqual([]);
   const switcher = await headerNav(page, 'Idioma');
   await switcher.getByRole('link', { name: 'EN, English' }).click();
   await expect(page).toHaveURL(/\/en\/about\/$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('About us');
+  const remembered = await context.cookies();
+  expect(remembered.map((c) => [c.name, c.value])).toEqual([
+    ['yekora_locale', 'en'],
+  ]);
 
   await (
     await headerNav(page, 'Language')
@@ -117,7 +123,80 @@ test('switching language opens the same page in the other language, with no cook
     .click();
   await expect(page).toHaveURL(/\/nosotros\/$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
-  expect(await context.cookies()).toEqual([]);
+  expect((await context.cookies()).map((c) => c.value)).toEqual(['es-MX']);
+});
+
+test('the home page offers the remembered language as a link and never redirects (FC 092)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.addCookies([
+    { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
+    { name: 'yekora_locale', value: 'en', url: baseURL ?? '' },
+  ]);
+  const response = await page.goto('/');
+  expect(response?.status()).toBe(200);
+  const offer = page.getByRole('complementary', { name: 'Idioma recordado' });
+  await expect(offer).toBeVisible();
+  // The URL and the language of the page stay as they are: the cookie only offers.
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
+  await offer.getByRole('button', { name: 'Seguir en español' }).click();
+  await expect(offer).toBeHidden();
+  await page.goto('/');
+  await offer.getByRole('link', { name: 'Ver en English' }).click();
+  await expect(page).toHaveURL(/\/en\/$/);
+});
+
+test('a browser that asks for English still gets no cookie and no offer until the person chooses (FC 092)', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    locale: 'en-US',
+    extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
+  });
+  await context.addCookies([
+    { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
+  ]);
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole('complementary', { name: 'Idioma recordado' })
+  ).toBeHidden();
+  expect((await context.cookies()).map((c) => c.name)).toEqual([
+    'yekora_cookie_consent',
+  ]);
+  await context.close();
+});
+
+test('the cookie policy lists the five technical cookies in both languages (FC 092)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.addCookies([
+    { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
+  ]);
+  for (const path of ['/cookies/', '/en/cookies/']) {
+    await page.goto(path);
+    const names = await page
+      .locator('main table tbody td:first-child')
+      .allInnerTexts();
+    for (const name of [
+      'yekora_cookie_consent',
+      'yekora_location_consent',
+      'yekora_locale',
+      '__Host-yekora_session',
+      '__Host-yekora_device',
+    ]) {
+      expect(names).toContain(name);
+    }
+  }
 });
 
 test('the cookie notice describes its two technical cookies, sets only the one of the notice by default and stays dismissed', async ({
@@ -162,7 +241,7 @@ test('legal pages are reachable from the footer in both languages', async ({
   await expect(page.getByRole('table')).toContainText(
     'yekora_location_consent'
   );
-  await expect(page.getByRole('table')).not.toContainText('yekora_locale');
+  await expect(page.getByRole('table')).toContainText('yekora_locale');
 
   await page.goto('/terminos/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(

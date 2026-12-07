@@ -121,14 +121,20 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'UPDATE users SET full_name = ?, phone_enc = ?, preferred_locale = COALESCE(?, preferred_locale)',
+    'UPDATE users SET full_name = COALESCE(?, full_name), phone_enc = COALESCE(?, phone_enc), preferred_locale = COALESCE(?, preferred_locale)',
     (p) => {
       const user = forUser(p[3]);
       if (user === undefined) return [];
-      Object.assign(user, { full_name: p[0], phone_enc: p[1] });
+      // Each field the request leaves out is NULL here and stays as it was (FC 092 F1b).
+      if (p[0] !== null) user.full_name = p[0] as string;
+      if (p[1] !== null) user.phone_enc = p[1] as Buffer;
       if (p[2] !== null) user.preferred_locale = p[2] as string;
       return [];
     },
+  ],
+  [
+    'SELECT full_name FROM users WHERE id = ?',
+    (p) => [{ full_name: forUser(p[0])?.full_name }],
   ],
   ['SELECT id FROM users WHERE id = ? FOR UPDATE', (p) => [{ id: p[0] }]],
   [
@@ -400,6 +406,35 @@ describe('profile (FC 051 T1.1)', () => {
     }
   );
 
+  it('FC 092 F1b · saves the language alone for an account that has no phone, leaving the name and the phone as they were', async () => {
+    const before = model.users.get(ANA)?.full_name;
+    expect(model.users.get(ANA)?.phone_enc).toBeNull();
+    const res = await send('PATCH', '/v1/account/profile', {
+      preferredLocale: 'en',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ fullName: before, preferredLocale: 'en' });
+    expect(model.users.get(ANA)?.preferred_locale).toBe('en');
+    expect(model.users.get(ANA)?.full_name).toBe(before);
+    expect(model.users.get(ANA)?.phone_enc).toBeNull();
+    // The audit names the field that changed, never its value.
+    expect(JSON.stringify(model.audit)).toContain('preferredLocale');
+    expect(JSON.stringify(model.audit)).not.toContain('"fullName"');
+  });
+
+  it('FC 092 F1b · changes the name alone and leaves the phone sealed as it was', async () => {
+    await send('PATCH', '/v1/account/profile', {
+      fullName: 'Ana Pérez',
+      phone: '4929421780',
+    });
+    const sealed = model.users.get(ANA)?.phone_enc;
+    const res = await send('PATCH', '/v1/account/profile', {
+      fullName: 'Ana Pérez López',
+    });
+    expect(res.json()).toEqual({ fullName: 'Ana Pérez López' });
+    expect(model.users.get(ANA)?.phone_enc).toBe(sealed);
+  });
+
   it('gives the phone back to its holder in /me, and no one else', async () => {
     await send('PATCH', '/v1/account/profile', {
       fullName: 'Ana Pérez',
@@ -421,6 +456,10 @@ describe('profile (FC 051 T1.1)', () => {
     ['a short phone', { fullName: 'Ana', phone: '492942' }],
     ['a name of one letter', { fullName: 'A', phone: '4929421780' }],
     ['no body fields', {}],
+    [
+      'a body with a short phone and a language',
+      { phone: '1', preferredLocale: 'en' },
+    ],
   ])(
     'refuses %s with 400 INVALID_REQUEST and changes nothing',
     async (_case, body) => {

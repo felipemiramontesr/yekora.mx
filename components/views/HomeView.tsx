@@ -19,6 +19,7 @@ import { organizationLd, websiteLd } from '@/lib/seo/jsonLd';
 import { ActivityCard } from '../ActivityCard';
 import { BrandBanner } from '../BrandBanner';
 import { ProductCards } from '../catalog/ProductCards';
+import { LocaleSuggestionBanner } from '../LocaleSuggestionBanner';
 import { JsonLd } from '../seo/JsonLd';
 
 /** Products each featured section of the home page shows (FC 091 F2). */
@@ -157,6 +158,11 @@ export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
     <>
       {/* FC 091 F1: the store and the site, for search engines. */}
       <JsonLd data={[organizationLd(), websiteLd(locale)]} />
+      {/* FC 092 F1: offers the language the person last chose; a link, never a redirect. */}
+      <LocaleSuggestionBanner
+        locale={locale}
+        messages={messages.localeSuggestion}
+      />
       <section
         data-hero
         className="relative isolate overflow-hidden bg-petroleo text-marfil"

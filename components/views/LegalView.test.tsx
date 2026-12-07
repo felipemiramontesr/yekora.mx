@@ -13,7 +13,9 @@ describe('LegalView', () => {
     expect(html).toContain('es Ana Karen Flores Baca, con domicilio en');
     expect(html).toContain('C.P. 98612, Guadalupe, Zacatecas');
     expect(html).toContain('enviando una solicitud a contacto@yekora.mx');
-    expect(html).toContain('dos cookies técnicas propias');
+    expect(html).toContain(
+      'cookies técnicas propias (de preferencias del navegador'
+    );
     expect(html).not.toContain('INAI');
     expect(html).not.toContain('<table');
   });
@@ -62,15 +64,17 @@ describe('LegalView', () => {
     }
   );
 
-  it('cookie policy lists exactly the technical cookies the site sets', () => {
+  it('cookie policy lists every technical cookie the site sets, the three of preferences and the two of the session (FC 092 T2.4)', () => {
     const html = renderToStaticMarkup(
       <LegalView locale="es-MX" document="cookies" />
     );
     expect(html).toContain('<table');
     expect(html).toContain('yekora_cookie_consent');
     expect(html).toContain('yekora_location_consent');
-    expect(html).not.toContain('yekora_locale');
-    expect(html.match(/<tr /g)).toHaveLength(3);
+    expect(html).toContain('yekora_locale');
+    expect(html).toContain('__Host-yekora_session');
+    expect(html).toContain('__Host-yekora_device');
+    expect(html.match(/<tr /g)).toHaveLength(6);
   });
 
   it('cookie, privacy and terms name the geocoders and the session storage of the postal code (FC 055 T2.6, T2.8)', () => {

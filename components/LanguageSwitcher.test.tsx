@@ -1,13 +1,27 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { getHeaderUser } from '@/lib/account/headerSession';
+import { updateProfile } from '@/lib/api/accountDataClient';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 const pathname = vi.hoisted(() => ({ current: null as string | null }));
 vi.mock('next/navigation', () => ({ usePathname: () => pathname.current }));
 
-afterEach(cleanup);
+vi.mock('@/lib/account/headerSession', () => ({ getHeaderUser: vi.fn() }));
+vi.mock('@/lib/api/accountDataClient', () => ({ updateProfile: vi.fn() }));
+
+beforeEach(() => {
+  vi.mocked(getHeaderUser).mockReturnValue(null);
+});
+
+afterEach(() => {
+  cleanup();
+  document.cookie = 'yekora_locale=; Max-Age=0; Path=/';
+  vi.mocked(getHeaderUser).mockReset();
+  vi.mocked(updateProfile).mockReset();
+});
 
 describe('LanguageSwitcher', () => {
   it('warms up the page of the other language when it is pointed at, touched or focused, never its own (FC 053 T1.2)', () => {
@@ -139,5 +153,50 @@ describe('LanguageSwitcher', () => {
       screen.getByRole('link', { name: /Español/ }).getAttribute('href')
     ).toBe('/');
     expect(screen.getByRole('navigation', { name: 'Language' })).toBeTruthy();
+  });
+
+  describe('remembers the language chosen (FC 092 T2.2)', () => {
+    const renderSwitcher = () => {
+      pathname.current = '/nosotros/';
+      render(
+        <LanguageSwitcher
+          locale="es-MX"
+          messages={getMessages('es-MX').languageSwitcher}
+        />
+      );
+    };
+
+    it('writes the cookie, and only for the other language, when nobody is signed in', () => {
+      renderSwitcher();
+      fireEvent.click(screen.getByRole('link', { name: /Español/ }));
+      expect(document.cookie).not.toContain('yekora_locale');
+      fireEvent.click(screen.getByRole('link', { name: /English/ }));
+      expect(document.cookie).toContain('yekora_locale=en');
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('also saves the language of a signed-in account, with a phone or without, kept alive past the page change', () => {
+      for (const phone of ['4929421780', null]) {
+        vi.mocked(updateProfile).mockReset();
+        vi.mocked(getHeaderUser).mockReturnValue({
+          fullName: 'Ana Flores Baca',
+          phone,
+        } as never);
+        renderSwitcher();
+        fireEvent.click(screen.getByRole('link', { name: /English/ }));
+        expect(document.cookie).toContain('yekora_locale=en');
+        const [input, send] = vi.mocked(updateProfile).mock.calls[0] ?? [];
+        expect(input).toEqual({ preferredLocale: 'en' });
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        void send?.('/x', { method: 'PATCH' });
+        expect(fetched).toHaveBeenCalledWith('/x', {
+          method: 'PATCH',
+          keepalive: true,
+        });
+        vi.unstubAllGlobals();
+        cleanup();
+      }
+    });
   });
 });

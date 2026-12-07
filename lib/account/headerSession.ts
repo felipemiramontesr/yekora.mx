@@ -10,6 +10,7 @@
  * @module
  */
 import { logout, me } from '@/lib/api/accountClient';
+import { writeLocaleCookie } from '@/lib/i18n/localePreference';
 import type { MeResponse } from './authTypes';
 import { saveSessionCache } from './sessionCache';
 import {
@@ -76,6 +77,10 @@ export async function syncHeaderUser(): Promise<void> {
       const firstName = firstNameOf(result.data.fullName);
       saveSessionFirstName(firstName);
       saveSessionCache(result.data, firstName);
+      // FC 092 T2.2: the language of the account wins; the cookie follows it and keeps it on sign-out.
+      if (result.data.preferredLocale !== undefined) {
+        writeLocaleCookie(result.data.preferredLocale);
+      }
       publish(result.data);
     } else if (result.reason === 'SESSION_INVALID_OR_EXPIRED') {
       clearSessionFirstName();

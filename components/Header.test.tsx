@@ -103,6 +103,11 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: 'each language has its own root layout: another document',
   },
+  'components/LocaleSuggestionBanner.tsx': {
+    count: 1,
+    reason:
+      'the offer leads to the home page of the other language: another document',
+  },
   'components/cart/CartButton.tsx': {
     count: 1,
     reason:

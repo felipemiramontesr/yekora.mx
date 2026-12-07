@@ -191,33 +191,45 @@ export async function accountDelivery(
 }
 
 /**
- * Changes the name and the phone of an account; the e-mail never changes.
+ * Changes the name, the phone and the language of an account, any of them on its own (FC 092
+ * F1b); what is left out stays as it was. The e-mail never changes.
  *
  * @param tx - Transaction of the request.
  * @param key - CHECKOUT_PII_KEY.
  * @param userId - The account.
- * @param profile - The name and the 10-digit phone.
+ * @param profile - The name, the 10-digit phone and the language to change.
+ * @returns The name the account keeps now.
  */
 export async function updateProfile(
   tx: TxQuery,
   key: Buffer,
   userId: string,
   profile: {
-    fullName: string;
-    phone: string;
+    fullName?: string;
+    phone?: string;
     preferredLocale?: 'es-MX' | 'en';
   }
-): Promise<void> {
-  // FC 067 T1.2: a profile without a language leaves the account's language as it was.
+): Promise<string> {
+  // FC 067 T1.2, FC 092 F1b: the change is partial. What the request leaves out (the name, the
+  // phone, the language) stays as it was, so the language of an account that has no phone yet can
+  // be saved on its own.
   await tx.query(
-    'UPDATE users SET full_name = ?, phone_enc = ?, preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?',
+    'UPDATE users SET full_name = COALESCE(?, full_name), phone_enc = COALESCE(?, phone_enc), preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?',
     [
-      profile.fullName,
-      encryptPii(key, userId, 'user_phone', profile.phone),
+      profile.fullName ?? null,
+      profile.phone === undefined
+        ? null
+        : encryptPii(key, userId, 'user_phone', profile.phone),
       profile.preferredLocale ?? null,
       userId,
     ]
   );
+  // The row exists: the update above is for the account of the session, inside this transaction.
+  const [row] = (await tx.query<{ full_name: string }>(
+    'SELECT full_name FROM users WHERE id = ?',
+    [userId]
+  )) as [{ full_name: string }];
+  return row.full_name;
 }
 
 /** Inserts one sealed address and, when it is the account's first or asked for, makes it the default. */
