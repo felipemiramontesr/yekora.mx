@@ -898,9 +898,10 @@ function answerData(route: Route, data: AccountData) {
   const method = request.method();
   const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
   if (path === '/v1/account/profile') {
-    data.fullName = String(body.fullName);
-    data.phone = String(body.phone);
-    return json(route, 200, { fullName: data.fullName });
+    // FC 092 F1b: the change is partial, so a field the request leaves out stays as it was.
+    if (body.fullName !== undefined) data.fullName = String(body.fullName);
+    if (body.phone !== undefined) data.phone = String(body.phone);
+    return json(route, 200, { fullName: data.fullName ?? '' });
   }
   if (method === 'GET') {
     return json(route, 200, { items: data.addresses, max: 5 });

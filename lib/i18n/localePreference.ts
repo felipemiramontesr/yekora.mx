@@ -23,7 +23,7 @@ const LOCALE_KEEP_CURRENT = 'LOCALE_KEEP_CURRENT';
 
 /** Whether a value is one of the published languages (the white list; anything else is ignored). */
 function isLocale(value: string | undefined): value is Locale {
-  return locales.some((locale) => locale === value);
+  return (locales as readonly (string | undefined)[]).includes(value);
 }
 
 /**

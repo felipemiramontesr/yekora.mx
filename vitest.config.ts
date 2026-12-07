@@ -13,6 +13,7 @@ export default defineConfig({
     // large view can pass the default 5 s without anything being wrong. 30 s is the bound the
     // real-SQL suites already use (vitest.db.config.ts).
     testTimeout: 30_000,
+    setupFiles: ['./vitest.setup.ts'],
     // `next build` inlines this flag from `trailingSlash: true` (next.config.ts); without it,
     // next/link drops the final `/` that every route of the static export ends in (FC 043 T2.3).
     env: { __NEXT_TRAILING_SLASH: 'true' },
