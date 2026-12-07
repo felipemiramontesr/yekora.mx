@@ -6,6 +6,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import type { GridItem } from '@/lib/catalog/gridItem';
 import { fetchShownPrices, type ShownPrice } from '@/lib/catalog/livePrice';
 import { OfferPrice } from './OfferPrice';
+import { WishlistButton } from './WishlistButton';
 import { ProductVisual } from './ProductVisual';
 
 /**
@@ -70,28 +71,42 @@ export function ProductCard({
   heading: Heading = 'h2',
 }: Readonly<ProductCardProps>) {
   return (
-    <Link
-      href={item.href}
-      className="group flex h-full flex-col gap-4 rounded-xl border border-petroleo/15 bg-white/60 p-4 hover:border-petroleo/40"
-    >
-      <ProductVisual image={item.image} discipline={item.discipline} />
-      <div className="flex flex-1 flex-col gap-2">
-        <p className="text-xs uppercase tracking-wider text-petroleo/80">
-          {item.disciplineName}
-        </p>
-        <Heading className="text-lg font-semibold group-hover:underline">
-          {item.name}
-        </Heading>
-        <div className="mt-auto">
-          <OfferPrice shown={item.shown} locale={locale} messages={messages} />
+    // The heart is a sibling of the link, never inside it: a button cannot live in an anchor.
+    <div className="relative h-full">
+      <Link
+        href={item.href}
+        className="group flex h-full flex-col gap-4 rounded-xl border border-petroleo/15 bg-white/60 p-4 hover:border-petroleo/40"
+      >
+        <ProductVisual image={item.image} discipline={item.discipline} />
+        <div className="flex flex-1 flex-col gap-2">
+          <p className="text-xs uppercase tracking-wider text-petroleo/80">
+            {item.disciplineName}
+          </p>
+          <Heading className="text-lg font-semibold group-hover:underline">
+            {item.name}
+          </Heading>
+          <div className="mt-auto">
+            <OfferPrice
+              shown={item.shown}
+              locale={locale}
+              messages={messages}
+            />
+          </div>
+          <p className="text-sm">
+            {item.inStock
+              ? messages.product.inStock
+              : messages.product.outOfStock}
+          </p>
         </div>
-        <p className="text-sm">
-          {item.inStock
-            ? messages.product.inStock
-            : messages.product.outOfStock}
-        </p>
-      </div>
-    </Link>
+      </Link>
+      <WishlistButton
+        slug={item.slug}
+        productPath={item.href}
+        locale={locale}
+        texts={messages.product}
+        className="absolute right-6 top-6 shadow"
+      />
+    </div>
   );
 }
 

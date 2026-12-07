@@ -17,7 +17,10 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { accountPath } from '@/lib/account/accountPaths';
-import { unsubscribeByToken } from '@/lib/api/campaignsClient';
+import {
+  unsubscribeByToken,
+  unsubscribeStockAlertsByToken,
+} from '@/lib/api/campaignsClient';
 import { routeFor } from '@/lib/routes';
 
 /** Where the page stands. */
@@ -50,9 +53,13 @@ export function UnsubscribeView({
 }: Readonly<UnsubscribeViewProps>) {
   const [step, setStep] = useState<Step>('reading');
   const [token, setToken] = useState('');
+  // FC 093: the mail of the stock alerts links here with `kind=stock-alerts` and its own token.
+  const [alerts, setAlerts] = useState(false);
 
   useEffect(() => {
-    const found = new URLSearchParams(globalThis.location.search).get('token');
+    const query = new URLSearchParams(globalThis.location.search);
+    const found = query.get('token');
+    setAlerts(query.get('kind') === 'stock-alerts');
     // The token leaves the address bar before anything else happens.
     globalThis.history.replaceState(null, '', globalThis.location.pathname);
     setToken(found ?? '');
@@ -61,7 +68,8 @@ export function UnsubscribeView({
 
   const confirm = () => {
     setStep('working');
-    void unsubscribeByToken(token).then((result) => {
+    const send = alerts ? unsubscribeStockAlertsByToken : unsubscribeByToken;
+    void send(token).then((result) => {
       if (result.ok) setStep('done');
       else
         setStep(result.reason === 'invalid_token' ? 'invalid' : 'unavailable');
@@ -69,21 +77,22 @@ export function UnsubscribeView({
   };
 
   const privacy = accountPath(routeFor('account', locale), {
-    tab: 'privacy',
+    tab: alerts ? 'wishlist' : 'privacy',
     orderNumber: null,
     section: null,
   });
+  const words = alerts ? { ...texts, ...texts.alerts } : texts;
   const lost = step === 'missing' || step === 'invalid';
   const canConfirm =
     step === 'ready' || step === 'working' || step === 'unavailable';
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-16">
-      <h1 className="text-4xl font-semibold">{texts.title}</h1>
-      <p>{texts.intro}</p>
-      {step === 'done' && <output className="block">{texts.done}</output>}
-      {step === 'missing' && <p role="alert">{texts.missingToken}</p>}
-      {step === 'invalid' && <p role="alert">{texts.invalidToken}</p>}
+      <h1 className="text-4xl font-semibold">{words.title}</h1>
+      <p>{words.intro}</p>
+      {step === 'done' && <output className="block">{words.done}</output>}
+      {step === 'missing' && <p role="alert">{words.missingToken}</p>}
+      {step === 'invalid' && <p role="alert">{words.invalidToken}</p>}
       {step === 'unavailable' && (
         <p role="alert" className="text-red-800">
           {texts.unavailable}
@@ -97,13 +106,13 @@ export function UnsubscribeView({
           onClick={confirm}
           className="tap-target self-start rounded-lg bg-petroleo px-6 text-marfil disabled:opacity-60"
         >
-          {step === 'working' ? texts.working : texts.confirm}
+          {step === 'working' ? words.working : words.confirm}
         </button>
       )}
       <div className="flex flex-wrap gap-4">
         {lost && (
           <Link href={privacy} className="underline">
-            {texts.privacyLink}
+            {words.privacyLink}
           </Link>
         )}
         <Link href={routeFor('home', locale)} className="underline">

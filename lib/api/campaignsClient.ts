@@ -157,22 +157,19 @@ export function actOnCampaign(
 /** Why the public unsubscribe did not go through. */
 type UnsubscribeFailure = 'invalid_token' | 'unavailable' | TransportFailure;
 
-/**
- * The one-click unsubscribe of the public page (T0.2): a POST with the token of the link, without
- * a session, so it works from any device. A malformed, forged or expired token reads as
- * `invalid_token`; any other refusal (the limit, the server) as `unavailable`.
- *
- * @param token - The token of the link.
- * @param fetchImpl - `fetch`, injectable for tests.
- * @returns Whether the preference changed, or why not.
- */
-export async function unsubscribeByToken(
+/** The answer of a one-click unsubscribe: it worked, or why not. */
+type UnsubscribeOutcome =
+  { ok: true } | { ok: false; reason: UnsubscribeFailure };
+
+/** A POST of the token of a link, without a session, to the unsubscribe of one kind of mail. */
+async function postUnsubscribe(
+  path: string,
   token: string,
-  fetchImpl: typeof fetch = fetch
-): Promise<{ ok: true } | { ok: false; reason: UnsubscribeFailure }> {
+  fetchImpl: typeof fetch
+): Promise<UnsubscribeOutcome> {
   const answer = await call(
     fetchImpl,
-    `${API_URL}/v1/campaigns/unsubscribe`,
+    `${API_URL}${path}`,
     {
       method: 'POST',
       credentials: 'omit',
@@ -191,4 +188,35 @@ export async function unsubscribeByToken(
   return unsubscribeResultSchema.safeParse(payload).success
     ? { ok: true }
     : { ok: false, reason: 'invalid' };
+}
+
+/**
+ * The one-click unsubscribe of the public page (T0.2): a POST with the token of the link, without
+ * a session, so it works from any device. A malformed, forged or expired token reads as
+ * `invalid_token`; any other refusal (the limit, the server) as `unavailable`.
+ *
+ * @param token - The token of the link.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns Whether the preference changed, or why not.
+ */
+export function unsubscribeByToken(
+  token: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<UnsubscribeOutcome> {
+  return postUnsubscribe('/v1/campaigns/unsubscribe', token, fetchImpl);
+}
+
+/**
+ * The same, for the back-in-stock alerts (FC 093): removes every alert of the account the token
+ * names.
+ *
+ * @param token - The token of the link in the alert mail.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns Whether the alerts were removed, or why not.
+ */
+export function unsubscribeStockAlertsByToken(
+  token: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<UnsubscribeOutcome> {
+  return postUnsubscribe('/v1/stock-alerts/unsubscribe', token, fetchImpl);
 }

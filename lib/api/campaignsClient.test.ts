@@ -11,6 +11,7 @@ import {
   previewAudience,
   readDeliverability,
   unsubscribeByToken,
+  unsubscribeStockAlertsByToken,
 } from './campaignsClient';
 
 const answering = (status: number, body: unknown) =>
@@ -178,6 +179,20 @@ describe('the public unsubscribe (T0.2)', () => {
       ok: false,
       reason: reason,
     });
+  });
+
+  it('removes the stock alerts with the token of their own mail (FC 093)', async () => {
+    const fetchImpl = answering(200, { unsubscribed: true });
+    expect(await unsubscribeStockAlertsByToken('sa1.token', fetchImpl)).toEqual(
+      {
+        ok: true,
+      }
+    );
+    expect(addressOf(fetchImpl)).toBe('/v1/stock-alerts/unsubscribe');
+    expect(initOf(fetchImpl).credentials).toBe('omit');
+    expect(
+      await unsubscribeStockAlertsByToken('x', answering(400, {}))
+    ).toEqual({ ok: false, reason: 'invalid_token' });
   });
 
   it('reads no answer as offline, and uses fetch by default', async () => {

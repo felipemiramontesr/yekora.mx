@@ -3,7 +3,12 @@
  * force, the catalog read page by page, and the build's price kept when the API cannot answer.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fetchShownPrice, fetchShownPrices, shownPriceOf } from './livePrice';
+import {
+  fetchLiveProduct,
+  fetchShownPrice,
+  fetchShownPrices,
+  shownPriceOf,
+} from './livePrice';
 
 const answering = (...bodies: unknown[]) => {
   const queue = [...bodies];
@@ -94,6 +99,46 @@ describe('the prices of the catalog, confirmed against the API', () => {
         'en',
         answering(new Response('', { status: 404 }))
       )
+    ).toBeNull();
+  });
+});
+
+describe('fetchLiveProduct (FC 093 F2)', () => {
+  const answering = (status: number, body: unknown) =>
+    vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify(body), { status })
+    );
+
+  it('gives the product as the catalog has it now, with the price in force', async () => {
+    const fetchImpl = answering(200, {
+      sku: 'TENT-1',
+      slug: 'tienda',
+      name: 'Tienda',
+      inStock: true,
+      priceMxnCents: 80000,
+      priceUsdCents: null,
+      regularPriceMxnCents: 100000,
+    });
+    expect(await fetchLiveProduct('tienda', 'es-MX', fetchImpl)).toEqual({
+      sku: 'TENT-1',
+      slug: 'tienda',
+      name: 'Tienda',
+      inStock: true,
+      shown: {
+        priceMxnCents: 80000,
+        priceUsdCents: null,
+        regularPriceMxnCents: 100000,
+      },
+    });
+    expect(String(fetchImpl.mock.calls[0][0])).toContain(
+      '/v1/catalog/tienda?lang=es-MX'
+    );
+  });
+
+  it('gives null when the catalog no longer has it or answers outside the contract', async () => {
+    expect(await fetchLiveProduct('x', 'en', answering(404, {}))).toBeNull();
+    expect(
+      await fetchLiveProduct('x', 'en', answering(200, { sku: 1 }))
     ).toBeNull();
   });
 });

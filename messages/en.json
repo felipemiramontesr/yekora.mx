@@ -120,6 +120,7 @@
           "title": "Purposes",
           "paragraphs": [
             "Primary purposes, needed for our relationship with you: process, charge and deliver your order; contact you about it; handle exchanges, returns and warranties; meet legal and tax obligations; show you the content in the language of the page you visit; remember that you read the cookie notice; keep the products you add to your pack in your browser, and protect the site against misuse.",
+            "If you save products to your wishlist or request a back-in-stock alert, we use that information solely to display your list and send you a single e-mail notice when the product is back in stock; you may remove your alerts at any time from your account or through the link included in the e-mail itself.",
             "Secondary purposes: sending commercial communications, promotions and news about our products, entirely optional and subject to your express opt-in consent, which you can grant or withdraw at any time in My account › Privacy (where it remains disabled by default) or by sending a request to contacto@yekora.mx. It does not condition your purchases or the provision of our services. We do not use your data for commercial profiling or analytics."
           ]
         },
@@ -567,6 +568,14 @@
       "inStock": "In stock",
       "outOfStock": "Out of stock",
       "addToCart": "Add to pack",
+      "saveWish": "Save to wishlist",
+      "removeWish": "Remove from wishlist",
+      "alertAsk": "Notify me when back in stock",
+      "alertActive": "Alert active (remove)",
+      "alertConfirmed": "We will e-mail you as soon as this product is back in stock.",
+      "engagementError": "We could not save it right now. Please try again in a moment.",
+      "wishFull": "Your wishlist is full (100 products). Remove one to save another.",
+      "alertFull": "You already have 50 active alerts. Remove one to ask for another.",
       "returnable": "Accepts returns within 60 calendar days of delivery.",
       "finalSale": "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       "sku": "SKU",
@@ -981,6 +990,26 @@
       "listLabel": "Backup codes",
       "continue": "I saved them"
     },
+    "wishlist": {
+      "title": "Wishlist",
+      "intro": "The products you saved and the back-in-stock alerts you wait for. The price and availability shown here are the ones in force today.",
+      "loading": "Loading your list…",
+      "savedTitle": "Saved products",
+      "alertsTitle": "Active back-in-stock alerts",
+      "emptySaved": "You have not saved any products yet. Tap the heart on any product in the catalog to see it here.",
+      "emptyAlerts": "You have no active alerts. On a product that is out of stock, ask us to tell you when it is back.",
+      "inStock": "In stock",
+      "outOfStock": "Out of stock",
+      "unavailable": "No longer for sale",
+      "vatIncluded": "VAT included",
+      "addToBag": "Add to pack",
+      "addedToBag": "Added to your pack.",
+      "remove": "Remove",
+      "removeAlert": "Remove alert",
+      "error": "We could not load your list. Please try again in a moment.",
+      "retry": "Try again",
+      "actionError": "We could not make that change. Please try again."
+    },
     "dashboard": {
       "greeting": "Hello, {name}",
       "signingOut": "Signing out…",
@@ -997,6 +1026,7 @@
       "ownerBadge": "Owner",
       "breadcrumb": "Where you are in your account",
       "profile": "My information",
+      "wishlist": "Wishlist",
       "admin": "Administration",
       "security": "Security",
       "privacy": "Privacy",
@@ -1005,6 +1035,16 @@
       "pricing": "Promotions"
     },
     "orders": {
+      "reorder": {
+        "button": "Buy again",
+        "working": "Preparing your pack…",
+        "added": "Added {added} item(s) to your pack at current pricing.",
+        "capped": "{capped} item(s) were added in a smaller quantity because there is no more stock.",
+        "skipped": "{skipped} item(s) could not be added because they are out of stock or no longer available.",
+        "none": "None of the products of this order is available right now, so nothing was added.",
+        "error": "We could not prepare your pack right now. Please try again in a moment.",
+        "goToBag": "View my pack"
+      },
       "loading": "Loading orders…",
       "empty": "You have no orders with this account yet. Purchases made while signed in will show up here.",
       "emptyPanel": "No orders match this filter.",
@@ -3142,6 +3182,16 @@
     "missingToken": "This unsubscribe link is incomplete. You can change your preference anytime under My account › Privacy.",
     "invalidToken": "This unsubscribe link is invalid or has expired. You can change your preference under My account › Privacy.",
     "unavailable": "We could not update your preference right now. Please try again in a few minutes.",
+    "alerts": {
+      "title": "Stop receiving back-in-stock alerts",
+      "intro": "Once confirmed, we will remove all your “notify me when back in stock” alerts. Your orders and the essential e-mails of your account are not affected.",
+      "confirm": "Confirm back-in-stock alerts opt-out",
+      "working": "Removing your alerts…",
+      "done": "Done. You will no longer receive back-in-stock alerts from Yēkora.",
+      "missingToken": "This unsubscribe link is incomplete. You can remove your alerts under My account › Wishlist.",
+      "invalidToken": "This unsubscribe link is invalid or has expired. You can remove your alerts under My account › Wishlist.",
+      "privacyLink": "Go to My account › Wishlist"
+    },
     "backHome": "Back to the store",
     "privacyLink": "Go to My account › Privacy"
   },

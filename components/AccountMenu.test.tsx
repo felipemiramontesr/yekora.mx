@@ -121,6 +121,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
         .map((link) => link.textContent)
     ).toEqual([
       'Mis pedidos',
+      'Lista de deseos',
       'Mi información',
       'Métodos de pago',
       'Administración',
@@ -257,11 +258,17 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
         offered
           ? [
               'Mis pedidos',
+              'Lista de deseos',
               'Mi información',
               'Métodos de pago',
               'Administración',
             ]
-          : ['Mis pedidos', 'Mi información', 'Métodos de pago']
+          : [
+              'Mis pedidos',
+              'Lista de deseos',
+              'Mi información',
+              'Métodos de pago',
+            ]
       );
       // The consoles are no longer entries of the menu (FC 052 T1.1).
       for (const gone of [

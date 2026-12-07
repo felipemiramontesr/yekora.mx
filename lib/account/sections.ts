@@ -3,7 +3,7 @@
  * by the area itself and by the account menu of the header, so the two can never disagree. The API
  * refuses what a person may not open anyway; this only decides what is offered.
  *
- * The menu offers four entries: «Mis pedidos», «Mi información», «Métodos de pago» (FC 054) and, to whoever may open at least
+ * The menu offers five entries: «Mis pedidos», «Mis deseos» (FC 093), «Mi información», «Métodos de pago» (FC 054) and, to whoever may open at least
  * one console, «Administración», a page with a card for each console the account may open. The
  * consoles themselves (the panel's orders, the catalog, the shipping and the users) are no longer entries
  * of the menu, but the area still opens them by their own address.
@@ -15,6 +15,7 @@ import type { MeResponse } from './authTypes';
 /** A section of the area. */
 type AccountSection =
   | 'orders'
+  | 'wishlist'
   | 'profile'
   | 'payment-methods'
   | 'admin'
@@ -75,6 +76,7 @@ type Who = Pick<MeResponse, 'roles' | 'permissions'>;
 /** Who may open each section: the buyer's orders and data always; the rest by permission or role. */
 const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   orders: () => true,
+  wishlist: () => true,
   profile: () => true,
   'payment-methods': () => true,
   fiscal: () => true,
@@ -109,12 +111,13 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
 /** An entry of the account menu. */
 type MenuSection = Extract<
   AccountSection,
-  'orders' | 'profile' | 'payment-methods' | 'admin'
+  'orders' | 'wishlist' | 'profile' | 'payment-methods' | 'admin'
 >;
 
 /** The entries of the account menu, in order. */
 const MENU: readonly MenuSection[] = [
   'orders',
+  'wishlist',
   'profile',
   'payment-methods',
   'admin',
@@ -124,7 +127,7 @@ const MENU: readonly MenuSection[] = [
  * The entries the account menu offers.
  *
  * @param user - Its roles and permissions.
- * @returns «Mis pedidos», «Mi información» and «Métodos de pago» always, and «Administración» when the account may open
+ * @returns «Mis pedidos», «Mis deseos», «Mi información» and «Métodos de pago» always, and «Administración» when the account may open
  *   at least one console (FC 052 T1.1: `orders:read` ∨ `catalog:write` ∨ the owner role).
  */
 export function sectionsOf(user: Who): MenuSection[] {

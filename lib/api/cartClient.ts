@@ -69,7 +69,7 @@ interface FetchOptions {
  * @param options - Injectable fetch, timeout and cancellation.
  * @returns The validated quote, or why there is none. Never rejects.
  */
-async function fetchCartQuote(
+export async function fetchCartQuote(
   lines: readonly CartLine[],
   locale: Locale,
   options: FetchOptions = {}

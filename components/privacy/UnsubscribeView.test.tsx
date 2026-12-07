@@ -102,3 +102,26 @@ describe('the unsubscribe page', () => {
     expect(api.unsubscribeByToken).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the unsubscribe page of the stock alerts (FC 093)', () => {
+  const alerts = getMessages('es-MX').unsubscribe.alerts;
+
+  it('says it is about the alerts and removes them with their own call', async () => {
+    api.unsubscribeStockAlertsByToken.mockResolvedValue({ ok: true });
+    open('?kind=stock-alerts&token=sa1.abc');
+    expect(globalThis.location.search).toBe('');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      alerts.title
+    );
+    fireEvent.click(screen.getByRole('button', { name: alerts.confirm }));
+    expect(await screen.findByText(alerts.done)).toBeTruthy();
+    expect(api.unsubscribeStockAlertsByToken).toHaveBeenCalledWith('sa1.abc');
+    expect(api.unsubscribeByToken).not.toHaveBeenCalled();
+  });
+
+  it('sends a lost link to the wishlist of the account, in either language', async () => {
+    open('?kind=stock-alerts&token=');
+    const link = (await screen.findByText(alerts.privacyLink)) as HTMLElement;
+    expect(link.closest('a')?.getAttribute('href')).toBe('/cuenta/deseos/');
+  });
+});

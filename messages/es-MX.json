@@ -120,6 +120,7 @@
           "title": "Finalidades",
           "paragraphs": [
             "Finalidades primarias, necesarias para la relación contigo: procesar, cobrar y entregar tu pedido; contactarte sobre él; atender cambios, devoluciones y garantías; cumplir obligaciones legales y fiscales; mostrarte el contenido en el idioma de la página que visitas; recordar que ya leíste el aviso de cookies; conservar en tu navegador los productos que agregas a tu mochila, y proteger el sitio frente a usos indebidos.",
+            "Si guardas productos en tu lista de deseos o solicitas un aviso de disponibilidad, usamos esa información únicamente para mostrarte tu lista y enviarte un aviso por correo electrónico cuando el producto vuelva a tener existencias; puedes eliminar tus alertas en cualquier momento desde tu cuenta o desde el enlace incluido en el propio correo.",
             "Finalidades secundarias: envío de comunicaciones comerciales, promociones y novedades sobre nuestros productos, enteramente voluntario y sujeto a tu consentimiento expreso (opt-in), el cual puedes otorgar o revocar en cualquier momento desde Mi cuenta › Privacidad (donde permanece desactivado por defecto) o enviando una solicitud a contacto@yekora.mx. No condiciona tus compras ni la prestación del servicio. No usamos tus datos para perfiles comerciales ni analítica."
           ]
         },
@@ -567,6 +568,14 @@
       "inStock": "Disponible",
       "outOfStock": "Agotado",
       "addToCart": "Agregar a la mochila",
+      "saveWish": "Guardar en lista de deseos",
+      "removeWish": "Quitar de lista de deseos",
+      "alertAsk": "Avísame cuando vuelva",
+      "alertActive": "Aviso activado (quitar)",
+      "alertConfirmed": "Te avisaremos por correo en cuanto vuelva a haber existencias.",
+      "engagementError": "No pudimos guardarlo ahora. Inténtalo de nuevo en un momento.",
+      "wishFull": "Tu lista de deseos está llena (100 productos). Quita alguno para guardar otro.",
+      "alertFull": "Ya tienes 50 avisos activos. Quita alguno para pedir otro.",
       "returnable": "Acepta devolución dentro de 60 días naturales desde la entrega.",
       "finalSale": "Venta final: no admite cambio ni devolución voluntaria (tu garantía por defecto de fábrica se conserva).",
       "sku": "SKU",
@@ -981,6 +990,26 @@
       "listLabel": "Códigos de respaldo",
       "continue": "Ya los guardé"
     },
+    "wishlist": {
+      "title": "Lista de deseos",
+      "intro": "Los productos que guardaste y los avisos de disponibilidad que esperas. El precio y la disponibilidad que ves aquí son los vigentes hoy.",
+      "loading": "Cargando tu lista…",
+      "savedTitle": "Productos guardados",
+      "alertsTitle": "Avisos de disponibilidad activos",
+      "emptySaved": "Aún no guardas productos. Toca el corazón en cualquier producto del catálogo para verlo aquí.",
+      "emptyAlerts": "No tienes avisos activos. En un producto agotado, pide que te avisemos cuando vuelva.",
+      "inStock": "Disponible",
+      "outOfStock": "Agotado",
+      "unavailable": "Ya no está a la venta",
+      "vatIncluded": "IVA incluido",
+      "addToBag": "Agregar a la mochila",
+      "addedToBag": "Agregado a tu mochila.",
+      "remove": "Quitar",
+      "removeAlert": "Quitar aviso",
+      "error": "No pudimos cargar tu lista. Inténtalo de nuevo en un momento.",
+      "retry": "Reintentar",
+      "actionError": "No pudimos hacer el cambio. Inténtalo de nuevo."
+    },
     "dashboard": {
       "greeting": "Hola, {name}",
       "signingOut": "Saliendo…",
@@ -997,6 +1026,7 @@
       "ownerBadge": "Owner",
       "breadcrumb": "Dónde estás en tu cuenta",
       "profile": "Mi información",
+      "wishlist": "Lista de deseos",
       "admin": "Administración",
       "security": "Seguridad",
       "privacy": "Privacidad",
@@ -1005,6 +1035,16 @@
       "pricing": "Promociones"
     },
     "orders": {
+      "reorder": {
+        "button": "Volver a comprar",
+        "working": "Preparando tu mochila…",
+        "added": "Agregamos {added} producto(s) a tu mochila al precio vigente.",
+        "capped": "{capped} producto(s) se agregaron en menor cantidad porque no hay más existencias.",
+        "skipped": "{skipped} producto(s) no se agregaron por estar agotados o retirados.",
+        "none": "Ninguno de los productos de este pedido está disponible ahora, así que no agregamos nada.",
+        "error": "No pudimos preparar tu mochila ahora. Inténtalo de nuevo en un momento.",
+        "goToBag": "Ver mi mochila"
+      },
       "loading": "Cargando pedidos…",
       "empty": "Aún no tienes pedidos con esta cuenta. Las compras que hagas con tu sesión iniciada aparecerán aquí.",
       "emptyPanel": "No hay pedidos con este filtro.",
@@ -3142,6 +3182,16 @@
     "missingToken": "Este enlace de baja está incompleto. Puedes cambiar tu preferencia en cualquier momento desde Mi cuenta › Privacidad.",
     "invalidToken": "Este enlace de baja no es válido o ya venció. Puedes cambiar tu preferencia desde Mi cuenta › Privacidad.",
     "unavailable": "No pudimos actualizar tu preferencia en este momento. Inténtalo de nuevo en unos minutos.",
+    "alerts": {
+      "title": "Dejar de recibir avisos de disponibilidad",
+      "intro": "Al confirmar, quitaremos todos tus avisos de «avísame cuando vuelva». No afecta tus pedidos ni los correos esenciales de tu cuenta.",
+      "confirm": "Confirmar baja de avisos de disponibilidad",
+      "working": "Quitando tus avisos…",
+      "done": "Listo. Ya no recibirás avisos de disponibilidad de Yēkora.",
+      "missingToken": "Este enlace de baja está incompleto. Puedes quitar tus avisos desde Mi cuenta › Lista de deseos.",
+      "invalidToken": "Este enlace de baja no es válido o ya venció. Puedes quitar tus avisos desde Mi cuenta › Lista de deseos.",
+      "privacyLink": "Ir a Mi cuenta › Lista de deseos"
+    },
     "backHome": "Volver a la tienda",
     "privacyLink": "Ir a Mi cuenta › Privacidad"
   },

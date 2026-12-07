@@ -4,12 +4,14 @@ import { getMessages, type Locale } from '@/app/i18n';
 import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
 import { priceNote } from '@/lib/catalog/format';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
-import { disciplinePath, routeFor } from '@/lib/routes';
+import { disciplinePath, productPath, routeFor } from '@/lib/routes';
 import { breadcrumbLd, productLd } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { AddToCartButton } from '../cart/AddToCartButton';
 import { LiveProductPrice } from '../catalog/OfferPrice';
 import { ProductVisual } from '../catalog/ProductVisual';
+import { StockAlertButton } from '../catalog/StockAlertButton';
+import { WishlistButton } from '../catalog/WishlistButton';
 import { PageTrail } from '../PageTrail';
 import { JsonLd } from '../seo/JsonLd';
 
@@ -69,7 +71,19 @@ export function ProductView({
           ))}
         </div>
         <div>
-          <h1 className="text-3xl font-semibold md:text-4xl">{product.name}</h1>
+          <div className="flex items-start justify-between gap-4">
+            <h1 className="text-3xl font-semibold md:text-4xl">
+              {product.name}
+            </h1>
+            {/* FC 093: the heart keeps its 44×44 px from the first paint, so it shifts nothing. */}
+            <WishlistButton
+              slug={product.slug}
+              productPath={productPath(product.slug, locale)}
+              locale={locale}
+              texts={catalog.product}
+              className="shrink-0 border border-petroleo/30"
+            />
+          </div>
           <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
             <div className="flex gap-2">
               <dt className="font-semibold">{catalog.product.discipline}:</dt>
@@ -131,6 +145,14 @@ export function ProductView({
             label={catalog.product.addToCart}
             outOfStockLabel={catalog.product.outOfStock}
           />
+          {!product.inStock && (
+            <StockAlertButton
+              slug={product.slug}
+              productPath={productPath(product.slug, locale)}
+              locale={locale}
+              texts={catalog.product}
+            />
+          )}
           <p className="mt-6 whitespace-pre-line leading-relaxed">
             {product.description}
           </p>

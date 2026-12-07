@@ -547,7 +547,7 @@ const withCors = (answer: (route: Route) => Promise<void>) => (route: Route) =>
         status: 204,
         headers: {
           ...CORS,
-          'access-control-allow-methods': 'GET, POST, PUT, PATCH',
+          'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE',
           'access-control-allow-headers': 'content-type, idempotency-key',
         },
       })
@@ -555,6 +555,47 @@ const withCors = (answer: (route: Route) => Promise<void>) => (route: Route) =>
 
 const problem = (route: Route, status: number, detail: string) =>
   json(route, status, { type: 'about:blank', title: detail, status, detail });
+
+/** The paths of the wishlist and the stock alerts (FC 093). */
+const ENGAGEMENT_PATH =
+  /^\/v1\/account\/(?:wishlist|stock-alerts)(?:\/[a-z0-9-]+)?$/;
+
+/** The wishlist and the stock alerts of the buyer (FC 093): slug → when it was added. */
+interface Engagement {
+  wishlist: Map<string, string>;
+  'stock-alerts': Map<string, string>;
+}
+
+/** The one product of the fixture that is out of stock, the only one an alert may be asked for. */
+const E2E_OUT_OF_STOCK = 'e2e-tenis-trail';
+
+/**
+ * Answers `/v1/account/wishlist` and `/v1/account/stock-alerts` (FC 093): the list, an addition
+ * that is the same asked twice, and a removal that is a 204 whether or not it was there. An alert
+ * for a product that has units is refused with its code, as the API does.
+ */
+function answerEngagement(route: Route, state: Engagement) {
+  const request = route.request();
+  const [, , , list, slug] = new URL(request.url()).pathname.split('/');
+  const rows = state[list as keyof Engagement];
+  if (request.method() === 'GET') {
+    return json(route, 200, {
+      items: [...rows].reverse().map(([name, addedAt]) => ({
+        slug: name,
+        addedAt,
+      })),
+    });
+  }
+  if (request.method() === 'DELETE') {
+    rows.delete(slug);
+    return json(route, 204);
+  }
+  if (list === 'stock-alerts' && slug !== E2E_OUT_OF_STOCK) {
+    return problem(route, 409, 'ENGAGEMENT_PRODUCT_INELIGIBLE');
+  }
+  rows.set(slug, new Date().toISOString());
+  return json(route, 200, { saved: true });
+}
 
 /** FC 042: the routes that set a password or ask for a reset link, which keep no state. */
 const PASSWORD_ROUTES: Record<
@@ -1060,6 +1101,10 @@ export async function mockAccountApi(
     stillOpen: options.stillOpen ?? null,
   };
   const invoicing: Invoicing = { profile: null, request: null, status: null };
+  const engagement: Engagement = {
+    wishlist: new Map(),
+    'stock-alerts': new Map(),
+  };
   const shippingStates = SHIPPING_STATES.map((state) => ({ ...state }));
   const shippingConfig: { free: boolean; threshold: number | null } = {
     free: false,
@@ -1112,6 +1157,9 @@ export async function mockAccountApi(
       const path = new URL(route.request().url()).pathname;
       if (user !== null && path.startsWith('/v1/account/privacy/')) {
         return answerPrivacy(route, privacy, security);
+      }
+      if (user !== null && ENGAGEMENT_PATH.test(path)) {
+        return answerEngagement(route, engagement);
       }
       if (user !== null && SECURITY_PATH.test(path)) {
         return answerSecurity(route, security, session);

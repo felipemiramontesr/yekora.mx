@@ -5,6 +5,7 @@
  * the same in both languages, so the language switcher keeps the open order:
  *
  * - `{area}` my orders · `{area}{order}/` one of them;
+ * - `{area}deseos/` the products the account saved and the alerts it waits for (FC 093);
  * - `{area}datos/` the data of the account: its profile and its delivery addresses (FC 051);
  * - `{area}metodos-pago/` the cards the account keeps at Stripe (FC 054);
  * - `{area}panel/` every order (staff) · `{area}panel/{order}/` one of them;
@@ -42,6 +43,7 @@ export interface AccountView {
    */
   tab:
     | 'orders'
+    | 'wishlist'
     | 'profile'
     | 'payment-methods'
     | 'admin'
@@ -72,6 +74,7 @@ export interface AccountView {
  * of these and nothing else, so an address the page does not know answers a real 404.
  */
 export const ACCOUNT_SEGMENTS = {
+  wishlist: 'deseos',
   profile: 'datos',
   'payment-methods': 'metodos-pago',
   admin: 'administracion',

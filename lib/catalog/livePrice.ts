@@ -123,3 +123,50 @@ export async function fetchShownPrice(
   );
   return answer === null ? null : shownPriceOf(answer);
 }
+
+/** What a saved product shows today: its SKU for the bag, its name, its price in force and its stock. */
+export interface LiveProduct {
+  sku: string;
+  slug: string;
+  name: string;
+  shown: ShownPrice;
+  inStock: boolean;
+}
+
+const liveProductSchema = z.object({
+  sku: z.string().min(1),
+  slug: z.string(),
+  name: z.string().min(1),
+  inStock: z.boolean(),
+  ...priceFields,
+});
+
+/**
+ * A product as the public catalog has it now (the wishlist, FC 093 F2): never as it was when it was
+ * saved, so the price and the availability shown are the ones in force (LFPC Art. 7 Bis).
+ *
+ * @param slug - The product.
+ * @param locale - Language of the page.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The product, or null when the catalog no longer has it or could not answer.
+ */
+export async function fetchLiveProduct(
+  slug: string,
+  locale: Locale,
+  fetchImpl: typeof fetch = fetch
+): Promise<LiveProduct | null> {
+  const answer = await read(
+    `/v1/catalog/${slug}?lang=${locale}`,
+    liveProductSchema,
+    fetchImpl
+  );
+  return answer === null
+    ? null
+    : {
+        sku: answer.sku,
+        slug: answer.slug,
+        name: answer.name,
+        shown: shownPriceOf(answer),
+        inStock: answer.inStock,
+      };
+}

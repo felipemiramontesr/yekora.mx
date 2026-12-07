@@ -1,5 +1,6 @@
 'use client';
 
+import { resetEngagement } from '@/lib/account/engagementStore';
 import dynamic from 'next/dynamic';
 import { type MouseEvent, useCallback, useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -23,6 +24,11 @@ import {
   subscribeSessionHint,
 } from '@/lib/account/sessionHint';
 import { me } from '@/lib/api/accountClient';
+import {
+  pendingReturnOf,
+  rememberAlertConfirmation,
+} from '@/lib/account/returnPath';
+import { addEngagement } from '@/lib/api/engagementClient';
 import { canOpen } from '@/lib/account/sections';
 import { fill } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
@@ -114,6 +120,14 @@ const AccountSecurity = dynamic<{
   locale: Locale;
   user: MeResponse;
 }>(() => import('./AccountSecurity').then((module) => module.AccountSecurity), {
+  ssr: false,
+});
+
+/** «Lista de deseos» of the account, in its own chunk (FC 093): most visits never open it. */
+const AccountWishlist = dynamic<{
+  texts: Messages['account']['wishlist'];
+  locale: Locale;
+}>(() => import('./AccountWishlist').then((module) => module.AccountWishlist), {
   ssr: false,
 });
 
@@ -350,7 +364,10 @@ export function AccountApp({
       }
       // Signed out is the usual answer; anything else is worth saying.
       const quiet = result.reason === 'SESSION_INVALID_OR_EXPIRED';
-      if (quiet) clearSessionFirstName();
+      if (quiet) {
+        clearSessionFirstName();
+        resetEngagement();
+      }
       const next = signedOut(
         quiet ? null : failureText(messages, result.reason)
       );
@@ -400,6 +417,7 @@ export function AccountApp({
     // shows the sign-in form instead of a session that no longer exists.
     const unsubscribe = subscribeSessionHint(() => {
       if (readSessionFirstName() === null) {
+        resetEngagement();
         setStage((current) =>
           current.kind === 'signedIn' ? signedOut() : current
         );
@@ -410,6 +428,20 @@ export function AccountApp({
       unsubscribe();
     };
   }, [area, loadSession]);
+
+  // FC 093 T2.4: a visitor who pressed the heart or «Avísame» came here with `?next=` and `action`;
+  // once the session opens the action runs, and they return to the product that asked for it.
+  useEffect(() => {
+    if (stage.kind !== 'signedIn') return;
+    const pending = pendingReturnOf(globalThis.location.search);
+    if (pending === null) return;
+    const slug = pending.next.split('/').findLast(Boolean) as string;
+    const list = pending.action === 'wishlist' ? 'wishlist' : 'stock-alerts';
+    void addEngagement(list, slug).then((result) => {
+      if (result.ok && list === 'stock-alerts') rememberAlertConfirmation();
+      globalThis.location.assign(pending.next);
+    });
+  }, [stage.kind]);
 
   const navigate = (next: AccountView) => {
     globalThis.history.pushState(null, '', accountPath(area, next));
@@ -669,6 +701,9 @@ function Dashboard({
             );
           })}
         </div>
+      )}
+      {tab === 'wishlist' && (
+        <AccountWishlist texts={texts.account.wishlist} locale={locale} />
       )}
       {tab === 'security' && (
         <AccountSecurity messages={texts.account} locale={locale} user={user} />

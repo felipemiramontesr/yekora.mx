@@ -16,6 +16,7 @@ import { FormAlert, failureText } from './AccountForms';
 import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
 import { OrderInvoiceRequest } from './OrderInvoiceRequest';
+import { OrderReorder } from './OrderReorder';
 import { OrderReturnRequest } from './OrderReturnRequest';
 import { OrderReviewResolution } from './OrderReviewResolution';
 
@@ -436,6 +437,13 @@ export function OrderDetailView({
       )}
       {load.kind === 'ready' && (
         <OrderFacts order={load.data} locale={locale} texts={texts} />
+      )}
+      {load.kind === 'ready' && scope === 'account' && (
+        <OrderReorder
+          order={load.data}
+          texts={account.orders.reorder}
+          locale={locale}
+        />
       )}
       {load.kind === 'ready' && scope === 'account' && (
         <OrderReturnRequest
