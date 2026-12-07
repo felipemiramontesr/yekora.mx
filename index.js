@@ -130566,6 +130566,8 @@ var FRAME = {
     unattended: "Este mensaje se gener\xF3 de forma autom\xE1tica; no respondas a este correo.",
     unsubscribeIntro: "Si ya no deseas recibir correos comerciales, puedes darte de baja aqu\xED:",
     unsubscribeLabel: "Dejar de recibir correos comerciales",
+    stockAlertsIntro: "Recibes este aviso porque lo pediste. Si ya no lo deseas, puedes quitar tus avisos aqu\xED:",
+    stockAlertsLabel: "Dejar de recibir avisos de disponibilidad",
     order: {
       number: "Pedido",
       date: "Fecha",
@@ -130591,6 +130593,8 @@ var FRAME = {
     unattended: "This message was generated automatically; do not reply to it.",
     unsubscribeIntro: "If you no longer wish to receive marketing e-mails, you can unsubscribe here:",
     unsubscribeLabel: "Unsubscribe from marketing e-mails",
+    stockAlertsIntro: "You are receiving this notice because you asked for it. If you no longer want it, you can remove your alerts here:",
+    stockAlertsLabel: "Stop receiving back-in-stock alerts",
     order: {
       number: "Order",
       date: "Date",
@@ -130696,7 +130700,8 @@ function renderEmail(content, siteUrl) {
   const frame = FRAME[content.locale];
   const privacyUrl = `${siteUrl}${frame.privacyPath}`;
   const { unsubscribeUrl } = content;
-  const unsubscribeHtml = unsubscribeUrl === void 0 ? "" : `<br>${escapeHtml(frame.unsubscribeIntro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.unsubscribeLabel)}</a>`;
+  const words = content.unsubscribeKind === "stock-alerts" ? { intro: frame.stockAlertsIntro, label: frame.stockAlertsLabel } : { intro: frame.unsubscribeIntro, label: frame.unsubscribeLabel };
+  const unsubscribeHtml = unsubscribeUrl === void 0 ? "" : `<br>${escapeHtml(words.intro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(words.label)}</a>`;
   const body = [
     ...content.paragraphs.map(paragraph),
     content.order === void 0 ? "" : orderHtml(content.order, frame.order),
@@ -130715,10 +130720,8 @@ function renderEmail(content, siteUrl) {
     `${frame.contact} ${SUPPORT_EMAIL}`,
     `${frame.privacy}: ${privacyUrl}`,
     frame.unattended,
-    ...unsubscribeUrl === void 0 ? [] : [
-      `${frame.unsubscribeIntro}
-${frame.unsubscribeLabel}: ${unsubscribeUrl}`
-    ]
+    ...unsubscribeUrl === void 0 ? [] : [`${words.intro}
+${words.label}: ${unsubscribeUrl}`]
   ].join("\n\n");
   return { html, text: text3 };
 }
@@ -132715,7 +132718,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "326aa7250c7bd0041efe22d9b9de0e72bf30bf9b" : void 0;
+var sha = true ? "251dd1494faf39aec70a35c0dd05c4177cecc82e" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
