@@ -80,6 +80,11 @@ export interface EmailContent {
    * the approved words; transactional mail has none.
    */
   unsubscribeUrl?: string;
+  /**
+   * What that link ends (FC 093): the marketing e-mails (the default) or the back-in-stock alerts
+   * of the account, which are not marketing and have their own words.
+   */
+  unsubscribeKind?: 'marketing' | 'stock-alerts';
 }
 
 /** The two bodies of one message. */
@@ -114,6 +119,9 @@ const FRAME = {
     unsubscribeIntro:
       'Si ya no deseas recibir correos comerciales, puedes darte de baja aquí:',
     unsubscribeLabel: 'Dejar de recibir correos comerciales',
+    stockAlertsIntro:
+      'Recibes este aviso porque lo pediste. Si ya no lo deseas, puedes quitar tus avisos aquí:',
+    stockAlertsLabel: 'Dejar de recibir avisos de disponibilidad',
     order: {
       number: 'Pedido',
       date: 'Fecha',
@@ -141,6 +149,9 @@ const FRAME = {
     unsubscribeIntro:
       'If you no longer wish to receive marketing e-mails, you can unsubscribe here:',
     unsubscribeLabel: 'Unsubscribe from marketing e-mails',
+    stockAlertsIntro:
+      'You are receiving this notice because you asked for it. If you no longer want it, you can remove your alerts here:',
+    stockAlertsLabel: 'Stop receiving back-in-stock alerts',
     order: {
       number: 'Order',
       date: 'Date',
@@ -324,10 +335,14 @@ export function renderEmail(
   const frame = FRAME[content.locale];
   const privacyUrl = `${siteUrl}${frame.privacyPath}`;
   const { unsubscribeUrl } = content;
+  const words =
+    content.unsubscribeKind === 'stock-alerts'
+      ? { intro: frame.stockAlertsIntro, label: frame.stockAlertsLabel }
+      : { intro: frame.unsubscribeIntro, label: frame.unsubscribeLabel };
   const unsubscribeHtml =
     unsubscribeUrl === undefined
       ? ''
-      : `<br>${escapeHtml(frame.unsubscribeIntro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.unsubscribeLabel)}</a>`;
+      : `<br>${escapeHtml(words.intro)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:${PETROLEO};">${escapeHtml(words.label)}</a>`;
   const body = [
     ...content.paragraphs.map(paragraph),
     content.order === undefined ? '' : orderHtml(content.order, frame.order),
@@ -355,9 +370,7 @@ export function renderEmail(
     frame.unattended,
     ...(unsubscribeUrl === undefined
       ? []
-      : [
-          `${frame.unsubscribeIntro}\n${frame.unsubscribeLabel}: ${unsubscribeUrl}`,
-        ]),
+      : [`${words.intro}\n${words.label}: ${unsubscribeUrl}`]),
   ].join('\n\n');
   return { html, text };
 }

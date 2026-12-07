@@ -380,4 +380,30 @@ describe('the unsubscribe footer of a campaign (FC 088 T2.2)', () => {
     expect(plain.html).not.toContain('darte de baja');
     expect(plain.text).not.toContain('darte de baja');
   });
+
+  it('says «stop receiving back-in-stock alerts», not marketing, for the link of an alert (FC 093)', () => {
+    const stockUrl = `${SITE}/desuscribir/?kind=stock-alerts&token=v1.a`;
+    const spanish = renderEmail(
+      { ...CONTENT, unsubscribeUrl: stockUrl, unsubscribeKind: 'stock-alerts' },
+      SITE
+    );
+    expect(spanish.html).toContain(
+      '>Dejar de recibir avisos de disponibilidad</a>'
+    );
+    expect(spanish.html).not.toContain('correos comerciales');
+    expect(spanish.text).toContain(
+      `Dejar de recibir avisos de disponibilidad: ${stockUrl}`
+    );
+    const english = renderEmail(
+      {
+        ...CONTENT,
+        locale: 'en',
+        unsubscribeUrl: stockUrl,
+        unsubscribeKind: 'stock-alerts',
+      },
+      SITE
+    );
+    expect(english.html).toContain('>Stop receiving back-in-stock alerts</a>');
+    expect(english.text).not.toContain('marketing');
+  });
 });
