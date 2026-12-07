@@ -117792,7 +117792,7 @@ var cookies_default = Cookies;
 
 // ../../node_modules/nodemailer/dist/esm/package-info.js
 var name = "nodemailer";
-var version2 = "10.6.1";
+var version2 = "10.6.3";
 var homepage = "https://nodemailer.com/";
 
 // ../../node_modules/nodemailer/dist/esm/fetch/index.js
@@ -118471,7 +118471,7 @@ var parseDataURI = (uri) => {
   if (typeof uri !== "string") {
     return null;
   }
-  if (!uri.startsWith("data:")) {
+  if (!/^data:/i.test(uri)) {
     return null;
   }
   const commaPos = uri.indexOf(",");
@@ -123148,7 +123148,16 @@ var MimeNode = class _MimeNode {
     this._processFuncs.push(processFunc);
   }
   stream(outputStream, options, done) {
-    const transferEncoding = this.getTransferEncoding();
+    let transferEncoding;
+    let headers = "";
+    try {
+      transferEncoding = this.getTransferEncoding();
+      if (!this._raw) {
+        headers = this.buildHeaders();
+      }
+    } catch (err) {
+      return done(err);
+    }
     let activeStreams = [];
     let returned = false;
     const callback = (err) => {
@@ -123274,7 +123283,7 @@ var MimeNode = class _MimeNode {
         (0, import_node_stream8.finished)(raw, { writable: false }, (err) => err ? callback(err) : finalize2());
       });
     } else {
-      outputStream.write(this.buildHeaders() + "\r\n\r\n");
+      outputStream.write(headers + "\r\n\r\n");
       setImmediate(sendContent);
     }
   }
@@ -123458,6 +123467,12 @@ var MimeNode = class _MimeNode {
       return content;
     }
     if (content && typeof content.path === "string" && !content.href) {
+      if (/^data:/i.test(content.path)) {
+        const parsed = parseDataURI(content.path);
+        contentStream = new import_node_stream8.PassThrough();
+        setImmediate(() => contentStream.end(parsed ? parsed.data : Buffer.alloc(0)));
+        return contentStream;
+      }
       if (this._accessDisabled("disableFileAccess")) {
         contentStream = new import_node_stream8.PassThrough();
         setImmediate(() => {
@@ -123646,7 +123661,7 @@ var MimeNode = class _MimeNode {
       case "Message-ID":
       case "In-Reply-To":
       case "Content-ID":
-        value = (value || "").toString().replace(/\r?\n|\r/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+        value = (value || "").toString().replace(/\r?\n|\r/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
         if (value.charAt(0) !== "<") {
           value = "<" + value;
         }
@@ -124350,9 +124365,15 @@ var MailComposer = class {
     if (!dataUrl || typeof dataUrl !== "string") {
       return element;
     }
-    if (!dataUrl.startsWith("data:")) {
+    if (!/^data:/i.test(dataUrl)) {
       return element;
     }
+    const emptyContent = (contentType) => Object.assign(copyOwnKeys({}, element), {
+      path: false,
+      href: false,
+      content: Buffer.alloc(0),
+      contentType: element.contentType || contentType
+    });
     if (dataUrl.length > 52428800) {
       let detectedType = "application/octet-stream";
       const commaPos = dataUrl.indexOf(",");
@@ -124363,21 +124384,16 @@ var MailComposer = class {
           detectedType = parts[0].trim();
         }
       }
-      return Object.assign(copyOwnKeys({}, element), {
-        path: false,
-        href: false,
-        content: Buffer.alloc(0),
-        contentType: element.contentType || detectedType
-      });
+      return emptyContent(detectedType);
     }
     let parsedDataUri;
     try {
       parsedDataUri = parseDataURI(dataUrl);
     } catch (_err) {
-      return element;
+      parsedDataUri = null;
     }
     if (!parsedDataUri) {
-      return element;
+      return emptyContent("application/octet-stream");
     }
     element.content = parsedDataUri.data;
     element.contentType = element.contentType || parsedDataUri.contentType;
@@ -125109,6 +125125,7 @@ var import_node_util2 = __toESM(require("node:util"), 1);
 
 // ../../node_modules/nodemailer/dist/esm/mailer/mail-message.js
 var hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+var copyEntry = (entry) => entry && typeof entry === "object" && !Buffer.isBuffer(entry) && typeof entry.pipe !== "function" ? copyOwnKeys({}, entry) : entry;
 var MailMessage = class {
   constructor(mailer, data) {
     this.mailer = mailer;
@@ -125121,6 +125138,12 @@ var MailMessage = class {
     this.data.headers = this.data.headers || {};
     copyOwnKeys(this.data, defaults, (key) => hasOwn(this.data, key));
     copyOwnKeys(this.data.headers, defaults.headers, (key) => hasOwn(this.data.headers, key));
+    for (const key of ["attachments", "alternatives"]) {
+      const list = this.data[key];
+      if (list) {
+        this.data[key] = Array.isArray(list) ? list.map(copyEntry) : copyEntry(list);
+      }
+    }
     ["disableFileAccess", "disableUrlAccess", "normalizeHeaderKey", "maxRecipients"].forEach((key) => {
       if (key in options) {
         this.data[key] = options[key];
@@ -125145,6 +125168,44 @@ var MailMessage = class {
     return resolveContent(data, key, policy, callback);
   }
   resolveAll(callback) {
+    let keys;
+    try {
+      keys = this._prepareResolve();
+    } catch (err) {
+      return callback(err);
+    }
+    let pos = 0;
+    const resolveNext = () => {
+      if (pos >= keys.length) {
+        return callback(null, this.data);
+      }
+      const args = keys[pos++];
+      if (!args[0] || !args[0][args[1]]) {
+        return resolveNext();
+      }
+      resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
+        if (err) {
+          return callback(err);
+        }
+        const node2 = {
+          content: value
+        };
+        if (args[0][args[1]] && typeof args[0][args[1]] === "object" && !Buffer.isBuffer(args[0][args[1]])) {
+          copyOwnKeys(node2, args[0][args[1]], (key) => key in node2 || ["content", "path", "href", "raw"].includes(key));
+        }
+        args[0][args[1]] = node2;
+        resolveNext();
+      });
+    };
+    setImmediate(() => resolveNext());
+  }
+  /**
+   * Fills in the attachment defaults, parses the address fields and lists the content values
+   * resolveAll has to resolve
+   *
+   * @internal
+   */
+  _prepareResolve() {
     const keys = [
       [this.data, "html"],
       [this.data, "text"],
@@ -125192,30 +125253,7 @@ var MailMessage = class {
         this.data[address] = this.data[address].shift();
       }
     });
-    let pos = 0;
-    const resolveNext = () => {
-      if (pos >= keys.length) {
-        return callback(null, this.data);
-      }
-      const args = keys[pos++];
-      if (!args[0] || !args[0][args[1]]) {
-        return resolveNext();
-      }
-      resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
-        if (err) {
-          return callback(err);
-        }
-        const node2 = {
-          content: value
-        };
-        if (args[0][args[1]] && typeof args[0][args[1]] === "object" && !Buffer.isBuffer(args[0][args[1]])) {
-          copyOwnKeys(node2, args[0][args[1]], (key) => key in node2 || ["content", "path", "href", "raw"].includes(key));
-        }
-        args[0][args[1]] = node2;
-        resolveNext();
-      });
-    };
-    setImmediate(() => resolveNext());
+    return keys;
   }
   /**
    * Destroys the content streams of the message once sending failed. A stream that was not
@@ -125248,63 +125286,76 @@ var MailMessage = class {
       }
       data.envelope = envelope;
       data.messageId = messageId;
-      ["html", "text", "watchHtml", "amp"].forEach((key) => {
-        if (data[key] && data[key].content) {
-          if (typeof data[key].content === "string") {
-            data[key] = data[key].content;
-          } else if (Buffer.isBuffer(data[key].content)) {
-            data[key] = data[key].content.toString();
-          }
-        }
-      });
-      if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
-        data.icalEvent.content = data.icalEvent.content.toString("base64");
-        data.icalEvent.encoding = "base64";
-      }
-      if (data.alternatives && data.alternatives.length) {
-        data.alternatives.forEach((alternative) => {
-          if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
-            alternative.content = alternative.content.toString("base64");
-            alternative.encoding = "base64";
-          }
-        });
-      }
-      if (data.attachments && data.attachments.length) {
-        data.attachments.forEach((attachment) => {
-          if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
-            attachment.content = attachment.content.toString("base64");
-            attachment.encoding = "base64";
-          }
-        });
-      }
-      data.normalizedHeaders = {};
-      Object.keys(data.headers || {}).forEach((key) => {
-        if (isProtoKey(key)) {
-          return;
-        }
-        let value = [].concat(data.headers[key] || []).shift();
-        value = value && value.value || value;
-        if (value) {
-          if (["references", "in-reply-to", "message-id", "content-id"].includes(key)) {
-            value = this.message.encodeHeaderValue(key, value);
-          }
-          data.normalizedHeaders[key] = value;
-        }
-      });
-      if (data.list && typeof data.list === "object") {
-        const listHeaders = this._getListHeaders(data.list);
-        listHeaders.forEach((entry) => {
-          data.normalizedHeaders[entry.key] = entry.value.map((val) => val && val.value || val).join(", ");
-        });
-      }
-      if (data.references) {
-        data.normalizedHeaders.references = this.message.encodeHeaderValue("references", data.references);
-      }
-      if (data.inReplyTo) {
-        data.normalizedHeaders["in-reply-to"] = this.message.encodeHeaderValue("in-reply-to", data.inReplyTo);
+      try {
+        this._normalizeResolved(data);
+      } catch (err2) {
+        return callback(err2);
       }
       return callback(null, data);
     });
+  }
+  /**
+   * Turns the resolved message data into its JSON form: content as text or base64 and the
+   * headers the message is going to carry
+   *
+   * @internal
+   */
+  _normalizeResolved(data) {
+    ["html", "text", "watchHtml", "amp"].forEach((key) => {
+      if (data[key] && data[key].content) {
+        if (typeof data[key].content === "string") {
+          data[key] = data[key].content;
+        } else if (Buffer.isBuffer(data[key].content)) {
+          data[key] = data[key].content.toString();
+        }
+      }
+    });
+    if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
+      data.icalEvent.content = data.icalEvent.content.toString("base64");
+      data.icalEvent.encoding = "base64";
+    }
+    if (data.alternatives && data.alternatives.length) {
+      data.alternatives.forEach((alternative) => {
+        if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
+          alternative.content = alternative.content.toString("base64");
+          alternative.encoding = "base64";
+        }
+      });
+    }
+    if (data.attachments && data.attachments.length) {
+      data.attachments.forEach((attachment) => {
+        if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
+          attachment.content = attachment.content.toString("base64");
+          attachment.encoding = "base64";
+        }
+      });
+    }
+    data.normalizedHeaders = {};
+    Object.keys(data.headers || {}).forEach((key) => {
+      if (isProtoKey(key)) {
+        return;
+      }
+      let value = [].concat(data.headers[key] || []).shift();
+      value = value && value.value || value;
+      if (value) {
+        if (["references", "in-reply-to", "message-id", "content-id"].includes(key)) {
+          value = this.message.encodeHeaderValue(key, value);
+        }
+        data.normalizedHeaders[key] = value;
+      }
+    });
+    if (data.list && typeof data.list === "object") {
+      const listHeaders = this._getListHeaders(data.list);
+      listHeaders.forEach((entry) => {
+        data.normalizedHeaders[entry.key] = entry.value.map((val) => val && val.value || val).join(", ");
+      });
+    }
+    if (data.references) {
+      data.normalizedHeaders.references = this.message.encodeHeaderValue("references", data.references);
+    }
+    if (data.inReplyTo) {
+      data.normalizedHeaders["in-reply-to"] = this.message.encodeHeaderValue("in-reply-to", data.inReplyTo);
+    }
   }
   setMailerHeader() {
     if (!this.message || !this.data.xMailer) {
@@ -125744,6 +125795,9 @@ var Mail = class extends import_node_events.EventEmitter {
       }
       let cidCounter = 0;
       html = (html || "").toString().replace(/(<img\b[^<>]{0,1024} src\s{0,20}=[\s"']{0,20})(data:([^;"'<>\s]{1,255});[^"'>\s]+)/gi, (match, prefix, dataUri, mimeType) => {
+        if (dataUri.indexOf(",") < 0) {
+          return match;
+        }
         const cid = import_node_crypto23.default.randomBytes(10).toString("hex") + "@localhost";
         if (!mail.data.attachments) {
           mail.data.attachments = [];
@@ -128335,6 +128389,12 @@ var services = {
     "port": 587,
     "requireTLS": true
   },
+  "Coss": {
+    "description": "coss.com",
+    "host": "smtp.coss.com",
+    "port": 465,
+    "secure": true
+  },
   "DebugMail": {
     "description": "DebugMail (email testing service)",
     "host": "debugmail.io",
@@ -128374,6 +128434,12 @@ var services = {
     ],
     "host": "smtp.ethereal.email",
     "port": 587
+  },
+  "eusend": {
+    "description": "eusend",
+    "host": "smtp.eusend.dev",
+    "port": 465,
+    "secure": true
   },
   "FastMail": {
     "description": "FastMail",
@@ -128455,17 +128521,20 @@ var services = {
   "Godaddy": {
     "description": "GoDaddy Email (US)",
     "host": "smtpout.secureserver.net",
-    "port": 25
+    "port": 465,
+    "secure": true
   },
   "GodaddyAsia": {
     "description": "GoDaddy Email (Asia)",
-    "host": "smtp.asia.secureserver.net",
-    "port": 25
+    "host": "smtpout.asia.secureserver.net",
+    "port": 465,
+    "secure": true
   },
   "GodaddyEurope": {
     "description": "GoDaddy Email (Europe)",
-    "host": "smtp.europe.secureserver.net",
-    "port": 25
+    "host": "smtpout.europe.secureserver.net",
+    "port": 465,
+    "secure": true
   },
   "Groundmail": {
     "description": "Groundmail",
@@ -128613,16 +128682,6 @@ var services = {
     "port": 465,
     "secure": true
   },
-  "OpenMailBox": {
-    "description": "OpenMailBox",
-    "aliases": [
-      "OMB",
-      "openmailbox.org"
-    ],
-    "host": "smtp.openmailbox.org",
-    "port": 465,
-    "secure": true
-  },
   "Outlook365": {
     "description": "Microsoft 365 / Office 365",
     "host": "smtp.office365.com",
@@ -128686,6 +128745,12 @@ var services = {
       "exmail.qq.com"
     ],
     "host": "smtp.exmail.qq.com",
+    "port": 465,
+    "secure": true
+  },
+  "Rasket": {
+    "description": "Rasket",
+    "host": "smtp.rasket.com",
     "port": 465,
     "secure": true
   },
@@ -128911,18 +128976,6 @@ var services = {
     "port": 465,
     "secure": true
   },
-  "Tutanota": {
-    "description": "Tutanota (Tuta Mail)",
-    "domains": [
-      "tutanota.com",
-      "tuta.com",
-      "tutanota.de",
-      "tuta.io"
-    ],
-    "host": "smtp.tutanota.com",
-    "port": 465,
-    "secure": true
-  },
   "Yahoo": {
     "description": "Yahoo Mail",
     "domains": [
@@ -128940,15 +128993,6 @@ var services = {
     "host": "smtp.yandex.ru",
     "port": 465,
     "secure": true
-  },
-  "Zimbra": {
-    "description": "Zimbra Mail Server",
-    "aliases": [
-      "Zimbra Collaboration"
-    ],
-    "host": "smtp.zimbra.com",
-    "port": 587,
-    "requireTLS": true
   },
   "Zoho": {
     "description": "Zoho Mail",
@@ -129224,7 +129268,8 @@ var SMTPPool = class extends import_node_events4.EventEmitter {
     }
     const entry = connection.queueEntry = this._queue.shift();
     entry.resource = connection;
-    entry.messageId = (connection.queueEntry.mail.message.getHeader("message-id") || "").replace(/[<>\s]/g, "");
+    const messageId = connection.queueEntry.mail.message.getHeader("message-id");
+    entry.messageId = typeof messageId === "string" ? messageId.replace(/[<>\s]/g, "") : "";
     connection.available = false;
     this.logger.debug({
       tnx: "pool",
@@ -130197,7 +130242,7 @@ var SESTransport = class extends import_node_events6.default {
   constructor(options) {
     super();
     if (!options || !options.SES || !options.SES.sesClient) {
-      const error63 = new Error("Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/");
+      const error63 = new Error("Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses");
       error63.code = ECONFIG;
       throw error63;
     }
@@ -130398,7 +130443,7 @@ function createTransport(transporter, defaults) {
     } else if (options.SES) {
       const ses = options.SES;
       if (ses.ses && ses.aws) {
-        const error63 = new Error("Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/");
+        const error63 = new Error("Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses");
         error63.code = ECONFIG;
         throw error63;
       }
@@ -132670,7 +132715,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "481eb69c7e76b257b6d245d3e4588fcf92a64b66" : void 0;
+var sha = true ? "326aa7250c7bd0041efe22d9b9de0e72bf30bf9b" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
