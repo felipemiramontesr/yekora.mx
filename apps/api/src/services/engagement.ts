@@ -234,21 +234,33 @@ export async function notifyStockAlertsIfRestocked(
   tx: TxQuery,
   transitions: readonly StockTransition[]
 ): Promise<number> {
-  let queued = 0;
-  for (const change of transitions) {
-    // Only a product that was out of stock can send; the others never touch the alerts.
-    if (change.previousStock !== 0) continue;
-    const waiting = await tx.query<{ user_id: string }>(
-      'SELECT a.user_id FROM stock_alerts a JOIN users u ON u.id = a.user_id WHERE a.product_id = ? AND a.notified_at IS NULL AND u.is_active = 1 FOR UPDATE',
-      [change.productId]
-    );
-    const verdict = evaluateStockAlertDispatch({
-      previousStock: change.previousStock,
-      nextStock: change.nextStock,
-      hasPendingAlert: waiting.length > 0,
-    });
-    if (!verdict.dispatch) continue;
-    for (const { user_id: userId } of waiting) {
+  // Only a product that was out of stock can send; the others never touch the alerts. The
+  // statements go down one connection, so they run in the order they are issued.
+  const answered = await Promise.all(
+    transitions
+      .filter((change) => change.previousStock === 0)
+      .map((change) => answerAlerts(tx, change))
+  );
+  return answered.reduce((total, queued) => total + queued, 0);
+}
+
+/** The alerts of one product that was out of stock: marks and queues one mail per account. */
+async function answerAlerts(
+  tx: TxQuery,
+  change: StockTransition
+): Promise<number> {
+  const waiting = await tx.query<{ user_id: string }>(
+    'SELECT a.user_id FROM stock_alerts a JOIN users u ON u.id = a.user_id WHERE a.product_id = ? AND a.notified_at IS NULL AND u.is_active = 1 FOR UPDATE',
+    [change.productId]
+  );
+  const verdict = evaluateStockAlertDispatch({
+    previousStock: change.previousStock,
+    nextStock: change.nextStock,
+    hasPendingAlert: waiting.length > 0,
+  });
+  if (!verdict.dispatch) return 0;
+  await Promise.all(
+    waiting.map(async ({ user_id: userId }) => {
       await tx.query(
         'UPDATE stock_alerts SET notified_at = UTC_TIMESTAMP() WHERE user_id = ? AND product_id = ? AND notified_at IS NULL',
         [userId, change.productId]
@@ -258,10 +270,9 @@ export async function notifyStockAlertsIfRestocked(
         userId,
         productId: change.productId,
       });
-      queued += 1;
-    }
-  }
-  return queued;
+    })
+  );
+  return waiting.length;
 }
 
 /**

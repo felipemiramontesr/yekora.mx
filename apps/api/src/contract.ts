@@ -475,6 +475,49 @@ const cancellationProblemSchema = problemSchema.extend(
   pendingOperationsSchema.partial().shape
 );
 
+/**
+ * The three routes of one list of the account (FC 093): read it, add a product, take one out. The
+ * wishlist and the stock alerts differ only in their path and in how they are called.
+ */
+function engagementContracts(
+  resource: 'wishlist' | 'stock-alerts',
+  label: string
+): RouteContract[] {
+  const base = `/v1/account/${resource}`;
+  return [
+    {
+      method: 'GET',
+      path: base,
+      summary: `The ${label} of the account, newest first (FC 093)`,
+      permission: 'account:self',
+      request: {},
+      responses: { 200: engagementListSchema, ...SIGNED_IN_REFUSALS },
+    },
+    {
+      method: 'PUT',
+      path: `${base}/:slug`,
+      summary: `Adds a product to the ${label}; asking twice answers the same (FC 093)`,
+      permission: 'account:self',
+      request: { params: engagementParams, headers: mutationHeaders },
+      responses: {
+        200: engagementSavedSchema,
+        400: problemSchema,
+        404: problemSchema,
+        409: problemSchema,
+        ...SIGNED_IN_REFUSALS,
+      },
+    },
+    {
+      method: 'DELETE',
+      path: `${base}/:slug`,
+      summary: `Takes a product out of the ${label}; one that was not there is not an error (FC 093)`,
+      permission: 'account:self',
+      request: { params: engagementParams, headers: mutationHeaders },
+      responses: { 204: z.null(), 400: problemSchema, ...SIGNED_IN_REFUSALS },
+    },
+  ];
+}
+
 /** Every route the API serves, in registration order (app.ts). */
 export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
@@ -872,70 +915,8 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       ...SIGNED_IN_REFUSALS,
     },
   },
-  {
-    method: 'GET',
-    path: '/v1/account/wishlist',
-    summary: 'The saved products of the account, newest first (FC 093)',
-    permission: 'account:self',
-    request: {},
-    responses: { 200: engagementListSchema, ...SIGNED_IN_REFUSALS },
-  },
-  {
-    method: 'PUT',
-    path: '/v1/account/wishlist/:slug',
-    summary:
-      'Adds a product to the saved products; asking twice answers the same (FC 093)',
-    permission: 'account:self',
-    request: { params: engagementParams, headers: mutationHeaders },
-    responses: {
-      200: engagementSavedSchema,
-      400: problemSchema,
-      404: problemSchema,
-      409: problemSchema,
-      ...SIGNED_IN_REFUSALS,
-    },
-  },
-  {
-    method: 'DELETE',
-    path: '/v1/account/wishlist/:slug',
-    summary:
-      'Takes a product out of the saved products; one that was not there is not an error (FC 093)',
-    permission: 'account:self',
-    request: { params: engagementParams, headers: mutationHeaders },
-    responses: { 204: z.null(), 400: problemSchema, ...SIGNED_IN_REFUSALS },
-  },
-  {
-    method: 'GET',
-    path: '/v1/account/stock-alerts',
-    summary: 'The back-in-stock alerts of the account, newest first (FC 093)',
-    permission: 'account:self',
-    request: {},
-    responses: { 200: engagementListSchema, ...SIGNED_IN_REFUSALS },
-  },
-  {
-    method: 'PUT',
-    path: '/v1/account/stock-alerts/:slug',
-    summary:
-      'Adds a product to the back-in-stock alerts; asking twice answers the same (FC 093)',
-    permission: 'account:self',
-    request: { params: engagementParams, headers: mutationHeaders },
-    responses: {
-      200: engagementSavedSchema,
-      400: problemSchema,
-      404: problemSchema,
-      409: problemSchema,
-      ...SIGNED_IN_REFUSALS,
-    },
-  },
-  {
-    method: 'DELETE',
-    path: '/v1/account/stock-alerts/:slug',
-    summary:
-      'Takes a product out of the back-in-stock alerts; one that was not there is not an error (FC 093)',
-    permission: 'account:self',
-    request: { params: engagementParams, headers: mutationHeaders },
-    responses: { 204: z.null(), 400: problemSchema, ...SIGNED_IN_REFUSALS },
-  },
+  ...engagementContracts('wishlist', 'saved products'),
+  ...engagementContracts('stock-alerts', 'back-in-stock alerts'),
   {
     method: 'GET',
     path: '/v1/account/fiscal-profile',
