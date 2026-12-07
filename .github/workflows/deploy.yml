@@ -239,6 +239,9 @@ jobs:
       DB_USER: root
       DB_PASSWORD: ci-only-root
       DB_NAME: yekora_ci
+      # 030 (FC 094 F0) adds the verified-purchase reviews and the permission reviews:moderate: the
+      # fingerprint is now f90d89da… (1079 elementos), 39 more than after 029 (24706366…, 1040). Production
+      # must match it once 030 is applied with db-migrations.yml.
       # 029 (FC 093 F0) adds the wishlist and the back-in-stock alerts: the fingerprint is now
       # 24706366… (1040 elementos), 20 more than after 028 (6299a5f6…, 1020). Production must match it
       # once 029 is applied with db-migrations.yml.
@@ -303,7 +306,7 @@ jobs:
       # (541 elementos); after 001–006 it was fa8a845a….
       # 008 (FC 044 F0) only seeds the owner role: data, so the schema fingerprint stayed.
       # 009 (FC 047 F0) adds two columns, a check and a foreign key to users: 5 more elements.
-      EXPECTED_FINGERPRINT: 247063660ca0012b045e0568ec2ed33e (1040 elementos)
+      EXPECTED_FINGERPRINT: f90d89da9076d5837e7f061289498f12 (1079 elementos)
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
       - name: Setup Bun
