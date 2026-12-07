@@ -100671,11 +100671,11 @@ var meResponseSchema = external_exports.object({
 // ../../lib/account/addressTypes.ts
 var MAX_USER_ADDRESSES = 5;
 var profileUpdateRequestSchema = external_exports.strictObject({
-  fullName: external_exports.string().trim().min(2).max(150),
-  phone: customerSchema.shape.phone,
-  /** The language of the account's mail (FC 067 T1.2); left as it is when absent. */
+  fullName: external_exports.string().trim().min(2).max(150).optional(),
+  phone: customerSchema.shape.phone.optional(),
+  /** The language of the account's mail and of the site (FC 067 T1.2, FC 092). */
   preferredLocale: preferredLocaleSchema.optional()
-});
+}).refine((body) => Object.keys(body).length > 0);
 var profileUpdatedSchema = external_exports.object({
   fullName: external_exports.string(),
   preferredLocale: preferredLocaleSchema.optional()
@@ -102436,14 +102436,19 @@ async function accountDelivery(db, key, userId) {
 }
 async function updateProfile(tx, key, userId, profile) {
   await tx.query(
-    "UPDATE users SET full_name = ?, phone_enc = ?, preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?",
+    "UPDATE users SET full_name = COALESCE(?, full_name), phone_enc = COALESCE(?, phone_enc), preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?",
     [
-      profile.fullName,
-      encryptPii(key, userId, "user_phone", profile.phone),
+      profile.fullName ?? null,
+      profile.phone === void 0 ? null : encryptPii(key, userId, "user_phone", profile.phone),
       profile.preferredLocale ?? null,
       userId
     ]
   );
+  const [row5] = await tx.query(
+    "SELECT full_name FROM users WHERE id = ?",
+    [userId]
+  );
+  return row5.full_name;
 }
 async function insertAddress(tx, key, userId, address) {
   const id = (0, import_node_crypto4.randomUUID)();
@@ -105696,7 +105701,7 @@ function registerAccountRoutes(app, deps) {
       return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
     }
     return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
-      await updateProfile(tx, gate.pii, userId, body.data);
+      const fullName = await updateProfile(tx, gate.pii, userId, body.data);
       await recordAudit(tx, {
         userId,
         action: "ACCOUNT_PROFILE_UPDATED",
@@ -105704,14 +105709,15 @@ function registerAccountRoutes(app, deps) {
         entityId: userId,
         before: null,
         after: {
-          changed: body.data.preferredLocale === void 0 ? ["fullName", "phone"] : ["fullName", "phone", "preferredLocale"]
+          // Only the names of the fields, never their values (no PII in the audit).
+          changed: Object.keys(body.data)
         },
         ip: request2.ip
       });
       return {
         status: 200,
         body: profileUpdatedSchema.parse({
-          fullName: body.data.fullName,
+          fullName,
           preferredLocale: body.data.preferredLocale
         })
       };
@@ -132664,7 +132670,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b9c96b1b0f58e2656ae3f708926b1d5c2cb16399" : void 0;
+var sha = true ? "481eb69c7e76b257b6d245d3e4588fcf92a64b66" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
