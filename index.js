@@ -99500,6 +99500,110 @@ var publishRequestedSchema = external_exports.object({
   requestedAt: external_exports.iso.datetime()
 });
 
+// ../../lib/account/reviewTypes.ts
+var REVIEW_STATUSES = [
+  "PENDING",
+  "PUBLISHED",
+  "REJECTED",
+  "HIDDEN"
+];
+var MODERATION_ACTIONS = ["APPROVE", "REJECT", "HIDE", "RESTORE"];
+var REJECTION_CODES = [
+  "SPAM",
+  "OFFENSIVE",
+  "PERSONAL_DATA",
+  "OFF_TOPIC",
+  "OTHER"
+];
+var REVIEWS_PAGE_MAX = 50;
+var slugSchema = external_exports.string().min(1).max(120).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+var ratingSchema = external_exports.number().int().min(1).max(5);
+var productReviewsParams = external_exports.object({ slug: slugSchema });
+var reviewIdParams = external_exports.object({
+  id: external_exports.coerce.number().int().positive().max(4294967295)
+});
+var productReviewsQuery = external_exports.strictObject({
+  rating: external_exports.coerce.number().int().min(1).max(5).optional(),
+  ...cursorFields(REVIEWS_PAGE_MAX)
+});
+var publicReviewSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  rating: ratingSchema,
+  title: external_exports.string(),
+  body: external_exports.string(),
+  displayName: external_exports.string(),
+  verified: external_exports.literal(true),
+  createdAt: external_exports.string()
+});
+var reviewSummarySchema = external_exports.object({
+  averageRating: external_exports.number().min(0).max(5),
+  reviewCount: external_exports.number().int().nonnegative(),
+  distribution: external_exports.object({
+    1: external_exports.number().int().nonnegative(),
+    2: external_exports.number().int().nonnegative(),
+    3: external_exports.number().int().nonnegative(),
+    4: external_exports.number().int().nonnegative(),
+    5: external_exports.number().int().nonnegative()
+  })
+});
+var productReviewsPageSchema = cursorPage(publicReviewSchema).extend({
+  summary: reviewSummarySchema
+});
+var ownReviewSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  slug: external_exports.string(),
+  rating: ratingSchema,
+  title: external_exports.string(),
+  body: external_exports.string(),
+  status: external_exports.enum(REVIEW_STATUSES),
+  rejectionCode: external_exports.enum(REJECTION_CODES).nullable(),
+  createdAt: external_exports.string(),
+  /** Until when the author may edit it: 30 days after it was written. */
+  editableUntil: external_exports.string()
+});
+var eligibleLineSchema = external_exports.object({
+  orderItemId: external_exports.number().int().positive(),
+  orderNumber: external_exports.string(),
+  slug: external_exports.string()
+});
+var accountReviewsSchema = external_exports.object({
+  items: external_exports.array(ownReviewSchema),
+  eligible: external_exports.array(eligibleLineSchema)
+});
+var reviewFields = {
+  rating: ratingSchema,
+  title: external_exports.string().max(300),
+  body: external_exports.string().max(3e3)
+};
+var reviewCreateSchema = external_exports.strictObject({
+  orderItemId: external_exports.number().int().positive().max(4294967295),
+  ...reviewFields,
+  altcha: external_exports.string().min(1).max(2e3).optional()
+});
+var reviewEditSchema = external_exports.strictObject(reviewFields);
+var reviewSavedSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  status: external_exports.enum(REVIEW_STATUSES)
+});
+var adminReviewsQuery = external_exports.strictObject({
+  status: external_exports.enum(REVIEW_STATUSES).optional(),
+  ...cursorFields(REVIEWS_PAGE_MAX)
+});
+var adminReviewSchema = publicReviewSchema.omit({ verified: true }).extend({
+  slug: external_exports.string(),
+  locale: external_exports.string(),
+  status: external_exports.enum(REVIEW_STATUSES),
+  rejectionCode: external_exports.enum(REJECTION_CODES).nullable(),
+  rejectionReason: external_exports.string().nullable(),
+  moderatedAt: external_exports.string().nullable()
+});
+var adminReviewsPageSchema = cursorPage(adminReviewSchema);
+var moderateReviewSchema = external_exports.strictObject({
+  action: external_exports.enum(MODERATION_ACTIONS),
+  rejectionCode: external_exports.string().max(24).optional(),
+  rejectionReason: external_exports.string().max(300).optional()
+});
+
 // ../../lib/api/catalogClient.ts
 var slug = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 var exchangeRateSchema = external_exports.object({
@@ -99548,7 +99652,16 @@ var productSchema = itemSchema.extend({
       path: external_exports.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/),
       alt: external_exports.string()
     })
-  )
+  ),
+  /**
+   * The published reviews of the product (FC 094): the average with one decimal, the count and the
+   * three most recent. Absent while it has none, and in a snapshot made before reviews existed.
+   */
+  reviewSummary: external_exports.object({
+    averageRating: external_exports.number().min(1).max(5),
+    reviewCount: external_exports.number().int().positive(),
+    recentReviews: external_exports.array(publicReviewSchema).max(3)
+  }).optional()
 });
 var pageSchema = external_exports.object({
   items: external_exports.array(itemSchema),
@@ -99761,6 +99874,8 @@ var privacyExportSchema = external_exports.object({
   /** The products the person saved and the ones they wait for (FC 093), by slug. */
   wishlist: external_exports.array(external_exports.object({ slug: external_exports.string(), addedAt: external_exports.string() })),
   stockAlerts: external_exports.array(external_exports.object({ slug: external_exports.string(), addedAt: external_exports.string() })),
+  /** The reviews the person wrote, in any state (FC 094). */
+  reviews: external_exports.array(ownReviewSchema),
   security: external_exports.object({
     twoFactorEnabled: external_exports.boolean(),
     openSessions: external_exports.number().int(),
@@ -101142,12 +101257,12 @@ function judgeListQuery(raw, rules) {
   }
   return { ok: true, filters: parsed.data, limit, cursor };
 }
-function pageOf(rows, limit, keyOf2) {
+function pageOf(rows, limit, keyOf3) {
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
     rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf2(page.at(-1))) : null,
+    nextCursor: hasMore ? encodeCursor(keyOf3(page.at(-1))) : null,
     hasMore,
     limit
   };
@@ -101217,8 +101332,8 @@ function auditTrail(db) {
 // src/services/pricing.ts
 function judgeCoupon(row5, itemsBeforeCoupon, customerUses) {
   if (row5 === void 0) return { ok: false, refusal: "COUPON_NOT_FOUND" };
-  const refusal = eligibility(row5, itemsBeforeCoupon, customerUses);
-  if (refusal !== null) return { ok: false, refusal };
+  const refusal2 = eligibility(row5, itemsBeforeCoupon, customerUses);
+  if (refusal2 !== null) return { ok: false, refusal: refusal2 };
   const raw = row5.discount_type === "PERCENT" ? Math.round(itemsBeforeCoupon * Number(row5.discount_value) / 100) : Number(row5.discount_value);
   const ceiling = row5.max_discount_mxn_cents === null ? raw : Math.min(raw, Number(row5.max_discount_mxn_cents));
   const discount = Math.min(
@@ -101387,7 +101502,7 @@ async function createPromotion(tx, body, actor) {
   if (regular === void 0) return "PRODUCT_NOT_FOUND";
   const startsAt = new Date(body.startsAt);
   const endsAt = new Date(body.endsAt);
-  const refusal = await judgePromotion(tx, {
+  const refusal2 = await judgePromotion(tx, {
     productId: body.productId,
     price: body.promoPriceMxnCents,
     startsAt,
@@ -101395,7 +101510,7 @@ async function createPromotion(tx, body, actor) {
     regular,
     exceptId: 0
   });
-  if (refusal !== null) return refusal;
+  if (refusal2 !== null) return refusal2;
   const inserted = await tx.query(
     "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
     [body.productId, body.promoPriceMxnCents, startsAt, endsAt, actor.userId]
@@ -101436,7 +101551,7 @@ async function patchPromotion(tx, id, patch, actor) {
     endsAt: new Date(patch.endsAt ?? before.endsAt),
     isActive: patch.isActive ?? before.isActive
   };
-  const refusal = merged.isActive ? await judgePromotion(tx, {
+  const refusal2 = merged.isActive ? await judgePromotion(tx, {
     productId: before.productId,
     price: merged.price,
     startsAt: merged.startsAt,
@@ -101444,7 +101559,7 @@ async function patchPromotion(tx, id, patch, actor) {
     regular,
     exceptId: id
   }) : null;
-  if (refusal !== null) return refusal;
+  if (refusal2 !== null) return refusal2;
   if (merged.endsAt.getTime() <= merged.startsAt.getTime()) {
     return "INVALID_WINDOW";
   }
@@ -101901,6 +102016,328 @@ async function findProduct(db, slug3) {
   return product ?? null;
 }
 
+// src/lib/reviewGates.ts
+function evaluateReviewEligibility(input2) {
+  if (!input2.ownsOrderItem) {
+    return { allowed: false, code: "REVIEW_ORDER_NOT_OWNED" };
+  }
+  if (!input2.orderDelivered) {
+    return { allowed: false, code: "REVIEW_ORDER_NOT_DELIVERED" };
+  }
+  if (!input2.lineNotRefunded) {
+    return { allowed: false, code: "REVIEW_LINE_REFUNDED" };
+  }
+  if (!input2.noPriorProductReview) {
+    return { allowed: false, code: "REVIEW_PRODUCT_ALREADY_REVIEWED" };
+  }
+  return { allowed: true, code: "REVIEW_ALLOWED" };
+}
+var TRANSITIONS = {
+  APPROVE: { from: "PENDING", to: "PUBLISHED" },
+  REJECT: { from: "PENDING", to: "REJECTED" },
+  HIDE: { from: "PUBLISHED", to: "HIDDEN" },
+  RESTORE: { from: "HIDDEN", to: "PUBLISHED" }
+};
+function payloadIsWhole(input2) {
+  if (input2.action !== "REJECT") return true;
+  if (!REJECTION_CODES.includes(input2.rejectionCode ?? "")) {
+    return false;
+  }
+  return input2.rejectionCode !== "OTHER" || (input2.rejectionReason ?? "").trim() !== "";
+}
+function evaluateReviewModeration(input2) {
+  if (!input2.hasModeratePerm) {
+    return {
+      allowed: false,
+      code: "REVIEW_MODERATION_FORBIDDEN",
+      next: null
+    };
+  }
+  const step = TRANSITIONS[input2.action];
+  if (step.from !== input2.status) {
+    return { allowed: false, code: "REVIEW_INVALID_TRANSITION", next: null };
+  }
+  if (!payloadIsWhole(input2)) {
+    return { allowed: false, code: "REVIEW_REASON_REQUIRED", next: null };
+  }
+  return {
+    allowed: true,
+    code: "REVIEW_MODERATION_APPLIED",
+    next: step.to
+  };
+}
+var TITLE_LENGTH = { min: 3, max: 120 };
+var BODY_LENGTH = { min: 10, max: 2e3 };
+var NOT_PLAIN = /[<>]|\/\/|mailto:|www\.|[a-z0-9-]\.[a-z]{2}/i;
+function validateReviewText(title, body) {
+  const fits = (text3, { min, max }) => text3.trim().length >= min && text3.length <= max;
+  if (!fits(title, TITLE_LENGTH) || !fits(body, BODY_LENGTH)) {
+    return { ok: false, code: "REVIEW_TEXT_LENGTH" };
+  }
+  if (NOT_PLAIN.test(title) || NOT_PLAIN.test(body)) {
+    return { ok: false, code: "REVIEW_TEXT_NOT_PLAIN" };
+  }
+  return { ok: true };
+}
+function roundReviewAverage(sum, count) {
+  return count === 0 ? 0 : Math.round(sum / count * 10) / 10;
+}
+function formatReviewerDisplayName(fullName) {
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  const [first = ""] = words;
+  const last = words.length > 1 ? words.at(-1) : "";
+  return last === "" ? first : `${first} ${last[0].toUpperCase()}.`;
+}
+
+// src/services/reviews.ts
+var EDIT_WINDOW_DAYS = 30;
+var DAY_MS = 864e5;
+var iso2 = (value) => new Date(value).toISOString();
+async function createReview(tx, input2) {
+  const text3 = validateReviewText(input2.title, input2.body);
+  if (!text3.ok) return text3.code;
+  const [account] = await tx.query("SELECT full_name, preferred_locale FROM users WHERE id = ? FOR UPDATE", [
+    input2.userId
+  ]);
+  const [line] = await tx.query(
+    "SELECT oi.product_id, o.user_id AS owner, os.code AS status, (SELECT COUNT(*) FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AS refunded, (SELECT COUNT(*) FROM product_reviews x WHERE x.user_id = ? AND x.product_id = oi.product_id) AS reviewed FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id WHERE oi.id = ?",
+    [input2.userId, input2.orderItemId]
+  );
+  const verdict = evaluateReviewEligibility({
+    ownsOrderItem: line?.owner === input2.userId,
+    orderDelivered: line?.status === "DELIVERED",
+    lineNotRefunded: Number(line?.refunded) === 0,
+    noPriorProductReview: Number(line?.reviewed) === 0
+  });
+  if (!verdict.allowed || line === void 0) {
+    return verdict.code;
+  }
+  const inserted = await tx.query(
+    "INSERT INTO product_reviews (product_id, order_item_id, user_id, rating, title, body, display_name, locale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      line.product_id,
+      input2.orderItemId,
+      input2.userId,
+      input2.rating,
+      input2.title.trim(),
+      input2.body.trim(),
+      formatReviewerDisplayName(account?.full_name ?? ""),
+      account?.preferred_locale === "en" ? "en" : "es-MX"
+    ]
+  );
+  return {
+    id: inserted.insertId,
+    status: "PENDING"
+  };
+}
+async function editReview(tx, input2, now) {
+  const text3 = validateReviewText(input2.title, input2.body);
+  if (!text3.ok) return text3.code;
+  const [review] = await tx.query(
+    "SELECT status, created_at FROM product_reviews WHERE id = ? AND user_id = ? FOR UPDATE",
+    [input2.id, input2.userId]
+  );
+  if (review === void 0) return "REVIEW_NOT_FOUND";
+  if (review.status === "HIDDEN") return "REVIEW_EDIT_NOT_ALLOWED";
+  const age = now.getTime() - new Date(review.created_at).getTime();
+  if (age > EDIT_WINDOW_DAYS * DAY_MS) return "REVIEW_EDIT_WINDOW_CLOSED";
+  await tx.query(
+    "UPDATE product_reviews SET rating = ?, title = ?, body = ?, status = 'PENDING', rejection_code = NULL, rejection_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?",
+    [input2.rating, input2.title.trim(), input2.body.trim(), input2.id]
+  );
+  return { id: input2.id, status: "PENDING" };
+}
+async function listOwnReviews(db, userId) {
+  const rows = await db.query(
+    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.status, r.rejection_code, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.user_id = ? ORDER BY r.created_at DESC, r.id DESC",
+    [userId]
+  );
+  return rows.map((row5) => ({
+    id: Number(row5.id),
+    slug: row5.slug,
+    rating: Number(row5.rating),
+    title: row5.title,
+    body: row5.body,
+    status: row5.status,
+    rejectionCode: row5.rejection_code,
+    createdAt: iso2(row5.created_at),
+    editableUntil: new Date(
+      new Date(row5.created_at).getTime() + EDIT_WINDOW_DAYS * DAY_MS
+    ).toISOString()
+  }));
+}
+async function ownReviews(db, userId) {
+  const [items, lines] = await Promise.all([
+    listOwnReviews(db, userId),
+    db.query(
+      "SELECT oi.id, o.order_number, p.slug FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id AND os.code = 'DELIVERED' JOIN products p ON p.id = oi.product_id WHERE o.user_id = ? AND NOT EXISTS (SELECT 1 FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AND NOT EXISTS (SELECT 1 FROM product_reviews x WHERE x.user_id = o.user_id AND x.product_id = oi.product_id) ORDER BY o.created_at DESC, oi.id DESC LIMIT 100",
+      [userId]
+    )
+  ]);
+  const seen = /* @__PURE__ */ new Set();
+  return {
+    items,
+    eligible: lines.filter((line) => !seen.has(line.slug) && seen.add(line.slug)).map((line) => ({
+      orderItemId: Number(line.id),
+      orderNumber: line.order_number,
+      slug: line.slug
+    }))
+  };
+}
+async function reviewSummaryOf(db, productId) {
+  const rows = await db.query(
+    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' GROUP BY rating",
+    [productId]
+  );
+  const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let sum = 0;
+  let count = 0;
+  for (const { rating, n } of rows) {
+    distribution[Number(rating)] = Number(n);
+    sum += Number(rating) * Number(n);
+    count += Number(n);
+  }
+  return {
+    averageRating: roundReviewAverage(sum, count),
+    reviewCount: count,
+    distribution
+  };
+}
+var publicOf = (row5) => ({
+  id: Number(row5.id),
+  rating: Number(row5.rating),
+  title: row5.title,
+  body: row5.body,
+  displayName: row5.display_name,
+  verified: true,
+  createdAt: iso2(row5.created_at)
+});
+async function publishedReviews(db, slug3, query) {
+  const [product] = await db.query(
+    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
+    [slug3]
+  );
+  if (product === void 0) return null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const [rows, summary2] = await Promise.all([
+    db.query(
+      "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
+      [product.id, query.rating, query.rating, at, at, at, id, query.limit + 1]
+    ),
+    reviewSummaryOf(db, product.id)
+  ]);
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso2(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(publicOf), ...rest, summary: summary2 };
+}
+async function recentReviews(db, productId) {
+  const rows = await db.query(
+    "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC, id DESC LIMIT 3",
+    [productId]
+  );
+  return rows.map(publicOf);
+}
+async function productReviewBlock(db, slug3) {
+  const [product] = await db.query(
+    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
+    [slug3]
+  );
+  if (product === void 0) return void 0;
+  const [summary2, recent] = await Promise.all([
+    reviewSummaryOf(db, product.id),
+    recentReviews(db, product.id)
+  ]);
+  return summary2.reviewCount === 0 ? void 0 : {
+    averageRating: summary2.averageRating,
+    reviewCount: summary2.reviewCount,
+    recentReviews: recent
+  };
+}
+async function reviewQueue(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?",
+    [query.status, query.status, at, at, at, id, query.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso2(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return {
+    items: page.map((row5) => ({
+      id: Number(row5.id),
+      rating: Number(row5.rating),
+      title: row5.title,
+      body: row5.body,
+      displayName: row5.display_name,
+      createdAt: iso2(row5.created_at),
+      slug: row5.slug,
+      locale: row5.locale,
+      status: row5.status,
+      rejectionCode: row5.rejection_code,
+      rejectionReason: row5.rejection_reason,
+      moderatedAt: row5.moderated_at === null ? null : iso2(row5.moderated_at)
+    })),
+    ...rest
+  };
+}
+var AUDIT_ACTION = {
+  APPROVE: "REVIEW_APPROVED",
+  REJECT: "REVIEW_REJECTED",
+  HIDE: "REVIEW_HIDDEN",
+  RESTORE: "REVIEW_RESTORED"
+};
+async function moderateReview(tx, input2, now) {
+  const [review] = await tx.query(
+    "SELECT status FROM product_reviews WHERE id = ? FOR UPDATE",
+    [input2.id]
+  );
+  if (review === void 0) return "REVIEW_NOT_FOUND";
+  const verdict = evaluateReviewModeration({
+    hasModeratePerm: true,
+    status: review.status,
+    action: input2.action,
+    rejectionCode: input2.rejectionCode,
+    rejectionReason: input2.rejectionReason
+  });
+  if (!verdict.allowed || verdict.next === null) {
+    return verdict.code;
+  }
+  const rejected = input2.action === "REJECT";
+  await tx.query(
+    "UPDATE product_reviews SET status = ?, rejection_code = ?, rejection_reason = ?, moderated_by = ?, moderated_at = ? WHERE id = ?",
+    [
+      verdict.next,
+      rejected ? input2.rejectionCode : null,
+      rejected && input2.rejectionCode === "OTHER" ? (
+        // The gate refused an OTHER without its note, so it is here.
+        input2.rejectionReason.trim()
+      ) : null,
+      input2.actor.userId,
+      now,
+      input2.id
+    ]
+  );
+  await recordAudit(tx, {
+    userId: input2.actor.userId,
+    action: AUDIT_ACTION[input2.action],
+    entityType: "reviews",
+    entityId: String(input2.id),
+    before: { status: review.status },
+    after: {
+      status: verdict.next,
+      // Not `rejectionCode`: the audit redacts every key that says «code», and this one is public.
+      reason: rejected ? input2.rejectionCode : null
+    },
+    ip: input2.actor.ip
+  });
+  return { id: input2.id, status: verdict.next };
+}
+
 // src/routes/catalog.ts
 var slug2 = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(160);
 var catalogListQuery = external_exports.object({
@@ -101985,11 +102422,12 @@ function registerCatalogRoutes(app, deps) {
     if (!params.success || !language.success) {
       return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid request"));
     }
-    const [found, media, properties, rate] = await Promise.all([
+    const [found, media, properties, rate, reviews] = await Promise.all([
       findProduct(deps.db, params.data.slug),
       findProductMedia(deps.db, params.data.slug),
       findProductProperties(deps.db, params.data.slug),
-      deps.rate()
+      deps.rate(),
+      productReviewBlock(deps.db, params.data.slug)
     ]);
     if (!found) {
       return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Product not found"));
@@ -102009,7 +102447,9 @@ function registerCatalogRoutes(app, deps) {
         path: `/v1/media/${image.sha256}`,
         alt: (english ? image.alt_text_en : image.alt_text_es) ?? product.name
       })),
-      exchangeRate: rate
+      exchangeRate: rate,
+      // FC 094: only a product with published reviews says anything of ratings.
+      ...reviews === void 0 ? {} : { reviewSummary: reviews }
     };
   });
 }
@@ -102643,9 +103083,9 @@ async function expireOverdueOrders(db, now) {
 var InsufficientStock = class extends Error {
 };
 var CouponRefused = class extends Error {
-  constructor(refusal) {
-    super(refusal);
-    this.refusal = refusal;
+  constructor(refusal2) {
+    super(refusal2);
+    this.refusal = refusal2;
   }
 };
 async function reserveLines(tx, lines) {
@@ -102931,7 +103371,7 @@ async function createCheckout(deps, body, lang, userId = null) {
 }
 
 // src/services/orderReads.ts
-var iso2 = (date5) => new Date(date5).toISOString();
+var iso3 = (date5) => new Date(date5).toISOString();
 function summary(row5) {
   return {
     orderNumber: row5.order_number,
@@ -102940,9 +103380,9 @@ function summary(row5) {
     itemsTotalMxnCents: Number(row5.items_total_mxn_cents),
     shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
     totalMxnCents: Number(row5.total_mxn_cents),
-    createdAt: iso2(row5.created_at),
-    expiresAt: iso2(row5.expires_at),
-    paidAt: row5.paid_at === null ? null : iso2(row5.paid_at),
+    createdAt: iso3(row5.created_at),
+    expiresAt: iso3(row5.expires_at),
+    paidAt: row5.paid_at === null ? null : iso3(row5.paid_at),
     isTest: Number(row5.is_test) === 1
   };
 }
@@ -102957,7 +103397,7 @@ async function listOrders(db, scope, paging3) {
     [scope.status, scope.status, at, at, at, id, paging3.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
-    t: iso2(row5.created_at),
+    t: iso3(row5.created_at),
     i: Number(row5.id)
   }));
   return { items: page.map(summary), ...rest };
@@ -102985,8 +103425,8 @@ async function findOrder(db, orderNumber) {
       carrier: row5.carrier,
       trackingNumber: row5.tracking_number,
       trackingUrl: row5.tracking_url,
-      shippedAt: row5.shipped_at === null ? null : iso2(row5.shipped_at),
-      deliveredAt: row5.delivered_at === null ? null : iso2(row5.delivered_at),
+      shippedAt: row5.shipped_at === null ? null : iso3(row5.shipped_at),
+      deliveredAt: row5.delivered_at === null ? null : iso3(row5.delivered_at),
       lines: lines.map((line) => ({
         sku: line.sku,
         quantity: Number(line.quantity),
@@ -103002,7 +103442,7 @@ async function findOrder(db, orderNumber) {
         amountMxnCents: event.amount_mxn_cents === null ? null : Number(event.amount_mxn_cents),
         resultingStatus: event.resulting_status,
         isAlert: Number(event.is_alert) === 1,
-        receivedAt: iso2(event.received_at)
+        receivedAt: iso3(event.received_at)
       }))
     }
   };
@@ -103613,6 +104053,89 @@ var ROUTE_CONTRACTS = [
   },
   ...engagementContracts("wishlist", "saved products"),
   ...engagementContracts("stock-alerts", "back-in-stock alerts"),
+  // FC 094 F1: the verified-purchase reviews. Reading the published ones is public.
+  {
+    method: "GET",
+    path: "/v1/catalog/products/:slug/reviews",
+    summary: "The published reviews of a product, newest first, by cursor, with a filter by stars and the summary of all of them (FC 094)",
+    permission: "public",
+    request: { params: productReviewsParams, query: productReviewsQuery },
+    responses: {
+      200: productReviewsPageSchema,
+      400: problemSchema,
+      404: problemSchema
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/account/reviews",
+    summary: "The reviews of the account, in any state, and the order lines it may review now (FC 094)",
+    permission: "account:self",
+    request: {},
+    responses: { 200: accountReviewsSchema, ...SIGNED_IN_REFUSALS }
+  },
+  {
+    method: "POST",
+    path: "/v1/account/reviews",
+    summary: "Writes the review of a delivered, not refunded order line, once per product; it waits for moderation (FC 094)",
+    permission: "account:self",
+    request: { headers: mutationHeaders, body: reviewCreateSchema },
+    responses: {
+      201: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/account/reviews/:id",
+    summary: "Edits the account\u2019s own review within 30 days of writing it; it goes back to moderation (FC 094)",
+    permission: "account:self",
+    request: {
+      params: reviewIdParams,
+      headers: mutationHeaders,
+      body: reviewEditSchema
+    },
+    responses: {
+      200: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/reviews",
+    summary: "The moderation queue of reviews, oldest first, by cursor, optionally of one state (FC 094)",
+    permission: "reviews:moderate",
+    request: { query: adminReviewsQuery },
+    responses: {
+      200: adminReviewsPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/reviews/:id/moderate",
+    summary: "Approves, rejects (with a code of the closed catalog), hides or restores a review; never by its stars (audited, FC 094)",
+    permission: "reviews:moderate",
+    request: {
+      params: reviewIdParams,
+      headers: mutationHeaders,
+      body: moderateReviewSchema
+    },
+    responses: {
+      200: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
   {
     method: "GET",
     path: "/v1/account/fiscal-profile",
@@ -105571,7 +106094,7 @@ var STEPS = {
   ship: { from: [PAID, PREPARING], to: SHIPPED, label: "ORDER_SHIPPED" },
   deliver: { from: [SHIPPED], to: DELIVERED, label: "ORDER_DELIVERED" }
 };
-var iso3 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+var iso4 = (date5) => date5 === null ? null : new Date(date5).toISOString();
 async function transitionOrder(tx, step, orderNumber, parcel, actor, now) {
   const [order2] = await tx.query(
     "SELECT id, status_id FROM orders WHERE order_number = ? FOR UPDATE",
@@ -105620,8 +106143,8 @@ async function transitionOrder(tx, step, orderNumber, parcel, actor, now) {
     carrier: after.carrier,
     trackingNumber: after.tracking_number,
     trackingUrl: after.tracking_url,
-    shippedAt: iso3(after.shipped_at),
-    deliveredAt: iso3(after.delivered_at)
+    shippedAt: iso4(after.shipped_at),
+    deliveredAt: iso4(after.delivered_at)
   };
   await recordAudit(tx, {
     userId: actor.userId,
@@ -105880,9 +106403,9 @@ var stripeDown = () => ({
   status: 503,
   body: problem(503, "Stripe did not answer", "SERVICE_UNAVAILABLE")
 });
-function refusalOf(refusal) {
-  const [status2, title] = ADDRESS_REFUSALS[refusal];
-  return { status: status2, body: problem(status2, title, refusal) };
+function refusalOf(refusal2) {
+  const [status2, title] = ADDRESS_REFUSALS[refusal2];
+  return { status: status2, body: problem(status2, title, refusal2) };
 }
 function auditAddress(tx, request2, userId, action, saved) {
   return recordAudit(tx, {
@@ -106026,8 +106549,8 @@ function registerAccountRoutes(app, deps) {
       return refuse(reply, 400, "Invalid address", "INVALID_ADDRESS");
     }
     return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
-      const refusal = await deleteAddress(tx, userId, params.data.id);
-      if (refusal !== null) return refusalOf(refusal);
+      const refusal2 = await deleteAddress(tx, userId, params.data.id);
+      if (refusal2 !== null) return refusalOf(refusal2);
       await auditAddress(tx, request2, userId, "ADDRESS_DELETED", {
         id: params.data.id
       });
@@ -106109,14 +106632,14 @@ function registerAccountRoutes(app, deps) {
       }
       return runOnce(deps, request2, reply, gate.key, async (tx, userId) => {
         try {
-          const refusal = await detachSavedCard(
+          const refusal2 = await detachSavedCard(
             tx,
             gate.cards,
             userId,
             params.data.id
           );
-          if (refusal !== null) {
-            return { status: 404, body: problem(404, "Not found", refusal) };
+          if (refusal2 !== null) {
+            return { status: 404, body: problem(404, "Not found", refusal2) };
           }
           await recordAudit(tx, {
             userId,
@@ -106620,6 +107143,7 @@ async function exportAccount(db, key, userId, now) {
     crmNotes: await crmNotesOf(db, userId),
     wishlist: await listWishlist(db, userId),
     stockAlerts: await listStockAlerts(db, userId),
+    reviews: await listOwnReviews(db, userId),
     security: {
       twoFactorEnabled: totp?.enabled ?? false,
       openSessions: sessions.length,
@@ -106646,6 +107170,10 @@ async function pendingOperations(tx, userId) {
   };
 }
 async function deleteAccount(tx, userId) {
+  await tx.query(
+    "UPDATE product_reviews SET display_name = IF(locale = 'en', 'Verified buyer', 'Cliente verificado') WHERE user_id = ?",
+    [userId]
+  );
   await tx.query("DELETE FROM users WHERE id = ?", [userId]);
 }
 
@@ -107460,9 +107988,9 @@ function registerAccountSecurityRoutes(app, deps) {
 
 // src/services/invoiceRequests.ts
 var INVOICEABLE_STATUSES = /* @__PURE__ */ new Set([2, 7, 8, 9]);
-var DAY_MS = 24 * 60 * 60 * 1e3;
-var WINDOW_AFTER_PAYMENT_MS = 30 * DAY_MS;
-var WINDOW_AFTER_REFUSAL_MS = 7 * DAY_MS;
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
+var WINDOW_AFTER_PAYMENT_MS = 30 * DAY_MS2;
+var WINDOW_AFTER_REFUSAL_MS = 7 * DAY_MS2;
 var INVOICE_REFUSALS = {
   ORDER_NOT_FOUND: [404, "Not found"],
   ORDER_BELONGS_TO_ACCOUNT_REJECT: [
@@ -113411,7 +113939,7 @@ function registerAdminRoleRoutes(app, deps) {
 
 // src/services/returnsEligibility.ts
 var RETURN_WINDOW_DAYS = 60;
-var DAY_MS2 = 24 * 60 * 60 * 1e3;
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
 function decideReturnLine(inputs) {
   if (!inputs.owner) return "DATA_DOMAIN_FORBIDDEN";
   if (!inputs.delivered) return "ORDER_NOT_DELIVERED_REJECT";
@@ -113420,7 +113948,7 @@ function decideReturnLine(inputs) {
   return inputs.validQuantity ? "RETURN_ELIGIBLE_OK" : "INVALID_QUANTITY_REJECT";
 }
 function withinReturnWindow(deliveredAt, now) {
-  return deliveredAt !== null && now.getTime() <= new Date(deliveredAt).getTime() + RETURN_WINDOW_DAYS * DAY_MS2;
+  return deliveredAt !== null && now.getTime() <= new Date(deliveredAt).getTime() + RETURN_WINDOW_DAYS * DAY_MS3;
 }
 function decideConfirmation(inputs) {
   if (!inputs.prepared) return "RETURN_NOT_PREPARED_REJECT";
@@ -113468,7 +113996,7 @@ var RETURN_REFUSALS = {
 };
 var REFUNDED_ORDER = 5;
 var SETTLED_BY_REFUND = /* @__PURE__ */ new Set([2, 6, 7, 8, 9]);
-var iso4 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+var iso5 = (date5) => date5 === null ? null : new Date(date5).toISOString();
 function suggestedNet(row5, lines) {
   const discount = Number(row5.discount_mxn_cents ?? 0);
   if (discount === 0 || lines.length === 0) return null;
@@ -113500,9 +114028,9 @@ async function withLines(db, rows) {
       suggestedNetMxnCents: suggestedNet(row5, own2),
       refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
       restock: row5.restock === null ? null : Number(row5.restock) === 1,
-      createdAt: iso4(row5.created_at),
-      preparedAt: iso4(row5.prepared_at),
-      confirmedAt: iso4(row5.confirmed_at),
+      createdAt: iso5(row5.created_at),
+      preparedAt: iso5(row5.prepared_at),
+      confirmedAt: iso5(row5.confirmed_at),
       counter: row5.channel === "pos"
     };
   });
@@ -114606,7 +115134,7 @@ function registerAdminInventoryRoutes(app, deps) {
 }
 
 // src/services/crm.ts
-var iso5 = (value) => new Date(value).toISOString();
+var iso6 = (value) => new Date(value).toISOString();
 function likePrefix(text3) {
   const escaped = text3.replaceAll(/[\\%_]/g, String.raw`\$&`);
   return `${escaped}%`;
@@ -114640,7 +115168,7 @@ async function metricsOf(db, ids) {
           orderCount,
           ltvMxnCents,
           avgTicketMxnCents: orderCount === 0 ? 0 : Math.round(ltvMxnCents / orderCount),
-          lastOrderAt: row5 ? iso5(row5.last_order_at) : null,
+          lastOrderAt: row5 ? iso6(row5.last_order_at) : null,
           segment: segmentOf(ltvMxnCents, orderCount)
         }
       ];
@@ -114687,7 +115215,7 @@ async function listCustomers(db, query) {
     ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso5(row5.created_at),
+    t: iso6(row5.created_at),
     u: row5.id
   }));
   if (page.length === 0) return { items: [], ...rest };
@@ -114700,7 +115228,7 @@ async function listCustomers(db, query) {
     id: row5.id,
     email: row5.email,
     fullName: row5.full_name,
-    createdAt: iso5(row5.created_at),
+    createdAt: iso6(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
     metrics: metrics.get(row5.id),
     tags: tags.get(row5.id)
@@ -114728,7 +115256,7 @@ async function readCustomer(db, key, id, notes) {
     )
   ]);
   const { rows: page, ...rest } = pageOf(noteRows, notes.limit, (note2) => ({
-    t: iso5(note2.created_at),
+    t: iso6(note2.created_at),
     i: Number(note2.id)
   }));
   return {
@@ -114737,7 +115265,7 @@ async function readCustomer(db, key, id, notes) {
     fullName: row5.full_name,
     phone: key === null || row5.phone_enc === null ? null : decryptPii(key, id, "user_phone", row5.phone_enc),
     preferredLocale: row5.preferred_locale,
-    createdAt: iso5(row5.created_at),
+    createdAt: iso6(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
     metrics: metrics.get(id),
     tags: tags.get(id),
@@ -114746,7 +115274,7 @@ async function readCustomer(db, key, id, notes) {
       ...splitStatus(order2.status),
       totalMxnCents: Number(order2.total_mxn_cents),
       isTest: Number(order2.is_test) === 1,
-      createdAt: iso5(order2.created_at)
+      createdAt: iso6(order2.created_at)
     })),
     notes: { items: page.map(noteOf), ...rest }
   };
@@ -114756,7 +115284,7 @@ function noteOf(row5) {
     id: Number(row5.id),
     body: row5.body,
     authorName: row5.author_name,
-    createdAt: iso5(row5.created_at)
+    createdAt: iso6(row5.created_at)
   };
 }
 async function lockCustomer(tx, id) {
@@ -114795,7 +115323,7 @@ function tagOf(row5) {
     name: row5.name,
     description: row5.description,
     isActive: Number(row5.is_active) === 1,
-    createdAt: iso5(row5.created_at)
+    createdAt: iso6(row5.created_at)
   };
 }
 async function lockTag(tx, id) {
@@ -114920,8 +115448,8 @@ async function unassignTag(tx, customerId, tagId, actor) {
 // src/services/campaigns.ts
 var SMTP_DAILY_LIMIT = 1e3;
 var TRANSACTIONAL_RESERVE = 300;
-var DAY_MS3 = 24 * 60 * 60 * 1e3;
-var iso6 = (value) => new Date(value).toISOString();
+var DAY_MS4 = 24 * 60 * 60 * 1e3;
+var iso7 = (value) => new Date(value).toISOString();
 function campaignOf(row5) {
   return {
     id: Number(row5.id),
@@ -114940,8 +115468,8 @@ function campaignOf(row5) {
     sentCount: Number(row5.sent_count),
     failedCount: Number(row5.failed_count),
     skippedOptOutCount: Number(row5.skipped_opt_out_count),
-    createdAt: iso6(row5.created_at),
-    launchedAt: row5.launched_at === null ? null : iso6(row5.launched_at)
+    createdAt: iso7(row5.created_at),
+    launchedAt: row5.launched_at === null ? null : iso7(row5.launched_at)
   };
 }
 async function readCampaign(db, id) {
@@ -114959,7 +115487,7 @@ async function listCampaigns(db, query) {
     [at, at, at, id, query.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso6(row5.created_at),
+    t: iso7(row5.created_at),
     i: Number(row5.id)
   }));
   return { items: page.map(campaignOf), ...rest };
@@ -115027,7 +115555,7 @@ async function lockAllCampaigns(tx) {
 async function smtpUsedLast24h(tx, now) {
   const [row5] = await tx.query(
     "SELECT (SELECT COUNT(*) FROM outbox_events WHERE status = 'SENT' AND sent_at >= ?) + (SELECT COUNT(*) FROM email_campaign_deliveries WHERE status = 'QUEUED') AS used",
-    [new Date(now.getTime() - DAY_MS3)]
+    [new Date(now.getTime() - DAY_MS4)]
   );
   return Number(row5.used);
 }
@@ -116984,6 +117512,153 @@ function registerEngagementRoutes(app, deps) {
       });
     });
   }
+}
+
+// src/routes/reviews.ts
+var REFUSALS13 = {
+  REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
+  REVIEW_ORDER_NOT_DELIVERED: [409, "The order has not been delivered"],
+  REVIEW_LINE_REFUNDED: [409, "The line was refunded"],
+  REVIEW_PRODUCT_ALREADY_REVIEWED: [409, "The product is already reviewed"],
+  REVIEW_TEXT_LENGTH: [400, "The text is too short or too long"],
+  REVIEW_TEXT_NOT_PLAIN: [400, "The text must be plain, without links"],
+  REVIEW_NOT_FOUND: [404, "Review not found"],
+  REVIEW_EDIT_NOT_ALLOWED: [409, "This review cannot be edited"],
+  REVIEW_EDIT_WINDOW_CLOSED: [409, "The edit window has closed"],
+  REVIEW_MODERATION_FORBIDDEN: [403, "Moderation not allowed"],
+  REVIEW_INVALID_TRANSITION: [409, "The review is not in a state for that"],
+  REVIEW_REASON_REQUIRED: [400, "A rejection needs a reason of the catalog"]
+};
+var PUBLIC_LIMIT = {
+  config: { rateLimit: { max: 120, timeWindow: "1 minute" } }
+};
+var WRITE_LIMIT = {
+  config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
+};
+var refusal = (code2) => {
+  const [status2, title] = REFUSALS13[code2];
+  return { status: status2, body: problem(status2, title, code2) };
+};
+function keyOf2(request2, reply) {
+  const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+  if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
+  refuse(reply, 400, "Idempotency-Key required", key.code);
+  return null;
+}
+function registerReviewRoutes(app, deps) {
+  app.get(
+    "/v1/catalog/products/:slug/reviews",
+    PUBLIC_LIMIT,
+    async (request2, reply) => {
+      const params = productReviewsParams.safeParse(request2.params);
+      const query = judgeListQuery(request2.query, {
+        query: productReviewsQuery,
+        defaultLimit: 20,
+        maxLimit: 50,
+        cursor: timeCursorSchema
+      });
+      if (!params.success) {
+        return refuse(reply, 400, "Invalid product", "INVALID_REQUEST");
+      }
+      if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+      const page = await publishedReviews(deps.db, params.data.slug, {
+        limit: query.limit,
+        cursor: query.cursor,
+        rating: query.filters.rating ?? null
+      });
+      if (page === null) {
+        return refuse(reply, 404, "Product not found", "PRODUCT_NOT_FOUND");
+      }
+      return productReviewsPageSchema.parse(page);
+    }
+  );
+  app.get(
+    "/v1/account/reviews",
+    async (request2) => accountReviewsSchema.parse(
+      await ownReviews(deps.db, request2.user.userId)
+    )
+  );
+  app.post("/v1/account/reviews", WRITE_LIMIT, async (request2, reply) => {
+    const key = keyOf2(request2, reply);
+    if (key === null) return reply;
+    const body = reviewCreateSchema.safeParse(request2.body);
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid review", "INVALID_REQUEST");
+    }
+    return runOnce(deps, request2, reply, key, async (tx, userId) => {
+      const bot = await checkChallenge(
+        deps.db,
+        deps.auth.secret,
+        body.data.altcha,
+        deps.now()
+      );
+      if (bot !== "passed") {
+        return {
+          status: 400,
+          body: problem(400, "Anti-bot check failed", bot)
+        };
+      }
+      const outcome = await createReview(tx, { ...body.data, userId });
+      if (typeof outcome === "string") return refusal(outcome);
+      return { status: 201, body: reviewSavedSchema.parse(outcome) };
+    });
+  });
+  app.patch("/v1/account/reviews/:id", WRITE_LIMIT, async (request2, reply) => {
+    const key = keyOf2(request2, reply);
+    if (key === null) return reply;
+    const params = reviewIdParams.safeParse(request2.params);
+    const body = reviewEditSchema.safeParse(request2.body);
+    if (!params.success || !body.success) {
+      return refuse(reply, 400, "Invalid review", "INVALID_REQUEST");
+    }
+    return runOnce(deps, request2, reply, key, async (tx, userId) => {
+      const outcome = await editReview(
+        tx,
+        { ...body.data, userId, id: params.data.id },
+        deps.now()
+      );
+      if (typeof outcome === "string") return refusal(outcome);
+      return { status: 200, body: reviewSavedSchema.parse(outcome) };
+    });
+  });
+  app.get("/v1/admin/reviews", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: adminReviewsQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return adminReviewsPageSchema.parse(
+      await reviewQueue(deps.db, {
+        limit: query.limit,
+        cursor: query.cursor,
+        status: query.filters.status ?? null
+      })
+    );
+  });
+  app.patch("/v1/admin/reviews/:id/moderate", async (request2, reply) => {
+    const key = keyOf2(request2, reply);
+    if (key === null) return reply;
+    const params = reviewIdParams.safeParse(request2.params);
+    const body = moderateReviewSchema.safeParse(request2.body);
+    if (!params.success || !body.success) {
+      return refuse(reply, 400, "Invalid moderation", "INVALID_REQUEST");
+    }
+    return runOnce(deps, request2, reply, key, async (tx, userId) => {
+      const outcome = await moderateReview(
+        tx,
+        {
+          ...body.data,
+          id: params.data.id,
+          actor: { userId, ip: request2.ip }
+        },
+        deps.now()
+      );
+      if (typeof outcome === "string") return refusal(outcome);
+      return { status: 200, body: reviewSavedSchema.parse(outcome) };
+    });
+  });
 }
 
 // src/services/refundFsm.ts
@@ -132718,6 +133393,7 @@ async function buildApp(deps) {
     piiKey: deps.config.payments.checkout?.piiKey ?? null
   });
   registerEngagementRoutes(app, { db: deps.db, now });
+  registerReviewRoutes(app, { db: deps.db, now, auth: deps.config.auth });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
     now,
@@ -133135,7 +133811,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "faf826157d7bad54ef14e7663e1d3358dc47864b" : void 0;
+var sha = true ? "41720af6bf878004a1d07aec610d6045a0f4fbca" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
