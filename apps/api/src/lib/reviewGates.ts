@@ -81,9 +81,9 @@ interface ReviewModerationInput {
   /** What the moderator asks. */
   action: ModerationAction;
   /** The code of a rejection, when there is one. */
-  rejectionCode?: string | undefined;
+  rejectionCode?: string;
   /** The note that goes with the code `OTHER`. */
-  rejectionReason?: string | undefined;
+  rejectionReason?: string;
 }
 
 /** The answer of {@link evaluateReviewModeration}. */
@@ -214,6 +214,6 @@ export function roundReviewAverage(sum: number, count: number): number {
 export function formatReviewerDisplayName(fullName: string): string {
   const words = fullName.trim().split(/\s+/).filter(Boolean);
   const [first = ''] = words;
-  const last = words.length > 1 ? words[words.length - 1] : '';
+  const last = words.length > 1 ? (words.at(-1) as string) : '';
   return last === '' ? first : `${first} ${last[0].toUpperCase()}.`;
 }

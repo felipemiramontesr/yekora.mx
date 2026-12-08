@@ -95,7 +95,7 @@ export async function createReview(
     [input.userId, input.orderItemId]
   );
   const verdict = evaluateReviewEligibility({
-    ownsOrderItem: line !== undefined && line.owner === input.userId,
+    ownsOrderItem: line?.owner === input.userId,
     orderDelivered: line?.status === 'DELIVERED',
     lineNotRefunded: Number(line?.refunded) === 0,
     noPriorProductReview: Number(line?.reviewed) === 0,
@@ -439,8 +439,8 @@ export async function moderateReview(
   input: {
     id: number;
     action: ModerationAction;
-    rejectionCode?: string | undefined;
-    rejectionReason?: string | undefined;
+    rejectionCode?: string;
+    rejectionReason?: string;
     actor: { userId: string; ip: string | null };
   },
   now: Date
