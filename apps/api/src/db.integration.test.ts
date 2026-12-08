@@ -5361,6 +5361,41 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
   const NOW = new Date('2036-06-01T12:00:00Z');
   const ids: Record<string, number> = {};
 
+  /** The rows this block seeds must not outlive it: the other suites read whole tables. */
+  afterAll(async () => {
+    await db.query(
+      "DELETE i FROM order_return_items i JOIN order_returns r ON r.id = i.return_id JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      "DELETE r FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      "DELETE r FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      "DELETE i FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      "DELETE e FROM outbox_events e JOIN orders o ON o.id = JSON_VALUE(e.payload, '$.orderId') WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-RET0000%'"
+    );
+    await db.query(
+      'DELETE FROM pos_cash_movements WHERE shift_id IN (SELECT id FROM pos_shifts WHERE cashier_user_id = ?)',
+      [CLERK]
+    );
+    await db.query('DELETE FROM pos_shifts WHERE cashier_user_id = ?', [CLERK]);
+    await db.query(
+      "DELETE FROM product_reviews WHERE title = 'Excelente' AND order_item_id IS NULL"
+    );
+    await db.query('DELETE FROM users WHERE id IN (?, ?, ?)', [
+      CLERK,
+      BUYER,
+      CHECKER,
+    ]);
+  });
+
   /** One order of the suite: a status of `order_statuses`, a creation date and a buyer. */
   async function order(
     number: string,
