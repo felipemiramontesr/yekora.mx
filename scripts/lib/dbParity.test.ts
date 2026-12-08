@@ -260,7 +260,7 @@ describe('migrations/NNN_verify.sql (FC 015 §4)', () => {
   const files = readdirSync(join(ROOT, 'migrations'));
   const verifies = files.filter((name) => name.endsWith('_verify.sql'));
 
-  it('exist for 001 to 030 and are never applied as migrations', () => {
+  it('exist for 001 to 031 and are never applied as migrations', () => {
     expect(verifies.sort()).toEqual([
       '001_verify.sql',
       '002_verify.sql',
@@ -292,6 +292,7 @@ describe('migrations/NNN_verify.sql (FC 015 §4)', () => {
       '028_verify.sql',
       '029_verify.sql',
       '030_verify.sql',
+      '031_verify.sql',
     ]);
     expect(verifies.filter((name) => MIGRATION_NAME.test(name))).toEqual([]);
     expect(pendingOrder(verifies)).toEqual([]);

@@ -678,15 +678,19 @@ describe('identity schema of migration 004 (FC 028 F0)', () => {
   const ARGON =
     '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA';
 
-  it('gives admin every permission but roles:manage (FC 072: the owner alone edits the roles), and each other role its own set', async () => {
+  it('gives admin every permission but roles:manage and orders:retention (FC 072, FC 095: the owner alone edits the roles and erases orders), and each other role its own set', async () => {
     const [{ missing }] = await db.query<{ missing: number }>(
-      "SELECT COUNT(*) AS missing FROM permissions p WHERE p.id <> 'roles:manage' AND NOT EXISTS (SELECT 1 FROM role_permissions r WHERE r.role_id = 'admin' AND r.permission_id = p.id)"
+      "SELECT COUNT(*) AS missing FROM permissions p WHERE p.id NOT IN ('roles:manage', 'orders:retention') AND NOT EXISTS (SELECT 1 FROM role_permissions r WHERE r.role_id = 'admin' AND r.permission_id = p.id)"
     );
     expect(Number(missing)).toBe(0);
     const [{ editor }] = await db.query<{ editor: number }>(
       "SELECT COUNT(*) AS editor FROM role_permissions WHERE role_id = 'admin' AND permission_id = 'roles:manage'"
     );
     expect(Number(editor)).toBe(0);
+    const holders = await db.query<{ role_id: string }>(
+      "SELECT role_id FROM role_permissions WHERE permission_id = 'orders:retention'"
+    );
+    expect(holders.map((row) => row.role_id)).toEqual(['owner']);
     const customer = await db.query<{ permission_id: string }>(
       "SELECT permission_id FROM role_permissions WHERE role_id = 'customer'"
     );
@@ -5125,16 +5129,24 @@ describe('the verified-purchase reviews on real SQL (migration 030, FC 094 F0)',
     expect(row).toEqual({ status: 'PENDING', rating: 1 });
   });
 
-  it('keeps the review as an anonymous one when the account goes, and never lets the purchased line go', async () => {
-    await expect(
-      db.query('DELETE FROM order_items WHERE id = ?', [lineId])
-    ).rejects.toThrow();
+  it('keeps the review as an anonymous one when the account goes, and when its line is erased (031)', async () => {
+    const [{ id }] = await db.query<{ id: number }>(
+      'SELECT id FROM product_reviews WHERE order_item_id = ?',
+      [lineId]
+    );
     await db.query('DELETE FROM users WHERE id = ?', [ANA]);
     const [still] = await db.query<{ n: number; nobody: number }>(
       'SELECT COUNT(*) AS n, SUM(user_id IS NULL) AS nobody FROM product_reviews WHERE order_item_id = ?',
       [lineId]
     );
     expect([Number(still.n), Number(still.nobody)]).toEqual([1, 1]);
+    // Since 031 the line may go, with the order, at the end of its legal term: the review stays.
+    await db.query('DELETE FROM order_items WHERE id = ?', [lineId]);
+    const [kept] = await db.query<{ order_item_id: number | null }>(
+      'SELECT order_item_id FROM product_reviews WHERE id = ?',
+      [id]
+    );
+    expect(kept.order_item_id).toBeNull();
   });
 });
 
@@ -5246,5 +5258,85 @@ describe('the reviews services on real SQL (FC 094 F1)', () => {
       { id, displayName: 'Cliente verificado', title: 'Mejor aún' },
     ]);
     await db.query('DELETE FROM users WHERE id = ?', [MOD]);
+  });
+});
+
+describe('migration 031 on real SQL: blocking and legal hold of orders (FC 095 F0)', () => {
+  const CLERK = 'f0950000-0000-4000-8000-0000000000d1';
+  const CHECKER = 'f0950000-0000-4000-8000-0000000000d2';
+
+  it('gives every order the three columns, none of them set, and the index of the retention reads', async () => {
+    const columns = await db.query<{
+      name: string;
+      nullable: string;
+      fallback: string | null;
+    }>(
+      "SELECT COLUMN_NAME AS name, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS fallback FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME IN ('blocked_at', 'legal_hold', 'legal_hold_reason') ORDER BY COLUMN_NAME"
+    );
+    expect(columns.map((c) => [c.name, c.nullable])).toEqual([
+      ['blocked_at', 'YES'],
+      ['legal_hold', 'NO'],
+      ['legal_hold_reason', 'YES'],
+    ]);
+    expect(columns.find((c) => c.name === 'legal_hold')?.fallback).toBe('0');
+    const index = await db.query<{ column_name: string }>(
+      "SELECT COLUMN_NAME AS column_name FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND INDEX_NAME = 'idx_orders_retention' ORDER BY SEQ_IN_INDEX"
+    );
+    expect(index.map((row) => row.column_name)).toEqual([
+      'blocked_at',
+      'legal_hold',
+      'created_at',
+    ]);
+  });
+
+  it('lets a cash shift outlive the return it paid out: the movement stays and loses only the link', async () => {
+    for (const [id, mail] of [
+      [CLERK, 'clerk95a@example.test'],
+      [CHECKER, 'checker95a@example.test'],
+    ])
+      await db.query(
+        "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, '$argon2id$x', 'Prueba Retención')",
+        [id, mail]
+      );
+    const order = await db.query(
+      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT 'YEK-2026-RET95001', (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('ret95-mail', 256)), UNHEX(SHA2('ret95-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'ret95-pay', 'dhl', 'TRK95', UTC_TIMESTAMP(), UTC_TIMESTAMP()"
+    );
+    const orderId = (order as unknown as { insertId: number }).insertId;
+    const returned = await db.query(
+      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
+      [orderId, CLERK, CHECKER]
+    );
+    const returnId = (returned as unknown as { insertId: number }).insertId;
+    const shift = await db.query(
+      'INSERT INTO pos_shifts (cashier_user_id, opening_cash_mxn_cents) VALUES (?, 5000)',
+      [CLERK]
+    );
+    const shiftId = (shift as unknown as { insertId: number }).insertId;
+    await db.query(
+      "INSERT INTO pos_cash_movements (shift_id, type, amount_mxn_cents, reason, authorized_by_user_id, return_id) VALUES (?, 'OUT', 1000, 'Reembolso en caja', ?, ?)",
+      [shiftId, CLERK, returnId]
+    );
+    await db.query('DELETE FROM order_returns WHERE id = ?', [returnId]);
+    const [movement] = await db.query<{
+      return_id: number | null;
+      amount: number;
+    }>(
+      'SELECT return_id, amount_mxn_cents AS amount FROM pos_cash_movements WHERE shift_id = ?',
+      [shiftId]
+    );
+    expect([movement.return_id, Number(movement.amount)]).toEqual([null, 1000]);
+    await db.query('DELETE FROM pos_cash_movements WHERE shift_id = ?', [
+      shiftId,
+    ]);
+    await db.query('DELETE FROM pos_shifts WHERE id = ?', [shiftId]);
+    await db.query('DELETE FROM orders WHERE id = ?', [orderId]);
+    await db.query('DELETE FROM users WHERE id IN (?, ?)', [CLERK, CHECKER]);
+  });
+
+  it('holds the permission for the owner alone, so no administrator can grant it', async () => {
+    const holders = await db.query<{ role_id: string }>(
+      "SELECT role_id FROM role_permissions WHERE permission_id = 'orders:retention'"
+    );
+    expect(holders.map((row) => row.role_id)).toEqual(['owner']);
   });
 });

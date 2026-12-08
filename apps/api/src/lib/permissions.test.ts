@@ -25,6 +25,7 @@ const migration025 = migration('025');
 const migration027 = migration('027');
 const migration028 = migration('028');
 const migration030 = migration('030');
+const migration031 = migration('031');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -51,7 +52,8 @@ describe('permission catalog (FC 028)', () => {
           !permission.startsWith('pricing:') &&
           !permission.startsWith('crm:') &&
           !permission.startsWith('campaigns:') &&
-          permission !== 'reviews:moderate'
+          permission !== 'reviews:moderate' &&
+          permission !== 'orders:retention'
       ).sort()
     );
   });
@@ -141,6 +143,15 @@ describe('permission catalog (FC 028)', () => {
       /SELECT r\.id, 'reviews:moderate' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
     );
     expect(PERMISSIONS).toContain('reviews:moderate');
+  });
+
+  it('opens orders:retention in migration 031 for the owner alone, so no administrator can grant it (FC 095 F0)', () => {
+    expect(migration031).toContain("('orders:retention', 'orders', ");
+    expect(migration031).toMatch(
+      /SELECT r\.id, 'orders:retention' FROM roles r WHERE r\.id = 'owner';/
+    );
+    expect(migration031).not.toMatch(/'orders:retention'[^;]*'admin'/);
+    expect(PERMISSIONS).toContain('orders:retention');
   });
 
   it('opens the two crm:* in migration 027: read for both staff roles, write for the order staff (FC 087 F0)', () => {

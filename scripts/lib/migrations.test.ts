@@ -459,3 +459,56 @@ describe('030, the verified-purchase reviews (FC 094 F0, T2.3)', () => {
     );
   });
 });
+
+describe('031, the retention and blocking of orders (FC 095 F0, T2.4)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('031_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('adds the three columns and the retention index to orders, and changes no row', () => {
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS blocked_at DATETIME NULL');
+    expect(sql).toContain(
+      'ADD COLUMN IF NOT EXISTS legal_hold TINYINT(1) NOT NULL DEFAULT 0'
+    );
+    expect(sql).toContain(
+      'ADD COLUMN IF NOT EXISTS legal_hold_reason VARCHAR(240)'
+    );
+    expect(sql).toContain(
+      'ADD INDEX IF NOT EXISTS idx_orders_retention (blocked_at, legal_hold, created_at)'
+    );
+    expect(sql).not.toMatch(/^(UPDATE|DELETE) /m);
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+  });
+
+  it('lets the cash shifts and the reviews survive the erasure of their order (SET NULL)', () => {
+    expect(sql).toMatch(
+      /fk_pos_cash_movements_return FOREIGN KEY \(return_id\)\s+REFERENCES order_returns \(id\) ON DELETE SET NULL/
+    );
+    expect(sql).toContain('MODIFY order_item_id INT UNSIGNED NULL');
+    expect(sql).toMatch(
+      /fk_product_reviews_line FOREIGN KEY \(order_item_id\)\s+REFERENCES order_items \(id\) ON DELETE SET NULL/
+    );
+  });
+
+  it('drops each key before it adds it again, so it can run twice', () => {
+    expect(sql).toContain(
+      'DROP FOREIGN KEY IF EXISTS fk_pos_cash_movements_return'
+    );
+    expect(sql).toContain('DROP FOREIGN KEY IF EXISTS fk_product_reviews_line');
+    expect(sql).toContain('INSERT IGNORE INTO permissions');
+  });
+
+  it('puts the old keys back on the way down, and the columns away', () => {
+    const down = readFileSync('migrations/031_down.sql', 'utf8');
+    expect(down).toContain('MODIFY order_item_id INT UNSIGNED NOT NULL');
+    expect(down).toMatch(/ON DELETE RESTRICT ON UPDATE RESTRICT/);
+    expect(down).toContain('DROP COLUMN IF EXISTS blocked_at');
+    expect(down).toContain(
+      "DELETE FROM permissions WHERE id = 'orders:retention'"
+    );
+  });
+});

@@ -1,0 +1,32 @@
+-- Rollback of 031 (FC 095 F0). Local use only: scripts/migrateDb.ts --down refuses any host but
+-- localhost. Production never rolls back by deleting: it restores the encrypted backup taken
+-- before the migration. It assumes no review lost its order line: a review kept without one is
+-- deleted here, because the old column does not admit NULL.
+
+DELETE FROM role_permissions WHERE permission_id = 'orders:retention';
+DELETE FROM permissions WHERE id = 'orders:retention';
+
+ALTER TABLE product_reviews
+  DROP FOREIGN KEY IF EXISTS fk_product_reviews_line;
+
+DELETE FROM product_reviews WHERE order_item_id IS NULL;
+
+ALTER TABLE product_reviews
+  MODIFY order_item_id INT UNSIGNED NOT NULL;
+
+ALTER TABLE product_reviews
+  ADD CONSTRAINT fk_product_reviews_line FOREIGN KEY (order_item_id)
+    REFERENCES order_items (id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE pos_cash_movements
+  DROP FOREIGN KEY IF EXISTS fk_pos_cash_movements_return;
+
+ALTER TABLE pos_cash_movements
+  ADD CONSTRAINT fk_pos_cash_movements_return FOREIGN KEY (return_id)
+    REFERENCES order_returns (id) ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE orders
+  DROP INDEX IF EXISTS idx_orders_retention,
+  DROP COLUMN IF EXISTS legal_hold_reason,
+  DROP COLUMN IF EXISTS legal_hold,
+  DROP COLUMN IF EXISTS blocked_at;
