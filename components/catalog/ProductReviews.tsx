@@ -138,11 +138,8 @@ export function ProductReviews({
             </strong>
             <span>{countText(summary.reviewCount)}</span>
           </p>
-          <div
-            role="group"
-            aria-label={texts.filterLabel}
-            className="mt-4 flex flex-wrap gap-2"
-          >
+          <fieldset className="mt-4 flex flex-wrap gap-2">
+            <legend className="sr-only">{texts.filterLabel}</legend>
             <button
               type="button"
               aria-pressed={state.rating === null}
@@ -162,7 +159,7 @@ export function ProductReviews({
                 {filterName(n)}
               </button>
             ))}
-          </div>
+          </fieldset>
           {state.phase === 'loading' && <output>{texts.loading}</output>}
           {state.phase === 'failed' && (
             <p role="alert" className="mt-4">

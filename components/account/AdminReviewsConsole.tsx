@@ -181,7 +181,10 @@ export function AdminReviewsConsole({
           )}
         </Field>
       </div>
-      {message && <p role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      {message?.ok === true && (
+        <output className="block">{message.text}</output>
+      )}
+      {message?.ok === false && <p role="alert">{message.text}</p>}
       {phase === 'loading' && <output>{t.loading}</output>}
       {phase === 'failed' && (
         <p role="alert">
