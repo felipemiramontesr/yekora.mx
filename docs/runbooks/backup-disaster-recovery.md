@@ -175,3 +175,40 @@ Charlie en el equipo de Ω, con la clave privada de Ω, hacia su XAMPP local (Ma
   11.8.9 en un cliente 10.4) y no tocó nada. Se corrigió en `restoreDbBackup.ts` (sección 6) y la
   segunda corrida es la de arriba.
 - Al terminar se borró `yekora_restore` y los archivos descifrados intermedios.
+
+## 10. Supresión de pedidos vencidos (K-96, FC 095)
+
+Un pedido se conserva **al menos 10 años** (Código de Comercio, arts. 38, 46 y 49; CFF, art. 30).
+El plazo corre desde el 1 de mayo del año siguiente al del pedido (punto del asesor por confirmar)
+y vence el **1 de mayo de Y + 11**. Después, solo el Dueño (`orders:retention`) puede suprimirlo
+de verdad, desde `/cuenta/retencion/` o con `POST /v1/admin/retention/purge`.
+
+**Cuánto tarda en desaparecer de los respaldos.** Un pedido suprimido sigue en las copias que ya
+existían, y ninguna se edita. Las copias caducan solas, así que el pedido desaparece de todas en
+**25 días como máximo**:
+
+| Copia                        | Cuánto vive       |
+| ---------------------------- | ----------------- |
+| Respaldo horario cifrado     | 48 copias, 2 días |
+| Artifact antes de migrar     | 3 días            |
+| Respaldo diario de Hostinger | 25 días           |
+
+Ese plazo es el que promete el Aviso de privacidad. No se restaura una copia anterior a una
+supresión sin volver a suprimir lo que ya estaba vencido.
+
+**Antes de suprimir (siempre, en este orden):**
+
+1. Corre la **vista previa** (`GET /v1/admin/retention/preview`): cuántos pedidos, desde qué
+   fecha y cuáles. Revisa que ninguno deba conservarse; si alguno debe, ponle **retención legal**
+   (`PATCH …/legal-hold`, con el motivo) y vuelve a la vista previa.
+2. Confirma que hay un **respaldo reciente y legible**: el último `[RPO]` de `backup-rpo-check.yml`
+   en verde, o un respaldo a mano antes de empezar. La ruta exige `confirmBackupTaken: true` y
+   rechaza el resto con 400 `RETENTION_BACKUP_NOT_CONFIRMED`.
+3. Suprime **por lotes** (hasta 100 pedidos por corrida, una transacción por lote). Cada corrida
+   deja una entrada `ORDERS_RETENTION_PURGED` en `audit_log` con el conteo y la fecha de corte, sin
+   datos personales, y repetirla con la misma `Idempotency-Key` no borra nada más.
+4. Repite hasta que la vista previa salga vacía.
+
+**Qué no se borra.** Los cortes de caja cerrados (`pos_shifts`) y sus movimientos conservan sus
+totales: solo pierden el vínculo con la devolución suprimida. Las reseñas quedan sin nombre y sin
+la línea del pedido. El inventario conserva sus movimientos sin la referencia.

@@ -40,7 +40,18 @@ const STAFF_WITHOUT_TOTP: FakeUser = {
   totp: 0,
 };
 
+/** The owner: the one who holds orders:retention (FC 095). */
+const OWNER: FakeUser = {
+  id: 'c0000000-0000-4000-8000-0000000000a1',
+  roles: [
+    { role: 'owner', permission: 'orders:read' },
+    { role: 'owner', permission: 'orders:retention' },
+  ],
+  totp: 1,
+};
+
 const TOKENS = new Map<string, FakeUser>([
+  [tokenHash('o'.repeat(43)), OWNER],
   [tokenHash('b'.repeat(43)), BUYER],
   [tokenHash('s'.repeat(43)), STAFF],
   [tokenHash('n'.repeat(43)), STAFF_WITHOUT_TOTP],
@@ -78,6 +89,8 @@ const order = (
   tracking_url: null,
   shipped_at: null,
   delivered_at: null,
+  // FC 095: a blocked order belongs to a deleted account.
+  blocked_at: null,
 });
 
 const ORDERS = [
@@ -91,6 +104,13 @@ const ORDERS = [
   ),
   order(3, GUEST, null, 'EXPIRED', null),
 ];
+
+/** An order of a deleted account: blocked, with no owner left (FC 095). */
+const BLOCKED = 'YEK-2026-BLOCK001';
+const BLOCKED_ORDER = {
+  ...order(4, BLOCKED, null, 'DELIVERED', new Date('2026-11-01T10:20:00Z')),
+  blocked_at: new Date('2026-11-02T09:00:00Z'),
+};
 
 const EVENTS = [
   {
@@ -168,7 +188,7 @@ const HANDLERS: [string, Handler][] = [
   [
     'SELECT ur.role_id',
     (p) =>
-      [BUYER, STAFF, STAFF_WITHOUT_TOTP]
+      [BUYER, STAFF, STAFF_WITHOUT_TOTP, OWNER]
         .find((user) => user.id === p[0])
         ?.roles.map((r) => ({
           role_id: r.role,
@@ -179,15 +199,17 @@ const HANDLERS: [string, Handler][] = [
     'SELECT is_totp_enabled',
     (p) => [
       {
-        is_totp_enabled: [STAFF, STAFF_WITHOUT_TOTP].find((u) => u.id === p[0])
-          ?.totp,
+        is_totp_enabled: [STAFF, STAFF_WITHOUT_TOTP, OWNER].find(
+          (u) => u.id === p[0]
+        )?.totp,
       },
     ],
   ],
   ['SELECT id FROM orders WHERE status_id = 1', () => []],
   [
     'SELECT o.id, o.user_id',
-    (p) => ORDERS.filter((row) => row.order_number === p[0]),
+    (p) =>
+      [...ORDERS, BLOCKED_ORDER].filter((row) => row.order_number === p[0]),
   ],
   [
     'SELECT i.sku',
@@ -458,8 +480,8 @@ describe('T1.2 the panel needs orders:read, and staff their authenticator (T2.1a
       text.startsWith('SELECT o.id, o.order_number')
     );
     expect(list.map(({ params }) => params)).toEqual([
-      [null, null, null, null, null, null, 21],
-      ['PAID', 'PAID', null, null, null, null, 6],
+      [null, null, 0, null, null, null, null, 21],
+      ['PAID', 'PAID', 0, null, null, null, null, 6],
     ]);
   });
 
@@ -630,5 +652,121 @@ describe('T2.5 every answered panel request is audited, without personal data', 
     expect(response.statusCode).toBe(200);
     await settle();
     expect(seen.audit).toEqual([]);
+  });
+});
+
+describe('FC 095 T1.2 · the orders of a deleted account are blocked', () => {
+  const auditOf = (action: string) =>
+    seen.sql.filter(
+      ({ text, params }) =>
+        text.startsWith('INSERT INTO audit_log') && params[1] === action
+    );
+
+  beforeEach(() => {
+    seen.sql.length = 0;
+  });
+
+  it('keeps a blocked order out of the detail for staff: it answers as one that does not exist', async () => {
+    const response = await app.inject({
+      url: `/v1/admin/orders/${BLOCKED}`,
+      headers: cookie('s'),
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ status: 404 });
+    // Staff asking for it explicitly learn no more: it is the same 404, and nothing is traced.
+    const asked = await app.inject({
+      url: `/v1/admin/orders/${BLOCKED}?includeBlocked=1&accessReason=Requerimiento%20SAT`,
+      headers: cookie('s'),
+    });
+    expect(asked.statusCode).toBe(404);
+    expect(asked.json()).toEqual(response.json());
+    expect(auditOf('BLOCKED_ORDER_ACCESSED')).toEqual([]);
+  });
+
+  it('hides it from the owner too until the owner asks, and asks for a reason of five characters', async () => {
+    const plain = await app.inject({
+      url: `/v1/admin/orders/${BLOCKED}`,
+      headers: cookie('o'),
+    });
+    expect(plain.statusCode).toBe(404);
+    const noReason = await app.inject({
+      url: `/v1/admin/orders/${BLOCKED}?includeBlocked=1&accessReason=ab`,
+      headers: cookie('o'),
+    });
+    expect(noReason.statusCode).toBe(400);
+    expect(noReason.json()).toMatchObject({
+      detail: 'BLOCKED_ACCESS_REASON_REQUIRED',
+    });
+    expect(auditOf('BLOCKED_ORDER_ACCESSED')).toEqual([]);
+  });
+
+  it('shows it to the owner who asks with a legal reason, and traces the reading without personal data', async () => {
+    const response = await app.inject({
+      url: `/v1/admin/orders/${BLOCKED}?includeBlocked=1&accessReason=%20Requerimiento%20del%20SAT%20`,
+      headers: cookie('o'),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ orderNumber: BLOCKED });
+    const [entry] = auditOf('BLOCKED_ORDER_ACCESSED');
+    expect(entry?.params.slice(0, 5)).toEqual([
+      OWNER.id,
+      'BLOCKED_ORDER_ACCESSED',
+      'orders',
+      BLOCKED,
+      null,
+    ]);
+    expect(entry?.params[5]).toBe('{"reason":"Requerimiento del SAT"}');
+  });
+
+  it('serves an order that is not blocked as always, whatever the query says', async () => {
+    const response = await app.inject({
+      url: `/v1/admin/orders/${OWN}?includeBlocked=1`,
+      headers: cookie('s'),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(auditOf('BLOCKED_ORDER_ACCESSED')).toEqual([]);
+  });
+
+  it('refuses a detail query that names anything else', async () => {
+    const response = await app.inject({
+      url: `/v1/admin/orders/${OWN}?includeBlocked=2`,
+      headers: cookie('s'),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ detail: 'INVALID_QUERY_PARAMS' });
+  });
+
+  it('keeps blocked orders out of the list, and lets in only the owner who asks with a reason', async () => {
+    const list = () =>
+      seen.sql.filter(({ text }) =>
+        text.startsWith('SELECT o.id, o.order_number')
+      );
+    await app.inject({ url: '/v1/admin/orders', headers: cookie('s') });
+    expect(list().at(-1)?.text).toContain('o.blocked_at IS NULL');
+    expect(list().at(-1)?.params[2]).toBe(0);
+
+    const forbidden = await app.inject({
+      url: '/v1/admin/orders?includeBlocked=1&accessReason=Requerimiento%20SAT',
+      headers: cookie('s'),
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toMatchObject({
+      detail: 'BLOCKED_ACCESS_FORBIDDEN',
+    });
+
+    const noReason = await app.inject({
+      url: '/v1/admin/orders?includeBlocked=1',
+      headers: cookie('o'),
+    });
+    expect(noReason.statusCode).toBe(400);
+
+    const allowed = await app.inject({
+      url: '/v1/admin/orders?includeBlocked=1&accessReason=Requerimiento%20SAT',
+      headers: cookie('o'),
+    });
+    expect(allowed.statusCode).toBe(200);
+    expect(list().at(-1)?.params[2]).toBe(1);
+    const [entry] = auditOf('BLOCKED_ORDER_ACCESSED');
+    expect(entry?.params.slice(2, 4)).toEqual(['orders', '*']);
   });
 });

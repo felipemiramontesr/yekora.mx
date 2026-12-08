@@ -32,8 +32,12 @@ interface OrderRow {
   is_test: number;
 }
 
-/** Who is listing: one buyer (their own orders), or the panel (every order, maybe one status). */
-type OrderScope = { userId: string } | { status: string | null };
+/**
+ * Who is listing: one buyer (their own orders), or the panel (every order, maybe one status). The
+ * panel does not see the blocked orders of deleted accounts unless it asks for them (FC 095 T1.2).
+ */
+type OrderScope =
+  { userId: string } | { status: string | null; includeBlocked: boolean };
 
 /** The page of a list: its size and where the previous page ended. */
 interface Paging {
@@ -76,8 +80,17 @@ export async function listOrders(db: Db, scope: OrderScope, paging: Paging) {
           [scope.userId, at, at, at, id, paging.limit + 1]
         )
       : await db.query<OrderRow>(
-          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
-          [scope.status, scope.status, at, at, at, id, paging.limit + 1]
+          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
+          [
+            scope.status,
+            scope.status,
+            scope.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            id,
+            paging.limit + 1,
+          ]
         );
   const { rows: page, ...rest } = pageOf(rows, paging.limit, (row) => ({
     t: iso(row.created_at),
@@ -91,16 +104,22 @@ export async function listOrders(db: Db, scope: OrderScope, paging: Paging) {
  *
  * @param db - Database port.
  * @param orderNumber - Public order number.
- * @returns The order and its owner (null for a guest purchase), or null when it does not exist.
+ * @returns The order, its owner (null for a guest purchase) and whether it is blocked (its buyer's
+ * account was deleted, FC 095), or null when it does not exist.
  */
 export async function findOrder(
   db: Db,
   orderNumber: string
-): Promise<{ ownerId: string | null; order: OrderDetail } | null> {
+): Promise<{
+  ownerId: string | null;
+  blocked: boolean;
+  order: OrderDetail;
+} | null> {
   const [row] = await db.query<
     OrderRow & {
       id: number;
       user_id: string | null;
+      blocked_at: Date | null;
       carrier: string | null;
       tracking_number: string | null;
       tracking_url: string | null;
@@ -108,7 +127,7 @@ export async function findOrder(
       delivered_at: Date | null;
     }
   >(
-    'SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?',
+    'SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?',
     [orderNumber]
   );
   if (row === undefined) return null;
@@ -140,6 +159,7 @@ export async function findOrder(
   type Event = OrderDetail['paymentEvents'][number];
   return {
     ownerId: row.user_id,
+    blocked: row.blocked_at !== null,
     order: {
       ...summary(row),
       carrier: row.carrier,

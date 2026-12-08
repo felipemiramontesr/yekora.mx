@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage } from './cursorPage';
+import { blockedAccessFields } from './retentionTypes';
 import { ORDER_STATUS_CODES, orderViewSchema } from '../checkout/checkoutTypes';
 
 /** One order in a list: the buyer's view plus when it was placed and whether it was a test. */
@@ -75,8 +76,15 @@ const paging = cursorFields(50);
 /** Query of `GET /v1/account/orders`. */
 export const accountOrdersQuery = z.strictObject(paging);
 
-/** Query of `GET /v1/admin/orders`: paging, optionally one status. */
+/**
+ * Query of `GET /v1/admin/orders`: paging, optionally one status, and, for the owner alone, the
+ * blocked orders of deleted accounts with the legal reason to read them (FC 095 T1.2).
+ */
 export const adminOrdersQuery = z.strictObject({
   ...paging,
   status: z.enum(ORDER_STATUS_CODES).optional(),
+  ...blockedAccessFields,
 });
+
+/** Query of `GET /v1/admin/orders/:order_number`: only what reads a blocked order. */
+export const adminOrderQuery = z.strictObject(blockedAccessFields);

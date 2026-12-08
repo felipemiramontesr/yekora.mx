@@ -59,6 +59,15 @@ import {
   reviewSavedSchema,
 } from '../../../lib/account/reviewTypes';
 import {
+  legalHoldParams,
+  legalHoldRequestSchema,
+  legalHoldSavedSchema,
+  retentionPreviewQuery,
+  retentionPreviewSchema,
+  retentionPurgedSchema,
+  retentionPurgeRequestSchema,
+} from '../../../lib/account/retentionTypes';
+import {
   fiscalProfileRequestSchema,
   fiscalProfileSavedSchema,
   fiscalProfileSchema,
@@ -203,6 +212,7 @@ import {
 } from '../../../lib/account/authTypes';
 import {
   accountOrdersQuery,
+  adminOrderQuery,
   adminOrdersQuery,
   orderDetailSchema,
   orderPageSchema,
@@ -1021,6 +1031,53 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   },
   {
     method: 'GET',
+    path: '/v1/admin/retention/preview',
+    summary:
+      'The batch of orders whose legal term is over, which the next purge would erase; never writes (FC 095)',
+    permission: 'orders:retention',
+    request: { query: retentionPreviewQuery },
+    responses: {
+      200: retentionPreviewSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/retention/orders/:order_number/legal-hold',
+    summary:
+      'Holds an order back from the erasure with a reason, or lifts the hold (audited, FC 095)',
+    permission: 'orders:retention',
+    request: {
+      params: legalHoldParams,
+      headers: mutationHeaders,
+      body: legalHoldRequestSchema,
+    },
+    responses: {
+      200: legalHoldSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/retention/purge',
+    summary:
+      'Erases for real the batch of orders whose legal term is over, once a backup is confirmed (audited, FC 095)',
+    permission: 'orders:retention',
+    request: {
+      headers: mutationHeaders,
+      body: retentionPurgeRequestSchema,
+    },
+    responses: {
+      200: retentionPurgedSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
     path: '/v1/account/fiscal-profile',
     summary: 'The fiscal data the account saved to be invoiced (FC 077)',
     permission: 'account:self',
@@ -1214,7 +1271,8 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
     method: 'GET',
     path: '/v1/admin/orders',
-    summary: 'Every order, newest first, optionally of one status',
+    summary:
+      'Every order, newest first, optionally of one status; the blocked orders of deleted accounts only for the owner, with a legal reason (audited, FC 095)',
     permission: 'orders:read',
     request: { query: adminOrdersQuery },
     responses: {
@@ -1361,11 +1419,13 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
     method: 'GET',
     path: '/v1/admin/orders/:order_number',
-    summary: 'One order, with its lines and payment events',
+    summary:
+      'One order, with its lines and payment events; a blocked one answers 404 unless the owner asks for it with a legal reason (audited, FC 095)',
     permission: 'orders:read',
-    request: { params: orderParams },
+    request: { params: orderParams, query: adminOrderQuery },
     responses: {
       200: orderDetailSchema,
+      400: problemSchema,
       404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },

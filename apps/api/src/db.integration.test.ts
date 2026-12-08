@@ -45,6 +45,11 @@ import {
   publishedReviews,
   reviewQueue,
 } from './services/reviews';
+import {
+  previewEligibleOrders,
+  purgeEligibleOrders,
+  setOrderLegalHold,
+} from './services/orderRetention';
 import { encryptPii } from './services/checkoutCrypto';
 import {
   codeHash,
@@ -945,12 +950,12 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
   it('lists every order for the panel, or those of one status', async () => {
     const all = await listOrders(
       db,
-      { status: null },
+      { status: null, includeBlocked: false },
       { limit: 50, cursor: null }
     );
     const onlyPaid = await listOrders(
       db,
-      { status: 'PAID' },
+      { status: 'PAID', includeBlocked: false },
       { limit: 50, cursor: null }
     );
     expect(all.hasMore).toBe(false);
@@ -963,7 +968,13 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     const oneByOne = await walk<
       (typeof all.items)[number],
       { t: string; i: number }
-    >((cursor) => listOrders(db, { status: null }, { limit: 1, cursor }));
+    >((cursor) =>
+      listOrders(
+        db,
+        { status: null, includeBlocked: false },
+        { limit: 1, cursor }
+      )
+    );
     expect(oneByOne.map((item) => item.orderNumber)).toEqual(
       all.items.map((item) => item.orderNumber)
     );
@@ -5338,5 +5349,309 @@ describe('migration 031 on real SQL: blocking and legal hold of orders (FC 095 F
       "SELECT role_id FROM role_permissions WHERE permission_id = 'orders:retention'"
     );
     expect(holders.map((row) => row.role_id)).toEqual(['owner']);
+  });
+});
+
+describe('the order retention on real SQL (FC 095 F1)', () => {
+  const CLERK = 'f0950000-0000-4000-8000-0000000000c1';
+  const BUYER = 'f0950000-0000-4000-8000-0000000000c2';
+  const CHECKER = 'f0950000-0000-4000-8000-0000000000c3';
+  const OWNER = { userId: CLERK, ip: null };
+  /** After the 1st of May of 2036: every order of 2025 is due, none of 2026 (the rest of the suite). */
+  const NOW = new Date('2036-06-01T12:00:00Z');
+  const ids: Record<string, number> = {};
+
+  /** One order of the suite: a status of `order_statuses`, a creation date and a buyer. */
+  async function order(
+    number: string,
+    status: 'DELIVERED' | 'PENDING_PAYMENT',
+    createdAt: string,
+    userId: string | null
+  ) {
+    const delivered = status === 'DELIVERED';
+    const result = await db.query(
+      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, created_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT ?, ?, (SELECT id FROM order_statuses WHERE code = ?), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), ?, IF(?, UTC_TIMESTAMP(), NULL), IF(?, CONCAT('ret95-', ?), NULL), IF(?, 'dhl', NULL), IF(?, 'TRK95', NULL), IF(?, UTC_TIMESTAMP(), NULL), IF(?, UTC_TIMESTAMP(), NULL)",
+      [
+        number,
+        userId,
+        status,
+        number,
+        number,
+        createdAt,
+        delivered,
+        delivered,
+        number,
+        delivered,
+        delivered,
+        delivered,
+        delivered,
+      ]
+    );
+    const id = (result as unknown as { insertId: number }).insertId;
+    ids[number] = id;
+    return id;
+  }
+
+  it('hides the orders of a deleted account and keeps who they belonged to out of them', async () => {
+    for (const [id, mail] of [
+      [CLERK, 'clerk95@example.test'],
+      [BUYER, 'buyer95@example.test'],
+      [CHECKER, 'checker95@example.test'],
+    ])
+      await db.query(
+        "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, '$argon2id$x', 'Prueba Retención')",
+        [id, mail]
+      );
+    await order('YEK-2026-RET00001', 'DELIVERED', '2025-03-01 12:00:00', BUYER);
+    await order('YEK-2026-RET00002', 'DELIVERED', '2025-04-01 12:00:00', null);
+    await db.transaction((tx) => deleteAccount(tx, BUYER));
+    const rows = await db.query<{
+      order_number: string;
+      user_id: string | null;
+      blocked: number;
+    }>(
+      "SELECT order_number, user_id, blocked_at IS NOT NULL AS blocked FROM orders WHERE order_number LIKE 'YEK-2026-RET0000%' ORDER BY order_number"
+    );
+    // The panel does not list the blocked order, unless it asks for it; the guest order stays.
+    const panel = async (includeBlocked: boolean) =>
+      (
+        await listOrders(
+          db,
+          { status: null, includeBlocked },
+          { limit: 50, cursor: null }
+        )
+      ).items.map((item) => item.orderNumber);
+    expect(await panel(false)).not.toContain('YEK-2026-RET00001');
+    expect(await panel(false)).toContain('YEK-2026-RET00002');
+    expect(await panel(true)).toContain('YEK-2026-RET00001');
+    const found = await findOrder(db, 'YEK-2026-RET00001');
+    expect(found?.blocked).toBe(true);
+    expect((await findOrder(db, 'YEK-2026-RET00002'))?.blocked).toBe(false);
+    // The account went, so the order lost its name; it was blocked first. A guest order is not.
+    expect(rows.map((row) => [row.user_id, Number(row.blocked)])).toEqual([
+      [null, 1],
+      [null, 0],
+    ]);
+  });
+
+  it('previews only what is due, finished, free of holds and of open returns or invoice requests', async () => {
+    await order('YEK-2026-RET00003', 'DELIVERED', '2025-05-01 12:00:00', null);
+    await order('YEK-2026-RET00004', 'DELIVERED', '2026-05-01 12:00:00', null);
+    await order(
+      'YEK-2026-RET00005',
+      'PENDING_PAYMENT',
+      '2025-05-02 12:00:00',
+      null
+    );
+    await order('YEK-2026-RET00006', 'DELIVERED', '2025-05-03 12:00:00', null);
+    await order('YEK-2026-RET00007', 'DELIVERED', '2025-05-04 12:00:00', null);
+    await order('YEK-2026-RET00008', 'DELIVERED', '2025-05-05 12:00:00', null);
+    expect(
+      await db.transaction((tx) =>
+        setOrderLegalHold(
+          tx,
+          'YEK-2026-RET00006',
+          true,
+          'Litigio abierto',
+          OWNER
+        )
+      )
+    ).toBeNull();
+    await db.query(
+      "INSERT INTO order_returns (order_id, reason) VALUES (?, 'DEFECT')",
+      [ids['YEK-2026-RET00007']]
+    );
+    await db.query(
+      "INSERT INTO invoice_requests (order_id, rfc, legal_name_enc, tax_system, postal_code_enc, cfdi_use, email_for_invoice_enc, email_for_invoice_hmac, status) VALUES (?, 'XAXX010101000', UNHEX('00'), '616', UNHEX('00'), 'G03', UNHEX('00'), SHA2('inv95', 256), 'PENDING')",
+      [ids['YEK-2026-RET00008']]
+    );
+    const preview = await previewEligibleOrders(db, NOW, 100);
+    expect(preview.orderNumbers).toEqual([
+      'YEK-2026-RET00001',
+      'YEK-2026-RET00002',
+      'YEK-2026-RET00003',
+    ]);
+    expect(preview.cutoff).toEqual(new Date('2026-01-01T06:00:00Z'));
+    // The same clock before the 1st of May of 2036 finds none of 2025.
+    expect(
+      (await previewEligibleOrders(db, new Date('2036-04-30T12:00:00Z'), 100))
+        .count
+    ).toBe(0);
+  });
+
+  it('refuses a hold without a reason, an order that does not exist, and lifts it again', async () => {
+    expect(
+      await db.transaction((tx) =>
+        setOrderLegalHold(tx, 'YEK-2026-RET00006', true, '  ', OWNER)
+      )
+    ).toBe('LEGAL_HOLD_REASON_REQUIRED');
+    expect(
+      await db.transaction((tx) =>
+        setOrderLegalHold(
+          tx,
+          'YEK-0000-NONE0000',
+          true,
+          'Litigio abierto',
+          OWNER
+        )
+      )
+    ).toBe('ORDER_NOT_FOUND');
+    const [held] = await db.query<{ legal_hold: number; reason: string }>(
+      "SELECT legal_hold, legal_hold_reason AS reason FROM orders WHERE order_number = 'YEK-2026-RET00006'"
+    );
+    expect([Number(held.legal_hold), held.reason]).toEqual([
+      1,
+      'Litigio abierto',
+    ]);
+    const [audited] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ORDER_LEGAL_HOLD_UPDATED' AND entity_id = 'YEK-2026-RET00006' AND after_state NOT LIKE '%Litigio%'"
+    );
+    expect(Number(audited.n)).toBe(1);
+  });
+
+  it('erases an order with everything that hung on it, and leaves the cash shift, the review and the rest', async () => {
+    const orderId = ids['YEK-2026-RET00003'] as number;
+    await db.query(
+      "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) SELECT ?, id, sku, 1, 1000, 1000, 0, 1000 FROM products WHERE slug = 'itest-094b-tent'",
+      [orderId]
+    );
+    const [{ id: lineId }] = await db.query<{ id: number }>(
+      'SELECT id FROM order_items WHERE order_id = ?',
+      [orderId]
+    );
+    const returned = await db.query(
+      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
+      [orderId, CLERK, CHECKER]
+    );
+    const returnId = (returned as unknown as { insertId: number }).insertId;
+    await db.query(
+      'INSERT INTO order_return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)',
+      [returnId, lineId]
+    );
+    const requested = await db.query(
+      "INSERT INTO invoice_requests (order_id, rfc, legal_name_enc, tax_system, postal_code_enc, cfdi_use, email_for_invoice_enc, email_for_invoice_hmac, status) VALUES (?, 'XAXX010101000', UNHEX('00'), '616', UNHEX('00'), 'G03', UNHEX('00'), SHA2('inv95b', 256), 'COMPLETED')",
+      [orderId]
+    );
+    await db.query(
+      "INSERT INTO order_invoices (invoice_request_id, order_id, uuid, rfc_issuer, rfc_receiver, total_cents, stamped_at, xml_filename, xml_data, xml_sha256, pdf_filename, pdf_data, pdf_sha256, uploaded_by_user_id) VALUES (?, ?, '11111111-2222-3333-4444-555555555555', 'XAXX010101000', 'XAXX010101000', 1000, NOW(), 'f.xml', 'x', SHA2('x', 256), 'f.pdf', 'p', SHA2('p', 256), ?)",
+      [(requested as unknown as { insertId: number }).insertId, orderId, CLERK]
+    );
+    await db.query(
+      "INSERT INTO payment_events (order_id, processor_id, event_id, event_type) VALUES (?, (SELECT MIN(id) FROM payment_processors), 'evt-ret95', 'charge.succeeded')",
+      [orderId]
+    );
+    await db.query(
+      "INSERT INTO outbox_events (event_type, payload, status, sent_at) VALUES ('ORDER_CONFIRMED', ?, 'SENT', NOW()), ('ORDER_CONFIRMED', ?, 'PENDING', NULL)",
+      [
+        JSON.stringify({ orderId }),
+        JSON.stringify({ orderId: ids['YEK-2026-RET00004'] }),
+      ]
+    );
+    const shift = await db.query(
+      'INSERT INTO pos_shifts (cashier_user_id, opening_cash_mxn_cents) VALUES (?, 5000)',
+      [CLERK]
+    );
+    const shiftId = (shift as unknown as { insertId: number }).insertId;
+    await db.query(
+      "INSERT INTO pos_cash_movements (shift_id, type, amount_mxn_cents, reason, authorized_by_user_id, return_id) VALUES (?, 'OUT', 1000, 'Reembolso en caja', ?, ?)",
+      [shiftId, CLERK, returnId]
+    );
+    const review = await db.query(
+      "INSERT INTO product_reviews (product_id, order_item_id, rating, title, body, display_name, locale) SELECT product_id, id, 5, 'Excelente', 'Cumple lo que promete', 'Cliente verificado', 'es-MX' FROM order_items WHERE id = ?",
+      [lineId]
+    );
+    const reviewId = (review as unknown as { insertId: number }).insertId;
+
+    expect(
+      await db.transaction((tx) => purgeEligibleOrders(tx, NOW, 100, OWNER))
+    ).toBe(3);
+
+    const left = async (sql: string, ...params: unknown[]) =>
+      Number((await db.query<{ n: number }>(sql, params))[0]?.n);
+    for (const table of [
+      'order_items',
+      'order_returns',
+      'order_invoices',
+      'invoice_requests',
+      'payment_events',
+    ]) {
+      expect(
+        await left(
+          `SELECT COUNT(*) AS n FROM ${table} WHERE order_id = ?`,
+          orderId
+        )
+      ).toBe(0);
+    }
+    expect(
+      await left('SELECT COUNT(*) AS n FROM orders WHERE id = ?', orderId)
+    ).toBe(0);
+    expect(
+      await left(
+        'SELECT COUNT(*) AS n FROM order_return_items WHERE return_id = ?',
+        returnId
+      )
+    ).toBe(0);
+    // The mail already sent went; the one waiting, which names another order, stays.
+    expect(
+      await left(
+        "SELECT COUNT(*) AS n FROM outbox_events WHERE event_type = 'ORDER_CONFIRMED' AND JSON_VALUE(payload, '$.orderId') = ?",
+        String(orderId)
+      )
+    ).toBe(0);
+    expect(
+      await left(
+        "SELECT COUNT(*) AS n FROM outbox_events WHERE status = 'PENDING' AND JSON_VALUE(payload, '$.orderId') = ?",
+        String(ids['YEK-2026-RET00004'])
+      )
+    ).toBe(1);
+    // The cash shift keeps its movement and its totals; only the link to the return is gone.
+    const [movement] = await db.query<{
+      return_id: number | null;
+      amount: number;
+    }>(
+      'SELECT return_id, amount_mxn_cents AS amount FROM pos_cash_movements WHERE shift_id = ?',
+      [shiftId]
+    );
+    expect([movement.return_id, Number(movement.amount)]).toEqual([null, 1000]);
+    // The review stays, without its line, so it can still be read and moderated.
+    const [kept] = await db.query<{
+      order_item_id: number | null;
+      status: string;
+    }>('SELECT order_item_id, status FROM product_reviews WHERE id = ?', [
+      reviewId,
+    ]);
+    expect([kept.order_item_id, kept.status]).toEqual([null, 'PENDING']);
+    // What was not due stays: young, held, moving, or with an open return or invoice request.
+    for (const number of [
+      'YEK-2026-RET00004',
+      'YEK-2026-RET00005',
+      'YEK-2026-RET00006',
+      'YEK-2026-RET00007',
+      'YEK-2026-RET00008',
+    ]) {
+      expect(
+        await left(
+          'SELECT COUNT(*) AS n FROM orders WHERE order_number = ?',
+          number
+        )
+      ).toBe(1);
+    }
+    const [trace] = await db.query<{ after_state: string }>(
+      "SELECT after_state FROM audit_log WHERE action = 'ORDERS_RETENTION_PURGED'"
+    );
+    expect(JSON.parse(trace.after_state)).toEqual({
+      purged: 3,
+      cutoff: '2026-01-01T06:00:00.000Z',
+    });
+  });
+
+  it('has nothing left to erase once the batch is gone, and writes nothing', async () => {
+    expect(
+      await db.transaction((tx) => purgeEligibleOrders(tx, NOW, 100, OWNER))
+    ).toBe(0);
+    const [{ n }] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ORDERS_RETENTION_PURGED'"
+    );
+    expect(Number(n)).toBe(1);
   });
 });

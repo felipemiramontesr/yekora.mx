@@ -238,6 +238,13 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     ],
   ],
   [
+    'UPDATE orders SET blocked_at',
+    (p) => {
+      store.trail.push(`block ${p[0] as string}`);
+      return [];
+    },
+  ],
+  [
     'UPDATE product_reviews',
     (p) => {
       store.trail.push(`anonymize ${p[0] as string}`);
@@ -533,7 +540,12 @@ describe('cancelling the account (FC 080 T1.3a, T1.3b, T2.1, T2.2, T2.6)', () =>
     expect(cookies).toContain('SameSite=Strict');
     expect(store.deleted).toEqual([ANA]);
     // The reviews lose the name before they lose the account (FC 094, LFPDPPP).
-    expect(store.trail).toEqual([`anonymize ${ANA}`, `delete ${ANA}`]);
+    // The orders are blocked first: once the account is gone they no longer name it (FC 095 T2.3).
+    expect(store.trail).toEqual([
+      `block ${ANA}`,
+      `anonymize ${ANA}`,
+      `delete ${ANA}`,
+    ]);
     expect(store.queued.map((event) => event.type)).toEqual([
       'ACCOUNT_CANCELLED',
     ]);

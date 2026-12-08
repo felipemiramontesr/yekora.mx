@@ -53,6 +53,7 @@ import {
 import { auditTrail } from './services/audit';
 import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
 import { registerEngagementRoutes } from './routes/engagement';
+import { registerRetentionRoutes } from './routes/adminRetention';
 import { registerReviewRoutes } from './routes/reviews';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CheckoutDeps } from './services/checkout';
@@ -286,6 +287,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerEngagementRoutes(app, { db: deps.db, now });
   // FC 094: the verified-purchase reviews, their moderation and the public list of a product.
   registerReviewRoutes(app, { db: deps.db, now, auth: deps.config.auth });
+  // FC 095: the legal retention of orders, for the owner alone (orders:retention).
+  registerRetentionRoutes(app, { db: deps.db, now });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
     now,

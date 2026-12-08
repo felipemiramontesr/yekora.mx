@@ -263,7 +263,11 @@ const ROUTES: Route[] = [
       listStock(probe, { lowStockOnly: false, limit: LIMIT, cursor })
   ),
   route('GET /v1/admin/orders', 8, (probe, cursor: Cursor | null) =>
-    listOrders(probe, { status: null }, { limit: LIMIT, cursor })
+    listOrders(
+      probe,
+      { status: null, includeBlocked: false },
+      { limit: LIMIT, cursor }
+    )
   ),
   route(
     'GET /v1/admin/catalog/products',
@@ -382,7 +386,11 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
       'orders',
       'ix_orders_created_id',
       (probe: Db, cursor: Cursor) =>
-        listOrders(probe, { status: null }, { limit: LIMIT, cursor }),
+        listOrders(
+          probe,
+          { status: null, includeBlocked: false },
+          { limit: LIMIT, cursor }
+        ),
       8,
     ],
     [

@@ -380,7 +380,10 @@ export async function pendingOperations(
 /**
  * Deletes the account. What hangs on it goes with it (addresses, sessions, devices, second
  * factor, Stripe link, fiscal profile, preferences); orders, invoice requests and returns stay,
- * without an owner (T2.1, T2.2).
+ * without an owner (T2.1, T2.2), and blocked: the orders are marked first, while they still name
+ * their owner, because `fk_orders_user` sets that name to NULL the moment the account goes
+ * (LFPDPPP Arts. 2-III, 10, 24; FC 095 T2.3). A blocked order leaves the everyday panel and is kept
+ * only for the legal and tax duties until its term ends.
  *
  * @param tx - Transaction.
  * @param userId - The account.
@@ -389,6 +392,10 @@ export async function deleteAccount(
   tx: TxQuery,
   userId: string
 ): Promise<void> {
+  await tx.query(
+    'UPDATE orders SET blocked_at = COALESCE(blocked_at, UTC_TIMESTAMP()) WHERE user_id = ?',
+    [userId]
+  );
   // FC 094: the reviews stay, with their rating and text, but nobody's name: the row loses its
   // account through ON DELETE SET NULL, and the name it shows is set before that.
   await tx.query(
