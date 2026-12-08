@@ -507,9 +507,9 @@ describe('031, the retention and blocking of orders (FC 095 F0, T2.4)', () => {
     expect(down).toContain('MODIFY order_item_id INT UNSIGNED NOT NULL');
     // A review is never deleted to fit the old column: the check refuses the way down instead.
     expect(down).not.toMatch(/DELETE FROM product_reviews/);
-    expect(down).toContain('CHECK (order_item_id IS NOT NULL)');
+    expect(down).toContain('CREATE TEMPORARY TABLE down_guard');
     // The guard runs before anything is changed, so a refusal leaves the database as it was.
-    expect(down.indexOf('CHECK (order_item_id IS NOT NULL)')).toBeLessThan(
+    expect(down.indexOf('CREATE TEMPORARY TABLE down_guard')).toBeLessThan(
       down.indexOf('DELETE FROM role_permissions')
     );
     expect(down).toMatch(/ON DELETE RESTRICT ON UPDATE RESTRICT/);
