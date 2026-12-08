@@ -1,4 +1,4 @@
-# YĒKORA · yekora.mx
+# YĒKORA · yekora.mx - ANA F BACA
 
 Storefront of **YĒKORA**, a Mexican multi-brand outdoor store: gear, clothing and accessories for
 hiking, mountaineering, climbing, canyoning and trail running.
