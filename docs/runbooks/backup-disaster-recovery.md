@@ -146,8 +146,13 @@ mismas filas, 6 de 6 imágenes (1 228 800 bytes, 0 distintas), misma huella
 
 ## 8. Forks y pull requests externos (K-12 #2)
 
-Los workflows con secretos no corren para pull requests de forks. **K-12 #2 sigue abierta**: falta
-probarlo con una cuenta de GitHub externa que abra un PR desde un fork.
+Los workflows con secretos no corren para pull requests de forks. **K-12 #2 cerrada el 2026-12-08.**
+
+Prueba: la cuenta externa `anafbaca` hizo fork, cambió una línea de `README.md` (commit `35234b0`) y abrió
+el PR #34 hacia `main`. Con la política «Require approval for all external contributors» (API:
+`all_external_contributors`), las dos corridas del PR (`Yekora Deployment` y `Dependabot auto-merge`)
+quedaron en `action_required` con 0 jobs, sin runner asignado; `yekora-db` no recibió nada (estaba
+apagado). Nadie aprobó las corridas y el PR se cerró sin fusionar.
 
 ## 9. Evidencia K-12 #1 (corrida obligatoria)
 
