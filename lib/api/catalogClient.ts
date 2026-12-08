@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import type { Locale } from '@/app/i18n';
+import { publicReviewSchema } from '@/lib/account/reviewTypes';
 
 /** Largest page the API serves (apps/api/src/routes/catalog.ts). */
 const PAGE_SIZE = 48;
@@ -76,6 +77,17 @@ export const productSchema = itemSchema.extend({
       alt: z.string(),
     })
   ),
+  /**
+   * The published reviews of the product (FC 094): the average with one decimal, the count and the
+   * three most recent. Absent while it has none, and in a snapshot made before reviews existed.
+   */
+  reviewSummary: z
+    .object({
+      averageRating: z.number().min(1).max(5),
+      reviewCount: z.number().int().positive(),
+      recentReviews: z.array(publicReviewSchema).max(3),
+    })
+    .optional(),
 });
 
 const pageSchema = z.object({

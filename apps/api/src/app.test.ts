@@ -58,10 +58,22 @@ const material: PropertyRow = {
 function catalogDb(
   products: ProductRow[] = [tent],
   media: typeof gallery = [],
-  properties: PropertyRow[] = [material]
+  properties: PropertyRow[] = [material],
+  reviews: { stars: { rating: number; n: number }[]; recent: unknown[] } = {
+    stars: [],
+    recent: [],
+  }
 ): Db & Transactional {
   return {
     async query<Row>(sql: string, params: readonly unknown[] = []) {
+      // FC 094: the reviews of the product, answered by the opening of each statement.
+      if (sql.startsWith('SELECT id FROM products WHERE slug'))
+        return products
+          .filter((row) => row.slug === params[0])
+          .map(() => ({ id: 1 })) as Row[];
+      if (sql.startsWith('SELECT rating, COUNT')) return reviews.stars as Row[];
+      if (sql.startsWith('SELECT id, rating, title'))
+        return reviews.recent as Row[];
       if (sql.startsWith('SELECT COUNT'))
         return [{ total: products.length }] as Row[];
       if (sql.startsWith('SELECT m.media_sha256')) return media as Row[];
@@ -314,6 +326,38 @@ describe('GET /v1/catalog/:slug', () => {
         { path: `/v1/media/${SOLE}`, alt: 'Expedition tent' },
       ],
       exchangeRate: null,
+    });
+  });
+
+  it('says nothing of ratings without reviews, and carries the average, the count and the latest with them (FC 094)', async () => {
+    const without = await (
+      await makeApp(catalogDb([tent], gallery))
+    ).inject('/v1/catalog/tienda-expedicion');
+    expect(without.json()).not.toHaveProperty('reviewSummary');
+    await app.close();
+    const recent = {
+      id: 4,
+      rating: 5,
+      title: 'Muy buena',
+      body: 'Cumple lo que promete',
+      display_name: 'Ana F.',
+      created_at: new Date('2026-12-01T10:00:00Z'),
+    };
+    const rated = await (
+      await makeApp(
+        catalogDb([tent], gallery, [material], {
+          stars: [
+            { rating: 5, n: 1 },
+            { rating: 4, n: 1 },
+          ],
+          recent: [recent],
+        })
+      )
+    ).inject('/v1/catalog/tienda-expedicion');
+    expect(rated.json().reviewSummary).toMatchObject({
+      averageRating: 4.5,
+      reviewCount: 2,
+      recentReviews: [{ id: 4, displayName: 'Ana F.', verified: true }],
     });
   });
 

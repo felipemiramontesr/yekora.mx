@@ -53,6 +53,7 @@ import {
 import { auditTrail } from './services/audit';
 import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
 import { registerEngagementRoutes } from './routes/engagement';
+import { registerReviewRoutes } from './routes/reviews';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CheckoutDeps } from './services/checkout';
 import type { Db, Transactional } from './services/db';
@@ -283,6 +284,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // FC 093: the wishlist and the back-in-stock alerts of the account.
   registerEngagementRoutes(app, { db: deps.db, now });
+  // FC 094: the verified-purchase reviews, their moderation and the public list of a product.
+  registerReviewRoutes(app, { db: deps.db, now, auth: deps.config.auth });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
     now,

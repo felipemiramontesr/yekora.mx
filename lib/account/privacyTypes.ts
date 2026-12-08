@@ -6,6 +6,7 @@
  * @module
  */
 import { z } from 'zod';
+import { ownReviewSchema } from './reviewTypes';
 
 /** The words a person types to cancel the account. */
 export const CANCELLATION_PHRASE = 'ELIMINAR MI CUENTA';
@@ -46,6 +47,8 @@ export const privacyExportSchema = z.object({
   /** The products the person saved and the ones they wait for (FC 093), by slug. */
   wishlist: z.array(z.object({ slug: z.string(), addedAt: z.string() })),
   stockAlerts: z.array(z.object({ slug: z.string(), addedAt: z.string() })),
+  /** The reviews the person wrote, in any state (FC 094). */
+  reviews: z.array(ownReviewSchema),
   security: z.object({
     twoFactorEnabled: z.boolean(),
     openSessions: z.number().int(),

@@ -3,8 +3,8 @@
  * to show the store, a product with its price, stock and return policy, and the trail of a page.
  *
  * Every fact comes from the same snapshot the page renders, so the JSON-LD states what the visitor
- * sees; T1.1 J checks it on `out/` and T1.3 keeps it within an hour of the live API. No block ever
- * carries a rating or a review (T1.1 N) until verified reviews exist (K-39).
+ * sees; T1.1 J checks it on `out/` and T1.3 keeps it within an hour of the live API. A rating or
+ * a review is stated only while the product has published reviews the page shows (FC 094 T1.3).
  *
  * @module
  */
@@ -199,6 +199,41 @@ function returnPolicy(allowsReturn: boolean): JsonLdNode {
 }
 
 /**
+ * The rating and the reviews of a product (T1.3): only while it has published reviews, and exactly
+ * the ones the page shows. Authors are the first name and initial the buyer agreed to show.
+ *
+ * @param product - The product of the page.
+ * @param locale - Language of the page.
+ */
+function reviewNodes(product: Product, locale: Locale): JsonLdNode {
+  const summary = product.reviewSummary;
+  if (summary === undefined) return {};
+  return {
+    aggregateRating: {
+      '@type': 'AggregateRating',
+      ratingValue: Math.round(summary.averageRating * 10) / 10,
+      reviewCount: summary.reviewCount,
+      bestRating: 5,
+      worstRating: 1,
+    },
+    review: summary.recentReviews.map((review) => ({
+      '@type': 'Review',
+      author: { '@type': 'Person', name: review.displayName },
+      datePublished: review.createdAt.slice(0, 10),
+      name: review.title,
+      reviewBody: review.body,
+      inLanguage: locale === 'en' ? 'en' : 'es-MX',
+      reviewRating: {
+        '@type': 'Rating',
+        ratingValue: review.rating,
+        bestRating: 5,
+        worstRating: 1,
+      },
+    })),
+  };
+}
+
+/**
  * A product with the offer the page shows: the price with VAT (the offer price while one is in
  * force, until its last day), stock, condition, return policy and Mexico as the only destination,
  * with no shipping rate until the carrier's rates exist (K-85).
@@ -224,6 +259,7 @@ export function productLd(product: Product, locale: Locale): JsonLdNode {
     ...(product.brandName
       ? { brand: { '@type': 'Brand', name: product.brandName } }
       : {}),
+    ...reviewNodes(product, locale),
     offers: {
       '@type': 'Offer',
       url,

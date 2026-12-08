@@ -19,6 +19,8 @@ const INVENTORY = [
   // FC 091 R2: crawler rules; product images open, nothing else (public, read-only text).
   '├── /robots.txt (GET, HEAD)',
   '├── /v1/catalog (GET, HEAD)',
+  // FC 094: the published reviews of a product, public.
+  '│   ├── /products/:slug/reviews (GET, HEAD)',
   '│   └── /:slug (GET, HEAD)',
   '├── /v1/cart/quote (POST)',
   // FC 088: the one-click unsubscribe of campaign mail.
@@ -87,10 +89,25 @@ const INVENTORY = [
   // FC 093: the wishlist of the account.
   '├── /v1/account/wishlist (GET, HEAD)',
   '│   └── /:slug (PUT, DELETE)',
+  // FC 094: the reviews of the account, written from a delivered order.
+  '├── /v1/account/reviews (GET, HEAD, POST)',
+  '│   └── /:id (PATCH)',
   // FC 072: the staff of the panel; FC 079: the owner's recovery of a customer's second factor.
   // Fastify prints the branch where its first route was registered.
   '├── /v1/admin/users (GET, HEAD, POST)',
   '│   ├── /recover-2fa (POST)',
+  '│   └── /:id (PATCH)',
+  // FC 094: the moderation of the reviews (reviews:moderate).
+  '├── /v1/admin/reviews (GET, HEAD)',
+  '│   └── /:id/moderate (PATCH)',
+  // FC 071: the board of returns (returns:view), prepared (returns:prepare) and confirmed by
+  // another person (returns:confirm).
+  '├── /v1/admin/returns (GET, HEAD)',
+  '│   ├── /pos (POST)',
+  '│   ├── /:id/prepare (POST)',
+  '│   └── /:id/confirm (POST)',
+  // FC 072: the roles of the panel «Usuarios, roles y permisos».
+  '├── /v1/admin/roles (GET, HEAD, POST)',
   '│   └── /:id (PATCH)',
   '├── /v1/admin/orders (GET, HEAD, POST, PUT, PATCH, DELETE)',
   '│   └── /:order_number (GET, HEAD, POST, PUT, PATCH, DELETE)',
@@ -119,15 +136,6 @@ const INVENTORY = [
   '│   └── /:id (PATCH, DELETE)',
   '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
   '│   └── /:id (PATCH, DELETE)',
-  // FC 072: the roles of the panel «Usuarios, roles y permisos».
-  '├── /v1/admin/roles (GET, HEAD, POST)',
-  '│   └── /:id (PATCH)',
-  // FC 071: the board of returns (returns:view), prepared (returns:prepare) and confirmed by
-  // another person (returns:confirm).
-  '├── /v1/admin/returns (GET, HEAD)',
-  '│   ├── /pos (POST)',
-  '│   ├── /:id/prepare (POST)',
-  '│   └── /:id/confirm (POST)',
   // FC 077: the queue of invoice requests (invoices:read) and the staff asking (invoices:request).
   '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
   // FC 077 F3: upload, reject and cancel (invoices:upload), and the files for the staff.
@@ -347,6 +355,9 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       .filter((line) => /\/admin\b/.test(line));
     expect(panel).toEqual([
       '├── /v1/admin/users (GET, HEAD, POST)',
+      '├── /v1/admin/reviews (GET, HEAD)',
+      '├── /v1/admin/returns (GET, HEAD)',
+      '├── /v1/admin/roles (GET, HEAD, POST)',
       '├── /v1/admin/orders (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/payments/health (GET, HEAD)',
       // FC 075: the payments mode switch (users:manage: the owner and the administrators).
@@ -363,8 +374,6 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       // FC 085: scheduled offers and coupons.
       '├── /v1/admin/pricing/promotions (GET, HEAD, POST, DELETE)',
       '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
-      '├── /v1/admin/roles (GET, HEAD, POST)',
-      '├── /v1/admin/returns (GET, HEAD)',
       '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/xml (GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/pdf (GET, HEAD)',

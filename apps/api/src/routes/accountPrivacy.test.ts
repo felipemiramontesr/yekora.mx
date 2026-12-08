@@ -44,6 +44,8 @@ const store = {
   phone: null as Buffer | null,
   customer: null as string | null,
   deleted: [] as string[],
+  /** What a cancellation did to the account's rows, in order (FC 094). */
+  trail: [] as string[],
   queued: [] as { type: string; payload: Record<string, string> }[],
   audit: [] as { action: string; after: string | null }[],
   fail: '',
@@ -218,6 +220,30 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     'SELECT p.slug, a.created_at FROM stock_alerts',
     () => [{ slug: 'lamp-1', created_at: WHEN }],
   ],
+  // FC 094: the reviews travel in the copy, and a cancellation renames their author before the
+  // account goes.
+  [
+    'SELECT r.id, p.slug, r.rating',
+    () => [
+      {
+        id: 3,
+        slug: 'tent-2p',
+        rating: 4,
+        title: 'Bien',
+        body: 'Todo bien con ella',
+        status: 'PUBLISHED',
+        rejection_code: null,
+        created_at: WHEN,
+      },
+    ],
+  ],
+  [
+    'UPDATE product_reviews',
+    (p) => {
+      store.trail.push(`anonymize ${p[0] as string}`);
+      return [];
+    },
+  ],
   ['SELECT (EXISTS', () => [{ n: store.staff }]],
   ['SELECT EXISTS (SELECT 1 FROM orders', () => [store.open]],
   [
@@ -228,6 +254,7 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     'DELETE FROM users',
     (p) => {
       store.deleted.push(p[0] as string);
+      store.trail.push(`delete ${p[0] as string}`);
       return [];
     },
   ],
@@ -313,6 +340,7 @@ beforeEach(() => {
     phone: null,
     customer: null,
     deleted: [],
+    trail: [],
     queued: [],
     audit: [],
     fail: '',
@@ -426,6 +454,14 @@ describe('the copy of one’s data (FC 080 T1.2, T0.2, T2.4)', () => {
     expect(copy.stockAlerts).toEqual([
       { slug: 'lamp-1', addedAt: WHEN.toISOString() },
     ]);
+    expect(copy.reviews).toEqual([
+      expect.objectContaining({
+        id: 3,
+        slug: 'tent-2p',
+        status: 'PUBLISHED',
+        editableUntil: '2026-12-20T10:00:00.000Z',
+      }),
+    ]);
     expect(copy.security).toEqual({
       twoFactorEnabled: true,
       openSessions: 0,
@@ -496,6 +532,8 @@ describe('cancelling the account (FC 080 T1.3a, T1.3b, T2.1, T2.2, T2.6)', () =>
     expect(cookies).toContain('__Host-yekora_session=;');
     expect(cookies).toContain('SameSite=Strict');
     expect(store.deleted).toEqual([ANA]);
+    // The reviews lose the name before they lose the account (FC 094, LFPDPPP).
+    expect(store.trail).toEqual([`anonymize ${ANA}`, `delete ${ANA}`]);
     expect(store.queued.map((event) => event.type)).toEqual([
       'ACCOUNT_CANCELLED',
     ]);

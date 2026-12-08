@@ -253,3 +253,55 @@ describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
     });
   });
 });
+
+describe('reviews in the product node (FC 094 T1.3)', () => {
+  const review = {
+    id: 7,
+    rating: 5,
+    title: 'Muy buen arnés',
+    body: 'Cómodo y firme en vía larga.',
+    displayName: 'Ana F.',
+    verified: true as const,
+    createdAt: '2026-12-01T10:00:00.000Z',
+  };
+  const summary = {
+    averageRating: 4.5,
+    reviewCount: 2,
+    recentReviews: [review],
+  };
+  it('states the rating and the visible reviews only while there are published ones', () => {
+    const node = productLd(product({ reviewSummary: summary }), 'es-MX');
+    expect(node.aggregateRating).toEqual({
+      '@type': 'AggregateRating',
+      ratingValue: 4.5,
+      reviewCount: 2,
+      bestRating: 5,
+      worstRating: 1,
+    });
+    expect(node.review).toEqual([
+      {
+        '@type': 'Review',
+        author: { '@type': 'Person', name: 'Ana F.' },
+        datePublished: '2026-12-01',
+        name: 'Muy buen arnés',
+        reviewBody: 'Cómodo y firme en vía larga.',
+        inLanguage: 'es-MX',
+        reviewRating: {
+          '@type': 'Rating',
+          ratingValue: 5,
+          bestRating: 5,
+          worstRating: 1,
+        },
+      },
+    ]);
+    const english = productLd(product({ reviewSummary: summary }), 'en');
+    expect((english.review as { inLanguage: string }[])[0].inLanguage).toBe(
+      'en'
+    );
+  });
+  it('says nothing of ratings without published reviews', () => {
+    const node = productLd(product(), 'es-MX');
+    expect(node).not.toHaveProperty('aggregateRating');
+    expect(node).not.toHaveProperty('review');
+  });
+});

@@ -36,6 +36,15 @@ import {
   listProducts,
 } from './services/catalog';
 import { createCheckout, expireOverdueOrders } from './services/checkout';
+import {
+  createReview,
+  editReview,
+  moderateReview,
+  ownReviews,
+  productReviewBlock,
+  publishedReviews,
+  reviewQueue,
+} from './services/reviews';
 import { encryptPii } from './services/checkoutCrypto';
 import {
   codeHash,
@@ -5126,5 +5135,116 @@ describe('the verified-purchase reviews on real SQL (migration 030, FC 094 F0)',
       [lineId]
     );
     expect([Number(still.n), Number(still.nobody)]).toEqual([1, 1]);
+  });
+});
+
+describe('the reviews services on real SQL (FC 094 F1)', () => {
+  const BEA = 'f0940000-0000-4000-8000-0000000000b1';
+  const MOD = 'f0940000-0000-4000-8000-0000000000b2';
+  const NOW = new Date('2026-12-07T10:00:00Z');
+  const GOOD = { rating: 4, title: 'Muy buena', body: 'Cumple lo que promete' };
+  const actor = { userId: MOD, ip: null };
+  let lineId = 0;
+
+  it('lets a delivered line be reviewed once per product, and holds it until a moderator publishes it', async () => {
+    for (const [id, mail, name] of [
+      [BEA, 'bea94@example.test', 'Beatriz Núñez Soto'],
+      [MOD, 'mod94@example.test', 'Moderadora Prueba'],
+    ])
+      await db.query(
+        "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, '$argon2id$x', ?)",
+        [id, mail, name]
+      );
+    await addProduct('ITEST-094B-TENT', 'itest-094b-tent', 3);
+    const [{ id: productId }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE slug = 'itest-094b-tent'"
+    );
+    const order = await db.query(
+      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT 'YEK-2026-REV00002', ?, (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev2-mail', 256)), UNHEX(SHA2('rev2-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'rev94-pay', 'dhl', 'TRK94', UTC_TIMESTAMP(), UTC_TIMESTAMP()",
+      [BEA]
+    );
+    const line = await db.query(
+      "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES (?, ?, 'ITEST-094B-TENT', 1, 1000, 1000, 0, 1000)",
+      [(order as unknown as { insertId: number }).insertId, productId]
+    );
+    lineId = (line as unknown as { insertId: number }).insertId;
+
+    expect((await ownReviews(db, BEA)).eligible).toHaveLength(1);
+    expect(
+      await db.transaction((tx) =>
+        createReview(tx, { ...GOOD, userId: MOD, orderItemId: lineId })
+      )
+    ).toBe('REVIEW_ORDER_NOT_OWNED');
+    const saved = await db.transaction((tx) =>
+      createReview(tx, { ...GOOD, userId: BEA, orderItemId: lineId })
+    );
+    expect(saved).toMatchObject({ status: 'PENDING' });
+    expect(
+      await db.transaction((tx) =>
+        createReview(tx, { ...GOOD, userId: BEA, orderItemId: lineId })
+      )
+    ).toBe('REVIEW_PRODUCT_ALREADY_REVIEWED');
+    // Waiting: not in the public list, not in the block of the page, but in the queue and the account.
+    const query = { limit: 10, cursor: null, rating: null };
+    expect(
+      (await publishedReviews(db, 'itest-094b-tent', query))?.items
+    ).toEqual([]);
+    expect(await productReviewBlock(db, 'itest-094b-tent')).toBeUndefined();
+    expect((await ownReviews(db, BEA)).eligible).toEqual([]);
+    const queued = await reviewQueue(db, {
+      limit: 10,
+      cursor: null,
+      status: 'PENDING',
+    });
+    expect(queued.items.map((item) => item.displayName)).toContain(
+      'Beatriz S.'
+    );
+  });
+
+  it('publishes, shows the average and the latest, and sends an edit back to the queue', async () => {
+    const [{ id }] = await db.query<{ id: number }>(
+      'SELECT id FROM product_reviews WHERE order_item_id = ?',
+      [lineId]
+    );
+    await db.transaction((tx) =>
+      moderateReview(tx, { id, action: 'APPROVE', actor }, NOW)
+    );
+    const block = await productReviewBlock(db, 'itest-094b-tent');
+    expect(block).toMatchObject({
+      averageRating: 4,
+      reviewCount: 1,
+      recentReviews: [{ id, displayName: 'Beatriz S.', verified: true }],
+    });
+    const [audited] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE entity_type = 'reviews' AND entity_id = ?",
+      [String(id)]
+    );
+    expect(Number(audited.n)).toBe(1);
+    expect(
+      await db.transaction((tx) =>
+        editReview(tx, { ...GOOD, id, userId: BEA, title: 'Mejor aún' }, NOW)
+      )
+    ).toEqual({ id, status: 'PENDING' });
+    expect(await productReviewBlock(db, 'itest-094b-tent')).toBeUndefined();
+  });
+
+  it('keeps the review for the page without a name when the account is cancelled', async () => {
+    const [{ id }] = await db.query<{ id: number }>(
+      'SELECT id FROM product_reviews WHERE order_item_id = ?',
+      [lineId]
+    );
+    await db.transaction((tx) =>
+      moderateReview(tx, { id, action: 'APPROVE', actor }, NOW)
+    );
+    await db.transaction((tx) => deleteAccount(tx, BEA));
+    const page = await publishedReviews(db, 'itest-094b-tent', {
+      limit: 10,
+      cursor: null,
+      rating: null,
+    });
+    expect(page?.items).toMatchObject([
+      { id, displayName: 'Cliente verificado', title: 'Mejor aún' },
+    ]);
+    await db.query('DELETE FROM users WHERE id = ?', [MOD]);
   });
 });

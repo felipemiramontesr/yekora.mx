@@ -25,7 +25,7 @@ export interface SeoStaticInputs {
   robotsValid: boolean;
   /** J: every JSON-LD block is valid and states what the page shows. */
   jsonLdValidAndConsistent: boolean;
-  /** N: no JSON-LD block carries AggregateRating or Review. */
+  /** N: no JSON-LD block carries AggregateRating or Review that the page does not truly show (T1.3). */
   noRatingsPresent: boolean;
 }
 
@@ -124,4 +124,37 @@ export function evaluateCoreWebVitalsSeo(
   if (over(lcpMs, CWV_MAX_LCP_MS) || over(cls, CWV_MAX_CLS))
     return failed('CWV_VITALS_EXCEEDED');
   return { certified: true, code: 'CWV_SEO_CERTIFIED' };
+}
+
+/** Outcome codes of T1.3. */
+type ReviewJsonLdCode =
+  | 'JSONLD_REVIEWS_EMITTED'
+  | 'JSONLD_REVIEWS_OMITTED'
+  | 'JSONLD_REVIEWS_MISMATCH'
+  | 'JSONLD_REVIEWS_UNSAFE';
+
+/** Inputs of T1.3, in the order the gate reads them. */
+interface ReviewJsonLdInputs {
+  /** C: the product has at least one published review in the snapshot. */
+  hasPublishedReviews: boolean;
+  /** V: the rating, the count and the reviews stated match what the static HTML shows. */
+  visibleInHtml: boolean;
+  /** S: the texts are escaped and the author is the minimum (first name and initial). */
+  sanitizedAndMinimal: boolean;
+}
+
+/**
+ * T1.3 · ReviewJsonLdTruthGate(C, V, S): EmitReviewJsonLd ⟺ C ∧ V ∧ S.
+ *
+ * @param inputs - C, V and S.
+ */
+export function evaluateReviewJsonLdTruth(
+  inputs: ReviewJsonLdInputs
+): GateVerdict<ReviewJsonLdCode> {
+  const { hasPublishedReviews, visibleInHtml, sanitizedAndMinimal } = inputs;
+  const failed = (code: ReviewJsonLdCode) => ({ certified: false, code });
+  if (!hasPublishedReviews) return failed('JSONLD_REVIEWS_OMITTED');
+  if (!visibleInHtml) return failed('JSONLD_REVIEWS_MISMATCH');
+  if (!sanitizedAndMinimal) return failed('JSONLD_REVIEWS_UNSAFE');
+  return { certified: true, code: 'JSONLD_REVIEWS_EMITTED' };
 }

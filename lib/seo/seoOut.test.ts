@@ -325,3 +325,83 @@ describe('auditSeoOut (FC 091 T1.1)', () => {
     ).toContain('/catalogo/arnes/: price 4850.00 is not the visible 4800.00');
   });
 });
+
+describe('ratings of a product page (FC 094 T1.3)', () => {
+  const path = '/catalogo/arnes/';
+  const ld = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: 'Arnés',
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: 4.5,
+        reviewCount: 2,
+      },
+      review: [
+        {
+          '@type': 'Review',
+          author: { '@type': 'Person', name: 'Ana F.' },
+          reviewBody: 'Cómodo y firme en vía larga.',
+        },
+      ],
+      ...extra,
+    });
+  const page = (body: string, jsonLd: string): OutPage => ({
+    path,
+    html: html({ path, other: '/en/catalog/arnes/', jsonLd: [jsonLd] }).replace(
+      '</body>',
+      `${body}</body>`
+    ),
+  });
+  const ratingProblems = (result: ReturnType<typeof audit>) =>
+    result.problems.filter((problem) => problem.includes('rating or review'));
+  const SHOWN = '<p>4,5 · 2 reseñas</p><p>Cómodo y firme en vía larga.</p>';
+
+  it('accepts the ones the page shows', () => {
+    const result = audit([page(SHOWN, ld())]);
+    expect(ratingProblems(result)).toEqual([]);
+    expect(result.inputs.noRatingsPresent).toBe(true);
+  });
+  it('rejects a rating the page does not show, a missing count and an empty count', () => {
+    expect(ratingProblems(audit([page('<p>Nada</p>', ld())]))).toHaveLength(1);
+    expect(
+      ratingProblems(
+        audit([page('<p>4,5</p><p>Cómodo y firme en vía larga.</p>', ld())])
+      )
+    ).toHaveLength(1);
+    const none = ld({
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: 0,
+        reviewCount: 0,
+      },
+    });
+    expect(ratingProblems(audit([page(SHOWN, none)]))).toHaveLength(1);
+  });
+  it('rejects a review without an author and a rating with no count at all', () => {
+    const noAuthor = ld({
+      review: [
+        { '@type': 'Review', reviewBody: 'Cómodo y firme en vía larga.' },
+      ],
+    });
+    expect(ratingProblems(audit([page(SHOWN, noAuthor)]))).toHaveLength(1);
+    const noCount = ld({ aggregateRating: { '@type': 'AggregateRating' } });
+    expect(ratingProblems(audit([page(SHOWN, noCount)]))).toHaveLength(1);
+  });
+  it('rejects unescaped markup in the block and ratings outside a product page', () => {
+    expect(
+      ratingProblems(audit([page(SHOWN, ld({ name: 'A & B' }))]))
+    ).toHaveLength(1);
+    const elsewhere = pair(1, { jsonLd: [ld()] });
+    expect(ratingProblems(audit(elsewhere))).toHaveLength(1);
+  });
+  it('accepts a rating that states no review at all, when its average and count are shown', () => {
+    const rating = ld({ review: undefined });
+    expect(ratingProblems(audit([page(SHOWN, rating)]))).toEqual([]);
+  });
+  it('reads a block that is a list of nodes', () => {
+    const list = `[${ld()}]`;
+    expect(ratingProblems(audit([page(SHOWN, list)]))).toEqual([]);
+  });
+});

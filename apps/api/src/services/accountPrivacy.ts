@@ -21,6 +21,7 @@ import type { Db, TxQuery } from './db';
 import { listStockAlerts, listWishlist } from './engagement';
 import { readFiscalProfile } from './fiscalProfiles';
 import { totpOf } from './identity';
+import { listOwnReviews } from './reviews';
 
 /** What the privacy routes need to know of an account before touching it. */
 export interface PrivacyAccount {
@@ -321,6 +322,7 @@ export async function exportAccount(
     crmNotes: await crmNotesOf(db, userId),
     wishlist: await listWishlist(db, userId),
     stockAlerts: await listStockAlerts(db, userId),
+    reviews: await listOwnReviews(db, userId),
     security: {
       twoFactorEnabled: totp?.enabled ?? false,
       openSessions: sessions.length,
@@ -387,5 +389,11 @@ export async function deleteAccount(
   tx: TxQuery,
   userId: string
 ): Promise<void> {
+  // FC 094: the reviews stay, with their rating and text, but nobody's name: the row loses its
+  // account through ON DELETE SET NULL, and the name it shows is set before that.
+  await tx.query(
+    "UPDATE product_reviews SET display_name = IF(locale = 'en', 'Verified buyer', 'Cliente verificado') WHERE user_id = ?",
+    [userId]
+  );
   await tx.query('DELETE FROM users WHERE id = ?', [userId]);
 }

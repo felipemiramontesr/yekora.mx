@@ -62,6 +62,14 @@ const itemSchema = z.object({
   inStock: z.boolean(),
   allowsReturn: z.boolean(),
   discipline: z.string().min(1),
+  /** Present only while the product has published reviews (FC 094): what its JSON-LD states. */
+  reviews: z
+    .object({
+      averageRating: z.number(),
+      reviewCount: z.number().int().positive(),
+      recentIds: z.array(z.number().int().positive()),
+    })
+    .optional(),
 });
 
 /** What the structured data states about one product, the part T1.3 compares. */
@@ -78,7 +86,7 @@ export type CatalogFingerprint = z.infer<typeof fingerprintSchema>;
 
 /**
  * Fingerprint of a catalog: price, regular price, end of offer, stock, return policy and
- * discipline of each product, sorted by SKU so the order of the API never matters.
+ * discipline of each product, and the rating and latest reviews while it has any, sorted by SKU so the order of the API never matters.
  *
  * @param products - The active products in one language (prices are the same in both).
  */
@@ -94,6 +102,17 @@ export function catalogFingerprint(
       inStock: product.inStock,
       allowsReturn: product.allowsReturn,
       discipline: product.discipline,
+      ...(product.reviewSummary === undefined
+        ? {}
+        : {
+            reviews: {
+              averageRating: product.reviewSummary.averageRating,
+              reviewCount: product.reviewSummary.reviewCount,
+              recentIds: product.reviewSummary.recentReviews.map(
+                ({ id }) => id
+              ),
+            },
+          }),
     }))
     .sort((a, b) => a.sku.localeCompare(b.sku));
   const sha256 = createHash('sha256')

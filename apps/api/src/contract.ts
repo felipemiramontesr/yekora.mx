@@ -46,6 +46,19 @@ import {
   stockAlertsUnsubscribedSchema,
 } from '../../../lib/account/engagementTypes';
 import {
+  accountReviewsSchema,
+  adminReviewsPageSchema,
+  adminReviewsQuery,
+  moderateReviewSchema,
+  productReviewsPageSchema,
+  productReviewsParams,
+  productReviewsQuery,
+  reviewCreateSchema,
+  reviewEditSchema,
+  reviewIdParams,
+  reviewSavedSchema,
+} from '../../../lib/account/reviewTypes';
+import {
   fiscalProfileRequestSchema,
   fiscalProfileSavedSchema,
   fiscalProfileSchema,
@@ -917,6 +930,95 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   },
   ...engagementContracts('wishlist', 'saved products'),
   ...engagementContracts('stock-alerts', 'back-in-stock alerts'),
+  // FC 094 F1: the verified-purchase reviews. Reading the published ones is public.
+  {
+    method: 'GET',
+    path: '/v1/catalog/products/:slug/reviews',
+    summary:
+      'The published reviews of a product, newest first, by cursor, with a filter by stars and the summary of all of them (FC 094)',
+    permission: 'public',
+    request: { params: productReviewsParams, query: productReviewsQuery },
+    responses: {
+      200: productReviewsPageSchema,
+      400: problemSchema,
+      404: problemSchema,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/reviews',
+    summary:
+      'The reviews of the account, in any state, and the order lines it may review now (FC 094)',
+    permission: 'account:self',
+    request: {},
+    responses: { 200: accountReviewsSchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'POST',
+    path: '/v1/account/reviews',
+    summary:
+      'Writes the review of a delivered, not refunded order line, once per product; it waits for moderation (FC 094)',
+    permission: 'account:self',
+    request: { headers: mutationHeaders, body: reviewCreateSchema },
+    responses: {
+      201: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/account/reviews/:id',
+    summary:
+      'Edits the account’s own review within 30 days of writing it; it goes back to moderation (FC 094)',
+    permission: 'account:self',
+    request: {
+      params: reviewIdParams,
+      headers: mutationHeaders,
+      body: reviewEditSchema,
+    },
+    responses: {
+      200: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/reviews',
+    summary:
+      'The moderation queue of reviews, oldest first, by cursor, optionally of one state (FC 094)',
+    permission: 'reviews:moderate',
+    request: { query: adminReviewsQuery },
+    responses: {
+      200: adminReviewsPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/reviews/:id/moderate',
+    summary:
+      'Approves, rejects (with a code of the closed catalog), hides or restores a review; never by its stars (audited, FC 094)',
+    permission: 'reviews:moderate',
+    request: {
+      params: reviewIdParams,
+      headers: mutationHeaders,
+      body: moderateReviewSchema,
+    },
+    responses: {
+      200: reviewSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
   {
     method: 'GET',
     path: '/v1/account/fiscal-profile',

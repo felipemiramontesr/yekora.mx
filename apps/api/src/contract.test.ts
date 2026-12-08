@@ -32,6 +32,14 @@ const product = {
 /** One product with one image in its gallery, behind the Db port. */
 const db: Db & Transactional = {
   async query<Row>(sql: string) {
+    // FC 094: the product exists and has no review yet.
+    if (sql.startsWith('SELECT id FROM products WHERE slug'))
+      return [{ id: 1 }] as Row[];
+    if (
+      sql.startsWith('SELECT rating, COUNT') ||
+      sql.startsWith('SELECT id, rating, title')
+    )
+      return [] as Row[];
     if (sql.startsWith('SELECT COUNT')) return [{ total: 1 }] as Row[];
     if (sql.startsWith('SELECT m.media_sha256')) {
       return [
@@ -118,6 +126,8 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (Object.keys(route.responses).join() === '405') return 'public';
   if (route.path.startsWith('/v1/account/')) return 'account:self';
   if (route.path.startsWith('/v1/admin/catalog')) return 'catalog:write';
+  // FC 094: the moderation queue of the reviews.
+  if (route.path.startsWith('/v1/admin/reviews')) return 'reviews:moderate';
   // FC 061, FC 084, FC 085, FC 087, FC 088: the shipping console, the inventory, the offers and
   // coupons, the CRM and the e-mail campaigns.
   if (

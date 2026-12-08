@@ -121,3 +121,38 @@ describe('catalog fingerprint', () => {
     expect(driftedSkus(published, published)).toEqual([]);
   });
 });
+
+describe('fingerprint of reviews (FC 094)', () => {
+  const summary = {
+    averageRating: 4.5,
+    reviewCount: 2,
+    recentReviews: [
+      {
+        id: 7,
+        rating: 5,
+        title: 'Muy buen arnés',
+        body: 'Cómodo y firme en vía larga.',
+        displayName: 'Ana F.',
+        verified: true as const,
+        createdAt: '2026-12-01T10:00:00.000Z',
+      },
+    ],
+  };
+  it('adds the rating only to the products that have reviews, so the others keep their hash', () => {
+    const plain = catalogFingerprint([product('A-1')]);
+    const rated = catalogFingerprint([
+      product('A-1', { reviewSummary: summary }),
+    ]);
+    expect(plain.items[0]).not.toHaveProperty('reviews');
+    expect(rated.items[0].reviews).toEqual({
+      averageRating: 4.5,
+      reviewCount: 2,
+      recentIds: [7],
+    });
+    expect(rated.sha256).not.toBe(plain.sha256);
+    expect(parseCatalogFingerprint(JSON.parse(JSON.stringify(rated)))).toEqual(
+      rated
+    );
+    expect(driftedSkus(plain, rated)).toEqual(['A-1']);
+  });
+});

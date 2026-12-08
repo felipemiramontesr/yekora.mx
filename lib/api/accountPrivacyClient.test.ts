@@ -37,6 +37,7 @@ const COPY = {
   crmNotes: [],
   wishlist: [],
   stockAlerts: [],
+  reviews: [],
   security: {
     twoFactorEnabled: false,
     openSessions: 1,

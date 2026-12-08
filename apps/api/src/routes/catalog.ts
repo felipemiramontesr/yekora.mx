@@ -23,6 +23,7 @@ import {
   type ProductRow,
 } from '../services/catalog';
 import type { Db } from '../services/db';
+import { productReviewBlock } from '../services/reviews';
 import type { CurrentRate } from '../services/exchangeRate';
 
 const slug = z
@@ -160,11 +161,12 @@ export function registerCatalogRoutes(
         .type(PROBLEM_TYPE)
         .send(problem(400, 'Invalid request'));
     }
-    const [found, media, properties, rate] = await Promise.all([
+    const [found, media, properties, rate, reviews] = await Promise.all([
       findProduct(deps.db, params.data.slug),
       findProductMedia(deps.db, params.data.slug),
       findProductProperties(deps.db, params.data.slug),
       deps.rate(),
+      productReviewBlock(deps.db, params.data.slug),
     ]);
     if (!found) {
       return reply
@@ -188,6 +190,8 @@ export function registerCatalogRoutes(
         alt: (english ? image.alt_text_en : image.alt_text_es) ?? product.name,
       })),
       exchangeRate: rate,
+      // FC 094: only a product with published reviews says anything of ratings.
+      ...(reviews === undefined ? {} : { reviewSummary: reviews }),
     };
   });
 }

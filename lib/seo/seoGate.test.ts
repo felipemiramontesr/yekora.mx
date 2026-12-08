@@ -6,6 +6,7 @@ import {
   CWV_MIN_PERF,
   CWV_MIN_SEO,
   evaluateCoreWebVitalsSeo,
+  evaluateReviewJsonLdTruth,
   evaluateSeoStaticIntegrity,
 } from './seoGate';
 
@@ -109,5 +110,23 @@ describe('T1.2 · CoreWebVitalsSeoGate(S, P, A, V) — 16 rows', () => {
     expect(evaluateCoreWebVitalsSeo({ ...good, cls: NaN }).code).toBe(
       'CWV_VITALS_EXCEEDED'
     );
+  });
+});
+
+describe('FC 094 T1.3 · ReviewJsonLdTruthGate(C, V, S) — 8 rows', () => {
+  const expected = ([c, v, s]: boolean[]) => {
+    if (!c) return 'JSONLD_REVIEWS_OMITTED';
+    if (!v) return 'JSONLD_REVIEWS_MISMATCH';
+    if (!s) return 'JSONLD_REVIEWS_UNSAFE';
+    return 'JSONLD_REVIEWS_EMITTED';
+  };
+  it.each(combinations(3))('C=%s V=%s S=%s', (c, v, s) => {
+    expect(
+      evaluateReviewJsonLdTruth({
+        hasPublishedReviews: c,
+        visibleInHtml: v,
+        sanitizedAndMinimal: s,
+      })
+    ).toEqual({ certified: c && v && s, code: expected([c, v, s]) });
   });
 });

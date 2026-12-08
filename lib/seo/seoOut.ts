@@ -6,6 +6,7 @@
  * @module
  */
 import { jsonLdProblems } from './jsonLdAudit';
+import { evaluateReviewJsonLdTruth } from './seoGate';
 import { isDescriptionInRange } from './metaDescription';
 import { type SeoStaticInputs } from './seoGate';
 
@@ -268,6 +269,63 @@ function hasRatings(value: unknown): boolean {
   );
 }
 
+/** The reviews a Product node states, as the audit reads them. */
+interface StatedReviews {
+  /** The count of the AggregateRating. */
+  count: number;
+  /** The average of the AggregateRating. */
+  average: number;
+  /** Review nodes: body and the name of the author. */
+  reviews: { body: string; author: string }[];
+}
+
+function statedReviews(value: unknown): StatedReviews | null {
+  const node = (Array.isArray(value) ? value : [value]).find(
+    (item) =>
+      item !== null && typeof item === 'object' && 'aggregateRating' in item
+  ) as
+    | {
+        aggregateRating?: { reviewCount?: unknown; ratingValue?: unknown };
+        review?: { reviewBody?: unknown; author?: { name?: unknown } }[];
+      }
+    | undefined;
+  const rating = node?.aggregateRating;
+  if (typeof rating?.reviewCount !== 'number') return null;
+  return {
+    count: rating.reviewCount,
+    average: Number(rating.ratingValue),
+    reviews: (node?.review ?? []).map((review) => ({
+      body: String(review.reviewBody),
+      author: typeof review.author?.name === 'string' ? review.author.name : '',
+    })),
+  };
+}
+
+/**
+ * T1.3 for one JSON-LD block: C, V and S against the HTML of its page.
+ *
+ * @param text - The raw JSON-LD of the block, as written in the page.
+ * @param value - That block, parsed.
+ * @param html - The whole page.
+ */
+function reviewVerdict(text: string, value: unknown, html: string) {
+  const stated = statedReviews(value);
+  const visible = decode(html.replaceAll(/<script[^>]*>[^<]*<\/script>/gu, ''));
+  return evaluateReviewJsonLdTruth({
+    hasPublishedReviews: stated !== null && stated.count > 0,
+    visibleInHtml:
+      stated !== null &&
+      [String(stated.average), String(stated.average).replace('.', ',')].some(
+        (shown) => visible.includes(shown)
+      ) &&
+      visible.includes(String(stated.count)) &&
+      stated.reviews.every(({ body }) => visible.includes(body)),
+    sanitizedAndMinimal:
+      !/[<>&]/u.test(text) &&
+      (stated?.reviews ?? []).every(({ author }) => author.length > 0),
+  });
+}
+
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -356,7 +414,7 @@ export function auditSeoOut(
           sitemapUrl
         );
   const blocks = read.flatMap(({ path, head }) =>
-    head.jsonLd.map((text) => ({ path, parsed: parseJson(text) }))
+    head.jsonLd.map((text) => ({ path, text, parsed: parseJson(text) }))
   );
   const parsedBlocks = blocks.flatMap(({ path, parsed }) =>
     parsed.ok ? [{ path, value: parsed.value }] : []
@@ -380,9 +438,17 @@ export function auditSeoOut(
       )
     ),
   ];
-  const ratings = parsedBlocks
-    .filter(({ value }) => hasRatings(value))
-    .map(({ path }) => `${path}: JSON-LD carries a rating or review`);
+  const htmlOf = new Map(read.map((page) => [page.path, page.html]));
+  const ratings = blocks.flatMap(({ path, text, parsed }) =>
+    parsed.ok &&
+    hasRatings(parsed.value) &&
+    !(
+      isProductPage(path) &&
+      reviewVerdict(text, parsed.value, htmlOf.get(path) as string).certified
+    )
+      ? [`${path}: JSON-LD carries a rating or review`]
+      : []
+  );
   return {
     inputs: {
       metadataValid: metadata.length === 0,
