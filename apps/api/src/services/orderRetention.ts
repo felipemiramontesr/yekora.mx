@@ -137,7 +137,7 @@ export async function previewEligibleOrders(
     cutoff: retentionCutoff(now),
     count: orders.length,
     oldest: orders[0]?.createdAt ?? null,
-    newest: orders[orders.length - 1]?.createdAt ?? null,
+    newest: orders.at(-1)?.createdAt ?? null,
     orderNumbers: orders.map((order) => order.orderNumber),
   };
 }
