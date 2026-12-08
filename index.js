@@ -112816,6 +112816,9 @@ function registerAdminInvoiceRoutes(app, deps) {
   }
 }
 
+// src/routes/admin.ts
+var import_node_crypto12 = require("node:crypto");
+
 // src/lib/retentionGates.ts
 var MIN_RETENTION_YEARS = 10;
 var MEXICO_CITY_UTC_OFFSET_HOURS = 6;
@@ -112988,13 +112991,19 @@ async function judgeBlockedAccess(deps, request2, asked, entityId) {
     const [status2, title] = BLOCKED_REFUSALS[verdict.code];
     return [status2, title, verdict.code];
   }
+  const reason = asked.accessReason.trim();
   await recordAudit(deps.db, {
     userId: user.userId,
     action: "BLOCKED_ORDER_ACCESSED",
     entityType: "orders",
     entityId,
     before: null,
-    after: { reason: asked.accessReason.trim() },
+    // The reason is free text and may carry a name: the log keeps only that one was given, how long
+    // it was and its fingerprint, which proves what was said if it is ever disputed.
+    after: {
+      reasonLength: reason.length,
+      reasonSha256: (0, import_node_crypto12.createHash)("sha256").update(reason).digest("hex")
+    },
     ip: request2.ip
   });
   return null;
@@ -113081,7 +113090,7 @@ function registerAdminRoutes(app, deps) {
 }
 
 // src/services/paymentsModeSwitch.ts
-var import_node_crypto12 = require("node:crypto");
+var import_node_crypto13 = require("node:crypto");
 var TICKET_MS = 10 * 60 * 1e3;
 var MAX_ATTEMPTS2 = 3;
 var APPROVAL_MS = 24 * 60 * 60 * 1e3;
@@ -113093,7 +113102,7 @@ async function prepareModeSwitch(tx, request2, actor, now) {
   if (request2.targetMode === request2.currentMode) {
     return "SWITCH_TARGET_UNCHANGED";
   }
-  const challengeId = (0, import_node_crypto12.randomBytes)(32).toString("hex");
+  const challengeId = (0, import_node_crypto13.randomBytes)(32).toString("hex");
   const expiresAt = new Date(now.getTime() + TICKET_MS);
   await tx.query(
     "INSERT INTO payments_mode_tickets (challenge_id, target_mode, requested_by, reason, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -113256,7 +113265,7 @@ function registerAdminPaymentRoutes(app, deps) {
 }
 
 // src/services/posCheckout.ts
-var import_node_crypto13 = require("node:crypto");
+var import_node_crypto14 = require("node:crypto");
 
 // src/services/posGates.ts
 var SUPERVISOR_DIFF_CENTS = 1e4;
@@ -113386,7 +113395,7 @@ async function insertOrder(tx, input2) {
       seal("customer_phone", "0000000000"),
       seal("shipping_address", JSON.stringify({ counter: "Mostrador Yekora" })),
       emailHmac(secrets.emailPepper, email3),
-      tokenHash(secrets.tokenPepper, (0, import_node_crypto13.randomBytes)(32).toString("base64url")),
+      tokenHash(secrets.tokenPepper, (0, import_node_crypto14.randomBytes)(32).toString("base64url")),
       now,
       new Date(now.getTime() + HOLD_MS),
       now,
@@ -114737,13 +114746,13 @@ function registerReturnRoutes(app, deps) {
 }
 
 // src/services/staffUsers.ts
-var import_node_crypto15 = require("node:crypto");
+var import_node_crypto16 = require("node:crypto");
 
 // src/services/passwordResets.ts
-var import_node_crypto14 = require("node:crypto");
+var import_node_crypto15 = require("node:crypto");
 var RESET_TTL_MS = 15 * 6e4;
 async function openReset(tx, userId, now) {
-  const token = (0, import_node_crypto14.randomBytes)(32).toString("hex");
+  const token = (0, import_node_crypto15.randomBytes)(32).toString("hex");
   await tx.query(
     "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
     [userId, tokenHash2(token), new Date(now.getTime() + RESET_TTL_MS)]
@@ -114759,7 +114768,7 @@ async function mailResetLink(tx, userId, totpKey, now) {
   });
 }
 function decoyReset(totpKey) {
-  const token = (0, import_node_crypto14.randomBytes)(32).toString("hex");
+  const token = (0, import_node_crypto15.randomBytes)(32).toString("hex");
   return encryptTotpSecret(
     totpKey,
     tokenHash2(token),
@@ -114895,7 +114904,7 @@ async function createStaff(tx, input2, actor) {
     "SELECT id FROM users WHERE email = ? FOR UPDATE",
     [input2.email]
   );
-  const id = existing?.id ?? (0, import_node_crypto15.randomUUID)();
+  const id = existing?.id ?? (0, import_node_crypto16.randomUUID)();
   if (existing) {
     const held = await lockedRoles(tx, id);
     if (held.includes("owner")) return "OWNER_IMMUTABLE";
@@ -116406,7 +116415,7 @@ function registerAdminPricingRoutes(app, deps) {
 var import_promises2 = require("node:timers/promises");
 
 // src/services/botChallenge.ts
-var import_node_crypto16 = require("node:crypto");
+var import_node_crypto17 = require("node:crypto");
 var MAX_NUMBER = 2e4;
 var CHALLENGE_MS2 = 5 * 6e4;
 var HEX_64 = /^[0-9a-f]{64}$/;
@@ -116417,16 +116426,16 @@ var solutionSchema = external_exports.object({
   salt: external_exports.string().min(1).max(200),
   signature: external_exports.string().regex(HEX_64)
 });
-var sha2562 = (value) => (0, import_node_crypto16.createHash)("sha256").update(value).digest("hex");
+var sha2562 = (value) => (0, import_node_crypto17.createHash)("sha256").update(value).digest("hex");
 function signingKey(secret) {
-  return (0, import_node_crypto16.createHmac)("sha256", secret).update("yekora-bot-challenge-v1").digest();
+  return (0, import_node_crypto17.createHmac)("sha256", secret).update("yekora-bot-challenge-v1").digest();
 }
-var sign = (secret, challenge) => (0, import_node_crypto16.createHmac)("sha256", signingKey(secret)).update(challenge).digest("hex");
-var sameHex = (a, b) => (0, import_node_crypto16.timingSafeEqual)(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+var sign = (secret, challenge) => (0, import_node_crypto17.createHmac)("sha256", signingKey(secret)).update(challenge).digest("hex");
+var sameHex = (a, b) => (0, import_node_crypto17.timingSafeEqual)(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 function issueChallenge(secret, now) {
   const expires = Math.floor((now.getTime() + CHALLENGE_MS2) / 1e3);
-  const salt = `${(0, import_node_crypto16.randomBytes)(12).toString("hex")}?expires=${expires}`;
-  const challenge = sha2562(`${salt}${(0, import_node_crypto16.randomInt)(0, MAX_NUMBER + 1)}`);
+  const salt = `${(0, import_node_crypto17.randomBytes)(12).toString("hex")}?expires=${expires}`;
+  const challenge = sha2562(`${salt}${(0, import_node_crypto17.randomInt)(0, MAX_NUMBER + 1)}`);
   return {
     algorithm: "SHA-256",
     challenge,
@@ -117563,7 +117572,7 @@ function registerRobotsRoute(app) {
 }
 
 // src/services/campaignTokens.ts
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto18 = require("node:crypto");
 var TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
 var CAMPAIGN = {
   domain: "yekora:campaign-unsubscribe:v1",
@@ -117577,11 +117586,11 @@ var STOCK_ALERT = {
 };
 function tokenKey(secret, kind) {
   return Buffer.from(
-    (0, import_node_crypto17.hkdfSync)("sha256", secret, Buffer.alloc(0), kind.domain, 32)
+    (0, import_node_crypto18.hkdfSync)("sha256", secret, Buffer.alloc(0), kind.domain, 32)
   );
 }
 function macOf(secret, kind, signed) {
-  return (0, import_node_crypto17.createHmac)("sha256", tokenKey(secret, kind)).update(signed, "utf8").digest();
+  return (0, import_node_crypto18.createHmac)("sha256", tokenKey(secret, kind)).update(signed, "utf8").digest();
 }
 function issue2(kind, secret, userId, now) {
   const signed = `${kind.tag}.${userId}.${Math.floor(now.getTime() / 1e3)}`;
@@ -117593,7 +117602,7 @@ function read(kind, secret, token, now) {
   const [, userId, iat, mac3] = parts;
   const expected = macOf(secret, kind, `${kind.tag}.${userId}.${iat}`);
   const given = Buffer.from(mac3, "base64url");
-  if (given.length !== expected.length || !(0, import_node_crypto17.timingSafeEqual)(given, expected)) {
+  if (given.length !== expected.length || !(0, import_node_crypto18.timingSafeEqual)(given, expected)) {
     return "UNSUBSCRIBE_TOKEN_INVALID";
   }
   if (now.getTime() / 1e3 - Number(iat) > TOKEN_TTL_SECONDS) {
@@ -118449,7 +118458,7 @@ async function registerWebhookRoutes(app, deps) {
 }
 
 // src/services/mercadoPagoAdapter.ts
-var import_node_crypto18 = require("node:crypto");
+var import_node_crypto19 = require("node:crypto");
 
 // src/services/webhookSecrets.ts
 function webhookSecretsOf(value) {
@@ -118595,8 +118604,8 @@ function createMercadoPagoAdapter(secrets, fetchImpl = fetch) {
       if (ts === "" || requestId === "" || dataId === "") return null;
       const received = Buffer.from(given, "hex");
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto18.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
-        return received.length === expected.length && (0, import_node_crypto18.timingSafeEqual)(received, expected);
+        const expected = (0, import_node_crypto19.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
+        return received.length === expected.length && (0, import_node_crypto19.timingSafeEqual)(received, expected);
       });
       if (!signed) return null;
       let event;
@@ -122302,7 +122311,7 @@ function detectExtension(mimeType) {
 }
 
 // ../../node_modules/nodemailer/dist/esm/mime-node/index.js
-var import_node_crypto19 = __toESM(require("node:crypto"), 1);
+var import_node_crypto20 = __toESM(require("node:crypto"), 1);
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_stream8 = require("node:stream");
 
@@ -124155,7 +124164,7 @@ var MimeNode = class _MimeNode {
   constructor(contentType, options) {
     this.nodeCounter = 0;
     options = options || {};
-    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto19.default.randomBytes(8).toString("hex"));
+    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto20.default.randomBytes(8).toString("hex"));
     this.boundaryPrefix = _stripBoundaryControls(options.boundaryPrefix || "--_NmP");
     this.disableFileAccess = !!options.disableFileAccess;
     this.disableUrlAccess = !!options.disableUrlAccess;
@@ -125347,8 +125356,8 @@ var MimeNode = class _MimeNode {
   _generateMessageId() {
     return "<" + [2, 2, 2, 6].reduce(
       // crux to generate UUID-like random strings
-      (prev, len) => prev + "-" + import_node_crypto19.default.randomBytes(len).toString("hex"),
-      import_node_crypto19.default.randomBytes(4).toString("hex")
+      (prev, len) => prev + "-" + import_node_crypto20.default.randomBytes(len).toString("hex"),
+      import_node_crypto20.default.randomBytes(4).toString("hex")
     ) + "@" + // try to use the domain of the FROM address or fallback to server hostname
     (this.getEnvelope().from || this.hostname || "localhost").split("@").pop() + ">";
   }
@@ -126037,7 +126046,7 @@ var message_parser_default = MessageParser;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/relaxed-body.js
 var import_node_stream10 = require("node:stream");
-var import_node_crypto20 = __toESM(require("node:crypto"), 1);
+var import_node_crypto21 = __toESM(require("node:crypto"), 1);
 var CHAR_CR = 13;
 var CHAR_LF = 10;
 var CHAR_SPACE = 32;
@@ -126048,7 +126057,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
   constructor(options) {
     super();
     options = options || {};
-    this.bodyHash = import_node_crypto20.default.createHash(options.hashAlgo || "sha256");
+    this.bodyHash = import_node_crypto21.default.createHash(options.hashAlgo || "sha256");
     this.byteLength = 0;
     this.debug = options.debug;
     this._debugBody = options.debug ? [] : false;
@@ -126158,7 +126167,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
 var relaxed_body_default = RelaxedBody;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/sign.js
-var import_node_crypto21 = __toESM(require("node:crypto"), 1);
+var import_node_crypto22 = __toESM(require("node:crypto"), 1);
 function unsupportedHashAlgoError(hashAlgo) {
   const err = new Error('Unsupported DKIM hash algorithm "' + hashAlgo + '"');
   err.code = ECONFIG;
@@ -126173,7 +126182,7 @@ function sign2(headers, hashAlgo, bodyHash, options) {
   canonicalizedHeaderData.headers += "dkim-signature:" + relaxedHeaderLine(dkimHeader);
   let signer;
   try {
-    signer = import_node_crypto21.default.createSign(("rsa-" + hashAlgo).toUpperCase());
+    signer = import_node_crypto22.default.createSign(("rsa-" + hashAlgo).toUpperCase());
   } catch (_E2) {
     throw unsupportedHashAlgoError(hashAlgo);
   }
@@ -126240,7 +126249,7 @@ function relaxedHeaderLine(line) {
 var import_node_stream11 = require("node:stream");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
-var import_node_crypto22 = __toESM(require("node:crypto"), 1);
+var import_node_crypto23 = __toESM(require("node:crypto"), 1);
 var DKIM_ALGO = "sha256";
 var MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
 var DKIMSigner = class {
@@ -126253,7 +126262,7 @@ var DKIMSigner = class {
     this.chunks = [];
     this.chunklen = 0;
     this.readPos = 0;
-    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto22.default.randomBytes(14).toString("hex")) : false;
+    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto23.default.randomBytes(14).toString("hex")) : false;
     this.cache = false;
     this.headers = false;
     this.bodyHash = false;
@@ -126898,7 +126907,7 @@ var MailMessage = class {
 // ../../node_modules/nodemailer/dist/esm/mailer/index.js
 var import_node_net6 = __toESM(require("node:net"), 1);
 var import_node_dns2 = __toESM(require("node:dns"), 1);
-var import_node_crypto23 = __toESM(require("node:crypto"), 1);
+var import_node_crypto24 = __toESM(require("node:crypto"), 1);
 var DEFAULT_MAX_RECIPIENTS = 1e5;
 function isAbortSignal(value) {
   return typeof value === "object" && value !== null && "aborted" in value && typeof value.addEventListener === "function" && typeof value.removeEventListener === "function";
@@ -127261,7 +127270,7 @@ var Mail = class extends import_node_events.EventEmitter {
         if (dataUri.indexOf(",") < 0) {
           return match;
         }
-        const cid = import_node_crypto23.default.randomBytes(10).toString("hex") + "@localhost";
+        const cid = import_node_crypto24.default.randomBytes(10).toString("hex") + "@localhost";
         if (!mail.data.attachments) {
           mail.data.attachments = [];
         }
@@ -127296,7 +127305,7 @@ var import_node_events2 = require("node:events");
 var import_node_net7 = __toESM(require("node:net"), 1);
 var import_node_tls2 = __toESM(require("node:tls"), 1);
 var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_crypto24 = __toESM(require("node:crypto"), 1);
+var import_node_crypto25 = __toESM(require("node:crypto"), 1);
 
 // ../../node_modules/nodemailer/dist/esm/smtp-connection/data-stream.js
 var import_node_stream12 = require("node:stream");
@@ -127461,7 +127470,7 @@ function maskAuthCommand(cmd) {
 var SMTPConnection = class extends import_node_events2.EventEmitter {
   constructor(options) {
     super(options);
-    this.id = import_node_crypto24.default.randomBytes(8).toString("base64").replace(/\W/g, "");
+    this.id = import_node_crypto25.default.randomBytes(8).toString("base64").replace(/\W/g, "");
     this.stage = "init";
     this.options = options || {};
     if (this.options.requireTLS && (this.options.ignoreTLS || this.options.opportunisticTLS)) {
@@ -128817,7 +128826,7 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
       return callback(this._formatError("Invalid login sequence while waiting for server challenge string", "EAUTH", str, "AUTH CRAM-MD5"));
     }
     const base64decoded = Buffer.from(challengeMatch[1], "base64").toString("ascii");
-    const hmacMD5 = import_node_crypto24.default.createHmac("md5", this._auth.credentials.pass);
+    const hmacMD5 = import_node_crypto25.default.createHmac("md5", this._auth.credentials.pass);
     hmacMD5.update(base64decoded);
     const prepended = this._auth.credentials.user + " " + hmacMD5.digest("hex");
     this._responseActions.push((str2) => {
@@ -129151,7 +129160,7 @@ var smtp_connection_default = SMTPConnection;
 
 // ../../node_modules/nodemailer/dist/esm/xoauth2/index.js
 var import_node_stream14 = require("node:stream");
-var import_node_crypto25 = __toESM(require("node:crypto"), 1);
+var import_node_crypto26 = __toESM(require("node:crypto"), 1);
 var XOAuth2 = class extends import_node_stream14.Stream {
   constructor(options, logger) {
     super();
@@ -129474,7 +129483,7 @@ var XOAuth2 = class extends import_node_stream14.Stream {
    */
   jwtSignRS256(payload) {
     const signedPayload = ['{"alg":"RS256","typ":"JWT"}', JSON.stringify(payload)].map((val) => this.toBase64URL(val)).join(".");
-    const signature = import_node_crypto25.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
+    const signature = import_node_crypto26.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
     return signedPayload + "." + this.toBase64URL(signature);
   }
 };
@@ -133335,7 +133344,7 @@ function createTableRateProvider(db) {
 }
 
 // src/services/stripeAdapter.ts
-var import_node_crypto26 = require("node:crypto");
+var import_node_crypto27 = require("node:crypto");
 var STRIPE_API = "https://api.stripe.com/v1";
 var STRIPE_VERSION = "2026-03-25.dahlia";
 var TIMEOUT_MS3 = 1e4;
@@ -133405,7 +133414,7 @@ function header2(headers, name2) {
 function sameHex2(expected, given) {
   const a = Buffer.from(expected, "hex");
   const b = Buffer.from(given, "hex");
-  return a.length === b.length && a.length > 0 && (0, import_node_crypto26.timingSafeEqual)(a, b);
+  return a.length === b.length && a.length > 0 && (0, import_node_crypto27.timingSafeEqual)(a, b);
 }
 async function refusalReason(answer) {
   const body = await answer.json().catch(() => null);
@@ -133469,7 +133478,7 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
         return null;
       }
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto26.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
+        const expected = (0, import_node_crypto27.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
         return candidates.some((candidate) => sameHex2(expected, candidate));
       });
       if (!signed) return null;
@@ -134254,7 +134263,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b35adcaf6fc4ec8010d150e98a36ba82748687fb" : void 0;
+var sha = true ? "0642b790cdad5606ca25bbd2f25fdb191e219aba" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
