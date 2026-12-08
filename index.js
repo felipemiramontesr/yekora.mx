@@ -99684,6 +99684,41 @@ var stockAlertsUnsubscribedSchema = external_exports.object({
   unsubscribed: external_exports.literal(true)
 });
 
+// ../../lib/account/retentionTypes.ts
+var RETENTION_BATCH_MAX = 100;
+var orderNumberSchema = external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/);
+var legalHoldParams = external_exports.object({ order_number: orderNumberSchema });
+var retentionPreviewQuery = external_exports.strictObject({
+  limit: external_exports.coerce.number().int().min(1).max(RETENTION_BATCH_MAX).optional()
+});
+var retentionPreviewSchema = external_exports.object({
+  /** Orders created before this instant have finished their term. */
+  cutoff: external_exports.string(),
+  count: external_exports.number().int().nonnegative(),
+  oldest: external_exports.string().nullable(),
+  newest: external_exports.string().nullable(),
+  orderNumbers: external_exports.array(orderNumberSchema)
+});
+var legalHoldRequestSchema = external_exports.strictObject({
+  hold: external_exports.boolean(),
+  reason: external_exports.string().max(240).optional()
+});
+var legalHoldSavedSchema = external_exports.object({
+  orderNumber: orderNumberSchema,
+  legalHold: external_exports.boolean()
+});
+var retentionPurgeRequestSchema = external_exports.strictObject({
+  confirmBackupTaken: external_exports.boolean(),
+  maxBatch: external_exports.number().int().min(1).max(RETENTION_BATCH_MAX).optional()
+});
+var retentionPurgedSchema = external_exports.object({
+  purged: external_exports.number().int().nonnegative()
+});
+var blockedAccessFields = {
+  includeBlocked: external_exports.literal("1").optional(),
+  accessReason: external_exports.string().max(240).optional()
+};
+
 // ../../lib/account/fiscalTypes.ts
 var TAX_SYSTEMS = [
   "601",
@@ -100902,8 +100937,10 @@ var paging2 = cursorFields(50);
 var accountOrdersQuery = external_exports.strictObject(paging2);
 var adminOrdersQuery = external_exports.strictObject({
   ...paging2,
-  status: external_exports.enum(ORDER_STATUS_CODES).optional()
+  status: external_exports.enum(ORDER_STATUS_CODES).optional(),
+  ...blockedAccessFields
 });
+var adminOrderQuery = external_exports.strictObject(blockedAccessFields);
 
 // ../../lib/account/paymentMethodTypes.ts
 var paymentMethodParams = external_exports.object({
@@ -101257,12 +101294,12 @@ function judgeListQuery(raw, rules) {
   }
   return { ok: true, filters: parsed.data, limit, cursor };
 }
-function pageOf(rows, limit, keyOf3) {
+function pageOf(rows, limit, keyOf4) {
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
     rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf3(page.at(-1))) : null,
+    nextCursor: hasMore ? encodeCursor(keyOf4(page.at(-1))) : null,
     hasMore,
     limit
   };
@@ -103393,8 +103430,17 @@ async function listOrders(db, scope, paging3) {
     "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
     [scope.userId, at, at, at, id, paging3.limit + 1]
   ) : await db.query(
-    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
-    [scope.status, scope.status, at, at, at, id, paging3.limit + 1]
+    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
+    [
+      scope.status,
+      scope.status,
+      scope.includeBlocked ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      paging3.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
     t: iso3(row5.created_at),
@@ -103404,7 +103450,7 @@ async function listOrders(db, scope, paging3) {
 }
 async function findOrder(db, orderNumber) {
   const [row5] = await db.query(
-    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
+    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
     [orderNumber]
   );
   if (row5 === void 0) return null;
@@ -103420,6 +103466,7 @@ async function findOrder(db, orderNumber) {
   ]);
   return {
     ownerId: row5.user_id,
+    blocked: row5.blocked_at !== null,
     order: {
       ...summary(row5),
       carrier: row5.carrier,
@@ -104138,6 +104185,50 @@ var ROUTE_CONTRACTS = [
   },
   {
     method: "GET",
+    path: "/v1/admin/retention/preview",
+    summary: "The batch of orders whose legal term is over, which the next purge would erase; never writes (FC 095)",
+    permission: "orders:retention",
+    request: { query: retentionPreviewQuery },
+    responses: {
+      200: retentionPreviewSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/retention/orders/:order_number/legal-hold",
+    summary: "Holds an order back from the erasure with a reason, or lifts the hold (audited, FC 095)",
+    permission: "orders:retention",
+    request: {
+      params: legalHoldParams,
+      headers: mutationHeaders,
+      body: legalHoldRequestSchema
+    },
+    responses: {
+      200: legalHoldSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/retention/purge",
+    summary: "Erases for real the batch of orders whose legal term is over, once a backup is confirmed (audited, FC 095)",
+    permission: "orders:retention",
+    request: {
+      headers: mutationHeaders,
+      body: retentionPurgeRequestSchema
+    },
+    responses: {
+      200: retentionPurgedSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
     path: "/v1/account/fiscal-profile",
     summary: "The fiscal data the account saved to be invoiced (FC 077)",
     permission: "account:self",
@@ -104322,7 +104413,7 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/orders",
-    summary: "Every order, newest first, optionally of one status",
+    summary: "Every order, newest first, optionally of one status; the blocked orders of deleted accounts only for the owner, with a legal reason (audited, FC 095)",
     permission: "orders:read",
     request: { query: adminOrdersQuery },
     responses: {
@@ -104462,11 +104553,12 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/orders/:order_number",
-    summary: "One order, with its lines and payment events",
+    summary: "One order, with its lines and payment events; a blocked one answers 404 unless the owner asks for it with a legal reason (audited, FC 095)",
     permission: "orders:read",
-    request: { params: orderParams },
+    request: { params: orderParams, query: adminOrderQuery },
     responses: {
       200: orderDetailSchema,
+      400: problemSchema,
       404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -107171,6 +107263,10 @@ async function pendingOperations(tx, userId) {
   };
 }
 async function deleteAccount(tx, userId) {
+  await tx.query(
+    "UPDATE orders SET blocked_at = COALESCE(blocked_at, UTC_TIMESTAMP()) WHERE user_id = ?",
+    [userId]
+  );
   await tx.query(
     "UPDATE product_reviews SET display_name = IF(locale = 'en', 'Verified buyer', 'Cliente verificado') WHERE user_id = ?",
     [userId]
@@ -112720,6 +112816,67 @@ function registerAdminInvoiceRoutes(app, deps) {
   }
 }
 
+// src/lib/retentionGates.ts
+var MIN_RETENTION_YEARS = 10;
+var MEXICO_CITY_UTC_OFFSET_HOURS = 6;
+var TERMINAL_ORDER_STATUS_IDS = [3, 4, 5, 9];
+function mexicoCityYear(instant) {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Mexico_City",
+      year: "numeric"
+    }).format(instant)
+  );
+}
+function mexicoCityMidnight(year, month, day) {
+  return new Date(
+    Date.UTC(year, month, day, MEXICO_CITY_UTC_OFFSET_HOURS, 0, 0)
+  );
+}
+function computeRetentionDeadline(orderCreatedAt) {
+  return mexicoCityMidnight(
+    mexicoCityYear(orderCreatedAt) + MIN_RETENTION_YEARS + 1,
+    4,
+    1
+  );
+}
+function retentionCutoff(now) {
+  const candidate = now.getUTCFullYear() - MIN_RETENTION_YEARS - 1;
+  const lastDueYear = mexicoCityMidnight(candidate + MIN_RETENTION_YEARS + 1, 4, 1) <= now ? candidate : candidate - 1;
+  return mexicoCityMidnight(lastDueYear + 1, 0, 1);
+}
+function isTerminalOrderStatus(statusId) {
+  return TERMINAL_ORDER_STATUS_IDS.includes(statusId);
+}
+function evaluateOrderPurgeEligibility(input2) {
+  if (!input2.retentionElapsed) {
+    return { eligible: false, code: "RETENTION_PERIOD_ACTIVE" };
+  }
+  if (!input2.terminalStatus) {
+    return { eligible: false, code: "RETENTION_ORDER_ACTIVE" };
+  }
+  if (!input2.noLegalHold) {
+    return { eligible: false, code: "RETENTION_LEGAL_HOLD" };
+  }
+  if (!input2.noOpenExceptions) {
+    return { eligible: false, code: "RETENTION_OPEN_EXCEPTION" };
+  }
+  return { eligible: true, code: "RETENTION_PURGE_ELIGIBLE" };
+}
+var MIN_ACCESS_REASON_LENGTH = 5;
+function evaluateBlockedOrderAccess(input2) {
+  if (!input2.hasRetentionPerm) {
+    return { allowed: false, code: "BLOCKED_ACCESS_FORBIDDEN" };
+  }
+  if (!input2.includeBlocked) {
+    return { allowed: false, code: "BLOCKED_ORDER_HIDDEN" };
+  }
+  if ((input2.accessReason ?? "").trim().length < MIN_ACCESS_REASON_LENGTH) {
+    return { allowed: false, code: "BLOCKED_ACCESS_REASON_REQUIRED" };
+  }
+  return { allowed: true, code: "BLOCKED_ACCESS_GRANTED" };
+}
+
 // src/services/paymentAlerts.ts
 var SIGNATURE_ALERT_THRESHOLD = 10;
 var SIGNATURE_LOG_CEILING = 100;
@@ -112815,6 +112972,33 @@ async function readPaymentsHealth(mode2, processors) {
 }
 
 // src/routes/admin.ts
+var BLOCKED_REFUSALS = {
+  BLOCKED_ACCESS_FORBIDDEN: [403, "Not allowed"],
+  BLOCKED_ORDER_HIDDEN: [404, "Not found"],
+  BLOCKED_ACCESS_REASON_REQUIRED: [400, "A legal reason is required"]
+};
+async function judgeBlockedAccess(deps, request2, asked, entityId) {
+  const user = request2.user;
+  const verdict = evaluateBlockedOrderAccess({
+    hasRetentionPerm: user.permissions.includes("orders:retention"),
+    includeBlocked: asked.includeBlocked === "1",
+    accessReason: asked.accessReason
+  });
+  if (!verdict.allowed) {
+    const [status2, title] = BLOCKED_REFUSALS[verdict.code];
+    return [status2, title, verdict.code];
+  }
+  await recordAudit(deps.db, {
+    userId: user.userId,
+    action: "BLOCKED_ORDER_ACCESSED",
+    entityType: "orders",
+    entityId,
+    before: null,
+    after: { reason: asked.accessReason.trim() },
+    ip: request2.ip
+  });
+  return null;
+}
 function registerAdminRoutes(app, deps) {
   app.get("/v1/admin/orders", async (request2, reply) => {
     const query = judgeListQuery(request2.query, {
@@ -112826,11 +113010,23 @@ function registerAdminRoutes(app, deps) {
     if (!query.ok) {
       return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
+    const wantsBlocked = query.filters.includeBlocked === "1";
+    if (wantsBlocked) {
+      const refused3 = await judgeBlockedAccess(
+        deps,
+        request2,
+        query.filters,
+        "*"
+      );
+      if (refused3 !== null) {
+        return reply.code(refused3[0]).type(PROBLEM_TYPE).send(problem(refused3[0], refused3[1], refused3[2]));
+      }
+    }
     await expireOverdueOrders(deps.db, deps.now());
     return orderPageSchema.parse(
       await listOrders(
         deps.db,
-        { status: query.filters.status ?? null },
+        { status: query.filters.status ?? null, includeBlocked: wantsBlocked },
         { limit: query.limit, cursor: query.cursor }
       )
     );
@@ -112858,9 +113054,27 @@ function registerAdminRoutes(app, deps) {
   });
   app.get("/v1/admin/orders/:order_number", async (request2, reply) => {
     const { order_number: orderNumber } = request2.params;
+    const asked = adminOrderQuery.safeParse(request2.query);
+    if (!asked.success) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", "INVALID_QUERY_PARAMS"));
+    }
     const found = await lookUpOrder(deps, orderNumber);
     if (found === null) {
       return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Not found"));
+    }
+    if (found.blocked) {
+      const refused3 = await judgeBlockedAccess(
+        deps,
+        request2,
+        asked.data,
+        orderNumber
+      );
+      if (refused3 !== null) {
+        const hidden = refused3[0] === 403;
+        return reply.code(hidden ? 404 : refused3[0]).type(PROBLEM_TYPE).send(
+          hidden ? problem(404, "Not found") : problem(refused3[0], refused3[1], refused3[2])
+        );
+      }
     }
     return orderDetailSchema.parse(found.order);
   });
@@ -117515,6 +117729,233 @@ function registerEngagementRoutes(app, deps) {
   }
 }
 
+// src/services/orderRetention.ts
+var MAX_BATCH = 100;
+var MIN_HOLD_REASON_LENGTH = 5;
+var MAX_HOLD_REASON_LENGTH = 240;
+function batchSize(limit) {
+  return Number.isFinite(limit) ? Math.min(MAX_BATCH, Math.max(1, Math.floor(limit))) : MAX_BATCH;
+}
+async function eligibleOrders(db, now, limit) {
+  const rows = await db.query(
+    "SELECT o.id, o.order_number, o.created_at, o.status_id, o.legal_hold, (EXISTS (SELECT 1 FROM order_returns r WHERE r.order_id = o.id AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) OR EXISTS (SELECT 1 FROM invoice_requests q WHERE q.order_id = o.id AND q.status = 'PENDING')) AS open_exceptions FROM orders o WHERE o.created_at < ? ORDER BY (o.status_id IN (?, ?, ?, ?) AND o.legal_hold = 0 AND open_exceptions = 0) DESC, o.created_at, o.id LIMIT ?",
+    [retentionCutoff(now), ...TERMINAL_ORDER_STATUS_IDS, batchSize(limit)]
+  );
+  return rows.filter(
+    (row5) => evaluateOrderPurgeEligibility({
+      retentionElapsed: now >= computeRetentionDeadline(row5.created_at),
+      terminalStatus: isTerminalOrderStatus(row5.status_id),
+      noLegalHold: Number(row5.legal_hold) === 0,
+      noOpenExceptions: Number(row5.open_exceptions) === 0
+    }).eligible
+  ).map((row5) => ({
+    id: row5.id,
+    orderNumber: row5.order_number,
+    createdAt: row5.created_at
+  }));
+}
+async function previewEligibleOrders(db, now, limit) {
+  const orders = await eligibleOrders(db, now, limit);
+  return {
+    cutoff: retentionCutoff(now),
+    count: orders.length,
+    oldest: orders[0]?.createdAt ?? null,
+    newest: orders.at(-1)?.createdAt ?? null,
+    orderNumbers: orders.map((order2) => order2.orderNumber)
+  };
+}
+async function setOrderLegalHold(tx, orderNumber, hold, reason, actor) {
+  const text3 = (reason ?? "").trim();
+  if (hold && text3.length < MIN_HOLD_REASON_LENGTH) {
+    return "LEGAL_HOLD_REASON_REQUIRED";
+  }
+  const [order2] = await tx.query(
+    "SELECT id, legal_hold FROM orders WHERE order_number = ? FOR UPDATE",
+    [orderNumber]
+  );
+  if (order2 === void 0) return "ORDER_NOT_FOUND";
+  await tx.query(
+    "UPDATE orders SET legal_hold = ?, legal_hold_reason = ? WHERE id = ?",
+    [
+      hold ? 1 : 0,
+      hold ? text3.slice(0, MAX_HOLD_REASON_LENGTH) : null,
+      order2.id
+    ]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "ORDER_LEGAL_HOLD_UPDATED",
+    entityType: "orders",
+    entityId: orderNumber,
+    before: { legalHold: Number(order2.legal_hold) === 1 },
+    after: { legalHold: hold },
+    ip: actor.ip
+  });
+  return null;
+}
+async function purgeEligibleOrders(tx, now, limit, actor) {
+  const candidates = await eligibleOrders(tx, now, limit);
+  const locked = (await Promise.all(
+    candidates.map(
+      (order2) => tx.query(
+        "SELECT id FROM orders WHERE id = ? AND legal_hold = 0 FOR UPDATE",
+        [order2.id]
+      )
+    )
+  )).flat();
+  const ids = locked.map((row5) => row5.id);
+  await Promise.all(
+    ids.map(
+      (id) => tx.query(
+        "DELETE FROM order_return_items WHERE return_id IN (SELECT id FROM order_returns WHERE order_id = ?)",
+        [id]
+      )
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query("DELETE FROM order_returns WHERE order_id = ?", [id])
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query("DELETE FROM order_invoices WHERE order_id = ?", [id])
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query("DELETE FROM invoice_requests WHERE order_id = ?", [id])
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query("DELETE FROM payment_events WHERE order_id = ?", [id])
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query(
+        "DELETE FROM outbox_events WHERE status IN ('SENT', 'FAILED') AND CAST(JSON_VALUE(payload, '$.orderId') AS UNSIGNED) = ?",
+        [id]
+      )
+    )
+  );
+  await Promise.all(
+    ids.map(
+      (id) => tx.query("DELETE FROM order_items WHERE order_id = ?", [id])
+    )
+  );
+  await Promise.all(
+    ids.map((id) => tx.query("DELETE FROM orders WHERE id = ?", [id]))
+  );
+  if (ids.length === 0) return 0;
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "ORDERS_RETENTION_PURGED",
+    entityType: "orders",
+    entityId: "*",
+    before: null,
+    after: { purged: ids.length, cutoff: retentionCutoff(now).toISOString() },
+    ip: actor.ip
+  });
+  return ids.length;
+}
+
+// src/routes/adminRetention.ts
+var DEFAULT_BATCH = 100;
+function keyOf2(request2, reply) {
+  const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+  if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
+  refuse(reply, 400, "Idempotency-Key required", key.code);
+  return null;
+}
+function registerRetentionRoutes(app, deps) {
+  app.get("/v1/admin/retention/preview", async (request2, reply) => {
+    const query = retentionPreviewQuery.safeParse(request2.query);
+    if (!query.success) {
+      return refuse(reply, 400, "Invalid query", "INVALID_QUERY_PARAMS");
+    }
+    const preview = await previewEligibleOrders(
+      deps.db,
+      deps.now(),
+      query.data.limit ?? DEFAULT_BATCH
+    );
+    return retentionPreviewSchema.parse({
+      ...preview,
+      cutoff: preview.cutoff.toISOString(),
+      oldest: preview.oldest?.toISOString() ?? null,
+      newest: preview.newest?.toISOString() ?? null
+    });
+  });
+  app.patch(
+    "/v1/admin/retention/orders/:order_number/legal-hold",
+    async (request2, reply) => {
+      const key = keyOf2(request2, reply);
+      if (key === null) return reply;
+      const params = legalHoldParams.safeParse(request2.params);
+      const body = legalHoldRequestSchema.safeParse(request2.body);
+      if (!params.success || !body.success) {
+        return refuse(reply, 400, "Invalid legal hold", "INVALID_REQUEST");
+      }
+      return runOnce(deps, request2, reply, key, async (tx, userId) => {
+        const refusal2 = await setOrderLegalHold(
+          tx,
+          params.data.order_number,
+          body.data.hold,
+          body.data.reason,
+          { userId, ip: request2.ip }
+        );
+        if (refusal2 === "ORDER_NOT_FOUND") {
+          return {
+            status: 404,
+            body: problem(404, "Order not found", refusal2)
+          };
+        }
+        if (refusal2 !== null) {
+          return {
+            status: 400,
+            body: problem(400, "A reason of a few words is required", refusal2)
+          };
+        }
+        return {
+          status: 200,
+          body: legalHoldSavedSchema.parse({
+            orderNumber: params.data.order_number,
+            legalHold: body.data.hold
+          })
+        };
+      });
+    }
+  );
+  app.post("/v1/admin/retention/purge", async (request2, reply) => {
+    const key = keyOf2(request2, reply);
+    if (key === null) return reply;
+    const body = retentionPurgeRequestSchema.safeParse(request2.body);
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid purge", "INVALID_REQUEST");
+    }
+    if (!body.data.confirmBackupTaken) {
+      return refuse(
+        reply,
+        400,
+        "Confirm that a backup was taken first",
+        "RETENTION_BACKUP_NOT_CONFIRMED"
+      );
+    }
+    return runOnce(deps, request2, reply, key, async (tx, userId) => ({
+      status: 200,
+      body: retentionPurgedSchema.parse({
+        purged: await purgeEligibleOrders(
+          tx,
+          deps.now(),
+          body.data.maxBatch ?? DEFAULT_BATCH,
+          { userId, ip: request2.ip }
+        )
+      })
+    }));
+  });
+}
+
 // src/routes/reviews.ts
 var REFUSALS13 = {
   REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
@@ -117540,7 +117981,7 @@ var refusal = (code2) => {
   const [status2, title] = REFUSALS13[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
-function keyOf2(request2, reply) {
+function keyOf3(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -117580,7 +118021,7 @@ function registerReviewRoutes(app, deps) {
     )
   );
   app.post("/v1/account/reviews", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf2(request2, reply);
+    const key = keyOf3(request2, reply);
     if (key === null) return reply;
     const body = reviewCreateSchema.safeParse(request2.body);
     if (!body.success) {
@@ -117605,7 +118046,7 @@ function registerReviewRoutes(app, deps) {
     });
   });
   app.patch("/v1/account/reviews/:id", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf2(request2, reply);
+    const key = keyOf3(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = reviewEditSchema.safeParse(request2.body);
@@ -117639,7 +118080,7 @@ function registerReviewRoutes(app, deps) {
     );
   });
   app.patch("/v1/admin/reviews/:id/moderate", async (request2, reply) => {
-    const key = keyOf2(request2, reply);
+    const key = keyOf3(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = moderateReviewSchema.safeParse(request2.body);
@@ -133395,6 +133836,7 @@ async function buildApp(deps) {
   });
   registerEngagementRoutes(app, { db: deps.db, now });
   registerReviewRoutes(app, { db: deps.db, now, auth: deps.config.auth });
+  registerRetentionRoutes(app, { db: deps.db, now });
   registerAccountFiscalRoutes(app, {
     db: deps.db,
     now,
@@ -133812,7 +134254,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9e9c98c58aa8de982cd6fd0d0f0df90f1cdc5b27" : void 0;
+var sha = true ? "af0661b6d2e1c76a2da74754f53a5dc7b98a12ae" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
