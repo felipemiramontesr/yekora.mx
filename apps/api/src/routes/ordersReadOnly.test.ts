@@ -715,7 +715,11 @@ describe('FC 095 T1.2 · the orders of a deleted account are blocked', () => {
       BLOCKED,
       null,
     ]);
-    expect(entry?.params[5]).toBe('{"reason":"Requerimiento del SAT"}');
+    // Free text may carry a name: only its length and its fingerprint are kept, never the words.
+    expect(entry?.params[5]).toBe(
+      '{"reasonLength":21,"reasonSha256":"717603a8d7fc6ae74dcf26c79f4a1fe8bf28a3aee23dcf5b9d5197be6eb27a70"}'
+    );
+    expect(entry?.params[5]).not.toContain('SAT');
   });
 
   it('serves an order that is not blocked as always, whatever the query says', async () => {

@@ -14,6 +14,7 @@
  *
  * @module
  */
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   adminOrderQuery,
@@ -80,13 +81,19 @@ async function judgeBlockedAccess(
       BLOCKED_REFUSALS[verdict.code as keyof typeof BLOCKED_REFUSALS];
     return [status, title, verdict.code];
   }
+  const reason = (asked.accessReason as string).trim();
   await recordAudit(deps.db, {
     userId: user.userId,
     action: 'BLOCKED_ORDER_ACCESSED',
     entityType: 'orders',
     entityId,
     before: null,
-    after: { reason: (asked.accessReason as string).trim() },
+    // The reason is free text and may carry a name: the log keeps only that one was given, how long
+    // it was and its fingerprint, which proves what was said if it is ever disputed.
+    after: {
+      reasonLength: reason.length,
+      reasonSha256: createHash('sha256').update(reason).digest('hex'),
+    },
     ip: request.ip,
   });
   return null;

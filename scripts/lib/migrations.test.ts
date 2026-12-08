@@ -505,6 +505,13 @@ describe('031, the retention and blocking of orders (FC 095 F0, T2.4)', () => {
   it('puts the old keys back on the way down, and the columns away', () => {
     const down = readFileSync('migrations/031_down.sql', 'utf8');
     expect(down).toContain('MODIFY order_item_id INT UNSIGNED NOT NULL');
+    // A review is never deleted to fit the old column: the check refuses the way down instead.
+    expect(down).not.toMatch(/DELETE FROM product_reviews/);
+    expect(down).toContain('CHECK (order_item_id IS NOT NULL)');
+    // The guard runs before anything is changed, so a refusal leaves the database as it was.
+    expect(down.indexOf('CHECK (order_item_id IS NOT NULL)')).toBeLessThan(
+      down.indexOf('DELETE FROM role_permissions')
+    );
     expect(down).toMatch(/ON DELETE RESTRICT ON UPDATE RESTRICT/);
     expect(down).toContain('DROP COLUMN IF EXISTS blocked_at');
     expect(down).toContain(
