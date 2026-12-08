@@ -188,6 +188,7 @@ const USERS: Record<Persona, object> = {
       'campaigns:read',
       'campaigns:write',
       'reviews:moderate',
+      'orders:retention',
     ],
   },
 };
@@ -1085,6 +1086,7 @@ export async function mockAccountApi(
   const pricing: Pricing = { coupons: [], answered: new Map() };
   const crm = newCrm();
   const campaigns: Campaigns = { rows: [], answered: new Map() };
+  const retention = newRetention();
   const till: Till = { opening: null, cash: 0 };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
@@ -1202,6 +1204,7 @@ export async function mockAccountApi(
         ['/v1/admin/pricing/', () => answerPricing(route, pricing)],
         ['/v1/admin/crm/', () => answerCrm(route, crm)],
         ['/v1/admin/campaigns', () => answerCampaigns(route, campaigns)],
+        ['/v1/admin/retention/', () => answerRetention(route, retention)],
       ];
       const found = consoles.find(([start]) => path.startsWith(start));
       // An administrator reaches the staff and the roles, never the recovery of a factor (FC 089).
@@ -2176,6 +2179,67 @@ function answerCampaigns(route: Route, campaigns: Campaigns) {
   }
   campaigns.answered.set(key, answer);
   return json(route, answer.status, answer.body);
+}
+
+/** The emulated retention (FC 095): the orders past their term, and which of them are held. */
+interface Retention {
+  due: string[];
+  held: Set<string>;
+}
+
+/** Two orders of 2015 have finished their term; none is held. */
+function newRetention(): Retention {
+  return {
+    due: ['YEK-2015-E2E00001', 'YEK-2015-E2E00002'],
+    held: new Set(),
+  };
+}
+
+/**
+ * Answers `/v1/admin/retention/*` (FC 095): the preview of what may be erased, the legal hold of
+ * an order (a reason to set it, an unknown order refused) and the purge, which the API refuses
+ * without the owner's confirmation of the backup.
+ */
+function answerRetention(route: Route, retention: Retention) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  const eligible = () =>
+    retention.due.filter((number) => !retention.held.has(number));
+  if (path === '/v1/admin/retention/preview') {
+    const numbers = eligible();
+    return json(route, 200, {
+      cutoff: '2026-01-01T06:00:00.000Z',
+      count: numbers.length,
+      oldest: numbers.length > 0 ? '2015-03-01T12:00:00.000Z' : null,
+      newest: numbers.length > 0 ? '2015-04-01T12:00:00.000Z' : null,
+      orderNumbers: numbers,
+    });
+  }
+  if (!request.headers()['idempotency-key']) {
+    return problem(route, 400, 'IDEMP_KEY_INVALID');
+  }
+  const body = request.postDataJSON() as Record<string, unknown>;
+  if (path === '/v1/admin/retention/purge') {
+    if (body.confirmBackupTaken !== true) {
+      return problem(route, 400, 'RETENTION_BACKUP_NOT_CONFIRMED');
+    }
+    const purged = eligible().length;
+    retention.due = retention.due.filter((number) =>
+      retention.held.has(number)
+    );
+    return json(route, 200, { purged });
+  }
+  const [, number = ''] =
+    /^\/v1\/admin\/retention\/orders\/([^/]+)\/legal-hold$/.exec(path) ?? [];
+  if (!retention.due.includes(number)) {
+    return problem(route, 404, 'ORDER_NOT_FOUND');
+  }
+  if (body.hold === true && !body.reason) {
+    return problem(route, 400, 'LEGAL_HOLD_REASON_REQUIRED');
+  }
+  if (body.hold === true) retention.held.add(number);
+  else retention.held.delete(number);
+  return json(route, 200, { orderNumber: number, legalHold: body.hold });
 }
 
 /**

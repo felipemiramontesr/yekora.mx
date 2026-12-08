@@ -44,6 +44,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
         'crm:read',
         'campaigns:read',
         'reviews:moderate',
+        'orders:retention',
       ],
     });
     expect(screen.getByRole('heading', { name: texts.title })).toBeTruthy();
@@ -52,7 +53,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       expect(screen.getByText(card.name)).toBeTruthy();
       expect(screen.getByText(card.description)).toBeTruthy();
     }
-    expect(screen.getAllByText(texts.open)).toHaveLength(12);
+    expect(screen.getAllByText(texts.open)).toHaveLength(13);
   });
 
   it.each([
@@ -88,6 +89,11 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       'reviews:moderate',
       { ...none, permissions: ['reviews:moderate'] },
       ['Reseñas'],
+    ],
+    [
+      'orders:retention',
+      { ...none, permissions: ['orders:retention'] },
+      ['Retención de pedidos'],
     ],
     ['pos:sell', { ...none, permissions: ['pos:sell'] }, ['Punto de venta']],
     ['pos:shift', { ...none, permissions: ['pos:shift'] }, ['Punto de venta']],

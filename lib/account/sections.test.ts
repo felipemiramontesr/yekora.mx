@@ -60,6 +60,12 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     const moderator = { roles: ['admin'], permissions: ['reviews:moderate'] };
     expect(canOpen(moderator, 'moderation')).toBe(true);
     expect(canOpen(moderator, 'admin')).toBe(true);
+    // FC 095: the retention console opens with `orders:retention` and with nothing else.
+    expect(canOpen(buyer, 'retention')).toBe(false);
+    expect(canOpen(moderator, 'retention')).toBe(false);
+    const owner = { roles: ['owner'], permissions: ['orders:retention'] };
+    expect(canOpen(owner, 'retention')).toBe(true);
+    expect(canOpen(owner, 'admin')).toBe(true);
   });
 
   it('gives each card of the administration hub to whoever holds its privilege and to no one else (T2.4)', () => {

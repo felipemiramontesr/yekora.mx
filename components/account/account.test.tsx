@@ -46,6 +46,7 @@ import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
 import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
 import { listCampaigns, readDeliverability } from '@/lib/api/campaignsClient';
+import { previewRetention } from '@/lib/api/retentionClient';
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
@@ -155,6 +156,11 @@ vi.mock('@/lib/api/crmClient', () => ({
 vi.mock('@/lib/api/campaignsClient', () => ({
   listCampaigns: vi.fn(),
   readDeliverability: vi.fn(),
+}));
+vi.mock('@/lib/api/retentionClient', () => ({
+  previewRetention: vi.fn(),
+  setLegalHold: vi.fn(),
+  purgeRetention: vi.fn(),
 }));
 vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
@@ -2178,6 +2184,37 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     expect(
       screen.queryByLabelText(account.campaigns.form.nameLabel)
     ).toBeNull();
+  });
+
+  it('opens /retencion/ under Administración with orders:retention, and its orders instead without it (FC 095 T2.5)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/retencion/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'orders:retention'] })
+    );
+    vi.mocked(previewRetention).mockResolvedValue(
+      ok({
+        cutoff: '2026-01-01T06:00:00.000Z',
+        count: 0,
+        oldest: null,
+        newest: null,
+        orderNumbers: [],
+      })
+    );
+    renderApp();
+    await screen.findByText(account.retention.preview.empty, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.nav.retention, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    cleanup();
+    vi.mocked(previewRetention).mockClear();
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByText(/Hola, /);
+    expect(screen.queryByText(account.retention.title)).toBeNull();
+    expect(previewRetention).not.toHaveBeenCalled();
   });
 
   it('shows an account without the permission its orders instead', async () => {

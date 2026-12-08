@@ -98,6 +98,20 @@ describe('reviews path (FC 094 F2)', () => {
   });
 });
 
+describe('retention path (FC 095 F2)', () => {
+  it('reads and writes /retencion/ in both languages, with no order in it', () => {
+    for (const area of ['/cuenta/', '/en/account/']) {
+      expect(parseAccountPath(`${area}retencion/`, area)).toEqual({
+        tab: 'retention',
+        orderNumber: null,
+      });
+      expect(accountPath(area, { tab: 'retention', orderNumber: null })).toBe(
+        `${area}retencion/`
+      );
+    }
+  });
+});
+
 describe('wishlist path (FC 093 F2)', () => {
   it('reads and writes /deseos/ in both languages, with no order in it', () => {
     for (const area of ['/cuenta/', '/en/account/']) {
@@ -210,6 +224,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
       pricing: 'promociones',
       crm: 'clientes',
       campaigns: 'campanas',
+      retention: 'retencion',
       pos: 'pos',
       fiscal: 'datos-fiscales',
       invoicing: 'facturacion',

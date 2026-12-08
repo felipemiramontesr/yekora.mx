@@ -137,7 +137,8 @@
           "title": "Seguridad y conservación",
           "paragraphs": [
             "Guardamos tu nombre, correo, teléfono y dirección cifrados (AES-256-GCM) en nuestra base de datos, con llaves exclusivas para ese fin. Para localizar tus pedidos usamos una huella criptográfica de tu correo, no el correo legible.",
-            "Conservamos los libros, registros, correspondencia, contratos y comprobantes de cada operación mercantil por un plazo mínimo de 10 años conforme a los artículos 38, 46 y 49 del Código de Comercio y al artículo 30 del Código Fiscal de la Federación, para atender garantías, aclaraciones y requerimientos legales; concluido dicho plazo legal, se eliminan."
+            "Conservamos los libros, registros, correspondencia, contratos y comprobantes de cada operación mercantil por un plazo mínimo de 10 años conforme a los artículos 38, 46 y 49 del Código de Comercio y al artículo 30 del Código Fiscal de la Federación, para atender garantías, aclaraciones y requerimientos legales; concluido dicho plazo legal, se eliminan.",
+            "Conservamos los registros de tus pedidos y facturas durante un plazo mínimo de 10 años a partir del cierre del ejercicio fiscal correspondiente, conforme al Código de Comercio y al Código Fiscal de la Federación. Si cancelas tu cuenta, tus pedidos quedan bloqueados (restringidos exclusivamente para obligaciones legales y fiscales) y se suprimen de forma definitiva al concluir dicho plazo, salvo que exista una revisión, devolución o litigio abierto; las copias en respaldos cifrados caducan automáticamente en un máximo de 25 días."
           ]
         },
         {
@@ -2053,6 +2054,10 @@
         "reviews": {
           "name": "Reseñas",
           "description": "Modera las reseñas de compra verificada: aprueba, rechaza con motivo, oculta o restaura."
+        },
+        "retention": {
+          "name": "Retención de pedidos",
+          "description": "Solo el Dueño: pedidos que cumplieron su plazo legal, retención legal y supresión definitiva."
         }
       }
     },
@@ -2496,7 +2501,7 @@
         "title": "Cancelar mi cuenta",
         "intro": "Borra tu cuenta de forma definitiva. Antes puedes descargar tus datos.",
         "deleted": "Se borran tu acceso, tus domicilios, tus preferencias, tu tarjeta guardada y tus datos fiscales guardados. No se puede deshacer.",
-        "kept": "Tus pedidos y facturas anteriores se conservan durante al menos 10 años por obligación legal y mercantil, con tu nombre, correo y domicilio cifrados y sin cuenta.",
+        "kept": "Tus pedidos y facturas se bloquean y conservan durante el plazo mínimo de 10 años que exige la ley, y se eliminan de forma definitiva al vencer ese plazo.",
         "staff": "Las cuentas del personal de la tienda no se cancelan aquí.",
         "open": "Cancelar mi cuenta",
         "dialogTitle": "¿Cancelar tu cuenta para siempre?",
@@ -3095,7 +3100,70 @@
     },
     "nav": {
       "crm": "Clientes",
-      "campaigns": "Campañas"
+      "campaigns": "Campañas",
+      "retention": "Retención"
+    },
+    "retention": {
+      "title": "Retención y supresión de pedidos",
+      "intro": "Solo el Dueño decide qué pedidos ya cumplieron su plazo legal de conservación, de al menos 10 años, y los suprime de forma definitiva. Los pedidos de cuentas canceladas están bloqueados y no aparecen en el panel de pedidos.",
+      "preview": {
+        "title": "Pedidos vencidos",
+        "button": "Vista previa de vencidos",
+        "loading": "Calculando la vista previa…",
+        "error": "No pudimos calcular la vista previa.",
+        "retry": "Reintentar",
+        "empty": "No hay pedidos vencidos: ninguno ha cumplido aún su plazo, o están retenidos, siguen en curso o tienen una devolución o factura abierta.",
+        "count": "Total",
+        "oldest": "El más antiguo",
+        "newest": "El más reciente",
+        "cutoff": "Plazo cumplido para los pedidos creados antes del",
+        "caption": "Números de pedido vencidos (hasta 100 por corrida)",
+        "orderNumber": "Número de pedido"
+      },
+      "hold": {
+        "title": "Retención legal",
+        "intro": "Un pedido con retención legal nunca se suprime, sin importar su antigüedad. Úsala ante una revisión, una devolución o un litigio abierto.",
+        "fields": {
+          "order": {
+            "label": "Número de pedido",
+            "description": "El número del comprobante: YEK, el año y 8 caracteres.",
+            "example": "YEK-2015-ABCD1234"
+          },
+          "reason": {
+            "label": "Motivo",
+            "description": "Por qué se retiene, en pocas palabras. Es obligatorio para activarla.",
+            "example": "Litigio abierto"
+          }
+        },
+        "set": "Activar retención legal",
+        "clear": "Quitar retención legal",
+        "applying": "Aplicando…",
+        "held": "Retención legal activada en {order}.",
+        "cleared": "Retención legal quitada en {order}.",
+        "orderInvalid": "Escribe un número de pedido válido, como YEK-2015-ABCD1234."
+      },
+      "purge": {
+        "title": "Supresión definitiva",
+        "warning": "Suprime de forma definitiva e irreversible los pedidos vencidos, con sus líneas, devoluciones y facturas, por lotes de hasta 100 pedidos. No se puede deshacer. Las copias en respaldos cifrados caducan solas en un máximo de 25 días.",
+        "backup": "Confirmo que existe un respaldo reciente y legible de la base de datos",
+        "button": "Ejecutar supresión definitiva",
+        "applying": "Suprimiendo…",
+        "done": "Pedidos suprimidos: {count}.",
+        "none": "No se suprimió ningún pedido."
+      },
+      "errors": {
+        "RETENTION_BACKUP_NOT_CONFIRMED": "Confirma antes que existe un respaldo reciente y legible.",
+        "LEGAL_HOLD_REASON_REQUIRED": "Escribe el motivo de la retención legal.",
+        "ORDER_NOT_FOUND": "No encontramos ese pedido.",
+        "PERMISSION_DENIED": "Tu cuenta no tiene permiso para operar la retención de pedidos.",
+        "SECOND_FACTOR_REQUIRED": "Activa la verificación en dos pasos para abrir la retención de pedidos.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+        "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        "offline": "Parece que no tienes conexión.",
+        "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
+        "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
+        "unknown": "Algo falló. Inténtalo de nuevo."
+      }
     },
     "cursorPager": {
       "pageNumber": "Página {page}",

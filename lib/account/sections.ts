@@ -34,6 +34,7 @@ type AccountSection =
   | 'pricing'
   | 'crm'
   | 'campaigns'
+  | 'retention'
   | 'shipping';
 
 /** The permission that opens the panel's orders. */
@@ -56,6 +57,9 @@ const CRM_PERMISSION = 'crm:read';
 
 /** The permission that opens the e-mail campaigns (FC 088). */
 const CAMPAIGNS_PERMISSION = 'campaigns:read';
+
+/** The permission that opens the retention and erasure of the orders (FC 095): the owner only. */
+const RETENTION_PERMISSION = 'orders:retention';
 
 /** The permission that opens the moderation of the reviews (FC 094). */
 const REVIEWS_PERMISSION = 'reviews:moderate';
@@ -101,6 +105,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
     ACCESS.crm(user) ||
     ACCESS.campaigns(user) ||
     ACCESS.moderation(user) ||
+    ACCESS.retention(user) ||
     ACCESS.pos(user),
   panel: (user) => user.permissions.includes(PANEL_PERMISSION),
   catalog: (user) => user.permissions.includes(CATALOG_PERMISSION),
@@ -114,6 +119,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   pricing: (user) => user.permissions.includes(PRICING_PERMISSION),
   crm: (user) => user.permissions.includes(CRM_PERMISSION),
   campaigns: (user) => user.permissions.includes(CAMPAIGNS_PERMISSION),
+  retention: (user) => user.permissions.includes(RETENTION_PERMISSION),
 };
 
 /** An entry of the account menu. */
@@ -168,7 +174,8 @@ export interface AdminCard {
     | 'pricing'
     | 'crm'
     | 'campaigns'
-    | 'reviews';
+    | 'reviews'
+    | 'retention';
   /** The console it opens. */
   tab:
     | 'panel'
@@ -182,6 +189,7 @@ export interface AdminCard {
     | 'crm'
     | 'campaigns'
     | 'reviews'
+    | 'retention'
     | 'pos';
   /** No card opens a tab of its console: «Productos» opens the centre of the catalog (FC 078). */
   section: null;
@@ -220,6 +228,12 @@ const CARDS: readonly (AdminCard & { grantedBy: AccountSection })[] = [
     tab: 'reviews',
     section: null,
     grantedBy: 'moderation',
+  },
+  {
+    key: 'retention',
+    tab: 'retention',
+    section: null,
+    grantedBy: 'retention',
   },
 ];
 

@@ -246,6 +246,22 @@ const CampaignsConsole = dynamic<{
 );
 
 /**
+ * The retention console, in its own chunk (FC 095): only the owner (`orders:retention`) opens it,
+ * so nobody else downloads it with `/cuenta/`.
+ */
+const RetentionConsole = dynamic<{
+  texts: Messages['account']['retention'];
+  exampleLabel: string;
+  locale: Locale;
+}>(
+  () =>
+    import('./AdminRetentionConsole').then(
+      (module) => module.AdminRetentionConsole
+    ),
+  { ssr: false }
+);
+
+/**
  * The shipping console, in its own chunk (FC 061): only an account with `shipping:manage` opens
  * it, so nobody else downloads it with `/cuenta/`.
  */
@@ -582,6 +598,7 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
   if (view.tab === 'pricing') return cards.pricing.name;
   if (view.tab === 'crm') return texts.nav.crm;
   if (view.tab === 'campaigns') return texts.nav.campaigns;
+  if (view.tab === 'retention') return texts.nav.retention;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -663,6 +680,7 @@ function Dashboard({
     tab === 'pricing' ||
     tab === 'crm' ||
     tab === 'campaigns' ||
+    tab === 'retention' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -842,6 +860,13 @@ function Dashboard({
           exampleLabel={texts.account.catalog.exampleLabel}
           locale={locale}
           canWrite={user.permissions.includes('campaigns:write')}
+        />
+      )}
+      {tab === 'retention' && (
+        <RetentionConsole
+          texts={texts.account.retention}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          locale={locale}
         />
       )}
       {tab === 'shipping' && (

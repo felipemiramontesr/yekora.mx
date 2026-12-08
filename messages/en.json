@@ -137,7 +137,8 @@
           "title": "Security and retention",
           "paragraphs": [
             "We store your name, email, phone and address encrypted (AES-256-GCM) in our database, with keys used only for that purpose. To find your orders we use a cryptographic fingerprint of your email, not the readable email.",
-            "We keep the books, records, correspondence, contracts and vouchers of each commercial transaction for a minimum statutory period of 10 years pursuant to Articles 38, 46 and 49 of the Mexican Commercial Code and Article 30 of the Federal Fiscal Code, to handle warranties, inquiries and legal requirements; after that they will be deleted."
+            "We keep the books, records, correspondence, contracts and vouchers of each commercial transaction for a minimum statutory period of 10 years pursuant to Articles 38, 46 and 49 of the Mexican Commercial Code and Article 30 of the Federal Fiscal Code, to handle warranties, inquiries and legal requirements; after that they will be deleted.",
+            "We retain records of your orders and invoices for a minimum period of 10 years from the close of the corresponding fiscal year, in accordance with Mexico’s Commercial Code and Federal Tax Code. If you cancel your account, your orders are placed under legal block (restricted exclusively to legal and tax obligations) and are permanently deleted once that retention period expires, unless an open review, return or dispute applies; copies in encrypted backups expire automatically within a maximum of 25 days."
           ]
         },
         {
@@ -2053,6 +2054,10 @@
         "reviews": {
           "name": "Reviews",
           "description": "Moderate verified-purchase reviews: approve, reject with a reason, hide or restore."
+        },
+        "retention": {
+          "name": "Order retention",
+          "description": "Owner only: orders that finished their legal term, legal hold and permanent purge."
         }
       }
     },
@@ -2496,7 +2501,7 @@
         "title": "Cancel my account",
         "intro": "Deletes your account for good. You can download your data first.",
         "deleted": "Your sign-in, your addresses, your preferences, your saved card and your saved tax data are deleted. This cannot be undone.",
-        "kept": "Your past orders and invoices are kept for at least 10 years as required by commercial and tax laws, with your name, e-mail and address encrypted and without an account.",
+        "kept": "Your orders and invoices are blocked and retained for the minimum 10-year period required by law, and are permanently deleted once that period ends.",
         "staff": "Accounts of the store staff are not cancelled here.",
         "open": "Cancel my account",
         "dialogTitle": "Cancel your account for good?",
@@ -3095,7 +3100,70 @@
     },
     "nav": {
       "crm": "Customers",
-      "campaigns": "Campaigns"
+      "campaigns": "Campaigns",
+      "retention": "Retention"
+    },
+    "retention": {
+      "title": "Order retention & purge",
+      "intro": "Only the owner decides which orders have finished their legal retention term, of at least 10 years, and permanently deletes them. Orders of cancelled accounts are blocked and do not appear in the orders panel.",
+      "preview": {
+        "title": "Orders past their term",
+        "button": "Preview eligible",
+        "loading": "Working out the preview…",
+        "error": "We could not work out the preview.",
+        "retry": "Try again",
+        "empty": "No order is past its term: none has reached it yet, or they are held, still in progress or have an open return or invoice.",
+        "count": "Total",
+        "oldest": "The oldest",
+        "newest": "The newest",
+        "cutoff": "Term finished for orders created before",
+        "caption": "Order numbers past their term (up to 100 per run)",
+        "orderNumber": "Order number"
+      },
+      "hold": {
+        "title": "Legal hold",
+        "intro": "An order under legal hold is never deleted, whatever its age. Use it for an open review, return or dispute.",
+        "fields": {
+          "order": {
+            "label": "Order number",
+            "description": "The number on the receipt: YEK, the year and 8 characters.",
+            "example": "YEK-2015-ABCD1234"
+          },
+          "reason": {
+            "label": "Reason",
+            "description": "Why it is held, in a few words. Required to set it.",
+            "example": "Open dispute"
+          }
+        },
+        "set": "Set legal hold",
+        "clear": "Clear legal hold",
+        "applying": "Applying…",
+        "held": "Legal hold set on {order}.",
+        "cleared": "Legal hold cleared on {order}.",
+        "orderInvalid": "Enter a valid order number, like YEK-2015-ABCD1234."
+      },
+      "purge": {
+        "title": "Permanent purge",
+        "warning": "Permanently and irreversibly deletes the orders past their term, with their lines, returns and invoices, in batches of up to 100 orders. It cannot be undone. Copies in encrypted backups expire on their own within a maximum of 25 days.",
+        "backup": "I confirm a recent, readable backup of the database exists",
+        "button": "Run permanent purge",
+        "applying": "Deleting…",
+        "done": "Orders deleted: {count}.",
+        "none": "No order was deleted."
+      },
+      "errors": {
+        "RETENTION_BACKUP_NOT_CONFIRMED": "Confirm first that a recent, readable backup exists.",
+        "LEGAL_HOLD_REASON_REQUIRED": "Write the reason for the legal hold.",
+        "ORDER_NOT_FOUND": "We could not find that order.",
+        "PERMISSION_DENIED": "Your account cannot manage order retention.",
+        "SECOND_FACTOR_REQUIRED": "Turn on two-step verification to open order retention.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "rate_limited": "Too many attempts in a row. Wait a few minutes.",
+        "offline": "You seem to be offline.",
+        "timeout": "The server took too long. Try again.",
+        "invalid": "The server answer could not be read. Try again.",
+        "unknown": "Something failed. Try again."
+      }
     },
     "cursorPager": {
       "pageNumber": "Page {page}",

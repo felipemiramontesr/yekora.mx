@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Archive,
   ClipboardList,
   FileText,
   Package,
@@ -34,6 +35,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   crm: Contact,
   campaigns: Megaphone,
   reviews: Star,
+  retention: Archive,
 };
 
 /** The view a card opens. */

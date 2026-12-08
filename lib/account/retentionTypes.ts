@@ -14,7 +14,7 @@ import { z } from 'zod';
 const RETENTION_BATCH_MAX = 100;
 
 /** The public number of an order. */
-const orderNumberSchema = z.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/);
+export const orderNumberSchema = z.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/);
 
 /** Path of the legal hold of one order. */
 export const legalHoldParams = z.object({ order_number: orderNumberSchema });
