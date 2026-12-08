@@ -187,6 +187,7 @@ const USERS: Record<Persona, object> = {
       'crm:write',
       'campaigns:read',
       'campaigns:write',
+      'reviews:moderate',
     ],
   },
 };
@@ -2487,4 +2488,179 @@ export async function openAccountMenu(page: Page): Promise<void> {
   if (await menu.evaluate((element) => !(element as HTMLDetailsElement).open)) {
     await menu.locator('summary').click();
   }
+}
+
+/** A review of the emulated API (FC 094): what the buyer, the public list and the queue read. */
+interface E2eReview {
+  id: number;
+  slug: string;
+  rating: number;
+  title: string;
+  body: string;
+  displayName: string;
+  status: 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'HIDDEN';
+  rejectionCode: string | null;
+  createdAt: string;
+}
+
+/** The product the buyer may review in the emulated account: one line of the delivered order. */
+export const E2E_REVIEWABLE = 'e2e-mochila-ligera-28l';
+
+/** The published reviews of the fixture's first product, as its static page already shows them. */
+const E2E_PUBLISHED: E2eReview[] = [
+  [3, 5, 'Ligero y firme'],
+  [2, 4, 'Cumple'],
+  [1, 4, 'Buena compra'],
+].map(([id, rating, title]) => ({
+  id: id as number,
+  slug: 'e2e-arnes-alpino',
+  rating: rating as number,
+  title: title as string,
+  body: `Opinión ${id}`,
+  displayName: 'Ana F.',
+  status: 'PUBLISHED',
+  rejectionCode: null,
+  createdAt: `2026-12-0${id}T10:00:00.000Z`,
+}));
+
+/** A page of rows in the shape the API gives it. */
+const reviewPage = (items: object[]) => ({
+  items,
+  nextCursor: null,
+  hasMore: false,
+  limit: 50,
+});
+
+/**
+ * Stands in for the reviews of the API (FC 094): the public list of a product with its star
+ * filter, the buyer's reviews and the line it may review, a new review that waits for moderation
+ * and the queue where the owner decides. Register it after {@link mockAccountApi}: its routes
+ * answer before that mock's for the same paths. `pending` seeds reviews that wait.
+ */
+export async function mockReviewsApi(
+  page: Page,
+  options: { pending?: { title: string; rating: number }[] } = {}
+): Promise<void> {
+  const rows: E2eReview[] = [
+    ...E2E_PUBLISHED,
+    ...(options.pending ?? []).map(({ title, rating }, index) => ({
+      id: 20 + index,
+      slug: 'e2e-arnes-alpino',
+      rating,
+      title,
+      body: `Texto de ${title}`,
+      displayName: 'Luis G.',
+      status: 'PENDING' as const,
+      rejectionCode: null,
+      createdAt: `2026-12-05T1${index}:00:00.000Z`,
+    })),
+  ];
+  let eligible = true;
+  await page.route(
+    /^https:\/\/apiv1\.yekora\.mx\/v1\/catalog\/products\/[a-z0-9-]+\/reviews/,
+    withCors(async (route) => {
+      const rating = new URL(route.request().url()).searchParams.get('rating');
+      const shown = rows.filter(
+        (row) =>
+          row.status === 'PUBLISHED' &&
+          (rating === null || row.rating === Number(rating))
+      );
+      return json(route, 200, {
+        ...reviewPage(shown.map((row) => ({ ...row, verified: true }))),
+        summary: {
+          averageRating: 4.3,
+          reviewCount: 3,
+          distribution: { 1: 0, 2: 0, 3: 0, 4: 2, 5: 1 },
+        },
+      });
+    })
+  );
+  await page.route(
+    'https://apiv1.yekora.mx/v1/account/reviews**',
+    withCors(async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        return json(route, 200, {
+          items: rows
+            .filter((row) => row.displayName === 'Ana E.')
+            .map((row) => ({
+              ...row,
+              editableUntil: '2027-01-05T10:00:00.000Z',
+            })),
+          eligible: eligible
+            ? [
+                {
+                  orderItemId: 11,
+                  orderNumber: E2E_ORDER,
+                  slug: E2E_REVIEWABLE,
+                },
+              ]
+            : [],
+        });
+      }
+      const body = request.postDataJSON() as Record<string, unknown>;
+      if (!solved(body.altcha)) {
+        return problem(route, 400, 'BOT_CHALLENGE_FAILED');
+      }
+      if (/(?:http|www\.)/i.test(String(body.body))) {
+        return problem(route, 400, 'REVIEW_TEXT_NOT_PLAIN');
+      }
+      eligible = false;
+      rows.push({
+        id: 40,
+        slug: E2E_REVIEWABLE,
+        rating: Number(body.rating),
+        title: String(body.title),
+        body: String(body.body),
+        displayName: 'Ana E.',
+        status: 'PENDING',
+        rejectionCode: null,
+        createdAt: '2026-12-08T10:00:00.000Z',
+      });
+      return json(route, 201, { id: 40, status: 'PENDING' });
+    })
+  );
+  await page.route(
+    'https://apiv1.yekora.mx/v1/admin/reviews**',
+    withCors(async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === 'GET') {
+        const status = url.searchParams.get('status');
+        return json(
+          route,
+          200,
+          reviewPage(
+            rows
+              .filter((row) => status === null || row.status === status)
+              .map((row) => ({
+                ...row,
+                locale: 'es-MX',
+                rejectionReason: null,
+                moderatedAt: null,
+              }))
+          )
+        );
+      }
+      const id = Number(url.pathname.split('/')[4]);
+      const decision = request.postDataJSON() as {
+        action: string;
+        rejectionCode?: string;
+      };
+      const row = rows.find((candidate) => candidate.id === id);
+      if (row === undefined) return problem(route, 404, 'REVIEW_NOT_FOUND');
+      const next = {
+        APPROVE: 'PUBLISHED',
+        REJECT: 'REJECTED',
+        HIDE: 'HIDDEN',
+        RESTORE: 'PUBLISHED',
+      }[decision.action] as E2eReview['status'];
+      if (decision.action === 'REJECT' && !decision.rejectionCode) {
+        return problem(route, 400, 'REVIEW_REASON_REQUIRED');
+      }
+      row.status = next;
+      row.rejectionCode = decision.rejectionCode ?? null;
+      return json(route, 200, { id, status: next });
+    })
+  );
 }

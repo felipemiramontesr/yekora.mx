@@ -6,6 +6,8 @@
  *
  * - `{area}` my orders · `{area}{order}/` one of them;
  * - `{area}deseos/` the products the account saved and the alerts it waits for (FC 093);
+ * - `{area}resenas/` the reviews of the account, written from a delivered order, and for whoever may
+ *   moderate them (`reviews:moderate`) the queue to decide (FC 094);
  * - `{area}datos/` the data of the account: its profile and its delivery addresses (FC 051);
  * - `{area}metodos-pago/` the cards the account keeps at Stripe (FC 054);
  * - `{area}panel/` every order (staff) · `{area}panel/{order}/` one of them;
@@ -44,6 +46,7 @@ export interface AccountView {
   tab:
     | 'orders'
     | 'wishlist'
+    | 'reviews'
     | 'profile'
     | 'payment-methods'
     | 'admin'
@@ -75,6 +78,7 @@ export interface AccountView {
  */
 export const ACCOUNT_SEGMENTS = {
   wishlist: 'deseos',
+  reviews: 'resenas',
   profile: 'datos',
   'payment-methods': 'metodos-pago',
   admin: 'administracion',

@@ -32,7 +32,40 @@
             "valueName": "Rojo",
             "isFilterable": true
           }
-        ]
+        ],
+        "reviewSummary": {
+          "averageRating": 4.3,
+          "reviewCount": 3,
+          "recentReviews": [
+            {
+              "id": 3,
+              "rating": 5,
+              "title": "Ligero y firme",
+              "body": "Lo usé en una vía larga y no me estorbó en ningún momento.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-03T10:00:00.000Z"
+            },
+            {
+              "id": 2,
+              "rating": 4,
+              "title": "Cumple",
+              "body": "Cómodo en la cintura, las costuras se ven resistentes.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-02T10:00:00.000Z"
+            },
+            {
+              "id": 1,
+              "rating": 4,
+              "title": "Buena compra",
+              "body": "Llegó bien empacado y quedó como en las fotos.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-01T10:00:00.000Z"
+            }
+          ]
+        }
       },
       {
         "sku": "E2E-0002",
@@ -113,7 +146,40 @@
             "valueName": "Red",
             "isFilterable": true
           }
-        ]
+        ],
+        "reviewSummary": {
+          "averageRating": 4.3,
+          "reviewCount": 3,
+          "recentReviews": [
+            {
+              "id": 3,
+              "rating": 5,
+              "title": "Light and sturdy",
+              "body": "I used it on a long route and it never got in the way.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-03T10:00:00.000Z"
+            },
+            {
+              "id": 2,
+              "rating": 4,
+              "title": "Does the job",
+              "body": "Comfortable at the waist, the stitching looks tough.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-02T10:00:00.000Z"
+            },
+            {
+              "id": 1,
+              "rating": 4,
+              "title": "Good buy",
+              "body": "It arrived well packed and looked like the photos.",
+              "displayName": "Ana F.",
+              "verified": true,
+              "createdAt": "2026-12-01T10:00:00.000Z"
+            }
+          ]
+        }
       },
       {
         "sku": "E2E-0002",

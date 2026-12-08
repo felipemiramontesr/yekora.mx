@@ -1,0 +1,223 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import type { Locale, Messages } from '@/app/i18n';
+import type { Product } from '@/lib/api/catalogClient';
+import { listProductReviews } from '@/lib/api/reviewsClient';
+import { fill } from '@/lib/catalog/format';
+import { reviewPolicyPath } from '@/lib/routes';
+
+/** One published review, as the snapshot and the API give it. */
+type Review = NonNullable<Product['reviewSummary']>['recentReviews'][number];
+
+/** The star filters, from the best rating down. */
+const STARS = [5, 4, 3, 2, 1] as const;
+
+/** Props of {@link ProductReviews}. */
+interface ProductReviewsProps {
+  /** The product. */
+  slug: string;
+  /** Language of the page. */
+  locale: Locale;
+  /** `catalog.reviews` texts. */
+  texts: Messages['catalog']['reviews'];
+  /** What the snapshot knows of its published reviews; absent while it has none. */
+  summary: Product['reviewSummary'];
+}
+
+/** What the list shows now and how it got there. */
+interface ListState {
+  /** The star filter, or null for all. */
+  rating: number | null;
+  /** The reviews on screen. */
+  items: Review[];
+  /** Where the next page starts, or null at the end (or before the first request). */
+  cursor: string | null;
+  /** Whether there are more to ask for. */
+  hasMore: boolean;
+  /** Where the last request stands. */
+  phase: 'idle' | 'loading' | 'failed';
+}
+
+/** A number as the page's language writes it: `4,5` in Spanish, `4.5` in English. */
+function numberIn(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
+    value
+  );
+}
+
+/** A review date, always in UTC so the build and the browser write the same day. */
+function dayIn(iso: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  }).format(new Date(iso));
+}
+
+/** The five stars of a rating, drawn once and read as one phrase. */
+function Stars({ rating, label }: Readonly<{ rating: number; label: string }>) {
+  const whole = Math.round(rating);
+  return (
+    <span role="img" aria-label={label} className="text-lg tracking-wide">
+      {'★'.repeat(whole)}
+      {'☆'.repeat(5 - whole)}
+    </span>
+  );
+}
+
+/**
+ * The reviews of a product (FC 094 F2). The summary and the latest reviews are the ones of the
+ * snapshot, drawn into the static page, so what the structured data states (T1.3 V) is exactly
+ * what is on it and nothing moves once the page loads. The star filter and «Ver más» ask the API
+ * and replace or extend the list; the visitor never sees an author but the first name and initial.
+ */
+export function ProductReviews({
+  slug,
+  locale,
+  texts,
+  summary,
+}: Readonly<ProductReviewsProps>) {
+  const recent = summary?.recentReviews ?? [];
+  const [state, setState] = useState<ListState>({
+    rating: null,
+    items: recent,
+    cursor: null,
+    hasMore: (summary?.reviewCount ?? 0) > recent.length,
+    phase: 'idle',
+  });
+
+  /** Asks the API for one page and puts it on screen. */
+  const load = async (rating: number | null, cursor: string | null) => {
+    setState((current) => ({ ...current, rating, phase: 'loading' }));
+    const answer = await listProductReviews(slug, {
+      ...(rating === null ? {} : { rating }),
+      ...(cursor === null ? {} : { cursor }),
+    });
+    if (!answer.ok) {
+      setState((current) => ({ ...current, phase: 'failed' }));
+      return;
+    }
+    const { items, nextCursor, hasMore } = answer.data;
+    setState((current) => ({
+      rating,
+      items: cursor === null ? items : [...current.items, ...items],
+      cursor: nextCursor,
+      hasMore,
+      phase: 'idle',
+    }));
+  };
+
+  const countText = (count: number) =>
+    count === 1 ? texts.countOne : fill(texts.countMany, { count });
+  const starsLabel = (n: number) => fill(texts.stars, { n });
+  const filterName = (n: number) =>
+    n === 1 ? texts.filterOne : fill(texts.filterMany, { n });
+
+  return (
+    <section
+      aria-labelledby="product-reviews"
+      className="mt-12 border-t border-petroleo/15 pt-8"
+    >
+      <h2 id="product-reviews" className="text-2xl font-semibold">
+        {texts.title}
+      </h2>
+      {summary === undefined ? (
+        <p className="mt-3">{texts.empty}</p>
+      ) : (
+        <>
+          <p className="mt-3 flex flex-wrap items-center gap-3">
+            <Stars
+              rating={summary.averageRating}
+              label={starsLabel(Math.round(summary.averageRating))}
+            />
+            <strong>
+              {fill(texts.average, {
+                rating: numberIn(summary.averageRating, locale),
+              })}
+            </strong>
+            <span>{countText(summary.reviewCount)}</span>
+          </p>
+          <div
+            role="group"
+            aria-label={texts.filterLabel}
+            className="mt-4 flex flex-wrap gap-2"
+          >
+            <button
+              type="button"
+              aria-pressed={state.rating === null}
+              onClick={() => void load(null, null)}
+              className="tap-target rounded-full border border-petroleo/40 px-4 aria-pressed:bg-petroleo aria-pressed:text-white"
+            >
+              {texts.filterAll}
+            </button>
+            {STARS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={state.rating === n}
+                onClick={() => void load(n, null)}
+                className="tap-target rounded-full border border-petroleo/40 px-4 aria-pressed:bg-petroleo aria-pressed:text-white"
+              >
+                {filterName(n)}
+              </button>
+            ))}
+          </div>
+          {state.phase === 'loading' && <output>{texts.loading}</output>}
+          {state.phase === 'failed' && (
+            <p role="alert" className="mt-4">
+              {texts.error}{' '}
+              <button
+                type="button"
+                onClick={() => void load(state.rating, state.cursor)}
+                className="underline underline-offset-4"
+              >
+                {texts.retry}
+              </button>
+            </p>
+          )}
+          {state.phase === 'idle' && state.items.length === 0 && (
+            <p className="mt-4">{texts.noneForFilter}</p>
+          )}
+          <ul className="mt-6 flex flex-col gap-6">
+            {state.items.map((review) => (
+              <li key={review.id} className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Stars
+                    rating={review.rating}
+                    label={starsLabel(review.rating)}
+                  />
+                  <strong>{review.title}</strong>
+                </div>
+                <p className="text-sm text-petroleo/80">
+                  {review.displayName} · {dayIn(review.createdAt, locale)} ·{' '}
+                  <span>{texts.verified}</span>
+                </p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {review.body}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {state.hasMore && state.phase === 'idle' && (
+            <button
+              type="button"
+              onClick={() => void load(state.rating, state.cursor)}
+              className="tap-target mt-6 rounded-lg border border-petroleo px-5"
+            >
+              {texts.showMore}
+            </button>
+          )}
+        </>
+      )}
+      <p className="mt-6 text-sm">
+        <Link
+          href={reviewPolicyPath(locale)}
+          className="underline underline-offset-4"
+        >
+          {texts.policyLink}
+        </Link>
+      </p>
+    </section>
+  );
+}

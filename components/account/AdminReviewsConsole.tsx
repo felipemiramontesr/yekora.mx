@@ -1,0 +1,313 @@
+'use client';
+
+import {
+  type SubmitEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
+import type { Messages } from '@/app/i18n';
+import { REJECTION_CODES } from '@/lib/account/reviewTypes';
+import {
+  type AdminReview,
+  listReviewQueue,
+  moderateReview,
+  type ModerationDecision,
+  type ReviewsFailure,
+} from '@/lib/api/reviewsClient';
+import { Field } from '../ui/Field';
+
+/** `account.reviews.moderation` texts. */
+type ModerationTexts = Messages['account']['reviews']['moderation'];
+
+/** The states of a review the queue can be filtered by. */
+const STATUSES = ['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'] as const;
+
+/** The control of a select or a text area, like the text fields'. */
+const CONTROL =
+  'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
+
+/** The button of an action on one review. */
+const ACTION =
+  'tap-target rounded-lg border border-petroleo/40 px-4 font-semibold disabled:opacity-60';
+
+/** The actions each state offers, as the API's gate lets them through. */
+const ACTIONS_OF: Record<
+  AdminReview['status'],
+  ModerationDecision['action'][]
+> = {
+  PENDING: ['APPROVE', 'REJECT'],
+  PUBLISHED: ['HIDE'],
+  REJECTED: [],
+  HIDDEN: ['RESTORE'],
+};
+
+/** Where the list stands. */
+type Phase = 'loading' | 'failed' | 'ready';
+
+/** The message of a refusal: the console names each code; anything else is generic. */
+function failureText(texts: ModerationTexts, reason: ReviewsFailure) {
+  return reason in texts.errors
+    ? texts.errors[reason as keyof ModerationTexts['errors']]
+    : texts.errors.unknown;
+}
+
+/** The label of an action. */
+function actionLabel(
+  texts: ModerationTexts,
+  action: ModerationDecision['action']
+) {
+  const labels = {
+    APPROVE: texts.approve,
+    REJECT: texts.reject,
+    HIDE: texts.hide,
+    RESTORE: texts.restore,
+  };
+  return labels[action];
+}
+
+/** Props of {@link AdminReviewsConsole}. */
+interface AdminReviewsConsoleProps {
+  /** `account.reviews` texts. */
+  texts: Messages['account']['reviews'];
+  /** The word that introduces the example of a field. */
+  exampleLabel: string;
+}
+
+/**
+ * The moderation of the reviews (FC 094 F2, `reviews:moderate`): the queue by state, oldest first,
+ * where each review is approved, rejected with a reason of the closed catalog (a note only with
+ * «Otro motivo»), hidden or restored. The stars never decide anything here: the policy is the
+ * same for a one-star and a five-star review. The API judges each change and its refusal counts.
+ */
+export function AdminReviewsConsole({
+  texts,
+  exampleLabel,
+}: Readonly<AdminReviewsConsoleProps>) {
+  const base = useId();
+  const t = texts.moderation;
+  const [status, setStatus] = useState('PENDING');
+  const [items, setItems] = useState<AdminReview[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
+    null
+  );
+
+  const load = useCallback(async (state: string, after: string | null) => {
+    setPhase('loading');
+    const answer = await listReviewQueue({
+      ...(state === '' ? {} : { status: state }),
+      ...(after === null ? {} : { cursor: after }),
+    });
+    if (!answer.ok) {
+      setPhase('failed');
+      return;
+    }
+    const { items: page, nextCursor, hasMore } = answer.data;
+    setItems((current) => (after === null ? page : [...current, ...page]));
+    setCursor(hasMore ? nextCursor : null);
+    setPhase('ready');
+  }, []);
+
+  useEffect(() => {
+    void load(status, null);
+  }, [load, status]);
+
+  /** Applies one decision; the row leaves a filtered list once it no longer belongs to it. */
+  async function decide(review: AdminReview, decision: ModerationDecision) {
+    setBusy(true);
+    setMessage(null);
+    const answer = await moderateReview(review.id, decision);
+    setBusy(false);
+    if (!answer.ok) {
+      setMessage({ ok: false, text: failureText(t, answer.reason) });
+      return;
+    }
+    setRejecting(null);
+    setReason('');
+    setNote('');
+    setMessage({ ok: true, text: t.done });
+    setItems((current) =>
+      current.flatMap((row) => {
+        if (row.id !== review.id) return [row];
+        const moved = { ...row, status: answer.data.status };
+        return status === '' || status === moved.status ? [moved] : [];
+      })
+    );
+  }
+
+  function reject(event: SubmitEvent<HTMLFormElement>, review: AdminReview) {
+    event.preventDefault();
+    void decide(review, {
+      action: 'REJECT',
+      rejectionCode: reason,
+      ...(note.trim() === '' ? {} : { rejectionReason: note.trim() }),
+    });
+  }
+
+  return (
+    <section aria-labelledby={`${base}-title`} className="flex flex-col gap-4">
+      <h2 id={`${base}-title`} className="text-xl font-semibold">
+        {t.title}
+      </h2>
+      <p>{t.intro}</p>
+      <div className="max-w-xs">
+        <Field
+          id={`${base}-status`}
+          label={t.filterLabel}
+          {...t.fields.status}
+          exampleLabel={exampleLabel}
+        >
+          {(control) => (
+            <select
+              {...control}
+              className={CONTROL}
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">{t.filterAll}</option>
+              {STATUSES.map((name) => (
+                <option key={name} value={name}>
+                  {texts.statuses[name]}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </div>
+      {message && <p role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      {phase === 'loading' && <output>{t.loading}</output>}
+      {phase === 'failed' && (
+        <p role="alert">
+          {t.error}{' '}
+          <button
+            type="button"
+            onClick={() => void load(status, null)}
+            className="underline underline-offset-4"
+          >
+            {t.retry}
+          </button>
+        </p>
+      )}
+      {phase === 'ready' && items.length === 0 && <p>{t.empty}</p>}
+      <ul className="flex flex-col gap-4">
+        {items.map((review) => (
+          <li
+            key={review.id}
+            className="flex flex-col gap-2 rounded-xl border border-petroleo/15 bg-white/60 p-4"
+          >
+            <p className="text-sm text-petroleo/80">
+              {t.product}: {review.slug} · {t.author}: {review.displayName} ·{' '}
+              {texts.statuses[review.status]}
+            </p>
+            <p className="font-semibold">
+              {'★'.repeat(review.rating)}
+              {'☆'.repeat(5 - review.rating)} {review.title}
+            </p>
+            <p className="whitespace-pre-line">{review.body}</p>
+            {review.rejectionCode && (
+              <p className="text-sm">
+                {texts.reasonLead} {texts.reasons[review.rejectionCode]}
+                {review.rejectionReason ? ` — ${review.rejectionReason}` : ''}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {ACTIONS_OF[review.status].map((action) => (
+                <button
+                  key={action}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    action === 'REJECT'
+                      ? setRejecting(review.id)
+                      : void decide(review, { action })
+                  }
+                  className={ACTION}
+                >
+                  {actionLabel(t, action)}
+                </button>
+              ))}
+            </div>
+            {rejecting === review.id && (
+              <form
+                noValidate
+                onSubmit={(event) => reject(event, review)}
+                aria-label={t.reject}
+                className="flex max-w-xl flex-col gap-3"
+              >
+                <Field
+                  id={`${base}-reason-${review.id}`}
+                  label={t.reasonLabel}
+                  {...t.fields.reason}
+                  exampleLabel={exampleLabel}
+                >
+                  {(control) => (
+                    <select
+                      {...control}
+                      className={CONTROL}
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                    >
+                      <option value="">{t.reasonPlaceholder}</option>
+                      {REJECTION_CODES.map((code) => (
+                        <option key={code} value={code}>
+                          {texts.reasons[code]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+                {reason === 'OTHER' && (
+                  <Field
+                    id={`${base}-note-${review.id}`}
+                    label={t.noteLabel}
+                    {...t.fields.note}
+                    exampleLabel={exampleLabel}
+                  >
+                    {(control) => (
+                      <textarea
+                        {...control}
+                        className={`${CONTROL} py-2`}
+                        rows={2}
+                        maxLength={300}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
+                <div className="flex gap-3">
+                  <button type="submit" disabled={busy} className={ACTION}>
+                    {busy ? t.applying : t.confirmReject}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRejecting(null)}
+                    className={ACTION}
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      {cursor !== null && phase === 'ready' && (
+        <button
+          type="button"
+          onClick={() => void load(status, cursor)}
+          className={`${ACTION} self-start`}
+        >
+          {t.more}
+        </button>
+      )}
+    </section>
+  );
+}

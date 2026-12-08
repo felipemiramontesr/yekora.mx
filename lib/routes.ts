@@ -112,6 +112,17 @@ export function routeFor(page: Page, locale: Locale): string {
 }
 
 /**
+ * The review policy inside the terms and conditions (FC 094), the page a review links to.
+ *
+ * @param locale - Language of the page.
+ * @returns `/terminos/#politica-de-resenas` or `/en/terms/#review-policy`.
+ */
+export function reviewPolicyPath(locale: Locale): string {
+  const anchor = locale === 'en' ? 'review-policy' : 'politica-de-resenas';
+  return `${routeFor('terms', locale)}#${anchor}`;
+}
+
+/**
  * Which page a path belongs to, in either language, so the language switcher can open the
  * same page translated.
  *

@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Última actualización",
-    "updated": "28 de noviembre de 2026",
+    "updated": "7 de diciembre de 2026",
     "privacy": {
       "metaTitle": "Aviso de privacidad | YĒKORA",
       "title": "Aviso de privacidad y manejo de datos personales",
@@ -113,7 +113,8 @@
           "paragraphs": [
             "Si compras en el sitio, te pedimos tu nombre completo, correo electrónico, teléfono y dirección de entrega, y tu consentimiento expreso con una casilla antes de pagar. No te pedimos datos sensibles. Los datos de tu tarjeta o de tu cuenta los capturas directamente en la página de Stripe o de Mercado Pago y nunca llegan a YĒKORA.",
             "Al navegar, tu navegador envía datos técnicos (como la dirección IP y el tipo de navegador) que el servidor de alojamiento registra por seguridad. Además usamos cookies técnicas propias (de preferencias del navegador y, si inicias sesión, de sesión y seguridad de cuenta), descritas en la Política de cookies.",
-            "Si tienes una cuenta y decides guardar una tarjeta, Stripe, Inc. la conserva a tu nombre mediante tokenización; YĒKORA guarda solo un identificador opaco de tu cliente en Stripe y le consulta la marca, los últimos cuatro dígitos y el vencimiento únicamente para mostrártelos. YĒKORA no recibe, procesa ni conserva el número completo de tu tarjeta ni su código de seguridad."
+            "Si tienes una cuenta y decides guardar una tarjeta, Stripe, Inc. la conserva a tu nombre mediante tokenización; YĒKORA guarda solo un identificador opaco de tu cliente en Stripe y le consulta la marca, los últimos cuatro dígitos y el vencimiento únicamente para mostrártelos. YĒKORA no recibe, procesa ni conserva el número completo de tu tarjeta ni su código de seguridad.",
+            "Si publicas una reseña sobre un producto que compraste, mostramos únicamente tu nombre de pila e inicial de tu apellido junto con tu calificación y comentario; al cancelar tu cuenta, tus reseñas se anonimizan como «Cliente verificado»."
           ]
         },
         {
@@ -329,6 +330,15 @@
           "paragraphs": [
             "YĒKORA permite guardar como máximo una tarjeta por cuenta para agilizar tus compras futuras: al agregar una nueva, reemplaza a la anterior. La tienda no almacena datos de tu tarjeta ni tiene acceso al número completo ni al código de seguridad: los captura y conserva Stripe, Inc. y YĒKORA solo guarda el identificador opaco de tu cliente en Stripe.",
             "Stripe Link y las carteras digitales (Apple Pay y Google Pay) son servicios operados de forma independiente por Stripe, Inc. y por los fabricantes de los dispositivos. Eliminar o reemplazar tu tarjeta en YĒKORA no modifica ni elimina los métodos de pago guardados en tu perfil de Link ni en tu dispositivo, que debes administrar directamente en Link («Edit wallet») o en los ajustes de tu dispositivo."
+          ]
+        },
+        {
+          "title": "Política de reseñas de compra verificada",
+          "anchor": "politica-de-resenas",
+          "paragraphs": [
+            "En YĒKORA solo pueden publicar reseñas quienes hayan comprado y recibido el producto en un pedido entregado sin reembolso (una reseña por cuenta y producto; si lo compras nuevamente, puedes editar tu reseña existente). Cada reseña publicada lleva la etiqueta «Compra verificada» y muestra únicamente tu nombre de pila e inicial de tu apellido.",
+            "Todas las reseñas pasan por revisión previa antes de publicarse, sin importar si la calificación es alta o baja: nunca rechazamos una reseña por una calificación negativa. Solo rechazamos u ocultamos textos que contengan insultos, contenido discriminatorio, datos personales de terceros, enlaces externos, publicidad o comentarios ajenos al producto.",
+            "Puedes editar tu reseña dentro de los 30 días siguientes a su envío; al editarla volverá a revisión antes de publicarse nuevamente. Si cancelas tu cuenta, tus reseñas se anonimizan como «Cliente verificado» conservando únicamente la calificación y el texto sobre el producto."
           ]
         },
         {
@@ -590,6 +600,25 @@
     "offer": {
       "badge": "Oferta",
       "regularPrice": "Precio regular {price}"
+    },
+    "reviews": {
+      "title": "Reseñas de clientes",
+      "empty": "Este producto aún no tiene reseñas. Solo quienes lo compraron y lo recibieron pueden escribir una.",
+      "average": "{rating} de 5",
+      "countOne": "1 reseña",
+      "countMany": "{count} reseñas",
+      "stars": "{n} de 5 estrellas",
+      "verified": "Compra verificada",
+      "filterLabel": "Filtrar por calificación",
+      "filterAll": "Todas",
+      "filterOne": "1 estrella",
+      "filterMany": "{n} estrellas",
+      "showMore": "Ver más reseñas",
+      "loading": "Cargando reseñas…",
+      "error": "No pudimos cargar las reseñas. Inténtalo de nuevo.",
+      "retry": "Reintentar",
+      "noneForFilter": "No hay reseñas con esa calificación.",
+      "policyLink": "Consulta nuestra política de reseñas"
     }
   },
   "cart": {
@@ -1027,6 +1056,7 @@
       "breadcrumb": "Dónde estás en tu cuenta",
       "profile": "Mi información",
       "wishlist": "Lista de deseos",
+      "reviews": "Mis reseñas",
       "admin": "Administración",
       "security": "Seguridad",
       "privacy": "Privacidad",
@@ -2019,6 +2049,10 @@
         "campaigns": {
           "name": "Campañas de correo",
           "description": "Crea y envía campañas a clientes con consentimiento vigente y revisa SPF/DKIM/DMARC."
+        },
+        "reviews": {
+          "name": "Reseñas",
+          "description": "Modera las reseñas de compra verificada: aprueba, rechaza con motivo, oculta o restaura."
         }
       }
     },
@@ -3162,6 +3196,126 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
+      }
+    },
+    "reviews": {
+      "title": "Mis reseñas",
+      "intro": "Solo puedes reseñar productos que compraste y ya recibiste: una reseña por producto. Todas pasan por revisión antes de publicarse, con la calificación que les des.",
+      "loading": "Cargando tus reseñas…",
+      "error": "No pudimos cargar tus reseñas. Inténtalo de nuevo en un momento.",
+      "retry": "Reintentar",
+      "toReviewTitle": "Para reseñar",
+      "toReviewEmpty": "No tienes compras recibidas pendientes de reseñar.",
+      "order": "Pedido {order}",
+      "write": "Escribir reseña",
+      "yoursTitle": "Tus reseñas",
+      "yoursEmpty": "Aún no has escrito reseñas.",
+      "edit": "Editar",
+      "editableUntil": "Puedes editarla hasta el {date}.",
+      "editClosed": "Ya no puede editarse.",
+      "statuses": {
+        "PENDING": "En revisión",
+        "PUBLISHED": "Publicada",
+        "REJECTED": "Rechazada",
+        "HIDDEN": "Oculta"
+      },
+      "reasons": {
+        "SPAM": "Publicidad o spam",
+        "OFFENSIVE": "Insultos o contenido discriminatorio",
+        "PERSONAL_DATA": "Datos personales de terceros",
+        "OFF_TOPIC": "Comentarios ajenos al producto",
+        "OTHER": "Otro motivo"
+      },
+      "reasonLead": "Motivo:",
+      "form": {
+        "ratingLabel": "Calificación",
+        "ratingOption": "{n} de 5",
+        "ratingPlaceholder": "Elige",
+        "titleLabel": "Título",
+        "bodyLabel": "Tu opinión",
+        "counter": "{used} de {max}",
+        "submit": "Enviar reseña",
+        "saving": "Enviando…",
+        "cancel": "Cancelar",
+        "savedNew": "Gracias. Tu reseña quedó en revisión y se publica en cuanto la aprobemos.",
+        "savedEdit": "Listo. Tu reseña volvió a revisión y se publica en cuanto la aprobemos.",
+        "policyLink": "Consulta nuestra política de reseñas",
+        "plainHint": "Escribe solo texto: sin enlaces, direcciones web ni correos.",
+        "errors": {
+          "REVIEW_TEXT_LENGTH": "El título debe tener de 3 a 120 caracteres y tu opinión de 10 a 2000.",
+          "REVIEW_TEXT_NOT_PLAIN": "El texto no puede llevar enlaces, direcciones web, correos ni etiquetas.",
+          "REVIEW_PRODUCT_ALREADY_REVIEWED": "Ya reseñaste este producto. Puedes editar tu reseña.",
+          "REVIEW_ORDER_NOT_DELIVERED": "Ese pedido aún no se entrega.",
+          "REVIEW_LINE_REFUNDED": "Ese artículo se reembolsó y ya no se puede reseñar.",
+          "REVIEW_ORDER_NOT_OWNED": "No encontramos ese artículo en tus pedidos.",
+          "REVIEW_EDIT_WINDOW_CLOSED": "Ya pasaron los 30 días para editar esta reseña.",
+          "REVIEW_EDIT_NOT_ALLOWED": "Esta reseña ya no se puede editar.",
+          "BOT_CHALLENGE_FAILED": "No pudimos comprobar que eres una persona. Inténtalo de nuevo.",
+          "rate_limited": "Demasiados intentos. Espera un momento.",
+          "unknown": "No pudimos guardar tu reseña. Inténtalo de nuevo."
+        },
+        "fields": {
+          "rating": {
+            "description": "Elige de 1 a 5 estrellas.",
+            "example": "4 de 5"
+          },
+          "title": {
+            "description": "Resume tu opinión en pocas palabras, de 3 a 120 caracteres.",
+            "example": "Ligera y resistente"
+          },
+          "body": {
+            "description": "Cuenta cómo te fue con el producto, de 10 a 2000 caracteres.",
+            "example": "La usé en un trekking de tres días y aguantó muy bien."
+          }
+        },
+        "ratingRequired": "Elige una calificación de 1 a 5 estrellas."
+      },
+      "moderation": {
+        "title": "Moderación de reseñas",
+        "intro": "Revisa las reseñas por orden de llegada. Aprueba toda reseña de compra verificada que cumpla la política, sin importar su calificación.",
+        "filterLabel": "Estado",
+        "filterAll": "Todas",
+        "empty": "No hay reseñas con ese estado.",
+        "loading": "Cargando reseñas…",
+        "error": "No pudimos cargar la cola. Inténtalo de nuevo.",
+        "retry": "Reintentar",
+        "more": "Ver más",
+        "author": "Autor",
+        "product": "Producto",
+        "approve": "Aprobar",
+        "reject": "Rechazar",
+        "hide": "Ocultar",
+        "restore": "Restaurar",
+        "reasonLabel": "Motivo del rechazo",
+        "reasonPlaceholder": "Elige un motivo",
+        "noteLabel": "Explica el motivo",
+        "confirmReject": "Confirmar rechazo",
+        "cancel": "Cancelar",
+        "applying": "Aplicando…",
+        "done": "Listo.",
+        "errors": {
+          "REVIEW_INVALID_TRANSITION": "La reseña ya cambió de estado. Recarga la cola.",
+          "REVIEW_REASON_REQUIRED": "Elige un motivo; con «Otro motivo» escribe la explicación.",
+          "REVIEW_NOT_FOUND": "No encontramos la reseña.",
+          "REVIEW_MODERATION_FORBIDDEN": "Tu cuenta no puede moderar reseñas.",
+          "PERMISSION_DENIED": "Tu cuenta no puede moderar reseñas.",
+          "rate_limited": "Demasiados intentos. Espera un momento.",
+          "unknown": "No pudimos aplicar el cambio. Inténtalo de nuevo."
+        },
+        "fields": {
+          "reason": {
+            "description": "Elige el motivo de la política que aplica.",
+            "example": "Publicidad o spam"
+          },
+          "note": {
+            "description": "Solo con «Otro motivo»: explica en una frase por qué.",
+            "example": "Menciona a una persona por su nombre"
+          },
+          "status": {
+            "description": "Elige qué reseñas quieres ver.",
+            "example": "En revisión"
+          }
+        }
       }
     }
   },

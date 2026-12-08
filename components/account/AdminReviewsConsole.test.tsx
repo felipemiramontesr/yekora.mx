@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+/**
+ * FC 094 F2 evidence of the moderation console (T2.4): the queue by state, oldest first; each
+ * state offers only the actions the API's gate lets through; a rejection asks for a reason of the
+ * closed catalog and a note only with «Otro motivo»; a row leaves a filtered list when it changes
+ * state; refusals and failures are said and the stars never decide anything.
+ */
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getMessages } from '@/app/i18n';
+import * as client from '@/lib/api/reviewsClient';
+import { AdminReviewsConsole } from './AdminReviewsConsole';
+
+vi.mock('@/lib/api/reviewsClient');
+
+const api = vi.mocked(client);
+const { account } = getMessages('es-MX');
+const t = account.reviews;
+const m = t.moderation;
+const row = (
+  id: number,
+  status: 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'HIDDEN',
+  over: Partial<client.AdminReview> = {}
+): client.AdminReview => ({
+  id,
+  slug: 'tienda',
+  rating: 1,
+  title: `Título ${id}`,
+  body: `Opinión ${id}`,
+  displayName: 'Ana F.',
+  createdAt: '2026-12-01T10:00:00.000Z',
+  locale: 'es-MX',
+  status,
+  rejectionCode: null,
+  rejectionReason: null,
+  moderatedAt: null,
+  ...over,
+});
+const page = (
+  items: client.AdminReview[],
+  nextCursor: string | null = null
+) => ({
+  ok: true as const,
+  data: { items, nextCursor, hasMore: nextCursor !== null, limit: 10 },
+});
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const show = () =>
+  render(<AdminReviewsConsole texts={t} exampleLabel={account.exampleLabel} />);
+const card = (title: string) =>
+  screen.getByText(title).closest('li') as HTMLElement;
+
+describe('the queue', () => {
+  it('opens on the reviews waiting, oldest first, with what each state allows', async () => {
+    api.listReviewQueue.mockResolvedValue(
+      page([
+        row(1, 'PENDING'),
+        row(2, 'PUBLISHED'),
+        row(3, 'HIDDEN'),
+        row(4, 'REJECTED', {
+          rejectionCode: 'OTHER',
+          rejectionReason: 'Nombra a alguien',
+        }),
+        row(5, 'REJECTED', { rejectionCode: 'SPAM' }),
+      ])
+    );
+    show();
+    await screen.findByText('Opinión 1');
+    expect(api.listReviewQueue).toHaveBeenCalledWith({ status: 'PENDING' });
+    // A one-star review is judged like any other: the stars decide nothing here.
+    const labels = (title: string) =>
+      within(card(title))
+        .queryAllByRole('button')
+        .map((b) => b.textContent);
+    expect(labels('Opinión 1')).toEqual([m.approve, m.reject]);
+    expect(labels('Opinión 2')).toEqual([m.hide]);
+    expect(labels('Opinión 3')).toEqual([m.restore]);
+    expect(labels('Opinión 4')).toEqual([]);
+    expect(screen.getByText(/Nombra a alguien/)).toBeTruthy();
+  });
+
+  it('says it is empty, loads more by cursor and asks all states', async () => {
+    api.listReviewQueue.mockResolvedValueOnce(page([]));
+    show();
+    await screen.findByText(m.empty);
+    api.listReviewQueue.mockResolvedValueOnce(page([row(1, 'PENDING')], 'c1'));
+    fireEvent.change(screen.getByLabelText(m.filterLabel), {
+      target: { value: '' },
+    });
+    await screen.findByText('Opinión 1');
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith({});
+    api.listReviewQueue.mockResolvedValueOnce(page([row(2, 'PENDING')]));
+    fireEvent.click(screen.getByRole('button', { name: m.more }));
+    await screen.findByText('Opinión 2');
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(screen.getByText('Opinión 1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: m.more })).toBeNull();
+  });
+
+  it('says it could not load and retries', async () => {
+    api.listReviewQueue.mockResolvedValueOnce({ ok: false, reason: 'server' });
+    show();
+    await screen.findByText(m.error, { exact: false });
+    api.listReviewQueue.mockResolvedValueOnce(page([row(1, 'PENDING')]));
+    fireEvent.click(screen.getByRole('button', { name: m.retry }));
+    expect(await screen.findByText('Opinión 1')).toBeTruthy();
+  });
+});
+
+describe('deciding', () => {
+  it('approves, and the row leaves the list of waiting reviews', async () => {
+    api.listReviewQueue.mockResolvedValue(
+      page([row(1, 'PENDING'), row(2, 'PENDING')])
+    );
+    api.moderateReview.mockResolvedValue({
+      ok: true,
+      data: { id: 1, status: 'PUBLISHED' },
+    });
+    show();
+    await screen.findByText('Opinión 1');
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.approve })
+    );
+    await screen.findByText(m.done);
+    expect(api.moderateReview).toHaveBeenCalledWith(1, { action: 'APPROVE' });
+    expect(screen.queryByText('Opinión 1')).toBeNull();
+    expect(screen.getByText('Opinión 2')).toBeTruthy();
+  });
+
+  it('keeps the row, with its new state, when the list shows every state', async () => {
+    api.listReviewQueue.mockResolvedValue(page([row(2, 'PUBLISHED')]));
+    api.moderateReview.mockResolvedValue({
+      ok: true,
+      data: { id: 2, status: 'HIDDEN' },
+    });
+    show();
+    await screen.findByText('Opinión 2');
+    fireEvent.change(screen.getByLabelText(m.filterLabel), {
+      target: { value: '' },
+    });
+    await waitFor(() =>
+      expect(api.listReviewQueue).toHaveBeenLastCalledWith({})
+    );
+    fireEvent.click(
+      within(card('Opinión 2')).getByRole('button', { name: m.hide })
+    );
+    await screen.findByText(m.done);
+    expect(
+      within(card('Opinión 2')).getByRole('button', { name: m.restore })
+    ).toBeTruthy();
+  });
+
+  it('rejects with a reason of the catalog, and a note only for «Otro motivo»', async () => {
+    api.listReviewQueue.mockResolvedValue(page([row(1, 'PENDING')]));
+    api.moderateReview.mockResolvedValue({
+      ok: true,
+      data: { id: 1, status: 'REJECTED' },
+    });
+    show();
+    await screen.findByText('Opinión 1');
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.reject })
+    );
+    expect(screen.queryByLabelText(m.noteLabel)).toBeNull();
+    fireEvent.change(screen.getByLabelText(m.reasonLabel), {
+      target: { value: 'OTHER' },
+    });
+    fireEvent.change(screen.getByLabelText(m.noteLabel), {
+      target: { value: ' Nombra a alguien ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: m.confirmReject }));
+    await screen.findByText(m.done);
+    expect(api.moderateReview).toHaveBeenCalledWith(1, {
+      action: 'REJECT',
+      rejectionCode: 'OTHER',
+      rejectionReason: 'Nombra a alguien',
+    });
+  });
+
+  it('sends a reason alone without a note, and can close the form', async () => {
+    api.listReviewQueue.mockResolvedValue(page([row(1, 'PENDING')]));
+    api.moderateReview.mockResolvedValue({
+      ok: false,
+      reason: 'REVIEW_REASON_REQUIRED',
+    });
+    show();
+    await screen.findByText('Opinión 1');
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.reject })
+    );
+    fireEvent.click(screen.getByRole('button', { name: m.cancel }));
+    expect(screen.queryByLabelText(m.reasonLabel)).toBeNull();
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.reject })
+    );
+    fireEvent.change(screen.getByLabelText(m.reasonLabel), {
+      target: { value: 'SPAM' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: m.confirmReject }));
+    await screen.findByText(m.errors.REVIEW_REASON_REQUIRED);
+    expect(api.moderateReview).toHaveBeenCalledWith(1, {
+      action: 'REJECT',
+      rejectionCode: 'SPAM',
+    });
+    expect(screen.getByText('Opinión 1')).toBeTruthy();
+  });
+
+  it('says a refusal by its code and anything else in general terms', async () => {
+    api.listReviewQueue.mockResolvedValue(page([row(1, 'PENDING')]));
+    api.moderateReview.mockResolvedValueOnce({
+      ok: false,
+      reason: 'REVIEW_INVALID_TRANSITION',
+    });
+    show();
+    await screen.findByText('Opinión 1');
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.approve })
+    );
+    await screen.findByText(m.errors.REVIEW_INVALID_TRANSITION);
+    api.moderateReview.mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    fireEvent.click(
+      within(card('Opinión 1')).getByRole('button', { name: m.approve })
+    );
+    expect(await screen.findByText(m.errors.unknown)).toBeTruthy();
+  });
+});

@@ -84,6 +84,20 @@ describe('data and addresses path (FC 051)', () => {
   });
 });
 
+describe('reviews path (FC 094 F2)', () => {
+  it('reads and writes /resenas/ in both languages, with no order in it', () => {
+    for (const area of ['/cuenta/', '/en/account/']) {
+      expect(parseAccountPath(`${area}resenas/`, area)).toEqual({
+        tab: 'reviews',
+        orderNumber: null,
+      });
+      expect(accountPath(area, { tab: 'reviews', orderNumber: null })).toBe(
+        `${area}resenas/`
+      );
+    }
+  });
+});
+
 describe('wishlist path (FC 093 F2)', () => {
   it('reads and writes /deseos/ in both languages, with no order in it', () => {
     for (const area of ['/cuenta/', '/en/account/']) {
@@ -183,6 +197,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
   it('names one fixed segment for each tab but the orders, and the four tabs of the catalog', () => {
     expect(ACCOUNT_SEGMENTS).toEqual({
       wishlist: 'deseos',
+      reviews: 'resenas',
       profile: 'datos',
       'payment-methods': 'metodos-pago',
       admin: 'administracion',

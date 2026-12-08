@@ -9,6 +9,7 @@ import { breadcrumbLd, productLd } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { AddToCartButton } from '../cart/AddToCartButton';
 import { LiveProductPrice } from '../catalog/OfferPrice';
+import { ProductReviews } from '../catalog/ProductReviews';
 import { ProductVisual } from '../catalog/ProductVisual';
 import { StockAlertButton } from '../catalog/StockAlertButton';
 import { WishlistButton } from '../catalog/WishlistButton';
@@ -161,6 +162,13 @@ export function ProductView({
           </p>
         </div>
       </div>
+      {/* FC 094: the reviews the snapshot holds are drawn here, so the JSON-LD above is true. */}
+      <ProductReviews
+        slug={product.slug}
+        locale={locale}
+        texts={catalog.reviews}
+        summary={product.reviewSummary}
+      />
     </article>
   );
 }

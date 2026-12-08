@@ -4,6 +4,13 @@ import type { Messages } from '@/app/i18n';
 /** Keys of `legal` that hold a full document (title + sections). */
 type LegalDocumentKey = 'privacy' | 'cookies' | 'terms' | 'shipping';
 
+/** A section of a legal document; one with an `anchor` can be linked to (`#politica-de-resenas`). */
+interface LegalSection {
+  title: string;
+  paragraphs: readonly string[];
+  anchor?: string;
+}
+
 /** Props of {@link LegalDocument}. */
 interface LegalDocumentProps {
   /** The localized `legal` dictionary; supplies the "last updated" label and date. */
@@ -35,8 +42,8 @@ export function LegalDocument({
       <p className="mt-3 text-sm text-petroleo/80">
         {legal.updatedLabel}: {legal.updated}
       </p>
-      {document.sections.map((section) => (
-        <section key={section.title} className="mt-10">
+      {(document.sections as readonly LegalSection[]).map((section) => (
+        <section key={section.title} id={section.anchor} className="mt-10">
           <h2 className="text-2xl font-semibold">{section.title}</h2>
           {section.paragraphs.map((paragraph) => (
             <p key={paragraph} className="mt-3 leading-relaxed">

@@ -131,6 +131,16 @@ const AccountWishlist = dynamic<{
   ssr: false,
 });
 
+/** «Mis reseñas» of the account, and the moderation queue for who may (FC 094), in its own chunk. */
+const AccountReviews = dynamic<{
+  texts: Messages['account']['reviews'];
+  exampleLabel: string;
+  locale: Locale;
+  canModerate: boolean;
+}>(() => import('./AccountReviews').then((module) => module.AccountReviews), {
+  ssr: false,
+});
+
 /** «Privacidad» of the account, in its own chunk (FC 080). */
 const AccountPrivacy = dynamic<{
   messages: Messages['account'];
@@ -704,6 +714,14 @@ function Dashboard({
       )}
       {tab === 'wishlist' && (
         <AccountWishlist texts={texts.account.wishlist} locale={locale} />
+      )}
+      {tab === 'reviews' && (
+        <AccountReviews
+          texts={texts.account.reviews}
+          exampleLabel={texts.account.exampleLabel}
+          locale={locale}
+          canModerate={canOpen(user, 'moderation')}
+        />
       )}
       {tab === 'security' && (
         <AccountSecurity messages={texts.account} locale={locale} user={user} />

@@ -16,6 +16,8 @@ import type { MeResponse } from './authTypes';
 type AccountSection =
   | 'orders'
   | 'wishlist'
+  | 'reviews'
+  | 'moderation'
   | 'profile'
   | 'payment-methods'
   | 'admin'
@@ -55,6 +57,9 @@ const CRM_PERMISSION = 'crm:read';
 /** The permission that opens the e-mail campaigns (FC 088). */
 const CAMPAIGNS_PERMISSION = 'campaigns:read';
 
+/** The permission that opens the moderation of the reviews (FC 094). */
+const REVIEWS_PERMISSION = 'reviews:moderate';
+
 /** The permission that opens the board of returns (FC 073). */
 const RETURNS_PERMISSION = 'returns:view';
 
@@ -77,6 +82,8 @@ type Who = Pick<MeResponse, 'roles' | 'permissions'>;
 const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   orders: () => true,
   wishlist: () => true,
+  reviews: () => true,
+  moderation: (user) => user.permissions.includes(REVIEWS_PERMISSION),
   profile: () => true,
   'payment-methods': () => true,
   fiscal: () => true,
@@ -93,6 +100,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
     ACCESS.pricing(user) ||
     ACCESS.crm(user) ||
     ACCESS.campaigns(user) ||
+    ACCESS.moderation(user) ||
     ACCESS.pos(user),
   panel: (user) => user.permissions.includes(PANEL_PERMISSION),
   catalog: (user) => user.permissions.includes(CATALOG_PERMISSION),
@@ -159,7 +167,8 @@ export interface AdminCard {
     | 'inventory'
     | 'pricing'
     | 'crm'
-    | 'campaigns';
+    | 'campaigns'
+    | 'reviews';
   /** The console it opens. */
   tab:
     | 'panel'
@@ -172,6 +181,7 @@ export interface AdminCard {
     | 'pricing'
     | 'crm'
     | 'campaigns'
+    | 'reviews'
     | 'pos';
   /** No card opens a tab of its console: «Productos» opens the centre of the catalog (FC 078). */
   section: null;
@@ -205,6 +215,12 @@ const CARDS: readonly (AdminCard & { grantedBy: AccountSection })[] = [
     grantedBy: 'invoicing',
   },
   { key: 'users', tab: 'users', section: null, grantedBy: 'users' },
+  {
+    key: 'reviews',
+    tab: 'reviews',
+    section: null,
+    grantedBy: 'moderation',
+  },
 ];
 
 /**

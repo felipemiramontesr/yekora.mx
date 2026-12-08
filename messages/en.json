@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Last updated",
-    "updated": "November 28, 2026",
+    "updated": "December 7, 2026",
     "privacy": {
       "metaTitle": "Privacy notice | YĒKORA",
       "title": "Privacy notice and personal data handling",
@@ -113,7 +113,8 @@
           "paragraphs": [
             "If you buy on the site, we ask for your full name, email, phone and delivery address, and for your express consent with a checkbox before paying. We do not ask for sensitive data. You enter your card or account details directly on the Stripe or Mercado Pago page, and they never reach YĒKORA.",
             "When you browse, your browser sends technical data (such as your IP address and browser type) that the hosting server logs for security. We also use first-party technical cookies (for browser preferences and, if you sign in, for account session and security), described in the Cookie policy.",
-            "If you have an account and choose to save a card, Stripe, Inc. keeps it in your name through tokenization; YĒKORA stores only an opaque identifier of your customer at Stripe and asks it for the brand, the last four digits and the expiry solely to show them to you. YĒKORA does not receive, process or keep your full card number or its security code."
+            "If you have an account and choose to save a card, Stripe, Inc. keeps it in your name through tokenization; YĒKORA stores only an opaque identifier of your customer at Stripe and asks it for the brand, the last four digits and the expiry solely to show them to you. YĒKORA does not receive, process or keep your full card number or its security code.",
+            "If you publish a review for a product you purchased, we display only your first name and last initial alongside your rating and commentary; if you cancel your account, your reviews are anonymized as “Verified buyer”."
           ]
         },
         {
@@ -329,6 +330,15 @@
           "paragraphs": [
             "YĒKORA lets you save at most one card per account to speed up your future purchases: adding a new one replaces the previous one. The store does not store your card details or have access to the full number or the security code: Stripe, Inc. captures and keeps them, and YĒKORA only keeps the opaque identifier of your customer at Stripe.",
             "Stripe Link and digital wallets (Apple Pay and Google Pay) are services operated independently by Stripe, Inc. and by device manufacturers. Removing or replacing your card at YĒKORA does not modify or delete the payment methods saved in your Link profile or on your device, which you must manage directly in Link (“Edit wallet”) or in your device’s settings."
+          ]
+        },
+        {
+          "title": "Verified purchase review policy",
+          "anchor": "review-policy",
+          "paragraphs": [
+            "At YĒKORA, only customers who purchased and received a product in a delivered, non-refunded order may submit a review (one review per account and product; if you purchase it again, you may edit your existing review). Every published review carries the “Verified purchase” badge and displays only your first name and last initial.",
+            "All reviews go through pre-publication moderation regardless of rating: we never reject a review for a low star rating. We only reject or hide content that contains insults, discriminatory language, personal data of third parties, external links, spam or comments unrelated to the product.",
+            "You may edit your review within 30 days of submission; edited reviews return to moderation before being published again. If you cancel your account, your reviews are anonymized as “Verified buyer”, keeping only the rating and product commentary."
           ]
         },
         {
@@ -590,6 +600,25 @@
     "offer": {
       "badge": "Sale",
       "regularPrice": "Regular price {price}"
+    },
+    "reviews": {
+      "title": "Customer reviews",
+      "empty": "This product has no reviews yet. Only customers who bought and received it can write one.",
+      "average": "{rating} out of 5",
+      "countOne": "1 review",
+      "countMany": "{count} reviews",
+      "stars": "{n} out of 5 stars",
+      "verified": "Verified purchase",
+      "filterLabel": "Filter by rating",
+      "filterAll": "All",
+      "filterOne": "1 star",
+      "filterMany": "{n} stars",
+      "showMore": "Show more reviews",
+      "loading": "Loading reviews…",
+      "error": "We could not load the reviews. Please try again.",
+      "retry": "Try again",
+      "noneForFilter": "There are no reviews with that rating.",
+      "policyLink": "Read our review policy"
     }
   },
   "cart": {
@@ -1027,6 +1056,7 @@
       "breadcrumb": "Where you are in your account",
       "profile": "My information",
       "wishlist": "Wishlist",
+      "reviews": "My reviews",
       "admin": "Administration",
       "security": "Security",
       "privacy": "Privacy",
@@ -2019,6 +2049,10 @@
         "campaigns": {
           "name": "Email campaigns",
           "description": "Create and send campaigns to opted-in customers and check SPF/DKIM/DMARC."
+        },
+        "reviews": {
+          "name": "Reviews",
+          "description": "Moderate verified-purchase reviews: approve, reject with a reason, hide or restore."
         }
       }
     },
@@ -3162,6 +3196,126 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again."
+      }
+    },
+    "reviews": {
+      "title": "My reviews",
+      "intro": "You can only review products you bought and already received: one review per product. All of them are checked before they are published, whatever rating you give.",
+      "loading": "Loading your reviews…",
+      "error": "We could not load your reviews. Please try again in a moment.",
+      "retry": "Try again",
+      "toReviewTitle": "To review",
+      "toReviewEmpty": "You have no received purchases waiting for a review.",
+      "order": "Order {order}",
+      "write": "Write a review",
+      "yoursTitle": "Your reviews",
+      "yoursEmpty": "You have not written any reviews yet.",
+      "edit": "Edit",
+      "editableUntil": "You can edit it until {date}.",
+      "editClosed": "It can no longer be edited.",
+      "statuses": {
+        "PENDING": "Under review",
+        "PUBLISHED": "Published",
+        "REJECTED": "Rejected",
+        "HIDDEN": "Hidden"
+      },
+      "reasons": {
+        "SPAM": "Advertising or spam",
+        "OFFENSIVE": "Insults or discriminatory content",
+        "PERSONAL_DATA": "Personal data of third parties",
+        "OFF_TOPIC": "Comments unrelated to the product",
+        "OTHER": "Other reason"
+      },
+      "reasonLead": "Reason:",
+      "form": {
+        "ratingLabel": "Rating",
+        "ratingOption": "{n} out of 5",
+        "ratingPlaceholder": "Choose",
+        "titleLabel": "Title",
+        "bodyLabel": "Your opinion",
+        "counter": "{used} of {max}",
+        "submit": "Send review",
+        "saving": "Sending…",
+        "cancel": "Cancel",
+        "savedNew": "Thank you. Your review is under review and will be published as soon as we approve it.",
+        "savedEdit": "Done. Your review went back to review and will be published as soon as we approve it.",
+        "policyLink": "Read our review policy",
+        "plainHint": "Write plain text only: no links, web addresses or e-mails.",
+        "errors": {
+          "REVIEW_TEXT_LENGTH": "The title must be 3 to 120 characters and your opinion 10 to 2000.",
+          "REVIEW_TEXT_NOT_PLAIN": "The text cannot contain links, web addresses, e-mails or tags.",
+          "REVIEW_PRODUCT_ALREADY_REVIEWED": "You already reviewed this product. You can edit your review.",
+          "REVIEW_ORDER_NOT_DELIVERED": "That order has not been delivered yet.",
+          "REVIEW_LINE_REFUNDED": "That item was refunded and can no longer be reviewed.",
+          "REVIEW_ORDER_NOT_OWNED": "We could not find that item in your orders.",
+          "REVIEW_EDIT_WINDOW_CLOSED": "The 30 days to edit this review have passed.",
+          "REVIEW_EDIT_NOT_ALLOWED": "This review can no longer be edited.",
+          "BOT_CHALLENGE_FAILED": "We could not check that you are a person. Please try again.",
+          "rate_limited": "Too many attempts. Please wait a moment.",
+          "unknown": "We could not save your review. Please try again."
+        },
+        "fields": {
+          "rating": {
+            "description": "Choose from 1 to 5 stars.",
+            "example": "4 out of 5"
+          },
+          "title": {
+            "description": "Sum up your opinion in a few words, 3 to 120 characters.",
+            "example": "Light and sturdy"
+          },
+          "body": {
+            "description": "Tell us how the product worked for you, 10 to 2000 characters.",
+            "example": "I used it on a three-day trek and it held up very well."
+          }
+        },
+        "ratingRequired": "Choose a rating from 1 to 5 stars."
+      },
+      "moderation": {
+        "title": "Review moderation",
+        "intro": "Check reviews in order of arrival. Approve every verified-purchase review that follows the policy, whatever its rating.",
+        "filterLabel": "Status",
+        "filterAll": "All",
+        "empty": "There are no reviews with that status.",
+        "loading": "Loading reviews…",
+        "error": "We could not load the queue. Please try again.",
+        "retry": "Try again",
+        "more": "Show more",
+        "author": "Author",
+        "product": "Product",
+        "approve": "Approve",
+        "reject": "Reject",
+        "hide": "Hide",
+        "restore": "Restore",
+        "reasonLabel": "Reason for rejection",
+        "reasonPlaceholder": "Choose a reason",
+        "noteLabel": "Explain the reason",
+        "confirmReject": "Confirm rejection",
+        "cancel": "Cancel",
+        "applying": "Applying…",
+        "done": "Done.",
+        "errors": {
+          "REVIEW_INVALID_TRANSITION": "The review already changed state. Reload the queue.",
+          "REVIEW_REASON_REQUIRED": "Choose a reason; with “Other reason” write the explanation.",
+          "REVIEW_NOT_FOUND": "We could not find the review.",
+          "REVIEW_MODERATION_FORBIDDEN": "Your account cannot moderate reviews.",
+          "PERMISSION_DENIED": "Your account cannot moderate reviews.",
+          "rate_limited": "Too many attempts. Please wait a moment.",
+          "unknown": "We could not apply the change. Please try again."
+        },
+        "fields": {
+          "reason": {
+            "description": "Choose the reason of the policy that applies.",
+            "example": "Advertising or spam"
+          },
+          "note": {
+            "description": "Only with “Other reason”: explain in one sentence why.",
+            "example": "It names a private person"
+          },
+          "status": {
+            "description": "Choose which reviews you want to see.",
+            "example": "Under review"
+          }
+        }
       }
     }
   },

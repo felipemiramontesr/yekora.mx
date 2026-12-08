@@ -10,6 +10,7 @@ import {
   Megaphone,
   RotateCcw,
   ScanBarcode,
+  Star,
   ShieldCheck,
   Truck,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   pricing: BadgePercent,
   crm: Contact,
   campaigns: Megaphone,
+  reviews: Star,
 };
 
 /** The view a card opens. */

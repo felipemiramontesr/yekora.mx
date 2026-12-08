@@ -107,4 +107,40 @@ describe('ProductView', () => {
     expect(html).toContain('href="/catalogo/"');
     expect(html).not.toContain('USD');
   });
+
+  it('states the rating and the reviews in the JSON-LD only with the same ones on the page (FC 094 T1.3 V)', () => {
+    const reviewSummary = {
+      averageRating: 4.5,
+      reviewCount: 4,
+      recentReviews: [
+        {
+          id: 3,
+          rating: 5,
+          title: 'Light and sturdy',
+          body: 'Held up on a three-day trek.',
+          displayName: 'Ana F.',
+          verified: true as const,
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+    };
+    const show = (product: typeof harness) =>
+      renderToStaticMarkup(
+        <ProductView
+          locale="en"
+          product={product}
+          exchangeRate={snapshot.exchangeRate}
+        />
+      );
+    const rated = show({ ...harness, reviewSummary });
+    const ld = rated.slice(rated.indexOf('"aggregateRating"'));
+    expect(ld).toContain('"ratingValue":4.5');
+    expect(ld).toContain('"reviewCount":4');
+    expect(rated).toContain('4.5 out of 5');
+    expect(rated).toContain('4 reviews');
+    expect(rated.match(/Held up on a three-day trek\./g)).toHaveLength(2);
+    const plain = show({ ...harness, reviewSummary: undefined });
+    expect(plain).not.toContain('aggregateRating');
+    expect(plain).toContain('This product has no reviews yet');
+  });
 });
