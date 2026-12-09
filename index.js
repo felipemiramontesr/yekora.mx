@@ -113443,7 +113443,7 @@ function checkPayment(payment2, total) {
   });
 }
 async function insertOrder(tx, input2) {
-  const { sale, lines, secrets, now } = input2;
+  const { sale, lines, secrets, mode: mode2, now } = input2;
   const orderNumber = newOrderNumber(now);
   const sum = (pick2) => lines.reduce((total2, line) => total2 + pick2(line), 0);
   const total = sum((line) => line.total);
@@ -113452,7 +113452,7 @@ async function insertOrder(tx, input2) {
   const email3 = sale.customerEmail ?? COUNTER_EMAIL;
   const seal = (field, value) => encryptPii(secrets.piiKey, orderNumber, field, value);
   const inserted = await tx.query(
-    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       orderNumber,
       METHOD_IDS[sale.payment.method],
@@ -113473,6 +113473,7 @@ async function insertOrder(tx, input2) {
       now,
       now,
       now,
+      mode2 === "sandbox" ? 1 : 0,
       input2.shiftId,
       input2.cashier,
       cash ? sale.payment.tenderedMxnCents : null,
@@ -113487,7 +113488,7 @@ async function insertOrder(tx, input2) {
   return { id, orderNumber, total, change };
 }
 async function sellAtCounter(tx, sale, context) {
-  const { actor, secrets, now } = context;
+  const { actor, secrets, mode: mode2, now } = context;
   const [shift] = await tx.query(
     "SELECT id FROM pos_shifts WHERE status = 'OPEN' FOR UPDATE"
   );
@@ -113502,6 +113503,7 @@ async function sellAtCounter(tx, sale, context) {
     shiftId: Number(shift.id),
     cashier: actor.userId,
     secrets,
+    mode: mode2,
     now
   });
   await tx.query(
@@ -113874,6 +113876,7 @@ function registerPosRoutes(app, deps) {
         const outcome = await sellAtCounter(tx, body, {
           actor,
           secrets,
+          mode: deps.mode,
           now: deps.now()
         });
         if (typeof outcome === "string") return refusalOf5(outcome);
@@ -133975,7 +133978,8 @@ async function buildApp(deps) {
   registerPosRoutes(app, {
     db: deps.db,
     now,
-    checkout: deps.config.payments.checkout
+    checkout: deps.config.payments.checkout,
+    mode: deps.config.payments.mode
   });
   registerAdminPaymentRoutes(app, {
     db: deps.db,
@@ -134378,7 +134382,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "f42c8932e21e4aa6c066c92e5a23f8d600e2716f" : void 0;
+var sha = true ? "a64a748c616e44a8da938d858f9dd0b7383249e6" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
