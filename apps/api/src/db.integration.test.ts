@@ -178,6 +178,7 @@ import {
   createTag,
   listCustomers,
   listTags,
+  metricsOf,
   patchTag,
   readCustomer,
   unassignTag,
@@ -2967,6 +2968,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     });
     const board = await listReturns(db, {
       status: 'REQUESTED',
+      includeBlocked: false,
       limit: 50,
       cursor: null,
     });
@@ -2974,7 +2976,14 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     const boardOneByOne = await walk<
       (typeof board.items)[number],
       { t: string; i: number }
-    >((cursor) => listReturns(db, { status: 'REQUESTED', limit: 1, cursor }));
+    >((cursor) =>
+      listReturns(db, {
+        status: 'REQUESTED',
+        includeBlocked: false,
+        limit: 1,
+        cursor,
+      })
+    );
     expect(boardOneByOne.map((row) => row.id)).toEqual(
       board.items.map((row) => row.id)
     );
@@ -3499,6 +3508,7 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     const queue = await listInvoiceRequests(db, fiscal.piiKey, {
       status: 'PENDING',
       search: sale.orderNumber,
+      includeBlocked: false,
       limit: 50,
       cursor: null,
     });
@@ -3527,10 +3537,16 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
         })
       );
     expect(await send(filed.id)).toMatchObject({ status: 'COMPLETED' });
-    const kept = await readInvoiceFile(db, sale.orderNumber, 'xml', null);
+    const kept = await readInvoiceFile(
+      db,
+      sale.orderNumber,
+      'xml',
+      null,
+      false
+    );
     expect(kept?.data.toString()).toBe(document);
     expect(
-      await readInvoiceFile(db, sale.orderNumber, 'pdf', cashier)
+      await readInvoiceFile(db, sale.orderNumber, 'pdf', cashier, false)
     ).toBeNull();
     await db.transaction((tx) =>
       closeInvoiceRequest(tx, filed.id, {
@@ -3540,7 +3556,9 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
         actor: actor077,
       })
     );
-    expect(await readInvoiceFile(db, sale.orderNumber, 'pdf', null)).toBeNull();
+    expect(
+      await readInvoiceFile(db, sale.orderNumber, 'pdf', null, false)
+    ).toBeNull();
     // A new request is possible, and the folio of the cancelled one is never taken again.
     const again = await ask();
     if (typeof again === 'string') throw new Error(again);
@@ -4365,6 +4383,7 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     const returnId = (prepared as { returnId: number }).returnId;
     const board = await listReturns(db, {
       status: 'PREPARED',
+      includeBlocked: false,
       limit: 100,
       cursor: null,
     });
@@ -5364,22 +5383,25 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
   /** The rows this block seeds must not outlive it: the other suites read whole tables. */
   afterAll(async () => {
     await db.query(
-      "DELETE i FROM order_return_items i JOIN order_returns r ON r.id = i.return_id JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE i FROM order_return_items i JOIN order_returns r ON r.id = i.return_id JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
-      "DELETE r FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE r FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
-      "DELETE r FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE i FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
-      "DELETE i FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE r FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE o.order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
-      "DELETE e FROM outbox_events e JOIN orders o ON o.id = JSON_VALUE(e.payload, '$.orderId') WHERE o.order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE i FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
-      "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-RET0000%'"
+      "DELETE e FROM outbox_events e JOIN orders o ON o.id = JSON_VALUE(e.payload, '$.orderId') WHERE o.order_number LIKE 'YEK-2026-RET0%'"
+    );
+    await db.query(
+      "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-RET0%'"
     );
     await db.query(
       'DELETE FROM pos_cash_movements WHERE shift_id IN (SELECT id FROM pos_shifts WHERE cashier_user_id = ?)',
@@ -5445,7 +5467,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       user_id: string | null;
       blocked: number;
     }>(
-      "SELECT order_number, user_id, blocked_at IS NOT NULL AS blocked FROM orders WHERE order_number LIKE 'YEK-2026-RET0000%' ORDER BY order_number"
+      "SELECT order_number, user_id, blocked_at IS NOT NULL AS blocked FROM orders WHERE order_number LIKE 'YEK-2026-RET0%' ORDER BY order_number"
     );
     // The panel does not list the blocked order, unless it asks for it; the guest order stays.
     const panel = async (includeBlocked: boolean) =>
@@ -5688,5 +5710,89 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ORDERS_RETENTION_PURGED'"
     );
     expect(Number(n)).toBe(1);
+  });
+
+  it('leaves a blocked order out of the returns board, the invoice queue and files, the customer metrics and the counter receipt unless the gate let the reading in (FC 096 T2.2)', async () => {
+    const number = 'YEK-2026-RET00090';
+    const sealKey = Buffer.alloc(32, 1);
+    const orderId = await order(
+      number,
+      'DELIVERED',
+      '2026-05-01 12:00:00',
+      CHECKER
+    );
+    await db.query(
+      "INSERT INTO order_returns (order_id, reason) VALUES (?, 'DEFECT')",
+      [orderId]
+    );
+    const requested = await db.query(
+      "INSERT INTO invoice_requests (order_id, rfc, legal_name_enc, tax_system, postal_code_enc, cfdi_use, email_for_invoice_enc, email_for_invoice_hmac, status) VALUES (?, 'XAXX010101000', ?, '616', ?, 'G03', ?, SHA2('inv96', 256), 'COMPLETED')",
+      [
+        orderId,
+        encryptPii(sealKey, number, 'fiscal_legal_name', 'Prueba SA'),
+        encryptPii(sealKey, number, 'fiscal_postal_code', '06600'),
+        encryptPii(sealKey, number, 'invoice_email', 'f@example.test'),
+      ]
+    );
+    await db.query(
+      "INSERT INTO order_invoices (invoice_request_id, order_id, uuid, rfc_issuer, rfc_receiver, total_cents, stamped_at, xml_filename, xml_data, xml_sha256, pdf_filename, pdf_data, pdf_sha256, uploaded_by_user_id) VALUES (?, ?, '66666666-2222-3333-4444-555555555555', 'XAXX010101000', 'XAXX010101000', 1000, NOW(), 'g.xml', 'x', SHA2('x', 256), 'g.pdf', 'p', SHA2('p', 256), ?)",
+      [(requested as unknown as { insertId: number }).insertId, orderId, CLERK]
+    );
+    const pos = await order(
+      'YEK-2026-RET00091',
+      'DELIVERED',
+      '2026-05-02 12:00:00',
+      null
+    );
+    await db.query("UPDATE orders SET channel = 'pos' WHERE id = ?", [pos]);
+    const seen = async (includeBlocked: boolean) => ({
+      board: (
+        await listReturns(db, {
+          status: null,
+          includeBlocked,
+          limit: 100,
+          cursor: null,
+        })
+      ).items.some((item) => item.orderNumber === number),
+      queue: (
+        await listInvoiceRequests(db, sealKey, {
+          search: number,
+          includeBlocked,
+          limit: 50,
+          cursor: null,
+        })
+      ).items.some((item) => item.orderNumber === number),
+      file:
+        (await readInvoiceFile(db, number, 'xml', null, includeBlocked)) !==
+        null,
+      orders: (await metricsOf(db, [CHECKER])).get(CHECKER)?.orderCount ?? 0,
+      receipt: (await posReceipt(db, 'YEK-2026-RET00091', 58)) !== null,
+    });
+    expect(await seen(false)).toEqual({
+      board: true,
+      queue: true,
+      file: true,
+      orders: 1,
+      receipt: true,
+    });
+    await db.query(
+      'UPDATE orders SET blocked_at = UTC_TIMESTAMP() WHERE id IN (?, ?)',
+      [orderId, pos]
+    );
+    expect(await seen(false)).toEqual({
+      board: false,
+      queue: false,
+      file: false,
+      orders: 0,
+      receipt: false,
+    });
+    // The gate lets the three staff readings in; the metrics and the receipt have no way in.
+    expect(await seen(true)).toEqual({
+      board: true,
+      queue: true,
+      file: true,
+      orders: 0,
+      receipt: false,
+    });
   });
 });

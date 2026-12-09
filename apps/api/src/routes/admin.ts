@@ -14,8 +14,7 @@
  *
  * @module
  */
-import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import {
   adminOrderQuery,
   adminOrdersQuery,
@@ -26,14 +25,12 @@ import { paymentsHealthSchema } from '../../../../lib/account/paymentsHealthType
 import type { PaymentsConfig } from '../config';
 import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
-import { evaluateBlockedOrderAccess } from '../lib/retentionGates';
-import { recordAudit } from '../services/audit';
+import { judgeBlockedAccess } from '../services/blockedAccess';
 import { type CheckoutDeps, expireOverdueOrders } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
 import { listOrders } from '../services/orderReads';
 import { noteProbeFailure } from '../services/paymentAlerts';
 import { readPaymentsHealth } from '../services/paymentsHealth';
-import type { SessionUser } from '../services/identity';
 import { lookUpOrder } from './orders';
 
 /** Dependencies of the panel routes. */
@@ -46,57 +43,6 @@ interface AdminDeps {
   processors: CheckoutDeps['processors'];
   /** `PAYMENTS_MODE` of this environment. */
   mode: PaymentsConfig['mode'];
-}
-
-/** What each refusal of the blocked-order gate (T1.2) answers; whoever may not read says nothing more. */
-const BLOCKED_REFUSALS = {
-  BLOCKED_ACCESS_FORBIDDEN: [403, 'Not allowed'],
-  BLOCKED_ORDER_HIDDEN: [404, 'Not found'],
-  BLOCKED_ACCESS_REASON_REQUIRED: [400, 'A legal reason is required'],
-} as const;
-
-/**
- * Judges a request that wants to read blocked orders (T1.2) and, when it may, traces it.
- *
- * @param deps - Database and clock.
- * @param request - The request, whose session names the reader.
- * @param asked - What it sent: the flag and the reason.
- * @param entityId - `*` for a list, the order number for one order.
- * @returns Null when the reading is allowed and traced, or the refusal to send.
- */
-async function judgeBlockedAccess(
-  deps: Pick<AdminDeps, 'db'>,
-  request: FastifyRequest,
-  asked: { includeBlocked?: '1'; accessReason?: string },
-  entityId: string
-): Promise<readonly [number, string, string] | null> {
-  const user = request.user as SessionUser;
-  const verdict = evaluateBlockedOrderAccess({
-    hasRetentionPerm: user.permissions.includes('orders:retention'),
-    includeBlocked: asked.includeBlocked === '1',
-    accessReason: asked.accessReason,
-  });
-  if (!verdict.allowed) {
-    const [status, title] =
-      BLOCKED_REFUSALS[verdict.code as keyof typeof BLOCKED_REFUSALS];
-    return [status, title, verdict.code];
-  }
-  const reason = (asked.accessReason as string).trim();
-  await recordAudit(deps.db, {
-    userId: user.userId,
-    action: 'BLOCKED_ORDER_ACCESSED',
-    entityType: 'orders',
-    entityId,
-    before: null,
-    // The reason is free text and may carry a name: the log keeps only that one was given, how long
-    // it was and its fingerprint, which proves what was said if it is ever disputed.
-    after: {
-      reasonLength: reason.length,
-      reasonSha256: createHash('sha256').update(reason).digest('hex'),
-    },
-    ip: request.ip,
-  });
-  return null;
 }
 
 /**
@@ -125,7 +71,7 @@ export function registerAdminRoutes(
     const wantsBlocked = query.filters.includeBlocked === '1';
     if (wantsBlocked) {
       const refused = await judgeBlockedAccess(
-        deps,
+        deps.db,
         request,
         query.filters,
         '*'
@@ -193,7 +139,7 @@ export function registerAdminRoutes(
     if (found.blocked) {
       // A blocked order answers as one that does not exist to anyone who may not read it.
       const refused = await judgeBlockedAccess(
-        deps,
+        deps.db,
         request,
         asked.data,
         orderNumber

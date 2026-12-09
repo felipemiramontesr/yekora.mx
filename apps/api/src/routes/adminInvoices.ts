@@ -10,6 +10,8 @@
  * @module
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { blockedAccessFields } from '../../../../lib/account/retentionTypes';
 import {
   invoiceClosedSchema,
   invoiceCloseRequestSchema,
@@ -18,6 +20,7 @@ import {
   invoiceUploadRequestSchema,
 } from '../../../../lib/account/invoiceTypes';
 import { problem } from '../lib/problem';
+import { judgeBlockedReading } from '../services/blockedAccess';
 import { recordAudit } from '../services/audit';
 import type { Db, Transactional } from '../services/db';
 import { checkIdempotencyKey } from '../services/idempotency';
@@ -44,6 +47,9 @@ interface AdminInvoiceDeps {
   fiscalRfc: string | null;
 }
 
+/** The reading of a blocked order's file, asked for explicitly with its legal reason. */
+const blockedQuery = z.strictObject(blockedAccessFields);
+
 const FILE_TYPES = { xml: 'application/xml', pdf: 'application/pdf' } as const;
 type FileKind = keyof typeof FILE_TYPES;
 
@@ -65,8 +71,28 @@ async function sendFile(
   const { order_number: orderNumber } = request.params as {
     order_number: string;
   };
+  // The buyer's own files never carry a block (their orders keep the account); the staff reads a
+  // blocked order's only through the gate (FC 096 T1.1).
+  const asked = ownerId === null ? blockedQuery.safeParse(request.query) : null;
+  if (asked !== null && !asked.success) return invalid(reply);
+  const reading =
+    asked === null
+      ? { include: false, refused: null }
+      : await judgeBlockedReading(
+          deps.db,
+          request,
+          (asked as { data: object }).data,
+          orderNumber
+        );
+  if (reading.refused !== null) return refuse(reply, ...reading.refused);
   const file = ORDER_NUMBER.test(orderNumber)
-    ? await readInvoiceFile(deps.db, orderNumber, kind, ownerId)
+    ? await readInvoiceFile(
+        deps.db,
+        orderNumber,
+        kind,
+        ownerId,
+        reading.include
+      )
     : null;
   if (file === null) {
     return refuse(reply, 404, 'Not found', 'INVOICE_NOT_FOUND');

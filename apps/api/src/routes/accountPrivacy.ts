@@ -35,6 +35,7 @@ import {
   type PrivacyAccount,
   readPreferences,
   savePreferences,
+  summarizeBlockedOrders,
 } from '../services/accountPrivacy';
 import { recordAudit } from '../services/audit';
 import { encryptTotpSecret } from '../services/authCrypto';
@@ -276,6 +277,8 @@ async function applyCancellation(
   await assertEligible(tx, request);
   await assertConfirmed(tx, deps, userId, account, asked);
   const { totpKey } = deps.auth as AuthSecrets;
+  // LFPDPPP art. 24: the mail says what stays blocked and until when, read before the account goes.
+  const blocked = await summarizeBlockedOrders(tx, userId);
   // The account will be gone when the mail leaves: the address travels sealed in the queue.
   await enqueueMail(tx, {
     type: 'ACCOUNT_CANCELLED',
@@ -288,6 +291,7 @@ async function applyCancellation(
       )
     ),
     locale: account.preferred_locale,
+    ...blocked,
   });
   await audit(tx, request, 'ACCOUNT_CANCELLED_ARCO', {
     reason: 'ARCO_CANCELLATION',

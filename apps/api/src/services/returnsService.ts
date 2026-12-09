@@ -311,6 +311,8 @@ export async function listReturns(
   db: Db,
   filter: {
     status: ReturnView['status'] | null;
+    /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
+    includeBlocked: boolean;
     limit: number;
     cursor: { t: string; i: number } | null;
   }
@@ -318,8 +320,17 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
-    [filter.status, filter.status, at, at, at, id, filter.limit + 1]
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    [
+      filter.status,
+      filter.status,
+      filter.includeBlocked ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      filter.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, (row) => ({
     t: new Date(row.created_at).toISOString(),

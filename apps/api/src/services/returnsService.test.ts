@@ -399,6 +399,7 @@ describe('listReturns', () => {
     );
     const board = await listReturns(db, {
       status: null,
+      includeBlocked: false,
       limit: 50,
       cursor: null,
     });
@@ -432,6 +433,7 @@ describe('listReturns', () => {
     );
     const board = await listReturns(db, {
       status: 'PREPARED',
+      includeBlocked: false,
       limit: 50,
       cursor: null,
     });
@@ -453,6 +455,7 @@ describe('listReturns', () => {
     expect(log[0].params).toEqual([
       'PREPARED',
       'PREPARED',
+      0,
       null,
       null,
       null,
@@ -466,6 +469,7 @@ describe('listReturns', () => {
     const { db, log } = fakeDb(scenario({ rows }));
     const board = await listReturns(db, {
       status: null,
+      includeBlocked: false,
       limit: 2,
       cursor: null,
     });
@@ -478,6 +482,7 @@ describe('listReturns', () => {
     ).toEqual({ t: NOW.toISOString(), i: 6 });
     await listReturns(db, {
       status: null,
+      includeBlocked: false,
       limit: 2,
       cursor: { t: NOW.toISOString(), i: 6 },
     });
@@ -492,7 +497,12 @@ describe('listReturns', () => {
   it('answers an empty board without asking for lines', async () => {
     const { db, log } = fakeDb(scenario({ rows: [] }));
     await expect(
-      listReturns(db, { status: null, limit: 50, cursor: null })
+      listReturns(db, {
+        status: null,
+        includeBlocked: false,
+        limit: 50,
+        cursor: null,
+      })
     ).resolves.toEqual({
       items: [],
       nextCursor: null,

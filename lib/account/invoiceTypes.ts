@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage } from './cursorPage';
+import { blockedAccessFields } from './retentionTypes';
 import { customerSchema } from '../checkout/checkoutTypes';
 import { capitalsSchema, fiscalDataShape } from './fiscalTypes';
 
@@ -49,6 +50,7 @@ export const invoiceQueueQuery = z.strictObject({
   status: status.optional(),
   /** An order number or an RFC, exactly. */
   search: z.string().trim().toUpperCase().min(1).max(20).optional(),
+  ...blockedAccessFields,
   ...cursorFields(100),
 });
 

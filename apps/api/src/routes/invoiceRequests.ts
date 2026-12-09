@@ -26,6 +26,7 @@ import {
 } from '../../../../lib/account/invoiceTypes';
 import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem } from '../lib/problem';
+import { judgeBlockedReading } from '../services/blockedAccess';
 import type { Db, Transactional } from '../services/db';
 import { checkIdempotencyKey } from '../services/idempotency';
 import type { SessionUser } from '../services/identity';
@@ -167,9 +168,19 @@ export function registerInvoiceRequestRoutes(
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     if (deps.secrets === null) return unavailable(reply);
+    const reading = await judgeBlockedReading(
+      deps.db,
+      request,
+      query.filters,
+      '*'
+    );
+    if (reading.refused !== null) {
+      return refuse(reply, ...reading.refused);
+    }
     return invoiceQueueSchema.parse(
       await listInvoiceRequests(deps.db, deps.secrets.piiKey, {
         status: query.filters.status,
+        includeBlocked: reading.include,
         search: query.filters.search,
         limit: query.limit,
         cursor: query.cursor,

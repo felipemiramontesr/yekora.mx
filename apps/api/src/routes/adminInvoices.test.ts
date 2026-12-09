@@ -20,15 +20,23 @@ const UUID = '6F1C2A3B-4D5E-4F60-8A9B-0C1D2E3F4A5B';
 
 const BUYER = 'a0000000-0000-4000-8000-000000000003';
 const OWNER = 'a0000000-0000-4000-8000-000000000001';
+const KEEPER = 'a0000000-0000-4000-8000-000000000005';
 const TOKENS = new Map([
   [tokenHash('b'.repeat(43)), BUYER],
   [tokenHash('w'.repeat(43)), OWNER],
+  [tokenHash('k'.repeat(43)), KEEPER],
 ]);
 const session = (letter: string) =>
   `__Host-yekora_session=${letter.repeat(43)}`;
 const PERMISSIONS: Record<string, string[]> = {
   [BUYER]: ['account:self'],
   [OWNER]: ['account:self', 'invoices:read', 'invoices:upload'],
+  [KEEPER]: [
+    'account:self',
+    'invoices:read',
+    'invoices:upload',
+    'orders:retention',
+  ],
 };
 
 const store = {
@@ -404,10 +412,33 @@ describe('downloading the files (FC 077 T2.1)', () => {
       );
       expect(answer.headers['cache-control']).toBe('private, no-store');
       expect(answer.headers['x-content-type-options']).toBe('nosniff');
-      expect(store.fileParams.slice(3)).toEqual([ownerId, ownerId]);
+      expect(store.fileParams.slice(3)).toEqual([ownerId, ownerId, 0]);
       expect(audited()).toEqual(['INVOICE_DOWNLOADED']);
     }
   );
+
+  it('serves the file of a blocked order only through the gate, and traces the reading without the words (FC 096 T1.1)', async () => {
+    store.file = FILE;
+    const url = `/v1/admin/invoices/${NUMBER}/download/xml`;
+    const base = `${url}?includeBlocked=1`;
+    expect((await send('GET', base, { who: 'w' })).statusCode).toBe(403);
+    expect((await send('GET', base, { who: 'k' })).statusCode).toBe(400);
+    expect((await send('GET', `${url}?x=1`, { who: 'k' })).statusCode).toBe(
+      400
+    );
+    expect(audited()).toEqual([]);
+    const granted = await send(
+      'GET',
+      `${base}&accessReason=${encodeURIComponent('requerimiento SAT 123')}`,
+      { who: 'k' }
+    );
+    expect(granted.statusCode).toBe(200);
+    expect(store.fileParams.slice(3)).toEqual([null, null, 1]);
+    expect(store.writes.map((entry) => entry.params[1])).toContain(
+      'BLOCKED_ORDER_ACCESSED'
+    );
+    expect(JSON.stringify(store.writes)).not.toContain('SAT');
+  });
 
   it('answers 404 without an invoice or for a wrong number, and 403 to a buyer on the staff route', async () => {
     const own = `/v1/account/orders/${NUMBER}/invoice/pdf`;

@@ -79,11 +79,11 @@ export async function metricsOf(
       gross: number | string;
       last_order_at: Date;
     }>(
-      `SELECT user_id, COUNT(*) AS order_count, SUM(total_mxn_cents) AS gross, MAX(created_at) AS last_order_at FROM orders WHERE user_id IN (?) AND is_test = 0 AND status_id IN (2, 7, 8, 9) GROUP BY user_id`,
+      `SELECT user_id, COUNT(*) AS order_count, SUM(total_mxn_cents) AS gross, MAX(created_at) AS last_order_at FROM orders WHERE user_id IN (?) AND blocked_at IS NULL AND is_test = 0 AND status_id IN (2, 7, 8, 9) GROUP BY user_id`,
       [ids]
     ),
     db.query<{ user_id: string; refunded: number | string }>(
-      `SELECT o.user_id, SUM(r.refund_mxn_cents) AS refunded FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id IN (?) AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED' GROUP BY o.user_id`,
+      `SELECT o.user_id, SUM(r.refund_mxn_cents) AS refunded FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id IN (?) AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED' GROUP BY o.user_id`,
       [ids]
     ),
   ]);
@@ -247,7 +247,7 @@ export async function readCustomer(
       is_test: number;
       created_at: Date;
     }>(
-      'SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT 20',
+      'SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? AND o.blocked_at IS NULL ORDER BY o.created_at DESC, o.id DESC LIMIT 20',
       [id]
     ),
     db.query<{

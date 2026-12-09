@@ -52,6 +52,12 @@ export type MailEvent = (
       userId: string;
       /** `v1:` ciphertext of `{ email, name }`, bound to the id of the account that is gone. */
       contact: string;
+      /**
+       * How many orders the cancellation blocked and the day their term ends (FC 096, LFPDPPP art.
+       * 24). A mail queued before this field existed carries neither.
+       */
+      blockedOrdersCount?: number;
+      blockedUntilIso?: string | null;
     }
   | {
       /** The 15-minute link of «¿Olvidaste tu contraseña?» (FC 042 T1.1). */

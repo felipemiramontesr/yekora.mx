@@ -44,7 +44,13 @@ const ROLE_OF: Record<string, string> = {
   [SELLER]: 'staff_orders',
 };
 const PERMISSIONS: Record<string, string[]> = {
-  owner: ['account:self', 'returns:view', 'returns:prepare', 'returns:confirm'],
+  owner: [
+    'account:self',
+    'returns:view',
+    'returns:prepare',
+    'returns:confirm',
+    'orders:retention',
+  ],
   admin: ['account:self', 'returns:view', 'returns:prepare', 'returns:confirm'],
   staff_orders: ['account:self', 'returns:view', 'returns:prepare'],
   customer: ['account:self'],
@@ -408,6 +414,31 @@ describe('GET /v1/admin/returns', () => {
       expect(bad.statusCode).toBe(400);
       expect(bad.json().detail).toBe(code);
     }
+  });
+
+  it('keeps blocked orders out unless the owner asks with a legal reason, and traces it without the words (FC 096 T1.1, T2.2)', async () => {
+    const reason = 'requerimiento SAT oficio 123';
+    const base = '/v1/admin/returns?includeBlocked=1';
+    const forbidden = await send('GET', base, { who: 's' });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().detail).toBe('BLOCKED_ACCESS_FORBIDDEN');
+    const noReason = await send('GET', base, { who: 'w' });
+    expect(noReason.statusCode).toBe(400);
+    expect(noReason.json().detail).toBe('BLOCKED_ACCESS_REASON_REQUIRED');
+    expect(store.audit.flat()).not.toContain('BLOCKED_ORDER_ACCESSED');
+    const granted = await send(
+      'GET',
+      `${base}&accessReason=${encodeURIComponent(reason)}`,
+      { who: 'w' }
+    );
+    expect(granted.statusCode).toBe(200);
+    const trace = JSON.stringify(store.audit);
+    expect(trace).toContain('BLOCKED_ORDER_ACCESSED');
+    expect(trace).toContain('reasonSha256');
+    expect(trace).not.toContain('SAT');
+    store.audit = [];
+    expect((await send('GET', '/v1/admin/returns')).statusCode).toBe(200);
+    expect(store.audit.flat()).not.toContain('BLOCKED_ORDER_ACCESSED');
   });
 
   it('is closed to a buyer, a session without authenticator and no session', async () => {

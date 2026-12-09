@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeRetentionDeadline,
   evaluateBlockedOrderAccess,
+  evaluateCancelBlockedNotice,
   evaluateOrderPurgeEligibility,
   isTerminalOrderStatus,
   retentionCutoff,
@@ -172,4 +173,20 @@ describe('the terminal statuses (FC 095 T1.1 C)', () => {
       expect(isTerminalOrderStatus(id)).toBe(false);
     }
   });
+});
+
+describe('CancelBlockedNoticeGate (FC 096 T1.2)', () => {
+  it.each([
+    [3, true, 'CANCEL_NOTICE_WITH_BLOCKED_PERIOD'],
+    [1, true, 'CANCEL_NOTICE_WITH_BLOCKED_PERIOD'],
+    [0, false, 'CANCEL_NOTICE_NO_ORDERS'],
+  ])(
+    'with %i blocked orders: period in the mail is %s (%s)',
+    (blockedOrdersCount, withBlockedPeriod, code) => {
+      expect(evaluateCancelBlockedNotice({ blockedOrdersCount })).toEqual({
+        withBlockedPeriod,
+        code,
+      });
+    }
+  );
 });

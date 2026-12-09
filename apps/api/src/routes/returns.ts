@@ -30,6 +30,7 @@ import {
 import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import type { ProcessorCode } from '../services/checkout';
+import { judgeBlockedReading } from '../services/blockedAccess';
 import type { Db, Transactional } from '../services/db';
 import type { SessionUser } from '../services/identity';
 import {
@@ -139,8 +140,18 @@ export function registerReturnRoutes(
       cursor: timeCursorSchema,
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    const reading = await judgeBlockedReading(
+      deps.db,
+      request,
+      query.filters,
+      '*'
+    );
+    if (reading.refused !== null) {
+      return refuse(reply, ...reading.refused);
+    }
     return listReturns(deps.db, {
       status: query.filters.status ?? null,
+      includeBlocked: reading.include,
       limit: query.limit,
       cursor: query.cursor,
     });

@@ -237,6 +237,8 @@ export async function listInvoiceRequests(
   filter: {
     status?: string;
     search?: string;
+    /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
+    includeBlocked: boolean;
     limit: number;
     cursor: { t: string; i: number } | null;
   }
@@ -246,8 +248,20 @@ export async function listInvoiceRequests(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const found = await db.query<QueueRow>(
-    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
-    [status, status, search, search, search, at, at, at, id, filter.limit + 1]
+    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
+    [
+      status,
+      status,
+      search,
+      search,
+      search,
+      filter.includeBlocked ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      filter.limit + 1,
+    ]
   );
   const { rows, ...rest } = pageOf(found, filter.limit, (row) => ({
     t: new Date(row.requested_at).toISOString(),

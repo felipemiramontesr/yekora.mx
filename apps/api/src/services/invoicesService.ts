@@ -262,17 +262,19 @@ interface InvoiceFile {
  * @param orderNumber - The order.
  * @param kind - Which of the two files.
  * @param ownerId - The buyer who asks, or null for the staff.
+ * @param includeBlocked - Staff with a granted reading of blocked orders (FC 096).
  * @returns The file, or null when the order has no active invoice or is someone else's (A01).
  */
 export async function readInvoiceFile(
   db: Db,
   orderNumber: string,
   kind: 'xml' | 'pdf',
-  ownerId: string | null
+  ownerId: string | null,
+  includeBlocked: boolean
 ): Promise<InvoiceFile | null> {
   const [row] = await db.query<InvoiceFile>(
-    "SELECT IF(? = 'xml', i.xml_filename, i.pdf_filename) AS filename, IF(? = 'xml', i.xml_data, i.pdf_data) AS data FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? AND i.status = 'ACTIVE' AND (? IS NULL OR o.user_id = ?)",
-    [kind, kind, orderNumber, ownerId, ownerId]
+    "SELECT IF(? = 'xml', i.xml_filename, i.pdf_filename) AS filename, IF(? = 'xml', i.xml_data, i.pdf_data) AS data FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? AND i.status = 'ACTIVE' AND (? IS NULL OR o.user_id = ?) AND (? = 1 OR o.blocked_at IS NULL)",
+    [kind, kind, orderNumber, ownerId, ownerId, includeBlocked ? 1 : 0]
   );
   return row ?? null;
 }

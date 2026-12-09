@@ -109,6 +109,21 @@ export async function recordAudit(
 }
 
 /**
+ * The query as the trail keeps it: the legal reason of a reading of blocked orders is free text
+ * and may carry a name, so it is replaced before anything is written (FC 095 T2.3, FC 096 T2.2);
+ * the reading itself is traced apart with its length and fingerprint only.
+ *
+ * @param query - The parsed query string.
+ * @returns The same query with `accessReason` redacted.
+ */
+function withoutFreeText(query: unknown): unknown {
+  const asked = query as Record<string, unknown>;
+  return asked.accessReason === undefined
+    ? asked
+    : { ...asked, accessReason: REDACTED };
+}
+
+/**
  * The audit interceptor: an `onResponse` hook that records every answered request a signed-in
  * user made under `/v1/admin` (T2.5a), after the answer has left, so the trail never slows the
  * panel. A failed write is logged, never shown to the client.
@@ -128,7 +143,10 @@ export function auditTrail(db: Db): onResponseAsyncHookHandler {
         entityType: route.split('/')[3],
         entityId: params[0] ?? '*',
         before: null,
-        after: { query: request.query, status: reply.statusCode },
+        after: {
+          query: withoutFreeText(request.query),
+          status: reply.statusCode,
+        },
         ip: request.ip,
       });
     } catch (error) {

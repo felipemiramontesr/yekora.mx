@@ -46,6 +46,8 @@ const store = {
   deleted: [] as string[],
   /** What a cancellation did to the account's rows, in order (FC 094). */
   trail: [] as string[],
+  /** When each order of the account was placed (FC 096). */
+  placed: [] as Date[],
   queued: [] as { type: string; payload: Record<string, string> }[],
   audit: [] as { action: string; after: string | null }[],
   fail: '',
@@ -238,6 +240,10 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     ],
   ],
   [
+    'SELECT created_at FROM orders WHERE user_id',
+    () => store.placed.map((created_at) => ({ created_at })),
+  ],
+  [
     'UPDATE orders SET blocked_at',
     (p) => {
       store.trail.push(`block ${p[0] as string}`);
@@ -348,6 +354,7 @@ beforeEach(() => {
     customer: null,
     deleted: [],
     trail: [],
+    placed: [],
     queued: [],
     audit: [],
     fail: '',
@@ -554,12 +561,30 @@ describe('cancelling the account (FC 080 T1.3a, T1.3b, T2.1, T2.2, T2.6)', () =>
     expect(
       JSON.parse(decryptTotpSecret(KEY, ANA, payload.contact).toString())
     ).toEqual({ email: 'ana@example.test', name: 'Ana Prueba' });
+    expect(payload).toMatchObject({
+      blockedOrdersCount: 0,
+      blockedUntilIso: null,
+    });
     expect(store.audit).toEqual([
       {
         action: 'ACCOUNT_CANCELLED_ARCO',
         after: JSON.stringify({ reason: 'ARCO_CANCELLATION' }),
       },
     ]);
+  });
+
+  it('tells the mail how many orders are blocked and when the last term ends (FC 096 T2.3)', async () => {
+    store.placed = [
+      new Date('2019-03-01T10:00:00Z'),
+      new Date('2026-11-01T10:00:00Z'),
+    ];
+    await cancel();
+    const [{ payload }] = store.queued;
+    // The newest order of 2026 ends on the 1st of May 2037, midnight in Mexico City.
+    expect(payload).toMatchObject({
+      blockedOrdersCount: 2,
+      blockedUntilIso: '2037-05-01T06:00:00.000Z',
+    });
   });
 
   it('queues forgetting the customer at Stripe, if the account has one', async () => {

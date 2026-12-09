@@ -111,6 +111,16 @@ describe('GET /v1/orders/:order_number', () => {
     });
   });
 
+  it('never reads a blocked order, token or not: the statement itself leaves it out (FC 096 T2.2)', async () => {
+    const { db, sql } = orderDb();
+    await makeApp(db);
+    await read();
+    const reading = sql.find(({ text }) =>
+      text.startsWith('SELECT o.order_number')
+    );
+    expect(reading?.text).toContain('o.blocked_at IS NULL');
+  });
+
   it('reports when a paid order was paid', async () => {
     await makeApp(orderDb(new Date('2026-10-21T19:10:00Z')).db);
     expect((await read()).json()).toMatchObject({

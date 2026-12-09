@@ -18747,6 +18747,24 @@
             }
           },
           {
+            "name": "includeBlocked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "accessReason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 240
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -20056,6 +20074,24 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 20
+            }
+          },
+          {
+            "name": "includeBlocked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "accessReason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 240
             }
           },
           {

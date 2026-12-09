@@ -1209,7 +1209,7 @@ describe('the mail of an invoice (FC 077 T2.6)', () => {
 
 describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
   const GONE = 'f0000000-0000-4000-8000-00000000000a';
-  const cancelled = (locale: string) =>
+  const cancelled = (locale: string, blocked: object = {}) =>
     row(1, {
       event_type: 'ACCOUNT_CANCELLED',
       payload: JSON.stringify({
@@ -1222,6 +1222,7 @@ describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
           )
         ),
         locale,
+        ...blocked,
       }),
     });
 
@@ -1242,6 +1243,42 @@ describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
       expect(sql.filter(({ text }) => text.startsWith('SELECT email'))).toEqual(
         []
       );
+    }
+  );
+
+  it.each([
+    [
+      'es-MX',
+      { blockedOrdersCount: 2, blockedUntilIso: '2037-05-01T06:00:00.000Z' },
+      'hasta el 1 de mayo de 2037',
+    ],
+    [
+      'en',
+      { blockedOrdersCount: 2, blockedUntilIso: '2037-05-01T06:00:00.000Z' },
+      'until May 1, 2037',
+    ],
+    [
+      'es-MX',
+      { blockedOrdersCount: 0, blockedUntilIso: null },
+      'No tenías pedidos',
+    ],
+    [
+      'en',
+      { blockedOrdersCount: 0, blockedUntilIso: null },
+      'You had no orders',
+    ],
+    ['es-MX', {}, 'durante diez años'],
+    ['en', {}, 'for ten years'],
+  ])(
+    'tells the holder what is blocked and until when in %s (FC 096 T2.3): %j',
+    async (locale, blocked, words) => {
+      const { db } = outboxDb([[cancelled(locale, blocked)]], { users: false });
+      const { outbox, send } = dispatcher(db);
+      outbox.kick();
+      await outbox.drain();
+      const [message] = send.mock.calls[0];
+      expect(message.text).toContain(words);
+      expect(message.text).not.toContain('obligación fiscal');
     }
   );
 

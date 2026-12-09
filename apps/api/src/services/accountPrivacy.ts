@@ -16,6 +16,7 @@ import type {
 } from '../../../../lib/account/privacyTypes';
 import { listAddresses } from './accountAddresses';
 import { listDevices, listSessions } from './accountSecurity';
+import { computeRetentionDeadline } from '../lib/retentionGates';
 import { decryptPii } from './checkoutCrypto';
 import type { Db, TxQuery } from './db';
 import { listStockAlerts, listWishlist } from './engagement';
@@ -374,6 +375,41 @@ export async function pendingOperations(
     hasActiveOrders: Number(row.orders) === 1,
     hasOpenReturns: Number(row.returns) === 1,
     hasPendingInvoices: Number(row.invoices) === 1,
+  };
+}
+
+/** What the cancellation mail says is blocked (FC 096, LFPDPPP art. 24). */
+interface BlockedSummary {
+  /** How many orders of the account the cancellation blocks. */
+  blockedOrdersCount: number;
+  /** When the last of those terms ends, or null when there is nothing to block. */
+  blockedUntilIso: string | null;
+}
+
+/**
+ * Counts the orders the cancellation is about to block and finds the day the last of their terms
+ * ends. It reads them while they still name their owner, before the account goes.
+ *
+ * @param tx - Transaction.
+ * @param userId - The account.
+ * @returns The count and the latest deadline (ISO), null without orders.
+ */
+export async function summarizeBlockedOrders(
+  tx: TxQuery,
+  userId: string
+): Promise<BlockedSummary> {
+  const rows = await tx.query<{ created_at: Date }>(
+    'SELECT created_at FROM orders WHERE user_id = ?',
+    [userId]
+  );
+  const latest = Math.max(
+    ...rows.map((row) =>
+      computeRetentionDeadline(new Date(row.created_at)).getTime()
+    )
+  );
+  return {
+    blockedOrdersCount: rows.length,
+    blockedUntilIso: rows.length === 0 ? null : new Date(latest).toISOString(),
   };
 }
 

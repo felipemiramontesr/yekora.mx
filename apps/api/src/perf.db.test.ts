@@ -276,10 +276,19 @@ const ROUTES: Route[] = [
       listAdminProducts(probe, { limit: LIMIT, cursor })
   ),
   route('GET /v1/admin/returns', 5, (probe, cursor: Cursor | null) =>
-    listReturns(probe, { status: null, limit: LIMIT, cursor })
+    listReturns(probe, {
+      status: null,
+      includeBlocked: false,
+      limit: LIMIT,
+      cursor,
+    })
   ),
   route('GET /v1/admin/invoices/requests', 5, (probe, cursor: Cursor | null) =>
-    listInvoiceRequests(probe, PII_KEY, { limit: LIMIT, cursor })
+    listInvoiceRequests(probe, PII_KEY, {
+      includeBlocked: false,
+      limit: LIMIT,
+      cursor,
+    })
   ),
   // FC 085 T2.5: the offers and the coupons of the pricing console.
   route('GET /v1/admin/pricing/promotions', 3, (probe, cursor: Cursor | null) =>

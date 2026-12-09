@@ -23,6 +23,7 @@
 import nodemailer from 'nodemailer';
 import { retryDelaySeconds } from '../../../../scripts/lib/outboxValidation';
 import type { MailConfig } from '../config';
+import { evaluateCancelBlockedNotice } from '../lib/retentionGates';
 import { decryptTotpSecret } from './authCrypto';
 import { decryptPii } from './checkoutCrypto';
 import { issueStockAlertToken, issueUnsubscribeToken } from './campaignTokens';
@@ -934,26 +935,62 @@ async function renderInvoice(
   };
 }
 
-/** The words of the mail that confirms a cancelled account (FC 080). */
+/** The day a blocked term ends, written as the holder reads it: in Mexico City, in their language. */
+function blockedUntilLabel(iso: string, locale: 'es-MX' | 'en'): string {
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-MX', {
+    timeZone: 'America/Mexico_City',
+    dateStyle: 'long',
+  }).format(new Date(iso));
+}
+
+/**
+ * What the cancellation mail says about the orders (FC 096, LFPDPPP art. 24): that they are
+ * blocked, why, and until when, or that there was nothing to block. A mail queued before the
+ * count existed names the legal term instead of a date.
+ */
+const CANCELLATION_BLOCKED = {
+  'es-MX': (event: CancellationEvent): string => {
+    if (event.blockedOrdersCount === undefined)
+      return 'Tus pedidos y facturas anteriores quedan bloqueados, sin cuenta: nadie los ve en el día a día y solo se conservan por obligación legal durante diez años, conforme al Código de Comercio.';
+    return evaluateCancelBlockedNotice({
+      blockedOrdersCount: event.blockedOrdersCount,
+    }).withBlockedPeriod
+      ? `Tus pedidos y facturas anteriores quedan bloqueados, sin cuenta: nadie los ve en el día a día y solo se conservan por obligación legal (Código de Comercio) hasta el ${blockedUntilLabel(event.blockedUntilIso as string, 'es-MX')}, cuando se suprimen definitivamente, salvo que haya una devolución, reseña o controversia abierta.`
+      : 'No tenías pedidos, así que no hay nada bloqueado.';
+  },
+  en: (event: CancellationEvent): string => {
+    if (event.blockedOrdersCount === undefined)
+      return 'Your past orders and invoices are now blocked, without an account: nobody sees them day to day and they are kept only as the law requires, for ten years under the Commercial Code.';
+    return evaluateCancelBlockedNotice({
+      blockedOrdersCount: event.blockedOrdersCount,
+    }).withBlockedPeriod
+      ? `Your past orders and invoices are now blocked, without an account: nobody sees them day to day and they are kept only as the law requires (Commercial Code) until ${blockedUntilLabel(event.blockedUntilIso as string, 'en')}, when they are permanently deleted, unless a return, review or dispute is still open.`
+      : 'You had no orders, so there is nothing blocked.';
+  },
+} as const;
+
+/** The words of the mail that confirms a cancelled account (FC 080, FC 096). */
 const CANCELLATION_COPY = {
-  'es-MX': (name: string): Copy => ({
+  'es-MX': (name: string, event: CancellationEvent): Copy => ({
     subject: 'Tu cuenta de YĒKORA se canceló',
     content: {
       heading: 'Cuenta cancelada',
       paragraphs: [
         `Hola, ${name}. Cancelamos tu cuenta como lo pediste.`,
-        'Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados. Tus pedidos y facturas anteriores se conservan sellados, sin cuenta, por obligación fiscal.',
+        'Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados.',
+        CANCELLATION_BLOCKED['es-MX'](event),
       ],
       notice: `Si no fuiste tú, escríbenos de inmediato a ${SUPPORT_EMAIL}.`,
     },
   }),
-  en: (name: string): Copy => ({
+  en: (name: string, event: CancellationEvent): Copy => ({
     subject: 'Your YĒKORA account was cancelled',
     content: {
       heading: 'Account cancelled',
       paragraphs: [
         `Hello, ${name}. We cancelled your account as you asked.`,
-        'We deleted your sign-in data, your addresses, your preferences and your saved tax data. Your past orders and invoices are kept sealed, without an account, as the tax law requires.',
+        'We deleted your sign-in data, your addresses, your preferences and your saved tax data.',
+        CANCELLATION_BLOCKED.en(event),
       ],
       notice: `If this was not you, write to ${SUPPORT_EMAIL} right away.`,
     },
@@ -969,7 +1006,7 @@ function renderCancellation(
     decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
   ) as { email: string; name: string };
   const locale = pickMailLocale(event.locale);
-  const { subject, content } = CANCELLATION_COPY[locale](name);
+  const { subject, content } = CANCELLATION_COPY[locale](name, event);
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
   return { to: email, subject, text, html };

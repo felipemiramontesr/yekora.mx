@@ -21,15 +21,23 @@ const NUMBER = 'YEK-2026-AB12CD34';
 
 const BUYER = 'a0000000-0000-4000-8000-000000000003';
 const SELLER = 'a0000000-0000-4000-8000-000000000004';
+const KEEPER = 'a0000000-0000-4000-8000-000000000005';
 const TOKENS = new Map([
   [tokenHash('b'.repeat(43)), BUYER],
   [tokenHash('s'.repeat(43)), SELLER],
+  [tokenHash('k'.repeat(43)), KEEPER],
 ]);
 const session = (letter: string) =>
   `__Host-yekora_session=${letter.repeat(43)}`;
 const PERMISSIONS: Record<string, string[]> = {
   [BUYER]: ['account:self'],
   [SELLER]: ['account:self', 'invoices:read', 'invoices:request'],
+  [KEEPER]: [
+    'account:self',
+    'invoices:read',
+    'invoices:request',
+    'orders:retention',
+  ],
 };
 
 const store = {
@@ -378,6 +386,30 @@ describe('the staff and the queue (FC 077 F2)', () => {
     expect((await send('GET', STAFF)).statusCode).toBe(403);
   });
 
+  it('keeps blocked orders out of the queue unless the keeper asks with a reason, and traces it without the words (FC 096 T1.1)', async () => {
+    await ask();
+    const base = `${STAFF}?includeBlocked=1`;
+    const forbidden = await send('GET', base, { who: 's' });
+    expect(forbidden.statusCode).toBe(403);
+    expect((await send('GET', base, { who: 'k' })).json().detail).toBe(
+      'BLOCKED_ACCESS_REASON_REQUIRED'
+    );
+    expect(store.audit).not.toContain('BLOCKED_ORDER_ACCESSED');
+    const granted = await send(
+      'GET',
+      `${base}&accessReason=${encodeURIComponent('requerimiento SAT 123')}`,
+      { who: 'k' }
+    );
+    expect(granted.statusCode).toBe(200);
+    expect(store.queueParams).toContain(1);
+    expect(store.audit).toContain('BLOCKED_ORDER_ACCESSED');
+    expect(JSON.stringify(store.audit)).not.toContain('SAT');
+    store.audit = [];
+    await send('GET', STAFF, { who: 'k' });
+    expect(store.queueParams).toContain(0);
+    expect(store.audit).not.toContain('BLOCKED_ORDER_ACCESSED');
+  });
+
   it('reads the queue opened for the staff, filtered and by cursor', async () => {
     await ask();
     const answer = await send(
@@ -408,6 +440,7 @@ describe('the staff and the queue (FC 077 F2)', () => {
       'XAXX010101000',
       'XAXX010101000',
       'XAXX010101000',
+      0,
       null,
       null,
       null,

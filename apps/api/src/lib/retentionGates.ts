@@ -4,10 +4,12 @@
  *
  * - {@link computeRetentionDeadline} and {@link retentionCutoff}: when an order may be erased;
  * - T1.1 {@link evaluateOrderPurgeEligibility}: whether one order may be erased for real;
- * - T1.2 {@link evaluateBlockedOrderAccess}: whether the owner may read a blocked order.
+ * - T1.2 {@link evaluateBlockedOrderAccess}: whether the owner may read a blocked order;
+ * - FC 096 T1.2 {@link evaluateCancelBlockedNotice}: what the cancellation mail says is blocked.
  *
- * The Commercial Code asks to keep the records of a sale at least 10 years (CCom 38, 46, 49; CFF
- * 30). The term runs from the 1st of May after the fiscal year of the order, the day after the
+ * The Commercial Code asks to keep the records of a sale at least 10 years (CCom 38, 46, 49; the
+ * ordinary commercial prescription of art. 1047 is also 10 years). The Federal Tax Code (CFF 30)
+ * asks only 5 years, so it is the shorter duty and the Commercial Code rules. The term runs from the 1st of May after the fiscal year of the order, the day after the
  * annual return of natural persons is due, so an order of year `Y` may go from the 1st of May of
  * `Y + 11`. That start is the prudent default and waits for the advisor's word ([ASESOR], 875_AN
  * §1); the floor of 10 years is fixed in code and no parameter lowers it. Every gate judges its
@@ -16,7 +18,7 @@
  * @module
  */
 
-/** Years an order is kept at the very least (CCom 38, 46, 49). No parameter can lower it. */
+/** Years an order is kept at the very least (CCom 38, 46, 49 and 1047). No parameter can lower it. */
 const MIN_RETENTION_YEARS = 10;
 
 /**
@@ -183,4 +185,34 @@ export function evaluateBlockedOrderAccess(
     return { allowed: false, code: 'BLOCKED_ACCESS_REASON_REQUIRED' };
   }
   return { allowed: true, code: 'BLOCKED_ACCESS_GRANTED' };
+}
+
+/** What {@link evaluateCancelBlockedNotice} decides on. */
+interface CancelNoticeInput {
+  /** How many orders of the cancelled account are now blocked (H is `blockedOrdersCount > 0`). */
+  blockedOrdersCount: number;
+}
+
+/** The answer of {@link evaluateCancelBlockedNotice}. */
+interface CancelNoticeVerdict {
+  /** True when the mail must say what is blocked and until when. */
+  withBlockedPeriod: boolean;
+  /** The code of the branch taken. */
+  code: 'CANCEL_NOTICE_WITH_BLOCKED_PERIOD' | 'CANCEL_NOTICE_NO_ORDERS';
+}
+
+/**
+ * CancelBlockedNoticeGate (FC 096 T1.2): `IncludeBlockedPeriod ⟺ H`. LFPDPPP art. 24 tells the
+ * holder when their data is blocked, so the mail that confirms the cancellation names what stays
+ * and until when, or says that nothing did.
+ *
+ * @param input - The count of blocked orders.
+ * @returns Whether the mail carries the blocked period, and the code of the branch.
+ */
+export function evaluateCancelBlockedNotice(
+  input: Readonly<CancelNoticeInput>
+): CancelNoticeVerdict {
+  return input.blockedOrdersCount > 0
+    ? { withBlockedPeriod: true, code: 'CANCEL_NOTICE_WITH_BLOCKED_PERIOD' }
+    : { withBlockedPeriod: false, code: 'CANCEL_NOTICE_NO_ORDERS' };
 }

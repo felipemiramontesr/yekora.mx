@@ -71,7 +71,7 @@ export async function posReceipt(
   widthMm: 80 | 58
 ): Promise<z.infer<typeof receiptSchema> | null> {
   const [order] = await db.query<OrderRow>(
-    "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos'",
+    "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos' AND blocked_at IS NULL",
     [orderNumber]
   );
   if (order === undefined) return null;
