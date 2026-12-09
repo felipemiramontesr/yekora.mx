@@ -80,7 +80,13 @@ function counter(options: { shift?: boolean } = {}) {
 }
 
 let keys = 0;
-async function setup(options: { shift?: boolean; checkout?: boolean } = {}) {
+async function setup(
+  options: {
+    shift?: boolean;
+    checkout?: boolean;
+    mode?: 'sandbox' | 'live';
+  } = {}
+) {
   const world = counter(options);
   const app = fastify();
   app.decorateRequest('user', null);
@@ -92,6 +98,7 @@ async function setup(options: { shift?: boolean; checkout?: boolean } = {}) {
     db: world.db,
     now: () => NOW,
     checkout: options.checkout === false ? null : SECRETS,
+    mode: options.mode ?? 'live',
   });
   await app.ready();
   const sell = (payload: object) => {
@@ -164,6 +171,8 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
       )
     ).toBe('ana@example.test');
     expect(order[15]).toEqual(new Date('2026-11-27T19:00:00Z'));
+    // In live a counter sale is a real order (FC 097).
+    expect(order[19]).toBe(0);
     expect(wrote('UPDATE products SET stock')[0].params).toEqual([2, 3]);
     expect(wrote('INSERT INTO outbox_events')[0].params[0]).toBe(
       'POS_RECEIPT_EMAIL'
@@ -171,6 +180,12 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
     expect(wrote('INSERT INTO order_items')[0].params[0]).toEqual([
       [11, 3, 'PACK', 2, 116000, 200000, 32000, 232000, 1],
     ]);
+  });
+
+  it('marks the sale as a test order while the mode is sandbox, so a rehearsal can be purged (FC 097 T2.2)', async () => {
+    const { sell, state } = await setup({ mode: 'sandbox' });
+    expect((await sell(cash(300000))).statusCode).toBe(201);
+    expect(state.order![19]).toBe(1);
   });
 
   it('sells on the terminal, keeping only the voucher data, with no mail unless asked', async () => {

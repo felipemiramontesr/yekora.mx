@@ -11,6 +11,7 @@ export default defineConfig({
     include: [
       'apps/api/src/db.integration.test.ts',
       'apps/api/src/perf.db.test.ts',
+      'apps/api/src/sandboxPurge.db.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 30_000,

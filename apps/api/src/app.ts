@@ -305,6 +305,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     db: deps.db,
     now,
     checkout: deps.config.payments.checkout,
+    mode: deps.config.payments.mode,
   });
   // FC 075 F2: the payments mode switch, an approval the start of the API demands.
   registerAdminPaymentRoutes(app, {

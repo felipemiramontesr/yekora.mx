@@ -5,13 +5,16 @@
  * The batch is all or nothing. It is locked (`FOR UPDATE`) and judged as a whole before any
  * DELETE runs: one order with `is_test = 0`, one live payment event, one unknown order number or
  * one order whose stock is not settled aborts it with zero deletes. Only then are the rows
- * deleted, children first (`payment_events` → `order_items` → `orders`), because every foreign
- * key to `orders` is `ON DELETE RESTRICT`.
+ * deleted, children first (return lines → returns → invoices → invoice requests → payment events
+ * → order lines → queued mail → `orders`), because every foreign key to `orders` that is not
+ * `SET NULL` or `CASCADE` is `ON DELETE RESTRICT` (FC 097 F0: a rehearsal with a return, a refund
+ * or an invoice must be cleanable).
  *
  * Stock is reported, never rewritten. A pending order still holds `reserved_stock` and an order
  * under review has not settled it, so both abort. A paid (or later refunded) test order already
- * took its units out of `stock` (services/webhooks.ts); the purge returns that count so Ω can
- * correct the inventory on purpose instead of having it silently restored.
+ * took its units out of `stock` (services/webhooks.ts); the purge returns that count, net of the
+ * units a refunded return put back, so Ω can correct the inventory on purpose instead of having
+ * it silently restored or restored twice.
  *
  * @module
  */
@@ -20,13 +23,16 @@ import type { Transactional, TxQuery } from '../../apps/api/src/services/db';
 /** Statuses whose stock is settled, so the order can go without leaving a reservation behind. */
 export const PURGEABLE_STATUSES = [
   'PAID',
+  'PREPARING',
+  'SHIPPED',
+  'DELIVERED',
   'EXPIRED',
   'CANCELLED',
   'REFUNDED',
 ] as const;
 
 /** Statuses whose units already left `stock` when the payment settled. */
-const SOLD_STATUSES = ['PAID', 'REFUNDED'];
+const SOLD_STATUSES = ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED', 'REFUNDED'];
 
 /** Which orders a purge takes. */
 export type PurgeSelection =
@@ -74,7 +80,19 @@ export type PurgeOutcome =
       items: number;
       /** Payment events deleted (or to delete). */
       events: number;
-      /** Units that paid test orders took out of `stock`; the purge does not put them back. */
+      /** Return lines deleted (or to delete). */
+      returnItems: number;
+      /** Returns deleted (or to delete). */
+      returns: number;
+      /** Invoice requests deleted (or to delete). */
+      invoiceRequests: number;
+      /** Invoices (XML and PDF) deleted (or to delete). */
+      invoices: number;
+      /** Mail still queued for these orders, deleted (or to delete). */
+      outboxEvents: number;
+      /** Units that refunded returns with restock already put back into `stock`. */
+      restockedUnits: number;
+      /** Units that sold test orders took out of `stock`, net of `restockedUnits`; never put back. */
       soldUnits: number;
     }
   | {
@@ -170,9 +188,36 @@ export function purgeSandboxOrders(
       'SELECT COUNT(*) AS events FROM payment_events WHERE order_id IN (?)',
       [ids]
     );
+    const [children] = await tx.query<{
+      returns: number;
+      return_items: number;
+      invoice_requests: number;
+      invoices: number;
+      outbox_events: number;
+      restocked_units: number;
+    }>(
+      "SELECT (SELECT COUNT(*) FROM order_returns WHERE order_id IN (?)) AS returns, (SELECT COUNT(*) FROM order_return_items i JOIN order_returns r ON r.id = i.return_id WHERE r.order_id IN (?)) AS return_items, (SELECT COUNT(*) FROM invoice_requests WHERE order_id IN (?)) AS invoice_requests, (SELECT COUNT(*) FROM order_invoices WHERE order_id IN (?)) AS invoices, (SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING' AND CAST(JSON_VALUE(payload, '$.orderId') AS UNSIGNED) IN (?)) AS outbox_events, (SELECT COALESCE(SUM(i.quantity), 0) FROM order_return_items i JOIN order_returns r ON r.id = i.return_id WHERE r.order_id IN (?) AND r.status = 'REFUNDED' AND r.restock = 1) AS restocked_units",
+      [ids, ids, ids, ids, ids, ids]
+    );
     if (!dryRun) {
+      // Children first, in the order of the keys: a return line needs its return, an invoice its
+      // request, and every one of them its order (RESTRICT).
+      await tx.query(
+        'DELETE i FROM order_return_items i JOIN order_returns r ON r.id = i.return_id WHERE r.order_id IN (?)',
+        [ids]
+      );
+      await tx.query('DELETE FROM order_returns WHERE order_id IN (?)', [ids]);
+      await tx.query('DELETE FROM order_invoices WHERE order_id IN (?)', [ids]);
+      await tx.query('DELETE FROM invoice_requests WHERE order_id IN (?)', [
+        ids,
+      ]);
       await tx.query('DELETE FROM payment_events WHERE order_id IN (?)', [ids]);
       await tx.query('DELETE FROM order_items WHERE order_id IN (?)', [ids]);
+      // Mail still waiting for an order that is about to go would fail at every retry.
+      await tx.query(
+        "DELETE FROM outbox_events WHERE status = 'PENDING' AND CAST(JSON_VALUE(payload, '$.orderId') AS UNSIGNED) IN (?)",
+        [ids]
+      );
       // FC 085 T2.3: the uses of a coupon by these orders go with them (cascade), so each coupon
       // gets them back first; otherwise its limit would stay spent by orders that never existed.
       await tx.query(
@@ -183,13 +228,20 @@ export function purgeSandboxOrders(
         ids,
       ]);
     }
+    const restockedUnits = Number(children.restocked_units);
     return {
       ok: true,
       dryRun,
       orders: ids.length,
       items: Number(lines.items),
       events: Number(events.events),
-      soldUnits: Number(lines.sold_units),
+      returnItems: Number(children.return_items),
+      returns: Number(children.returns),
+      invoiceRequests: Number(children.invoice_requests),
+      invoices: Number(children.invoices),
+      outboxEvents: Number(children.outbox_events),
+      restockedUnits,
+      soldUnits: Math.max(0, Number(lines.sold_units) - restockedUnits),
     };
   });
 }

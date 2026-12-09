@@ -3,7 +3,8 @@
  *
  * Connection from the environment, as scripts/migrateDb.ts: DB_HOST, DB_PORT (default 3306),
  * DB_USER, DB_PASSWORD, DB_NAME. It is a dry run unless `--execute` is given, and either way it
- * prints only counts and order numbers, never a secret or personal data.
+ * prints only counts and order numbers, never a secret or personal data. Add `PAYMENTS_MODE` to
+ * the environment to have the mode written in the evidence line (FC 097).
  *
  * CLI: `bun scripts/purgeSandboxOrders.ts --all-test [--execute]`
  *   or `bun scripts/purgeSandboxOrders.ts --orders YEK-2026-XXXXXXXX,… [--execute]`
@@ -64,8 +65,12 @@ try {
     );
     process.exitCode = 1;
   } else {
+    // Evidence for the rehearsal log: when, in which mode and how much; never a secret or PII.
     console.log(
-      `[OK] ${dryRun ? 'dry run, would delete' : 'deleted'}: ${outcome.orders} orders, ${outcome.items} lines, ${outcome.events} payment events · ${outcome.soldUnits} units left stock through paid test orders (not restored)`
+      `[OK] ${dryRun ? 'dry run, would delete' : 'deleted'} at ${new Date().toISOString()} (PAYMENTS_MODE=${process.env.PAYMENTS_MODE ?? 'unset'}): ${outcome.orders} orders, ${outcome.items} lines, ${outcome.events} payment events, ${outcome.returns} returns (${outcome.returnItems} lines), ${outcome.invoiceRequests} invoice requests, ${outcome.invoices} invoices, ${outcome.outboxEvents} queued mails`
+    );
+    console.log(
+      `[STOCK] ${outcome.soldUnits} units left stock through sold test orders (net of ${outcome.restockedUnits} put back by refunded returns); the purge does not touch stock: correct it with a Kardex movement`
     );
   }
 } finally {

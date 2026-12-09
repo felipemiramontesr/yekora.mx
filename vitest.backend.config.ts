@@ -7,6 +7,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const DB_SUITES = [
   'apps/api/src/db.integration.test.ts',
   'apps/api/src/perf.db.test.ts',
+  'apps/api/src/sandboxPurge.db.test.ts',
 ];
 
 export default defineConfig({

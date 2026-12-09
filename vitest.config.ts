@@ -30,6 +30,7 @@ export default defineConfig({
       ...configDefaults.exclude,
       'apps/api/src/db.integration.test.ts',
       'apps/api/src/perf.db.test.ts',
+      'apps/api/src/sandboxPurge.db.test.ts',
     ],
     // JUnit feeds the per-shard test report and the certification dashboard in CI.
     reporters: ['default', 'junit'],

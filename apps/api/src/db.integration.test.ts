@@ -3461,7 +3461,7 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
           items: [{ sku: product.sku, quantity: 1 }],
           payment: { method: 'POS_CASH', tenderedMxnCents: 100_000_000 },
         },
-        { actor, secrets, now: new Date() }
+        { actor, secrets, mode: 'sandbox', now: new Date() }
       )
     );
     if (typeof sale === 'string') throw new Error(sale);

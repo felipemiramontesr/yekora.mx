@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { TxQuery } from '../apps/api/src/services/db';
 import {
@@ -22,7 +23,10 @@ function candidate(
 }
 
 /** Records every statement and answers the SELECTs from the given rows. */
-function fakeDb(candidates: PurgeCandidate[]) {
+function fakeDb(
+  candidates: PurgeCandidate[],
+  children: Record<string, string> = {}
+) {
   const statements: { sql: string; params: readonly unknown[] }[] = [];
   const tx: TxQuery = {
     query<Row>(sql: string, params: readonly unknown[] = []) {
@@ -31,6 +35,18 @@ function fakeDb(candidates: PurgeCandidate[]) {
         return Promise.resolve(candidates as Row[]);
       if (sql.includes('AS sold_units'))
         return Promise.resolve([{ items: '5', sold_units: '3' }] as Row[]);
+      if (sql.includes('AS return_items'))
+        return Promise.resolve([
+          {
+            returns: '2',
+            return_items: '3',
+            invoice_requests: '1',
+            invoices: '1',
+            outbox_events: '2',
+            restocked_units: '1',
+            ...children,
+          },
+        ] as Row[]);
       if (sql.includes('AS events'))
         return Promise.resolve([{ events: '4' }] as Row[]);
       return Promise.resolve([] as Row[]);
@@ -118,23 +134,38 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
       orders: 2,
       items: 5,
       events: 4,
-      soldUnits: 3,
+      returnItems: 3,
+      returns: 2,
+      invoiceRequests: 1,
+      invoices: 1,
+      outboxEvents: 2,
+      restockedUnits: 1,
+      soldUnits: 2,
     });
     expect(fake.statements[0].sql).toMatch(/WHERE o\.is_test = 1 FOR UPDATE$/);
-    expect(fake.deletes()).toEqual([
-      {
-        sql: 'DELETE FROM payment_events WHERE order_id IN (?)',
-        params: [[1, 2]],
-      },
-      {
-        sql: 'DELETE FROM order_items WHERE order_id IN (?)',
-        params: [[1, 2]],
-      },
-      {
-        sql: 'DELETE FROM orders WHERE id IN (?) AND is_test = 1',
-        params: [[1, 2]],
-      },
+    // FC 097 T2.2: every table that holds the order with RESTRICT goes first, in key order.
+    expect(
+      fake
+        .deletes()
+        .map(({ sql }) => sql.replace(/^DELETE (\w+ )?FROM (\w+).*/, '$2'))
+    ).toEqual([
+      'order_return_items',
+      'order_returns',
+      'order_invoices',
+      'invoice_requests',
+      'payment_events',
+      'order_items',
+      'outbox_events',
+      'orders',
     ]);
+    expect(fake.deletes().every(({ params }) => params[0] !== undefined)).toBe(
+      true
+    );
+    const queued = fake
+      .deletes()
+      .find(({ sql }) => sql.includes('outbox_events'));
+    expect(queued?.sql).toContain("status = 'PENDING'");
+    expect(queued?.params).toEqual([[1, 2]]);
     // FC 085 T2.3: before the orders go, their coupons get back every use they had, never below 0.
     const back = fake.statements.findIndex(({ sql }) =>
       sql.startsWith('UPDATE coupons c JOIN')
@@ -151,11 +182,44 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
     );
   });
 
-  it('counts only the units of paid or refunded orders as sold', async () => {
+  it('never reports a negative stock correction when more units went back than were sold', async () => {
+    const fake = fakeDb([candidate(1)], { restocked_units: '9' });
+    const outcome = await purgeSandboxOrders(
+      fake.db,
+      { kind: 'all-test' },
+      { dryRun: true }
+    );
+    expect(outcome).toMatchObject({ restockedUnits: 9, soldUnits: 0 });
+  });
+
+  it.each(['PREPARING', 'SHIPPED', 'DELIVERED'])(
+    'admits an order that is %s: its stock is settled (FC 097 T2.1)',
+    (status) => {
+      expect(judgeBatch([candidate(1, { status })], null)).toEqual({
+        ok: true,
+        orderIds: [1],
+      });
+    }
+  );
+
+  it.each(['PENDING_PAYMENT', 'NEEDS_REVIEW'])(
+    'refuses an order that is %s: it still holds a reservation or a review (FC 097 T2.1)',
+    (status) => {
+      expect(judgeBatch([candidate(1, { status })], null)).toMatchObject({
+        ok: false,
+        code: 'UNSETTLED_ORDER_IN_BATCH',
+      });
+    }
+  );
+
+  it('counts as sold the units of every order that took them out of stock', async () => {
     const fake = fakeDb([candidate(1)]);
     await purgeSandboxOrders(fake.db, { kind: 'all-test' }, { dryRun: true });
     const count = fake.statements.find(({ sql }) => sql.includes('sold_units'));
-    expect(count?.params).toEqual([['PAID', 'REFUNDED'], [1]]);
+    expect(count?.params).toEqual([
+      ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED', 'REFUNDED'],
+      [1],
+    ]);
   });
 
   it('locks exactly the requested order numbers', async () => {
@@ -171,7 +235,7 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
     expect(fake.statements[0].sql).toMatch(
       /WHERE o\.order_number IN \(\?\) FOR UPDATE$/
     );
-    expect(fake.deletes()).toHaveLength(3);
+    expect(fake.deletes()).toHaveLength(8);
   });
 
   it('a dry run counts what would go and deletes nothing', async () => {
@@ -213,5 +277,60 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
     );
     expect(outcome).toMatchObject({ ok: false, code: 'NOTHING_TO_PURGE' });
     expect(fake.statements).toEqual([]);
+  });
+});
+
+describe('the rehearsal runbook (FC 097 T2.4)', () => {
+  const runbook = readFileSync(
+    new URL('../docs/runbooks/test-purchase-rehearsal.md', import.meta.url),
+    'utf8'
+  );
+
+  it('has its eight steps, each with its evidence', () => {
+    for (let step = 1; step <= 8; step += 1) {
+      expect(runbook).toMatch(new RegExp(`^## Paso ${step}\.`, 'm'));
+    }
+    expect(runbook.match(/^Evidencia:/gm)).toHaveLength(8);
+  });
+
+  it('covers the sandbox mode, both processors, both languages, the saved card and every state', () => {
+    for (const phrase of [
+      'mode: sandbox',
+      'Stripe',
+      'Mercado Pago',
+      'es-MX',
+      '`en`',
+      'allow_redisplay = always',
+      'REFUNDED',
+      'restock',
+      'CFDI',
+      'terminal manual',
+    ]) {
+      expect(runbook).toContain(phrase);
+    }
+  });
+
+  it('cleans in the order dry-run, then --execute, keeps the output and fixes stock by Kardex', () => {
+    const dry = runbook.indexOf('purgeSandboxOrders.ts --all-test');
+    const execute = runbook.indexOf('--execute');
+    expect(dry).toBeGreaterThan(0);
+    expect(execute).toBeGreaterThan(dry);
+    for (const phrase of [
+      'Respaldo previo',
+      '--orders',
+      'Guarda la salida completa',
+      'movimiento de Kardex',
+      'nunca con SQL a mano',
+      'outbox_events',
+    ]) {
+      expect(runbook).toContain(phrase);
+    }
+  });
+
+  it('says it does not authorise going live and leaves K-26 and K-90 out', () => {
+    expect(runbook).toContain('NO autoriza el paso a producción real');
+    for (const phrase of ['Y11', 'K-26', 'K-90']) {
+      expect(runbook).toContain(phrase);
+    }
   });
 });

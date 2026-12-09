@@ -180,6 +180,7 @@ async function setup(permissions: string[] = ['pos:shift'], userId = CASHIER) {
     db: world.db,
     now: () => NOW,
     checkout: null,
+    mode: 'live',
   });
   await app.ready();
   const post = (

@@ -22,7 +22,7 @@ import {
   receiptQuery,
   shiftParams,
 } from '../../../../lib/account/posTypes';
-import type { CheckoutSecrets } from '../config';
+import type { CheckoutSecrets, PaymentsConfig } from '../config';
 import { problem } from '../lib/problem';
 import type { Db, Transactional } from '../services/db';
 import {
@@ -49,6 +49,8 @@ interface PosDeps {
   now: () => Date;
   /** The secrets that seal a buyer's data; null while the checkout is not configured. */
   checkout: CheckoutSecrets | null;
+  /** `PAYMENTS_MODE`: in `sandbox` the counter sales are test orders and can be purged (FC 097). */
+  mode: PaymentsConfig['mode'];
 }
 
 /** HTTP status and title of each refusal of the till. */
@@ -194,6 +196,7 @@ export function registerPosRoutes(app: FastifyInstance, deps: PosDeps): void {
         const outcome = await sellAtCounter(tx, body, {
           actor,
           secrets,
+          mode: deps.mode,
           now: deps.now(),
         });
         if (typeof outcome === 'string') return refusalOf(outcome);

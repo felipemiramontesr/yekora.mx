@@ -1,0 +1,117 @@
+# Ensayo general de compra y su limpieza
+
+Cómo probar la tienda de punta a punta con pagos de prueba (sandbox) y dejarla limpia después
+(FC 097, K-84). Cierra el punto Y8 de la lista de salida a producción de los pagos
+(`protocols/annex/security/ENV_PROMOTION.md` §4) y la comprobación pendiente de K-74: que la
+tarjeta guardada queda con `allow_redisplay = always`.
+
+> **Este ensayo NO autoriza el paso a producción real.** Cambiar a pagos reales (`PAYMENTS_MODE=live`)
+> es otro acto, con la firma soberana de Ω en el chat (Y11 de `ENV_PROMOTION` §4) y el
+> procedimiento de `payments-credentials.md` §3. Tampoco cubre la cotización real de DHL (K-90) ni
+> las cuentas de negocio de Stripe y Mercado Pago (K-26): esas esperan a que Ana Karen entregue sus
+> datos y credenciales.
+
+## Antes de empezar
+
+- Quien ensaya: el Dueño (Ω) o quien él indique, con su cuenta y segundo factor.
+- **Todo lo que se cree en el ensayo es de prueba y se borra al final.** Anota en la tabla de
+  evidencia cada identificador que crees (producto, tarifa, pedidos), para retirarlo en el paso 7.
+- Mientras dure el ensayo no deben entrar pedidos reales. Si por cualquier razón los hubiera, la
+  limpieza se hace con `--orders` (lista exacta) y nunca con `--all-test`.
+- La limpieza solo borra pedidos marcados como de prueba (`is_test = 1`). En modo sandbox, los
+  pedidos en línea y las ventas de mostrador nacen así; en modo `live` nacen reales y la purga se
+  niega a tocarlos.
+
+## Paso 1. Comprobar que la tienda está en modo de prueba
+
+1. Con tu sesión de administrador abre `GET /v1/admin/payments/health` (o la tarjeta de salud de
+   pagos del panel).
+2. Debe decir `mode: sandbox` y `status: ok`, con cada procesador configurado en `ok`.
+
+Evidencia: la respuesta guardada. Si dice `live`, **detente**: el ensayo no se hace en modo real.
+
+## Paso 2. Producto y tarifa de prueba
+
+1. En la consola de catálogo crea un producto marcado como de prueba, con existencias suficientes
+   para el ensayo. Anota su SKU y el stock inicial.
+2. Carga una tarifa de envío de prueba para la zona que vas a usar (la tarifa real de DHL llega con
+   K-90). Anota su nombre.
+
+Evidencia: SKU, stock inicial y nombre de la tarifa.
+
+## Paso 3. Compras con Stripe y con Mercado Pago, y sus correos
+
+1. Compra el producto de prueba pagando con tarjeta de prueba de Stripe (`4242 4242 4242 4242`,
+   cualquier fecha futura y CVC), y otra vez con Mercado Pago sandbox (transferencia o saldo de
+   prueba).
+2. Comprueba que el webhook llega y que cada pedido pasa a `PAID` en la consola de pedidos.
+3. Comprueba los correos del pedido: uno en `es-MX` y otro en `en` (cambia el idioma de la cuenta
+   o de la compra).
+
+Evidencia: números de pedido, estado `PAID` y captura o texto de los correos.
+
+## Paso 4. Tarjeta guardada y pago rápido (cierra K-74)
+
+1. Con una cuenta de comprador, haz una compra con tarjeta marcando guardarla.
+2. En el panel del procesador de pruebas confirma que el método de pago quedó con
+   `allow_redisplay = always`.
+3. Haz una segunda compra con el pago rápido y comprueba que la tarjeta guardada aparece y cobra.
+
+Evidencia: el valor de `allow_redisplay` y el número del segundo pedido.
+
+## Paso 5. Entrega, devolución, reembolso y factura
+
+1. Prepara, envía y entrega uno de los pedidos (guía de prueba).
+2. Pide una devolución y llévala hasta `REFUNDED`, **una vez con reposición al inventario**
+   (`restock`). Quien prepara y quien confirma son personas distintas.
+3. En otro pedido pide la factura (CFDI) con datos de prueba y sube un XML y un PDF de ejemplo.
+
+Evidencia: números de pedido, la devolución en `REFUNDED` y la factura subida.
+
+## Paso 6. Venta de mostrador
+
+1. Abre un turno de caja y haz una venta con efectivo y otra con terminal manual (comprobante y
+   folio de prueba). En modo sandbox esas ventas quedan marcadas como de prueba.
+2. Imprime o abre el recibo y cierra el turno.
+
+Evidencia: números de venta y el cierre de turno.
+
+## Paso 7. Limpieza
+
+1. **Respaldo previo**: confirma que hay un respaldo reciente (`backup-disaster-recovery.md`).
+2. Con las variables de conexión de la base (las mismas de `scripts/migrateDb.ts`: `DB_HOST`,
+   `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) y `PAYMENTS_MODE=sandbox`, corre **en seco** (dry-run):
+
+   ```
+   bun scripts/purgeSandboxOrders.ts --all-test
+   ```
+
+   (o `--orders YEK-2026-XXXXXXXX,…` con la lista exacta si hay pedidos reales mezclados).
+
+3. Revisa los conteos que imprime: pedidos, líneas, eventos de pago, devoluciones y sus líneas,
+   solicitudes de factura, facturas y correos en cola. Deben coincidir con lo que anotaste.
+   Si el programa se niega (`LIVE_ORDER_IN_BATCH`, `LIVE_EVENT_IN_BATCH`,
+   `UNSETTLED_ORDER_IN_BATCH`…), **no borró nada**: lee el código, corrige la causa y repite.
+4. Solo entonces, el mismo comando con `--execute`. **Guarda la salida completa** (fecha, modo y
+   conteos; no lleva datos personales) en el registro de evidencia.
+5. **Inventario**: la purga no toca las existencias. La línea `[STOCK]` dice cuántas unidades
+   salieron del inventario (ya restadas las que volvieron por devoluciones con reposición). Si es
+   mayor que cero, corrige el inventario con un movimiento de Kardex en la consola de inventario
+   (nunca con SQL a mano), con el motivo «ensayo K-84».
+6. Retira el producto y la tarifa de prueba del paso 2.
+
+Evidencia: la salida del dry-run, la de `--execute` y el movimiento de Kardex.
+
+## Paso 8. Comprobación final
+
+1. La consola de pedidos no muestra ningún pedido de ensayo.
+2. La consola de retención (`/cuenta/retencion`) no cuenta pedidos de ensayo.
+3. La cola de correos (`outbox_events`) no tiene eventos pendientes de pedidos que ya no existen.
+4. El stock del producto de prueba coincide con el de antes de empezar, o el producto ya no existe.
+
+Evidencia: una captura o consulta de cada punto.
+
+## Cuando termine
+
+Guarda la tabla de evidencia fuera del repositorio. El ensayo cierra el punto Y8; el paso a
+producción real (Y11) sigue esperando la firma de Ω y las cuentas de K-26.

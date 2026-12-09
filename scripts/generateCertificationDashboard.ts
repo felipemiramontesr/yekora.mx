@@ -52,6 +52,7 @@ const env = process.env;
 const DB_SUITES = new Set([
   'apps/api/src/db.integration.test.ts',
   'apps/api/src/perf.db.test.ts',
+  'apps/api/src/sandboxPurge.db.test.ts',
 ]);
 
 const reports = existsSync(resultsDir)

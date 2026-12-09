@@ -18,7 +18,7 @@ import type {
   posSaleSchema,
   posSaleResultSchema,
 } from '../../../../lib/account/posTypes';
-import type { CheckoutSecrets } from '../config';
+import type { CheckoutSecrets, PaymentsConfig } from '../config';
 import { splitVat } from '../lib/money';
 import { recordAudit } from './audit';
 import {
@@ -186,10 +186,11 @@ async function insertOrder(
     shiftId: number;
     cashier: string;
     secrets: CheckoutSecrets;
+    mode: PaymentsConfig['mode'];
     now: Date;
   }
 ): Promise<{ id: number; orderNumber: string; total: number; change: number }> {
-  const { sale, lines, secrets, now } = input;
+  const { sale, lines, secrets, mode, now } = input;
   const orderNumber = newOrderNumber(now);
   const sum = (pick: (line: Line) => number) =>
     lines.reduce((total, line) => total + pick(line), 0);
@@ -200,7 +201,7 @@ async function insertOrder(
   const seal = (field: PiiField, value: string) =>
     encryptPii(secrets.piiKey, orderNumber, field, value);
   const inserted = await tx.query(
-    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       orderNumber,
       METHOD_IDS[sale.payment.method as keyof typeof METHOD_IDS],
@@ -221,6 +222,7 @@ async function insertOrder(
       now,
       now,
       now,
+      mode === 'sandbox' ? 1 : 0,
       input.shiftId,
       input.cashier,
       cash ? sale.payment.tenderedMxnCents : null,
@@ -240,15 +242,22 @@ async function insertOrder(
  *
  * @param tx - Transaction of the request.
  * @param sale - The lines, the payment and, if the buyer wants it, the e-mail of the receipt.
- * @param context - The cashier, the checkout secrets and the clock.
+ * @param context - The cashier, the checkout secrets, the payments mode and the clock.
+ *   In `sandbox` the sale is born as a test order (`is_test = 1`), so a rehearsal can be purged
+ *   (FC 097); in `live` it is a real one.
  * @returns The sale, or the row of T1.1 or T1.3 that refused it.
  */
 export async function sellAtCounter(
   tx: TxQuery,
   sale: Sale,
-  context: { actor: PosActor; secrets: CheckoutSecrets; now: Date }
+  context: {
+    actor: PosActor;
+    secrets: CheckoutSecrets;
+    mode: PaymentsConfig['mode'];
+    now: Date;
+  }
 ): Promise<Result | SaleRefusal> {
-  const { actor, secrets, now } = context;
+  const { actor, secrets, mode, now } = context;
   const [shift] = await tx.query<{ id: number }>(
     "SELECT id FROM pos_shifts WHERE status = 'OPEN' FOR UPDATE"
   );
@@ -263,6 +272,7 @@ export async function sellAtCounter(
     shiftId: Number(shift.id),
     cashier: actor.userId,
     secrets,
+    mode,
     now,
   });
   await tx.query(
