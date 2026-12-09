@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Last updated",
-    "updated": "December 7, 2026",
+    "updated": "December 8, 2026",
     "privacy": {
       "metaTitle": "Privacy notice | YĒKORA",
       "title": "Privacy notice and personal data handling",
@@ -137,8 +137,8 @@
           "title": "Security and retention",
           "paragraphs": [
             "We store your name, email, phone and address encrypted (AES-256-GCM) in our database, with keys used only for that purpose. To find your orders we use a cryptographic fingerprint of your email, not the readable email.",
-            "We keep the books, records, correspondence, contracts and vouchers of each commercial transaction for a minimum statutory period of 10 years pursuant to Articles 38, 46 and 49 of the Mexican Commercial Code and Article 30 of the Federal Fiscal Code, to handle warranties, inquiries and legal requirements; after that they will be deleted.",
-            "We retain records of your orders and invoices for a minimum period of 10 years from the close of the corresponding fiscal year, in accordance with Mexico’s Commercial Code and Federal Tax Code. If you cancel your account, your orders are placed under legal block (restricted exclusively to legal and tax obligations) and are permanently deleted once that retention period expires, unless an open review, return or dispute applies; copies in encrypted backups expire automatically within a maximum of 25 days."
+            "We keep the receipts, books and records of each transaction for a minimum of 10 years from the date of your order, under Articles 38, 46 and 49 of Mexico’s Commercial Code. It is also the period after which ordinary commercial claims lapse (Article 1047). Tax documents have their own, shorter periods in Article 30 of the Federal Tax Code, so the 10-year period governs.",
+            "If you cancel your account, your orders and invoices are not deleted at that moment: they are blocked. While blocked we use them for nothing else and they can only be consulted, with a reason that is logged, to meet legal and tax obligations, warranties, clarifications and requests from authorities (Articles 2, section III, and 24 of the Federal Law on Protection of Personal Data Held by Private Parties). When the period ends we delete them permanently, unless a review, return or dispute is open; in that case they are kept until it ends. Copies in encrypted backups expire automatically within 25 days at most. When you cancel your account we send you an e-mail saying what is blocked and until when."
           ]
         },
         {
@@ -146,7 +146,8 @@
           "paragraphs": [
             "You may exercise your rights of Access, Rectification, Cancellation, and Opposition (ARCO), limit the use or disclosure of your data, or withdraw your consent directly from your account or by email request.",
             "From your account: in the section My account › Privacy you can download a structured copy of your primary data in JSON format (Access, subject to a technical limit of up to 5 downloads per hour), toggle promotional communications (Opposition), access guided links to update your contact and billing details (Rectification), or request the permanent and irreversible cancellation of your account and erasure of data (Cancellation), provided there are no active in-progress orders, open returns, or pending invoices. Account cancellation does not apply to staff or administrative accounts with operational records in the system.",
-            "By email: you can submit a formal request to contacto@yekora.mx providing your full name, reply contact details, proof of identity or legal representation, and a clear description of the right you wish to exercise. In compliance with the law, we will respond within a maximum of 20 business days and, if applicable, execute the request within the following 15 business days.",
+            "By email: you can submit a formal request to contacto@yekora.mx providing your full name, reply contact details, proof of identity or legal representation, and a clear description of the right you wish to exercise. In compliance with the law, we will respond within a maximum of twenty days from receiving your request and, if it is granted, carry it out within the fifteen days following our answer; both periods may be extended once, by an equal period, if the circumstances justify it (Article 31).",
+            "If you receive no answer or disagree with it, you may file a data protection request with the Secretaría Anticorrupción y Buen Gobierno (Ministry of Anti-Corruption and Good Governance) within fifteen days after our answer or, if there was none, from the day our deadline expires (Article 40).",
             "Saved card and transaction records: you can unlink your saved card at any time in My account › Payment methods; furthermore, cancelling your account automatically deletes your customer record at Stripe in the background. Previous order and invoice records are kept encrypted and without an account for the mandatory statutory retention period."
           ]
         },

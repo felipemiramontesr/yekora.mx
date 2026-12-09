@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Última actualización",
-    "updated": "7 de diciembre de 2026",
+    "updated": "8 de diciembre de 2026",
     "privacy": {
       "metaTitle": "Aviso de privacidad | YĒKORA",
       "title": "Aviso de privacidad y manejo de datos personales",
@@ -137,8 +137,8 @@
           "title": "Seguridad y conservación",
           "paragraphs": [
             "Guardamos tu nombre, correo, teléfono y dirección cifrados (AES-256-GCM) en nuestra base de datos, con llaves exclusivas para ese fin. Para localizar tus pedidos usamos una huella criptográfica de tu correo, no el correo legible.",
-            "Conservamos los libros, registros, correspondencia, contratos y comprobantes de cada operación mercantil por un plazo mínimo de 10 años conforme a los artículos 38, 46 y 49 del Código de Comercio y al artículo 30 del Código Fiscal de la Federación, para atender garantías, aclaraciones y requerimientos legales; concluido dicho plazo legal, se eliminan.",
-            "Conservamos los registros de tus pedidos y facturas durante un plazo mínimo de 10 años a partir del cierre del ejercicio fiscal correspondiente, conforme al Código de Comercio y al Código Fiscal de la Federación. Si cancelas tu cuenta, tus pedidos quedan bloqueados (restringidos exclusivamente para obligaciones legales y fiscales) y se suprimen de forma definitiva al concluir dicho plazo, salvo que exista una revisión, devolución o litigio abierto; las copias en respaldos cifrados caducan automáticamente en un máximo de 25 días."
+            "Conservamos los comprobantes, libros y registros de cada operación durante un plazo mínimo de 10 años contados desde la fecha de tu pedido, conforme a los artículos 38, 46 y 49 del Código de Comercio. Es también el plazo en que prescriben las acciones mercantiles ordinarias (artículo 1047). La documentación fiscal tiene plazos propios, más cortos, en el artículo 30 del Código Fiscal de la Federación; por eso rige el de 10 años.",
+            "Si cancelas tu cuenta, tus pedidos y facturas no se borran en ese momento: se bloquean. Mientras dura el bloqueo no los usamos para nada más y solo pueden consultarse, con un motivo que queda registrado, para atender obligaciones legales y fiscales, garantías, aclaraciones y requerimientos de autoridad (artículos 2, fracción III, y 24 de la Ley Federal de Protección de Datos Personales en Posesión de los Particulares). Al terminar el plazo los suprimimos de forma definitiva, salvo que exista una revisión, devolución o litigio abierto; en ese caso se conservan hasta que termine. Las copias en respaldos cifrados caducan automáticamente en un máximo de 25 días. Al cancelar tu cuenta te enviamos un correo que dice qué se bloquea y hasta cuándo."
           ]
         },
         {
@@ -146,7 +146,8 @@
           "paragraphs": [
             "Puedes ejercer tus derechos de Acceso, Rectificación, Cancelación y Oposición (ARCO), limitar el uso o divulgación de tus datos o revocar tu consentimiento directamente desde tu cuenta o mediante solicitud por correo electrónico.",
             "Desde tu cuenta: en la sección Mi cuenta › Privacidad puedes descargar en formato JSON una copia estructurada de tus datos principales (Acceso, con un límite técnico de hasta 5 descargas por hora), activar o revocar las promociones (Oposición), acceder a los enlaces guiados para corregir tu información de contacto y fiscal (Rectificación), o solicitar la cancelación definitiva e irreversible de tu cuenta y supresión de datos (Cancelación), siempre que no mantengas pedidos en curso, devoluciones abiertas ni facturas pendientes. La cancelación de cuenta no aplica al personal administrativo u operativo con historial en el sistema.",
-            "Por correo electrónico: puedes enviar una solicitud formal a contacto@yekora.mx indicando tu nombre completo, medio de contacto para responderte, documento que acredite tu identidad o representación legal, y la descripción clara del derecho que deseas ejercer. Conforme a la ley, responderemos en un plazo máximo de 20 días hábiles y, de ser procedente, haremos efectiva la solicitud dentro de los 15 días hábiles siguientes.",
+            "Por correo electrónico: puedes enviar una solicitud formal a contacto@yekora.mx indicando tu nombre completo, medio de contacto para responderte, documento que acredite tu identidad o representación legal, y la descripción clara del derecho que deseas ejercer. Conforme a la ley, responderemos en un plazo máximo de veinte días contados desde que recibamos tu solicitud y, si procede, la haremos efectiva dentro de los quince días siguientes a nuestra respuesta; ambos plazos pueden ampliarse una sola vez por un periodo igual si las circunstancias lo justifican (artículo 31).",
+            "Si no recibes respuesta o no estás de acuerdo con ella, puedes presentar una solicitud de protección de datos ante la Secretaría Anticorrupción y Buen Gobierno, dentro de los quince días siguientes a la respuesta o, si no hubo respuesta, desde que venza nuestro plazo (artículo 40).",
             "Tarjeta guardada y comprobantes de operaciones: puedes desvincular tu tarjeta guardada en cualquier momento en Mi cuenta › Métodos de pago; además, cancelar tu cuenta elimina automáticamente tu registro de cliente en Stripe en segundo plano. Los registros de pedidos y facturas anteriores se conservan cifrados y sin cuenta durante el plazo legal obligatorio."
           ]
         },
