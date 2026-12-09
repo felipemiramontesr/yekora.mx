@@ -100530,6 +100530,7 @@ var invoiceQueueQuery = external_exports.strictObject({
   status: status.optional(),
   /** An order number or an RFC, exactly. */
   search: external_exports.string().trim().toUpperCase().min(1).max(20).optional(),
+  ...blockedAccessFields,
   ...cursorFields(100)
 });
 var queuedSchema = external_exports.object({
@@ -101150,6 +101151,7 @@ var returnSchema = external_exports.strictObject({
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
   status: external_exports.enum(RETURN_STATUSES).optional(),
+  ...blockedAccessFields,
   ...cursorFields(100)
 });
 var returnPrepareRequestSchema = external_exports.strictObject({
@@ -101345,6 +101347,10 @@ async function recordAudit(db, entry) {
     ]
   );
 }
+function withoutFreeText(query) {
+  const asked = query;
+  return asked.accessReason === void 0 ? asked : { ...asked, accessReason: REDACTED };
+}
 function auditTrail(db) {
   return async (request2, reply) => {
     const route = request2.routeOptions.url;
@@ -101357,7 +101363,10 @@ function auditTrail(db) {
         entityType: route.split("/")[3],
         entityId: params[0] ?? "*",
         before: null,
-        after: { query: request2.query, status: reply.statusCode },
+        after: {
+          query: withoutFreeText(request2.query),
+          status: reply.statusCode
+        },
         ip: request2.ip
       });
     } catch (error63) {
@@ -103536,7 +103545,7 @@ function registerOrderRoutes(app, deps) {
         return notFound2();
       await expireOverdueOrders(deps.db, deps.now());
       const [row5] = await deps.db.query(
-        "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
+        "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL",
         [orderNumber]
       );
       if (row5 === void 0 || !(0, import_node_crypto5.timingSafeEqual)(
@@ -107077,6 +107086,70 @@ async function storePassword(tx, input2) {
   await forgetAllDevices(tx, input2.userId);
 }
 
+// src/lib/retentionGates.ts
+var MIN_RETENTION_YEARS = 10;
+var MEXICO_CITY_UTC_OFFSET_HOURS = 6;
+var TERMINAL_ORDER_STATUS_IDS = [3, 4, 5, 9];
+function mexicoCityYear(instant) {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Mexico_City",
+      year: "numeric"
+    }).format(instant)
+  );
+}
+function mexicoCityMidnight(year, month, day) {
+  return new Date(
+    Date.UTC(year, month, day, MEXICO_CITY_UTC_OFFSET_HOURS, 0, 0)
+  );
+}
+function computeRetentionDeadline(orderCreatedAt) {
+  return mexicoCityMidnight(
+    mexicoCityYear(orderCreatedAt) + MIN_RETENTION_YEARS + 1,
+    4,
+    1
+  );
+}
+function retentionCutoff(now) {
+  const candidate = now.getUTCFullYear() - MIN_RETENTION_YEARS - 1;
+  const lastDueYear = mexicoCityMidnight(candidate + MIN_RETENTION_YEARS + 1, 4, 1) <= now ? candidate : candidate - 1;
+  return mexicoCityMidnight(lastDueYear + 1, 0, 1);
+}
+function isTerminalOrderStatus(statusId) {
+  return TERMINAL_ORDER_STATUS_IDS.includes(statusId);
+}
+function evaluateOrderPurgeEligibility(input2) {
+  if (!input2.retentionElapsed) {
+    return { eligible: false, code: "RETENTION_PERIOD_ACTIVE" };
+  }
+  if (!input2.terminalStatus) {
+    return { eligible: false, code: "RETENTION_ORDER_ACTIVE" };
+  }
+  if (!input2.noLegalHold) {
+    return { eligible: false, code: "RETENTION_LEGAL_HOLD" };
+  }
+  if (!input2.noOpenExceptions) {
+    return { eligible: false, code: "RETENTION_OPEN_EXCEPTION" };
+  }
+  return { eligible: true, code: "RETENTION_PURGE_ELIGIBLE" };
+}
+var MIN_ACCESS_REASON_LENGTH = 5;
+function evaluateBlockedOrderAccess(input2) {
+  if (!input2.hasRetentionPerm) {
+    return { allowed: false, code: "BLOCKED_ACCESS_FORBIDDEN" };
+  }
+  if (!input2.includeBlocked) {
+    return { allowed: false, code: "BLOCKED_ORDER_HIDDEN" };
+  }
+  if ((input2.accessReason ?? "").trim().length < MIN_ACCESS_REASON_LENGTH) {
+    return { allowed: false, code: "BLOCKED_ACCESS_REASON_REQUIRED" };
+  }
+  return { allowed: true, code: "BLOCKED_ACCESS_GRANTED" };
+}
+function evaluateCancelBlockedNotice(input2) {
+  return input2.blockedOrdersCount > 0 ? { withBlockedPeriod: true, code: "CANCEL_NOTICE_WITH_BLOCKED_PERIOD" } : { withBlockedPeriod: false, code: "CANCEL_NOTICE_NO_ORDERS" };
+}
+
 // src/services/accountPrivacy.ts
 async function lockAccount(tx, userId) {
   const [row5] = await tx.query(
@@ -107260,6 +107333,21 @@ async function pendingOperations(tx, userId) {
     hasActiveOrders: Number(row5.orders) === 1,
     hasOpenReturns: Number(row5.returns) === 1,
     hasPendingInvoices: Number(row5.invoices) === 1
+  };
+}
+async function summarizeBlockedOrders(tx, userId) {
+  const rows = await tx.query(
+    "SELECT created_at FROM orders WHERE user_id = ?",
+    [userId]
+  );
+  const latest = Math.max(
+    ...rows.map(
+      (row5) => computeRetentionDeadline(new Date(row5.created_at)).getTime()
+    )
+  );
+  return {
+    blockedOrdersCount: rows.length,
+    blockedUntilIso: rows.length === 0 ? null : new Date(latest).toISOString()
   };
 }
 async function deleteAccount(tx, userId) {
@@ -107503,6 +107591,7 @@ async function applyCancellation(tx, deps, request2, asked) {
   await assertEligible(tx, request2);
   await assertConfirmed(tx, deps, userId, account, asked);
   const { totpKey } = deps.auth;
+  const blocked = await summarizeBlockedOrders(tx, userId);
   await enqueueMail(tx, {
     type: "ACCOUNT_CANCELLED",
     userId,
@@ -107513,7 +107602,8 @@ async function applyCancellation(tx, deps, request2, asked) {
         JSON.stringify({ email: account.email, name: account.full_name })
       )
     ),
-    locale: account.preferred_locale
+    locale: account.preferred_locale,
+    ...blocked
   });
   await audit(tx, request2, "ACCOUNT_CANCELLED_ARCO", {
     reason: "ARCO_CANCELLATION"
@@ -108083,6 +108173,47 @@ function registerAccountSecurityRoutes(app, deps) {
   });
 }
 
+// src/services/blockedAccess.ts
+var import_node_crypto11 = require("node:crypto");
+var BLOCKED_REFUSALS = {
+  BLOCKED_ACCESS_FORBIDDEN: [403, "Not allowed"],
+  BLOCKED_ORDER_HIDDEN: [404, "Not found"],
+  BLOCKED_ACCESS_REASON_REQUIRED: [400, "A legal reason is required"]
+};
+async function judgeBlockedAccess(db, request2, asked, entityId) {
+  const user = request2.user;
+  const verdict = evaluateBlockedOrderAccess({
+    hasRetentionPerm: user.permissions.includes("orders:retention"),
+    includeBlocked: asked.includeBlocked === "1",
+    accessReason: asked.accessReason
+  });
+  if (!verdict.allowed) {
+    const [status2, title] = BLOCKED_REFUSALS[verdict.code];
+    return [status2, title, verdict.code];
+  }
+  const reason = asked.accessReason.trim();
+  await recordAudit(db, {
+    userId: user.userId,
+    action: "BLOCKED_ORDER_ACCESSED",
+    entityType: "orders",
+    entityId,
+    before: null,
+    // The reason is free text and may carry a name: the log keeps only that one was given, how long
+    // it was and its fingerprint, which proves what was said if it is ever disputed.
+    after: {
+      reasonLength: reason.length,
+      reasonSha256: (0, import_node_crypto11.createHash)("sha256").update(reason).digest("hex")
+    },
+    ip: request2.ip
+  });
+  return null;
+}
+async function judgeBlockedReading(db, request2, asked, entityId) {
+  if (asked.includeBlocked !== "1") return { include: false, refused: null };
+  const refused3 = await judgeBlockedAccess(db, request2, asked, entityId);
+  return { include: refused3 === null, refused: refused3 };
+}
+
 // src/services/invoiceRequests.ts
 var INVOICEABLE_STATUSES = /* @__PURE__ */ new Set([2, 7, 8, 9]);
 var DAY_MS2 = 24 * 60 * 60 * 1e3;
@@ -108173,8 +108304,20 @@ async function listInvoiceRequests(db, piiKey, filter) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const found = await db.query(
-    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
-    [status2, status2, search, search, search, at, at, at, id, filter.limit + 1]
+    "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
+    [
+      status2,
+      status2,
+      search,
+      search,
+      search,
+      filter.includeBlocked ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      filter.limit + 1
+    ]
   );
   const { rows, ...rest } = pageOf(found, filter.limit, (row5) => ({
     t: new Date(row5.requested_at).toISOString(),
@@ -108296,9 +108439,19 @@ function registerInvoiceRequestRoutes(app, deps) {
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     if (deps.secrets === null) return unavailable2(reply);
+    const reading = await judgeBlockedReading(
+      deps.db,
+      request2,
+      query.filters,
+      "*"
+    );
+    if (reading.refused !== null) {
+      return refuse(reply, ...reading.refused);
+    }
     return invoiceQueueSchema.parse(
       await listInvoiceRequests(deps.db, deps.secrets.piiKey, {
         status: query.filters.status,
+        includeBlocked: reading.include,
         search: query.filters.search,
         limit: query.limit,
         cursor: query.cursor
@@ -108308,7 +108461,7 @@ function registerInvoiceRequestRoutes(app, deps) {
 }
 
 // src/services/invoicesService.ts
-var import_node_crypto11 = require("node:crypto");
+var import_node_crypto12 = require("node:crypto");
 
 // ../../node_modules/fast-xml-parser/src/util.js
 var nameStartChar = ":A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
@@ -112604,7 +112757,7 @@ var INVOICE_ADMIN_REFUSALS = {
 function decode4(base643) {
   return base643.length % 4 === 0 && BASE64.test(base643) ? Buffer.from(base643, "base64") : null;
 }
-var sha256 = (bytes) => (0, import_node_crypto11.createHash)("sha256").update(bytes).digest("hex");
+var sha256 = (bytes) => (0, import_node_crypto12.createHash)("sha256").update(bytes).digest("hex");
 function readFiles(files) {
   const pdf = decode4(files.pdfBase64);
   if (pdf === null || pdf.length > MAX_PDF_BYTES || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") {
@@ -112719,16 +112872,17 @@ async function closeInvoiceRequest(tx, id, how) {
   });
   return { id, status: to };
 }
-async function readInvoiceFile(db, orderNumber, kind, ownerId) {
+async function readInvoiceFile(db, orderNumber, kind, ownerId, includeBlocked) {
   const [row5] = await db.query(
-    "SELECT IF(? = 'xml', i.xml_filename, i.pdf_filename) AS filename, IF(? = 'xml', i.xml_data, i.pdf_data) AS data FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? AND i.status = 'ACTIVE' AND (? IS NULL OR o.user_id = ?)",
-    [kind, kind, orderNumber, ownerId, ownerId]
+    "SELECT IF(? = 'xml', i.xml_filename, i.pdf_filename) AS filename, IF(? = 'xml', i.xml_data, i.pdf_data) AS data FROM order_invoices i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? AND i.status = 'ACTIVE' AND (? IS NULL OR o.user_id = ?) AND (? = 1 OR o.blocked_at IS NULL)",
+    [kind, kind, orderNumber, ownerId, ownerId, includeBlocked ? 1 : 0]
   );
   return row5 ?? null;
 }
 
 // src/routes/adminInvoices.ts
 var UPLOAD_LIMIT = 4 * 1024 * 1024;
+var blockedQuery = external_exports.strictObject(blockedAccessFields);
 var FILE_TYPES = { xml: "application/xml", pdf: "application/pdf" };
 var refusalOf3 = (code2) => {
   const [status2, title] = INVOICE_ADMIN_REFUSALS[code2];
@@ -112737,7 +112891,22 @@ var refusalOf3 = (code2) => {
 var invalid2 = (reply) => refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
 async function sendFile(deps, request2, reply, { kind, ownerId }) {
   const { order_number: orderNumber } = request2.params;
-  const file3 = ORDER_NUMBER.test(orderNumber) ? await readInvoiceFile(deps.db, orderNumber, kind, ownerId) : null;
+  const asked = ownerId === null ? blockedQuery.safeParse(request2.query) : null;
+  if (asked !== null && !asked.success) return invalid2(reply);
+  const reading = asked === null ? { include: false, refused: null } : await judgeBlockedReading(
+    deps.db,
+    request2,
+    asked.data,
+    orderNumber
+  );
+  if (reading.refused !== null) return refuse(reply, ...reading.refused);
+  const file3 = ORDER_NUMBER.test(orderNumber) ? await readInvoiceFile(
+    deps.db,
+    orderNumber,
+    kind,
+    ownerId,
+    reading.include
+  ) : null;
   if (file3 === null) {
     return refuse(reply, 404, "Not found", "INVOICE_NOT_FOUND");
   }
@@ -112814,70 +112983,6 @@ function registerAdminInvoiceRoutes(app, deps) {
       async (request2, reply) => sendFile(deps, request2, reply, { kind, ownerId: null })
     );
   }
-}
-
-// src/routes/admin.ts
-var import_node_crypto12 = require("node:crypto");
-
-// src/lib/retentionGates.ts
-var MIN_RETENTION_YEARS = 10;
-var MEXICO_CITY_UTC_OFFSET_HOURS = 6;
-var TERMINAL_ORDER_STATUS_IDS = [3, 4, 5, 9];
-function mexicoCityYear(instant) {
-  return Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Mexico_City",
-      year: "numeric"
-    }).format(instant)
-  );
-}
-function mexicoCityMidnight(year, month, day) {
-  return new Date(
-    Date.UTC(year, month, day, MEXICO_CITY_UTC_OFFSET_HOURS, 0, 0)
-  );
-}
-function computeRetentionDeadline(orderCreatedAt) {
-  return mexicoCityMidnight(
-    mexicoCityYear(orderCreatedAt) + MIN_RETENTION_YEARS + 1,
-    4,
-    1
-  );
-}
-function retentionCutoff(now) {
-  const candidate = now.getUTCFullYear() - MIN_RETENTION_YEARS - 1;
-  const lastDueYear = mexicoCityMidnight(candidate + MIN_RETENTION_YEARS + 1, 4, 1) <= now ? candidate : candidate - 1;
-  return mexicoCityMidnight(lastDueYear + 1, 0, 1);
-}
-function isTerminalOrderStatus(statusId) {
-  return TERMINAL_ORDER_STATUS_IDS.includes(statusId);
-}
-function evaluateOrderPurgeEligibility(input2) {
-  if (!input2.retentionElapsed) {
-    return { eligible: false, code: "RETENTION_PERIOD_ACTIVE" };
-  }
-  if (!input2.terminalStatus) {
-    return { eligible: false, code: "RETENTION_ORDER_ACTIVE" };
-  }
-  if (!input2.noLegalHold) {
-    return { eligible: false, code: "RETENTION_LEGAL_HOLD" };
-  }
-  if (!input2.noOpenExceptions) {
-    return { eligible: false, code: "RETENTION_OPEN_EXCEPTION" };
-  }
-  return { eligible: true, code: "RETENTION_PURGE_ELIGIBLE" };
-}
-var MIN_ACCESS_REASON_LENGTH = 5;
-function evaluateBlockedOrderAccess(input2) {
-  if (!input2.hasRetentionPerm) {
-    return { allowed: false, code: "BLOCKED_ACCESS_FORBIDDEN" };
-  }
-  if (!input2.includeBlocked) {
-    return { allowed: false, code: "BLOCKED_ORDER_HIDDEN" };
-  }
-  if ((input2.accessReason ?? "").trim().length < MIN_ACCESS_REASON_LENGTH) {
-    return { allowed: false, code: "BLOCKED_ACCESS_REASON_REQUIRED" };
-  }
-  return { allowed: true, code: "BLOCKED_ACCESS_GRANTED" };
 }
 
 // src/services/paymentAlerts.ts
@@ -112975,39 +113080,6 @@ async function readPaymentsHealth(mode2, processors) {
 }
 
 // src/routes/admin.ts
-var BLOCKED_REFUSALS = {
-  BLOCKED_ACCESS_FORBIDDEN: [403, "Not allowed"],
-  BLOCKED_ORDER_HIDDEN: [404, "Not found"],
-  BLOCKED_ACCESS_REASON_REQUIRED: [400, "A legal reason is required"]
-};
-async function judgeBlockedAccess(deps, request2, asked, entityId) {
-  const user = request2.user;
-  const verdict = evaluateBlockedOrderAccess({
-    hasRetentionPerm: user.permissions.includes("orders:retention"),
-    includeBlocked: asked.includeBlocked === "1",
-    accessReason: asked.accessReason
-  });
-  if (!verdict.allowed) {
-    const [status2, title] = BLOCKED_REFUSALS[verdict.code];
-    return [status2, title, verdict.code];
-  }
-  const reason = asked.accessReason.trim();
-  await recordAudit(deps.db, {
-    userId: user.userId,
-    action: "BLOCKED_ORDER_ACCESSED",
-    entityType: "orders",
-    entityId,
-    before: null,
-    // The reason is free text and may carry a name: the log keeps only that one was given, how long
-    // it was and its fingerprint, which proves what was said if it is ever disputed.
-    after: {
-      reasonLength: reason.length,
-      reasonSha256: (0, import_node_crypto12.createHash)("sha256").update(reason).digest("hex")
-    },
-    ip: request2.ip
-  });
-  return null;
-}
 function registerAdminRoutes(app, deps) {
   app.get("/v1/admin/orders", async (request2, reply) => {
     const query = judgeListQuery(request2.query, {
@@ -113022,7 +113094,7 @@ function registerAdminRoutes(app, deps) {
     const wantsBlocked = query.filters.includeBlocked === "1";
     if (wantsBlocked) {
       const refused3 = await judgeBlockedAccess(
-        deps,
+        deps.db,
         request2,
         query.filters,
         "*"
@@ -113073,7 +113145,7 @@ function registerAdminRoutes(app, deps) {
     }
     if (found.blocked) {
       const refused3 = await judgeBlockedAccess(
-        deps,
+        deps.db,
         request2,
         asked.data,
         orderNumber
@@ -113505,7 +113577,7 @@ function payment(order2, width) {
 }
 async function posReceipt(db, orderNumber, widthMm) {
   const [order2] = await db.query(
-    "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos'",
+    "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos' AND blocked_at IS NULL",
     [orderNumber]
   );
   if (order2 === void 0) return null;
@@ -114329,8 +114401,17 @@ async function listReturns(db, filter) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
-    [filter.status, filter.status, at, at, at, id, filter.limit + 1]
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    [
+      filter.status,
+      filter.status,
+      filter.includeBlocked ? 1 : 0,
+      at,
+      at,
+      at,
+      id,
+      filter.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, (row5) => ({
     t: new Date(row5.created_at).toISOString(),
@@ -114687,8 +114768,18 @@ function registerReturnRoutes(app, deps) {
       cursor: timeCursorSchema
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const reading = await judgeBlockedReading(
+      deps.db,
+      request2,
+      query.filters,
+      "*"
+    );
+    if (reading.refused !== null) {
+      return refuse(reply, ...reading.refused);
+    }
     return listReturns(deps.db, {
       status: query.filters.status ?? null,
+      includeBlocked: reading.include,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -115366,11 +115457,11 @@ function likePrefix(text3) {
 async function metricsOf(db, ids) {
   const [bought, refunded] = await Promise.all([
     db.query(
-      `SELECT user_id, COUNT(*) AS order_count, SUM(total_mxn_cents) AS gross, MAX(created_at) AS last_order_at FROM orders WHERE user_id IN (?) AND is_test = 0 AND status_id IN (2, 7, 8, 9) GROUP BY user_id`,
+      `SELECT user_id, COUNT(*) AS order_count, SUM(total_mxn_cents) AS gross, MAX(created_at) AS last_order_at FROM orders WHERE user_id IN (?) AND blocked_at IS NULL AND is_test = 0 AND status_id IN (2, 7, 8, 9) GROUP BY user_id`,
       [ids]
     ),
     db.query(
-      `SELECT o.user_id, SUM(r.refund_mxn_cents) AS refunded FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id IN (?) AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED' GROUP BY o.user_id`,
+      `SELECT o.user_id, SUM(r.refund_mxn_cents) AS refunded FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id IN (?) AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED' GROUP BY o.user_id`,
       [ids]
     )
   ]);
@@ -115471,7 +115562,7 @@ async function readCustomer(db, key, id, notes) {
     metricsOf(db, [id]),
     tagsOf(db, [id]),
     db.query(
-      "SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? ORDER BY o.created_at DESC, o.id DESC LIMIT 20",
+      "SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? AND o.blocked_at IS NULL ORDER BY o.created_at DESC, o.id DESC LIMIT 20",
       [id]
     ),
     db.query(
@@ -132873,25 +132964,49 @@ async function renderInvoice(db, keys, event) {
     ]
   };
 }
+function blockedUntilLabel(iso8, locale) {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
+    timeZone: "America/Mexico_City",
+    dateStyle: "long"
+  }).format(new Date(iso8));
+}
+var CANCELLATION_BLOCKED = {
+  "es-MX": (event) => {
+    if (event.blockedOrdersCount === void 0)
+      return "Tus pedidos y facturas anteriores quedan bloqueados, sin cuenta: nadie los ve en el d\xEDa a d\xEDa y solo se conservan por obligaci\xF3n legal durante diez a\xF1os, conforme al C\xF3digo de Comercio.";
+    return evaluateCancelBlockedNotice({
+      blockedOrdersCount: event.blockedOrdersCount
+    }).withBlockedPeriod ? `Tus pedidos y facturas anteriores quedan bloqueados, sin cuenta: nadie los ve en el d\xEDa a d\xEDa y solo se conservan por obligaci\xF3n legal (C\xF3digo de Comercio) hasta el ${blockedUntilLabel(event.blockedUntilIso, "es-MX")}, cuando se suprimen definitivamente, salvo que haya una devoluci\xF3n, rese\xF1a o controversia abierta.` : "No ten\xEDas pedidos, as\xED que no hay nada bloqueado.";
+  },
+  en: (event) => {
+    if (event.blockedOrdersCount === void 0)
+      return "Your past orders and invoices are now blocked, without an account: nobody sees them day to day and they are kept only as the law requires, for ten years under the Commercial Code.";
+    return evaluateCancelBlockedNotice({
+      blockedOrdersCount: event.blockedOrdersCount
+    }).withBlockedPeriod ? `Your past orders and invoices are now blocked, without an account: nobody sees them day to day and they are kept only as the law requires (Commercial Code) until ${blockedUntilLabel(event.blockedUntilIso, "en")}, when they are permanently deleted, unless a return, review or dispute is still open.` : "You had no orders, so there is nothing blocked.";
+  }
+};
 var CANCELLATION_COPY = {
-  "es-MX": (name2) => ({
+  "es-MX": (name2, event) => ({
     subject: "Tu cuenta de Y\u0112KORA se cancel\xF3",
     content: {
       heading: "Cuenta cancelada",
       paragraphs: [
         `Hola, ${name2}. Cancelamos tu cuenta como lo pediste.`,
-        "Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados. Tus pedidos y facturas anteriores se conservan sellados, sin cuenta, por obligaci\xF3n fiscal."
+        "Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados.",
+        CANCELLATION_BLOCKED["es-MX"](event)
       ],
       notice: `Si no fuiste t\xFA, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
     }
   }),
-  en: (name2) => ({
+  en: (name2, event) => ({
     subject: "Your Y\u0112KORA account was cancelled",
     content: {
       heading: "Account cancelled",
       paragraphs: [
         `Hello, ${name2}. We cancelled your account as you asked.`,
-        "We deleted your sign-in data, your addresses, your preferences and your saved tax data. Your past orders and invoices are kept sealed, without an account, as the tax law requires."
+        "We deleted your sign-in data, your addresses, your preferences and your saved tax data.",
+        CANCELLATION_BLOCKED.en(event)
       ],
       notice: `If this was not you, write to ${SUPPORT_EMAIL2} right away.`
     }
@@ -132902,7 +133017,7 @@ function renderCancellation(keys, event) {
     decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
   );
   const locale = pickMailLocale(event.locale);
-  const { subject, content } = CANCELLATION_COPY[locale](name2);
+  const { subject, content } = CANCELLATION_COPY[locale](name2, event);
   const { html, text: text3 } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text3);
   return { to: email3, subject, text: text3, html };
@@ -134263,7 +134378,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "0642b790cdad5606ca25bbd2f25fdb191e219aba" : void 0;
+var sha = true ? "25d27858e9fa1474e4643a434d43dbec2e7b9ecc" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
