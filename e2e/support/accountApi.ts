@@ -1114,6 +1114,19 @@ export async function mockAccountApi(
     free: false,
     threshold: null,
   };
+  // FC 099: the public status the counter reads; the store is open in these suites.
+  await page.route(
+    'https://apiv1.yekora.mx/v1/status',
+    withCors((route) =>
+      json(route, 200, {
+        maintenance: {
+          active: false,
+          endsAt: null,
+          message: { es: '', en: '' },
+        },
+      })
+    )
+  );
   await page.route(
     'https://apiv1.yekora.mx/v1/auth/**',
     withCors(async (route) => {

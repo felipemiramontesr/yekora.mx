@@ -319,3 +319,40 @@ describe('the switch of FC 075', () => {
     expect(api.readModeHistory).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the tabs (FC 099 F1)', () => {
+  it('opens on «Pagos» and moves to «Mantenimiento», whose refusals it names', async () => {
+    api.readMaintenance.mockResolvedValue(
+      ok({
+        active: false,
+        reason: '',
+        publicMessageEs: '',
+        publicMessageEn: '',
+        startedAt: null,
+        endsAt: null,
+        source: 'panel' as const,
+        updatedBy: null,
+        updatedAt: null,
+      })
+    );
+    api.enableMaintenance.mockResolvedValue({
+      ok: false,
+      reason: 'MAINT_WINDOW_INVALID',
+    });
+    show();
+    const payments = screen.getByRole('tab', { name: t.tabs.payments });
+    expect(payments.getAttribute('aria-selected')).toBe('true');
+    expect(api.readMaintenance).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: t.tabs.maintenance }));
+    await screen.findByText(t.maintenance.off);
+    type(t.maintenance.reason.label, 'Precios');
+    type(t.maintenance.messageEs.label, 'Volvemos.');
+    type(t.maintenance.messageEn.label, 'Back.');
+    type(t.maintenance.code.label, '123456');
+    fireEvent.submit(
+      screen.getByRole('form', { name: t.maintenance.enableTitle })
+    );
+    await screen.findByText(t.errors.MAINT_WINDOW_INVALID);
+    expect(screen.queryByRole('heading', { name: t.health.title })).toBeNull();
+  });
+});

@@ -78,6 +78,18 @@ export type MailEvent = (
       targetMode: 'sandbox' | 'live';
     }
   | {
+      /** The owner or an administrator opened a maintenance window (FC 099 F1). */
+      type: 'MAINTENANCE_ENABLED';
+      userId: string;
+      /** When it ends by itself, ISO 8601. */
+      endsAt: string;
+    }
+  | {
+      /** The owner or an administrator closed the maintenance window (FC 099 F1). */
+      type: 'MAINTENANCE_DISABLED';
+      userId: string;
+    }
+  | {
       /** A processor did not answer the health probe (FC 075). */
       type: 'PAYMENTS_PROBE_FAILED';
       userId: string;

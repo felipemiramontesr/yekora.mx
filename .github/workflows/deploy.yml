@@ -976,7 +976,7 @@ jobs:
           # and the health of the campaigns' sending domain, are mounted and closed.
           # Without a session each one answers 401 with its problem body; the walk with a session
           # belongs to the owner's acceptance round, never to CI (no session of the owner here).
-          for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability retention/preview payments/mode/history; do
+          for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability retention/preview payments/mode/history maintenance; do
             probe "admin $path (no session)" 401 /tmp/admin.json "https://apiv1.yekora.mx/v1/admin/$path"
             jq -e '.status == 401' /tmp/admin.json > /dev/null || fail "/v1/admin/$path without a session" /tmp/admin.json
           done

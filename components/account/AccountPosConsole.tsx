@@ -21,6 +21,7 @@ import {
   sell,
 } from '@/lib/api/posClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { readStoreStatus } from '@/lib/maintenance/status';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 
@@ -639,6 +640,8 @@ export function AccountPosConsole({
 }: Readonly<{ texts: PosTexts; locale: Locale }>) {
   const [shift, setShift] = useState<Shift | null | undefined>(undefined);
   const [note, setNote] = useState<Note>(null);
+  // FC 099 T2.2: during a maintenance window the sale and the return wait; the till goes on.
+  const [closedUntil, setClosedUntil] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const result = await readShift();
@@ -650,9 +653,32 @@ export function AccountPosConsole({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let live = true;
+    void readStoreStatus().then((status) => {
+      if (live && status.active) setClosedUntil(status.endsAt);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   return (
     <section aria-label={texts.title} className="flex flex-col gap-4">
       <h2 className="text-xl font-semibold">{texts.title}</h2>
+      {closedUntil !== null && (
+        <p
+          role="status"
+          className="rounded-xl border-2 border-amber-700 bg-amber-50 p-4"
+        >
+          {fill(texts.maintenanceNotice, {
+            time: new Intl.DateTimeFormat(locale, {
+              timeStyle: 'short',
+              timeZone: 'America/Mexico_City',
+            }).format(new Date(closedUntil)),
+          })}
+        </p>
+      )}
       <NoteLine note={note} />
       {shift === undefined && !note && (
         <output className="block">{texts.loading}</output>

@@ -1,5 +1,6 @@
 /**
- * Client of the operations console (FC 099 F0): what `{area}operacion/` asks of the payments mode.
+ * Client of the operations console (FC 099): what `{area}operacion/` asks of the payments mode (F0)
+ * and of the maintenance window (F1).
  * The API decides every rule (who may ask, the owner alone confirms, the phrase, the second factor,
  * three attempts, ten minutes); this client carries the request and names a refusal by its machine
  * code (the problem's `detail`).
@@ -15,6 +16,11 @@ import {
   paymentModeTicketSchema,
 } from '@/lib/account/paymentsBunkerTypes';
 import { paymentsHealthSchema } from '@/lib/account/paymentsHealthTypes';
+import {
+  type maintenanceEnableSchema,
+  maintenanceStateSchema,
+} from '@/lib/account/maintenanceTypes';
+import type { z } from 'zod';
 import { consoleRequests, type TransportFailure } from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
@@ -28,6 +34,9 @@ const CODES = [
   'SWITCH_TOTP_FAILED',
   'SWITCH_OWNER_REQUIRED',
   'INVALID_REQUEST',
+  'MAINT_TOTP_FAILED',
+  'MAINT_WINDOW_INVALID',
+  'IDEMP_PAYLOAD_MISMATCH',
   'PERMISSION_DENIED',
   'SECOND_FACTOR_REQUIRED',
   'SESSION_INVALID_OR_EXPIRED',
@@ -109,6 +118,62 @@ export function confirmModeChange(
     { challengeId, confirmationPhrase, totpCode },
     crypto.randomUUID(),
     paymentModeApprovalSchema,
+    fetchImpl
+  );
+}
+
+/**
+ * The maintenance window as the console shows it: whether it counts, why, its message and its end.
+ *
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The window, or why there is none.
+ */
+export function readMaintenance(fetchImpl: typeof fetch = fetch) {
+  return list('/v1/admin/maintenance', {}, maintenanceStateSchema, fetchImpl);
+}
+
+/**
+ * Opens a maintenance window with the code of the authenticator (FC 099 T1.1).
+ *
+ * @param input - Why, the public message in both languages, the minutes and the six digits.
+ * @param key - The Idempotency-Key: the same only to repeat a request that got no answer.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The window as it now stands, or why it was refused.
+ */
+export function enableMaintenance(
+  input: z.infer<typeof maintenanceEnableSchema>,
+  key: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    'POST',
+    '/v1/admin/maintenance/enable',
+    input,
+    key,
+    maintenanceStateSchema,
+    fetchImpl
+  );
+}
+
+/**
+ * Closes the maintenance window with the code of the authenticator (FC 099 T1.1).
+ *
+ * @param totpCode - The six digits of the authenticator.
+ * @param key - The Idempotency-Key: the same only to repeat a request that got no answer.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The window as it now stands, or why it was refused.
+ */
+export function disableMaintenance(
+  totpCode: string,
+  key: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    'POST',
+    '/v1/admin/maintenance/disable',
+    { totpCode },
+    key,
+    maintenanceStateSchema,
     fetchImpl
   );
 }

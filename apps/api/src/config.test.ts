@@ -24,6 +24,8 @@ describe('loadConfig', () => {
       banxicoToken: undefined,
       // FC 029 T2.5: no GitHub token, so publishing the catalog stays closed (503).
       publishToken: null,
+      // FC 099 T1.3: no deploy token, so the deploy's maintenance window answers 401.
+      maintenanceDeployToken: null,
       // FC 077: no RFC of the store, so every upload of an invoice is refused.
       fiscalRfc: null,
       version: '0.8.6',
@@ -62,6 +64,18 @@ describe('loadConfig', () => {
       sha: 'abc123',
     });
     expect(config.db.password).toBe('s3cret');
+  });
+
+  it('keeps a deploy token of 32 characters or more, and counts a shorter one as none (FC 099 T1.3)', () => {
+    const strong = 'm'.repeat(32);
+    expect(
+      loadConfig({ ...base, MAINTENANCE_DEPLOY_TOKEN: ` ${strong} ` })
+        .maintenanceDeployToken
+    ).toBe(strong);
+    expect(
+      loadConfig({ ...base, MAINTENANCE_DEPLOY_TOKEN: 'short' })
+        .maintenanceDeployToken
+    ).toBeNull();
   });
 
   it('fails closed in production without a database password', () => {

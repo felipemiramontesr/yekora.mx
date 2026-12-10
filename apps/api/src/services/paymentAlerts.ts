@@ -17,8 +17,14 @@ const SIGNATURE_LOG_CEILING = 100;
 const SIGNATURE_WINDOW_MS = 10 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The owner and the administrators whose accounts are active. */
-async function privilegedUsers(db: TxQuery): Promise<string[]> {
+/**
+ * The owner and the administrators whose accounts are active: who gets the operational alerts
+ * (FC 075) and the notices of the maintenance window (FC 099).
+ *
+ * @param db - Database port, or the transaction of the alert.
+ * @returns Their account ids.
+ */
+export async function privilegedUsers(db: TxQuery): Promise<string[]> {
   const rows = await db.query<{ id: string }>(
     "SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id WHERE u.is_active = 1 AND ur.role_id IN ('owner', 'admin')"
   );

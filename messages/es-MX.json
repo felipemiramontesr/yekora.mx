@@ -2062,7 +2062,7 @@
         },
         "operations": {
           "name": "Operación de la tienda",
-          "description": "Dueño y administradores: el modo de pagos, su cambio y su historial."
+          "description": "Dueño y administradores: el modo de pagos, su cambio, su historial y el modo mantenimiento."
         }
       }
     },
@@ -2180,6 +2180,7 @@
         "offline": "Parece que no tienes conexión.",
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
+        "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede registrar una devolución de mostrador. Inténtalo cuando termine.",
         "unknown": "Algo falló. Inténtalo de nuevo."
       }
     },
@@ -2239,6 +2240,7 @@
     "pos": {
       "title": "Punto de venta",
       "loading": "Cargando la caja…",
+      "maintenanceNotice": "La tienda está en mantenimiento hasta las {time}. Mientras tanto no se puede vender ni devolver en mostrador; el turno, los movimientos de caja y el cierre siguen funcionando.",
       "exampleLabel": "Ejemplo",
       "openTitle": "Abrir la caja",
       "openingCash": "Fondo inicial (MXN)",
@@ -2367,6 +2369,7 @@
         "offline": "Parece que no tienes conexión.",
         "timeout": "El servidor tardó demasiado. Revisa la venta antes de repetirla.",
         "invalid": "La respuesta del servidor no se pudo leer.",
+        "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede vender en mostrador. El turno y la caja siguen funcionando.",
         "unknown": "Algo falló. Inténtalo de nuevo."
       }
     },
@@ -3398,7 +3401,12 @@
     },
     "operations": {
       "title": "Operación de la tienda",
-      "intro": "En qué modo cobra la tienda, si Stripe y Mercado Pago responden y, desde aquí, el cambio de modo.",
+      "intro": "En qué modo cobra la tienda, si Stripe y Mercado Pago responden, el cambio de modo y el modo mantenimiento para cuando hay cambios o despliegues.",
+      "tabs": {
+        "label": "Secciones de la operación",
+        "payments": "Pagos",
+        "maintenance": "Mantenimiento"
+      },
       "health": {
         "title": "Pagos",
         "check": "Volver a comprobar",
@@ -3500,6 +3508,63 @@
         "step4": "Vuelve a correrlo con «execute» y esa huella.",
         "link": "Abrir el botón de limpieza en GitHub"
       },
+      "maintenance": {
+        "title": "Modo mantenimiento",
+        "intro": "Mientras está activo, nadie puede comprar en la tienda en línea ni vender o devolver en mostrador. Siguen funcionando el panel, los turnos y la caja, el acceso a las cuentas y los pagos que ya estaban en camino. Se apaga solo al terminar el tiempo que elijas.",
+        "loading": "Leyendo el estado…",
+        "error": "No se pudo leer el estado del mantenimiento.",
+        "retry": "Volver a intentar",
+        "stateTitle": "Estado actual",
+        "off": "La tienda está abierta: no hay mantenimiento activo.",
+        "on": "La tienda está en mantenimiento hasta las {time}.",
+        "remaining": "Faltan {minutes} min.",
+        "sources": {
+          "panel": "Lo activó {name} desde el panel.",
+          "deploy": "Lo abrió un despliegue: se cierra solo al terminar, en 15 minutos como máximo."
+        },
+        "someone": "alguien del equipo",
+        "reasonShown": "Motivo: {reason}",
+        "messagesShown": "Los compradores leen: «{es}» / «{en}»",
+        "enableTitle": "Activar mantenimiento",
+        "reason": {
+          "label": "Motivo (solo lo ve el equipo)",
+          "description": "Para qué es la pausa. Queda en la bitácora.",
+          "example": "Cambio de precios de temporada",
+          "required": "Escribe el motivo."
+        },
+        "messageEs": {
+          "label": "Mensaje para los compradores, en español",
+          "description": "Lo que verán en la tienda mientras dure.",
+          "example": "Estamos actualizando la tienda. Vuelve en 30 minutos.",
+          "required": "Escribe el mensaje en español."
+        },
+        "messageEn": {
+          "label": "Mensaje para los compradores, en inglés",
+          "description": "Lo mismo, para la tienda en inglés.",
+          "example": "We are updating the store. Please come back in 30 minutes.",
+          "required": "Escribe el mensaje en inglés."
+        },
+        "duration": {
+          "label": "Duración en minutos",
+          "description": "De 5 a 240. Al terminar, la tienda se abre sola.",
+          "example": "30",
+          "invalid": "Escribe un número de 5 a 240."
+        },
+        "code": {
+          "label": "Código del autenticador",
+          "description": "Los 6 dígitos que muestra tu app en este momento.",
+          "example": "123456",
+          "invalid": "Escribe los 6 dígitos."
+        },
+        "enable": "Activar mantenimiento",
+        "enabling": "Activando…",
+        "enabled": "Listo: la tienda está en mantenimiento. Avisamos por correo al Dueño y a los administradores.",
+        "disableTitle": "Desactivar mantenimiento",
+        "disableHint": "La tienda vuelve a vender en cuanto lo desactives.",
+        "disable": "Desactivar mantenimiento",
+        "disabling": "Desactivando…",
+        "disabled": "Listo: la tienda volvió a abrir. Avisamos por correo al Dueño y a los administradores."
+      },
       "errors": {
         "SWITCH_TARGET_UNCHANGED": "La API ya está en ese modo.",
         "SWITCH_CHALLENGE_INVALID": "El boleto no existe, ya se usó, venció o agotó sus 3 intentos. Pide uno nuevo.",
@@ -3510,6 +3575,9 @@
         "PERMISSION_DENIED": "Tu cuenta no tiene permiso para esto.",
         "SECOND_FACTOR_REQUIRED": "Activa tu autenticador para usar esta pantalla.",
         "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+        "MAINT_TOTP_FAILED": "El código del autenticador no es válido.",
+        "MAINT_WINDOW_INVALID": "Revisa el motivo, los dos mensajes y que la duración esté entre 5 y 240 minutos.",
+        "IDEMP_PAYLOAD_MISMATCH": "Esa petición ya se envió con otros datos. Recarga la página e inténtalo otra vez.",
         "unknown": "Algo salió mal. Inténtalo otra vez."
       }
     }

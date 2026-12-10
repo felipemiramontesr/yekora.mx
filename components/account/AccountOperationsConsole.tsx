@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * The operations console (FC 099 F0, `{area}operacion/`, `users:manage`: the owner and the
- * administrators), tab «Pagos»: the payments mode and whether each processor answers, in words and
+ * The operations console (FC 099, `{area}operacion/`, `users:manage`: the owner and the
+ * administrators). Tab «Mantenimiento» (F1): the maintenance window of the store, in
+ * AccountMaintenancePanel. Tab «Pagos» (F0): the payments mode and whether each processor answers, in words and
  * never as raw JSON; the approval still waiting for its redeploy; the history of the switch; the
  * screen of the FC 075 switch, whose rules it does not change; and, in sandbox only, how to clean a
  * rehearsal with the GitHub button of FC 098, which this page never runs.
@@ -31,7 +32,9 @@ import {
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../ui/Field';
+import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
+import { ConsoleTabs } from './consoleParts';
 
 /** `account.operations` texts. */
 type OperationsTexts = Messages['account']['operations'];
@@ -123,8 +126,11 @@ interface AccountOperationsConsoleProps {
   isOwner: boolean;
 }
 
+/** The tabs of the console. */
+type Tab = 'payments' | 'maintenance';
+
 /**
- * The operations console, tab «Pagos».
+ * The operations console, with its tabs «Pagos» and «Mantenimiento».
  *
  * @param texts - `account.operations` texts.
  * @param exampleLabel - The word that introduces the example of a field.
@@ -138,6 +144,7 @@ export function AccountOperationsConsole({
   isOwner,
 }: Readonly<AccountOperationsConsoleProps>) {
   const base = useId();
+  const [tab, setTab] = useState<Tab>('payments');
   const [health, checkHealth] = useRead(readPaymentsHealth);
   const [history, loadHistory] = useRead(readModeHistory);
   // The mode of the API: the history says it; the health too, when the history did not answer.
@@ -153,25 +160,49 @@ export function AccountOperationsConsole({
         </h2>
         <p className="text-petroleo/80">{texts.intro}</p>
       </header>
-      <HealthPanel
-        texts={texts}
-        phase={health}
-        locale={locale}
-        onCheck={() => void checkHealth()}
-      />
-      <PendingNotice texts={texts} phase={history} locale={locale} />
-      {mode !== null && (
-        <SwitchPanel
-          texts={texts}
-          exampleLabel={exampleLabel}
-          locale={locale}
-          mode={mode}
-          isOwner={isOwner}
-          onChanged={() => void loadHistory()}
-        />
-      )}
-      <HistoryTable texts={texts} phase={history} locale={locale} />
-      {mode === 'sandbox' && <PurgeCard texts={texts.purge} />}
+      <ConsoleTabs
+        label={texts.tabs.label}
+        prefix={`${base}-ops`}
+        tabs={[
+          ['payments', texts.tabs.payments],
+          ['maintenance', texts.tabs.maintenance],
+        ]}
+        open={tab}
+        onOpen={setTab}
+      >
+        {tab === 'payments' ? (
+          <div className="flex flex-col gap-6 pt-4">
+            <HealthPanel
+              texts={texts}
+              phase={health}
+              locale={locale}
+              onCheck={() => void checkHealth()}
+            />
+            <PendingNotice texts={texts} phase={history} locale={locale} />
+            {mode !== null && (
+              <SwitchPanel
+                texts={texts}
+                exampleLabel={exampleLabel}
+                locale={locale}
+                mode={mode}
+                isOwner={isOwner}
+                onChanged={() => void loadHistory()}
+              />
+            )}
+            <HistoryTable texts={texts} phase={history} locale={locale} />
+            {mode === 'sandbox' && <PurgeCard texts={texts.purge} />}
+          </div>
+        ) : (
+          <div className="pt-4">
+            <AccountMaintenancePanel
+              texts={texts.maintenance}
+              exampleLabel={exampleLabel}
+              locale={locale}
+              describe={(reason) => failureText(texts, reason)}
+            />
+          </div>
+        )}
+      </ConsoleTabs>
     </section>
   );
 }

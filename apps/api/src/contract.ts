@@ -160,6 +160,13 @@ import {
   paymentModeTicketSchema,
 } from '../../../lib/account/paymentsBunkerTypes';
 import {
+  deployMaintenanceSchema,
+  maintenanceDisableSchema,
+  maintenanceEnableSchema,
+  maintenanceStateSchema,
+  publicStatusSchema,
+} from '../../../lib/account/maintenanceTypes';
+import {
   cashMovementResultSchema,
   cashMovementSchema,
   closedShiftSchema,
@@ -551,6 +558,33 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     permission: 'public',
     request: {},
     responses: { 200: healthSchema, 503: healthSchema },
+  },
+  {
+    method: 'GET',
+    path: '/v1/status',
+    summary:
+      'Whether the store is in maintenance, until when and its public message; never cached, no reason, name or payments mode (FC 099)',
+    permission: 'public',
+    request: {},
+    responses: { 200: publicStatusSchema },
+  },
+  {
+    method: 'POST',
+    path: '/v1/internal/maintenance/deploy-start',
+    summary:
+      'The deploy opens its maintenance window of 15 minutes with MAINTENANCE_DEPLOY_TOKEN; a window of the panel is kept (FC 099 T1.3)',
+    permission: 'public',
+    request: {},
+    responses: { 200: deployMaintenanceSchema, 401: problemSchema },
+  },
+  {
+    method: 'POST',
+    path: '/v1/internal/maintenance/deploy-end',
+    summary:
+      'The deploy closes the window it opened with MAINTENANCE_DEPLOY_TOKEN; a window of the panel is kept (FC 099 T1.3)',
+    permission: 'public',
+    request: {},
+    responses: { 200: deployMaintenanceSchema, 401: problemSchema },
   },
   {
     method: 'GET',
@@ -1398,6 +1432,46 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: {},
     responses: {
       200: paymentModeHistorySchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/maintenance',
+    summary:
+      'The maintenance window of the store: whether it counts, why, its public message, its end and who changed it, by name (FC 099)',
+    permission: 'users:manage',
+    request: {},
+    responses: {
+      200: maintenanceStateSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/maintenance/enable',
+    summary:
+      'Open a maintenance window of 5 to 240 minutes with the second factor: the writes that sell answer 503 until it ends (audited, mailed, FC 099 T1.1)',
+    permission: 'users:manage',
+    request: { headers: mutationHeaders, body: maintenanceEnableSchema },
+    responses: {
+      200: maintenanceStateSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/maintenance/disable',
+    summary:
+      'Close the maintenance window with the second factor (audited, mailed, FC 099 T1.1)',
+    permission: 'users:manage',
+    request: { headers: mutationHeaders, body: maintenanceDisableSchema },
+    responses: {
+      200: maintenanceStateSchema,
+      400: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

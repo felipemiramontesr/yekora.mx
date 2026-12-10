@@ -1118,6 +1118,34 @@ describe('the alerts of the payments (FC 075 T2.4)', () => {
       }
     }
   );
+
+  it.each([
+    ['es-MX', '10 de diciembre de 2026', 'mantenimiento'],
+    ['en', 'December 10, 2026', 'maintenance'],
+  ])(
+    'writes the notices of the maintenance window in %s, with its end in Mexico City (FC 099 T2.3)',
+    async (locale, day, word) => {
+      const { db } = outboxDb([
+        [
+          alert(
+            1,
+            'MAINTENANCE_ENABLED',
+            { endsAt: '2026-12-10T20:30:00.000Z' },
+            locale
+          ),
+          alert(2, 'MAINTENANCE_DISABLED', {}, locale),
+        ],
+      ]);
+      const { outbox, send } = dispatcher(db);
+      outbox.kick();
+      await outbox.drain();
+      const [enabled, disabled] = send.mock.calls.map(([m]) => m);
+      expect(enabled.text).toContain(day);
+      expect(enabled.text).toMatch(/2:30/);
+      expect(enabled.subject.toLowerCase()).toContain(word);
+      expect(disabled.subject.toLowerCase()).toContain(word);
+    }
+  );
 });
 
 describe('the mail of an invoice (FC 077 T2.6)', () => {

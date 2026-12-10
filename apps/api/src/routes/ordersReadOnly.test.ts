@@ -304,7 +304,10 @@ describe('T2.6a orders are read-only: every write is refused with 405', () => {
         expect(response.headers.allow).toBe('GET, HEAD');
         expect(response.json()).toMatchObject({ detail: 'ORDERS_READ_ONLY' });
       }
-      expect(seen.sql).toEqual([]);
+      // FC 099 T1.2: the only statement is the read of the maintenance window; nothing is written.
+      expect(
+        seen.sql.filter(({ text }) => !text.includes('FROM store_maintenance'))
+      ).toEqual([]);
     }
   );
 });

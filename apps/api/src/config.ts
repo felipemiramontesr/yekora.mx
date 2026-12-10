@@ -65,6 +65,7 @@ const schema = z.object({
     ),
   BANXICO_TOKEN: z.string().optional(),
   GITHUB_PUBLISH_TOKEN: z.string().optional(),
+  MAINTENANCE_DEPLOY_TOKEN: z.string().optional(),
   YEKORA_FISCAL_RFC: z.string().optional(),
   API_VERSION: z.string().default('0.8.6'),
   GIT_SHA: z.string().default('dev'),
@@ -187,6 +188,11 @@ export interface ApiConfig {
    * closed (503).
    */
   publishToken: string | null;
+  /**
+   * Bearer token of the deploy's maintenance window (FC 099 T1.3). A value shorter than 32
+   * characters counts as missing: the internal routes then answer 401 to everyone (fail-closed).
+   */
+  maintenanceDeployToken: string | null;
   /** Released version, reported by /health. */
   version: string;
   /** Deployed commit, reported by /health and checked by the deploy smoke test. */
@@ -197,6 +203,12 @@ export interface ApiConfig {
   auth: AuthSecrets | null;
   /** SMTP account of the outbox, or null when not configured (FC 028). */
   mail: MailConfig | null;
+}
+
+/** A bearer token of at least 32 characters, or null: a short one is as good as none. */
+function strongToken(value?: string): string | null {
+  const token = value?.trim() ?? '';
+  return token.length >= 32 ? token : null;
 }
 
 /** A pair of secrets that must be configured together, or null when both are absent. */
@@ -319,6 +331,7 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     },
     banxicoToken: parsed.BANXICO_TOKEN || undefined,
     publishToken: parsed.GITHUB_PUBLISH_TOKEN || null,
+    maintenanceDeployToken: strongToken(parsed.MAINTENANCE_DEPLOY_TOKEN),
     fiscalRfc: parsed.YEKORA_FISCAL_RFC?.trim().toUpperCase() || null,
     version: parsed.API_VERSION,
     sha: parsed.GIT_SHA,

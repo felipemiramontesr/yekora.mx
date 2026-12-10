@@ -45,12 +45,17 @@ import { registerCatalogAdminRoutes } from './routes/catalogAdmin';
 import { registerCheckoutRoutes } from './routes/checkout';
 import { registerExchangeRateRoute } from './routes/exchangeRate';
 import { registerRobotsRoute } from './routes/robots';
+import { registerMaintenanceRoutes } from './routes/maintenance';
 import { registerMediaRoutes } from './routes/media';
 import {
   registerOrderRoutes,
   registerOrderWriteRefusals,
 } from './routes/orders';
 import { auditTrail } from './services/audit';
+import {
+  createMaintenanceWatch,
+  maintenanceGuard,
+} from './services/maintenance';
 import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
 import { registerEngagementRoutes } from './routes/engagement';
 import { registerRetentionRoutes } from './routes/adminRetention';
@@ -162,6 +167,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     credentials: true,
   });
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
+  // FC 099 T1.2: during a maintenance window, the writes outside the closed list answer 503.
+  // After CORS, so the browser can read the answer; fail-open when the window cannot be read.
+  const maintenance = createMaintenanceWatch(deps.db, now, (error) =>
+    app.log.warn({ err: error }, 'maintenance.read_failed')
+  );
+  app.addHook('onRequest', maintenanceGuard(maintenance, now));
 
   app.setErrorHandler((error: FastifyError, _request, reply) => {
     const status =
@@ -313,6 +324,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     now,
     auth: deps.config.auth,
     mode: deps.config.payments.mode,
+  });
+  // FC 099 F1: the maintenance window, its public status and the deploy's own window.
+  registerMaintenanceRoutes(app, {
+    db: deps.db,
+    now,
+    auth: deps.config.auth,
+    deployToken: deps.config.maintenanceDeployToken ?? null,
+    watch: maintenance,
   });
   // FC 044 F1: the owner's console of administrators.
   // FC 072 F1: the staff, the roles and the matrix of permissions (sellers:manage, roles:manage).

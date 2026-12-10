@@ -107,7 +107,7 @@ describe('GET /v1/orders/:order_number', () => {
       text: expect.stringMatching(
         /^SELECT id FROM orders WHERE status_id = 1 AND expires_at < \?/
       ),
-      params: [NOW],
+      params: [NOW, NOW],
     });
   });
 

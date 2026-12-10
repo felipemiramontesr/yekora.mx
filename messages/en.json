@@ -2062,7 +2062,7 @@
         },
         "operations": {
           "name": "Store operations",
-          "description": "Owner and administrators: the payments mode, its switch and its history."
+          "description": "Owner and administrators: the payments mode, its change, its history and the maintenance mode."
         }
       }
     },
@@ -2180,6 +2180,7 @@
         "offline": "You seem to be offline.",
         "timeout": "The server took too long. Try again.",
         "invalid": "The server's answer could not be read. Try again.",
+        "STORE_MAINTENANCE": "The store is under maintenance: a counter return cannot be recorded for now. Try again when it ends.",
         "unknown": "Something failed. Try again."
       }
     },
@@ -2239,6 +2240,7 @@
     "pos": {
       "title": "Point of sale",
       "loading": "Loading the till…",
+      "maintenanceNotice": "The store is under maintenance until {time}. Meanwhile the counter cannot sell nor take returns; the shift, the cash movements and the close keep working.",
       "exampleLabel": "Example",
       "openTitle": "Open the till",
       "openingCash": "Opening cash (MXN)",
@@ -2367,6 +2369,7 @@
         "offline": "You seem to be offline.",
         "timeout": "The server took too long. Check the sale before repeating it.",
         "invalid": "The answer of the server could not be read.",
+        "STORE_MAINTENANCE": "The store is under maintenance: the counter cannot sell for now. The shift and the till keep working.",
         "unknown": "Something failed. Try again."
       }
     },
@@ -3398,7 +3401,12 @@
     },
     "operations": {
       "title": "Store operations",
-      "intro": "Which mode the store charges in, whether Stripe and Mercado Pago answer and, from here, the change of mode.",
+      "intro": "Which mode the store charges in, whether Stripe and Mercado Pago answer, the change of mode and the maintenance mode for changes and deploys.",
+      "tabs": {
+        "label": "Sections of the operation",
+        "payments": "Payments",
+        "maintenance": "Maintenance"
+      },
       "health": {
         "title": "Payments",
         "check": "Check again",
@@ -3500,6 +3508,63 @@
         "step4": "Run it again with «execute» and that fingerprint.",
         "link": "Open the clean-up button in GitHub"
       },
+      "maintenance": {
+        "title": "Maintenance mode",
+        "intro": "While it is on, nobody can buy in the online store nor sell or return at the counter. The panel, the shifts and the till, sign-in and the payments already on their way keep working. It turns itself off when the time you choose runs out.",
+        "loading": "Reading the state…",
+        "error": "The state of the maintenance could not be read.",
+        "retry": "Try again",
+        "stateTitle": "Current state",
+        "off": "The store is open: no maintenance is on.",
+        "on": "The store is under maintenance until {time}.",
+        "remaining": "{minutes} min left.",
+        "sources": {
+          "panel": "{name} turned it on from the panel.",
+          "deploy": "A deploy opened it: it closes by itself when it ends, in 15 minutes at most."
+        },
+        "someone": "someone on the team",
+        "reasonShown": "Reason: {reason}",
+        "messagesShown": "Buyers read: “{es}” / “{en}”",
+        "enableTitle": "Turn on maintenance",
+        "reason": {
+          "label": "Reason (only the team sees it)",
+          "description": "What the pause is for. It stays in the audit log.",
+          "example": "Seasonal price change",
+          "required": "Write the reason."
+        },
+        "messageEs": {
+          "label": "Message for buyers, in Spanish",
+          "description": "What they will see in the store while it lasts.",
+          "example": "Estamos actualizando la tienda. Vuelve en 30 minutos.",
+          "required": "Write the message in Spanish."
+        },
+        "messageEn": {
+          "label": "Message for buyers, in English",
+          "description": "The same, for the store in English.",
+          "example": "We are updating the store. Please come back in 30 minutes.",
+          "required": "Write the message in English."
+        },
+        "duration": {
+          "label": "Duration in minutes",
+          "description": "From 5 to 240. When it ends, the store opens by itself.",
+          "example": "30",
+          "invalid": "Write a number from 5 to 240."
+        },
+        "code": {
+          "label": "Authenticator code",
+          "description": "The 6 digits your app shows right now.",
+          "example": "123456",
+          "invalid": "Write the 6 digits."
+        },
+        "enable": "Turn on maintenance",
+        "enabling": "Turning on…",
+        "enabled": "Done: the store is under maintenance. We e-mailed the owner and the administrators.",
+        "disableTitle": "Turn off maintenance",
+        "disableHint": "The store sells again as soon as you turn it off.",
+        "disable": "Turn off maintenance",
+        "disabling": "Turning off…",
+        "disabled": "Done: the store is open again. We e-mailed the owner and the administrators."
+      },
       "errors": {
         "SWITCH_TARGET_UNCHANGED": "The API already runs that mode.",
         "SWITCH_CHALLENGE_INVALID": "The ticket does not exist, was used, expired or ran out of its 3 attempts. Ask for a new one.",
@@ -3510,6 +3575,9 @@
         "PERMISSION_DENIED": "Your account is not allowed to do this.",
         "SECOND_FACTOR_REQUIRED": "Turn on your authenticator to use this screen.",
         "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "MAINT_TOTP_FAILED": "The authenticator code is not valid.",
+        "MAINT_WINDOW_INVALID": "Check the reason, both messages and that the duration is between 5 and 240 minutes.",
+        "IDEMP_PAYLOAD_MISMATCH": "That request was already sent with other data. Reload the page and try again.",
         "unknown": "Something went wrong. Try again."
       }
     }

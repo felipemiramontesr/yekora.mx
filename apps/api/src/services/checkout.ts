@@ -125,6 +125,10 @@ function affected(result: unknown): number {
  * leave `reserved_stock` and their coupons give the use back (FC 085 T2.3), in one transaction
  * that locks exactly those orders.
  *
+ * FC 099 T2.4: while a maintenance window counts nothing expires, so the buyers who could not pay
+ * because the store was closed keep their order. The same statement reads the window, so the pause
+ * costs no extra query.
+ *
  * @param db - Database with transactions.
  * @param now - Current time.
  * @returns How many orders expired.
@@ -135,8 +139,8 @@ export async function expireOverdueOrders(
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const overdue = await tx.query<{ id: number }>(
-      'SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? FOR UPDATE',
-      [now]
+      'SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE',
+      [now, now]
     );
     if (overdue.length === 0) return 0;
     const ids = overdue.map((row) => row.id);

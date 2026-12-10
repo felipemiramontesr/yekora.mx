@@ -156,7 +156,9 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (/^\/v1\/admin\/(invoices|returns)\b/.test(route.path))
     return deskPermission(route);
   // FC 075: the payments mode switch (owner and administrators; the owner alone confirms).
-  if (route.path.startsWith('/v1/admin/payments/mode')) return 'users:manage';
+  // FC 099: the maintenance window, under the same hands.
+  if (/^\/v1\/admin\/(payments\/mode|maintenance)/.test(route.path))
+    return 'users:manage';
   if (route.path.startsWith('/v1/admin/')) return 'orders:read';
   return 'public';
 }

@@ -594,6 +594,8 @@ const ADMIN_PROBES = [
   'retention/preview',
   // FC 099 F0: the history of the payments mode of the operations console.
   'payments/mode/history',
+  // FC 099 F1: the maintenance window of the operations console.
+  'maintenance',
 ] as const;
 
 /**

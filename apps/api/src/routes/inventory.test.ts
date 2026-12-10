@@ -142,6 +142,10 @@ const INVENTORY = [
   '│   └── /:id (PATCH, DELETE)',
   '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
   '│   └── /:id (PATCH, DELETE)',
+  // FC 099 F1: the maintenance window of the store (users:manage), with the second factor.
+  '├── /v1/admin/maintenance (GET, HEAD)',
+  '│   ├── /enable (POST)',
+  '│   └── /disable (POST)',
   // FC 077: the queue of invoice requests (invoices:read) and the staff asking (invoices:request).
   '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
   // FC 077 F3: upload, reject and cancel (invoices:upload), and the files for the staff.
@@ -190,11 +194,16 @@ const INVENTORY = [
   '│       └── /media (PATCH)',
   '├── /v1/admin/catalog/publish (POST)',
   '├── * (OPTIONS)',
+  // FC 099 F1: whether the store is in maintenance, public and never cached.
+  '├── /v1/status (GET, HEAD)',
+  // FC 093: the one-click unsubscribe of the back-in-stock alerts.
+  '├── /v1/stock-alerts/unsubscribe (POST)',
+  // FC 099 F1: the deploy's maintenance window, only with MAINTENANCE_DEPLOY_TOKEN (401 otherwise).
+  '├── /v1/internal/maintenance/deploy-start (POST)',
+  '├── /v1/internal/maintenance/deploy-end (POST)',
   // FC 012: payment notifications, accepted only with the processor's signature.
   '├── /v1/webhooks/stripe (POST)',
-  '├── /v1/webhooks/mercadopago (POST)',
-  // FC 093: the one-click unsubscribe of the back-in-stock alerts.
-  '└── /v1/stock-alerts/unsubscribe (POST)',
+  '└── /v1/webhooks/mercadopago (POST)',
   '',
 ].join('\n');
 
@@ -384,6 +393,8 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       // FC 085: scheduled offers and coupons.
       '├── /v1/admin/pricing/promotions (GET, HEAD, POST, DELETE)',
       '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
+      // FC 099 F1: the maintenance window (users:manage).
+      '├── /v1/admin/maintenance (GET, HEAD)',
       '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/xml (GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/pdf (GET, HEAD)',

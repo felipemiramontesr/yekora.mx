@@ -18,7 +18,12 @@ import {
   readShift,
   sell,
 } from '@/lib/api/posClient';
+import { readStoreStatus } from '@/lib/maintenance/status';
 import { AccountPosConsole } from './AccountPosConsole';
+
+vi.mock('@/lib/maintenance/status', () => ({ readStoreStatus: vi.fn() }));
+const status = vi.mocked(readStoreStatus);
+const STORE_OPEN = { active: false, endsAt: null, message: { es: '', en: '' } };
 
 vi.mock('@/lib/api/posClient', () => ({
   readShift: vi.fn(),
@@ -86,6 +91,8 @@ async function addToCart() {
 
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
+  status.mockReset();
+  status.mockResolvedValue(STORE_OPEN);
 });
 afterEach(cleanup);
 
@@ -299,5 +306,44 @@ describe('the point of sale screen (FC 076 F4)', () => {
     api.products.mockResolvedValue(ok({ items: [PACK] }));
     fireEvent.submit(screen.getByRole('form', { name: en.searchTitle }));
     expect(await screen.findByText(/Backpack · PACK/)).toBeTruthy();
+  });
+});
+
+describe('the counter during a maintenance window (FC 099 T2.2)', () => {
+  it('explains that the sale and the return wait while the till goes on', async () => {
+    status.mockResolvedValue({
+      active: true,
+      endsAt: '2026-12-10T20:30:00.000Z',
+      message: { es: 'Volvemos pronto.', en: 'Back soon.' },
+    });
+    await openShiftScreen();
+    const notice = await screen.findByRole('status');
+    expect(notice.textContent).toMatch(/14:30|2:30/);
+    expect(notice.textContent).toContain(t.maintenanceNotice.split(' {')[0]);
+  });
+
+  it('names the refusal of a sale during the window instead of a generic error', async () => {
+    await openShiftScreen();
+    expect(screen.queryByRole('status')).toBeNull();
+    await addToCart();
+    api.sell.mockResolvedValue(no('STORE_MAINTENANCE'));
+    field(t.tendered, '1200');
+    submit(t.chargeTitle);
+    expect(await screen.findByText(t.errors.STORE_MAINTENANCE)).toBeTruthy();
+  });
+
+  it('ignores a status that arrives after the screen left', async () => {
+    const answers: ((value: typeof STORE_OPEN) => void)[] = [];
+    status.mockReturnValue(
+      new Promise((resolve) => {
+        answers.push(resolve);
+      })
+    );
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    const view = show();
+    view.unmount();
+    answers[0]({ ...STORE_OPEN, active: true });
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

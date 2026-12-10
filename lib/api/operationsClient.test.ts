@@ -6,7 +6,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   confirmModeChange,
+  disableMaintenance,
+  enableMaintenance,
   prepareModeChange,
+  readMaintenance,
   readModeHistory,
   readPaymentsHealth,
 } from './operationsClient';
@@ -122,6 +125,68 @@ describe('the switch', () => {
         '000000',
         answering(status, { detail })
       )
+    ).toEqual({ ok: false, reason: detail });
+  });
+});
+
+describe('the maintenance window (FC 099 F1)', () => {
+  const STATE = {
+    active: true,
+    reason: 'Precios',
+    publicMessageEs: 'Volvemos pronto.',
+    publicMessageEn: 'Back soon.',
+    startedAt: '2026-12-10T18:00:00.000Z',
+    endsAt: '2026-12-10T18:30:00.000Z',
+    source: 'panel',
+    updatedBy: 'Ana Admin',
+    updatedAt: '2026-12-10T18:00:00.000Z',
+  };
+  const WINDOW = {
+    reason: 'Precios',
+    publicMessageEs: 'Volvemos pronto.',
+    publicMessageEn: 'Back soon.',
+    durationMinutes: 30,
+    totpCode: '123456',
+  };
+
+  it('reads the window with the session', async () => {
+    const fetchImpl = answering(200, STATE);
+    expect(await readMaintenance(fetchImpl)).toEqual({ ok: true, data: STATE });
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/maintenance'
+    );
+  });
+
+  it('opens and closes it with the given key, the window and the code', async () => {
+    const opening = answering(200, STATE);
+    expect(await enableMaintenance(WINDOW, 'key-1', opening)).toEqual({
+      ok: true,
+      data: STATE,
+    });
+    const [url, init] = opening.mock.calls[0];
+    expect(url).toBe('https://apiv1.yekora.mx/v1/admin/maintenance/enable');
+    expect(JSON.parse(init?.body as string)).toEqual(WINDOW);
+    expect((init?.headers as Record<string, string>)['Idempotency-Key']).toBe(
+      'key-1'
+    );
+    const closing = answering(200, { ...STATE, active: false });
+    await disableMaintenance('654321', 'key-2', closing);
+    const [closeUrl, closeInit] = closing.mock.calls[0];
+    expect(closeUrl).toBe(
+      'https://apiv1.yekora.mx/v1/admin/maintenance/disable'
+    );
+    expect(JSON.parse(closeInit?.body as string)).toEqual({
+      totpCode: '654321',
+    });
+  });
+
+  it.each([
+    [403, 'MAINT_TOTP_FAILED'],
+    [400, 'MAINT_WINDOW_INVALID'],
+    [409, 'IDEMP_PAYLOAD_MISMATCH'],
+  ])('names the refusal %i %s by its code', async (status, detail) => {
+    expect(
+      await disableMaintenance('000000', 'k', answering(status, { detail }))
     ).toEqual({ ok: false, reason: detail });
   });
 });

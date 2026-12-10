@@ -235,6 +235,54 @@ const COPY = {
       },
     }),
   },
+  MAINTENANCE_ENABLED: {
+    'es-MX': (until: string): Copy => ({
+      subject: 'La tienda YĒKORA entró en mantenimiento',
+      content: {
+        heading: 'Modo mantenimiento activado',
+        paragraphs: [
+          `Se activó el modo mantenimiento desde el panel. Hasta ${until} (hora del centro de México) nadie puede comprar en la tienda ni cobrar en mostrador; los pagos ya iniciados y el panel siguen funcionando. Se apaga solo a esa hora.`,
+        ],
+        notice:
+          'Si nadie de tu equipo lo activó, desactívalo en Operación de la tienda y revisa la bitácora.',
+      },
+    }),
+    en: (until: string): Copy => ({
+      subject: 'The YĒKORA store went into maintenance',
+      content: {
+        heading: 'Maintenance mode turned on',
+        paragraphs: [
+          `Maintenance mode was turned on from the panel. Until ${until} (Mexico City time) nobody can buy in the store nor sell at the counter; payments already started and the panel keep working. It turns itself off at that time.`,
+        ],
+        notice:
+          'If nobody on your team turned it on, turn it off in Store operations and check the audit log.',
+      },
+    }),
+  },
+  MAINTENANCE_DISABLED: {
+    'es-MX': (): Copy => ({
+      subject: 'La tienda YĒKORA salió de mantenimiento',
+      content: {
+        heading: 'Modo mantenimiento desactivado',
+        paragraphs: [
+          'Se desactivó el modo mantenimiento desde el panel. La tienda y el mostrador vuelven a vender.',
+        ],
+        notice:
+          'Si nadie de tu equipo lo desactivó, revisa la bitácora en Operación de la tienda.',
+      },
+    }),
+    en: (): Copy => ({
+      subject: 'The YĒKORA store left maintenance',
+      content: {
+        heading: 'Maintenance mode turned off',
+        paragraphs: [
+          'Maintenance mode was turned off from the panel. The store and the counter sell again.',
+        ],
+        notice:
+          'If nobody on your team turned it off, check the audit log in Store operations.',
+      },
+    }),
+  },
   PAYMENTS_PROBE_FAILED: {
     'es-MX': (processor: string): Copy => ({
       subject: 'Un procesador de pagos no respondió',
@@ -413,6 +461,12 @@ function copyOf(
       return COPY.TOTP_BACKUP_CODES_REGENERATED[locale]();
     case 'PAYMENTS_MODE_APPROVED':
       return COPY.PAYMENTS_MODE_APPROVED[locale](event.targetMode);
+    case 'MAINTENANCE_ENABLED':
+      return COPY.MAINTENANCE_ENABLED[locale](
+        momentLabel(event.endsAt, locale)
+      );
+    case 'MAINTENANCE_DISABLED':
+      return COPY.MAINTENANCE_DISABLED[locale]();
     case 'PAYMENTS_PROBE_FAILED':
       return COPY.PAYMENTS_PROBE_FAILED[locale](event.processor);
     case 'WEBHOOK_SIGNATURE_ANOMALY':
@@ -933,6 +987,15 @@ async function renderInvoice(
       },
     ],
   };
+}
+
+/** A moment as the staff reads it: day and hour in Mexico City, in their language. */
+function momentLabel(iso: string, locale: MailLocale): string {
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-MX', {
+    timeZone: 'America/Mexico_City',
+    dateStyle: 'long',
+    timeStyle: 'short',
+  }).format(new Date(iso));
 }
 
 /** The day a blocked term ends, written as the holder reads it: in Mexico City, in their language. */

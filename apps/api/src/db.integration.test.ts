@@ -141,6 +141,14 @@ import { posReceipt } from './services/posReceipt';
 import { closeShift, openShift } from './services/posShifts';
 import { assertPaymentsModeApproved } from './services/paymentsModeGate';
 import { readModeHistory } from './services/paymentsModeSwitch';
+import {
+  disableMaintenance,
+  enableMaintenance,
+  endDeployMaintenance,
+  readMaintenance,
+  startDeployMaintenance,
+} from './services/maintenance';
+import { isEffectivelyActive } from './services/maintenanceGates';
 import { provisionOwner, recoverOwner } from './services/ownerProvision';
 import { enqueueMail } from './services/outbox';
 import { createOutboxDispatcher } from './services/outboxDispatcher';
@@ -5836,5 +5844,158 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       orders: 0,
       receipt: false,
     });
+  });
+});
+
+describe('migration 032 and the maintenance window on real SQL (FC 099 F1)', () => {
+  const ADMIN = 'f0990000-0000-4000-8000-0000000000a1';
+  const PENDING = 'YEK-2026-MNT99001';
+  const OVERDUE = 'YEK-2026-MNT99002';
+  const MAILS =
+    "SELECT event_type FROM outbox_events WHERE event_type LIKE 'MAINTENANCE_%' AND JSON_VALUE(payload, '$.userId') = ? ORDER BY id";
+
+  /** A pending order of the rehearsal, whose reservation ends after the given minutes. */
+  const pendingOrder = (number: string, minutes: number) =>
+    db.query(
+      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, 1, 1, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE), DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)",
+      [number, number, number, minutes]
+    );
+  const orderOf = async (number: string) =>
+    (
+      await db.query<{ status_id: number; expires_at: Date }>(
+        'SELECT status_id, expires_at FROM orders WHERE order_number = ?',
+        [number]
+      )
+    )[0];
+
+  it('keeps a single row, seeded off, and refuses a window without its end or from an unknown source', async () => {
+    const rows = await db.query<{ id: number; active: number }>(
+      'SELECT id, active FROM store_maintenance'
+    );
+    expect(rows.map((row) => [Number(row.id), Number(row.active)])).toEqual([
+      [1, 0],
+    ]);
+    await expect(
+      db.query('INSERT INTO store_maintenance (id) VALUES (2)')
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        'UPDATE store_maintenance SET active = 1, started_at = NULL, ends_at = NULL WHERE id = 1'
+      )
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        'UPDATE store_maintenance SET active = 1, started_at = UTC_TIMESTAMP(), ends_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE id = 1'
+      )
+    ).rejects.toThrow();
+    await expect(
+      db.query("UPDATE store_maintenance SET source = 'cron' WHERE id = 1")
+    ).rejects.toThrow();
+  });
+
+  it('opens a window that stretches the reservations, pauses the sweep, keeps out a deploy and closes itself', async () => {
+    await db.query(
+      "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, 'admin99@example.test', '$argon2id$x', 'Admin Mantenimiento')",
+      [ADMIN]
+    );
+    await db.query(
+      "INSERT INTO user_roles (user_id, role_id) VALUES (?, 'admin')",
+      [ADMIN]
+    );
+    await pendingOrder(PENDING, 5);
+    await pendingOrder(OVERDUE, -1);
+    const now = new Date();
+    try {
+      const endsAt = await db.transaction((tx) =>
+        enableMaintenance(
+          tx,
+          {
+            reason: 'itest 099',
+            publicMessageEs: 'Volvemos pronto.',
+            publicMessageEn: 'Back soon.',
+            durationMinutes: 60,
+          },
+          { userId: ADMIN, ip: '127.0.0.1' },
+          now
+        )
+      );
+      const window = await readMaintenance(db);
+      expect(window).toMatchObject({
+        active: true,
+        source: 'panel',
+        updatedBy: 'Admin Mantenimiento',
+      });
+      expect(isEffectivelyActive(window, now)).toBe(true);
+      // It closes itself: an hour and a second later the same row no longer counts.
+      expect(
+        isEffectivelyActive(window, new Date(endsAt.getTime() + 1_000))
+      ).toBe(false);
+      // The pending reservation reaches at least fifteen minutes after the window.
+      const stretched = await orderOf(PENDING);
+      expect(new Date(stretched.expires_at).getTime()).toBeGreaterThanOrEqual(
+        endsAt.getTime() + 15 * MINUTE - 1_000
+      );
+      // The overdue one is not stretched, and the sweep leaves it alone while the window counts.
+      await expect(expireOverdueOrders(db, now)).resolves.toBe(0);
+      expect(Number((await orderOf(OVERDUE)).status_id)).toBe(1);
+      // A deploy neither overwrites nor closes the window of the panel.
+      const deploy = await db.transaction((tx) =>
+        startDeployMaintenance(tx, null, now)
+      );
+      expect(deploy.code).toBe('MANUAL_MAINTENANCE_PRESERVED');
+      const end = await db.transaction((tx) =>
+        endDeployMaintenance(tx, null, now)
+      );
+      expect(end.code).toBe('MANUAL_MAINTENANCE_PRESERVED');
+      await db.transaction((tx) =>
+        disableMaintenance(tx, { userId: ADMIN, ip: '127.0.0.1' }, now)
+      );
+      expect(isEffectivelyActive(await readMaintenance(db), now)).toBe(false);
+      // Closed, the sweep runs again and the overdue order expires.
+      await expireOverdueOrders(db, now);
+      expect(Number((await orderOf(OVERDUE)).status_id)).toBe(3);
+      const audit = await db.query<{ action: string }>(
+        "SELECT action FROM audit_log WHERE entity_type = 'maintenance' AND user_id = ? ORDER BY id",
+        [ADMIN]
+      );
+      expect(audit.map((row) => row.action)).toEqual([
+        'MAINTENANCE_ENABLED',
+        'MAINTENANCE_DISABLED',
+      ]);
+      const mails = await db.query<{ event_type: string }>(MAILS, [ADMIN]);
+      expect(mails.map((row) => row.event_type)).toEqual([
+        'MAINTENANCE_ENABLED',
+        'MAINTENANCE_DISABLED',
+      ]);
+      // The deploy's own window: fifteen minutes, without an account, closed by the deploy.
+      const started = await db.transaction((tx) =>
+        startDeployMaintenance(tx, null, now)
+      );
+      expect(started.code).toBe('DEPLOY_MAINT_APPLIED');
+      expect(await readMaintenance(db)).toMatchObject({
+        active: true,
+        source: 'deploy',
+        updatedBy: null,
+      });
+      const ended = await db.transaction((tx) =>
+        endDeployMaintenance(tx, null, now)
+      );
+      expect(ended.code).toBe('DEPLOY_MAINT_APPLIED');
+    } finally {
+      await db.query(
+        "UPDATE store_maintenance SET active = 0, reason = '', public_message_es = '', public_message_en = '', started_at = NULL, ends_at = NULL, updated_by = NULL, source = 'panel' WHERE id = 1"
+      );
+      await db.query(
+        "DELETE FROM outbox_events WHERE event_type LIKE 'MAINTENANCE_%' OR (event_type = 'ORDER_EXPIRED' AND JSON_VALUE(payload, '$.orderId') IN (SELECT id FROM orders WHERE order_number IN (?, ?)))",
+        [PENDING, OVERDUE]
+      );
+      await db.query('DELETE FROM orders WHERE order_number IN (?, ?)', [
+        PENDING,
+        OVERDUE,
+      ]);
+      await db.query("DELETE FROM audit_log WHERE entity_type = 'maintenance'");
+      await db.query('DELETE FROM user_roles WHERE user_id = ?', [ADMIN]);
+      await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
+    }
   });
 });
