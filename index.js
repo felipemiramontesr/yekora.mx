@@ -100586,6 +100586,24 @@ var paymentModeConfirmSchema = external_exports.strictObject({
   confirmationPhrase: external_exports.string().max(64),
   totpCode: external_exports.string().regex(/^\d{6}$/)
 });
+var paymentModeHistoryTicketSchema = external_exports.strictObject({
+  id: external_exports.number().int(),
+  targetMode: mode,
+  status: external_exports.enum(["PENDING", "CONSUMED", "EXPIRED", "FAILED"]),
+  reason: external_exports.string(),
+  requestedBy: external_exports.string(),
+  confirmedBy: external_exports.string().nullable(),
+  createdAt: external_exports.string(),
+  expiresAt: external_exports.string(),
+  consumedAt: external_exports.string().nullable(),
+  approvalExpiresAt: external_exports.string().nullable(),
+  activatedAt: external_exports.string().nullable()
+});
+var paymentModeHistorySchema = external_exports.strictObject({
+  currentMode: mode,
+  pendingDeployment: external_exports.strictObject({ targetMode: mode, approvalExpiresAt: external_exports.string() }).nullable(),
+  tickets: external_exports.array(paymentModeHistoryTicketSchema).max(10)
+});
 var paymentModeApprovalSchema = external_exports.strictObject({
   code: external_exports.literal("SWITCH_PERMITTED"),
   targetMode: mode,
@@ -104530,6 +104548,17 @@ var ROUTE_CONTRACTS = [
       200: receiptSchema,
       400: problemSchema,
       404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/payments/mode/history",
+    summary: "The payments mode, the approval waiting for its redeploy and the latest ten tickets, by name (FC 099)",
+    permission: "users:manage",
+    request: {},
+    responses: {
+      200: paymentModeHistorySchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -113268,6 +113297,37 @@ async function confirmModeSwitch(tx, input2, actor, now) {
     approvalExpiresAt: approvalExpiresAt.toISOString()
   };
 }
+var iso5 = (value) => new Date(value).toISOString();
+var isoOrNull = (value) => value === null ? null : iso5(value);
+async function readModeHistory(db, currentMode, now) {
+  const rows = await db.query(
+    "SELECT t.id, t.target_mode, t.status, t.reason, r.full_name AS requested_by_name, c.full_name AS confirmed_by_name, t.created_at, t.expires_at, t.consumed_at, t.approval_expires_at, t.activated_at FROM payments_mode_tickets t JOIN users r ON r.id = t.requested_by LEFT JOIN users c ON c.id = t.confirmed_by ORDER BY t.id DESC LIMIT 10"
+  );
+  const [latest] = await db.query(
+    "SELECT target_mode, approval_expires_at, activated_at FROM payments_mode_tickets WHERE status = 'CONSUMED' ORDER BY consumed_at DESC, id DESC LIMIT 1"
+  );
+  const waiting = latest !== void 0 && latest.target_mode !== currentMode && latest.activated_at === null && new Date(latest.approval_expires_at).getTime() > now.getTime();
+  return {
+    currentMode,
+    pendingDeployment: waiting ? {
+      targetMode: latest.target_mode,
+      approvalExpiresAt: iso5(latest.approval_expires_at)
+    } : null,
+    tickets: rows.map((row5) => ({
+      id: Number(row5.id),
+      targetMode: row5.target_mode,
+      status: row5.status,
+      reason: row5.reason,
+      requestedBy: row5.requested_by_name,
+      confirmedBy: row5.confirmed_by_name,
+      createdAt: iso5(row5.created_at),
+      expiresAt: iso5(row5.expires_at),
+      consumedAt: isoOrNull(row5.consumed_at),
+      approvalExpiresAt: isoOrNull(row5.approval_expires_at),
+      activatedAt: isoOrNull(row5.activated_at)
+    }))
+  };
+}
 
 // src/routes/adminPayments.ts
 var REFUSALS2 = {
@@ -113281,6 +113341,10 @@ function refusalOf4(code2) {
   return { status: status2, body: problem(status2, title, code2) };
 }
 function registerAdminPaymentRoutes(app, deps) {
+  app.get(
+    "/v1/admin/payments/mode/history",
+    async () => readModeHistory(deps.db, deps.mode, deps.now())
+  );
   app.post("/v1/admin/payments/mode/prepare", async (request2, reply) => {
     const body = paymentModePrepareSchema.safeParse(request2.body);
     if (!body.success) {
@@ -114295,7 +114359,7 @@ var RETURN_REFUSALS = {
 };
 var REFUNDED_ORDER = 5;
 var SETTLED_BY_REFUND = /* @__PURE__ */ new Set([2, 6, 7, 8, 9]);
-var iso5 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+var iso6 = (date5) => date5 === null ? null : new Date(date5).toISOString();
 function suggestedNet(row5, lines) {
   const discount = Number(row5.discount_mxn_cents ?? 0);
   if (discount === 0 || lines.length === 0) return null;
@@ -114327,9 +114391,9 @@ async function withLines(db, rows) {
       suggestedNetMxnCents: suggestedNet(row5, own2),
       refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
       restock: row5.restock === null ? null : Number(row5.restock) === 1,
-      createdAt: iso5(row5.created_at),
-      preparedAt: iso5(row5.prepared_at),
-      confirmedAt: iso5(row5.confirmed_at),
+      createdAt: iso6(row5.created_at),
+      preparedAt: iso6(row5.prepared_at),
+      confirmedAt: iso6(row5.confirmed_at),
       counter: row5.channel === "pos"
     };
   });
@@ -115452,7 +115516,7 @@ function registerAdminInventoryRoutes(app, deps) {
 }
 
 // src/services/crm.ts
-var iso6 = (value) => new Date(value).toISOString();
+var iso7 = (value) => new Date(value).toISOString();
 function likePrefix(text3) {
   const escaped = text3.replaceAll(/[\\%_]/g, String.raw`\$&`);
   return `${escaped}%`;
@@ -115486,7 +115550,7 @@ async function metricsOf(db, ids) {
           orderCount,
           ltvMxnCents,
           avgTicketMxnCents: orderCount === 0 ? 0 : Math.round(ltvMxnCents / orderCount),
-          lastOrderAt: row5 ? iso6(row5.last_order_at) : null,
+          lastOrderAt: row5 ? iso7(row5.last_order_at) : null,
           segment: segmentOf(ltvMxnCents, orderCount)
         }
       ];
@@ -115533,7 +115597,7 @@ async function listCustomers(db, query) {
     ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso6(row5.created_at),
+    t: iso7(row5.created_at),
     u: row5.id
   }));
   if (page.length === 0) return { items: [], ...rest };
@@ -115546,7 +115610,7 @@ async function listCustomers(db, query) {
     id: row5.id,
     email: row5.email,
     fullName: row5.full_name,
-    createdAt: iso6(row5.created_at),
+    createdAt: iso7(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
     metrics: metrics.get(row5.id),
     tags: tags.get(row5.id)
@@ -115574,7 +115638,7 @@ async function readCustomer(db, key, id, notes) {
     )
   ]);
   const { rows: page, ...rest } = pageOf(noteRows, notes.limit, (note2) => ({
-    t: iso6(note2.created_at),
+    t: iso7(note2.created_at),
     i: Number(note2.id)
   }));
   return {
@@ -115583,7 +115647,7 @@ async function readCustomer(db, key, id, notes) {
     fullName: row5.full_name,
     phone: key === null || row5.phone_enc === null ? null : decryptPii(key, id, "user_phone", row5.phone_enc),
     preferredLocale: row5.preferred_locale,
-    createdAt: iso6(row5.created_at),
+    createdAt: iso7(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
     metrics: metrics.get(id),
     tags: tags.get(id),
@@ -115592,7 +115656,7 @@ async function readCustomer(db, key, id, notes) {
       ...splitStatus(order2.status),
       totalMxnCents: Number(order2.total_mxn_cents),
       isTest: Number(order2.is_test) === 1,
-      createdAt: iso6(order2.created_at)
+      createdAt: iso7(order2.created_at)
     })),
     notes: { items: page.map(noteOf), ...rest }
   };
@@ -115602,7 +115666,7 @@ function noteOf(row5) {
     id: Number(row5.id),
     body: row5.body,
     authorName: row5.author_name,
-    createdAt: iso6(row5.created_at)
+    createdAt: iso7(row5.created_at)
   };
 }
 async function lockCustomer(tx, id) {
@@ -115641,7 +115705,7 @@ function tagOf(row5) {
     name: row5.name,
     description: row5.description,
     isActive: Number(row5.is_active) === 1,
-    createdAt: iso6(row5.created_at)
+    createdAt: iso7(row5.created_at)
   };
 }
 async function lockTag(tx, id) {
@@ -115767,7 +115831,7 @@ async function unassignTag(tx, customerId, tagId, actor) {
 var SMTP_DAILY_LIMIT = 1e3;
 var TRANSACTIONAL_RESERVE = 300;
 var DAY_MS4 = 24 * 60 * 60 * 1e3;
-var iso7 = (value) => new Date(value).toISOString();
+var iso8 = (value) => new Date(value).toISOString();
 function campaignOf(row5) {
   return {
     id: Number(row5.id),
@@ -115786,8 +115850,8 @@ function campaignOf(row5) {
     sentCount: Number(row5.sent_count),
     failedCount: Number(row5.failed_count),
     skippedOptOutCount: Number(row5.skipped_opt_out_count),
-    createdAt: iso7(row5.created_at),
-    launchedAt: row5.launched_at === null ? null : iso7(row5.launched_at)
+    createdAt: iso8(row5.created_at),
+    launchedAt: row5.launched_at === null ? null : iso8(row5.launched_at)
   };
 }
 async function readCampaign(db, id) {
@@ -115805,7 +115869,7 @@ async function listCampaigns(db, query) {
     [at, at, at, id, query.limit + 1]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso7(row5.created_at),
+    t: iso8(row5.created_at),
     i: Number(row5.id)
   }));
   return { items: page.map(campaignOf), ...rest };
@@ -132967,11 +133031,11 @@ async function renderInvoice(db, keys, event) {
     ]
   };
 }
-function blockedUntilLabel(iso8, locale) {
+function blockedUntilLabel(iso9, locale) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
     timeZone: "America/Mexico_City",
     dateStyle: "long"
-  }).format(new Date(iso8));
+  }).format(new Date(iso9));
 }
 var CANCELLATION_BLOCKED = {
   "es-MX": (event) => {
@@ -134382,7 +134446,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "ecb4641b8431c1bf1a780aee8cdb61496299e3e3" : void 0;
+var sha = true ? "f2c6df91a37779fd0c8dac4fa9fcf79b092ef5bb" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
