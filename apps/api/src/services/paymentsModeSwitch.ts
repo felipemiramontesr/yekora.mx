@@ -15,9 +15,8 @@ import type {
   paymentModeTicketSchema,
 } from '../../../../lib/account/paymentsBunkerTypes';
 import type { PaymentsConfig } from '../config';
-import type { Db } from './db';
 import { recordAudit } from './audit';
-import type { TxQuery } from './db';
+import type { Db, TxQuery } from './db';
 import { alertModeApproved } from './paymentAlerts';
 import { decideModeSwitch, type SwitchCode } from './paymentGates';
 import { verifyStepUpTotp } from './totpStepUp';
