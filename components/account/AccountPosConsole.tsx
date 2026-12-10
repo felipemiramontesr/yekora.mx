@@ -667,9 +667,9 @@ export function AccountPosConsole({
     <section aria-label={texts.title} className="flex flex-col gap-4">
       <h2 className="text-xl font-semibold">{texts.title}</h2>
       {closedUntil !== null && (
-        <p
-          role="status"
-          className="rounded-xl border-2 border-amber-700 bg-amber-50 p-4"
+        <output
+          aria-live="polite"
+          className="block rounded-xl border-2 border-amber-700 bg-amber-50 p-4"
         >
           {fill(texts.maintenanceNotice, {
             time: new Intl.DateTimeFormat(locale, {
@@ -677,7 +677,7 @@ export function AccountPosConsole({
               timeZone: 'America/Mexico_City',
             }).format(new Date(closedUntil)),
           })}
-        </p>
+        </output>
       )}
       <NoteLine note={note} />
       {shift === undefined && !note && (
