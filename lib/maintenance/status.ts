@@ -67,7 +67,7 @@ async function refresh(): Promise<void> {
   current = await readStoreStatus();
   for (const listener of listeners) listener();
   const end =
-    current.active && current.endsAt ? Date.parse(current.endsAt) : NaN;
+    current.active && current.endsAt ? Date.parse(current.endsAt) : Number.NaN;
   if (Number.isFinite(end)) {
     setTimeout(
       () => void refresh(),
