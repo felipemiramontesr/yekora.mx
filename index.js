@@ -17790,13 +17790,13 @@ var require_context = __commonJS({
       this.server = server;
     }
     function defaultSchemaErrorFormatter(errors2, dataVar) {
-      let text3 = "";
+      let text4 = "";
       const separator = ", ";
       for (let i = 0; i !== errors2.length; ++i) {
         const e = errors2[i];
-        text3 += dataVar + (e.instancePath || "") + " " + e.message + separator;
+        text4 += dataVar + (e.instancePath || "") + " " + e.message + separator;
       }
-      return new Error(text3.slice(0, -separator.length));
+      return new Error(text4.slice(0, -separator.length));
     }
     module2.exports = Context;
   }
@@ -17809,20 +17809,20 @@ var require_secure_json_parse = __commonJS({
     var hasBuffer = typeof Buffer !== "undefined";
     var suspectProtoRx = /"(?:_|\\u005[Ff])(?:_|\\u005[Ff])(?:p|\\u0070)(?:r|\\u0072)(?:o|\\u006[Ff])(?:t|\\u0074)(?:o|\\u006[Ff])(?:_|\\u005[Ff])(?:_|\\u005[Ff])"\s*:/;
     var suspectConstructorRx = /"(?:c|\\u0063)(?:o|\\u006[Ff])(?:n|\\u006[Ee])(?:s|\\u0073)(?:t|\\u0074)(?:r|\\u0072)(?:u|\\u0075)(?:c|\\u0063)(?:t|\\u0074)(?:o|\\u006[Ff])(?:r|\\u0072)"\s*:/;
-    function _parse3(text3, reviver, options) {
+    function _parse3(text4, reviver, options) {
       if (options == null) {
         if (reviver !== null && typeof reviver === "object") {
           options = reviver;
           reviver = void 0;
         }
       }
-      if (hasBuffer && Buffer.isBuffer(text3)) {
-        text3 = text3.toString();
+      if (hasBuffer && Buffer.isBuffer(text4)) {
+        text4 = text4.toString();
       }
-      if (text3 && text3.charCodeAt(0) === 65279) {
-        text3 = text3.slice(1);
+      if (text4 && text4.charCodeAt(0) === 65279) {
+        text4 = text4.slice(1);
       }
-      const obj = JSON.parse(text3, reviver);
+      const obj = JSON.parse(text4, reviver);
       if (obj === null || typeof obj !== "object") {
         return obj;
       }
@@ -17832,15 +17832,15 @@ var require_secure_json_parse = __commonJS({
         return obj;
       }
       if (protoAction !== "ignore" && constructorAction !== "ignore") {
-        if (suspectProtoRx.test(text3) === false && suspectConstructorRx.test(text3) === false) {
+        if (suspectProtoRx.test(text4) === false && suspectConstructorRx.test(text4) === false) {
           return obj;
         }
       } else if (protoAction !== "ignore" && constructorAction === "ignore") {
-        if (suspectProtoRx.test(text3) === false) {
+        if (suspectProtoRx.test(text4) === false) {
           return obj;
         }
       } else {
-        if (suspectConstructorRx.test(text3) === false) {
+        if (suspectConstructorRx.test(text4) === false) {
           return obj;
         }
       }
@@ -17878,21 +17878,21 @@ var require_secure_json_parse = __commonJS({
       }
       return obj;
     }
-    function parse4(text3, reviver, options) {
+    function parse4(text4, reviver, options) {
       const { stackTraceLimit } = Error;
       Error.stackTraceLimit = 0;
       try {
-        return _parse3(text3, reviver, options);
+        return _parse3(text4, reviver, options);
       } finally {
         Error.stackTraceLimit = stackTraceLimit;
       }
     }
-    function safeParse3(text3, reviver) {
+    function safeParse3(text4, reviver) {
       const { stackTraceLimit } = Error;
       Error.stackTraceLimit = 0;
       let result;
       try {
-        result = _parse3(text3, reviver, { safe: true });
+        result = _parse3(text4, reviver, { safe: true });
       } catch {
         result = void 0;
       } finally {
@@ -22919,7 +22919,7 @@ var require_core = __commonJS({
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors2 || errors2.length === 0)
           return "No errors";
-        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
+        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text4, msg) => text4 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -33214,7 +33214,7 @@ var require_core3 = __commonJS({
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors2 || errors2.length === 0)
           return "No errors";
-        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
+        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text4, msg) => text4 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -40766,7 +40766,7 @@ var require_core5 = __commonJS({
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors2 || errors2.length === 0)
           return "No errors";
-        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
+        return errors2.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text4, msg) => text4 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -56697,7 +56697,7 @@ var require_index_umd = __commonJS({
             updateUInt8Array(Uint8Buffer);
           };
           const digestChars = new Uint8Array(hashLength * 2);
-          const digest = (outputType, padding = null) => {
+          const digest2 = (outputType, padding = null) => {
             if (!initialized) {
               throw new Error("digest() called before init()");
             }
@@ -56770,7 +56770,7 @@ var require_index_umd = __commonJS({
             if (!canSimplify(data2, initParam)) {
               init(initParam);
               update(data2);
-              return digest("hex", digestParam);
+              return digest2("hex", digestParam);
             }
             const buffer = getUInt8Buffer(data2);
             memoryView.set(buffer);
@@ -56785,7 +56785,7 @@ var require_index_umd = __commonJS({
             setMemorySize,
             init,
             update,
-            digest,
+            digest: digest2,
             save,
             load,
             calculate,
@@ -58363,7 +58363,7 @@ var require_index_umd = __commonJS({
         }
         return hash3.then((hasher) => calculateHmac(hasher, key));
       }
-      function calculatePBKDF2(digest, salt, iterations, hashLength, outputType) {
+      function calculatePBKDF2(digest2, salt, iterations, hashLength, outputType) {
         return __awaiter(this, void 0, void 0, function* () {
           const DK = new Uint8Array(hashLength);
           const block1 = new Uint8Array(salt.length + 4);
@@ -58372,20 +58372,20 @@ var require_index_umd = __commonJS({
           const saltUIntBuffer = new Uint8Array(saltBuffer.buffer, saltBuffer.byteOffset, saltBuffer.length);
           block1.set(saltUIntBuffer);
           let destPos = 0;
-          const hLen = digest.digestSize;
+          const hLen = digest2.digestSize;
           const l = Math.ceil(hashLength / hLen);
           let T = null;
           let U = null;
           for (let i = 1; i <= l; i++) {
             block1View.setUint32(salt.length, i);
-            digest.init();
-            digest.update(block1);
-            T = digest.digest("binary");
+            digest2.init();
+            digest2.update(block1);
+            T = digest2.digest("binary");
             U = T.slice();
             for (let j = 1; j < iterations; j++) {
-              digest.init();
-              digest.update(U);
-              U = digest.digest("binary");
+              digest2.init();
+              digest2.update(U);
+              U = digest2.digest("binary");
               for (let k = 0; k < hLen; k++) {
                 T[k] ^= U[k];
               }
@@ -68969,12 +68969,12 @@ var require_helpers2 = __commonJS({
       const REQUIRE_TERMINATOR = "";
       highlightFn = require(`cardinal${REQUIRE_TERMINATOR}`).highlight;
     } catch {
-      highlightFn = (text3) => {
+      highlightFn = (text4) => {
         if (!cardinalRecommended) {
           console.log("For nicer debug output consider install cardinal@^2.0.0");
           cardinalRecommended = true;
         }
-        return text3;
+        return text4;
       };
     }
     function printDebugWithCode(msg, code2) {
@@ -88931,8 +88931,8 @@ function ko_default() {
 }
 
 // ../../node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text3) => {
-  return text3.charAt(0).toUpperCase() + text3.slice(1);
+var capitalizeFirstCharacter = (text4) => {
+  return text4.charAt(0).toUpperCase() + text4.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -99951,8 +99951,8 @@ var LOW_STOCK_BELOW = 5;
 var REASON_MIN = 5;
 var REASON_MAX = 255;
 function acceptableMovementReason(reason) {
-  const text3 = reason.trim();
-  return text3.length >= REASON_MIN && text3.length <= REASON_MAX && !text3.includes("@") && !/\d{7,}/.test(text3);
+  const text4 = reason.trim();
+  return text4.length >= REASON_MIN && text4.length <= REASON_MAX && !text4.includes("@") && !/\d{7,}/.test(text4);
 }
 function signFits(type, delta) {
   if (type === "STOCK_IN") return delta > 0;
@@ -100609,6 +100609,41 @@ var paymentModeApprovalSchema = external_exports.strictObject({
   targetMode: mode,
   /** The moment by which the approved mode must be started to stay approved, ISO 8601. */
   approvalExpiresAt: external_exports.string()
+});
+
+// ../../lib/account/maintenanceTypes.ts
+var MAINTENANCE_MINUTES = { min: 5, max: 240 };
+var totpCode = external_exports.string().regex(/^\d{6}$/);
+var text3 = external_exports.string().trim().min(1).max(300);
+var maintenanceEnableSchema = external_exports.strictObject({
+  reason: text3,
+  publicMessageEs: text3,
+  publicMessageEn: text3,
+  durationMinutes: external_exports.number().int().min(MAINTENANCE_MINUTES.min).max(MAINTENANCE_MINUTES.max),
+  totpCode
+});
+var maintenanceDisableSchema = external_exports.strictObject({ totpCode });
+var maintenanceStateSchema = external_exports.strictObject({
+  active: external_exports.boolean(),
+  reason: external_exports.string(),
+  publicMessageEs: external_exports.string(),
+  publicMessageEn: external_exports.string(),
+  startedAt: external_exports.string().nullable(),
+  endsAt: external_exports.string().nullable(),
+  source: external_exports.enum(["panel", "deploy"]),
+  updatedBy: external_exports.string().nullable(),
+  updatedAt: external_exports.string().nullable()
+});
+var publicStatusSchema = external_exports.strictObject({
+  maintenance: external_exports.strictObject({
+    active: external_exports.boolean(),
+    endsAt: external_exports.string().nullable(),
+    message: external_exports.strictObject({ es: external_exports.string(), en: external_exports.string() })
+  })
+});
+var deployMaintenanceSchema = external_exports.strictObject({
+  code: external_exports.enum(["DEPLOY_MAINT_APPLIED", "MANUAL_MAINTENANCE_PRESERVED"]),
+  endsAt: external_exports.string().nullable()
 });
 
 // ../../lib/account/posTypes.ts
@@ -101290,8 +101325,8 @@ function encodeCursor(key) {
 function decodeCursor(schema2, raw) {
   if (raw.length > CURSOR_MAX || !/^[\w-]+$/.test(raw)) return null;
   try {
-    const text3 = Buffer.from(raw, "base64url").toString("utf8");
-    const parsed = schema2.safeParse(JSON.parse(text3));
+    const text4 = Buffer.from(raw, "base64url").toString("utf8");
+    const parsed = schema2.safeParse(JSON.parse(text4));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -102134,7 +102169,7 @@ var TITLE_LENGTH = { min: 3, max: 120 };
 var BODY_LENGTH = { min: 10, max: 2e3 };
 var NOT_PLAIN = /[<>]|\/\/|mailto:|www\.|[a-z0-9-]\.[a-z]{2}/i;
 function validateReviewText(title, body) {
-  const fits = (text3, { min, max }) => text3.trim().length >= min && text3.length <= max;
+  const fits = (text4, { min, max }) => text4.trim().length >= min && text4.length <= max;
   if (!fits(title, TITLE_LENGTH) || !fits(body, BODY_LENGTH)) {
     return { ok: false, code: "REVIEW_TEXT_LENGTH" };
   }
@@ -102158,8 +102193,8 @@ var EDIT_WINDOW_DAYS = 30;
 var DAY_MS = 864e5;
 var iso2 = (value) => new Date(value).toISOString();
 async function createReview(tx, input2) {
-  const text3 = validateReviewText(input2.title, input2.body);
-  if (!text3.ok) return text3.code;
+  const text4 = validateReviewText(input2.title, input2.body);
+  if (!text4.ok) return text4.code;
   const [account] = await tx.query("SELECT full_name, preferred_locale FROM users WHERE id = ? FOR UPDATE", [
     input2.userId
   ]);
@@ -102195,8 +102230,8 @@ async function createReview(tx, input2) {
   };
 }
 async function editReview(tx, input2, now) {
-  const text3 = validateReviewText(input2.title, input2.body);
-  if (!text3.ok) return text3.code;
+  const text4 = validateReviewText(input2.title, input2.body);
+  if (!text4.ok) return text4.code;
   const [review] = await tx.query(
     "SELECT status, created_at FROM product_reviews WHERE id = ? AND user_id = ? FOR UPDATE",
     [input2.id, input2.userId]
@@ -103124,8 +103159,8 @@ function affected(result) {
 async function expireOverdueOrders(db, now) {
   return db.transaction(async (tx) => {
     const overdue = await tx.query(
-      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? FOR UPDATE",
-      [now]
+      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE",
+      [now, now]
     );
     if (overdue.length === 0) return 0;
     const ids = overdue.map((row5) => row5.id);
@@ -103749,6 +103784,30 @@ var ROUTE_CONTRACTS = [
     permission: "public",
     request: {},
     responses: { 200: healthSchema, 503: healthSchema }
+  },
+  {
+    method: "GET",
+    path: "/v1/status",
+    summary: "Whether the store is in maintenance, until when and its public message; never cached, no reason, name or payments mode (FC 099)",
+    permission: "public",
+    request: {},
+    responses: { 200: publicStatusSchema }
+  },
+  {
+    method: "POST",
+    path: "/v1/internal/maintenance/deploy-start",
+    summary: "The deploy opens its maintenance window of 15 minutes with MAINTENANCE_DEPLOY_TOKEN; a window of the panel is kept (FC 099 T1.3)",
+    permission: "public",
+    request: {},
+    responses: { 200: deployMaintenanceSchema, 401: problemSchema }
+  },
+  {
+    method: "POST",
+    path: "/v1/internal/maintenance/deploy-end",
+    summary: "The deploy closes the window it opened with MAINTENANCE_DEPLOY_TOKEN; a window of the panel is kept (FC 099 T1.3)",
+    permission: "public",
+    request: {},
+    responses: { 200: deployMaintenanceSchema, 401: problemSchema }
   },
   {
     method: "GET",
@@ -104559,6 +104618,43 @@ var ROUTE_CONTRACTS = [
     request: {},
     responses: {
       200: paymentModeHistorySchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/maintenance",
+    summary: "The maintenance window of the store: whether it counts, why, its public message, its end and who changed it, by name (FC 099)",
+    permission: "users:manage",
+    request: {},
+    responses: {
+      200: maintenanceStateSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/maintenance/enable",
+    summary: "Open a maintenance window of 5 to 240 minutes with the second factor: the writes that sell answer 503 until it ends (audited, mailed, FC 099 T1.1)",
+    permission: "users:manage",
+    request: { headers: mutationHeaders, body: maintenanceEnableSchema },
+    responses: {
+      200: maintenanceStateSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/maintenance/disable",
+    summary: "Close the maintenance window with the second factor (audited, mailed, FC 099 T1.1)",
+    permission: "users:manage",
+    request: { headers: mutationHeaders, body: maintenanceDisableSchema },
+    responses: {
+      200: maintenanceStateSchema,
+      400: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -105524,7 +105620,7 @@ function otpauthUri(email3, secret) {
   const label2 = encodeURIComponent(`Y\u0112KORA:${email3}`);
   return `otpauth://totp/${label2}?secret=${base32(secret)}&issuer=${encodeURIComponent("Y\u0112KORA")}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_STEP_SECONDS}`;
 }
-function totpCode(secret, step) {
+function totpCode2(secret, step) {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
   const mac3 = (0, import_node_crypto6.createHmac)("sha1", secret).update(counter).digest();
@@ -105536,7 +105632,7 @@ function verifyTotp(secret, code2, now) {
   if (!/^\d{6}$/.test(code2)) return false;
   const step = Math.floor(now.getTime() / 1e3 / TOTP_STEP_SECONDS);
   return [step - 1, step, step + 1].some(
-    (candidate) => (0, import_node_crypto6.timingSafeEqual)(Buffer.from(totpCode(secret, candidate)), Buffer.from(code2))
+    (candidate) => (0, import_node_crypto6.timingSafeEqual)(Buffer.from(totpCode2(secret, candidate)), Buffer.from(code2))
   );
 }
 function encryptTotpSecret(key, userId, secret) {
@@ -106133,7 +106229,7 @@ async function recordManualMovement(tx, request2, actor) {
 }
 var LIKE_SPECIAL = /[\\%_]/g;
 var ESCAPED = String.raw`\$&`;
-var contains = (text3) => text3 === void 0 ? null : `%${text3.replace(LIKE_SPECIAL, ESCAPED)}%`;
+var contains = (text4) => text4 === void 0 ? null : `%${text4.replace(LIKE_SPECIAL, ESCAPED)}%`;
 async function listStock(db, query) {
   const like = contains(query.q);
   const name2 = query.cursor?.k ?? null;
@@ -107755,8 +107851,8 @@ var LEET = {
 };
 var COMMON_SLACK = 3;
 var MIN_DISTINCT = 5;
-function fold(text3) {
-  return text3.normalize("NFD").replaceAll(new RegExp("\\p{M}", "gu"), "").toLowerCase();
+function fold(text4) {
+  return text4.normalize("NFD").replaceAll(new RegExp("\\p{M}", "gu"), "").toLowerCase();
 }
 function containsPersonal(password2, context) {
   const folded = fold(password2);
@@ -112519,7 +112615,7 @@ function prettify(node2, options, matcher, readonlyMatcher) {
   return compress(node2, options, matcher, readonlyMatcher);
 }
 function compress(arr, options, matcher, readonlyMatcher) {
-  let text3;
+  let text4;
   const compressedObj = {};
   for (let i = 0; i < arr.length; i++) {
     const tagObj = arr[i];
@@ -112532,8 +112628,8 @@ function compress(arr, options, matcher, readonlyMatcher) {
       matcher.push(property, rawAttrs);
     }
     if (property === options.textNodeName) {
-      if (text3 === void 0) text3 = tagObj[property];
-      else text3 += "" + tagObj[property];
+      if (text4 === void 0) text4 = tagObj[property];
+      else text4 += "" + tagObj[property];
     } else if (property === void 0) {
       continue;
     } else if (tagObj[property]) {
@@ -112571,9 +112667,9 @@ function compress(arr, options, matcher, readonlyMatcher) {
       }
     }
   }
-  if (typeof text3 === "string") {
-    if (text3.length > 0) compressedObj[options.textNodeName] = text3;
-  } else if (text3 !== void 0) compressedObj[options.textNodeName] = text3;
+  if (typeof text4 === "string") {
+    if (text4.length > 0) compressedObj[options.textNodeName] = text4;
+  } else if (text4 !== void 0) compressedObj[options.textNodeName] = text4;
   return compressedObj;
 }
 function propName(obj) {
@@ -112734,18 +112830,18 @@ function stampOf(comprobante) {
   return { uuid: uuid3, stampedAt: at.replace("T", " ") };
 }
 function readCfdi(bytes) {
-  let text3;
+  let text4;
   try {
-    text3 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text4 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
-  if (/<!(DOCTYPE|ENTITY)/i.test(text3)) return null;
-  if (XMLValidator.validate(text3) !== true) return null;
+  if (/<!(DOCTYPE|ENTITY)/i.test(text4)) return null;
+  if (XMLValidator.validate(text4) !== true) return null;
   const document = {
     uri: "",
     name: "",
-    node: parser.parse(text3),
+    node: parser.parse(text4),
     scope: /* @__PURE__ */ new Map()
   };
   const comprobante = find(document, CFDI, "Comprobante");
@@ -113498,7 +113594,7 @@ function checkPayment(payment2, total) {
     payment2.cardBrand,
     payment2.voucherFolio
   ];
-  const voucher = AUTH_CODE.test(auth2) && LAST_FOUR.test(lastFour) && folio !== "" && brand !== "" && ![auth2, brand, folio].some((text3) => CARD_NUMBER.test(text3));
+  const voucher = AUTH_CODE.test(auth2) && LAST_FOUR.test(lastFour) && folio !== "" && brand !== "" && ![auth2, brand, folio].some((text4) => CARD_NUMBER.test(text4));
   return decidePayment({
     method: cash || card,
     tendered: !cash || (payment2.tenderedMxnCents ?? -1) >= total,
@@ -113626,7 +113722,7 @@ function row2(left, right, width) {
   const room = Math.max(1, width - right.length - 1);
   return `${left.slice(0, room).padEnd(room)} ${right}`;
 }
-var centered = (text3, width) => `${" ".repeat(Math.max(0, Math.floor((width - text3.length) / 2)))}${text3}`;
+var centered = (text4, width) => `${" ".repeat(Math.max(0, Math.floor((width - text4.length) / 2)))}${text4}`;
 function payment(order2, width) {
   if (order2.pos_terminal_last_four === null) {
     return [
@@ -115517,8 +115613,8 @@ function registerAdminInventoryRoutes(app, deps) {
 
 // src/services/crm.ts
 var iso7 = (value) => new Date(value).toISOString();
-function likePrefix(text3) {
-  const escaped = text3.replaceAll(/[\\%_]/g, String.raw`\$&`);
+function likePrefix(text4) {
+  const escaped = text4.replaceAll(/[\\%_]/g, String.raw`\$&`);
   return `${escaped}%`;
 }
 async function metricsOf(db, ids) {
@@ -116152,7 +116248,7 @@ async function dkimOf(dns3, domain2) {
 async function dmarcOf(dns3, domain2) {
   const answer = await texts(dns3, `_dmarc.${domain2}`);
   if (!("found" in answer)) return { status: answer.status, policy: null };
-  const record2 = answer.found.find((text3) => /^v=DMARC1(\s|;|$)/i.test(text3));
+  const record2 = answer.found.find((text4) => /^v=DMARC1(\s|;|$)/i.test(text4));
   if (record2 === void 0) return { status: "missing", policy: null };
   const policy = /(?:^|;)\s*p=([a-z]+)/i.exec(record2)?.[1].toLowerCase();
   return { status: "ok", policy: policy ?? null };
@@ -117729,8 +117825,413 @@ function registerRobotsRoute(app) {
   );
 }
 
-// src/services/campaignTokens.ts
+// src/services/maintenanceGates.ts
+function decideMaintenanceToggle(input2) {
+  if (!input2.permission) return "PERMISSION_DENIED";
+  if (!input2.totp) return "MAINT_TOTP_FAILED";
+  return input2.window ? "MAINT_TOGGLE_ALLOWED" : "MAINT_WINDOW_INVALID";
+}
+function decideMaintenanceRequest(input2) {
+  return input2.active && input2.mutating && !input2.exempt ? "STORE_MAINTENANCE" : "REQUEST_ALLOWED";
+}
+function decideDeployMaintenance(input2) {
+  if (!input2.token) return "DEPLOY_TOKEN_INVALID";
+  return input2.notManual ? "DEPLOY_MAINT_APPLIED" : "MANUAL_MAINTENANCE_PRESERVED";
+}
+var EXEMPT_MUTATIONS = /* @__PURE__ */ new Set([
+  "POST /v1/webhooks/stripe",
+  "POST /v1/webhooks/mercadopago",
+  "POST /v1/auth/login",
+  "POST /v1/auth/verify",
+  "POST /v1/auth/totp/enroll",
+  "POST /v1/auth/totp/confirm",
+  "POST /v1/auth/forgot-password",
+  "POST /v1/auth/reset-password",
+  "POST /v1/auth/reset-password/check",
+  "POST /v1/account/logout",
+  "POST /v1/internal/maintenance/deploy-start",
+  "POST /v1/internal/maintenance/deploy-end",
+  "POST /v1/cart/quote",
+  "POST /v1/campaigns/unsubscribe",
+  "POST /v1/stock-alerts/unsubscribe",
+  "POST /v1/account/payment-methods/settle",
+  "POST /v1/account/orders/:order_number/cancel"
+]);
+var BLOCKED_ADMIN_MUTATIONS = /* @__PURE__ */ new Set([
+  "POST /v1/admin/pos/checkout",
+  "POST /v1/admin/returns/pos"
+]);
+function isEffectivelyActive(record2, now) {
+  return record2.active && record2.endsAt !== null && record2.endsAt.getTime() > now.getTime();
+}
+
+// src/services/maintenance.ts
 var import_node_crypto18 = require("node:crypto");
+var MINUTE_MS = 60 * 1e3;
+var DEPLOY_WINDOW_MINUTES = 15;
+var GRACE_MS = 15 * MINUTE_MS;
+var CACHE_MS = 5e3;
+var DEPLOY_MESSAGE = {
+  reason: "Despliegue",
+  es: "Estamos actualizando la tienda. Vuelve en unos minutos.",
+  en: "We are updating the store. Please come back in a few minutes."
+};
+var digest = (value) => (0, import_node_crypto18.createHash)("sha256").update(value).digest();
+function deployTokenMatches(configured, header3) {
+  if (configured === null) return false;
+  const sent = /^Bearer (\S+)$/.exec(header3 ?? "")?.[1] ?? "";
+  return (0, import_node_crypto18.timingSafeEqual)(digest(sent), digest(configured));
+}
+var MUTATING = /* @__PURE__ */ new Set(["POST", "PUT", "PATCH", "DELETE"]);
+function isExemptRoute(method, url2) {
+  const route = `${method} ${url2}`;
+  if (!MUTATING.has(method) || EXEMPT_MUTATIONS.has(route)) return true;
+  return url2.startsWith("/v1/admin/") && !BLOCKED_ADMIN_MUTATIONS.has(route);
+}
+var OPEN = {
+  active: false,
+  reason: "",
+  publicMessageEs: "",
+  publicMessageEn: "",
+  startedAt: null,
+  endsAt: null,
+  source: "panel",
+  updatedBy: null,
+  updatedAt: null
+};
+var dateOrNull = (value) => value === null ? null : new Date(value);
+async function readMaintenance(db, lock = false) {
+  const [row5] = lock ? await db.query(
+    "SELECT m.active, m.reason, m.public_message_es, m.public_message_en, m.started_at, m.ends_at, m.source, u.full_name AS updated_by_name, m.updated_at FROM store_maintenance m LEFT JOIN users u ON u.id = m.updated_by WHERE m.id = 1 FOR UPDATE"
+  ) : await db.query(
+    "SELECT m.active, m.reason, m.public_message_es, m.public_message_en, m.started_at, m.ends_at, m.source, u.full_name AS updated_by_name, m.updated_at FROM store_maintenance m LEFT JOIN users u ON u.id = m.updated_by WHERE m.id = 1"
+  );
+  if (row5 === void 0) return OPEN;
+  return {
+    active: Boolean(Number(row5.active)),
+    reason: row5.reason,
+    publicMessageEs: row5.public_message_es,
+    publicMessageEn: row5.public_message_en,
+    startedAt: dateOrNull(row5.started_at),
+    endsAt: dateOrNull(row5.ends_at),
+    source: row5.source,
+    updatedBy: row5.updated_by_name,
+    updatedAt: dateOrNull(row5.updated_at)
+  };
+}
+var isoOrNull2 = (value) => value === null ? null : value.toISOString();
+function maintenanceStateOf(record2, now) {
+  return {
+    active: isEffectivelyActive(record2, now),
+    reason: record2.reason,
+    publicMessageEs: record2.publicMessageEs,
+    publicMessageEn: record2.publicMessageEn,
+    startedAt: isoOrNull2(record2.startedAt),
+    endsAt: isoOrNull2(record2.endsAt),
+    source: record2.source,
+    updatedBy: record2.updatedBy,
+    updatedAt: isoOrNull2(record2.updatedAt)
+  };
+}
+function publicStatusOf(record2, now) {
+  const active = isEffectivelyActive(record2, now);
+  return {
+    maintenance: {
+      active,
+      endsAt: active ? isoOrNull2(record2.endsAt) : null,
+      message: active ? { es: record2.publicMessageEs, en: record2.publicMessageEn } : { es: "", en: "" }
+    }
+  };
+}
+async function openWindow(tx, window2, actor, now) {
+  const endsAt = new Date(now.getTime() + window2.minutes * MINUTE_MS);
+  await tx.query(
+    "INSERT INTO store_maintenance (id, active, reason, public_message_es, public_message_en, started_at, ends_at, updated_by, source) VALUES (1, 1, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE active = 1, reason = VALUES(reason), public_message_es = VALUES(public_message_es), public_message_en = VALUES(public_message_en), started_at = VALUES(started_at), ends_at = VALUES(ends_at), updated_by = VALUES(updated_by), source = VALUES(source)",
+    [
+      window2.reason,
+      window2.publicMessageEs,
+      window2.publicMessageEn,
+      now,
+      endsAt,
+      actor.userId,
+      window2.source
+    ]
+  );
+  await tx.query(
+    "UPDATE orders SET expires_at = GREATEST(DATE_ADD(expires_at, INTERVAL ? MINUTE), ?) WHERE status_id = 1 AND expires_at > ?",
+    [window2.minutes, new Date(endsAt.getTime() + GRACE_MS), now]
+  );
+  return endsAt;
+}
+async function closeWindow(tx, actor, source) {
+  await tx.query(
+    "UPDATE store_maintenance SET active = 0, updated_by = ?, source = ? WHERE id = 1",
+    [actor.userId, source]
+  );
+}
+async function alertMaintenance(tx, endsAt) {
+  await Promise.all(
+    (await privilegedUsers(tx)).map(
+      (userId) => enqueueMail(
+        tx,
+        endsAt === null ? { type: "MAINTENANCE_DISABLED", userId } : {
+          type: "MAINTENANCE_ENABLED",
+          userId,
+          endsAt: endsAt.toISOString()
+        }
+      )
+    )
+  );
+}
+async function enableMaintenance(tx, input2, actor, now) {
+  const before = await readMaintenance(tx, true);
+  const endsAt = await openWindow(
+    tx,
+    { ...input2, minutes: input2.durationMinutes, source: "panel" },
+    actor,
+    now
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "MAINTENANCE_ENABLED",
+    entityType: "maintenance",
+    entityId: "store",
+    before: { active: isEffectivelyActive(before, now) },
+    after: { active: true, endsAt: endsAt.toISOString() },
+    ip: actor.ip
+  });
+  await alertMaintenance(tx, endsAt);
+  return endsAt;
+}
+async function disableMaintenance(tx, actor, now) {
+  const before = await readMaintenance(tx, true);
+  await closeWindow(tx, actor, "panel");
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "MAINTENANCE_DISABLED",
+    entityType: "maintenance",
+    entityId: "store",
+    before: { active: isEffectivelyActive(before, now) },
+    after: { active: false },
+    ip: actor.ip
+  });
+  await alertMaintenance(tx, null);
+}
+var preserved = (current) => ({
+  code: "MANUAL_MAINTENANCE_PRESERVED",
+  endsAt: isoOrNull2(current.endsAt)
+});
+async function startDeployMaintenance(tx, ip, now) {
+  const current = await readMaintenance(tx, true);
+  const manual = isEffectivelyActive(current, now) && current.source === "panel";
+  if (manual) return preserved(current);
+  const endsAt = await openWindow(
+    tx,
+    {
+      reason: DEPLOY_MESSAGE.reason,
+      publicMessageEs: DEPLOY_MESSAGE.es,
+      publicMessageEn: DEPLOY_MESSAGE.en,
+      minutes: DEPLOY_WINDOW_MINUTES,
+      source: "deploy"
+    },
+    { userId: null, ip },
+    now
+  );
+  await recordAudit(tx, {
+    userId: null,
+    action: "MAINTENANCE_DEPLOY_STARTED",
+    entityType: "maintenance",
+    entityId: "store",
+    before: { active: isEffectivelyActive(current, now) },
+    after: { active: true, endsAt: endsAt.toISOString() },
+    ip
+  });
+  return { code: "DEPLOY_MAINT_APPLIED", endsAt: endsAt.toISOString() };
+}
+async function endDeployMaintenance(tx, ip, now) {
+  const current = await readMaintenance(tx, true);
+  if (current.source !== "deploy") return preserved(current);
+  await closeWindow(tx, { userId: null, ip }, "deploy");
+  await recordAudit(tx, {
+    userId: null,
+    action: "MAINTENANCE_DEPLOY_ENDED",
+    entityType: "maintenance",
+    entityId: "store",
+    before: { active: isEffectivelyActive(current, now) },
+    after: { active: false },
+    ip
+  });
+  return { code: "DEPLOY_MAINT_APPLIED", endsAt: null };
+}
+function createMaintenanceWatch(db, now, onError = () => void 0) {
+  let cached2 = null;
+  return {
+    async current() {
+      const at = now().getTime();
+      if (cached2 !== null && at >= cached2.at && at - cached2.at < CACHE_MS) {
+        return cached2.record;
+      }
+      let record2 = OPEN;
+      try {
+        record2 = await readMaintenance(db);
+      } catch (error63) {
+        onError(error63);
+      }
+      cached2 = { at, record: record2 };
+      return record2;
+    },
+    invalidate() {
+      cached2 = null;
+    }
+  };
+}
+function maintenanceGuard(watch, now) {
+  return async (request2, reply) => {
+    const url2 = request2.routeOptions.url;
+    if (url2 === void 0 || isExemptRoute(request2.method, url2)) return;
+    const record2 = await watch.current();
+    const at = now();
+    const verdict = decideMaintenanceRequest({
+      active: isEffectivelyActive(record2, at),
+      mutating: true,
+      exempt: false
+    });
+    if (verdict === "REQUEST_ALLOWED") return;
+    const endsAt = record2.endsAt;
+    const seconds = Math.max(
+      1,
+      Math.ceil((endsAt.getTime() - at.getTime()) / 1e3)
+    );
+    return reply.code(503).header("retry-after", String(seconds)).type(PROBLEM_TYPE).send({
+      ...problem(503, "The store is under maintenance", verdict),
+      endsAt: endsAt.toISOString(),
+      messageEs: record2.publicMessageEs,
+      messageEn: record2.publicMessageEn
+    });
+  };
+}
+
+// src/routes/maintenance.ts
+var REFUSALS12 = {
+  MAINT_TOTP_FAILED: [403, "The second factor failed"],
+  MAINT_WINDOW_INVALID: [400, "The maintenance window is not valid"]
+};
+function totpCodeOf(body) {
+  const code2 = body?.totpCode;
+  return typeof code2 === "string" && /^\d{6}$/.test(code2) ? code2 : null;
+}
+var enable = async (tx, body, actor, now) => {
+  await enableMaintenance(
+    tx,
+    body,
+    actor,
+    now
+  );
+};
+var disable = (tx, _body, actor, now) => disableMaintenance(tx, actor, now);
+function registerMaintenanceRoutes(app, deps) {
+  app.get("/v1/status", async (_request, reply) => {
+    const record2 = await deps.watch.current();
+    reply.header("cache-control", "no-store");
+    return publicStatusOf(record2, deps.now());
+  });
+  app.get(
+    "/v1/admin/maintenance",
+    async () => maintenanceStateOf(await readMaintenance(deps.db), deps.now())
+  );
+  async function toggle(request2, reply, schema2, work) {
+    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+    if (key.code !== "IDEMP_KEY_ACCEPTED") {
+      return refuse(reply, 400, "Idempotency-Key required", key.code);
+    }
+    if (!deps.auth) {
+      return refuse(reply, 503, "Identity unavailable", "SERVICE_UNAVAILABLE");
+    }
+    const { totpKey } = deps.auth;
+    const code2 = totpCodeOf(request2.body);
+    const sent = await runOnce(
+      deps,
+      request2,
+      reply,
+      key.key,
+      async (tx, userId) => {
+        const now = deps.now();
+        const actor = { userId, ip: request2.ip };
+        const stepUp = code2 === null ? null : await verifyStepUpTotp(tx, { userId, code: code2, totpKey, now });
+        const parsed = schema2.safeParse(request2.body);
+        const verdict = decideMaintenanceToggle({
+          permission: true,
+          totp: stepUp === "STEP_UP_GRANTED_200",
+          window: parsed.success
+        });
+        if (verdict !== "MAINT_TOGGLE_ALLOWED") {
+          const refusal2 = verdict;
+          await recordAudit(tx, {
+            userId,
+            action: "MAINTENANCE_TOGGLE_REFUSED",
+            entityType: "maintenance",
+            entityId: "store",
+            before: null,
+            after: { reason: refusal2 },
+            ip: request2.ip
+          });
+          const [status2, title] = REFUSALS12[refusal2];
+          return { status: status2, body: problem(status2, title, refusal2) };
+        }
+        await work(tx, parsed.data, actor, now);
+        request2.outboxQueued = true;
+        return {
+          status: 200,
+          body: maintenanceStateOf(await readMaintenance(tx), now)
+        };
+      }
+    );
+    deps.watch.invalidate();
+    return sent;
+  }
+  app.post(
+    "/v1/admin/maintenance/enable",
+    (request2, reply) => toggle(request2, reply, maintenanceEnableSchema, enable)
+  );
+  app.post(
+    "/v1/admin/maintenance/disable",
+    (request2, reply) => toggle(request2, reply, maintenanceDisableSchema, disable)
+  );
+  async function deploy(request2, reply, work) {
+    if (deps.deployToken === null) {
+      request2.log.warn(
+        { event: "maintenance.deploy_token_missing" },
+        "maintenance.deploy_token_missing"
+      );
+    }
+    const verdict = decideDeployMaintenance({
+      token: deployTokenMatches(
+        deps.deployToken,
+        request2.headers.authorization
+      ),
+      notManual: true
+    });
+    if (verdict === "DEPLOY_TOKEN_INVALID") {
+      return refuse(reply, 401, "Invalid deploy token", verdict);
+    }
+    const outcome = await deps.db.transaction(
+      (tx) => work(tx, request2.ip, deps.now())
+    );
+    deps.watch.invalidate();
+    return outcome;
+  }
+  app.post(
+    "/v1/internal/maintenance/deploy-start",
+    (request2, reply) => deploy(request2, reply, startDeployMaintenance)
+  );
+  app.post(
+    "/v1/internal/maintenance/deploy-end",
+    (request2, reply) => deploy(request2, reply, endDeployMaintenance)
+  );
+}
+
+// src/services/campaignTokens.ts
+var import_node_crypto19 = require("node:crypto");
 var TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
 var CAMPAIGN = {
   domain: "yekora:campaign-unsubscribe:v1",
@@ -117744,11 +118245,11 @@ var STOCK_ALERT = {
 };
 function tokenKey(secret, kind) {
   return Buffer.from(
-    (0, import_node_crypto18.hkdfSync)("sha256", secret, Buffer.alloc(0), kind.domain, 32)
+    (0, import_node_crypto19.hkdfSync)("sha256", secret, Buffer.alloc(0), kind.domain, 32)
   );
 }
 function macOf(secret, kind, signed) {
-  return (0, import_node_crypto18.createHmac)("sha256", tokenKey(secret, kind)).update(signed, "utf8").digest();
+  return (0, import_node_crypto19.createHmac)("sha256", tokenKey(secret, kind)).update(signed, "utf8").digest();
 }
 function issue2(kind, secret, userId, now) {
   const signed = `${kind.tag}.${userId}.${Math.floor(now.getTime() / 1e3)}`;
@@ -117760,7 +118261,7 @@ function read(kind, secret, token, now) {
   const [, userId, iat, mac3] = parts;
   const expected = macOf(secret, kind, `${kind.tag}.${userId}.${iat}`);
   const given = Buffer.from(mac3, "base64url");
-  if (given.length !== expected.length || !(0, import_node_crypto18.timingSafeEqual)(given, expected)) {
+  if (given.length !== expected.length || !(0, import_node_crypto19.timingSafeEqual)(given, expected)) {
     return "UNSUBSCRIBE_TOKEN_INVALID";
   }
   if (now.getTime() / 1e3 - Number(iat) > TOKEN_TTL_SECONDS) {
@@ -117826,7 +118327,7 @@ async function registerCampaignsPublicRoutes(app, deps) {
 }
 
 // src/routes/engagement.ts
-var REFUSALS12 = {
+var REFUSALS13 = {
   PRODUCT_NOT_FOUND: [404, "Product not found"],
   ENGAGEMENT_PRODUCT_INELIGIBLE: [409, "This product cannot be saved that way"],
   ENGAGEMENT_CAP_REACHED: [409, "The list is full"]
@@ -117872,7 +118373,7 @@ function registerEngagementRoutes(app, deps) {
       return runOnce(deps, request2, reply, key, async (tx, userId) => {
         const verdict = await resource.add(tx, userId, params.data.slug);
         if (verdict !== "ENGAGEMENT_WRITE_ALLOWED") {
-          const [status2, title] = REFUSALS12[verdict];
+          const [status2, title] = REFUSALS13[verdict];
           return { status: status2, body: problem(status2, title, verdict) };
         }
         return {
@@ -117932,8 +118433,8 @@ async function previewEligibleOrders(db, now, limit) {
   };
 }
 async function setOrderLegalHold(tx, orderNumber, hold, reason, actor) {
-  const text3 = (reason ?? "").trim();
-  if (hold && text3.length < MIN_HOLD_REASON_LENGTH) {
+  const text4 = (reason ?? "").trim();
+  if (hold && text4.length < MIN_HOLD_REASON_LENGTH) {
     return "LEGAL_HOLD_REASON_REQUIRED";
   }
   const [order2] = await tx.query(
@@ -117945,7 +118446,7 @@ async function setOrderLegalHold(tx, orderNumber, hold, reason, actor) {
     "UPDATE orders SET legal_hold = ?, legal_hold_reason = ? WHERE id = ?",
     [
       hold ? 1 : 0,
-      hold ? text3.slice(0, MAX_HOLD_REASON_LENGTH) : null,
+      hold ? text4.slice(0, MAX_HOLD_REASON_LENGTH) : null,
       order2.id
     ]
   );
@@ -118124,7 +118625,7 @@ function registerRetentionRoutes(app, deps) {
 }
 
 // src/routes/reviews.ts
-var REFUSALS13 = {
+var REFUSALS14 = {
   REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
   REVIEW_ORDER_NOT_DELIVERED: [409, "The order has not been delivered"],
   REVIEW_LINE_REFUNDED: [409, "The line was refunded"],
@@ -118145,7 +118646,7 @@ var WRITE_LIMIT = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
 };
 var refusal = (code2) => {
-  const [status2, title] = REFUSALS13[code2];
+  const [status2, title] = REFUSALS14[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
 function keyOf3(request2, reply) {
@@ -118616,7 +119117,7 @@ async function registerWebhookRoutes(app, deps) {
 }
 
 // src/services/mercadoPagoAdapter.ts
-var import_node_crypto19 = require("node:crypto");
+var import_node_crypto20 = require("node:crypto");
 
 // src/services/webhookSecrets.ts
 function webhookSecretsOf(value) {
@@ -118762,8 +119263,8 @@ function createMercadoPagoAdapter(secrets, fetchImpl = fetch) {
       if (ts === "" || requestId === "" || dataId === "") return null;
       const received = Buffer.from(given, "hex");
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto19.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
-        return received.length === expected.length && (0, import_node_crypto19.timingSafeEqual)(received, expected);
+        const expected = (0, import_node_crypto20.createHmac)("sha256", secret).update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest();
+        return received.length === expected.length && (0, import_node_crypto20.timingSafeEqual)(received, expected);
       });
       if (!signed) return null;
       let event;
@@ -122469,7 +122970,7 @@ function detectExtension(mimeType) {
 }
 
 // ../../node_modules/nodemailer/dist/esm/mime-node/index.js
-var import_node_crypto20 = __toESM(require("node:crypto"), 1);
+var import_node_crypto21 = __toESM(require("node:crypto"), 1);
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_stream8 = require("node:stream");
 
@@ -123431,12 +123932,12 @@ function _isDroppedCode(code2) {
 function _isWordCode(code2) {
   return code2 >= 48 && code2 <= 57 || code2 >= 65 && code2 <= 90 || code2 >= 97 && code2 <= 122 || code2 === 95;
 }
-function _isBoundary(text3, at) {
-  return _isWordCode(text3.charCodeAt(at - 1)) !== _isWordCode(text3.charCodeAt(at));
+function _isBoundary(text4, at) {
+  return _isWordCode(text4.charCodeAt(at - 1)) !== _isWordCode(text4.charCodeAt(at));
 }
-function _indexOfAt(text3, from, to) {
+function _indexOfAt(text4, from, to) {
   for (let i = from; i < to; i++) {
-    if (text3.charCodeAt(i) === 64) {
+    if (text4.charCodeAt(i) === 64) {
       return i;
     }
   }
@@ -123522,11 +124023,11 @@ function _collapseAtSpacing(value) {
   }
   return _joinAtSpacing(value, at);
 }
-function _looseAddressStart(text3) {
-  const len = text3.length;
+function _looseAddressStart(text4) {
+  const len = text4.length;
   let pos = 0;
   while (pos < len) {
-    while (pos < len && _isSpaceCode(text3.charCodeAt(pos))) {
+    while (pos < len && _isSpaceCode(text4.charCodeAt(pos))) {
       pos++;
     }
     if (pos >= len) {
@@ -123534,14 +124035,14 @@ function _looseAddressStart(text3) {
     }
     const runStart = pos;
     let runEnd = pos;
-    while (runEnd < len && !_isSpaceCode(text3.charCodeAt(runEnd))) {
+    while (runEnd < len && !_isSpaceCode(text4.charCodeAt(runEnd))) {
       runEnd++;
     }
-    let at = _indexOfAt(text3, runStart, runEnd);
+    let at = _indexOfAt(text4, runStart, runEnd);
     if (at >= 0) {
       let lastBoundary = -1;
       for (let k = runEnd; k > runStart; k--) {
-        if (_isBoundary(text3, k)) {
+        if (_isBoundary(text4, k)) {
           lastBoundary = k;
           break;
         }
@@ -123550,12 +124051,12 @@ function _looseAddressStart(text3) {
       while (lastBoundary >= 0 && at >= 0) {
         if (at > atomStart && runEnd > at + 1 && lastBoundary > at + 1) {
           for (let start2 = atomStart; start2 < at; start2++) {
-            if (_isBoundary(text3, start2)) {
+            if (_isBoundary(text4, start2)) {
               if (start2 > runStart) {
                 return start2;
               }
               let padded = runStart;
-              while (padded > 0 && _isSpaceCode(text3.charCodeAt(padded - 1))) {
+              while (padded > 0 && _isSpaceCode(text4.charCodeAt(padded - 1))) {
                 padded--;
               }
               return padded;
@@ -123563,7 +124064,7 @@ function _looseAddressStart(text3) {
           }
         }
         atomStart = at + 1;
-        at = _indexOfAt(text3, atomStart, runEnd);
+        at = _indexOfAt(text4, atomStart, runEnd);
       }
     }
     pos = runEnd;
@@ -123677,7 +124178,7 @@ function _stripAddressComments(address) {
   if (depth) {
     comments.push(comment.trim());
   }
-  return { address: result.trim(), comments: comments.filter((text3) => text3) };
+  return { address: result.trim(), comments: comments.filter((text4) => text4) };
 }
 function _collectAddressParts(tokens, from, to) {
   let state = "text";
@@ -124322,7 +124823,7 @@ var MimeNode = class _MimeNode {
   constructor(contentType, options) {
     this.nodeCounter = 0;
     options = options || {};
-    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto20.default.randomBytes(8).toString("hex"));
+    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || import_node_crypto21.default.randomBytes(8).toString("hex"));
     this.boundaryPrefix = _stripBoundaryControls(options.boundaryPrefix || "--_NmP");
     this.disableFileAccess = !!options.disableFileAccess;
     this.disableUrlAccess = !!options.disableUrlAccess;
@@ -125514,8 +126015,8 @@ var MimeNode = class _MimeNode {
   _generateMessageId() {
     return "<" + [2, 2, 2, 6].reduce(
       // crux to generate UUID-like random strings
-      (prev, len) => prev + "-" + import_node_crypto20.default.randomBytes(len).toString("hex"),
-      import_node_crypto20.default.randomBytes(4).toString("hex")
+      (prev, len) => prev + "-" + import_node_crypto21.default.randomBytes(len).toString("hex"),
+      import_node_crypto21.default.randomBytes(4).toString("hex")
     ) + "@" + // try to use the domain of the FROM address or fallback to server hostname
     (this.getEnvelope().from || this.hostname || "localhost").split("@").pop() + ">";
   }
@@ -125748,16 +126249,16 @@ var MailComposer = class {
    */
   getAlternatives() {
     const alternatives = [];
-    let text3, html, watchHtml, amp, eventObject;
+    let text4, html, watchHtml, amp, eventObject;
     if (this.mail.text) {
       if (isContentObject(this.mail.text)) {
-        text3 = this.mail.text;
+        text4 = this.mail.text;
       } else {
-        text3 = {
+        text4 = {
           content: this.mail.text
         };
       }
-      text3.contentType = "text/plain; charset=utf-8";
+      text4.contentType = "text/plain; charset=utf-8";
     }
     if (this.mail.watchHtml) {
       if (isContentObject(this.mail.watchHtml)) {
@@ -125797,7 +126298,7 @@ var MailComposer = class {
       }
       html.contentType = "text/html; charset=utf-8";
     }
-    [].concat(text3 || []).concat(watchHtml || []).concat(amp || []).concat(html || []).concat(eventObject || []).concat(this.mail.alternatives || []).forEach((alternative) => {
+    [].concat(text4 || []).concat(watchHtml || []).concat(amp || []).concat(html || []).concat(eventObject || []).concat(this.mail.alternatives || []).forEach((alternative) => {
       if (/^data:/i.test(alternative.path || alternative.href)) {
         alternative = this._processDataUrl(alternative);
       }
@@ -126204,7 +126705,7 @@ var message_parser_default = MessageParser;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/relaxed-body.js
 var import_node_stream10 = require("node:stream");
-var import_node_crypto21 = __toESM(require("node:crypto"), 1);
+var import_node_crypto22 = __toESM(require("node:crypto"), 1);
 var CHAR_CR = 13;
 var CHAR_LF = 10;
 var CHAR_SPACE = 32;
@@ -126215,7 +126716,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
   constructor(options) {
     super();
     options = options || {};
-    this.bodyHash = import_node_crypto21.default.createHash(options.hashAlgo || "sha256");
+    this.bodyHash = import_node_crypto22.default.createHash(options.hashAlgo || "sha256");
     this.byteLength = 0;
     this.debug = options.debug;
     this._debugBody = options.debug ? [] : false;
@@ -126325,7 +126826,7 @@ var RelaxedBody = class extends import_node_stream10.Transform {
 var relaxed_body_default = RelaxedBody;
 
 // ../../node_modules/nodemailer/dist/esm/dkim/sign.js
-var import_node_crypto22 = __toESM(require("node:crypto"), 1);
+var import_node_crypto23 = __toESM(require("node:crypto"), 1);
 function unsupportedHashAlgoError(hashAlgo) {
   const err = new Error('Unsupported DKIM hash algorithm "' + hashAlgo + '"');
   err.code = ECONFIG;
@@ -126340,7 +126841,7 @@ function sign2(headers, hashAlgo, bodyHash, options) {
   canonicalizedHeaderData.headers += "dkim-signature:" + relaxedHeaderLine(dkimHeader);
   let signer;
   try {
-    signer = import_node_crypto22.default.createSign(("rsa-" + hashAlgo).toUpperCase());
+    signer = import_node_crypto23.default.createSign(("rsa-" + hashAlgo).toUpperCase());
   } catch (_E2) {
     throw unsupportedHashAlgoError(hashAlgo);
   }
@@ -126407,7 +126908,7 @@ function relaxedHeaderLine(line) {
 var import_node_stream11 = require("node:stream");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
-var import_node_crypto23 = __toESM(require("node:crypto"), 1);
+var import_node_crypto24 = __toESM(require("node:crypto"), 1);
 var DKIM_ALGO = "sha256";
 var MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
 var DKIMSigner = class {
@@ -126420,7 +126921,7 @@ var DKIMSigner = class {
     this.chunks = [];
     this.chunklen = 0;
     this.readPos = 0;
-    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto23.default.randomBytes(14).toString("hex")) : false;
+    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto24.default.randomBytes(14).toString("hex")) : false;
     this.cache = false;
     this.headers = false;
     this.bodyHash = false;
@@ -127065,7 +127566,7 @@ var MailMessage = class {
 // ../../node_modules/nodemailer/dist/esm/mailer/index.js
 var import_node_net6 = __toESM(require("node:net"), 1);
 var import_node_dns2 = __toESM(require("node:dns"), 1);
-var import_node_crypto24 = __toESM(require("node:crypto"), 1);
+var import_node_crypto25 = __toESM(require("node:crypto"), 1);
 var DEFAULT_MAX_RECIPIENTS = 1e5;
 function isAbortSignal(value) {
   return typeof value === "object" && value !== null && "aborted" in value && typeof value.addEventListener === "function" && typeof value.removeEventListener === "function";
@@ -127428,7 +127929,7 @@ var Mail = class extends import_node_events.EventEmitter {
         if (dataUri.indexOf(",") < 0) {
           return match;
         }
-        const cid = import_node_crypto24.default.randomBytes(10).toString("hex") + "@localhost";
+        const cid = import_node_crypto25.default.randomBytes(10).toString("hex") + "@localhost";
         if (!mail.data.attachments) {
           mail.data.attachments = [];
         }
@@ -127463,7 +127964,7 @@ var import_node_events2 = require("node:events");
 var import_node_net7 = __toESM(require("node:net"), 1);
 var import_node_tls2 = __toESM(require("node:tls"), 1);
 var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_crypto25 = __toESM(require("node:crypto"), 1);
+var import_node_crypto26 = __toESM(require("node:crypto"), 1);
 
 // ../../node_modules/nodemailer/dist/esm/smtp-connection/data-stream.js
 var import_node_stream12 = require("node:stream");
@@ -127628,7 +128129,7 @@ function maskAuthCommand(cmd) {
 var SMTPConnection = class extends import_node_events2.EventEmitter {
   constructor(options) {
     super(options);
-    this.id = import_node_crypto25.default.randomBytes(8).toString("base64").replace(/\W/g, "");
+    this.id = import_node_crypto26.default.randomBytes(8).toString("base64").replace(/\W/g, "");
     this.stage = "init";
     this.options = options || {};
     if (this.options.requireTLS && (this.options.ignoreTLS || this.options.opportunisticTLS)) {
@@ -128984,7 +129485,7 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
       return callback(this._formatError("Invalid login sequence while waiting for server challenge string", "EAUTH", str, "AUTH CRAM-MD5"));
     }
     const base64decoded = Buffer.from(challengeMatch[1], "base64").toString("ascii");
-    const hmacMD5 = import_node_crypto25.default.createHmac("md5", this._auth.credentials.pass);
+    const hmacMD5 = import_node_crypto26.default.createHmac("md5", this._auth.credentials.pass);
     hmacMD5.update(base64decoded);
     const prepended = this._auth.credentials.user + " " + hmacMD5.digest("hex");
     this._responseActions.push((str2) => {
@@ -129318,7 +129819,7 @@ var smtp_connection_default = SMTPConnection;
 
 // ../../node_modules/nodemailer/dist/esm/xoauth2/index.js
 var import_node_stream14 = require("node:stream");
-var import_node_crypto26 = __toESM(require("node:crypto"), 1);
+var import_node_crypto27 = __toESM(require("node:crypto"), 1);
 var XOAuth2 = class extends import_node_stream14.Stream {
   constructor(options, logger) {
     super();
@@ -129641,7 +130142,7 @@ var XOAuth2 = class extends import_node_stream14.Stream {
    */
   jwtSignRS256(payload) {
     const signedPayload = ['{"alg":"RS256","typ":"JWT"}', JSON.stringify(payload)].map((val) => this.toBase64URL(val)).join(".");
-    const signature = import_node_crypto26.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
+    const signature = import_node_crypto27.default.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
     return signedPayload + "." + this.toBase64URL(signature);
   }
 };
@@ -132247,16 +132748,16 @@ function pickMailLocale(...candidates) {
   const found = candidates.find((value) => value === "es-MX" || value === "en");
   return found === "en" ? "en" : "es-MX";
 }
-function assertMultipart(html, text3) {
-  if (html.trim() === "" || text3.trim() === "") {
+function assertMultipart(html, text4) {
+  if (html.trim() === "" || text4.trim() === "") {
     throw new Error("MULTIPART_PAYLOAD_REJECTED");
   }
 }
 function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
-function paragraph(text3) {
-  return `<p style="margin:0 0 16px 0;font-family:${SANS};font-size:16px;line-height:24px;color:${PETROLEO};">${escapeHtml(text3)}</p>`;
+function paragraph(text4) {
+  return `<p style="margin:0 0 16px 0;font-family:${SANS};font-size:16px;line-height:24px;color:${PETROLEO};">${escapeHtml(text4)}</p>`;
 }
 function codeBlock(code2) {
   return `<p style="margin:8px 0 24px 0;padding:16px;border:1px solid ${OCRE};border-radius:6px;background-color:${MARFIL};text-align:center;font-family:${MONO};font-size:32px;line-height:40px;letter-spacing:8px;font-weight:bold;color:${PETROLEO};">${escapeHtml(code2)}</p>`;
@@ -132323,8 +132824,8 @@ function orderText(order2, words) {
 ${order2.address.join("\n")}`
   ];
 }
-function notice(text3) {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px 0;"><tr><td style="padding:12px 16px;border-left:4px solid ${OCRE};background-color:${MARFIL};font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${escapeHtml(text3)}</td></tr></table>`;
+function notice(text4) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px 0;"><tr><td style="padding:12px 16px;border-left:4px solid ${OCRE};background-color:${MARFIL};font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${escapeHtml(text4)}</td></tr></table>`;
 }
 function renderEmail(content, siteUrl) {
   const frame = FRAME[content.locale];
@@ -132340,7 +132841,7 @@ function renderEmail(content, siteUrl) {
     content.notice === void 0 ? "" : notice(content.notice)
   ].join("");
   const html = `<!DOCTYPE html><html lang="${content.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(content.heading)}</title></head><body style="margin:0;padding:0;background-color:${MARFIL};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MARFIL};"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border-radius:8px;"><tr><td align="center" bgcolor="${PETROLEO}" style="padding:20px 24px;background-color:${PETROLEO};border-radius:8px 8px 0 0;"><img src="${escapeHtml(siteUrl)}/brand/email/logo.png" width="160" height="40" alt="Y\u0112KORA" style="display:block;border:0;outline:none;text-decoration:none;"></td></tr><tr><td style="padding:32px 28px 16px 28px;"><h1 style="margin:0 0 20px 0;font-family:${SANS};font-size:24px;line-height:32px;font-weight:bold;color:${PETROLEO};">${escapeHtml(content.heading)}</h1>${body}</td></tr><tr><td style="padding:16px 28px 28px 28px;border-top:1px solid ${MARFIL};font-family:${SANS};font-size:13px;line-height:20px;color:${PETROLEO};">${escapeHtml(frame.contact)} <a href="mailto:${SUPPORT_EMAIL}" style="color:${PETROLEO};">${SUPPORT_EMAIL}</a><br><a href="${escapeHtml(privacyUrl)}" style="color:${PETROLEO};">${escapeHtml(frame.privacy)}</a><br>${escapeHtml(frame.unattended)}${unsubscribeHtml}</td></tr></table></td></tr></table></body></html>`;
-  const text3 = [
+  const text4 = [
     content.heading,
     ...content.paragraphs,
     ...content.order === void 0 ? [] : orderText(content.order, frame.order),
@@ -132353,7 +132854,7 @@ function renderEmail(content, siteUrl) {
     ...unsubscribeUrl === void 0 ? [] : [`${words.intro}
 ${words.label}: ${unsubscribeUrl}`]
   ].join("\n\n");
-  return { html, text: text3 };
+  return { html, text: text4 };
 }
 
 // src/services/outboxDispatcher.ts
@@ -132468,6 +132969,50 @@ var COPY = {
           `A change of the payments to \xAB${mode2}\xBB mode was approved. It does not happen by itself: the mode and the keys must be updated on the server and the API redeployed, within the next 24 hours.`
         ],
         notice: `If nobody on your team asked for it, check the audit log and rotate the payment keys.`
+      }
+    })
+  },
+  MAINTENANCE_ENABLED: {
+    "es-MX": (until) => ({
+      subject: "La tienda Y\u0112KORA entr\xF3 en mantenimiento",
+      content: {
+        heading: "Modo mantenimiento activado",
+        paragraphs: [
+          `Se activ\xF3 el modo mantenimiento desde el panel. Hasta ${until} (hora del centro de M\xE9xico) nadie puede comprar en la tienda ni cobrar en mostrador; los pagos ya iniciados y el panel siguen funcionando. Se apaga solo a esa hora.`
+        ],
+        notice: "Si nadie de tu equipo lo activ\xF3, desact\xEDvalo en Operaci\xF3n de la tienda y revisa la bit\xE1cora."
+      }
+    }),
+    en: (until) => ({
+      subject: "The Y\u0112KORA store went into maintenance",
+      content: {
+        heading: "Maintenance mode turned on",
+        paragraphs: [
+          `Maintenance mode was turned on from the panel. Until ${until} (Mexico City time) nobody can buy in the store nor sell at the counter; payments already started and the panel keep working. It turns itself off at that time.`
+        ],
+        notice: "If nobody on your team turned it on, turn it off in Store operations and check the audit log."
+      }
+    })
+  },
+  MAINTENANCE_DISABLED: {
+    "es-MX": () => ({
+      subject: "La tienda Y\u0112KORA sali\xF3 de mantenimiento",
+      content: {
+        heading: "Modo mantenimiento desactivado",
+        paragraphs: [
+          "Se desactiv\xF3 el modo mantenimiento desde el panel. La tienda y el mostrador vuelven a vender."
+        ],
+        notice: "Si nadie de tu equipo lo desactiv\xF3, revisa la bit\xE1cora en Operaci\xF3n de la tienda."
+      }
+    }),
+    en: () => ({
+      subject: "The Y\u0112KORA store left maintenance",
+      content: {
+        heading: "Maintenance mode turned off",
+        paragraphs: [
+          "Maintenance mode was turned off from the panel. The store and the counter sell again."
+        ],
+        notice: "If nobody on your team turned it off, check the audit log in Store operations."
       }
     })
   },
@@ -132634,6 +133179,12 @@ function copyOf(keys, event, locale) {
       return COPY.TOTP_BACKUP_CODES_REGENERATED[locale]();
     case "PAYMENTS_MODE_APPROVED":
       return COPY.PAYMENTS_MODE_APPROVED[locale](event.targetMode);
+    case "MAINTENANCE_ENABLED":
+      return COPY.MAINTENANCE_ENABLED[locale](
+        momentLabel(event.endsAt, locale)
+      );
+    case "MAINTENANCE_DISABLED":
+      return COPY.MAINTENANCE_DISABLED[locale]();
     case "PAYMENTS_PROBE_FAILED":
       return COPY.PAYMENTS_PROBE_FAILED[locale](event.processor);
     case "WEBHOOK_SIGNATURE_ANOMALY":
@@ -132967,12 +133518,12 @@ async function renderOrder(db, keys, event) {
       }
     } : {}
   };
-  const { html, text: text3 } = renderEmail(
+  const { html, text: text4 } = renderEmail(
     { ...content, locale, order: block },
     keys.siteUrl
   );
-  assertMultipart(html, text3);
-  return { to, subject, text: text3, html };
+  assertMultipart(html, text4);
+  return { to, subject, text: text4, html };
 }
 var INVOICE_COPY = {
   "es-MX": (number4) => ({
@@ -133005,8 +133556,8 @@ async function renderInvoice(db, keys, event) {
   if (invoice === void 0) throw new Error("No active invoice to deliver");
   const locale = pickMailLocale(event.locale, invoice.order_locale);
   const { subject, content } = INVOICE_COPY[locale](invoice.order_number);
-  const { html, text: text3 } = renderEmail({ ...content, locale }, keys.siteUrl);
-  assertMultipart(html, text3);
+  const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text4);
   return {
     to: decryptPii(
       keys.piiKey,
@@ -133015,7 +133566,7 @@ async function renderInvoice(db, keys, event) {
       invoice.email_for_invoice_enc
     ),
     subject,
-    text: text3,
+    text: text4,
     html,
     attachments: [
       {
@@ -133030,6 +133581,13 @@ async function renderInvoice(db, keys, event) {
       }
     ]
   };
+}
+function momentLabel(iso9, locale) {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
+    timeZone: "America/Mexico_City",
+    dateStyle: "long",
+    timeStyle: "short"
+  }).format(new Date(iso9));
 }
 function blockedUntilLabel(iso9, locale) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
@@ -133085,9 +133643,9 @@ function renderCancellation(keys, event) {
   );
   const locale = pickMailLocale(event.locale);
   const { subject, content } = CANCELLATION_COPY[locale](name2, event);
-  const { html, text: text3 } = renderEmail({ ...content, locale }, keys.siteUrl);
-  assertMultipart(html, text3);
-  return { to: email3, subject, text: text3, html };
+  const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text4);
+  return { to: email3, subject, text: text4, html };
 }
 var STOCK_ALERT_COPY = {
   "es-MX": (name2, site, slug3) => ({
@@ -133135,7 +133693,7 @@ async function renderStockAlert(db, keys, event, now) {
   );
   const token = issueStockAlertToken(keys.authSecret, event.userId, now);
   const page = locale === "en" ? "/en/unsubscribe/" : "/desuscribir/";
-  const { html, text: text3 } = renderEmail(
+  const { html, text: text4 } = renderEmail(
     {
       ...content,
       locale,
@@ -133144,11 +133702,11 @@ async function renderStockAlert(db, keys, event, now) {
     },
     keys.siteUrl
   );
-  assertMultipart(html, text3);
+  assertMultipart(html, text4);
   return {
     to,
     subject,
-    text: text3,
+    text: text4,
     html,
     headers: {
       "List-Unsubscribe": `<${keys.apiUrl}/v1/stock-alerts/unsubscribe?token=${token}>`,
@@ -133175,9 +133733,9 @@ async function render(db, keys, row5, now) {
   );
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const { subject, content } = copyOf(keys, event, locale);
-  const { html, text: text3 } = renderEmail({ ...content, locale }, keys.siteUrl);
-  assertMultipart(html, text3);
-  return { to, subject, text: text3, html };
+  const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text4);
+  return { to, subject, text: text4, html };
 }
 function campaignMessage(keys, mail, now) {
   const locale = pickMailLocale(mail.preferredLocale);
@@ -133186,7 +133744,7 @@ function campaignMessage(keys, mail, now) {
   const label2 = english ? mail.ctaLabelEn : mail.ctaLabelEs;
   const token = issueUnsubscribeToken(keys.authSecret, mail.userId, now);
   const page = english ? "/en/unsubscribe/" : "/desuscribir/";
-  const { html, text: text3 } = renderEmail(
+  const { html, text: text4 } = renderEmail(
     {
       locale,
       heading: subject,
@@ -133196,11 +133754,11 @@ function campaignMessage(keys, mail, now) {
     },
     keys.siteUrl
   );
-  assertMultipart(html, text3);
+  assertMultipart(html, text4);
   return {
     to: mail.to,
     subject,
-    text: text3,
+    text: text4,
     html,
     headers: {
       "List-Unsubscribe": `<${keys.apiUrl}/v1/campaigns/unsubscribe?token=${token}>`,
@@ -133359,10 +133917,10 @@ function rangeLines(body) {
   return lines.every((line) => RANGE_LINE.test(line)) ? lines : null;
 }
 async function breachVerdict(password2, fetchImpl = fetch, timeoutMs = PWNED_TIMEOUT_MS) {
-  const digest = (await (0, import_hash_wasm2.sha1)(password2)).toUpperCase();
-  const suffix = digest.slice(5);
+  const digest2 = (await (0, import_hash_wasm2.sha1)(password2)).toUpperCase();
+  const suffix = digest2.slice(5);
   try {
-    const answer = await fetchImpl(`${RANGE_URL}${digest.slice(0, 5)}`, {
+    const answer = await fetchImpl(`${RANGE_URL}${digest2.slice(0, 5)}`, {
       headers: { "Add-Padding": "true" },
       signal: AbortSignal.timeout(timeoutMs)
     });
@@ -133526,7 +134084,7 @@ function createTableRateProvider(db) {
 }
 
 // src/services/stripeAdapter.ts
-var import_node_crypto27 = require("node:crypto");
+var import_node_crypto28 = require("node:crypto");
 var STRIPE_API = "https://api.stripe.com/v1";
 var STRIPE_VERSION = "2026-03-25.dahlia";
 var TIMEOUT_MS3 = 1e4;
@@ -133596,7 +134154,7 @@ function header2(headers, name2) {
 function sameHex2(expected, given) {
   const a = Buffer.from(expected, "hex");
   const b = Buffer.from(given, "hex");
-  return a.length === b.length && a.length > 0 && (0, import_node_crypto27.timingSafeEqual)(a, b);
+  return a.length === b.length && a.length > 0 && (0, import_node_crypto28.timingSafeEqual)(a, b);
 }
 async function refusalReason(answer) {
   const body = await answer.json().catch(() => null);
@@ -133660,7 +134218,7 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
         return null;
       }
       const signed = signedByAny(secrets.webhookSecret, (secret) => {
-        const expected = (0, import_node_crypto27.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
+        const expected = (0, import_node_crypto28.createHmac)("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex");
         return candidates.some((candidate) => sameHex2(expected, candidate));
       });
       if (!signed) return null;
@@ -133929,6 +134487,12 @@ async function buildApp(deps) {
     credentials: true
   });
   await app.register(import_rate_limit.default, { max: 120, timeWindow: "1 minute" });
+  const maintenance = createMaintenanceWatch(
+    deps.db,
+    now,
+    (error63) => app.log.warn({ err: error63 }, "maintenance.read_failed")
+  );
+  app.addHook("onRequest", maintenanceGuard(maintenance, now));
   app.setErrorHandler((error63, _request, reply) => {
     const status2 = error63.statusCode && error63.statusCode < 500 ? error63.statusCode : 500;
     if (status2 === 500) app.log.error(error63);
@@ -134051,6 +134615,13 @@ async function buildApp(deps) {
     auth: deps.config.auth,
     mode: deps.config.payments.mode
   });
+  registerMaintenanceRoutes(app, {
+    db: deps.db,
+    now,
+    auth: deps.config.auth,
+    deployToken: deps.config.maintenanceDeployToken ?? null,
+    watch: maintenance
+  });
   registerStaffUserRoutes(app, { db: deps.db, auth: deps.config.auth, now });
   registerAdminRoleRoutes(app, { db: deps.db, now });
   registerAdminOrderRoutes(app, { db: deps.db, now });
@@ -134125,6 +134696,7 @@ var schema = external_exports.object({
   ),
   BANXICO_TOKEN: external_exports.string().optional(),
   GITHUB_PUBLISH_TOKEN: external_exports.string().optional(),
+  MAINTENANCE_DEPLOY_TOKEN: external_exports.string().optional(),
   YEKORA_FISCAL_RFC: external_exports.string().optional(),
   API_VERSION: external_exports.string().default("0.8.6"),
   GIT_SHA: external_exports.string().default("dev"),
@@ -134154,6 +134726,10 @@ var KEY_PREFIXES = {
   },
   live: { stripe: ["sk_live_", "rk_live_"], mercadoPago: ["APP_USR-"] }
 };
+function strongToken(value) {
+  const token = value?.trim() ?? "";
+  return token.length >= 32 ? token : null;
+}
 function pair(name2, a, b) {
   if (!a && !b) return null;
   if (!a || !b) throw new Error(`${name2} needs both of its secrets or none`);
@@ -134245,6 +134821,7 @@ function loadConfig(env2) {
     },
     banxicoToken: parsed.BANXICO_TOKEN || void 0,
     publishToken: parsed.GITHUB_PUBLISH_TOKEN || null,
+    maintenanceDeployToken: strongToken(parsed.MAINTENANCE_DEPLOY_TOKEN),
     fiscalRfc: parsed.YEKORA_FISCAL_RFC?.trim().toUpperCase() || null,
     version: parsed.API_VERSION,
     sha: parsed.GIT_SHA,
@@ -134446,7 +135023,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "459e581c491e421b096c281b3d15e28536c8a074" : void 0;
+var sha = true ? "52a3da5cf8f94f518a0017e2b03435bc7a8ef62d" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
