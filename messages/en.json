@@ -544,6 +544,10 @@
     "lede": "We could not load this page because your device has no internet connection. The pages you already visited are still available.",
     "retry": "Try again"
   },
+  "maintenance": {
+    "label": "The store is under maintenance.",
+    "back": "We expect to be back around {time}, Mexico City time."
+  },
   "catalog": {
     "metaTitle": "Catalog | YĒKORA",
     "title": "Catalog",
@@ -634,6 +638,7 @@
     "close": "Close",
     "viewFull": "View full pack",
     "toCheckout": "Continue to payment",
+    "maintenance": "The store is under maintenance. You can keep packing your backpack; payment opens as soon as we are done.",
     "added": "Added to your pack",
     "empty": {
       "title": "Your pack is empty",
@@ -806,6 +811,7 @@
       "UNSERVICEABLE_DESTINATION": "We do not ship to that state yet.",
       "PRICE_CHANGED": "Prices or shipping changed. Review the new total before paying.",
       "INSUFFICIENT_STOCK": "Someone just took one of your items. Review your pack.",
+      "STORE_MAINTENANCE": "The store is under maintenance and cannot open payments right now. Your backpack stays saved; please try again in a few minutes.",
       "offline": "You are offline. Check your connection and try again.",
       "timeout": "The server took too long to answer. Please try again.",
       "server": "We could not start your payment. Please try again.",

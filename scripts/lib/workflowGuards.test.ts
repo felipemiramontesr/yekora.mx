@@ -1371,6 +1371,88 @@ describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3, FC 088 F3 · every release prove
   });
 });
 
+describe('FC 099 F2 (T2.6) · the deploy maintenance window is opt-in and bracketed by the release', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const START = 'run: bun scripts/toggleDeployMaintenance.ts start';
+  const END = 'run: bun scripts/toggleDeployMaintenance.ts end';
+  const IF = 'if: ${{ inputs.maintenance_window == true }}';
+  const TOKEN =
+    'MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}';
+
+  it('accepts the committed deploy.yml: off by default, start before the publish, end after the smoke', () => {
+    expect(lf).toContain('maintenance_window:');
+    expect(lf.indexOf(START)).toBeLessThan(
+      lf.indexOf('- name: Publish to the api-release branch')
+    );
+    expect(lf.indexOf(END)).toBeGreaterThan(
+      lf.indexOf('- name: 🔥 Smoke test — apiv1.yekora.mx serves this commit')
+    );
+    expect(deployWorkflowViolations(lf)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'an input that defaults to true',
+      (w: string) =>
+        w.replace(
+          'type: boolean\n        default: false',
+          'type: boolean\n        default: true'
+        ),
+      [
+        'the maintenance_window dispatch input must be a boolean that defaults to false',
+      ],
+    ],
+    [
+      'no input at all',
+      (w: string) => w.replace('maintenance_window:', 'other_input:'),
+      [
+        'the maintenance_window dispatch input must be a boolean that defaults to false',
+      ],
+    ],
+    [
+      'a start that is gone',
+      (w: string) => w.replace(START, 'run: echo start'),
+      [
+        'api-release must run toggleDeployMaintenance.ts start before the publish',
+      ],
+    ],
+    [
+      'an end before the smoke',
+      (w: string) =>
+        w
+          .replace(END, 'run: echo end')
+          .replace(
+            '      - name: Publish to the api-release branch',
+            `      - name: early end\n        ${IF}\n        ${END}\n      - name: Publish to the api-release branch`
+          ),
+      ['api-release must run toggleDeployMaintenance.ts end after the smoke'],
+    ],
+    [
+      'a start that runs on every push',
+      (w: string) =>
+        w.replace(
+          `${IF}\n        env:\n          ${TOKEN}\n        ${START}`,
+          `env:\n          ${TOKEN}\n        ${START}`
+        ),
+      [
+        'the maintenance start step must run only under maintenance_window, with the token from the secrets',
+      ],
+    ],
+    [
+      'an end whose token is pasted in',
+      (w: string) =>
+        w.replace(`${TOKEN}\n        ${END}`, `TOKEN: abc\n        ${END}`),
+      [
+        'the maintenance end step must run only under maintenance_window, with the token from the secrets',
+      ],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(lf);
+    expect(tampered).not.toBe(lf);
+    expect(deployWorkflowViolations(tampered)).toEqual(expected);
+  });
+});
+
 describe('FC 090 T2.5 · the restore drill runs on every CI and the API carries the hourly backup', () => {
   const lf = deploy.replace(/\r\n/g, '\n');
   const STEP =

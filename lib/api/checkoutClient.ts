@@ -40,6 +40,8 @@ const CHECKOUT_CODES = [
   'COUPON_USAGE_LIMIT_REACHED',
   'COUPON_CUSTOMER_LIMIT_REACHED',
   'COUPON_MIN_CHARGE_REJECT',
+  // FC 099 F2: a maintenance window opened while the buyer was on the page (503).
+  'STORE_MAINTENANCE',
 ] as const;
 
 /** Why no payment could be opened. */

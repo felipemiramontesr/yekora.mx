@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { getMessages } from '@/app/i18n';
+import { MaintenanceBanner } from '@/components/maintenance/MaintenanceBanner';
 import { PwaRegister } from '@/components/PwaRegister';
 import { SiteShell } from '@/components/views/SiteShell';
 import { siteMetadata } from '@/lib/routes';
@@ -10,6 +12,10 @@ export default function Layout({
 }: Readonly<{ children: ReactNode }>) {
   return (
     <SiteShell locale="es-MX">
+      <MaintenanceBanner
+        locale="es-MX"
+        texts={getMessages('es-MX').maintenance}
+      />
       <PwaRegister />
       {children}
     </SiteShell>

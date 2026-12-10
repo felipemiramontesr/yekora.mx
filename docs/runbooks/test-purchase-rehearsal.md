@@ -130,6 +130,29 @@ Evidencia: el resumen del dry-run, el de `execute` y el movimiento de Kardex.
 
 Evidencia: una captura o consulta de cada punto.
 
+## Mantenimiento durante un despliegue (FC 099)
+
+Si un redespliegue del ensayo (por ejemplo, tras cambiar el modo de pagos) debe hacerse con la
+tienda en pausa, hay dos caminos:
+
+1. **Desde el panel:** `{area}operacion/`, pestaña **Mantenimiento**. Motivo, mensaje público en
+   español e inglés, duración de 5 a 240 minutos y el código del autenticador. Se apaga sola al
+   vencer, o antes con **Desactivar** y un código nuevo.
+2. **Desde el despliegue:** en GitHub, Actions → **🚀 Yekora Deployment** → _Run workflow_ en
+   `main`, con la casilla `maintenance_window` marcada. El job `api-release` abre una ventana de
+   15 minutos antes de publicar la API y la cierra cuando la nueva pasa su prueba de humo. Si el
+   despliegue falla a medio camino, la ventana vence sola a los 15 minutos. Un `push` a `main` nunca
+   abre ventana: la casilla viene desmarcada.
+
+El despliegue nunca pisa ni apaga una ventana abierta desde el panel. El segundo camino aplica desde
+el despliegue siguiente al pase de F1 a producción (V.0.111.1) y pide el mismo
+`MAINTENANCE_DEPLOY_TOKEN` (32 caracteres o más) en la app Node.js de Hostinger y como secreto del
+repositorio en GitHub; sin él, el job se detiene antes de publicar y lo dice.
+
+Durante la ventana, el sitio sigue en línea con un aviso, la mochila se puede armar pero el pago
+espera, el mostrador no vende ni devuelve (turnos y caja sí), y los pedidos pendientes de pago no
+vencen.
+
 ## Cuando termine
 
 Guarda la tabla de evidencia fuera del repositorio. El ensayo cierra el punto Y8; el paso a

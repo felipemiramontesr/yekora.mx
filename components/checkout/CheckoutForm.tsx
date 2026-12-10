@@ -31,6 +31,7 @@ import { fill, formatMoney } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
 import { CartSummary, StateSelect } from '../cart/CartSummary';
 import { useCartLines, useCartQuote, useDeliveryState } from '../cart/useCart';
+import { useStoreMaintenance } from '../maintenance/MaintenanceBanner';
 import { useHeaderAccount } from '../useHeaderAccount';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
@@ -172,6 +173,8 @@ export function CheckoutForm({
   // FC 054 T1.3: a signed-in buyer paying by card may ask Stripe to keep the card for next time.
   const [keepCard, setKeepCard] = useState(false);
   const loadedFor = useRef<string | null>(null);
+  // FC 099 F2: during a maintenance window the form stays readable, but paying waits.
+  const closed = useStoreMaintenance().active;
 
   useEffect(() => {
     if (!user || loadedFor.current === user.id) return;
@@ -284,7 +287,7 @@ export function CheckoutForm({
       return;
     }
     setErrors({});
-    if (ready !== 'ready') return;
+    if (ready !== 'ready' || closed) return;
     setPhase({ kind: 'submitting' });
     // Only a coupon the quote applied travels: the total the buyer saw already holds it.
     const quoted = quote.quote?.summary.coupon;
@@ -504,7 +507,7 @@ export function CheckoutForm({
         />
         <button
           type="submit"
-          disabled={submitting || ready !== 'ready'}
+          disabled={submitting || closed || ready !== 'ready'}
           aria-describedby={`${base}-pay-status`}
           className="min-h-12 rounded-md bg-petroleo px-6 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -517,7 +520,13 @@ export function CheckoutForm({
           aria-live="polite"
           className="block text-sm"
         >
-          {statusText(phase, ready, messages, cartMessages.coupon.errors)}
+          {statusText(
+            phase,
+            closed,
+            ready,
+            messages,
+            cartMessages.coupon.errors
+          )}
         </output>
         <p className="text-xs text-petroleo/80">{messages.secure}</p>
         <Link
@@ -531,14 +540,19 @@ export function CheckoutForm({
   );
 }
 
-/** What the line under the pay button says: progress, the last refusal, or what is missing. */
+/**
+ * What the line under the pay button says: progress, a maintenance window, the last refusal, or
+ * what is missing.
+ */
 function statusText(
   phase: Phase,
+  closed: boolean,
   ready: ReturnType<typeof readiness>,
   messages: Messages['checkout'],
   couponErrors: Messages['cart']['coupon']['errors']
 ): string | null {
   if (phase.kind === 'submitting') return messages.submitting;
+  if (closed) return messages.outcome.STORE_MAINTENANCE;
   if (phase.kind === 'failed') {
     const { reason } = phase;
     return reason in couponErrors

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './support/test';
 
 /**
  * FC 008 F3 · Catalog. The suite builds from e2e/fixtures/catalog.json (CATALOG_FIXTURE): three

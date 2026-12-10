@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './support/test';
 import { mockAccountApi } from './support/accountApi';
 import { mockQuoteApi } from './support/quoteApi';
 

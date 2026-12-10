@@ -16,6 +16,13 @@ on:
   # FC 029 T2.5 (321_AN, option A): «Publicar cambios» of the catalog backoffice dispatches the
   # whole pipeline on main, so a publication passes every gate before the store is rebuilt.
   workflow_dispatch:
+    # FC 099 F2 (T2.6): a run dispatched by hand may hold the store in maintenance while the API
+    # restarts. Off unless asked; a push never opens a window.
+    inputs:
+      maintenance_window:
+        description: 'Hold the store in maintenance (15 min at most) while the API is released'
+        type: boolean
+        default: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -884,6 +891,14 @@ jobs:
       # script with node and nothing is installed or built there.
       - name: Bundle the hourly backup (scripts/hourlyBackup.ts → hourlyBackup.mjs)
         run: bun build scripts/hourlyBackup.ts --target=node --format=esm --outfile apps/api/dist/hourlyBackup.mjs
+      # FC 099 F2 (T1.3 · T2.6): only when the run was dispatched with maintenance_window. The API
+      # still running opens a 15-minute window (never over one the owner opened from the panel);
+      # a refusal stops the release before anything is pushed.
+      - name: 🚧 Open the deploy maintenance window (maintenance_window only)
+        if: ${{ inputs.maintenance_window == true }}
+        env:
+          MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}
+        run: bun scripts/toggleDeployMaintenance.ts start
       - name: Publish to the api-release branch
         # A worktree shares the checkout credentials; the branch holds only index.js, its
         # dependency-free package.json and hourlyBackup.mjs (FC 090), one commit per release.
@@ -980,7 +995,14 @@ jobs:
             probe "admin $path (no session)" 401 /tmp/admin.json "https://apiv1.yekora.mx/v1/admin/$path"
             jq -e '.status == 401' /tmp/admin.json > /dev/null || fail "/v1/admin/$path without a session" /tmp/admin.json
           done
-          echo "[OK] apiv1.yekora.mx runs $GITHUB_SHA · db connected · catalog OK · exchange-rate 200 · cart quote OK · shipping quote OK · 12 admin reads closed (401)"
+          echo "[OK] apiv1.yekora.mx runs $GITHUB_SHA · db connected · catalog OK · exchange-rate 200 · cart quote OK · shipping quote OK · 15 admin reads closed (401)"
+      # FC 099 F2: the new API passed /health and the smoke, so the window it inherited closes. Only
+      # a deploy window closes; if this step never runs, the window expires by itself in 15 min.
+      - name: 🚧 Close the deploy maintenance window (maintenance_window only)
+        if: ${{ inputs.maintenance_window == true }}
+        env:
+          MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}
+        run: bun scripts/toggleDeployMaintenance.ts end
 
   hostinger-deployment:
     name: 🚀 Deployment to Hostinger

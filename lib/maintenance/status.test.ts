@@ -2,7 +2,7 @@
  * FC 099 F1 evidence of the public status: it reads `/v1/status` without a session and fails open,
  * so neither the site nor the counter ever block on it.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readStoreStatus } from './status';
 
 const OPEN = { active: false, endsAt: null, message: { es: '', en: '' } };
@@ -51,5 +51,84 @@ describe('readStoreStatus', () => {
       );
     expect(await readStoreStatus()).toEqual(OPEN);
     spy.mockRestore();
+  });
+});
+
+describe('subscribeStoreStatus and storeStatusSnapshot (FC 099 F2)', () => {
+  /** A fresh copy of the module, so each case starts before the page's one read. */
+  async function freshStore() {
+    vi.resetModules();
+    return import('./status');
+  }
+
+  /** The global fetch answering these statuses in order, the last one from then on. */
+  function serving(...statuses: unknown[]) {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    for (const maintenance of statuses) {
+      spy.mockImplementationOnce(async () => Response.json({ maintenance }));
+    }
+    return spy;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('is open before the first read, reads once for every follower and tells them all; a far end is read again within the hour', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-10T18:00:00.000Z'));
+    const spy = serving(
+      { ...CLOSED, endsAt: '2099-01-01T00:00:00.000Z' },
+      OPEN
+    );
+    const store = await freshStore();
+    expect(store.storeStatusSnapshot()).toEqual(OPEN);
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = store.subscribeStoreStatus(first);
+    store.subscribeStoreStatus(second);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(store.storeStatusSnapshot().active).toBe(true);
+    stopFirst();
+    store.subscribeStoreStatus(vi.fn());
+    expect(spy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(2));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(store.storeStatusSnapshot()).toEqual(OPEN);
+  });
+
+  it('reads again a second after the announced end, so the store reopens by itself', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-10T18:00:00.000Z'));
+    const spy = serving(CLOSED, OPEN);
+    const store = await freshStore();
+    const listener = vi.fn();
+    store.subscribeStoreStatus(listener);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(1));
+    expect(store.storeStatusSnapshot()).toEqual(CLOSED);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
+    expect(store.storeStatusSnapshot()).toEqual(OPEN);
+  });
+
+  it('reads again at once when the end has already passed, and never loops on an end it cannot read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-10T19:00:00.000Z'));
+    const spy = serving(CLOSED, { ...CLOSED, endsAt: 'later' });
+    const store = await freshStore();
+    const listener = vi.fn();
+    store.subscribeStoreStatus(listener);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

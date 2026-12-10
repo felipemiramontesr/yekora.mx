@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './support/test';
 import fixture from './fixtures/catalog.json' with { type: 'json' };
 import { E2E_CODE, E2E_ORDER, mockAccountApi } from './support/accountApi';
 import { mockQuoteApi } from './support/quoteApi';

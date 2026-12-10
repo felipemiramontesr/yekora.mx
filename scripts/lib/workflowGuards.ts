@@ -119,8 +119,70 @@ export function deployWorkflowViolations(workflow: string): string[] {
     ...concurrencyViolations(workflow),
     ...e2eMatrixViolations(workflow),
     ...jobTimeoutViolations(workflow, DEPLOY_TIMEOUTS),
-    ...boundedNetworkViolations(workflow)
+    ...boundedNetworkViolations(workflow),
+    ...deployMaintenanceViolations(workflow)
   );
+  return violations;
+}
+
+/** FC 099 F2: the condition of both maintenance steps; nothing else may open a window. */
+const MAINTENANCE_IF = 'if: ${{ inputs.maintenance_window == true }}';
+
+/** FC 099 F2: the token reaches the script as a variable, never pasted into its command. */
+const MAINTENANCE_TOKEN_ENV =
+  'MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}';
+
+/**
+ * FC 099 F2 (T2.6): the deploy window is opt-in. A dispatch input `maintenance_window` (boolean,
+ * off by default); in api-release, `toggleDeployMaintenance.ts start` before the bundle is pushed
+ * and `end` after the smoke, each only under that input and with the token from the secrets.
+ */
+function deployMaintenanceViolations(workflow: string): string[] {
+  const violations: string[] = [];
+  const lines = workflow.split(/\r?\n/).map((line) => line.trim());
+  const input = lines.indexOf('maintenance_window:');
+  if (
+    input === -1 ||
+    lines[input + 2] !== 'type: boolean' ||
+    lines[input + 3] !== 'default: false'
+  ) {
+    violations.push(
+      'the maintenance_window dispatch input must be a boolean that defaults to false'
+    );
+  }
+  const release = codeOf(jobBlocks(workflow).get('api-release') ?? []).map(
+    (line) => line.trim()
+  );
+  const publish = release.indexOf('- name: Publish to the api-release branch');
+  const smoke = release.indexOf(
+    '- name: 🔥 Smoke test — apiv1.yekora.mx serves this commit'
+  );
+  for (const [action, where] of [
+    ['start', (at: number) => at < publish],
+    ['end', (at: number) => at > smoke],
+  ] as const) {
+    const run = release.indexOf(
+      `run: bun scripts/toggleDeployMaintenance.ts ${action}`
+    );
+    if (run === -1 || !where(run)) {
+      violations.push(
+        `api-release must run toggleDeployMaintenance.ts ${action} ${action === 'start' ? 'before the publish' : 'after the smoke'}`
+      );
+      continue;
+    }
+    const name = release
+      .slice(0, run)
+      .findLastIndex((line) => line.startsWith('- name:'));
+    const block = release.slice(name, run);
+    if (
+      !block.includes(MAINTENANCE_IF) ||
+      !block.includes(MAINTENANCE_TOKEN_ENV)
+    ) {
+      violations.push(
+        `the maintenance ${action} step must run only under maintenance_window, with the token from the secrets`
+      );
+    }
+  }
   return violations;
 }
 

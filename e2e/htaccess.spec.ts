@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './support/test';
 
 // public/.htaccess as Hostinger's Apache applies it (FC 003). Runs only against the CI httpd
 // container (E2E_APACHE): the local static server does not read .htaccess, see

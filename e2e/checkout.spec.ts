@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
+import { test } from './support/test';
 import { E2E_HOME, mockAccountApi } from './support/accountApi';
 import { mockQuoteApi } from './support/quoteApi';
 

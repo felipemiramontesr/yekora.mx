@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { Backpack } from 'lucide-react';
+import { useId } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { routeFor } from '@/lib/routes';
+import { useStoreMaintenance } from '../maintenance/MaintenanceBanner';
 import { CartItemRow } from './CartItemRow';
 import { CartSummary } from './CartSummary';
 import { useCartLines, useCartQuote, useDeliveryState } from './useCart';
@@ -34,6 +36,9 @@ export function CartContents({
   const lines = useCartLines();
   const [stateCode, setStateCode] = useDeliveryState();
   const state = useCartQuote(lines, locale, stateCode);
+  // FC 099 F2: during a maintenance window the pack stays editable, but the way to pay waits.
+  const closed = useStoreMaintenance().active;
+  const closedNote = useId();
   if (lines.length === 0) {
     return (
       <div data-cart-empty className="flex flex-col items-start gap-4 py-6">
@@ -71,15 +76,31 @@ export function CartContents({
         messages={messages}
         priceMessages={priceMessages}
       />
-      {/* FC 012: the checkout re-checks stock and shipping itself; it is always reachable. */}
-      <Link
-        href={routeFor('checkout', locale)}
-        // FC 062 T2.2 (K-86): client navigation keeps the panel's dialog mounted; close it.
-        onClick={onNavigate}
-        className="inline-flex min-h-12 items-center justify-center rounded-md bg-petroleo px-6 font-semibold text-marfil"
-      >
-        {messages.toCheckout}
-      </Link>
+      {closed ? (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            disabled
+            aria-describedby={closedNote}
+            className="inline-flex min-h-12 cursor-not-allowed items-center justify-center rounded-md bg-petroleo px-6 font-semibold text-marfil opacity-60"
+          >
+            {messages.toCheckout}
+          </button>
+          <p id={closedNote} className="text-sm">
+            {messages.maintenance}
+          </p>
+        </div>
+      ) : (
+        // FC 012: the checkout re-checks stock and shipping itself; outside a window it is always reachable.
+        <Link
+          href={routeFor('checkout', locale)}
+          // FC 062 T2.2 (K-86): client navigation keeps the panel's dialog mounted; close it.
+          onClick={onNavigate}
+          className="inline-flex min-h-12 items-center justify-center rounded-md bg-petroleo px-6 font-semibold text-marfil"
+        >
+          {messages.toCheckout}
+        </Link>
+      )}
     </div>
   );
 }

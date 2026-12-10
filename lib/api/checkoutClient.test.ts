@@ -63,8 +63,14 @@ describe('submitCheckout', () => {
     'UNSERVICEABLE_DESTINATION',
     'PRICE_CHANGED',
     'INSUFFICIENT_STOCK',
+    // FC 099 F2: the maintenance window, a 503 with its own code.
+    'STORE_MAINTENANCE',
   ])('reports the refusal %s by its code', async (code) => {
-    const fetchImpl = answer(code === 'PRICE_CHANGED' ? 409 : 400, {
+    const statusOf: Record<string, number> = {
+      PRICE_CHANGED: 409,
+      STORE_MAINTENANCE: 503,
+    };
+    const fetchImpl = answer(statusOf[code] ?? 400, {
       status: 400,
       detail: code,
     });

@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './support/test';
 
 // FC 035 (259_AN): Inter is served by the site itself. Neither the build nor the browser calls
 // Google, and the basic Latin file stays preloaded as it was with next/font/google.

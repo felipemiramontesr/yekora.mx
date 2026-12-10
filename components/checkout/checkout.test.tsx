@@ -37,6 +37,15 @@ vi.mock('../cart/useCart', async (original) => ({
 // FC 051: the account of the header and its saved addresses are what each test sets; a guest by default.
 vi.mock('../useHeaderAccount', () => ({ useHeaderAccount: vi.fn() }));
 vi.mock('@/lib/api/accountDataClient', () => ({ listAddresses: vi.fn() }));
+// FC 099 F2: the store's status, open unless a case opens a maintenance window.
+const maintenance = vi.hoisted(() => ({ active: false }));
+vi.mock('../maintenance/MaintenanceBanner', () => ({
+  useStoreMaintenance: () => ({
+    active: maintenance.active,
+    endsAt: null,
+    message: { es: '', en: '' },
+  }),
+}));
 
 const submit = vi.mocked(submitCheckout);
 const account = vi.mocked(useHeaderAccount);
@@ -134,6 +143,7 @@ afterEach(() => {
   getCartStore().clearCart();
   getDestinationStore().setState(null);
   sessionStorage.clear();
+  maintenance.active = false;
 });
 
 describe('CheckoutForm with nothing to buy (FC 062 T1.1, T2.1)', () => {
@@ -406,6 +416,12 @@ describe('CheckoutForm', () => {
       0,
     ],
     ['offline', 'Sin conexión. Revisa tu internet e intenta de nuevo.', 0],
+    // FC 099 F2: a window opened while the buyer was on the page.
+    [
+      'STORE_MAINTENANCE',
+      'La tienda está en mantenimiento y por ahora no puede abrir pagos. Tu mochila se queda guardada; intenta de nuevo en unos minutos.',
+      0,
+    ],
   ] as const)(
     'explains %s and re-quotes when the total is stale',
     async (reason, text, revision) => {
@@ -424,6 +440,20 @@ describe('CheckoutForm', () => {
       expect(assign).not.toHaveBeenCalled();
     }
   );
+
+  it('keeps the form readable during a maintenance window, but paying waits and says why (FC 099 F2)', () => {
+    maintenance.active = true;
+    renderForm();
+    fillForm();
+    expect(payButton().hasAttribute('disabled')).toBe(true);
+    fireEvent.submit(payButton().closest('form') as HTMLFormElement);
+    expect(submit).not.toHaveBeenCalled();
+    expect(
+      document.getElementById(
+        payButton().getAttribute('aria-describedby') ?? ''
+      )?.textContent
+    ).toBe(getMessages('es-MX').checkout.outcome.STORE_MAINTENANCE);
+  });
 
   it('never navigates to a page that is not Stripe or Mercado Pago', async () => {
     submit.mockResolvedValue({

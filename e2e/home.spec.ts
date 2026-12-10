@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { answerStoreOpen, test } from './support/test';
 
 // The static export as Hostinger serves it (FC 003): Spanish at the root, English under /en/
 // with translated slugs and no locale redirect; the only language cookie is the one set by choosing
@@ -104,8 +105,18 @@ test('switching language opens the same page in the other language and remembers
   page,
   context,
 }) => {
+  // FC 099 F2: each page reads the store's status once React owns it; until then a click on the
+  // switcher is a plain link that remembers nothing, so every click waits for that read.
+  const hydrated = (path: string) =>
+    page.waitForRequest(
+      (request) =>
+        request.url().endsWith('/v1/status') && page.url().endsWith(path)
+    );
+  const spanishReady = hydrated('/nosotros/');
   await page.goto('/nosotros/');
+  await spanishReady;
   expect(await context.cookies()).toEqual([]);
+  const englishReady = hydrated('/en/about/');
   const switcher = await headerNav(page, 'Idioma');
   await switcher.getByRole('link', { name: 'EN, English' }).click();
   await expect(page).toHaveURL(/\/en\/about\/$/);
@@ -116,6 +127,7 @@ test('switching language opens the same page in the other language and remembers
     ['yekora_locale', 'en'],
   ]);
 
+  await englishReady;
   await (
     await headerNav(page, 'Language')
   )
@@ -158,6 +170,7 @@ test('a browser that asks for English still gets no cookie and no offer until th
     locale: 'en-US',
     extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
   });
+  await answerStoreOpen(context);
   await context.addCookies([
     { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
   ]);

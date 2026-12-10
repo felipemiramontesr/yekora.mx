@@ -544,6 +544,10 @@
     "lede": "No pudimos cargar esta página porque tu dispositivo no tiene conexión a internet. Las páginas que ya visitaste siguen disponibles.",
     "retry": "Reintentar"
   },
+  "maintenance": {
+    "label": "Tienda en mantenimiento.",
+    "back": "Volvemos hacia las {time}, hora del centro de México."
+  },
   "catalog": {
     "metaTitle": "Catálogo | YĒKORA",
     "title": "Catálogo",
@@ -634,6 +638,7 @@
     "close": "Cerrar",
     "viewFull": "Ver mochila completa",
     "toCheckout": "Continuar al pago",
+    "maintenance": "La tienda está en mantenimiento. Puedes seguir armando tu mochila; el pago se abre en cuanto terminemos.",
     "added": "Agregado a tu mochila",
     "empty": {
       "title": "Tu mochila está vacía",
@@ -806,6 +811,7 @@
       "UNSERVICEABLE_DESTINATION": "Por el momento no enviamos a ese estado.",
       "PRICE_CHANGED": "Los precios o el envío cambiaron. Revisa el nuevo total antes de pagar.",
       "INSUFFICIENT_STOCK": "Alguien acaba de llevarse una de tus piezas. Revisa tu mochila.",
+      "STORE_MAINTENANCE": "La tienda está en mantenimiento y por ahora no puede abrir pagos. Tu mochila se queda guardada; intenta de nuevo en unos minutos.",
       "offline": "Sin conexión. Revisa tu internet e intenta de nuevo.",
       "timeout": "El servidor tardó demasiado en responder. Intenta de nuevo.",
       "server": "No pudimos iniciar tu pago. Intenta de nuevo.",

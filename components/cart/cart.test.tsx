@@ -27,6 +27,16 @@ import { AddToCartButton } from './AddToCartButton';
 import { CartButton } from './CartButton';
 import { CartSummary } from './CartSummary';
 
+// FC 099 F2: the store's status, open unless a case opens a maintenance window.
+const maintenance = vi.hoisted(() => ({ active: false }));
+vi.mock('../maintenance/MaintenanceBanner', () => ({
+  useStoreMaintenance: () => ({
+    active: maintenance.active,
+    endsAt: null,
+    message: { es: '', en: '' },
+  }),
+}));
+
 const FIX = { series: 'SF43718', date: '2026-10-16', rate: '18.5000' };
 const NAMES: Record<string, string> = { TENT: 'Tienda', PACK: 'Mochila' };
 
@@ -173,6 +183,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  maintenance.active = false;
 });
 
 describe('cart button and panel', () => {
@@ -217,6 +228,25 @@ describe('cart button and panel', () => {
     // The click is a client navigation: nothing reloads, so the dialog must close by itself.
     fireEvent.click(toCheckout);
     expect(panel().hasAttribute('open')).toBe(false);
+  });
+
+  it('keeps the pack editable during a maintenance window, but the way to pay waits and says why (FC 099 F2)', async () => {
+    maintenance.active = true;
+    getCartStore().addItem('TENT');
+    showButton();
+    fireEvent.click(cartLink());
+    const toCheckout = await within(panel()).findByRole('button', {
+      name: 'Continuar al pago',
+    });
+    expect((toCheckout as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      within(panel()).queryByRole('link', { name: 'Continuar al pago' })
+    ).toBeNull();
+    const note = document.getElementById(
+      toCheckout.getAttribute('aria-describedby') ?? ''
+    );
+    expect(note?.textContent).toBe(getMessages('es-MX').cart.maintenance);
+    expect(panel().hasAttribute('open')).toBe(true);
   });
 
   it('closes with its button, with Esc and with a click on the backdrop', () => {
