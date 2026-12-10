@@ -35,6 +35,7 @@ type AccountSection =
   | 'crm'
   | 'campaigns'
   | 'retention'
+  | 'operations'
   | 'shipping';
 
 /** The permission that opens the panel's orders. */
@@ -60,6 +61,12 @@ const CAMPAIGNS_PERMISSION = 'campaigns:read';
 
 /** The permission that opens the retention and erasure of the orders (FC 095): the owner only. */
 const RETENTION_PERMISSION = 'orders:retention';
+
+/**
+ * The permission that opens the operations console (FC 099): the owner and the administrators, the
+ * same that the API demands of the payments mode switch and its history.
+ */
+const OPERATIONS_PERMISSION = 'users:manage';
 
 /** The permission that opens the moderation of the reviews (FC 094). */
 const REVIEWS_PERMISSION = 'reviews:moderate';
@@ -106,6 +113,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
     ACCESS.campaigns(user) ||
     ACCESS.moderation(user) ||
     ACCESS.retention(user) ||
+    ACCESS.operations(user) ||
     ACCESS.pos(user),
   panel: (user) => user.permissions.includes(PANEL_PERMISSION),
   catalog: (user) => user.permissions.includes(CATALOG_PERMISSION),
@@ -120,6 +128,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   crm: (user) => user.permissions.includes(CRM_PERMISSION),
   campaigns: (user) => user.permissions.includes(CAMPAIGNS_PERMISSION),
   retention: (user) => user.permissions.includes(RETENTION_PERMISSION),
+  operations: (user) => user.permissions.includes(OPERATIONS_PERMISSION),
 };
 
 /** An entry of the account menu. */
@@ -175,7 +184,8 @@ export interface AdminCard {
     | 'crm'
     | 'campaigns'
     | 'reviews'
-    | 'retention';
+    | 'retention'
+    | 'operations';
   /** The console it opens. */
   tab:
     | 'panel'
@@ -190,6 +200,7 @@ export interface AdminCard {
     | 'campaigns'
     | 'reviews'
     | 'retention'
+    | 'operations'
     | 'pos';
   /** No card opens a tab of its console: «Productos» opens the centre of the catalog (FC 078). */
   section: null;
@@ -235,12 +246,18 @@ const CARDS: readonly (AdminCard & { grantedBy: AccountSection })[] = [
     section: null,
     grantedBy: 'retention',
   },
+  {
+    key: 'operations',
+    tab: 'operations',
+    section: null,
+    grantedBy: 'operations',
+  },
 ];
 
 /**
  * The cards of the administration hub an account is shown (FC 052 T2.4): each one if and only if
  * the account holds its own privilege: «Pedidos» with `orders:read`, «Productos» (the whole catalog, FC 078)
- * with `catalog:write`, «Envíos» with `shipping:manage`, «Devoluciones» with `returns:view`, «Facturación» with `invoices:read`, «Usuarios, roles y permisos» with `sellers:manage`, «Inventario y Kardex» with `inventory:read`, «Precios y promociones» with `pricing:read`, «Clientes (CRM)» with `crm:read`, «Campañas de correo» with `campaigns:read`.
+ * with `catalog:write`, «Envíos» with `shipping:manage`, «Devoluciones» with `returns:view`, «Facturación» with `invoices:read`, «Usuarios, roles y permisos» with `sellers:manage`, «Inventario y Kardex» with `inventory:read`, «Precios y promociones» with `pricing:read`, «Clientes (CRM)» with `crm:read`, «Campañas de correo» with `campaigns:read`, «Operación de la tienda» with `users:manage` (FC 099).
  *
  * @param user - Its roles and permissions.
  * @returns The cards, in order.

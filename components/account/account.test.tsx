@@ -47,6 +47,10 @@ import { listStock } from '@/lib/api/inventoryClient';
 import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
 import { listCampaigns, readDeliverability } from '@/lib/api/campaignsClient';
 import { previewRetention } from '@/lib/api/retentionClient';
+import {
+  readModeHistory,
+  readPaymentsHealth,
+} from '@/lib/api/operationsClient';
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { AccountView } from '../views/AccountView';
@@ -161,6 +165,12 @@ vi.mock('@/lib/api/retentionClient', () => ({
   previewRetention: vi.fn(),
   setLegalHold: vi.fn(),
   purgeRetention: vi.fn(),
+}));
+vi.mock('@/lib/api/operationsClient', () => ({
+  readPaymentsHealth: vi.fn(),
+  readModeHistory: vi.fn(),
+  prepareModeChange: vi.fn(),
+  confirmModeChange: vi.fn(),
 }));
 vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
@@ -291,6 +301,9 @@ beforeEach(() => {
   api.listOrders.mockResolvedValue(
     ok({ items: [], nextCursor: null, hasMore: false, limit: 20 })
   );
+  // FC 099: the badge of the panel asks the payments health of every account with orders:read.
+  vi.mocked(readPaymentsHealth).mockResolvedValue(no('offline'));
+  vi.mocked(readModeHistory).mockResolvedValue(no('offline'));
 });
 
 afterEach(() => {
@@ -2215,6 +2228,100 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     await screen.findByText(/Hola, /);
     expect(screen.queryByText(account.retention.title)).toBeNull();
     expect(previewRetention).not.toHaveBeenCalled();
+  });
+
+  it('opens /operacion/ under Administración with users:manage, and its orders instead without it (FC 099 T2.2)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/operacion/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'users:manage'] })
+    );
+    vi.mocked(readModeHistory).mockResolvedValue(
+      ok({ currentMode: 'sandbox', pendingDeployment: null, tickets: [] })
+    );
+    renderApp();
+    await screen.findByText(account.operations.history.empty, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.nav.operations, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    // An administrator asks, but is never offered the confirmation (FC 075: the owner alone).
+    expect(screen.getByText(account.operations.switch.ownerOnly)).toBeTruthy();
+    cleanup();
+    vi.mocked(readModeHistory).mockClear();
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByText(/Hola, /);
+    expect(screen.queryByText(account.operations.title)).toBeNull();
+    expect(readModeHistory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sandbox', true],
+    ['live', false],
+  ] as const)(
+    'shows the «Modo de pruebas» badge to orders:read when the API runs %s: %s (FC 099 T2.2)',
+    async (mode, shown) => {
+      api.me.mockResolvedValue(
+        ok({ ...ADMIN, permissions: ['account:self', 'orders:read'] })
+      );
+      vi.mocked(readPaymentsHealth).mockResolvedValue(
+        ok({
+          status: 'ok',
+          mode,
+          processors: { stripe: 'ok', mercadoPago: 'ok' },
+        })
+      );
+      renderApp();
+      await screen.findByText(/Hola, /);
+      await waitFor(() => expect(readPaymentsHealth).toHaveBeenCalledTimes(1));
+      if (shown) {
+        expect(
+          await screen.findByText(account.sandboxBadge.label)
+        ).toBeTruthy();
+        expect(screen.getByText(account.sandboxBadge.hint)).toBeTruthy();
+      } else {
+        await waitFor(() =>
+          expect(screen.queryByText(account.sandboxBadge.label)).toBeNull()
+        );
+      }
+    }
+  );
+
+  it('never asks the payments health of an account without orders:read (FC 099 T2.2)', async () => {
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByText(/Hola, /);
+    expect(readPaymentsHealth).not.toHaveBeenCalled();
+    expect(screen.queryByText(account.sandboxBadge.label)).toBeNull();
+  });
+
+  it('forgets the badge when the account leaves before the health answers', async () => {
+    type Health = Awaited<ReturnType<typeof readPaymentsHealth>>;
+    const answers: ((value: Health) => void)[] = [];
+    vi.mocked(readPaymentsHealth).mockReturnValue(
+      new Promise<Health>((resolve) => {
+        answers.push(resolve);
+      })
+    );
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'orders:read'] })
+    );
+    const view = renderApp();
+    await screen.findByText(/Hola, /);
+    view.unmount();
+    for (const answer of answers) {
+      answer(
+        ok({
+          status: 'ok',
+          mode: 'sandbox',
+          processors: { stripe: 'ok', mercadoPago: 'ok' },
+        })
+      );
+    }
+    await Promise.resolve();
+    expect(screen.queryByText(account.sandboxBadge.label)).toBeNull();
   });
 
   it('shows an account without the permission its orders instead', async () => {

@@ -66,6 +66,12 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     const owner = { roles: ['owner'], permissions: ['orders:retention'] };
     expect(canOpen(owner, 'retention')).toBe(true);
     expect(canOpen(owner, 'admin')).toBe(true);
+    // FC 099: the operations console opens with `users:manage` (the owner and the administrators).
+    expect(canOpen(buyer, 'operations')).toBe(false);
+    expect(canOpen(moderator, 'operations')).toBe(false);
+    const operator = { roles: ['admin'], permissions: ['users:manage'] };
+    expect(canOpen(operator, 'operations')).toBe(true);
+    expect(canOpen(operator, 'admin')).toBe(true);
   });
 
   it('gives each card of the administration hub to whoever holds its privilege and to no one else (T2.4)', () => {
@@ -86,6 +92,9 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     ]);
     expect(keys({ roles: [], permissions: ['sellers:manage'] })).toEqual([
       'users',
+    ]);
+    expect(keys({ roles: [], permissions: ['users:manage'] })).toEqual([
+      'operations',
     ]);
     expect(keys({ roles: ['owner'], permissions: [] })).toEqual([]);
     expect(

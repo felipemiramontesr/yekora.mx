@@ -592,6 +592,8 @@ const ADMIN_PROBES = [
   'campaigns/deliverability',
   // FC 096: the retention preview of the owner, closed to anyone without the permission.
   'retention/preview',
+  // FC 099 F0: the history of the payments mode of the operations console.
+  'payments/mode/history',
 ] as const;
 
 /**

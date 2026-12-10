@@ -140,6 +140,7 @@ import { posProducts, sellAtCounter } from './services/posCheckout';
 import { posReceipt } from './services/posReceipt';
 import { closeShift, openShift } from './services/posShifts';
 import { assertPaymentsModeApproved } from './services/paymentsModeGate';
+import { readModeHistory } from './services/paymentsModeSwitch';
 import { provisionOwner, recoverOwner } from './services/ownerProvision';
 import { enqueueMail } from './services/outbox';
 import { createOutboxDispatcher } from './services/outboxDispatcher';
@@ -3414,6 +3415,47 @@ describe('the tickets of the payments mode switch on real SQL (migration 019, FC
     await db.query(
       "DELETE FROM payments_mode_tickets WHERE challenge_id LIKE 'itest%'"
     );
+  });
+
+  it('reads the history by name and the approval waiting, without the challenge (FC 099 T2.1)', async () => {
+    const [user] = await db.query<{ id: string; full_name: string }>(
+      'SELECT id, full_name FROM users ORDER BY created_at LIMIT 1'
+    );
+    await db.query(
+      "INSERT INTO payments_mode_tickets (challenge_id, target_mode, requested_by, reason, expires_at, status, consumed_at, confirmed_by, approval_expires_at) VALUES ('itest-099-live', 'live', ?, 'itest 099', NOW(), 'CONSUMED', UTC_TIMESTAMP(), ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY))",
+      [user.id, user.id]
+    );
+    await db.query(
+      "INSERT INTO payments_mode_tickets (challenge_id, target_mode, requested_by, reason, expires_at) VALUES ('itest-099-pending', 'live', ?, 'itest 099', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE))",
+      [user.id]
+    );
+    try {
+      const history = await readModeHistory(db, 'sandbox', new Date());
+      expect(history.pendingDeployment).toMatchObject({ targetMode: 'live' });
+      const [pending, approved] = history.tickets;
+      expect(pending).toMatchObject({
+        status: 'PENDING',
+        reason: 'itest 099',
+        requestedBy: user.full_name,
+        confirmedBy: null,
+        consumedAt: null,
+      });
+      expect(approved).toMatchObject({
+        status: 'CONSUMED',
+        requestedBy: user.full_name,
+        confirmedBy: user.full_name,
+        activatedAt: null,
+      });
+      expect(JSON.stringify(history)).not.toContain('itest-099-');
+      // Live already runs that mode: nothing waits for a redeploy.
+      await expect(
+        readModeHistory(db, 'live', new Date())
+      ).resolves.toMatchObject({ pendingDeployment: null });
+    } finally {
+      await db.query(
+        "DELETE FROM payments_mode_tickets WHERE challenge_id LIKE 'itest-099-%'"
+      );
+    }
   });
 });
 

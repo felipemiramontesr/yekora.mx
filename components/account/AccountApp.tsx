@@ -29,7 +29,8 @@ import {
   rememberAlertConfirmation,
 } from '@/lib/account/returnPath';
 import { addEngagement } from '@/lib/api/engagementClient';
-import { canOpen } from '@/lib/account/sections';
+import { canOpen, isOwner } from '@/lib/account/sections';
+import { readPaymentsHealth } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
 import {
@@ -257,6 +258,23 @@ const RetentionConsole = dynamic<{
   () =>
     import('./AdminRetentionConsole').then(
       (module) => module.AdminRetentionConsole
+    ),
+  { ssr: false }
+);
+
+/**
+ * The operations console, in its own chunk (FC 099): only the owner and the administrators
+ * (`users:manage`) open it, so nobody else downloads it with `/cuenta/`.
+ */
+const OperationsConsole = dynamic<{
+  texts: Messages['account']['operations'];
+  exampleLabel: string;
+  locale: Locale;
+  isOwner: boolean;
+}>(
+  () =>
+    import('./AccountOperationsConsole').then(
+      (module) => module.AccountOperationsConsole
     ),
   { ssr: false }
 );
@@ -582,23 +600,40 @@ const CATALOG_CRUMBS = [
   ['publicar', 'publish'],
 ] as const;
 
+/** The consoles whose crumb is the name of their card in «Administración». */
+const CARD_CRUMBS: Partial<
+  Record<AccountView['tab'], keyof Messages['account']['adminHub']['cards']>
+> = {
+  panel: 'orders',
+  users: 'users',
+  returns: 'returns',
+  pos: 'pos',
+  invoicing: 'invoices',
+  shipping: 'shipping',
+  inventory: 'inventory',
+  pricing: 'pricing',
+};
+
+/** The consoles whose crumb is a short name of their own (`account.nav`). */
+const NAV_CRUMBS: Partial<
+  Record<AccountView['tab'], keyof Messages['account']['nav']>
+> = {
+  crm: 'crm',
+  campaigns: 'campaigns',
+  retention: 'retention',
+  operations: 'operations',
+};
+
 /**
  * The name of the last step of the breadcrumb: the section, or the console under «Administración».
  */
 function crumbOf(view: AccountView, texts: Messages['account']): string {
   const cards = texts.adminHub.cards;
-  if (view.tab === 'panel') return cards.orders.name;
-  if (view.tab === 'users') return cards.users.name;
-  if (view.tab === 'returns') return cards.returns.name;
-  if (view.tab === 'pos') return cards.pos.name;
-  if (view.tab === 'invoicing') return cards.invoices.name;
+  const card = CARD_CRUMBS[view.tab];
+  if (card !== undefined) return cards[card].name;
+  const nav = NAV_CRUMBS[view.tab];
+  if (nav !== undefined) return texts.nav[nav];
   if (view.tab === 'fiscal') return texts.fiscal.title;
-  if (view.tab === 'shipping') return cards.shipping.name;
-  if (view.tab === 'inventory') return cards.inventory.name;
-  if (view.tab === 'pricing') return cards.pricing.name;
-  if (view.tab === 'crm') return texts.nav.crm;
-  if (view.tab === 'campaigns') return texts.nav.campaigns;
-  if (view.tab === 'retention') return texts.nav.retention;
   if (view.tab === 'catalog') {
     // FC 078: the centre is «Productos»; inside it, each section says its own name.
     const section = CATALOG_CRUMBS.find(
@@ -608,7 +643,8 @@ function crumbOf(view: AccountView, texts: Messages['account']): string {
       ? texts.catalog.center[section[1]].crumb
       : cards.products.name;
   }
-  return texts.dashboard[view.tab];
+  // The tables above took every console; what is left are the sections of the account itself.
+  return texts.dashboard[view.tab as keyof Messages['account']['dashboard']];
 }
 
 /**
@@ -640,6 +676,35 @@ function trailOf(
       : []),
     { label: crumbOf(view, texts) },
   ];
+}
+
+/**
+ * The fixed «Modo de pruebas» badge of the panel (FC 099 F0, T2.2): asked only of an account with
+ * `orders:read`, the permission of `GET /v1/admin/payments/health`, and shown only while the API
+ * charges in sandbox, so nobody takes a rehearsal for a real sale. A failed reading shows nothing.
+ *
+ * @param texts - `account.sandboxBadge` texts.
+ */
+function SandboxBadge({
+  texts,
+}: Readonly<{ texts: Messages['account']['sandboxBadge'] }>) {
+  const [sandbox, setSandbox] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void readPaymentsHealth().then((answer) => {
+      if (alive) setSandbox(answer.ok && answer.data.mode === 'sandbox');
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!sandbox) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-2 self-start rounded-lg border-2 border-amber-700 bg-amber-50 px-3 py-1">
+      <strong>{texts.label}</strong>
+      <span className="text-sm">{texts.hint}</span>
+    </p>
+  );
 }
 
 /**
@@ -681,6 +746,7 @@ function Dashboard({
     tab === 'crm' ||
     tab === 'campaigns' ||
     tab === 'retention' ||
+    tab === 'operations' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -702,6 +768,9 @@ function Dashboard({
         <p className="text-xl font-semibold">
           {fill(dashboard.greeting, { name: user.fullName })}
         </p>
+        {user.permissions.includes('orders:read') && (
+          <SandboxBadge texts={texts.account.sandboxBadge} />
+        )}
       </div>
       {tab === 'profile' && (
         // The sections of «Mi información» with an address of their own (FC 077, FC 079, FC 080).
@@ -867,6 +936,14 @@ function Dashboard({
           texts={texts.account.retention}
           exampleLabel={texts.account.catalog.exampleLabel}
           locale={locale}
+        />
+      )}
+      {tab === 'operations' && (
+        <OperationsConsole
+          texts={texts.account.operations}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          locale={locale}
+          isOwner={isOwner(user)}
         />
       )}
       {tab === 'shipping' && (

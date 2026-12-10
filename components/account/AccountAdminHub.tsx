@@ -4,6 +4,7 @@ import {
   Archive,
   ClipboardList,
   FileText,
+  Gauge,
   Package,
   BadgePercent,
   Boxes,
@@ -36,6 +37,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   campaigns: Megaphone,
   reviews: Star,
   retention: Archive,
+  operations: Gauge,
 };
 
 /** The view a card opens. */

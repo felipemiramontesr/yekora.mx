@@ -2059,6 +2059,10 @@
         "retention": {
           "name": "Retención de pedidos",
           "description": "Solo el Dueño: pedidos que cumplieron su plazo legal, retención legal y supresión definitiva."
+        },
+        "operations": {
+          "name": "Operación de la tienda",
+          "description": "Dueño y administradores: el modo de pagos, su cambio y su historial."
         }
       }
     },
@@ -3102,7 +3106,8 @@
     "nav": {
       "crm": "Clientes",
       "campaigns": "Campañas",
-      "retention": "Retención"
+      "retention": "Retención",
+      "operations": "Operación"
     },
     "retention": {
       "title": "Retención y supresión de pedidos",
@@ -3385,6 +3390,127 @@
             "example": "En revisión"
           }
         }
+      }
+    },
+    "sandboxBadge": {
+      "label": "Modo de pruebas",
+      "hint": "Los pagos son de prueba: no se cobra dinero real."
+    },
+    "operations": {
+      "title": "Operación de la tienda",
+      "intro": "En qué modo cobra la tienda, si Stripe y Mercado Pago responden y, desde aquí, el cambio de modo.",
+      "health": {
+        "title": "Pagos",
+        "check": "Volver a comprobar",
+        "loading": "Comprobando…",
+        "error": "No pudimos leer el estado de los pagos.",
+        "retry": "Reintentar",
+        "mode": "Modo",
+        "modes": {
+          "sandbox": "Pruebas",
+          "live": "Real"
+        },
+        "modeHint": {
+          "sandbox": "Los cobros son de prueba: no se mueve dinero real.",
+          "live": "Los cobros son reales."
+        },
+        "processors": {
+          "stripe": "Stripe",
+          "mercadoPago": "Mercado Pago"
+        },
+        "states": {
+          "ok": "Responde",
+          "unreachable": "No responde",
+          "unconfigured": "Sin configurar"
+        },
+        "checkedAt": "Comprobado a las {time}",
+        "degraded": "Un procesador configurado no respondió. Vuelve a comprobar en unos minutos; si sigue igual, revisa sus llaves."
+      },
+      "pending": {
+        "title": "Aprobado, falta redesplegar",
+        "body": "El cambio a {mode} quedó aprobado. Para que tome efecto, cambia PAYMENTS_MODE y las llaves en Hostinger y vuelve a desplegar la API antes del {deadline}. Los pasos están en docs/runbooks/payments-credentials.md."
+      },
+      "history": {
+        "title": "Historial de cambios de modo",
+        "loading": "Cargando el historial…",
+        "error": "No pudimos leer el historial.",
+        "empty": "Todavía no se ha pedido ningún cambio de modo.",
+        "caption": "Los últimos 10 cambios pedidos, del más reciente al más antiguo",
+        "columns": {
+          "createdAt": "Pedido",
+          "targetMode": "Cambio a",
+          "status": "Estado",
+          "requestedBy": "Pidió",
+          "confirmedBy": "Confirmó",
+          "reason": "Motivo"
+        },
+        "statuses": {
+          "PENDING": "Esperando confirmación",
+          "CONSUMED": "Aprobado",
+          "EXPIRED": "Venció",
+          "FAILED": "Rechazado tras 3 intentos"
+        },
+        "activated": "Activado el {date}",
+        "notActivated": "Sin activar",
+        "none": "—"
+      },
+      "switch": {
+        "title": "Cambiar el modo de pagos",
+        "notHot": "El cambio no es inmediato: aquí solo se aprueba. Después hay que cambiar PAYMENTS_MODE y las llaves en Hostinger y redesplegar la API dentro de 24 horas; si no, la aprobación vence.",
+        "target": "Se pedirá el cambio a: {mode}",
+        "reason": {
+          "label": "Motivo",
+          "description": "Por qué se cambia, en pocas palabras. Queda en el historial.",
+          "example": "Apertura de la tienda",
+          "required": "Escribe el motivo."
+        },
+        "prepare": "Pedir el cambio",
+        "preparing": "Pidiendo…",
+        "ticket": "Boleto creado. Vence a las {time}: hay 10 minutos y 3 intentos para confirmarlo.",
+        "ticketShare": "Si no eres el Dueño, compártele este código para que confirme desde esta pantalla.",
+        "ownerOnly": "Solo el Dueño confirma el cambio.",
+        "confirmTitle": "Confirmar el cambio",
+        "ticketField": {
+          "label": "Código del boleto",
+          "description": "Los 64 caracteres que dio «Pedir el cambio».",
+          "example": "3f9a0c…",
+          "invalid": "El código tiene 64 caracteres: números y letras de la a a la f."
+        },
+        "phrase": {
+          "label": "Frase de confirmación",
+          "description": "Escríbela tal cual: {phrase}",
+          "example": "CONFIRMAR_CAMBIO_A_LIVE"
+        },
+        "code": {
+          "label": "Código del autenticador",
+          "description": "Los 6 dígitos que muestra tu app en este momento.",
+          "example": "123456",
+          "invalid": "Escribe los 6 dígitos."
+        },
+        "confirm": "Confirmar el cambio",
+        "confirming": "Confirmando…",
+        "approved": "Cambio a {mode} aprobado. Redespliega la API antes del {deadline}."
+      },
+      "purge": {
+        "title": "Limpieza del ensayo",
+        "intro": "Al terminar las pruebas, los pedidos de prueba se borran con el botón de GitHub, nunca desde aquí: el candado sigue siendo tu runner local y la aprobación de production-db.",
+        "step1": "Enciende el runner de C:\\actions-runner-yekora\\.",
+        "step2": "En GitHub › Actions › «🧪 Sandbox Purge (PROD)», córrelo con «dry-run» y los números de pedido, y aprueba production-db.",
+        "step3": "Copia la huella que muestra el resumen.",
+        "step4": "Vuelve a correrlo con «execute» y esa huella.",
+        "link": "Abrir el botón de limpieza en GitHub"
+      },
+      "errors": {
+        "SWITCH_TARGET_UNCHANGED": "La API ya está en ese modo.",
+        "SWITCH_CHALLENGE_INVALID": "El boleto no existe, ya se usó, venció o agotó sus 3 intentos. Pide uno nuevo.",
+        "SWITCH_PHRASE_MISMATCH": "La frase no coincide. Revisa las mayúsculas y los guiones bajos.",
+        "SWITCH_TOTP_FAILED": "El código del autenticador no es válido.",
+        "SWITCH_OWNER_REQUIRED": "Solo el Dueño puede confirmar el cambio.",
+        "INVALID_REQUEST": "Revisa los datos e inténtalo otra vez.",
+        "PERMISSION_DENIED": "Tu cuenta no tiene permiso para esto.",
+        "SECOND_FACTOR_REQUIRED": "Activa tu autenticador para usar esta pantalla.",
+        "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
+        "unknown": "Algo salió mal. Inténtalo otra vez."
       }
     }
   },

@@ -30,6 +30,42 @@ export const paymentModeConfirmSchema = z.strictObject({
   totpCode: z.string().regex(/^\d{6}$/),
 });
 
+/**
+ * One ticket of the switch as the operations console shows it (FC 099 T2.1): who asked and who
+ * confirmed by their names, never an e-mail, a phone, an address of the network or the challenge.
+ * The moments are ISO 8601; the ones a ticket has not reached are null.
+ */
+const paymentModeHistoryTicketSchema = z.strictObject({
+  id: z.number().int(),
+  targetMode: mode,
+  status: z.enum(['PENDING', 'CONSUMED', 'EXPIRED', 'FAILED']),
+  reason: z.string(),
+  requestedBy: z.string(),
+  confirmedBy: z.string().nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  consumedAt: z.string().nullable(),
+  approvalExpiresAt: z.string().nullable(),
+  activatedAt: z.string().nullable(),
+});
+
+/**
+ * `GET /v1/admin/payments/mode/history` (FC 099 F0): the mode this API runs, the approval still
+ * waiting for its redeploy, and the latest ten tickets, newest first. `pendingDeployment` is the
+ * latest approval when it names another mode, was never started and has not run out: the one the
+ * start of the API would demand (services/paymentsModeGate.ts).
+ */
+export const paymentModeHistorySchema = z.strictObject({
+  currentMode: mode,
+  pendingDeployment: z
+    .strictObject({ targetMode: mode, approvalExpiresAt: z.string() })
+    .nullable(),
+  tickets: z.array(paymentModeHistoryTicketSchema).max(10),
+});
+
+/** The answer of the history, as a type. */
+export type PaymentModeHistory = z.infer<typeof paymentModeHistorySchema>;
+
 /** An approval recorded: the operator then changes the mode in the environment and redeploys. */
 export const paymentModeApprovalSchema = z.strictObject({
   code: z.literal('SWITCH_PERMITTED'),

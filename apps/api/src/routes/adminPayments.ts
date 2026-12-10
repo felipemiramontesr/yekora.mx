@@ -1,6 +1,8 @@
 /**
  * The routes of the payments mode switch (FC 075 F2, K-75 second part, T1.1):
  *
+ * - `GET /v1/admin/payments/mode/history` (FC 099 F0): the mode of this API, the approval waiting
+ *   for its redeploy and the latest ten tickets, by name, for the operations console.
  * - `POST /v1/admin/payments/mode/prepare`: the owner or an administrator (the guard's
  *   `users:manage`, which only they hold) asks for the change, with a reason; the answer is a ticket
  *   of ten minutes. A body that is not the contract is 400 `INVALID_REQUEST`; asking for the mode
@@ -33,6 +35,7 @@ import type { SwitchCode } from '../services/paymentGates';
 import {
   confirmModeSwitch,
   prepareModeSwitch,
+  readModeHistory,
 } from '../services/paymentsModeSwitch';
 import { refuse, runOnce } from './catalogMutation';
 
@@ -68,7 +71,7 @@ function refusalOf(
 }
 
 /**
- * Registers the two routes of the payments mode switch.
+ * Registers the routes of the payments mode switch and its history.
  *
  * @param app - Fastify instance.
  * @param deps - Database, clock, identity secrets and the mode.
@@ -77,6 +80,12 @@ export function registerAdminPaymentRoutes(
   app: FastifyInstance,
   deps: PaymentRouteDeps
 ): void {
+  // FC 099 F0 T2.1: what the operations console shows, behind the guard's users:manage and the
+  // second factor; names only, no contact data and no challenge.
+  app.get('/v1/admin/payments/mode/history', async () =>
+    readModeHistory(deps.db, deps.mode, deps.now())
+  );
+
   app.post('/v1/admin/payments/mode/prepare', async (request, reply) => {
     const body = paymentModePrepareSchema.safeParse(request.body);
     if (!body.success) {

@@ -2059,6 +2059,10 @@
         "retention": {
           "name": "Order retention",
           "description": "Owner only: orders that finished their legal term, legal hold and permanent purge."
+        },
+        "operations": {
+          "name": "Store operations",
+          "description": "Owner and administrators: the payments mode, its switch and its history."
         }
       }
     },
@@ -3102,7 +3106,8 @@
     "nav": {
       "crm": "Customers",
       "campaigns": "Campaigns",
-      "retention": "Retention"
+      "retention": "Retention",
+      "operations": "Operations"
     },
     "retention": {
       "title": "Order retention & purge",
@@ -3385,6 +3390,127 @@
             "example": "Under review"
           }
         }
+      }
+    },
+    "sandboxBadge": {
+      "label": "Sandbox mode",
+      "hint": "Payments are test payments: no real money is charged."
+    },
+    "operations": {
+      "title": "Store operations",
+      "intro": "Which mode the store charges in, whether Stripe and Mercado Pago answer and, from here, the change of mode.",
+      "health": {
+        "title": "Payments",
+        "check": "Check again",
+        "loading": "Checking…",
+        "error": "We could not read the state of the payments.",
+        "retry": "Try again",
+        "mode": "Mode",
+        "modes": {
+          "sandbox": "Sandbox",
+          "live": "Live"
+        },
+        "modeHint": {
+          "sandbox": "Charges are test charges: no real money moves.",
+          "live": "Charges are real."
+        },
+        "processors": {
+          "stripe": "Stripe",
+          "mercadoPago": "Mercado Pago"
+        },
+        "states": {
+          "ok": "Answers",
+          "unreachable": "Not answering",
+          "unconfigured": "Not configured"
+        },
+        "checkedAt": "Checked at {time}",
+        "degraded": "A configured processor did not answer. Check again in a few minutes; if it stays the same, review its keys."
+      },
+      "pending": {
+        "title": "Approved, redeploy pending",
+        "body": "The change to {mode} was approved. To take effect, change PAYMENTS_MODE and the keys in Hostinger and redeploy the API before {deadline}. The steps are in docs/runbooks/payments-credentials.md."
+      },
+      "history": {
+        "title": "History of mode changes",
+        "loading": "Loading the history…",
+        "error": "We could not read the history.",
+        "empty": "No change of mode has been asked yet.",
+        "caption": "The latest 10 changes asked, newest first",
+        "columns": {
+          "createdAt": "Asked",
+          "targetMode": "Change to",
+          "status": "Status",
+          "requestedBy": "Asked by",
+          "confirmedBy": "Confirmed by",
+          "reason": "Reason"
+        },
+        "statuses": {
+          "PENDING": "Waiting for confirmation",
+          "CONSUMED": "Approved",
+          "EXPIRED": "Expired",
+          "FAILED": "Refused after 3 attempts"
+        },
+        "activated": "Activated on {date}",
+        "notActivated": "Not activated",
+        "none": "—"
+      },
+      "switch": {
+        "title": "Change the payments mode",
+        "notHot": "The change is not immediate: here it is only approved. Then PAYMENTS_MODE and the keys must be changed in Hostinger and the API redeployed within 24 hours; otherwise the approval expires.",
+        "target": "The change asked will be to: {mode}",
+        "reason": {
+          "label": "Reason",
+          "description": "Why it changes, in a few words. It stays in the history.",
+          "example": "Store opening",
+          "required": "Write the reason."
+        },
+        "prepare": "Ask for the change",
+        "preparing": "Asking…",
+        "ticket": "Ticket created. It expires at {time}: there are 10 minutes and 3 attempts to confirm it.",
+        "ticketShare": "If you are not the owner, share this code so the owner confirms from this screen.",
+        "ownerOnly": "Only the owner confirms the change.",
+        "confirmTitle": "Confirm the change",
+        "ticketField": {
+          "label": "Ticket code",
+          "description": "The 64 characters «Ask for the change» gave.",
+          "example": "3f9a0c…",
+          "invalid": "The code has 64 characters: digits and letters from a to f."
+        },
+        "phrase": {
+          "label": "Confirmation phrase",
+          "description": "Type it exactly: {phrase}",
+          "example": "CONFIRMAR_CAMBIO_A_LIVE"
+        },
+        "code": {
+          "label": "Authenticator code",
+          "description": "The 6 digits your app shows right now.",
+          "example": "123456",
+          "invalid": "Type the 6 digits."
+        },
+        "confirm": "Confirm the change",
+        "confirming": "Confirming…",
+        "approved": "Change to {mode} approved. Redeploy the API before {deadline}."
+      },
+      "purge": {
+        "title": "Rehearsal clean-up",
+        "intro": "When the tests end, the test orders are erased with the GitHub button, never from here: the lock stays your local runner and the production-db approval.",
+        "step1": "Turn on the runner in C:\\actions-runner-yekora\\.",
+        "step2": "In GitHub › Actions › «🧪 Sandbox Purge (PROD)», run it with «dry-run» and the order numbers, and approve production-db.",
+        "step3": "Copy the fingerprint the summary shows.",
+        "step4": "Run it again with «execute» and that fingerprint.",
+        "link": "Open the clean-up button in GitHub"
+      },
+      "errors": {
+        "SWITCH_TARGET_UNCHANGED": "The API already runs that mode.",
+        "SWITCH_CHALLENGE_INVALID": "The ticket does not exist, was used, expired or ran out of its 3 attempts. Ask for a new one.",
+        "SWITCH_PHRASE_MISMATCH": "The phrase does not match. Check the capitals and the underscores.",
+        "SWITCH_TOTP_FAILED": "The authenticator code is not valid.",
+        "SWITCH_OWNER_REQUIRED": "Only the owner may confirm the change.",
+        "INVALID_REQUEST": "Check the data and try again.",
+        "PERMISSION_DENIED": "Your account is not allowed to do this.",
+        "SECOND_FACTOR_REQUIRED": "Turn on your authenticator to use this screen.",
+        "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
+        "unknown": "Something went wrong. Try again."
       }
     }
   },

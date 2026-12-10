@@ -11,7 +11,11 @@ import {
 } from './paymentAlerts';
 import { assertPaymentsModeApproved } from './paymentsModeGate';
 import { decideModeSwitch, decideStepUp } from './paymentGates';
-import { confirmModeSwitch, prepareModeSwitch } from './paymentsModeSwitch';
+import {
+  confirmModeSwitch,
+  prepareModeSwitch,
+  readModeHistory,
+} from './paymentsModeSwitch';
 import { verifyStepUpTotp } from './totpStepUp';
 
 const NOW = new Date('2026-11-26T20:00:00Z');
@@ -71,7 +75,28 @@ function memory(options: { totp?: boolean } = {}) {
     if (sql.startsWith('SELECT id, target_mode, status')) {
       return state.tickets.filter((t) => t.challenge_id === p[0]);
     }
-    if (sql.startsWith('SELECT id, target_mode, approval_expires_at')) {
+    if (sql.startsWith('SELECT t.id, t.target_mode')) {
+      return [...state.tickets]
+        .sort((a, b) => b.id - a.id)
+        .slice(0, 10)
+        .map((t) => ({
+          id: t.id,
+          target_mode: t.target_mode,
+          status: t.status,
+          reason: 'ensayo',
+          requested_by_name: 'Ana Admin',
+          confirmed_by_name: t.status === 'CONSUMED' ? 'Dueño' : null,
+          created_at: t.expires_at,
+          expires_at: t.expires_at,
+          consumed_at: t.consumed_at,
+          approval_expires_at: t.approval_expires_at,
+          activated_at: t.activated_at,
+        }));
+    }
+    if (
+      sql.startsWith('SELECT id, target_mode, approval_expires_at') ||
+      sql.startsWith('SELECT target_mode, approval_expires_at')
+    ) {
       return state.tickets
         .filter((t) => t.status === 'CONSUMED')
         .sort((a, b) => Number(b.consumed_at) - Number(a.consumed_at))
@@ -422,6 +447,104 @@ describe('the alerts of the payments (FC 075 T2.4)', () => {
   });
 });
 
+describe('the history of the switch (FC 099 T2.1)', () => {
+  const consumed = (
+    id: number,
+    target: 'sandbox' | 'live',
+    at: Date,
+    activated: Date | null = null
+  ): Ticket => ({
+    id,
+    challenge_id: `secret-${id}`,
+    target_mode: target,
+    status: 'CONSUMED',
+    attempts: 0,
+    expires_at: at,
+    consumed_at: at,
+    approval_expires_at: new Date(at.getTime() + 24 * HOUR),
+    activated_at: activated,
+  });
+  const read = (tickets: Ticket[], mode: 'sandbox' | 'live' = 'sandbox') => {
+    const world = memory();
+    world.state.tickets.push(...tickets);
+    return readModeHistory(world.db, mode, NOW);
+  };
+
+  it('answers the mode and nothing waiting when no ticket was ever asked', async () => {
+    await expect(read([])).resolves.toEqual({
+      currentMode: 'sandbox',
+      pendingDeployment: null,
+      tickets: [],
+    });
+  });
+
+  it('names the approval waiting for its redeploy, with its deadline', async () => {
+    const history = await read([
+      consumed(1, 'live', new Date(NOW.getTime() - HOUR)),
+    ]);
+    expect(history.pendingDeployment).toEqual({
+      targetMode: 'live',
+      approvalExpiresAt: '2026-11-27T19:00:00.000Z',
+    });
+  });
+
+  it.each([
+    [
+      'already started',
+      consumed(1, 'live', new Date(NOW.getTime() - HOUR), NOW),
+    ],
+    ['out of time', consumed(1, 'live', new Date(NOW.getTime() - 25 * HOUR))],
+    [
+      'of the mode the API runs',
+      consumed(1, 'sandbox', new Date(NOW.getTime() - HOUR)),
+    ],
+  ])('waits for nothing when the latest approval is %s', async (_, ticket) => {
+    await expect(read([ticket])).resolves.toMatchObject({
+      pendingDeployment: null,
+    });
+  });
+
+  it('judges only the latest approval, as the start of the API does', async () => {
+    const older = consumed(1, 'live', new Date(NOW.getTime() - 3 * HOUR));
+    const latest = consumed(2, 'sandbox', new Date(NOW.getTime() - HOUR));
+    await expect(read([older, latest])).resolves.toMatchObject({
+      pendingDeployment: null,
+    });
+  });
+
+  it('lists the latest ten by name, newest first, without the challenge or contact data', async () => {
+    const tickets = Array.from({ length: 12 }, (_, i) =>
+      consumed(i + 1, 'live', new Date(NOW.getTime() - (30 - i) * HOUR))
+    );
+    tickets[11] = { ...tickets[11], status: 'PENDING', consumed_at: null };
+    tickets[11].approval_expires_at = null;
+    const history = await read(tickets);
+    expect(history.tickets.map((t) => t.id)).toEqual([
+      12, 11, 10, 9, 8, 7, 6, 5, 4, 3,
+    ]);
+    expect(history.tickets[0]).toEqual({
+      id: 12,
+      targetMode: 'live',
+      status: 'PENDING',
+      reason: 'ensayo',
+      requestedBy: 'Ana Admin',
+      confirmedBy: null,
+      createdAt: '2026-11-26T01:00:00.000Z',
+      expiresAt: '2026-11-26T01:00:00.000Z',
+      consumedAt: null,
+      approvalExpiresAt: null,
+      activatedAt: null,
+    });
+    expect(history.tickets[1]).toMatchObject({
+      confirmedBy: 'Dueño',
+      consumedAt: '2026-11-26T00:00:00.000Z',
+    });
+    const text = JSON.stringify(history);
+    expect(text).not.toContain('secret-');
+    expect(text).not.toMatch(/challenge|email|phone|\bip\b/i);
+  });
+});
+
 // A cold Fastify under the load of the full suite may take a few seconds to start.
 describe('the routes of the switch (FC 075 F2)', { timeout: 30_000 }, () => {
   const app = async (roles: string[], options: { auth?: boolean } = {}) => {
@@ -502,6 +625,21 @@ describe('the routes of the switch (FC 075 F2)', { timeout: 30_000 }, () => {
     });
     expect(done.statusCode).toBe(200);
     expect(done.json()).toMatchObject({ code: 'SWITCH_PERMITTED' });
+  });
+
+  it('answers the history of the switch (FC 099 F0)', async () => {
+    const { server } = await app(['admin']);
+    await post(server, 'prepare', { targetMode: 'live', reason: 'ya' });
+    const history = await server.inject({
+      method: 'GET',
+      url: '/v1/admin/payments/mode/history',
+    });
+    expect(history.statusCode).toBe(200);
+    expect(history.json()).toMatchObject({
+      currentMode: 'sandbox',
+      pendingDeployment: null,
+      tickets: [{ id: 1, targetMode: 'live', status: 'PENDING' }],
+    });
   });
 
   it('answers SWITCH_OWNER_REQUIRED to an administrator, and 503 without identity secrets', async () => {

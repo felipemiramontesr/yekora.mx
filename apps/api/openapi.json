@@ -15077,6 +15077,198 @@
         }
       }
     },
+    "/v1/admin/payments/mode/history": {
+      "get": {
+        "summary": "The payments mode, the approval waiting for its redeploy and the latest ten tickets, by name (FC 099)",
+        "x-permission": "users:manage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "currentMode": {
+                      "type": "string",
+                      "enum": ["sandbox", "live"]
+                    },
+                    "pendingDeployment": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "targetMode": {
+                              "type": "string",
+                              "enum": ["sandbox", "live"]
+                            },
+                            "approvalExpiresAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["targetMode", "approvalExpiresAt"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tickets": {
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "targetMode": {
+                            "type": "string",
+                            "enum": ["sandbox", "live"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["PENDING", "CONSUMED", "EXPIRED", "FAILED"]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "requestedBy": {
+                            "type": "string"
+                          },
+                          "confirmedBy": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          },
+                          "consumedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "approvalExpiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "activatedAt": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "targetMode",
+                          "status",
+                          "reason",
+                          "requestedBy",
+                          "confirmedBy",
+                          "createdAt",
+                          "expiresAt",
+                          "consumedAt",
+                          "approvalExpiresAt",
+                          "activatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["currentMode", "pendingDeployment", "tickets"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/payments/mode/prepare": {
       "post": {
         "summary": "The owner or an administrator asks to change the payments mode: a ticket of ten minutes (audited)",

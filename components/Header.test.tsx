@@ -172,6 +172,11 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
     reason:
       'the link to the inventory of the account area (FC 084): its own path (Apache fallback, no export)',
   },
+  'components/account/AccountOperationsConsole.tsx': {
+    count: 1,
+    reason:
+      'the clean-up button of a rehearsal on GitHub (FC 099, FC 098): another site, in a new tab, never run from the panel',
+  },
   'components/account/AccountForms.tsx': {
     count: 2,
     reason:

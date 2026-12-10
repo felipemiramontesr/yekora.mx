@@ -33,6 +33,8 @@
  *   `campaigns:read`);
  * - `{area}retencion/` the retention and the real erasure of the orders that finished their legal
  *   term (FC 095, `orders:retention`, the owner only);
+ * - `{area}operacion/` the operations console (FC 099, `users:manage`, the owner and the
+ *   administrators): the payments mode, its switch and its history;
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
  *   rate of each state. The sub-path is the same in both languages.
  *
@@ -66,6 +68,7 @@ export interface AccountView {
     | 'crm'
     | 'campaigns'
     | 'retention'
+    | 'operations'
     | 'shipping';
   /** The open order, or null for the list. */
   orderNumber: string | null;
@@ -95,6 +98,7 @@ export const ACCOUNT_SEGMENTS = {
   crm: 'clientes',
   campaigns: 'campanas',
   retention: 'retencion',
+  operations: 'operacion',
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',

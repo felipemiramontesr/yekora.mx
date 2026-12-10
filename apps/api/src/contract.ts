@@ -155,6 +155,7 @@ import {
 import {
   paymentModeApprovalSchema,
   paymentModeConfirmSchema,
+  paymentModeHistorySchema,
   paymentModePrepareSchema,
   paymentModeTicketSchema,
 } from '../../../lib/account/paymentsBunkerTypes';
@@ -1385,6 +1386,18 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       200: receiptSchema,
       400: problemSchema,
       404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/payments/mode/history',
+    summary:
+      'The payments mode, the approval waiting for its redeploy and the latest ten tickets, by name (FC 099)',
+    permission: 'users:manage',
+    request: {},
+    responses: {
+      200: paymentModeHistorySchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

@@ -125,6 +125,8 @@ const INVENTORY = [
   // FC 070: the payments probe (orders:read, second factor); the public /health is untouched.
   '├── /v1/admin/payments/health (GET, HEAD)',
   // FC 075: the payments mode switch (users:manage: the owner and the administrators).
+  // FC 099 F0: the history of the switch, for the operations console (users:manage).
+  '├── /v1/admin/payments/mode/history (GET, HEAD)',
   '├── /v1/admin/payments/mode/prepare (POST)',
   '├── /v1/admin/payments/mode/confirm (POST)',
   // FC 076: the till of the point of sale (pos:shift).
@@ -368,6 +370,7 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/orders (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/payments/health (GET, HEAD)',
       // FC 075: the payments mode switch (users:manage: the owner and the administrators).
+      '├── /v1/admin/payments/mode/history (GET, HEAD)',
       '├── /v1/admin/payments/mode/prepare (POST)',
       '├── /v1/admin/payments/mode/confirm (POST)',
       // FC 076: the till of the point of sale (pos:shift).

@@ -24,11 +24,16 @@ tarjeta guardada queda con `allow_redisplay = always`.
 
 ## Paso 1. Comprobar que la tienda está en modo de prueba
 
-1. Con tu sesión de administrador abre `GET /v1/admin/payments/health` (o la tarjeta de salud de
-   pagos del panel).
-2. Debe decir `mode: sandbox` y `status: ok`, con cada procesador configurado en `ok`.
+1. Entra a Administración con tu sesión de administrador y el código del autenticador, y abre la
+   tarjeta **Operación de la tienda** (`{area}operacion/`, FC 099), pestaña **Pagos**. La cabecera del
+   panel muestra además la insignia **Modo de pruebas** mientras la tienda cobra en sandbox.
+2. Debe decir modo **Pruebas**, y **Responde** en cada procesador configurado (Stripe y Mercado Pago).
 
-Evidencia: la respuesta guardada. Si dice `live`, **detente**: el ensayo no se hace en modo real.
+Si la consola no carga, en el mismo navegador abre una pestaña nueva y pega
+`https://apiv1.yekora.mx/v1/admin/payments/health`: debe decir `mode: sandbox` y `status: ok`.
+
+Evidencia: una captura de la pestaña Pagos (o la respuesta guardada). Si dice **Real** (`live`),
+**detente**: el ensayo no se hace en modo real.
 
 ## Paso 2. Producto y tarifa de prueba
 
