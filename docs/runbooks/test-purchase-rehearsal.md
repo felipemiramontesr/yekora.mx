@@ -32,8 +32,10 @@ Evidencia: la respuesta guardada. Si dice `live`, **detente**: el ensayo no se h
 
 ## Paso 2. Producto y tarifa de prueba
 
-1. En la consola de catálogo crea un producto marcado como de prueba, con existencias suficientes
-   para el ensayo. Anota su SKU y el stock inicial.
+1. En la consola de catálogo crea un producto para el ensayo, con existencias suficientes y un
+   nombre que lo distinga (por ejemplo «PRUEBA – no comprar»), y publica los cambios. La consola no
+   tiene una casilla de «producto de prueba»: lo que marca los pedidos como de prueba es el modo
+   sandbox. Anota su SKU y el stock inicial.
 2. Carga una tarifa de envío de prueba para la zona que vas a usar (la tarifa real de DHL llega con
    K-90). Anota su nombre.
 
@@ -78,36 +80,48 @@ Evidencia: números de venta y el cierre de turno.
 
 ## Paso 7. Limpieza
 
-1. **Respaldo previo**: confirma que hay un respaldo reciente (`backup-disaster-recovery.md`).
-2. Con las variables de conexión de la base (las mismas de `scripts/migrateDb.ts`: `DB_HOST`,
-   `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) y `PAYMENTS_MODE=sandbox`, corre **en seco** (dry-run):
+1. Enciende el runner `yekora-db` (`C:ctions-runner-yekora\`), como para una migración.
+2. En GitHub → Actions → **🧪 Sandbox Purge (PROD)** → _Run workflow_ con `action: dry-run` (deja
+   `orders` vacío; solo si hay pedidos reales mezclados pon la lista exacta, separada por comas).
+   Aprueba `production-db`. No borra nada.
+3. Revisa en el resumen los conteos: pedidos, líneas, eventos de pago, devoluciones y sus líneas,
+   solicitudes de factura, facturas y correos en cola. Deben coincidir con lo que anotaste. Copia la
+   huella (`[FINGERPRINT]`).
+   Si se niega (`STORE_IS_LIVE`, `LIVE_ORDER_IN_BATCH`, `LIVE_EVENT_IN_BATCH`,
+   `UNSETTLED_ORDER_IN_BATCH`…), **no borró nada**. El resumen no muestra números de pedido: el que
+   causa el rechazo se ve en la consola de pedidos, o con el comando local en seco.
+4. **Respaldo previo**: el botón lo toma y lo verifica solo antes de borrar. Vuelve a _Run
+   workflow_ con `action: execute`, pega la huella en `expected_fingerprint` y aprueba. Si el lote
+   cambió desde que lo viste (`BATCH_CHANGED_SINCE_PREVIEW`), no borra nada: repite el dry-run.
+   **Guarda la salida completa** del resumen (fecha y conteos; no lleva datos personales) en el
+   registro de evidencia, y apaga el runner.
+
+   Si el botón no está disponible, el mismo trabajo a mano: confirma un respaldo reciente
+   (`backup-disaster-recovery.md`) y, con las variables de conexión de la base (las de
+   `scripts/migrateDb.ts`: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) y
+   `PAYMENTS_MODE=sandbox`, corre primero en seco:
 
    ```
    bun scripts/purgeSandboxOrders.ts --all-test
    ```
 
-   (o `--orders YEK-2026-XXXXXXXX,…` con la lista exacta si hay pedidos reales mezclados).
+   (o `--orders YEK-2026-XXXXXXXX,…` con la lista exacta). Revisados los conteos, el mismo comando
+   con `--execute`.
 
-3. Revisa los conteos que imprime: pedidos, líneas, eventos de pago, devoluciones y sus líneas,
-   solicitudes de factura, facturas y correos en cola. Deben coincidir con lo que anotaste.
-   Si el programa se niega (`LIVE_ORDER_IN_BATCH`, `LIVE_EVENT_IN_BATCH`,
-   `UNSETTLED_ORDER_IN_BATCH`…), **no borró nada**: lee el código, corrige la causa y repite.
-4. Solo entonces, el mismo comando con `--execute`. **Guarda la salida completa** (fecha, modo y
-   conteos; no lleva datos personales) en el registro de evidencia.
 5. **Inventario**: la purga no toca las existencias. La línea `[STOCK]` dice cuántas unidades
    salieron del inventario (ya restadas las que volvieron por devoluciones con reposición). Si es
    mayor que cero, corrige el inventario con un movimiento de Kardex en la consola de inventario
    (nunca con SQL a mano), con el motivo «ensayo K-84».
-6. Retira el producto y la tarifa de prueba del paso 2.
+6. Retira (no se borra) el producto del paso 2, publica los cambios y quita la tarifa de prueba.
 
-Evidencia: la salida del dry-run, la de `--execute` y el movimiento de Kardex.
+Evidencia: el resumen del dry-run, el de `execute` y el movimiento de Kardex.
 
 ## Paso 8. Comprobación final
 
 1. La consola de pedidos no muestra ningún pedido de ensayo.
 2. La consola de retención (`/cuenta/retencion`) no cuenta pedidos de ensayo.
 3. La cola de correos (`outbox_events`) no tiene eventos pendientes de pedidos que ya no existen.
-4. El stock del producto de prueba coincide con el de antes de empezar, o el producto ya no existe.
+4. El stock del producto de prueba coincide con el de antes de empezar, o el producto está retirado.
 
 Evidencia: una captura o consulta de cada punto.
 

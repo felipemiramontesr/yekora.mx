@@ -1,0 +1,243 @@
+# ============================================================
+# 🧪 Sandbox Purge (PROD) — FC 098 (the cleanup button of the rehearsal, K-84)
+#
+# Erases the sandbox orders of a rehearsal from production (scripts/purgeSandboxOrders.ts), only
+# when GrayMan (Ω) dispatches it and approves it. Never runs by itself. Two runs:
+#   1. action: dry-run  → counts, stock and a fingerprint of the batch; deletes nothing.
+#   2. action: execute  → the same batch (fingerprint), an encrypted backup, the purge, and a
+#                         check that nothing of it is left.
+#
+# T1.1 · DispatchAllowed ⟺ D ∧ A ∧ I   (job `authorize`, on a GitHub-hosted runner)
+#   D = workflow_dispatch on main · A = actor is the sovereign owner · I = valid inputs
+# T1.2 · ExecuteAllowed ⟺ E ∧ M ∧ F ∧ B   (job `purge`)
+#   E = environment production-db with its secrets, and the database answers
+#   M = the store is not live (the purge asks the database, in its own transaction)
+#   F = the batch is the one whose fingerprint was approved (same transaction)
+#   B = an encrypted, verified backup, uploaded before anything is deleted
+#
+# Public repository: the log and the summary carry counts only, never an order number or personal
+# data (--redact-order-numbers). It shares the concurrency group of the migrations, so the two
+# never run at once, and the same runner (R1): started by hand and stopped afterwards.
+# ============================================================
+
+name: 🧪 Sandbox Purge (PROD)
+run-name: 🧪 Sandbox purge · ${{ inputs.action }} · @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'dry-run counts and deletes nothing; execute deletes the batch you saw'
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - execute
+        default: dry-run
+      orders:
+        description: 'Order numbers separated by commas; empty = every test order'
+        required: false
+        type: string
+      expected_fingerprint:
+        description: 'Only for execute: the fingerprint the dry run showed'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrations-prod
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    name: 🔐 Authorize (T1.1 · D ∧ A ∧ I)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Only GrayMan, only main, only by hand, only valid inputs
+        # The inputs only ever travel in quoted environment variables, never inside the script.
+        env:
+          ACTOR: ${{ github.actor }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          ACTION: ${{ inputs.action }}
+          ORDERS: ${{ inputs.orders }}
+          EXPECTED_FINGERPRINT: ${{ inputs.expected_fingerprint }}
+        run: |
+          set -euo pipefail
+          [ "$EVENT" = "workflow_dispatch" ] && [ "$REF" = "refs/heads/main" ] || { echo "::error::DISPATCH_REF_INVALID: $EVENT on $REF"; exit 1; }
+          [ "$ACTOR" = "felipemiramontesr" ] || { echo "::error::ACTOR_NOT_OWNER: $ACTOR"; exit 1; }
+          ORDER='YEK-[0-9]{4}-[A-Z0-9]{8}'
+          LIST="^${ORDER}(,${ORDER})*\$"
+          [ "$ACTION" = "dry-run" ] || [ "$ACTION" = "execute" ] || { echo "::error::PURGE_INPUT_INVALID: action"; exit 1; }
+          [ -z "$ORDERS" ] || [[ "$ORDERS" =~ $LIST ]] || { echo "::error::PURGE_INPUT_INVALID: orders"; exit 1; }
+          [ "$ACTION" != "execute" ] || [[ "$EXPECTED_FINGERPRINT" =~ ^[0-9a-f]{12}$ ]] || { echo "::error::PURGE_INPUT_INVALID: expected_fingerprint"; exit 1; }
+          echo "✅ DISPATCH_AUTHORIZED: $ACTION by $ACTOR"
+
+  purge:
+    name: 🧪 Count or purge
+    needs: authorize
+    runs-on: [self-hosted, yekora-db]
+    timeout-minutes: 20
+    # GrayMan approves this environment before the job starts.
+    environment: production-db
+    env:
+      ORDERS: ${{ inputs.orders }}
+      EXPECTED_FINGERPRINT: ${{ inputs.expected_fingerprint }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.3.14'
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Secrets present and database answers (T1.2 · E)
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_BACKUP_ENCRYPTION_KEY: ${{ secrets.DB_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in DB_HOST DB_USER DB_PASSWORD DB_NAME DB_BACKUP_ENCRYPTION_KEY; do
+            [ -n "${!name:-}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::ENV_SECRETS_OR_CONNECT_FAILED: missing$missing"; exit 1; }
+          bun scripts/dbParityCheck.ts > /dev/null || { echo "::error::ENV_SECRETS_OR_CONNECT_FAILED: no connection"; exit 1; }
+
+      - name: Dry run (counts only, deletes nothing)
+        if: inputs.action == 'dry-run'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: |
+          set -euo pipefail
+          SEL=(--all-test)
+          [ -z "$ORDERS" ] || SEL=(--orders "$ORDERS")
+          bun scripts/purgeSandboxOrders.ts "${SEL[@]}" --redact-order-numbers 2>&1 | tee preview.txt
+
+      - name: Same batch and store not live, before the backup (T1.2 · M ∧ F)
+        id: precheck
+        if: inputs.action == 'execute'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: |
+          set -euo pipefail
+          SEL=(--all-test)
+          [ -z "$ORDERS" ] || SEL=(--orders "$ORDERS")
+          bun scripts/purgeSandboxOrders.ts "${SEL[@]}" --expect-fingerprint "$EXPECTED_FINGERPRINT" --redact-order-numbers 2>&1 | tee precheck.txt
+
+      - name: Encrypted backup (mysqldump → gzip → AES-256-GCM, YEKORA_GCM_V1), verified (T1.2 · B)
+        id: backup
+        if: inputs.action == 'execute' && steps.precheck.outcome == 'success'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_BACKUP_ENCRYPTION_KEY: ${{ secrets.DB_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          FILE="backup_pre_sandbox_purge_$(date -u +%Y%m%dT%H%M%SZ).sql.gz.enc"
+          MYSQL_PWD="$DB_PASSWORD" mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" \
+            --single-transaction --routines --triggers "$DB_NAME" \
+            | gzip \
+            | bun scripts/backupCrypto.ts encrypt --out "$FILE"
+          bun scripts/backupCrypto.ts decrypt --in "$FILE" --verify \
+            || { echo "::error::BACKUP_VERIFICATION_FAILED — nothing was deleted"; exit 1; }
+          SIZE=$(stat -c%s "$FILE")
+          [ "$SIZE" -ge 1024 ] || { echo "::error::BACKUP_VERIFICATION_FAILED: ${SIZE} bytes — nothing was deleted"; exit 1; }
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          echo "✅ Encrypted backup verified: $FILE (${SIZE} bytes)"
+
+      - name: Upload backup artifact (7 days)
+        id: upload
+        if: steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ steps.backup.outputs.file }}
+          path: ${{ steps.backup.outputs.file }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Purge the approved batch
+        id: apply
+        if: inputs.action == 'execute' && steps.upload.outcome == 'success'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: |
+          set -euo pipefail
+          SEL=(--all-test)
+          [ -z "$ORDERS" ] || SEL=(--orders "$ORDERS")
+          bun scripts/purgeSandboxOrders.ts "${SEL[@]}" --execute --expect-fingerprint "$EXPECTED_FINGERPRINT" --redact-order-numbers 2>&1 | tee purge.txt
+
+      # A refusal is the success here: nothing left to purge, or every listed order unknown.
+      - name: Nothing of the batch is left
+        if: steps.apply.outcome == 'success'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: |
+          set -euo pipefail
+          SEL=(--all-test)
+          EXPECT='purge refused (NOTHING_TO_PURGE)'
+          if [ -n "$ORDERS" ]; then
+            SEL=(--orders "$ORDERS")
+            N=$(tr ',' '\n' <<< "$ORDERS" | grep -c .)
+            EXPECT="purge refused (UNKNOWN_ORDER), nothing deleted (${N} offending order(s))"
+          fi
+          if OUT=$(bun scripts/purgeSandboxOrders.ts "${SEL[@]}" --redact-order-numbers 2>&1); then
+            echo "$OUT"; echo "::error::Orders of the batch are still there"; exit 1
+          fi
+          echo "$OUT"
+          grep -qF "$EXPECT" <<< "$OUT" || { echo "::error::Unexpected answer after the purge"; exit 1; }
+          echo "✅ Nothing of the batch is left"
+
+      - name: Summary (counts only)
+        if: always()
+        env:
+          ACTION: ${{ inputs.action }}
+          BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          STATUS: ${{ job.status }}
+        run: |
+          set -uo pipefail
+          {
+            echo "### 🧪 Sandbox purge — $ACTION ($STATUS)"
+            echo ""
+            echo '```'
+            cat preview.txt precheck.txt purge.txt 2>/dev/null
+            echo '```'
+            if [ "$ACTION" = "dry-run" ] && grep -q '^\[FINGERPRINT\] ' preview.txt 2>/dev/null; then
+              echo ""
+              echo "Nada se borró. Para borrar este mismo lote: **Run workflow** con \`action: execute\` y \`expected_fingerprint: $(sed -n 's/^\[FINGERPRINT\] //p' preview.txt)\`."
+            fi
+            if [ -n "${BACKUP_FILE:-}" ]; then
+              echo ""
+              echo "Respaldo cifrado: \`$BACKUP_FILE\` (artefacto, 7 días)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

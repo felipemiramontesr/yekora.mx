@@ -7,7 +7,8 @@
  * - db-migrations.yml is triggered by `workflow_dispatch` only, runs in `production-db` and
  *   checks the actor;
  * - every action it uses is pinned by full commit SHA;
- * - no other workflow mentions `self-hosted`, so no other path reaches that machine.
+ * - only db-migrations.yml and sandbox-purge.yml (FC 098) mention `self-hosted`, each under its
+ *   own rules, so no other path reaches that machine.
  *
  * The other rules read the text, so they cannot see that a file is not valid YAML; GitHub then
  * refuses the whole workflow on every push. {@link yamlSyntaxViolations} parses each file first.
@@ -1367,3 +1368,103 @@ export function dependabotViolations(config: string): string[] {
   }
   return violations;
 }
+
+/** Lines sandbox-purge.yml must hold, trimmed, and what is wrong without each one. */
+const PURGE_LINES: readonly (readonly [string, string])[] = [
+  [
+    'environment: production-db',
+    'the purge job must run in environment production-db',
+  ],
+  ['group: db-migrations-prod', 'it must share the group of the migrations'],
+  ['cancel-in-progress: false', 'a running purge must never be cancelled'],
+  [
+    'bun scripts/backupCrypto.ts decrypt --in "$FILE" --verify \\',
+    'the backup must be verified',
+  ],
+  [
+    "if: inputs.action == 'execute' && steps.upload.outcome == 'success'",
+    'the purge must wait for the uploaded backup',
+  ],
+  [
+    "EXPECT='purge refused (NOTHING_TO_PURGE)'",
+    'the check after the purge must expect NOTHING_TO_PURGE',
+  ],
+  [
+    'EXPECT="purge refused (UNKNOWN_ORDER), nothing deleted (${N} offending order(s))"',
+    'the check after the purge must count every listed order as gone',
+  ],
+];
+
+/**
+ * Every violation of the cleanup button (FC 098 T2.3): dispatched by hand by the owner, on the
+ * database runner only after authorization, never next to a migration, deleting only after a
+ * verified backup, only the approved batch, and never printing an order number.
+ *
+ * @param workflow - Text of sandbox-purge.yml.
+ * @param owner - GitHub login of the sovereign owner the actor must match.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function sandboxPurgeWorkflowViolations(
+  workflow: string,
+  owner: string
+): string[] {
+  const violations: string[] = [];
+  const triggers = workflowTriggers(workflow);
+  if (triggers.join() !== 'workflow_dispatch') {
+    violations.push(
+      `triggers must be workflow_dispatch only, found: ${triggers.join(', ') || 'none'}`
+    );
+  }
+  if (!workflow.includes(`[ "$ACTOR" = "${owner}" ]`)) {
+    violations.push(`the actor guard for ${owner} is missing`);
+  }
+  const lines = workflow.split(/\r?\n/).map((line) => line.trim());
+  violations.push(
+    ...PURGE_LINES.filter(([line]) => !lines.includes(line)).map(
+      ([, problem]) => problem
+    )
+  );
+  const runs = lines.filter((line) =>
+    line.includes('bun scripts/purgeSandboxOrders.ts')
+  );
+  if (runs.some((line) => !line.includes('--redact-order-numbers'))) {
+    violations.push('every purge call must redact order numbers');
+  }
+  const deletes = runs.filter((line) => line.includes('--execute'));
+  if (
+    deletes.length !== 1 ||
+    !deletes[0].includes('--expect-fingerprint "$EXPECTED_FINGERPRINT"')
+  ) {
+    violations.push('exactly one call may delete, and only the approved batch');
+  }
+  if (
+    workflow.indexOf('decrypt --in "$FILE" --verify') >
+    workflow.indexOf('--execute --expect-fingerprint')
+  ) {
+    violations.push('the backup must be verified before the purge');
+  }
+  const runners = jobRunners(workflow);
+  for (const [job, expected] of Object.entries(PURGE_RUNNERS)) {
+    if (runners.get(job) !== expected) {
+      violations.push(
+        `the ${job} job must run on ${expected}, found: ${runners.get(job) ?? 'none'}`
+      );
+    }
+  }
+  if (!jobNeeds(jobBlocks(workflow).get('purge') ?? []).includes('authorize')) {
+    violations.push('the purge job must wait for authorize');
+  }
+  violations.push(
+    ...jobTimeoutViolations(workflow, { authorize: 5, purge: 20 }),
+    ...unpinnedActions(workflow).map(
+      (uses) => `${uses} is not pinned by full commit SHA`
+    )
+  );
+  return violations;
+}
+
+/** Runner each job of the cleanup button must use. */
+const PURGE_RUNNERS: Readonly<Record<string, string>> = {
+  authorize: 'ubuntu-24.04',
+  purge: '[self-hosted, yekora-db]',
+};

@@ -3,30 +3,31 @@
  *
  * Connection from the environment, as scripts/migrateDb.ts: DB_HOST, DB_PORT (default 3306),
  * DB_USER, DB_PASSWORD, DB_NAME. It is a dry run unless `--execute` is given, and either way it
- * prints only counts and order numbers, never a secret or personal data. Add `PAYMENTS_MODE` to
- * the environment to have the mode written in the evidence line (FC 097).
+ * prints only counts, never a secret or personal data. Add `PAYMENTS_MODE` to the environment to
+ * have the mode written in the evidence line (FC 097).
  *
  * CLI: `bun scripts/purgeSandboxOrders.ts --all-test [--execute]`
  *   or `bun scripts/purgeSandboxOrders.ts --orders YEK-2026-XXXXXXXX,… [--execute]`
+ * `--expect-fingerprint <12 hex>` refuses a batch other than the one a dry run showed, and
+ * `--redact-order-numbers` keeps order numbers out of a public log (FC 098).
  * exit 0 = purged (or counted) · exit 1 = refused, nothing deleted.
  */
 import mysql from 'mysql2/promise';
 import type { TxQuery } from '../apps/api/src/services/db';
-import { purgeSandboxOrders, type PurgeSelection } from './lib/sandboxPurge';
+import {
+  parsePurgeArgs,
+  PURGE_USAGE,
+  purgeSandboxOrders,
+  refusalLine,
+  successLines,
+} from './lib/sandboxPurge';
 
-const args = process.argv.slice(2);
-const listed = args[args.indexOf('--orders') + 1];
-let selection: PurgeSelection | null = null;
-if (args.includes('--all-test')) selection = { kind: 'all-test' };
-else if (args.includes('--orders') && listed !== undefined)
-  selection = { kind: 'orders', orderNumbers: listed.split(',') };
-if (selection === null) {
-  console.error(
-    'Usage: bun scripts/purgeSandboxOrders.ts --all-test | --orders YEK-…,YEK-… [--execute]'
-  );
+const parsed = parsePurgeArgs(process.argv.slice(2));
+if (parsed === null) {
+  console.error(PURGE_USAGE);
   process.exit(1);
 }
-const dryRun = !args.includes('--execute');
+const { selection, dryRun, expectedFingerprint, redact } = parsed;
 
 const connection = await mysql.createConnection({
   host: process.env.DB_HOST ?? '',
@@ -57,21 +58,19 @@ try {
       },
     },
     selection,
-    { dryRun }
+    { dryRun, expectedFingerprint }
   );
   if (!outcome.ok) {
-    console.error(
-      `[FAIL] purge refused (${outcome.code}), nothing deleted: ${outcome.orderNumbers.join(', ') || '—'}`
-    );
+    console.error(refusalLine(outcome, redact));
     process.exitCode = 1;
   } else {
-    // Evidence for the rehearsal log: when, in which mode and how much; never a secret or PII.
-    console.log(
-      `[OK] ${dryRun ? 'dry run, would delete' : 'deleted'} at ${new Date().toISOString()} (PAYMENTS_MODE=${process.env.PAYMENTS_MODE ?? 'unset'}): ${outcome.orders} orders, ${outcome.items} lines, ${outcome.events} payment events, ${outcome.returns} returns (${outcome.returnItems} lines), ${outcome.invoiceRequests} invoice requests, ${outcome.invoices} invoices, ${outcome.outboxEvents} queued mails`
-    );
-    console.log(
-      `[STOCK] ${outcome.soldUnits} units left stock through sold test orders (net of ${outcome.restockedUnits} put back by refunded returns); the purge does not touch stock: correct it with a Kardex movement`
-    );
+    // Evidence for the rehearsal log (FC 097); the workflow publishes it too (FC 098).
+    for (const line of successLines(
+      outcome,
+      new Date(),
+      process.env.PAYMENTS_MODE
+    ))
+      console.log(line);
   }
 } finally {
   await connection.end();

@@ -141,8 +141,10 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
       outboxEvents: 2,
       restockedUnits: 1,
       soldUnits: 2,
+      fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/) as unknown,
     });
-    expect(fake.statements[0].sql).toMatch(/WHERE o\.is_test = 1 FOR UPDATE$/);
+    // FC 098: the first question is whether the store is live; then the batch is locked.
+    expect(fake.statements[1].sql).toMatch(/WHERE o\.is_test = 1 FOR UPDATE$/);
     // FC 097 T2.2: every table that holds the order with RESTRICT goes first, in key order.
     expect(
       fake
@@ -229,10 +231,10 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
       { kind: 'orders', orderNumbers: ['YEK-2026-00000007'] },
       { dryRun: false }
     );
-    expect(fake.statements[0]).toMatchObject({
+    expect(fake.statements[1]).toMatchObject({
       params: [['YEK-2026-00000007']],
     });
-    expect(fake.statements[0].sql).toMatch(
+    expect(fake.statements[1].sql).toMatch(
       /WHERE o\.order_number IN \(\?\) FOR UPDATE$/
     );
     expect(fake.deletes()).toHaveLength(8);
@@ -276,7 +278,9 @@ describe('purgeSandboxOrders (FC 027 T2.1)', () => {
       { dryRun: false }
     );
     expect(outcome).toMatchObject({ ok: false, code: 'NOTHING_TO_PURGE' });
-    expect(fake.statements).toEqual([]);
+    expect(fake.statements.map(({ sql }) => sql)).toEqual([
+      expect.stringContaining('payments_mode_tickets'),
+    ]);
   });
 });
 
@@ -325,6 +329,21 @@ describe('the rehearsal runbook (FC 097 T2.4)', () => {
     ]) {
       expect(runbook).toContain(phrase);
     }
+  });
+
+  it('cleans with the button in two runs, and says what a redacted refusal hides (FC 098 T2.4)', () => {
+    for (const phrase of [
+      'Sandbox Purge (PROD)',
+      'action: dry-run',
+      'action: execute',
+      'expected_fingerprint',
+      'BATCH_CHANGED_SINCE_PREVIEW',
+      'STORE_IS_LIVE',
+      'consola de pedidos',
+    ]) {
+      expect(runbook).toContain(phrase);
+    }
+    expect(runbook).not.toContain('producto marcado como de prueba');
   });
 
   it('says it does not authorise going live and leaves K-26 and K-90 out', () => {

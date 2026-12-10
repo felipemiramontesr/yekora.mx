@@ -16,8 +16,12 @@
  * units a refunded return put back, so Ω can correct the inventory on purpose instead of having
  * it silently restored or restored twice.
  *
+ * FC 098 F0 (the cleanup button): the same transaction refuses a store whose latest approval says
+ * `live`, and can demand that the batch still be the one a dry run showed (its fingerprint).
+ *
  * @module
  */
+import { createHash } from 'node:crypto';
 import type { Transactional, TxQuery } from '../../apps/api/src/services/db';
 
 /** Statuses whose stock is settled, so the order can go without leaving a reservation behind. */
@@ -61,7 +65,11 @@ export type PurgeAbortCode =
   | 'UNKNOWN_ORDER'
   | 'LIVE_ORDER_IN_BATCH'
   | 'LIVE_EVENT_IN_BATCH'
-  | 'UNSETTLED_ORDER_IN_BATCH';
+  | 'UNSETTLED_ORDER_IN_BATCH'
+  /** The latest consumed payments approval is for `live`: the store takes real money. */
+  | 'STORE_IS_LIVE'
+  /** The batch is no longer the one whose fingerprint was approved. */
+  | 'BATCH_CHANGED_SINCE_PREVIEW';
 
 /** Verdict of the guard on a whole batch. */
 export type BatchVerdict =
@@ -94,6 +102,8 @@ export type PurgeOutcome =
       restockedUnits: number;
       /** Units that sold test orders took out of `stock`, net of `restockedUnits`; never put back. */
       soldUnits: number;
+      /** Identifies this batch, so an execution can demand the one a dry run showed. */
+      fingerprint: string;
     }
   | {
       ok: false;
@@ -101,6 +111,66 @@ export type PurgeOutcome =
       code: PurgeAbortCode;
       orderNumbers: string[];
     };
+
+/** The counts that identify a batch: all but the queued mail, which the dispatcher moves alone. */
+export type FingerprintCounts = Pick<
+  Extract<PurgeOutcome, { ok: true }>,
+  | 'orders'
+  | 'items'
+  | 'events'
+  | 'returns'
+  | 'returnItems'
+  | 'invoiceRequests'
+  | 'invoices'
+  | 'restockedUnits'
+  | 'soldUnits'
+>;
+
+/**
+ * The fingerprint of a batch (FC 098 T2.1): which orders it holds, in which state, and how many
+ * rows hang from them. An order that arrives, leaves or changes state gives another one.
+ *
+ * @param candidates - The locked orders of the batch, in any order.
+ * @param counts - The nine counts of the batch.
+ * @returns The first 12 hexadecimal digits of a SHA-256.
+ */
+export function batchFingerprint(
+  candidates: readonly Pick<PurgeCandidate, 'id' | 'status'>[],
+  counts: FingerprintCounts
+): string {
+  const orders = [...candidates]
+    .sort((a, b) => a.id - b.id)
+    .map((row) => `${row.id}:${row.status}`);
+  const totals = [
+    counts.orders,
+    counts.items,
+    counts.events,
+    counts.returns,
+    counts.returnItems,
+    counts.invoiceRequests,
+    counts.invoices,
+    counts.restockedUnits,
+    counts.soldUnits,
+  ];
+  return createHash('sha256')
+    .update(`${orders.join(',')}|${totals.join(',')}`)
+    .digest('hex')
+    .slice(0, 12);
+}
+
+/**
+ * Whether the latest consumed payments approval is for `live`, the same question the API asks
+ * before starting in that mode (services/paymentsModeGate.ts).
+ *
+ * @param tx - The purge's transaction.
+ * @returns True when the store takes real money.
+ */
+async function storeIsLive(tx: TxQuery): Promise<boolean> {
+  const [latest] = await tx.query<{ target_mode: string }>(
+    "SELECT target_mode FROM payments_mode_tickets WHERE status = 'CONSUMED' ORDER BY consumed_at DESC, id DESC LIMIT 1"
+  );
+  return latest?.target_mode === 'live';
+}
 
 /**
  * Judges a locked batch as a whole (T2.1): the purge may go only if every order is a settled
@@ -163,16 +233,24 @@ function lockCandidates(
  *
  * @param db - Database with transactions.
  * @param selection - Every test order, or an explicit list of order numbers.
- * @param options - `dryRun` counts what would go and deletes nothing.
+ * @param options - `dryRun` counts what would go and deletes nothing; `expectedFingerprint`
+ *   refuses a batch other than the one that was approved.
  * @returns Counts of what was (or would be) deleted, or why the batch was refused.
  */
 export function purgeSandboxOrders(
   db: Transactional,
   selection: PurgeSelection,
-  options: { dryRun: boolean }
+  options: { dryRun: boolean; expectedFingerprint?: string }
 ): Promise<PurgeOutcome> {
-  const { dryRun } = options;
+  const { dryRun, expectedFingerprint } = options;
+  const refuse = (code: PurgeAbortCode): PurgeOutcome => ({
+    ok: false,
+    dryRun,
+    code,
+    orderNumbers: [],
+  });
   return db.transaction(async (tx) => {
+    if (await storeIsLive(tx)) return refuse('STORE_IS_LIVE');
     const candidates = await lockCandidates(tx, selection);
     const verdict = judgeBatch(
       candidates,
@@ -199,6 +277,24 @@ export function purgeSandboxOrders(
       "SELECT (SELECT COUNT(*) FROM order_returns WHERE order_id IN (?)) AS returns, (SELECT COUNT(*) FROM order_return_items i JOIN order_returns r ON r.id = i.return_id WHERE r.order_id IN (?)) AS return_items, (SELECT COUNT(*) FROM invoice_requests WHERE order_id IN (?)) AS invoice_requests, (SELECT COUNT(*) FROM order_invoices WHERE order_id IN (?)) AS invoices, (SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING' AND CAST(JSON_VALUE(payload, '$.orderId') AS UNSIGNED) IN (?)) AS outbox_events, (SELECT COALESCE(SUM(i.quantity), 0) FROM order_return_items i JOIN order_returns r ON r.id = i.return_id WHERE r.order_id IN (?) AND r.status = 'REFUNDED' AND r.restock = 1) AS restocked_units",
       [ids, ids, ids, ids, ids, ids]
     );
+    const restockedUnits = Number(children.restocked_units);
+    const counts: FingerprintCounts = {
+      orders: ids.length,
+      items: Number(lines.items),
+      events: Number(events.events),
+      returnItems: Number(children.return_items),
+      returns: Number(children.returns),
+      invoiceRequests: Number(children.invoice_requests),
+      invoices: Number(children.invoices),
+      restockedUnits,
+      soldUnits: Math.max(0, Number(lines.sold_units) - restockedUnits),
+    };
+    const fingerprint = batchFingerprint(candidates, counts);
+    if (
+      expectedFingerprint !== undefined &&
+      expectedFingerprint !== fingerprint
+    )
+      return refuse('BATCH_CHANGED_SINCE_PREVIEW');
     if (!dryRun) {
       // Children first, in the order of the keys: a return line needs its return, an invoice its
       // request, and every one of them its order (RESTRICT).
@@ -228,20 +324,93 @@ export function purgeSandboxOrders(
         ids,
       ]);
     }
-    const restockedUnits = Number(children.restocked_units);
     return {
       ok: true,
       dryRun,
-      orders: ids.length,
-      items: Number(lines.items),
-      events: Number(events.events),
-      returnItems: Number(children.return_items),
-      returns: Number(children.returns),
-      invoiceRequests: Number(children.invoice_requests),
-      invoices: Number(children.invoices),
+      ...counts,
       outboxEvents: Number(children.outbox_events),
-      restockedUnits,
-      soldUnits: Math.max(0, Number(lines.sold_units) - restockedUnits),
+      fingerprint,
     };
   });
+}
+
+/** The usage line of the CLI. */
+export const PURGE_USAGE =
+  'Usage: bun scripts/purgeSandboxOrders.ts --all-test | --orders YEK-…,YEK-… [--execute] [--expect-fingerprint <12 hex>] [--redact-order-numbers]';
+
+/** A parsed command line. */
+export interface PurgeArgs {
+  /** Which orders the purge takes. */
+  selection: PurgeSelection;
+  /** True unless `--execute` was given. */
+  dryRun: boolean;
+  /** The fingerprint a dry run showed; the purge refuses another batch. */
+  expectedFingerprint?: string;
+  /** True to print how many orders caused a refusal instead of their numbers. */
+  redact: boolean;
+}
+
+/**
+ * Reads the command line of the purge.
+ *
+ * @param args - Arguments after the script name.
+ * @returns The parsed arguments, or null when they are not a valid call.
+ */
+export function parsePurgeArgs(args: readonly string[]): PurgeArgs | null {
+  const after = (flag: string): string | undefined =>
+    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  const listed = after('--orders');
+  let selection: PurgeSelection | null = null;
+  if (args.includes('--all-test')) selection = { kind: 'all-test' };
+  else if (listed !== undefined)
+    selection = { kind: 'orders', orderNumbers: listed.split(',') };
+  const expected = after('--expect-fingerprint');
+  const badFingerprint =
+    args.includes('--expect-fingerprint') &&
+    !/^[0-9a-f]{12}$/.test(expected ?? '');
+  if (selection === null || badFingerprint) return null;
+  return {
+    selection,
+    dryRun: !args.includes('--execute'),
+    expectedFingerprint: expected,
+    redact: args.includes('--redact-order-numbers'),
+  };
+}
+
+/**
+ * The line of a refused batch.
+ *
+ * @param outcome - The refusal.
+ * @param redact - True to count the offending orders instead of naming them.
+ * @returns One line.
+ */
+export function refusalLine(
+  outcome: Extract<PurgeOutcome, { ok: false }>,
+  redact: boolean
+): string {
+  const head = `[FAIL] purge refused (${outcome.code}), nothing deleted`;
+  return redact
+    ? `${head} (${outcome.orderNumbers.length} offending order(s))`
+    : `${head}: ${outcome.orderNumbers.join(', ') || '—'}`;
+}
+
+/**
+ * The evidence of a purge or of its dry run: when, in which mode and how much, never a secret or
+ * personal data.
+ *
+ * @param outcome - What was, or would be, deleted.
+ * @param at - Current time.
+ * @param mode - `PAYMENTS_MODE` of the shell, when it has one.
+ * @returns The counts, the stock to correct and the fingerprint of the batch.
+ */
+export function successLines(
+  outcome: Extract<PurgeOutcome, { ok: true }>,
+  at: Date,
+  mode: string | undefined
+): string[] {
+  return [
+    `[OK] ${outcome.dryRun ? 'dry run, would delete' : 'deleted'} at ${at.toISOString()} (PAYMENTS_MODE=${mode ?? 'unset'}): ${outcome.orders} orders, ${outcome.items} lines, ${outcome.events} payment events, ${outcome.returns} returns (${outcome.returnItems} lines), ${outcome.invoiceRequests} invoice requests, ${outcome.invoices} invoices, ${outcome.outboxEvents} queued mails`,
+    `[STOCK] ${outcome.soldUnits} units left stock through sold test orders (net of ${outcome.restockedUnits} put back by refunded returns); the purge does not touch stock: correct it with a Kardex movement`,
+    `[FINGERPRINT] ${outcome.fingerprint}`,
+  ];
 }

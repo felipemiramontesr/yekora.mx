@@ -127,6 +127,9 @@ afterAll(async () => {
   );
   await db.query("DELETE FROM orders WHERE order_number LIKE 'YEK-2026-SBX0%'");
   await db.query("DELETE FROM outbox_events WHERE event_type = 'SBX97_MAIL'");
+  await db.query(
+    "DELETE FROM payments_mode_tickets WHERE challenge_id = 'sbx98-live'"
+  );
   await db.query('DELETE FROM coupons WHERE id = ?', [couponId]);
   await db.query('DELETE FROM users WHERE id IN (?, ?)', [CLERK, CHECKER]);
   await db.query('DELETE FROM inventory_movements WHERE product_id = ?', [
@@ -221,13 +224,74 @@ describe('the sandbox purge on real SQL (FC 097 F0)', () => {
       // 2 + 2 units sold, one put back by the refunded return with restock.
       restockedUnits: 1,
       soldUnits: 3,
+      fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/) as unknown,
     });
     expect((await leftovers()).orders).toBe(2);
+    if (!dry.ok) throw new Error(dry.code);
+
+    // FC 098 T2.1: the dispatcher sending a queued mail does not change the batch; a state does.
+    const preview = () =>
+      purgeSandboxOrders(
+        port,
+        { kind: 'orders', orderNumbers: [ONLINE, COUNTER] },
+        { dryRun: true }
+      );
+    await db.query(
+      "UPDATE outbox_events SET status = 'SENT' WHERE event_type = 'SBX97_MAIL'"
+    );
+    expect(await preview()).toMatchObject({
+      outboxEvents: 0,
+      fingerprint: dry.fingerprint,
+    });
+    await db.query(
+      "UPDATE outbox_events SET status = 'PENDING' WHERE event_type = 'SBX97_MAIL' ORDER BY id LIMIT 1"
+    );
+    const stale = () =>
+      purgeSandboxOrders(
+        port,
+        { kind: 'orders', orderNumbers: [ONLINE, COUNTER] },
+        { dryRun: false, expectedFingerprint: dry.fingerprint }
+      );
+    await db.query(
+      "UPDATE orders SET status_id = (SELECT id FROM order_statuses WHERE code = 'PREPARING') WHERE id = ?",
+      [online]
+    );
+    expect(await stale()).toMatchObject({
+      ok: false,
+      code: 'BATCH_CHANGED_SINCE_PREVIEW',
+    });
+    await db.query(
+      "UPDATE orders SET status_id = (SELECT id FROM order_statuses WHERE code = 'PAID') WHERE id = ?",
+      [online]
+    );
+    const extra = `${PREFIX}0004`;
+    await order(extra, 'DELIVERED', 'pos', 1);
+    expect(
+      await purgeSandboxOrders(
+        port,
+        { kind: 'orders', orderNumbers: [ONLINE, COUNTER, extra] },
+        { dryRun: false, expectedFingerprint: dry.fingerprint }
+      )
+    ).toMatchObject({ ok: false, code: 'BATCH_CHANGED_SINCE_PREVIEW' });
+    expect((await leftovers()).orders).toBe(3);
+    await db.query('DELETE FROM order_items WHERE order_id = ?', [ids[extra]]);
+    await db.query('DELETE FROM orders WHERE id = ?', [ids[extra]]);
+
+    // FC 098 T2.1: a consumed approval for live closes the door, whatever the orders say.
+    await db.query(
+      "INSERT INTO payments_mode_tickets (challenge_id, target_mode, requested_by, reason, expires_at, consumed_at, confirmed_by, approval_expires_at, status) VALUES ('sbx98-live', 'live', ?, 'FC 098', UTC_TIMESTAMP(), '2099-01-01', ?, '2099-01-02', 'CONSUMED')",
+      [CLERK, CHECKER]
+    );
+    expect(await stale()).toMatchObject({ ok: false, code: 'STORE_IS_LIVE' });
+    expect((await leftovers()).orders).toBe(2);
+    await db.query(
+      "DELETE FROM payments_mode_tickets WHERE challenge_id = 'sbx98-live'"
+    );
 
     const done = await purgeSandboxOrders(
       port,
       { kind: 'orders', orderNumbers: [ONLINE, COUNTER] },
-      { dryRun: false }
+      { dryRun: false, expectedFingerprint: dry.fingerprint }
     );
     expect(done).toMatchObject({ ok: true, dryRun: false, orders: 2 });
     expect(await leftovers()).toEqual({

@@ -11,6 +11,7 @@ import {
   lazyAdminChunkViolations,
   mentionsSelfHosted,
   migrationsWorkflowViolations,
+  sandboxPurgeWorkflowViolations,
   networkIdleViolations,
   serviceWorkerViolations,
   unpinnedActions,
@@ -1609,5 +1610,62 @@ describe('catalogFreshnessViolations (FC 091 T1.3 · hourly freshness, A08)', ()
       'it needs exactly contents: read and actions: write',
       'the freshness job must have timeout-minutes: 10, found: none',
     ]);
+  });
+});
+
+describe('sandboxPurgeWorkflowViolations (FC 098 T2.3)', () => {
+  const purge = readFileSync('.github/workflows/sandbox-purge.yml', 'utf8');
+  const check = (workflow: string) =>
+    sandboxPurgeWorkflowViolations(workflow, OWNER);
+
+  it('the real sandbox-purge.yml is conformant', () => {
+    expect(check(purge)).toEqual([]);
+  });
+
+  it.each([
+    ['on:\n', 'on:\n  push:\n', 'triggers must be workflow_dispatch only'],
+    [`"$ACTOR" = "${OWNER}"`, '"$ACTOR" = "someone"', 'the actor guard'],
+    ['environment: production-db', 'environment: none', 'production-db'],
+    ['group: db-migrations-prod', 'group: purge', 'group of the migrations'],
+    ['cancel-in-progress: false', 'cancel-in-progress: true', 'cancelled'],
+    ['--in "$FILE" --verify', '--in "$FILE"', 'the backup must be verified'],
+    [
+      "&& steps.upload.outcome == 'success'",
+      '',
+      'wait for the uploaded backup',
+    ],
+    ["EXPECT='purge refused (NOTHING_TO_PURGE)'", "EXPECT=''", 'NOTHING_TO'],
+    ['(${N} offending order(s))', '', 'every listed order'],
+    [
+      '--redact-order-numbers 2>&1 | tee preview.txt',
+      '2>&1 | tee preview.txt',
+      'redact order numbers',
+    ],
+    [
+      '--execute --expect-fingerprint "$EXPECTED_FINGERPRINT"',
+      '--execute',
+      'only the approved batch',
+    ],
+    ['runs-on: [self-hosted, yekora-db]', 'runs-on: ubuntu-24.04', 'purge job'],
+    ['needs: authorize', 'needs: []', 'wait for authorize'],
+    ['timeout-minutes: 20', 'timeout-minutes: 60', 'timeout-minutes: 20'],
+    [
+      'actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd',
+      'actions/checkout@v5',
+      'not pinned',
+    ],
+  ])('refuses %j changed to %j', (from, to, message) => {
+    const tampered = purge.replace(/\r\n/g, '\n').replace(from, to);
+    expect(check(tampered).join('\n')).toContain(message);
+  });
+
+  it('names everything an empty workflow lacks, and an order that deletes first', () => {
+    const empty = check('name: x\n');
+    expect(empty[0]).toContain('found: none');
+    expect(empty.join('\n')).toContain('the authorize job must run on');
+    const early = `run: bun scripts/purgeSandboxOrders.ts --execute --expect-fingerprint x\n${purge}`;
+    expect(check(early).join('\n')).toContain(
+      'the backup must be verified before the purge'
+    );
   });
 });

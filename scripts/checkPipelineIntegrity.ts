@@ -5,7 +5,8 @@
  *   c) bun.lock exists and matches package.json (`bun install --frozen-lockfile --dry-run`).
  *   d) FC 008 · R1 / T1.2: db-migrations.yml is triggered by workflow_dispatch only, runs in
  *      production-db, checks the actor and pins every action (scripts/lib/workflowGuards.ts).
- *   e) FC 008 · R1: no workflow other than db-migrations.yml mentions self-hosted.
+ *   e) FC 008 · R1: no workflow other than db-migrations.yml and sandbox-purge.yml mentions
+ *      self-hosted.
  *   f) FC 009 · K-13: the apiv1 smoke test and the catalog read of deploy.yml are always on.
  *      FC 025: one job per layer (Frontend without apps/api, Backend, Database on MariaDB
  *      11.8.9), none switched off, and global-certification waits for all of them.
@@ -27,6 +28,8 @@
  *   n) FC 091: deploy.yml runs the seo-lighthouse job (T1.1 on out/, Lighthouse on a phone, median of
  *      three) and catalog-freshness.yml compares the live catalog with the published one every
  *      hour at :45 on ubuntu-24.04, from main, with pinned actions.
+ *   o) FC 098: sandbox-purge.yml is dispatched by the owner, shares the group of the migrations,
+ *      deletes only the approved batch after a verified backup and prints no order number.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -44,6 +47,7 @@ import {
   mentionsSelfHosted,
   migrationsWorkflowViolations,
   networkIdleViolations,
+  sandboxPurgeWorkflowViolations,
   serviceWorkerViolations,
   yamlSyntaxViolations,
 } from './lib/workflowGuards';
@@ -51,6 +55,9 @@ import {
 /** GitHub login of GrayMan (Ω), the only actor allowed to migrate production. */
 const OWNER = 'felipemiramontesr';
 const MIGRATIONS_WORKFLOW = 'db-migrations.yml';
+const PURGE_WORKFLOW = 'sandbox-purge.yml';
+/** The only workflows that may reach the database runner (R1). */
+const SELF_HOSTED_WORKFLOWS = [MIGRATIONS_WORKFLOW, PURGE_WORKFLOW];
 
 const root = process.cwd();
 const workflowsDir = join(root, '.github', 'workflows');
@@ -119,12 +126,24 @@ for (const path of [
 }
 
 for (const name of readdirSync(workflowsDir)) {
-  if (name === MIGRATIONS_WORKFLOW || !/\.ya?ml$/.test(name)) continue;
+  if (SELF_HOSTED_WORKFLOWS.includes(name) || !/\.ya?ml$/.test(name)) continue;
   if (mentionsSelfHosted(readFileSync(join(workflowsDir, name), 'utf8'))) {
     failures.push(
-      `e) ${name} targets a self-hosted runner (only ${MIGRATIONS_WORKFLOW} may)`
+      `e) ${name} targets a self-hosted runner (only ${SELF_HOSTED_WORKFLOWS.join(' and ')} may)`
     );
   }
+}
+
+const purgePath = join(workflowsDir, PURGE_WORKFLOW);
+if (existsSync(purgePath)) {
+  for (const violation of sandboxPurgeWorkflowViolations(
+    readFileSync(purgePath, 'utf8'),
+    OWNER
+  )) {
+    failures.push(`o) ${PURGE_WORKFLOW}: ${violation}`);
+  }
+} else {
+  failures.push(`o) .github/workflows/${PURGE_WORKFLOW} is missing`);
 }
 
 const auditCronPath = join(workflowsDir, 'dependency-audit-cron.yml');
@@ -239,5 +258,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations workflow manual-only and the only one on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place.'
 );
