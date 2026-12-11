@@ -224,6 +224,8 @@ describe('T1.2 · a window stops the blocked writes and lets the rest go on', ()
         'POST /v1/admin/pos/shifts/open',
         'POST /v1/admin/pos/shifts/movements',
         'POST /v1/admin/pos/shifts/:id/close',
+        // FC 100 O1: an invitation to the staff can be resent during a window.
+        'POST /v1/admin/users/:id/resend-invite',
         'POST /v1/cart/quote',
       ])
     );
