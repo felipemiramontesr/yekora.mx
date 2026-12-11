@@ -138,7 +138,7 @@ export async function sessionRequest<T, R>(
   const payload = await json(answer);
   if (!answer.ok) {
     if (sessionGone(answer.status, payload)) {
-      for (const listener of [...expiryListeners]) listener();
+      for (const listener of expiryListeners) listener();
     }
     return { ok: false, reason: refusal(answer.status, payload) };
   }

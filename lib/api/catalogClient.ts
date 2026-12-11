@@ -63,47 +63,60 @@ function realSleep(ms: number): Promise<void> {
 }
 
 /**
- * Runs one read of the catalog API with the budget of FC 101 T1.1: an origin outside
- * `isAllowedApiBase` is never asked, a failure that may pass is tried again after 2, 4 and 8 s,
- * and anything else, or the last failure, stops the build.
+ * One attempt of a read and, when FC 101 T1.1 allows it, the next one after its wait: a failure
+ * that may pass is tried again after 2, 4 and 8 s; anything else, or the last failure, stops.
  */
-async function withRetries<T>(
+async function attemptRead<T>(
+  what: string,
+  read: () => Promise<T>,
+  { sleep = realSleep, onWait }: RetryOptions,
+  attempt: number
+): Promise<T> {
+  let failure: unknown;
+  try {
+    return await read();
+  } catch (error) {
+    failure = error;
+  }
+  const verdict = decideCatalogAttempt(
+    true,
+    isPassing(failure),
+    attempt < CATALOG_MAX_ATTEMPTS
+  );
+  const reason = (failure as Error).message;
+  if (verdict === 'CATALOG_RETRIES_EXHAUSTED') {
+    throw new Error(
+      `CATALOG_RETRIES_EXHAUSTED: ${reason} (${CATALOG_MAX_ATTEMPTS} attempts)`
+    );
+  }
+  if (verdict !== 'CATALOG_RETRY_WAIT') throw failure;
+  const wait = CATALOG_WAITS_MS[attempt - 1];
+  onWait?.(
+    `${what}: ${reason}; attempt ${attempt + 1} of ${CATALOG_MAX_ATTEMPTS} in ${wait / 1000} s`
+  );
+  await sleep(wait);
+  return attemptRead(what, read, { sleep, onWait }, attempt + 1);
+}
+
+/**
+ * Runs one read of the catalog API with the budget of FC 101 T1.1: an origin outside
+ * `isAllowedApiBase` is never asked; the attempts follow {@link attemptRead}.
+ */
+function withRetries<T>(
   base: string,
   what: string,
   read: () => Promise<T>,
-  { sleep = realSleep, onWait }: RetryOptions
+  retry: RetryOptions
 ): Promise<T> {
   const origin = decideCatalogAttempt(isAllowedApiBase(base), true, true);
   if (origin === 'CATALOG_ORIGIN_FORBIDDEN') {
-    throw new Error(
-      `CATALOG_ORIGIN_FORBIDDEN: ${base} is not an allowed API origin`
+    return Promise.reject(
+      new Error(
+        `CATALOG_ORIGIN_FORBIDDEN: ${base} is not an allowed API origin`
+      )
     );
   }
-  for (let attempt = 1; ; attempt++) {
-    let failure: unknown;
-    try {
-      return await read();
-    } catch (error) {
-      failure = error;
-    }
-    const verdict = decideCatalogAttempt(
-      true,
-      isPassing(failure),
-      attempt < CATALOG_MAX_ATTEMPTS
-    );
-    const reason = (failure as Error).message;
-    if (verdict === 'CATALOG_RETRIES_EXHAUSTED') {
-      throw new Error(
-        `CATALOG_RETRIES_EXHAUSTED: ${reason} (${CATALOG_MAX_ATTEMPTS} attempts)`
-      );
-    }
-    if (verdict !== 'CATALOG_RETRY_WAIT') throw failure;
-    const wait = CATALOG_WAITS_MS[attempt - 1];
-    onWait?.(
-      `${what}: ${reason}; attempt ${attempt + 1} of ${CATALOG_MAX_ATTEMPTS} in ${wait / 1000} s`
-    );
-    await sleep(wait);
-  }
+  return attemptRead(what, read, retry, 1);
 }
 
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
