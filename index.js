@@ -104753,7 +104753,7 @@ var ROUTE_CONTRACTS = [
   {
     method: "POST",
     path: "/v1/admin/users",
-    summary: "Brings a person into the staff with its roles and a 15-minute link, no password (audited)",
+    summary: "Brings a person into the staff with its roles and a 24-hour invitation, no password (audited)",
     permission: "sellers:manage",
     request: { headers: mutationHeaders, body: staffCreateRequestSchema },
     responses: {
@@ -104779,6 +104779,21 @@ var ROUTE_CONTRACTS = [
       400: problemSchema,
       404: problemSchema,
       422: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  // FC 100 O1, T1.4: a new invitation for an account of the staff that has not finished joining.
+  {
+    method: "POST",
+    path: "/v1/admin/users/:id/resend-invite",
+    summary: "Resends the 24-hour invitation of an account of the staff that has not finished joining, spending the earlier links (audited)",
+    permission: "sellers:manage",
+    request: { params: adminUserParams, headers: mutationHeaders },
+    responses: {
+      200: adminUserSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -114162,6 +114177,11 @@ function decideStaffMutation(inputs) {
   if (!inputs.rolePermitted) return "TARGET_ROLE_FORBIDDEN_403";
   return inputs.valid ? "MUTATION_PERMITTED_200" : "VALIDATION_OR_2FA_FAILED_400";
 }
+function decideResendInvite(inputs) {
+  if (!inputs.staff) return "STAFF_NOT_ELIGIBLE";
+  if (!inputs.active) return "STAFF_INACTIVE";
+  return inputs.pending ? "STAFF_INVITE_RESENT" : "STAFF_ALREADY_ONBOARDED";
+}
 function decideRoleMutation(inputs) {
   if (!inputs.authorized) return "OWNER_ONLY_FORBIDDEN_403";
   if (!inputs.notSystem) return "SYSTEM_ROLE_PROTECTED_403";
@@ -115005,13 +115025,34 @@ var import_node_crypto16 = require("node:crypto");
 // src/services/passwordResets.ts
 var import_node_crypto15 = require("node:crypto");
 var RESET_TTL_MS = 15 * 6e4;
-async function openReset(tx, userId, now) {
+var INVITE_TTL_MS = 24 * 60 * 6e4;
+async function openReset(tx, userId, now, ttlMs = RESET_TTL_MS) {
   const token = (0, import_node_crypto15.randomBytes)(32).toString("hex");
   await tx.query(
     "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
-    [userId, tokenHash2(token), new Date(now.getTime() + RESET_TTL_MS)]
+    [userId, tokenHash2(token), new Date(now.getTime() + ttlMs)]
   );
   return token;
+}
+async function mailStaffInvite(tx, input2) {
+  const token = await openReset(tx, input2.userId, input2.now, INVITE_TTL_MS);
+  await enqueueMail(tx, {
+    type: "STAFF_INVITED",
+    userId: input2.userId,
+    token: encryptTotpSecret(
+      input2.totpKey,
+      input2.userId,
+      Buffer.from(token, "utf8")
+    ),
+    roles: input2.roles.filter((role) => role !== "customer"),
+    existing: input2.existing
+  });
+}
+async function spendOpenLinks(tx, userId, now) {
+  await tx.query(
+    "UPDATE password_reset_tokens SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL",
+    [now, userId]
+  );
 }
 async function mailResetLink(tx, userId, totpKey, now) {
   const token = await openReset(tx, userId, now);
@@ -115175,7 +115216,13 @@ async function createStaff(tx, input2, actor) {
   await tx.query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?", [
     wanted.map((role) => [id, role])
   ]);
-  await mailResetLink(tx, id, input2.totpKey, input2.now);
+  await mailStaffInvite(tx, {
+    userId: id,
+    roles: wanted,
+    existing: Boolean(existing),
+    totpKey: input2.totpKey,
+    now: input2.now
+  });
   await recordAudit(tx, {
     userId: actor.userId,
     action: "STAFF_CREATED",
@@ -115241,6 +115288,59 @@ async function updateStaff(tx, input2, actor) {
   });
   return after;
 }
+async function resendStaffInvite(tx, input2, actor) {
+  const asOwner = actor.roles.includes("owner");
+  const privileged = asOwner || actor.roles.includes("admin");
+  const verdict = decideStaffMutation({
+    privileged,
+    rolePermitted: true,
+    valid: actor.totpEnabled
+  });
+  if (verdict !== "MUTATION_PERMITTED_200") return refusalOf8(verdict, asOwner);
+  const held = await lockedRoles(tx, input2.id);
+  if (held.length === 0) return "USER_NOT_FOUND";
+  if (held.includes("owner")) return "OWNER_IMMUTABLE";
+  if (!asOwner) {
+    const own2 = await checkRoles(
+      tx,
+      held.filter((role) => role !== "customer"),
+      actor
+    );
+    if (!own2.permitted) return "ADMIN_CANNOT_ELEVATE_ADMIN";
+  }
+  const account = await accountOf(tx, input2.id);
+  const gate = decideResendInvite({
+    staff: isStaff(held),
+    active: account.isActive,
+    pending: !account.totpEnabled
+  });
+  if (gate !== "STAFF_INVITE_RESENT") return gate;
+  await spendOpenLinks(tx, input2.id, input2.now);
+  await mailStaffInvite(tx, {
+    userId: input2.id,
+    roles: held,
+    existing: await hadPassword(tx, input2.id),
+    totpKey: input2.totpKey,
+    now: input2.now
+  });
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "STAFF_INVITE_RESENT",
+    entityType: "users",
+    entityId: input2.id,
+    before: null,
+    after: { roles: held, earlierLinksSpent: true },
+    ip: actor.ip
+  });
+  return account;
+}
+async function hadPassword(tx, userId) {
+  const [row5] = await tx.query(
+    "SELECT (SELECT COUNT(*) FROM audit_log WHERE action = 'PASSWORD_RESET' AND entity_type = 'users' AND entity_id = ?) AS resets, (SELECT JSON_VALUE(after_state, '$.created') FROM audit_log WHERE action = 'STAFF_CREATED' AND entity_type = 'users' AND entity_id = ? ORDER BY id DESC LIMIT 1) AS created",
+    [userId, userId]
+  );
+  return Number(row5?.resets ?? 0) > 0 || row5?.created === "false";
+}
 
 // src/routes/staffUsers.ts
 var REFUSALS6 = {
@@ -115260,7 +115360,10 @@ var REFUSALS6 = {
   ],
   USER_NOT_FOUND: [404, "Not found"],
   ROLE_NOT_FOUND: [422, "Unknown or retired role"],
-  STAFF_ALREADY_EXISTS: [409, "Already part of the staff"]
+  STAFF_ALREADY_EXISTS: [409, "Already part of the staff"],
+  STAFF_NOT_ELIGIBLE: [409, "That account is not part of the staff"],
+  STAFF_INACTIVE: [409, "Switch the account on before inviting it again"],
+  STAFF_ALREADY_ONBOARDED: [409, "That person already finished joining"]
 };
 function actorOf3(request2) {
   const user = request2.user;
@@ -115346,6 +115449,33 @@ function registerStaffUserRoutes(app, deps) {
         false
       )
     );
+  });
+  app.post("/v1/admin/users/:id/resend-invite", async (request2, reply) => {
+    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+    if (key.code !== "IDEMP_KEY_ACCEPTED") {
+      return refuse(reply, 400, "Idempotency-Key required", key.code);
+    }
+    const params = adminUserParams.safeParse(request2.params);
+    if (!params.success) {
+      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
+    }
+    const { totpKey } = deps.auth;
+    const sent = await runOnce(
+      deps,
+      request2,
+      reply,
+      key.key,
+      async (tx) => answerOf2(
+        await resendStaffInvite(
+          tx,
+          { id: params.data.id, totpKey, now: deps.now() },
+          actorOf3(request2)
+        ),
+        false
+      )
+    );
+    request2.outboxQueued = reply.statusCode === 200;
+    return sent;
   });
 }
 
@@ -132879,6 +133009,68 @@ function resetLink(siteUrl, token, locale) {
   const area = locale === "en" ? "/en/account/" : "/cuenta/";
   return `${siteUrl}${area}?action=reset-password&token=${token}`;
 }
+var ROLE_NAMES_EN = {
+  admin: "Administrator",
+  staff_orders: "Seller",
+  staff_catalog: "Staff \xB7 Catalog"
+};
+function staffInviteCopy(link, roles, existing, locale) {
+  const named = roles.join(", ");
+  if (locale === "en") {
+    return {
+      subject: "You were invited to the Y\u0112KORA staff",
+      content: {
+        heading: "Welcome to the Y\u0112KORA staff",
+        paragraphs: [
+          `The Y\u0112KORA store invited you to its staff with the role of ${named}.`,
+          existing ? "You already have an account: sign in with your e-mail and your usual password. If you would rather choose a new one, open the link; it expires in 24 hours and works once." : "To come in, open the link and choose your password. It expires in 24 hours and works once.",
+          "When you sign in, the store will ask you to turn on two-step verification with an authenticator app on your phone."
+        ],
+        button: {
+          label: existing ? "Choose a new password" : "Choose my password",
+          url: link
+        },
+        notice: `If you did not expect this invitation, do not open the link and write to ${SUPPORT_EMAIL2}.`
+      }
+    };
+  }
+  return {
+    subject: "Te invitaron al personal de Y\u0112KORA",
+    content: {
+      heading: "Te damos la bienvenida al personal de Y\u0112KORA",
+      paragraphs: [
+        `La tienda Y\u0112KORA te invit\xF3 a su personal con el rol de ${named}.`,
+        existing ? "Ya tienes cuenta: entra con tu correo y tu contrase\xF1a de siempre. Si prefieres elegir una nueva, abre el enlace; vence en 24 horas y sirve una sola vez." : "Para entrar, abre el enlace y elige tu contrase\xF1a. Vence en 24 horas y sirve una sola vez.",
+        "Al entrar, la tienda te pedir\xE1 activar la verificaci\xF3n en dos pasos con una app de autenticaci\xF3n en tu celular."
+      ],
+      button: {
+        label: existing ? "Elegir una contrase\xF1a nueva" : "Elegir mi contrase\xF1a",
+        url: link
+      },
+      notice: `Si no esperabas esta invitaci\xF3n, no abras el enlace y escr\xEDbenos a ${SUPPORT_EMAIL2}.`
+    }
+  };
+}
+async function staffInviteOf(db, keys, event, locale) {
+  const token = decryptTotpSecret(
+    keys.totpKey,
+    event.userId,
+    event.token
+  ).toString("utf8");
+  const rows = event.roles.length ? await db.query(
+    "SELECT id, name FROM roles WHERE id IN (?) ORDER BY id",
+    [event.roles]
+  ) : [];
+  const names = rows.map(
+    (row5) => locale === "en" ? ROLE_NAMES_EN[row5.id] ?? row5.name : row5.name
+  );
+  return staffInviteCopy(
+    `${resetLink(keys.siteUrl, token, locale)}&invite=1`,
+    names,
+    event.existing,
+    locale
+  );
+}
 var COPY = {
   SIGN_IN_CODE: {
     "es-MX": (code2) => ({
@@ -133732,7 +133924,7 @@ async function render(db, keys, row5, now) {
     [event.userId]
   );
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const { subject, content } = copyOf(keys, event, locale);
+  const { subject, content } = event.type === "STAFF_INVITED" ? await staffInviteOf(db, keys, event, locale) : copyOf(keys, event, locale);
   const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text4);
   return { to, subject, text: text4, html };
@@ -135023,7 +135215,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "ac94bd2ed8cc265ced5fb37e4c40bffbdb0475a2" : void 0;
+var sha = true ? "5701e3ae1bf346572f2d9f2d060a69b38f45b9fa" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
