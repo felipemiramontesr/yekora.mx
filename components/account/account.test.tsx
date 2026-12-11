@@ -54,6 +54,8 @@ import {
 } from '@/lib/api/operationsClient';
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
+import { sessionRequest } from '@/lib/api/http';
+import { z } from 'zod';
 import { AccountView } from '../views/AccountView';
 import { AccountApp } from './AccountApp';
 import { RegisterForm } from './AccountForms';
@@ -299,6 +301,14 @@ const press = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name }));
 
 beforeEach(() => {
+  // Every client is mocked or, for a console these suites do not drive, kept off the network:
+  // the production API would answer 401 without a cookie and put the person out (FC 101).
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new TypeError('The network is off in these tests.');
+    })
+  );
   globalThis.history.replaceState(null, '', '/cuenta/');
   api.me.mockResolvedValue(no('SESSION_INVALID_OR_EXPIRED'));
   api.listOrders.mockResolvedValue(
@@ -312,6 +322,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('account area · session mark (FC 053 T1.1, T2.1)', () => {
@@ -2636,5 +2647,153 @@ describe('invoicing in the area (FC 077 F4)', () => {
     expect(
       screen.getByRole('button', { name: account.invoicing.askForBuyer })
     ).toBeTruthy();
+  });
+});
+
+describe('account area · a session that ends (FC 101 F1, T1.2, T2.3)', () => {
+  const KEY = 'yekora_session_first_name_v1';
+
+  /** A request of a console that meets the API saying the session is gone. */
+  const expireRequest = () =>
+    sessionRequest(
+      async () =>
+        Response.json(
+          { detail: 'SESSION_INVALID_OR_EXPIRED' },
+          { status: 401 }
+        ),
+      '/v1/account/addresses',
+      { method: 'GET', headers: {} },
+      1_000,
+      z.object({}),
+      () => 'SESSION_INVALID_OR_EXPIRED'
+    );
+  const expire = () =>
+    act(async () => {
+      await expireRequest();
+    });
+
+  /** Signs Ana in on «Datos y domicilios». */
+  async function insideData() {
+    api.me.mockResolvedValue(ok(BUYER));
+    data.list.mockResolvedValue(ok({ items: [], max: 5 }));
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    renderApp();
+    await screen.findByRole('form', { name: account.data.profile.title });
+  }
+
+  /** Moves the clock past the minute a confirmed session is trusted. */
+  const aMinuteLater = () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+  };
+
+  /** The tab comes back into view, or only changes while still hidden. */
+  const backToTab = (state: 'visible' | 'hidden' = 'visible') =>
+    act(async () => {
+      Object.defineProperty(globalThis.document, 'visibilityState', {
+        configurable: true,
+        value: state,
+      });
+      globalThis.document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(globalThis.document, 'visibilityState');
+  });
+
+  it('SESSION_EVICTED_WITH_NOTICE · puts out a person whose session ended inside a console', async () => {
+    await insideData();
+    expect(localStorage.getItem(KEY)).toBe('Ana');
+    await expire();
+    expect(screen.getByRole('alert').textContent).toBe(
+      account.sessionExpired.notice
+    );
+    expect(globalThis.location.pathname).toBe('/cuenta/');
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(
+      screen.queryByRole('form', { name: account.data.profile.title })
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: account.signIn.title })
+    ).toBeTruthy();
+    // Back never brings the inside page again without a session.
+    globalThis.history.pushState(null, '', '/cuenta/datos/');
+    act(() => {
+      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(globalThis.location.pathname).toBe('/cuenta/');
+    press(account.sessionExpired.dismiss);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('SIGNIN_QUIET_REDIRECT · clears a session left by an earlier visit in silence, out of the inside page', async () => {
+    localStorage.setItem(KEY, 'Ana');
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    renderApp();
+    await waitFor(() => expect(globalThis.location.pathname).toBe('/cuenta/'));
+    expect(localStorage.getItem(KEY)).toBeNull();
+    // A refusal met before any session was confirmed says nothing either.
+    await expire();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: account.signIn.title })
+    ).toBeTruthy();
+  });
+
+  it('SESSION_KEEP_CURRENT · asks again after a minute away, and keeps the session on any other refusal', async () => {
+    await insideData();
+    // «Datos y domicilios» asks who is signed in for the header too; count from here.
+    await waitFor(() => expect(api.me).toHaveBeenCalledTimes(2));
+    await backToTab();
+    expect(api.me).toHaveBeenCalledTimes(2);
+    aMinuteLater();
+    await backToTab('hidden');
+    expect(api.me).toHaveBeenCalledTimes(2);
+    api.me.mockResolvedValueOnce(no('offline'));
+    await backToTab();
+    expect(api.me).toHaveBeenCalledTimes(3);
+    expect(
+      screen.getByRole('form', { name: account.data.profile.title })
+    ).toBeTruthy();
+    api.me.mockResolvedValueOnce(ok(BUYER));
+    await backToTab();
+    expect(api.me).toHaveBeenCalledTimes(4);
+    // Confirmed again: within the minute nothing is asked.
+    await backToTab();
+    expect(api.me).toHaveBeenCalledTimes(4);
+  });
+
+  it('puts the person out when the session ended while the tab was away', async () => {
+    await insideData();
+    aMinuteLater();
+    api.me.mockImplementationOnce(async () => {
+      await expireRequest();
+      return no('SESSION_INVALID_OR_EXPIRED');
+    });
+    await backToTab();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        account.sessionExpired.notice
+      )
+    );
+  });
+
+  it('keeps the session when asking again after a change fails for another reason', async () => {
+    await insideData();
+    data.profile.mockResolvedValue(ok({ fullName: 'Ana P. Flores' }));
+    api.me.mockResolvedValue(no('offline'));
+    const form = screen.getByRole('form', { name: account.data.profile.title });
+    fireEvent.change(within(form).getByLabelText(account.data.profile.phone), {
+      target: { value: '4929421780' },
+    });
+    const before = api.me.mock.calls.length;
+    fireEvent.submit(form);
+    expect(await screen.findByText(account.data.profile.saved)).toBeTruthy();
+    await waitFor(() =>
+      expect(api.me.mock.calls.length).toBeGreaterThan(before)
+    );
+    expect(screen.getByText('Hola, Ana Flores')).toBeTruthy();
   });
 });

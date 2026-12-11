@@ -63,6 +63,35 @@ export function json(answer: Response): Promise<unknown> {
   return answer.json().catch(() => undefined);
 }
 
+/** Who hears that the API said the session is gone (FC 101 T2.1). */
+const expiryListeners = new Set<() => void>();
+
+/**
+ * Listens for the API saying that the session is gone: a `401` whose `detail` is
+ * `SESSION_INVALID_OR_EXPIRED`, from any request of {@link sessionRequest} (FC 101 F1). The account
+ * area listens, so a console that meets it puts the person out instead of saying it in place.
+ * The sign-out, «forget this device» and the checkout, which a guest also uses, send their own
+ * requests and never call it (FC 101 O1).
+ *
+ * @param listener - Called once for each such answer.
+ * @returns Stops listening.
+ */
+export function onSessionExpired(listener: () => void): () => void {
+  expiryListeners.add(listener);
+  return () => {
+    expiryListeners.delete(listener);
+  };
+}
+
+/** Whether an answer says the session is gone: only that 401, never another code or status. */
+function sessionGone(status: number, payload: unknown): boolean {
+  return (
+    status === 401 &&
+    (payload as { detail?: unknown } | undefined)?.detail ===
+      'SESSION_INVALID_OR_EXPIRED'
+  );
+}
+
 /** A JSON answer within its contract, or why there is none. */
 type ApiResult<T, R> =
   { ok: true; data: T } | { ok: false; reason: R | TransportFailure };
@@ -107,7 +136,12 @@ export async function sessionRequest<T, R>(
   );
   if (typeof answer === 'string') return { ok: false, reason: answer };
   const payload = await json(answer);
-  if (!answer.ok) return { ok: false, reason: refusal(answer.status, payload) };
+  if (!answer.ok) {
+    if (sessionGone(answer.status, payload)) {
+      for (const listener of [...expiryListeners]) listener();
+    }
+    return { ok: false, reason: refusal(answer.status, payload) };
+  }
   const parsed = schema.safeParse(payload);
   return parsed.success
     ? { ok: true, data: parsed.data }

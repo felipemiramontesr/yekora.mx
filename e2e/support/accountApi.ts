@@ -581,6 +581,20 @@ const withCors = (answer: (route: Route) => Promise<void>) => (route: Route) =>
 const problem = (route: Route, status: number, detail: string) =>
   json(route, status, { type: 'about:blank', title: detail, status, detail });
 
+/**
+ * Ends the session from here on (FC 101 F1): every later request to the API answers
+ * `401 SESSION_INVALID_OR_EXPIRED`, as the API does once a session expired or was revoked. It is
+ * registered after {@link mockAccountApi}, so it answers first.
+ *
+ * @param page - The page whose session ends.
+ */
+export async function expireE2eSession(page: Page) {
+  await page.route(
+    'https://apiv1.yekora.mx/v1/**',
+    withCors((route) => problem(route, 401, 'SESSION_INVALID_OR_EXPIRED'))
+  );
+}
+
 /** The paths of the wishlist and the stock alerts (FC 093). */
 const ENGAGEMENT_PATH =
   /^\/v1\/account\/(?:wishlist|stock-alerts)(?:\/[a-z0-9-]+)?$/;

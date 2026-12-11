@@ -13,7 +13,12 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { fetchCatalog, isAllowedApiBase } from '@/lib/api/catalogClient';
+import {
+  fetchCatalog,
+  isAllowedApiBase,
+  type RetryOptions,
+  warmCatalogApi,
+} from '@/lib/api/catalogClient';
 import {
   EMPTY_SNAPSHOT,
   parseSnapshot,
@@ -44,9 +49,14 @@ async function readSnapshot(): Promise<{
         'CATALOG_API_URL must be https (http only on localhost).'
       );
     }
+    // FC 101 F0: the API on Hostinger may be asleep; wake it first and say each wait.
+    const retry: RetryOptions = {
+      onWait: (line) => console.log(`[WAIT] catalog snapshot: ${line}`),
+    };
+    await warmCatalogApi(api, fetch, retry);
     const [es, en] = await Promise.all([
-      fetchCatalog(api, 'es-MX'),
-      fetchCatalog(api, 'en'),
+      fetchCatalog(api, 'es-MX', fetch, retry),
+      fetchCatalog(api, 'en', fetch, retry),
     ]);
     return { snapshot: snapshotFrom(es, en), source: `API ${api}` };
   }

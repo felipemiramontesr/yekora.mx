@@ -2,7 +2,13 @@
 
 import { resetEngagement } from '@/lib/account/engagementStore';
 import dynamic from 'next/dynamic';
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
   type AccountView,
@@ -24,6 +30,11 @@ import {
   subscribeSessionHint,
 } from '@/lib/account/sessionHint';
 import { me } from '@/lib/api/accountClient';
+import { onSessionExpired } from '@/lib/api/http';
+import {
+  decideSessionEviction,
+  SESSION_RECHECK_MS,
+} from '@/lib/account/sessionEvictionGate';
 import {
   pendingReturnOf,
   rememberAlertConfirmation,
@@ -50,6 +61,7 @@ import { AccountPaymentMethods } from './AccountPaymentMethods';
 import { AccountProfileAddresses } from './AccountProfileAddresses';
 import { SessionSkeleton } from './SessionSkeleton';
 import { AccountFiscalProfile } from './AccountFiscalProfile';
+import { ActionNotice } from '../ui/ActionNotice';
 import { Breadcrumbs } from '../ui/Breadcrumbs';
 import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
@@ -306,7 +318,13 @@ interface AccountAppProps {
 
 /** Where the person stands in the area. */
 type Stage =
-  | { kind: 'signIn'; email: string; notice: string | null }
+  | {
+      kind: 'signIn';
+      email: string;
+      notice: string | null;
+      /** The session ended while this tab used it (FC 101 T1.2): say so above the form. */
+      evicted?: boolean;
+    }
   | { kind: 'register' }
   | { kind: 'forgot'; email: string; notice?: string }
   | { kind: 'reset'; token: string; invite: boolean }
@@ -400,6 +418,69 @@ export function AccountApp({
     tab: 'orders',
     orderNumber: null,
   });
+  // FC 101 F1: the stage as the listeners outside render see it, and when the API last confirmed
+  // the session, so a return to the tab after a while asks again.
+  const stageRef = useRef<Stage>(stage);
+  const confirmedAt = useRef(0);
+  useEffect(() => {
+    stageRef.current = stage;
+  }, [stage]);
+
+  /** Leaves any address inside the area for the area itself, which then shows the sign-in form. */
+  const leaveInside = useCallback(() => {
+    if (globalThis.location.pathname === area) return;
+    globalThis.history.replaceState(null, '', area);
+    setView(parseAccountPath(area, area));
+  }, [area]);
+
+  /**
+   * Puts the person out (FC 101 T1.2, `SESSION_EVICTED_WITH_NOTICE`): the session ended while
+   * this tab used it. The console goes away at once, the address leaves the inside of the area,
+   * the hint, the cache and the saved lists are erased (the header and other tabs follow) and a
+   * notice says what happened and that the last change may need repeating.
+   */
+  const evict = useCallback(() => {
+    leaveInside();
+    setCached(null);
+    setStage({ kind: 'signIn', email: '', notice: null, evicted: true });
+    resetEngagement();
+    clearSessionFirstName();
+  }, [leaveInside]);
+
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        const verdict = decideSessionEviction(
+          true,
+          stageRef.current.kind === 'signedIn'
+        );
+        // Before a session is confirmed only `me()` meets this, and loadSession takes that quiet way.
+        if (verdict === 'SESSION_EVICTED_WITH_NOTICE') evict();
+      }),
+    [evict]
+  );
+
+  /**
+   * Asks the API again whether the session lives, when it was last confirmed more than
+   * {@link SESSION_RECHECK_MS} ago (FC 101 F1). A session that ended reaches
+   * {@link onSessionExpired} and puts the person out; any other answer keeps what is open.
+   */
+  const recheck = useCallback(() => {
+    if (stageRef.current.kind !== 'signedIn') return;
+    if (Date.now() - confirmedAt.current <= SESSION_RECHECK_MS) return;
+    void me().then((result) => {
+      if (result.ok) confirmedAt.current = Date.now();
+    });
+  }, []);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (globalThis.document.visibilityState === 'visible') recheck();
+    };
+    globalThis.document.addEventListener('visibilitychange', onVisible);
+    return () =>
+      globalThis.document.removeEventListener('visibilitychange', onVisible);
+  }, [recheck]);
 
   /**
    * Asks the API who is signed in. The first check runs behind the form: when it finds no
@@ -414,14 +495,25 @@ export function AccountApp({
         const firstName = firstNameOf(result.data.fullName);
         saveSessionFirstName(firstName);
         saveSessionCache(result.data, firstName);
+        confirmedAt.current = Date.now();
         setStage({ kind: 'signedIn', user: result.data });
         return;
       }
-      // Signed out is the usual answer; anything else is worth saying.
-      const quiet = result.reason === 'SESSION_INVALID_OR_EXPIRED';
+      // FC 101 T1.2: one way for each answer. A session this tab held is put out by the listener
+      // of onSessionExpired; another refusal keeps it.
+      const verdict = decideSessionEviction(
+        result.reason === 'SESSION_INVALID_OR_EXPIRED',
+        stageRef.current.kind === 'signedIn'
+      );
+      if (stageRef.current.kind === 'signedIn') return;
+      // Signed out is the usual answer, cleared once and in silence, outside the area's inside
+      // pages; anything else is worth saying.
+      const quiet = verdict === 'SIGNIN_QUIET_REDIRECT';
       if (quiet) {
         clearSessionFirstName();
         resetEngagement();
+        setCached(null);
+        leaveInside();
       }
       const next = signedOut(
         quiet ? null : failureText(messages, result.reason)
@@ -430,7 +522,7 @@ export function AccountApp({
         behindForm && current.kind !== 'signIn' ? current : next
       );
     },
-    [messages]
+    [messages, leaveInside]
   );
 
   useEffect(() => {
@@ -448,6 +540,14 @@ export function AccountApp({
       }
     };
     read();
+    // FC 101 F1: Back and Forward never bring an inside page back without a confirmed session.
+    // It only leaves the inside page: the form the visitor is in stays, as for any address that
+    // is not one of the header's two intentions (FC 056).
+    const onHistory = () => {
+      const inside = globalThis.location.pathname !== area;
+      if (inside && stageRef.current.kind !== 'signedIn') leaveInside();
+      else read();
+    };
     // FC 042: a mailed reset link opens the new-password form. Its token leaves the address bar
     // at once, so it stays out of the history, of a shared screen and of any Referer.
     const token = resetTokenOf(globalThis.location.search);
@@ -468,7 +568,7 @@ export function AccountApp({
       globalThis.history.replaceState(null, '', area);
       setStage({ kind: 'reset', token, invite });
     }
-    globalThis.addEventListener('popstate', read);
+    globalThis.addEventListener('popstate', onHistory);
     // FC 046: signing out from the header, or from another tab, erases the hint; this area then
     // shows the sign-in form instead of a session that no longer exists.
     const unsubscribe = subscribeSessionHint(() => {
@@ -480,10 +580,10 @@ export function AccountApp({
       }
     });
     return () => {
-      globalThis.removeEventListener('popstate', read);
+      globalThis.removeEventListener('popstate', onHistory);
       unsubscribe();
     };
-  }, [area, loadSession]);
+  }, [area, loadSession, leaveInside]);
 
   // FC 093 T2.4: a visitor who pressed the heart or «Avísame» came here with `?next=` and `action`;
   // once the session opens the action runs, and they return to the product that asked for it.
@@ -502,12 +602,21 @@ export function AccountApp({
   const navigate = (next: AccountView) => {
     globalThis.history.pushState(null, '', accountPath(area, next));
     setView(next);
+    recheck();
   };
 
   return (
     <div className="flex flex-col gap-6">
       {stage.kind === 'signIn' && (
         <>
+          {stage.evicted && (
+            <ActionNotice
+              tone="error"
+              message={messages.sessionExpired.notice}
+              dismissLabel={messages.sessionExpired.dismiss}
+              onDismiss={() => setStage(signedOut())}
+            />
+          )}
           {/* FC 053: with a session hint the form stays out of sight and this grey shape takes
               its place until the API confirms the session (or says there is none). */}
           <SessionSkeleton

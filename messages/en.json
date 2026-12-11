@@ -2584,6 +2584,10 @@
       }
     },
     "sessionLoading": "Confirming your session…",
+    "sessionExpired": {
+      "notice": "Your session ended. Sign in again and repeat your last change if you were editing.",
+      "dismiss": "Close notice"
+    },
     "paymentMethods": {
       "title": "Your saved cards",
       "intro": "You can save one card to pay faster; if you add another, it replaces the previous one. Stripe captures and keeps your card details; YĒKORA never receives them. Here we only show the brand, the last 4 digits and the expiry.",

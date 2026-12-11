@@ -6,17 +6,105 @@
  * API that drifts from its contract fails the build instead of publishing a broken catalog.
  * Native `fetch`, no client library (FC 008). Errors are thrown on purpose: a failed build keeps
  * the previous deploy online, which is safer than shipping an empty or partial catalog.
+ * FC 101 F0: a passing failure (a timeout, the network, 502/503/504) is tried again a few times,
+ * because the API on Hostinger sleeps and may take longer than one request to wake up.
  *
  * @module
  */
 import { z } from 'zod';
 import type { Locale } from '@/app/i18n';
 import { publicReviewSchema } from '@/lib/account/reviewTypes';
+import {
+  CATALOG_MAX_ATTEMPTS,
+  CATALOG_WAITS_MS,
+  decideCatalogAttempt,
+} from '@/lib/catalog/catalogRetryGate';
 
 /** Largest page the API serves (apps/api/src/routes/catalog.ts). */
 const PAGE_SIZE = 48;
-/** Per-request budget; the API answers from MariaDB in milliseconds. */
-const TIMEOUT_MS = 10_000;
+/**
+ * Per-attempt budget. A warm API answers in milliseconds; a sleeping one on Hostinger took more
+ * than 10 s to wake (FC 101), so each attempt waits longer and a few attempts follow.
+ */
+const TIMEOUT_MS = 15_000;
+
+/** The answers of a gateway that may come back by itself: the API is starting or restarting. */
+const PASSING_STATUS = new Set([502, 503, 504]);
+
+/** How the build waits between attempts and says so; injectable for tests. */
+export interface RetryOptions {
+  /** Waits a number of milliseconds; a real timer by default. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Hears each wait, to print it; silent by default. */
+  onWait?: (line: string) => void;
+}
+
+/** A failure that may pass by itself, so another attempt is worth it (FC 101 T1.1 R). */
+class PassingFailure extends Error {}
+
+/**
+ * Whether a failure may pass by itself: ours, an aborted or timed-out request, or the network.
+ * Node's fetch reports the network as a `TypeError`; Bun's, which runs the build, as an `Error`
+ * with a system code such as `ConnectionRefused` or `ECONNRESET`.
+ */
+function isPassing(error: unknown): boolean {
+  if (error instanceof PassingFailure || error instanceof TypeError) {
+    return true;
+  }
+  const { name, code } = error as Error & { code?: unknown };
+  return (
+    name === 'TimeoutError' || name === 'AbortError' || typeof code === 'string'
+  );
+}
+
+/** A real wait of `ms` milliseconds. */
+function realSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Runs one read of the catalog API with the budget of FC 101 T1.1: an origin outside
+ * `isAllowedApiBase` is never asked, a failure that may pass is tried again after 2, 4 and 8 s,
+ * and anything else, or the last failure, stops the build.
+ */
+async function withRetries<T>(
+  base: string,
+  what: string,
+  read: () => Promise<T>,
+  { sleep = realSleep, onWait }: RetryOptions
+): Promise<T> {
+  const origin = decideCatalogAttempt(isAllowedApiBase(base), true, true);
+  if (origin === 'CATALOG_ORIGIN_FORBIDDEN') {
+    throw new Error(
+      `CATALOG_ORIGIN_FORBIDDEN: ${base} is not an allowed API origin`
+    );
+  }
+  for (let attempt = 1; ; attempt++) {
+    let failure: unknown;
+    try {
+      return await read();
+    } catch (error) {
+      failure = error;
+    }
+    const verdict = decideCatalogAttempt(
+      true,
+      isPassing(failure),
+      attempt < CATALOG_MAX_ATTEMPTS
+    );
+    const reason = (failure as Error).message;
+    if (verdict === 'CATALOG_RETRIES_EXHAUSTED') {
+      throw new Error(
+        `CATALOG_RETRIES_EXHAUSTED: ${reason} (${CATALOG_MAX_ATTEMPTS} attempts)`
+      );
+    }
+    if (verdict !== 'CATALOG_RETRY_WAIT') throw failure;
+    const wait = CATALOG_WAITS_MS[attempt - 1];
+    onWait?.(
+      `${what}: ${reason}; attempt ${attempt + 1} of ${CATALOG_MAX_ATTEMPTS} in ${wait / 1000} s`
+    );
+    await sleep(wait);
+  }
+}
 
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
@@ -129,20 +217,76 @@ export function isAllowedApiBase(base: string): boolean {
   );
 }
 
-async function getJson<T>(
+/** Reads one path of the API, validated; a 502, 503 or 504 may pass, any other error does not. */
+function getJson<T>(
   base: string,
   path: string,
   schema: z.ZodType<T>,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  retry: RetryOptions
 ): Promise<T> {
-  const answer = await fetchImpl(new URL(path, base), {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!answer.ok) {
-    throw new Error(`Catalog API answered ${answer.status} for ${path}`);
-  }
-  return schema.parse(await answer.json());
+  return withRetries(
+    base,
+    path,
+    async () => {
+      const answer = await fetchImpl(new URL(path, base), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!answer.ok) {
+        const Failure = PASSING_STATUS.has(answer.status)
+          ? PassingFailure
+          : Error;
+        throw new Failure(`Catalog API answered ${answer.status} for ${path}`);
+      }
+      return schema.parse(await answer.json());
+    },
+    retry
+  );
+}
+
+/**
+ * Waits until the API is awake before the catalog is read (FC 101 F0): `/health` must answer 200
+ * with `status: 'ok'` and `db: 'connected'`. Any other answer, a timeout or the network may pass
+ * and is asked again within the budget; a 4xx, or an origin that is not allowed, stops at once.
+ *
+ * @param base - API origin, e.g. `https://apiv1.yekora.mx`.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @param retry - How to wait and report each wait.
+ * @throws When the API never woke within the budget, or refused for good.
+ */
+export function warmCatalogApi(
+  base: string,
+  fetchImpl: typeof fetch = fetch,
+  retry: RetryOptions = {}
+): Promise<void> {
+  return withRetries(
+    base,
+    '/health',
+    async () => {
+      const answer = await fetchImpl(new URL('/health', base), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (answer.status >= 400 && answer.status < 500) {
+        throw new Error(`Catalog API answered ${answer.status} for /health`);
+      }
+      const health = (await answer.json().catch(() => null)) as {
+        status?: unknown;
+        db?: unknown;
+      } | null;
+      if (
+        answer.status !== 200 ||
+        health?.status !== 'ok' ||
+        health.db !== 'connected'
+      ) {
+        throw new PassingFailure(
+          `API not ready: /health answered ${answer.status} (status ${String(health?.status)}, db ${String(health?.db)})`
+        );
+      }
+    },
+    retry
+  );
 }
 
 /**
@@ -152,13 +296,16 @@ async function getJson<T>(
  * @param base - API origin, e.g. `https://apiv1.yekora.mx`.
  * @param locale - Language of names, descriptions and image alt texts.
  * @param fetchImpl - `fetch`, injectable for tests.
+ * @param retry - How to wait between attempts and report each wait (FC 101 F0).
  * @returns The products and the FIX the API reported.
- * @throws On a non-2xx answer, a timeout or a payload outside the contract.
+ * @throws On a refusal or a payload outside the contract, or a passing failure that outlasted
+ *   every attempt.
  */
 export async function fetchCatalog(
   base: string,
   locale: Locale,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  retry: RetryOptions = {}
 ): Promise<LocaleCatalog> {
   const items: z.infer<typeof itemSchema>[] = [];
   let exchangeRate: ExchangeRate | null = null;
@@ -167,7 +314,8 @@ export async function fetchCatalog(
       base,
       `/v1/catalog?lang=${locale}&page=${page}&pageSize=${PAGE_SIZE}`,
       pageSchema,
-      fetchImpl
+      fetchImpl,
+      retry
     );
     items.push(...answer.items);
     exchangeRate = answer.exchangeRate;
@@ -180,7 +328,8 @@ export async function fetchCatalog(
         base,
         `/v1/catalog/${item.slug}?lang=${locale}`,
         productSchema,
-        fetchImpl
+        fetchImpl,
+        retry
       )
     )
   );

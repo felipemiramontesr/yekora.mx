@@ -2584,6 +2584,10 @@
       }
     },
     "sessionLoading": "Confirmando tu sesión…",
+    "sessionExpired": {
+      "notice": "Tu sesión terminó. Vuelve a entrar y repite el último cambio si estabas editando.",
+      "dismiss": "Cerrar aviso"
+    },
     "paymentMethods": {
       "title": "Tus tarjetas guardadas",
       "intro": "Puedes guardar una tarjeta para pagar más rápido; si agregas otra, reemplaza a la anterior. Tus datos de tarjeta los captura y conserva Stripe; YĒKORA nunca los recibe. Aquí solo mostramos la marca, los últimos 4 dígitos y el vencimiento.",
