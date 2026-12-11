@@ -1,6 +1,6 @@
 'use client';
 
-import { type SubmitEvent, useState } from 'react';
+import { type SubmitEvent, useCallback, useState } from 'react';
 import type { RoleView } from '@/lib/account/staffTypes';
 import {
   createStaffRole,
@@ -8,12 +8,12 @@ import {
   updateStaffRole,
 } from '@/lib/api/staffClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import {
   FIELD,
   failureText,
   givable,
-  type Note,
   type Reach,
   roleInReach,
   type UsersTexts,
@@ -81,8 +81,9 @@ export function AccountRolesPanel({
 }>) {
   const t = texts.rolesTab;
   const { owner, support } = reach;
-  const [note, setNote] = useState<Note>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const close = useCallback(() => setNotice(null), []);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   // The key of a creation that got no answer: a repeat of the same draft reuses it (T0.3).
   const [sent, setSent] = useState<{ draft: Draft; key: string } | null>(null);
@@ -90,19 +91,24 @@ export function AccountRolesPanel({
     TEMPLATES[key].every((permission) => givable(reach, permission))
   );
 
-  /** Runs one write, then reloads the roles and says how it went; answers why it failed, if it did. */
+  /**
+   * Runs one write: the notice says what is under way until the API answers, then confirms it by
+   * the role's name or gives the refusal (FC 100 T1.2). Reloads the roles; answers why it failed.
+   */
   async function run(
     write: () => ReturnType<typeof createStaffRole>,
+    pending: string,
     done: string
   ): Promise<StaffFailure | null> {
     setBusy(true);
+    setNotice({ tone: 'pending', text: pending });
     const result = await write();
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, result.reason) });
       return result.reason;
     }
-    setNote({ kind: 'ok', text: done });
+    setNotice({ tone: 'success', text: done });
     await onChanged();
     return null;
   }
@@ -125,6 +131,7 @@ export function AccountRolesPanel({
           },
           key
         ),
+      t.creating,
       fill(t.created, { name: draft.name.trim() })
     );
     setSent(failure && UNANSWERED.has(failure) ? { draft, key } : null);
@@ -144,12 +151,13 @@ export function AccountRolesPanel({
 
   return (
     <section className="flex flex-col gap-6">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+      {notice && (
+        <ActionNotice
+          tone={notice.tone}
+          message={notice.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={close}
+        />
       )}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -182,7 +190,11 @@ export function AccountRolesPanel({
                       role={role}
                       busy={busy}
                       onChange={(change) =>
-                        run(() => updateStaffRole(role.id, change), t.saved)
+                        run(
+                          () => updateStaffRole(role.id, change),
+                          fill(t.saving, { name: role.name }),
+                          fill(t.saved, { name: role.name })
+                        )
                       }
                     />
                   </td>

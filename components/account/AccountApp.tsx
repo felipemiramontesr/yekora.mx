@@ -309,7 +309,7 @@ type Stage =
   | { kind: 'signIn'; email: string; notice: string | null }
   | { kind: 'register' }
   | { kind: 'forgot'; email: string; notice?: string }
-  | { kind: 'reset'; token: string }
+  | { kind: 'reset'; token: string; invite: boolean }
   | { kind: 'code'; challengeId: string; channel: Channel; email: string }
   | { kind: 'enroll'; challengeId: string }
   | { kind: 'backup'; codes: string[] }
@@ -348,6 +348,17 @@ const RESET_TOKEN = /^[0-9a-f]{64}$/;
 /** Whether the address is a reset link (`?action=reset-password`), with or without a usable token. */
 function resetRequested(search: string): boolean {
   return new URLSearchParams(search).get('action') === 'reset-password';
+}
+
+/**
+ * Whether the reset link is a staff invitation (FC 100 T1.3): the API marks it `invite=1`. It only
+ * changes the words of the page; the token is checked and spent exactly like any other.
+ *
+ * @param search - `location.search`.
+ * @returns True for an invitation.
+ */
+function inviteRequested(search: string): boolean {
+  return new URLSearchParams(search).get('invite') === '1';
 }
 
 /**
@@ -453,8 +464,9 @@ export function AccountApp({
       setCached(readSessionFirstName() === null ? null : readSessionCache());
       void loadSession(true);
     } else {
+      const invite = inviteRequested(globalThis.location.search);
       globalThis.history.replaceState(null, '', area);
-      setStage({ kind: 'reset', token });
+      setStage({ kind: 'reset', token, invite });
     }
     globalThis.addEventListener('popstate', read);
     // FC 046: signing out from the header, or from another tab, erases the hint; this area then
@@ -533,6 +545,7 @@ export function AccountApp({
         <ResetForm
           messages={messages}
           token={stage.token}
+          invite={stage.invite}
           onDone={() => setStage(signedOut(messages.reset.done))}
           onForgot={() => setStage({ kind: 'forgot', email: '' })}
         />

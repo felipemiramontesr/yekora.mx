@@ -131,6 +131,112 @@ function resetLink(siteUrl: string, token: string, locale: MailLocale): string {
   return `${siteUrl}${area}?action=reset-password&token=${token}`;
 }
 
+/** The queued invitation to the staff (FC 100 T0.1). */
+type StaffInviteEvent = Extract<MailEvent, { type: 'STAFF_INVITED' }>;
+
+/**
+ * The English names of the roles the store ships with (FC 100 O10). A role the owner creates has
+ * one name, written by the owner, and the mail shows it as written in both languages.
+ */
+const ROLE_NAMES_EN: Readonly<Record<string, string>> = {
+  admin: 'Administrator',
+  staff_orders: 'Seller',
+  staff_catalog: 'Staff · Catalog',
+};
+
+/**
+ * The words of an invitation to the staff (FC 100 T0.1, O4, O10): the store, the roles by their
+ * visible names, the 24-hour single-use link that opens the welcome page, the second factor the
+ * first sign-in asks for, and whom to tell when the invitation was not expected. A person who
+ * already had a password is told to sign in as usual. Nothing of the owner is named.
+ *
+ * @param link - The invitation link, already carrying `invite=1`.
+ * @param roles - Visible names of the roles given, in the language of the message.
+ * @param existing - Whether the account already had a password.
+ * @param locale - Language of the message.
+ * @returns Subject and content.
+ */
+function staffInviteCopy(
+  link: string,
+  roles: readonly string[],
+  existing: boolean,
+  locale: MailLocale
+): Copy {
+  const named = roles.join(', ');
+  if (locale === 'en') {
+    return {
+      subject: 'You were invited to the YĒKORA staff',
+      content: {
+        heading: 'Welcome to the YĒKORA staff',
+        paragraphs: [
+          `The YĒKORA store invited you to its staff with the role of ${named}.`,
+          existing
+            ? 'You already have an account: sign in with your e-mail and your usual password. If you would rather choose a new one, open the link; it expires in 24 hours and works once.'
+            : 'To come in, open the link and choose your password. It expires in 24 hours and works once.',
+          'When you sign in, the store will ask you to turn on two-step verification with an authenticator app on your phone.',
+        ],
+        button: {
+          label: existing ? 'Choose a new password' : 'Choose my password',
+          url: link,
+        },
+        notice: `If you did not expect this invitation, do not open the link and write to ${SUPPORT_EMAIL}.`,
+      },
+    };
+  }
+  return {
+    subject: 'Te invitaron al personal de YĒKORA',
+    content: {
+      heading: 'Te damos la bienvenida al personal de YĒKORA',
+      paragraphs: [
+        `La tienda YĒKORA te invitó a su personal con el rol de ${named}.`,
+        existing
+          ? 'Ya tienes cuenta: entra con tu correo y tu contraseña de siempre. Si prefieres elegir una nueva, abre el enlace; vence en 24 horas y sirve una sola vez.'
+          : 'Para entrar, abre el enlace y elige tu contraseña. Vence en 24 horas y sirve una sola vez.',
+        'Al entrar, la tienda te pedirá activar la verificación en dos pasos con una app de autenticación en tu celular.',
+      ],
+      button: {
+        label: existing
+          ? 'Elegir una contraseña nueva'
+          : 'Elegir mi contraseña',
+        url: link,
+      },
+      notice: `Si no esperabas esta invitación, no abras el enlace y escríbenos a ${SUPPORT_EMAIL}.`,
+    },
+  };
+}
+
+/**
+ * The invitation of one account (FC 100 T0.1): the token is decrypted here, in memory, and the
+ * roles are named as the panel names them, in the language of the message.
+ */
+async function staffInviteOf(
+  db: Db,
+  keys: { totpKey: Buffer; siteUrl: string },
+  event: StaffInviteEvent,
+  locale: MailLocale
+): Promise<Copy> {
+  const token = decryptTotpSecret(
+    keys.totpKey,
+    event.userId,
+    event.token
+  ).toString('utf8');
+  const rows = event.roles.length
+    ? await db.query<{ id: string; name: string }>(
+        'SELECT id, name FROM roles WHERE id IN (?) ORDER BY id',
+        [event.roles]
+      )
+    : [];
+  const names = rows.map((row) =>
+    locale === 'en' ? (ROLE_NAMES_EN[row.id] ?? row.name) : row.name
+  );
+  return staffInviteCopy(
+    `${resetLink(keys.siteUrl, token, locale)}&invite=1`,
+    names,
+    event.existing,
+    locale
+  );
+}
+
 /** The subject and the content of one identity message, in one language (FC 065 T1.1, T2.2). */
 interface Copy {
   subject: string;
@@ -426,7 +532,11 @@ function copyOf(
   keys: { totpKey: Buffer; siteUrl: string },
   event: Exclude<
     MailEvent,
-    OrderEvent | InvoiceEvent | CancellationEvent | StockAlertEvent
+    | OrderEvent
+    | InvoiceEvent
+    | CancellationEvent
+    | StockAlertEvent
+    | StaffInviteEvent
   >,
   locale: MailLocale
 ): Copy {
@@ -1197,7 +1307,10 @@ async function render(
     [event.userId]
   );
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const { subject, content } = copyOf(keys, event, locale);
+  const { subject, content } =
+    event.type === 'STAFF_INVITED'
+      ? await staffInviteOf(db, keys, event, locale)
+      : copyOf(keys, event, locale);
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
   return { to, subject, text, html };

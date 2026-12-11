@@ -42,6 +42,9 @@ const CODES = [
   'USER_NOT_FOUND',
   'ROLE_NOT_FOUND',
   'STAFF_ALREADY_EXISTS',
+  'STAFF_NOT_ELIGIBLE',
+  'STAFF_INACTIVE',
+  'STAFF_ALREADY_ONBOARDED',
   'OWNER_ONLY_FORBIDDEN',
   'SYSTEM_ROLE_PROTECTED',
   'ADMIN_SCOPE_FORBIDDEN',
@@ -123,8 +126,9 @@ export function listStaffRoles(fetchImpl: typeof fetch = fetch) {
 }
 
 /**
- * Brings a person into the staff: the API creates or promotes the account and mails it a
- * 15-minute link to choose a password. No password is sent or shown (FC 072 T2.4).
+ * Brings a person into the staff: the API creates or promotes the account and mails it its own
+ * invitation, a 24-hour link to choose a password. No password is sent or shown (FC 072 T2.4,
+ * FC 100 T0.1).
  *
  * @param input - E-mail, name and roles.
  * @param fetchImpl - `fetch`, injectable for tests.
@@ -155,6 +159,25 @@ export function updateStaffUser(
     adminUserSchema,
     'PATCH',
     change,
+    fetchImpl
+  );
+}
+
+/**
+ * Sends a new invitation to an account of the staff that has not finished joining; the API spends
+ * the earlier links (FC 100 O1, T1.4). The write sends an empty object and a fresh
+ * Idempotency-Key.
+ *
+ * @param id - The account.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The account, or why nothing was sent.
+ */
+export function resendStaffInvite(id: string, fetchImpl: typeof fetch = fetch) {
+  return request(
+    `/v1/admin/users/${id}/resend-invite`,
+    adminUserSchema,
+    'POST',
+    {},
     fetchImpl
   );
 }

@@ -94,9 +94,11 @@ const INVENTORY = [
   '│   └── /:id (PATCH)',
   // FC 072: the staff of the panel; FC 079: the owner's recovery of a customer's second factor.
   // Fastify prints the branch where its first route was registered.
+  // FC 100: resend the invitation of an account that has not finished joining.
   '├── /v1/admin/users (GET, HEAD, POST)',
   '│   ├── /recover-2fa (POST)',
   '│   └── /:id (PATCH)',
+  '│       └── /resend-invite (POST)',
   // FC 094: the moderation of the reviews (reviews:moderate).
   '├── /v1/admin/reviews (GET, HEAD)',
   '│   └── /:id/moderate (PATCH)',

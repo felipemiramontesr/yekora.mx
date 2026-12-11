@@ -7,9 +7,11 @@ import {
   inviteStaffUser,
   listStaffRoles,
   listStaffUsers,
+  resendStaffInvite,
   updateStaffUser,
 } from '@/lib/api/staffClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { Account2faRecoveryPanel } from './Account2faRecoveryPanel';
 import { AccountMatrixPanel } from './AccountMatrixPanel';
@@ -17,7 +19,6 @@ import { AccountRolesPanel } from './AccountRolesPanel';
 import {
   FIELD,
   failureText,
-  type Note,
   type Reach,
   reachOf,
   type UsersTexts,
@@ -158,10 +159,15 @@ export function AccountUsersConsole({
   );
 }
 
+/** A change of one account from its row: switch it on or off, or replace its roles. */
+type StaffChange = { isActive?: boolean; roles?: string[] };
+
 /**
  * The staff tab: it lists the staff the session may see (the owner protected: no control changes
- * it, T2.1), brings a person in by e-mail with its roles (the API mails a 15-minute link; no
- * password is ever typed or shown here, T2.4) and switches an account on or off or changes its roles.
+ * it, T2.1), brings a person in by e-mail with its roles (the API mails a 24-hour invitation; no
+ * password is ever typed or shown here, T2.4), resends the invitation of someone who has not
+ * finished joining (FC 100 O1) and switches an account on or off or changes its roles. Every write
+ * says what it is doing and, once the API answered, what happened and to whom (FC 100 T1.2).
  */
 function StaffPanel({
   texts,
@@ -173,13 +179,14 @@ function StaffPanel({
   roles: readonly RoleView[];
 }>) {
   const [accounts, setAccounts] = useState<AdminUser[] | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const close = useCallback(() => setNotice(null), []);
 
   const load = useCallback(async () => {
     const people = await listStaffUsers();
     if (!people.ok) {
-      setNote({ kind: 'error', text: failureText(texts, people.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, people.reason) });
       return;
     }
     setAccounts(people.data.items);
@@ -189,21 +196,62 @@ function StaffPanel({
     void load();
   }, [load]);
 
-  /** Runs one write, then reloads the list and says how it went. */
+  const names = new Map(roles.map((role) => [role.id, role.name]));
+  const grantable = grantableRoles(roles, reach);
+  /** The staff roles of an account by the names the panel shows. */
+  const rolesOfAccount = (account: AdminUser) =>
+    account.roles
+      .filter((role) => role !== 'customer')
+      .map((role) => names.get(role) ?? role)
+      .join(', ');
+
+  /**
+   * Runs one write: the buttons wait and the notice says what is under way; only the API's answer
+   * turns it into a confirmation naming the account, or into the refusal. Then the list reloads.
+   */
   async function run(
     write: () => ReturnType<typeof inviteStaffUser>,
-    done: string
+    pending: string,
+    done: (account: AdminUser) => string
   ) {
     setBusy(true);
+    setNotice({ tone: 'pending', text: pending });
     const result = await write();
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, result.reason) });
       return false;
     }
-    setNote({ kind: 'ok', text: done });
+    setNotice({ tone: 'success', text: done(result.data) });
     await load();
     return true;
+  }
+
+  /** Switches an account on or off, or replaces its roles, and names it in the confirmation. */
+  function change(account: AdminUser, update: StaffChange) {
+    const name = account.fullName;
+    return run(
+      () => updateStaffUser(account.id, update),
+      fill(texts.saving, { name }),
+      (after) => {
+        if (update.roles) {
+          return fill(texts.rolesSaved, { name, roles: rolesOfAccount(after) });
+        }
+        return fill(after.isActive ? texts.activated : texts.deactivated, {
+          name,
+        });
+      }
+    );
+  }
+
+  /** Sends a new invitation to someone who has not finished joining (FC 100 O1). */
+  function resend(account: AdminUser) {
+    const words = { name: account.fullName, email: account.email };
+    void run(
+      () => resendStaffInvite(account.id),
+      fill(texts.resending, words),
+      () => fill(texts.resent, words)
+    );
   }
 
   async function invite(event: SubmitEvent<HTMLFormElement>) {
@@ -213,27 +261,31 @@ function StaffPanel({
     const fullName = textOf(form, 'fullName');
     const chosen = rolesOf(form);
     if (chosen.length === 0) {
-      setNote({ kind: 'error', text: texts.noRoles });
+      setNotice({ tone: 'error', text: texts.noRoles });
       return;
     }
     const invited = await run(
       () => inviteStaffUser({ email, fullName, roles: chosen }),
-      fill(texts.invited, { email })
+      fill(texts.invitingTo, { email }),
+      (account) =>
+        fill(texts.invited, {
+          name: account.fullName,
+          email: account.email,
+          roles: rolesOfAccount(account),
+        })
     );
     if (invited) form.reset();
   }
 
-  const names = new Map(roles.map((role) => [role.id, role.name]));
-  const grantable = grantableRoles(roles, reach);
-
   return (
     <section className="flex flex-col gap-6">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+      {notice && (
+        <ActionNotice
+          tone={notice.tone}
+          message={notice.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={close}
+        />
       )}
       {accounts === null ? (
         <output className="block">{texts.loading}</output>
@@ -241,16 +293,16 @@ function StaffPanel({
         <StaffTable
           texts={texts}
           accounts={accounts}
-          names={names}
+          rolesOf={rolesOfAccount}
           grantable={grantable}
           busy={busy}
-          onChange={(id, change) =>
-            run(() => updateStaffUser(id, change), texts.saved)
-          }
+          onChange={change}
+          onResend={resend}
         />
       )}
       <form
         onSubmit={(event) => void invite(event)}
+        aria-busy={busy}
         className="flex max-w-xl flex-col gap-3"
       >
         <h2 className="text-lg font-semibold">{texts.new}</h2>
@@ -339,20 +391,19 @@ function RoleChoices({
 function StaffTable({
   texts,
   accounts,
-  names,
+  rolesOf: rolesNamed,
   grantable,
   busy,
   onChange,
+  onResend,
 }: Readonly<{
   texts: UsersTexts;
   accounts: AdminUser[];
-  names: ReadonlyMap<string, string>;
+  rolesOf: (account: AdminUser) => string;
   grantable: readonly RoleView[];
   busy: boolean;
-  onChange: (
-    id: string,
-    change: { isActive?: boolean; roles?: string[] }
-  ) => Promise<boolean>;
+  onChange: (account: AdminUser, change: StaffChange) => Promise<boolean>;
+  onResend: (account: AdminUser) => void;
 }>) {
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -363,7 +414,7 @@ function StaffTable({
     event.preventDefault();
     const chosen = rolesOf(event.currentTarget);
     if (chosen.length === 0) return;
-    if (await onChange(account.id, { roles: chosen })) setEditing(null);
+    if (await onChange(account, { roles: chosen })) setEditing(null);
   }
 
   return (
@@ -390,9 +441,7 @@ function StaffTable({
               <tr key={account.id}>
                 <td>{account.fullName}</td>
                 <td>{account.email}</td>
-                <td>
-                  {held.map((role) => names.get(role) ?? role).join(', ')}
-                </td>
+                <td>{rolesNamed(account)}</td>
                 <td>{account.isActive ? texts.active : texts.inactive}</td>
                 <td>
                   {account.totpEnabled ? texts.twoStepOn : texts.twoStepOff}
@@ -401,13 +450,13 @@ function StaffTable({
                   <td>{texts.protected}</td>
                 ) : (
                   <td className="flex flex-col gap-2">
-                    <span className="flex gap-3">
+                    <span className="flex flex-wrap gap-3">
                       <button
                         type="button"
                         disabled={busy}
                         aria-label={`${toggle}: ${account.fullName}`}
                         onClick={() =>
-                          void onChange(account.id, {
+                          void onChange(account, {
                             isActive: !account.isActive,
                           })
                         }
@@ -415,6 +464,17 @@ function StaffTable({
                       >
                         {toggle}
                       </button>
+                      {account.isActive && !account.totpEnabled && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`${texts.resend}: ${account.fullName}`}
+                          onClick={() => onResend(account)}
+                          className="tap-target underline"
+                        >
+                          {texts.resend}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

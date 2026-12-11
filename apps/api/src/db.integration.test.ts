@@ -18,7 +18,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PaymentsConfig } from './config';
 import { PERMISSIONS } from './lib/permissions';
 import { createRole, listRoles, patchRole } from './services/adminRoles';
-import { createStaff, listStaff, updateStaff } from './services/staffUsers';
+import {
+  createStaff,
+  listStaff,
+  resendStaffInvite,
+  updateStaff,
+} from './services/staffUsers';
 import { auditTrail, recordAudit } from './services/audit';
 import {
   createBrand,
@@ -3209,6 +3214,96 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
     expect(changed).toMatchObject({ roles: ['customer', 'staff_catalog'] });
     await cleanUp();
   });
+
+  it('invites with its own 24-hour mail and resends it spending the earlier link, on real SQL (FC 100 T0.1, T1.4, T2.1)', async () => {
+    const { asOwner } = await actors();
+    const key = Buffer.alloc(32, 7);
+    const at = new Date('2026-12-11T18:00:00Z');
+    const created = await db.transaction((tx) =>
+      createStaff(
+        tx,
+        {
+          email: EMAIL,
+          fullName: 'Prueba Invitación',
+          roles: ['staff_orders'],
+          totpKey: key,
+          now: at,
+        },
+        asOwner
+      )
+    );
+    if (typeof created === 'string') throw new Error(created);
+    const mails = () =>
+      db.query<{ event_type: string; payload: string }>(
+        'SELECT event_type, payload FROM outbox_events WHERE payload LIKE ? ORDER BY id',
+        [`%${created.id}%`]
+      );
+    const links = () =>
+      db.query<{ expires_at: Date; consumed_at: Date | null }>(
+        'SELECT expires_at, consumed_at FROM password_reset_tokens WHERE user_id = ? ORDER BY id',
+        [created.id]
+      );
+    const [invited] = await mails();
+    expect(invited.event_type).toBe('STAFF_INVITED');
+    expect(JSON.parse(invited.payload)).toMatchObject({
+      roles: ['staff_orders'],
+      existing: false,
+    });
+    const [first] = await links();
+    expect(new Date(first.expires_at).getTime() - at.getTime()).toBe(
+      24 * 60 * 60_000
+    );
+    const later = new Date(at.getTime() + 60 * 60_000);
+    const resent = await db.transaction((tx) =>
+      resendStaffInvite(
+        tx,
+        { id: created.id, totpKey: key, now: later },
+        asOwner
+      )
+    );
+    expect(resent).toMatchObject({ id: created.id, totpEnabled: false });
+    const [spent, fresh] = await links();
+    expect(spent.consumed_at).not.toBeNull();
+    expect(fresh.consumed_at).toBeNull();
+    const queued = await mails();
+    expect(queued.map((row) => row.event_type)).toEqual([
+      'STAFF_INVITED',
+      'STAFF_INVITED',
+    ]);
+    const [audit] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'STAFF_INVITE_RESENT' AND entity_id = ?",
+      [created.id]
+    );
+    expect(Number(audit.n)).toBe(1);
+    // O4 on real SQL: once a reset is completed, the next invitation tells the person to sign in.
+    await recordAuditForTest(created.id);
+    await db.transaction((tx) =>
+      resendStaffInvite(
+        tx,
+        { id: created.id, totpKey: key, now: later },
+        asOwner
+      )
+    );
+    expect(JSON.parse((await mails()).at(-1)?.payload ?? '{}')).toMatchObject({
+      existing: true,
+    });
+    await db.query('DELETE FROM outbox_events WHERE payload LIKE ?', [
+      `%${created.id}%`,
+    ]);
+    await db.query(
+      "DELETE FROM audit_log WHERE entity_type = 'users' AND entity_id = ?",
+      [created.id]
+    );
+    await cleanUp();
+  });
+
+  /** The entry a completed reset leaves, as passwordResets.completeReset writes it. */
+  async function recordAuditForTest(userId: string) {
+    await db.query(
+      "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address) VALUES (?, 'PASSWORD_RESET', 'users', ?, NULL, ?, NULL)",
+      [userId, userId, JSON.stringify({ sessionsRevoked: true })]
+    );
+  }
 
   it('lets the owner create and edit a role of support, keeps the matrix inside its rules and the system roles untouched (T1.2, T2.7)', async () => {
     const { asOwner, asSeller } = await actors();

@@ -219,7 +219,9 @@ describe('the roles tab', () => {
     fireEvent.click(
       screen.getByRole('button', { name: `${t.deactivate}: Vendedor` })
     );
-    await screen.findByText(t.saved);
+    // FC 100 T1.2: under way, then confirmed by the role's name.
+    expect(screen.getByText('Guardando el rol Vendedor…')).toBeTruthy();
+    await screen.findByText('Listo. Guardamos el rol Vendedor.');
     expect(api.update).toHaveBeenLastCalledWith('staff_orders', {
       isActive: false,
     });
@@ -338,6 +340,9 @@ describe('the roles tab', () => {
     expect((screen.getByLabelText(t.fieldSlug) as HTMLInputElement).value).toBe(
       'bodega'
     );
+    // FC 100 T2.2: a refusal stays until it is closed.
+    fireEvent.click(screen.getByRole('button', { name: texts.dismiss }));
+    expect(screen.queryByText(texts.errors.ROLE_ID_RESERVED)).toBeNull();
     expect(
       (screen.getByLabelText(t.fieldDescription) as HTMLInputElement).value
     ).toBe('Almacén');

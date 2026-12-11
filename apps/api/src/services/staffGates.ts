@@ -34,6 +34,31 @@ export function decideStaffMutation(inputs: {
     : 'VALIDATION_OR_2FA_FAILED_400';
 }
 
+/** The rows of FC 100 T1.4 as the machine names them; every refusal answers 409. */
+type ResendInviteCode =
+  | 'STAFF_INVITE_RESENT'
+  | 'STAFF_NOT_ELIGIBLE'
+  | 'STAFF_INACTIVE'
+  | 'STAFF_ALREADY_ONBOARDED';
+
+/**
+ * FC 100 T1.4 · StaffInviteResendEligibilityGate(S, A, P): whether an invitation may be resent,
+ * once the hierarchy of FC 072 has let the actor reach the account.
+ *
+ * @param inputs - S: the account holds a role of the staff; A: it is switched on; P: it has not
+ *   turned on its second factor yet, so it has not finished joining.
+ * @returns The row of the table that applies.
+ */
+export function decideResendInvite(inputs: {
+  staff: boolean;
+  active: boolean;
+  pending: boolean;
+}): ResendInviteCode {
+  if (!inputs.staff) return 'STAFF_NOT_ELIGIBLE';
+  if (!inputs.active) return 'STAFF_INACTIVE';
+  return inputs.pending ? 'STAFF_INVITE_RESENT' : 'STAFF_ALREADY_ONBOARDED';
+}
+
 /** The rows of FC 089 T1.1 and T1.2 as the machine names them. */
 export type RoleMutationCode =
   | 'ROLE_MUTATION_PERMITTED_200'

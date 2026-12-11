@@ -67,6 +67,20 @@ export type MailEvent = (
       token: string;
     }
   | {
+      /**
+       * The invitation to the staff (FC 100 T0.1): its own 24-hour link and its own words, never
+       * the mail of «¿Olvidaste tu contraseña?».
+       */
+      type: 'STAFF_INVITED';
+      userId: string;
+      /** `v1:` ciphertext of the link's token, bound to the user id. */
+      token: string;
+      /** Slugs of the staff roles given; the mail shows their names. */
+      roles: readonly string[];
+      /** Whether the account already had a password (a buyer brought into the staff). */
+      existing: boolean;
+    }
+  | {
       /** Security alert: the password changed through a reset link (FC 042 T2.3). */
       type: 'PASSWORD_CHANGED';
       userId: string;

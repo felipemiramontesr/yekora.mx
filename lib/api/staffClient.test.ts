@@ -4,6 +4,7 @@ import {
   inviteStaffUser,
   listStaffRoles,
   listStaffUsers,
+  resendStaffInvite,
   updateStaffRole,
   updateStaffUser,
 } from './staffClient';
@@ -100,6 +101,25 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
     expect(init?.headers).toHaveProperty('Idempotency-Key');
   });
 
+  it('resends an invitation with a POST and a fresh Idempotency-Key (FC 100 O1)', async () => {
+    const fetchImpl = answering(200, SELLER);
+    await expect(resendStaffInvite(ID, fetchImpl)).resolves.toEqual({
+      ok: true,
+      data: SELLER,
+    });
+    await resendStaffInvite(ID, fetchImpl);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(
+      `https://apiv1.yekora.mx/v1/admin/users/${ID}/resend-invite`
+    );
+    expect(init).toMatchObject({ method: 'POST', body: '{}' });
+    const keys = fetchImpl.mock.calls.map(
+      ([, call]) => (call?.headers as Record<string, string>)['Idempotency-Key']
+    );
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
   it('creates a role with its matrix under a fresh Idempotency-Key (FC 072 T1.2)', async () => {
     const fetchImpl = answering(201, ROLE);
     const input = {
@@ -175,6 +195,9 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
     [404, { detail: 'USER_NOT_FOUND' }, 'USER_NOT_FOUND'],
     [422, { detail: 'ROLE_NOT_FOUND' }, 'ROLE_NOT_FOUND'],
     [409, { detail: 'STAFF_ALREADY_EXISTS' }, 'STAFF_ALREADY_EXISTS'],
+    [409, { detail: 'STAFF_NOT_ELIGIBLE' }, 'STAFF_NOT_ELIGIBLE'],
+    [409, { detail: 'STAFF_INACTIVE' }, 'STAFF_INACTIVE'],
+    [409, { detail: 'STAFF_ALREADY_ONBOARDED' }, 'STAFF_ALREADY_ONBOARDED'],
     [403, { detail: 'OWNER_ONLY_FORBIDDEN' }, 'OWNER_ONLY_FORBIDDEN'],
     [403, { detail: 'SYSTEM_ROLE_PROTECTED' }, 'SYSTEM_ROLE_PROTECTED'],
     [403, { detail: 'ADMIN_SCOPE_FORBIDDEN' }, 'ADMIN_SCOPE_FORBIDDEN'],

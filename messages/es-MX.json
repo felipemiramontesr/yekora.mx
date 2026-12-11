@@ -995,7 +995,10 @@
       "again": "Pedir otro enlace",
       "checking": "Revisando tu enlace…",
       "account": "Cambiando la contraseña de {email}",
-      "missingLink": "Ese enlace para cambiar tu contraseña está incompleto o ya no sirve. Escribe tu correo y te enviamos uno nuevo."
+      "missingLink": "Ese enlace para cambiar tu contraseña está incompleto o ya no sirve. Escribe tu correo y te enviamos uno nuevo.",
+      "welcomeTitle": "Bienvenida a YĒKORA: elige tu contraseña",
+      "welcomeIntro": "Con tu contraseña y tu verificación en dos pasos entrarás al panel del personal.",
+      "welcomeExpired": "Esta invitación caducó o ya se usó. Pide a quien te invitó que te la reenvíe desde el panel."
     },
     "code": {
       "titleEmail": "Revisa tu correo",
@@ -1578,14 +1581,22 @@
       "saveRoles": "Guardar roles",
       "cancel": "Cancelar",
       "rolesLegend": "Roles de {name}",
-      "saved": "Cambios guardados.",
       "new": "Invitar a una persona al personal",
-      "explain": "Le enviaremos un enlace que dura 15 minutos para que elija su contraseña. Si ya tiene cuenta de cliente, conserva sus pedidos.",
+      "explain": "Le enviaremos una invitación que dura 24 horas para que elija su contraseña y active su verificación en dos pasos. Si caduca, usa «Reenviar invitación» en su fila. Si ya tiene cuenta de cliente, conserva sus pedidos.",
       "rolesField": "Roles",
       "noRoles": "Elige al menos un rol.",
       "invite": "Enviar invitación",
       "inviting": "Enviando…",
-      "invited": "Listo. Enviamos el enlace a {email}.",
+      "invited": "Listo. Invitamos a {name} ({email}) con los roles: {roles}. El enlace dura 24 horas.",
+      "invitingTo": "Enviando la invitación a {email}…",
+      "saving": "Guardando los cambios de {name}…",
+      "activated": "Listo. Activamos la cuenta de {name}.",
+      "deactivated": "Listo. Desactivamos la cuenta de {name}; ya no puede entrar al panel.",
+      "rolesSaved": "Listo. {name} ahora tiene los roles: {roles}.",
+      "resend": "Reenviar invitación",
+      "resending": "Reenviando la invitación a {name} ({email})…",
+      "resent": "Listo. Enviamos una invitación nueva a {name} ({email}). Dura 24 horas y el enlace anterior ya no sirve.",
+      "dismiss": "Cerrar aviso",
       "errors": {
         "ACTOR_UNAUTHORIZED": "Solo el dueño y los administradores pueden gestionar al personal.",
         "TARGET_ROLE_FORBIDDEN": "Ese rol no se puede asignar desde aquí.",
@@ -1594,7 +1605,10 @@
         "VALIDATION_OR_2FA_FAILED": "Revisa los datos y que tu verificación en dos pasos esté activa.",
         "USER_NOT_FOUND": "Esa cuenta ya no es del personal. Recarga la página.",
         "ROLE_NOT_FOUND": "Ese rol ya no existe o está desactivado. Recarga la página.",
-        "STAFF_ALREADY_EXISTS": "Esa persona ya es parte del personal; cambia sus roles en la lista.",
+        "STAFF_ALREADY_EXISTS": "Esa persona ya es parte del personal. Si no le llegó la invitación o caducó, usa «Reenviar invitación» en su fila.",
+        "STAFF_NOT_ELIGIBLE": "Esa cuenta no es del personal; no se le puede reenviar la invitación.",
+        "STAFF_INACTIVE": "Esa cuenta está desactivada. Actívala antes de reenviar la invitación.",
+        "STAFF_ALREADY_ONBOARDED": "Esa persona ya terminó de unirse y tiene su verificación en dos pasos activa. Si olvidó su contraseña, puede usar «¿Olvidaste tu contraseña?» al entrar.",
         "INVALID_REQUEST": "Revisa el nombre, el correo y los roles.",
         "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",
         "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
@@ -1617,7 +1631,7 @@
           "example": "Ana López"
         },
         "email": {
-          "description": "El correo al que llegará el enlace para que elija su contraseña.",
+          "description": "El correo al que llegará la invitación para que elija su contraseña.",
           "example": "ana@ejemplo.com"
         }
       },
@@ -1639,7 +1653,8 @@
         "activate": "Activar",
         "allowAdmin": "Permitir a los administradores",
         "denyAdmin": "Solo el dueño",
-        "saved": "Rol guardado.",
+        "saving": "Guardando el rol {name}…",
+        "saved": "Listo. Guardamos el rol {name}.",
         "created": "Listo. Creamos el rol {name}.",
         "new": "Crear un rol de apoyo",
         "explain": "Un rol agrupa permisos. Parte de una plantilla o elige los permisos en la pestaña Permisos después de crearlo.",

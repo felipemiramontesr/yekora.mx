@@ -995,7 +995,10 @@
       "again": "Ask for another link",
       "checking": "Checking your link…",
       "account": "Changing the password of {email}",
-      "missingLink": "That link to change your password is incomplete or no longer works. Enter your e-mail and we will send you a new one."
+      "missingLink": "That link to change your password is incomplete or no longer works. Enter your e-mail and we will send you a new one.",
+      "welcomeTitle": "Welcome to YĒKORA: choose your password",
+      "welcomeIntro": "With your password and two-step verification you will sign in to the staff panel.",
+      "welcomeExpired": "This invitation expired or was already used. Ask the person who invited you to resend it from the panel."
     },
     "code": {
       "titleEmail": "Check your e-mail",
@@ -1578,14 +1581,22 @@
       "saveRoles": "Save roles",
       "cancel": "Cancel",
       "rolesLegend": "Roles of {name}",
-      "saved": "Changes saved.",
       "new": "Invite a person to the staff",
-      "explain": "We will send a link that lasts 15 minutes so they can choose a password. If they already have a customer account, they keep their orders.",
+      "explain": "We will send an invitation that lasts 24 hours so they can choose a password and turn on two-step verification. If it expires, use “Resend invitation” in their row. If they already have a customer account, they keep their orders.",
       "rolesField": "Roles",
       "noRoles": "Choose at least one role.",
       "invite": "Send invitation",
       "inviting": "Sending…",
-      "invited": "Done. We sent the link to {email}.",
+      "invited": "Done. We invited {name} ({email}) with the roles: {roles}. The link lasts 24 hours.",
+      "invitingTo": "Sending the invitation to {email}…",
+      "saving": "Saving the changes for {name}…",
+      "activated": "Done. We activated {name}'s account.",
+      "deactivated": "Done. We deactivated {name}'s account; they can no longer sign in to the panel.",
+      "rolesSaved": "Done. {name} now has the roles: {roles}.",
+      "resend": "Resend invitation",
+      "resending": "Resending the invitation to {name} ({email})…",
+      "resent": "Done. We sent a new invitation to {name} ({email}). It lasts 24 hours and the earlier link no longer works.",
+      "dismiss": "Close notice",
       "errors": {
         "ACTOR_UNAUTHORIZED": "Only the owner and the administrators can manage the staff.",
         "TARGET_ROLE_FORBIDDEN": "That role cannot be given from here.",
@@ -1594,7 +1605,10 @@
         "VALIDATION_OR_2FA_FAILED": "Check the data and that your two-step verification is on.",
         "USER_NOT_FOUND": "That account is no longer part of the staff. Reload the page.",
         "ROLE_NOT_FOUND": "That role no longer exists or is switched off. Reload the page.",
-        "STAFF_ALREADY_EXISTS": "That person is already part of the staff; change their roles in the list.",
+        "STAFF_ALREADY_EXISTS": "That person is already part of the staff. If the invitation did not arrive or expired, use “Resend invitation” in their row.",
+        "STAFF_NOT_ELIGIBLE": "That account is not part of the staff; the invitation cannot be resent.",
+        "STAFF_INACTIVE": "That account is deactivated. Activate it before resending the invitation.",
+        "STAFF_ALREADY_ONBOARDED": "That person already finished joining and has two-step verification on. If they forgot their password, they can use “Forgot your password?” when signing in.",
         "INVALID_REQUEST": "Check the name, the e-mail and the roles.",
         "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",
         "rate_limited": "Too many attempts in a row. Wait a few minutes.",
@@ -1617,7 +1631,7 @@
           "example": "Ana Lopez"
         },
         "email": {
-          "description": "The e-mail the link to choose a password will go to.",
+          "description": "The e-mail address that will receive the invitation to choose a password.",
           "example": "ana@example.com"
         }
       },
@@ -1639,7 +1653,8 @@
         "activate": "Switch on",
         "allowAdmin": "Allow the administrators",
         "denyAdmin": "The owner only",
-        "saved": "Role saved.",
+        "saving": "Saving the role {name}…",
+        "saved": "Done. We saved the role {name}.",
         "created": "Done. We created the role {name}.",
         "new": "Create a role of support",
         "explain": "A role groups permissions. Start from a template, or choose the permissions in the Permissions tab after creating it.",

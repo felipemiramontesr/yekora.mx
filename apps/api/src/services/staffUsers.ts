@@ -9,7 +9,8 @@
  *   holds itself, none of them of government (FC 089 T1.3), and neither sees nor touches an
  *   account that holds a role outside that set (T2.2).
  * An `owner` account is immutable (T2.1). A new account of the staff has no temporary password
- * (T2.4): an unmatchable hash and the 15-minute link of FC 042, queued in the same transaction.
+ * (T2.4): an unmatchable hash and the 24-hour invitation of FC 100, queued in the same transaction;
+ * until the person turns on the second factor, the panel may resend it (FC 100 T1.4).
  * Switching an account off, or changing its roles, ends every session and forgets every remembered
  * device in the same transaction (T2.3). Every write audits its before and after, without personal
  * data (T2.5).
@@ -22,9 +23,13 @@ import { withinAuthority } from '../../../../lib/account/staffTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
 import { revokeAccess } from './identity';
-import { mailResetLink } from './passwordResets';
+import { mailStaffInvite, spendOpenLinks } from './passwordResets';
 import { unmatchableHash } from './passwords';
-import { decideStaffMutation, type StaffMutationCode } from './staffGates';
+import {
+  decideResendInvite,
+  decideStaffMutation,
+  type StaffMutationCode,
+} from './staffGates';
 
 /** Why a write changed nothing; the route answers with it as the problem's detail. */
 export type StaffRefusal =
@@ -35,7 +40,10 @@ export type StaffRefusal =
   | 'VALIDATION_OR_2FA_FAILED'
   | 'USER_NOT_FOUND'
   | 'ROLE_NOT_FOUND'
-  | 'STAFF_ALREADY_EXISTS';
+  | 'STAFF_ALREADY_EXISTS'
+  | 'STAFF_NOT_ELIGIBLE'
+  | 'STAFF_INACTIVE'
+  | 'STAFF_ALREADY_ONBOARDED';
 
 /** Who acts: the session user, as far as the hierarchy needs it. */
 interface StaffActor {
@@ -183,7 +191,7 @@ const isStaff = (roles: readonly string[]) =>
 /**
  * Brings a person into the staff (T1.1): a new account born with an unmatchable hash, or an
  * existing buyer, switched on and with its access ended so no session opened without the
- * authenticator inherits the roles. Either way it mails the 15-minute link and audits.
+ * authenticator inherits the roles. Either way it mails the 24-hour invitation (FC 100) and audits.
  *
  * @param tx - Transaction of the request.
  * @param input - Canonical e-mail, name and roles, the outbox key and the clock.
@@ -232,7 +240,13 @@ export async function createStaff(
   await tx.query('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?', [
     wanted.map((role) => [id, role]),
   ]);
-  await mailResetLink(tx, id, input.totpKey, input.now);
+  await mailStaffInvite(tx, {
+    userId: id,
+    roles: wanted,
+    existing: Boolean(existing),
+    totpKey: input.totpKey,
+    now: input.now,
+  });
   await recordAudit(tx, {
     userId: actor.userId,
     action: 'STAFF_CREATED',
@@ -315,4 +329,81 @@ export async function updateStaff(
     ip: actor.ip,
   });
   return after;
+}
+
+/**
+ * Resends the invitation of an account of the staff that has not finished joining (FC 100 O1,
+ * T1.4): the hierarchy of FC 072 first, as {@link updateStaff} applies it, then the gate
+ * StaffInviteResendEligibilityGate(S, A, P). When it opens, every earlier link of the account is
+ * spent, a new 24-hour one is mailed as `STAFF_INVITED` and the resend is audited, all in the
+ * transaction of the request.
+ *
+ * @param tx - Transaction of the request.
+ * @param input - The account, the outbox key and the clock.
+ * @param actor - Who acts.
+ * @returns The account, or why nothing was sent.
+ */
+export async function resendStaffInvite(
+  tx: TxQuery,
+  input: { id: string; totpKey: Buffer; now: Date },
+  actor: StaffActor
+): Promise<AdminUser | StaffRefusal> {
+  const asOwner = actor.roles.includes('owner');
+  const privileged = asOwner || actor.roles.includes('admin');
+  const verdict = decideStaffMutation({
+    privileged,
+    rolePermitted: true,
+    valid: actor.totpEnabled,
+  });
+  if (verdict !== 'MUTATION_PERMITTED_200') return refusalOf(verdict, asOwner);
+  const held = await lockedRoles(tx, input.id);
+  if (held.length === 0) return 'USER_NOT_FOUND';
+  if (held.includes('owner')) return 'OWNER_IMMUTABLE';
+  if (!asOwner) {
+    const own = await checkRoles(
+      tx,
+      held.filter((role) => role !== 'customer'),
+      actor
+    );
+    if (!own.permitted) return 'ADMIN_CANNOT_ELEVATE_ADMIN';
+  }
+  const account = await accountOf(tx, input.id);
+  const gate = decideResendInvite({
+    staff: isStaff(held),
+    active: account.isActive,
+    pending: !account.totpEnabled,
+  });
+  if (gate !== 'STAFF_INVITE_RESENT') return gate;
+  await spendOpenLinks(tx, input.id, input.now);
+  await mailStaffInvite(tx, {
+    userId: input.id,
+    roles: held,
+    existing: await hadPassword(tx, input.id),
+    totpKey: input.totpKey,
+    now: input.now,
+  });
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: 'STAFF_INVITE_RESENT',
+    entityType: 'users',
+    entityId: input.id,
+    before: null,
+    after: { roles: held, earlierLinksSpent: true },
+    ip: actor.ip,
+  });
+  return account;
+}
+
+/**
+ * Whether the person already chose a password of their own (FC 100 O4), so the resent mail tells
+ * them to sign in as usual: the account was a buyer before it joined the staff, or it has finished
+ * a reset since. An account born for the staff carries an unmatchable hash until then, and an
+ * account without an entry of either kind is taken as new, whose words also work for the other.
+ */
+async function hadPassword(tx: TxQuery, userId: string): Promise<boolean> {
+  const [row] = await tx.query<{ resets: number; created: string | null }>(
+    "SELECT (SELECT COUNT(*) FROM audit_log WHERE action = 'PASSWORD_RESET' AND entity_type = 'users' AND entity_id = ?) AS resets, (SELECT JSON_VALUE(after_state, '$.created') FROM audit_log WHERE action = 'STAFF_CREATED' AND entity_type = 'users' AND entity_id = ? ORDER BY id DESC LIMIT 1) AS created",
+    [userId, userId]
+  );
+  return Number(row?.resets ?? 0) > 0 || row?.created === 'false';
 }

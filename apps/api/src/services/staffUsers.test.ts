@@ -6,8 +6,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { TxQuery } from './db';
-import { decideStaffMutation } from './staffGates';
-import { createStaff, listStaff, updateStaff } from './staffUsers';
+import { decideResendInvite, decideStaffMutation } from './staffGates';
+import {
+  createStaff,
+  listStaff,
+  resendStaffInvite,
+  updateStaff,
+} from './staffUsers';
 
 const NOW = new Date('2026-11-24T18:00:00.000Z');
 const KEY = Buffer.alloc(32, 7);
@@ -61,6 +66,10 @@ interface Scenario {
   roles: string;
   isActive: number;
   list: Record<string, unknown>[];
+  /** Whether the account turned on its second factor. */
+  totp: number;
+  /** What the audit says of its password: completed resets and the `created` of its invitation. */
+  audit: { resets: number; created: string | null };
 }
 
 /** The matrix of each role, as the check of FC 089 T1.3 reads it. */
@@ -80,6 +89,8 @@ function fakeDb(over: Partial<Scenario> = {}) {
     roles: 'customer,staff_orders',
     isActive: 1,
     list: [],
+    totp: 0,
+    audit: { resets: 0, created: 'true' },
     ...over,
   };
   const log: { sql: string; params: readonly unknown[] }[] = [];
@@ -116,7 +127,12 @@ function fakeDb(over: Partial<Scenario> = {}) {
     }
     if (sql.startsWith('SELECT u.id, u.email, u.full_name')) {
       if (params.length === 0) return s.list as Row[];
-      return [{ ...row, roles: s.roles, is_active: s.isActive }] as Row[];
+      return [
+        { ...row, roles: s.roles, is_active: s.isActive, totp_enabled: s.totp },
+      ] as Row[];
+    }
+    if (sql.startsWith('SELECT (SELECT COUNT(*) FROM audit_log')) {
+      return [s.audit] as Row[];
     }
     return { affectedRows: 1 } as unknown as Row[];
   }
@@ -214,7 +230,19 @@ describe('createStaff', () => {
         [expect.any(String), 'admin'],
       ],
     ]);
-    expect(harness.wrote('INSERT INTO outbox_events')).toHaveLength(1);
+    const [mail] = harness.wrote('INSERT INTO outbox_events');
+    // FC 100 T0.1: its own invitation, never the mail of «¿Olvidaste tu contraseña?».
+    expect(mail.params[0]).toBe('STAFF_INVITED');
+    expect(JSON.parse(String(mail.params[1]))).toMatchObject({
+      roles: ['admin'],
+      existing: false,
+      token: expect.stringMatching(/^v1:/),
+    });
+    // FC 100 O2: the link of an invitation lasts 24 hours.
+    const link = harness.wrote('INSERT INTO password_reset_tokens')[0];
+    expect((link.params[2] as Date).getTime() - NOW.getTime()).toBe(
+      24 * 60 * 60_000
+    );
     expect(harness.wrote('INSERT INTO audit_log')[0].params).toContain(
       'STAFF_CREATED'
     );
@@ -285,6 +313,12 @@ describe('createStaff', () => {
     ]);
     expect(harness.wrote('DELETE FROM user_sessions')).toHaveLength(1);
     expect(harness.wrote('DELETE FROM user_trusted_devices')).toHaveLength(1);
+    // FC 100 O4: the invitation tells a buyer to sign in with the password it already has.
+    const [mail] = harness.wrote('INSERT INTO outbox_events');
+    expect(JSON.parse(String(mail.params[1]))).toMatchObject({
+      roles: ['staff_orders'],
+      existing: true,
+    });
   });
 
   it('never touches the owner, and an account already in the staff is a conflict', async () => {
@@ -419,5 +453,119 @@ describe('updateStaff', () => {
     await expect(
       update(SELLER, { isActive: false }, ['customer', 'staff_orders']).result
     ).resolves.toBe('ACTOR_UNAUTHORIZED');
+  });
+});
+
+describe('FC 100 T1.4 · StaffInviteResendEligibilityGate(S, A, P), the 8 rows', () => {
+  const rows = [
+    [true, true, true, 'STAFF_INVITE_RESENT'],
+    [true, true, false, 'STAFF_ALREADY_ONBOARDED'],
+    [true, false, true, 'STAFF_INACTIVE'],
+    [true, false, false, 'STAFF_INACTIVE'],
+    [false, true, true, 'STAFF_NOT_ELIGIBLE'],
+    [false, true, false, 'STAFF_NOT_ELIGIBLE'],
+    [false, false, true, 'STAFF_NOT_ELIGIBLE'],
+    [false, false, false, 'STAFF_NOT_ELIGIBLE'],
+  ] as const;
+
+  it.each(rows)('S=%s A=%s P=%s → %s', (staff, active, pending, code) => {
+    expect(decideResendInvite({ staff, active, pending })).toBe(code);
+  });
+});
+
+describe('resendStaffInvite (FC 100 O1, T1.4, T2.1)', () => {
+  const resend = (actor: typeof OWNER, over: Partial<Scenario> = {}) => {
+    const harness = fakeDb({ held: ['customer', 'staff_orders'], ...over });
+    return {
+      harness,
+      result: resendStaffInvite(
+        harness.db,
+        { id: 'u-1', totpKey: KEY, now: NOW },
+        actor
+      ),
+    };
+  };
+
+  it('spends the earlier links, mails a new 24-hour invitation and audits the resend', async () => {
+    const { harness, result } = resend(OWNER);
+    await expect(result).resolves.toMatchObject({
+      id: 'u-1',
+      totpEnabled: false,
+    });
+    const writes = harness.log.map((entry) => entry.sql);
+    const spent = writes.findIndex((sql) =>
+      sql.startsWith('UPDATE password_reset_tokens SET consumed_at')
+    );
+    const opened = writes.findIndex((sql) =>
+      sql.startsWith('INSERT INTO password_reset_tokens')
+    );
+    expect(spent).toBeGreaterThan(-1);
+    expect(opened).toBeGreaterThan(spent);
+    expect(
+      harness.wrote('UPDATE password_reset_tokens SET consumed_at')[0].params
+    ).toEqual([NOW, 'u-1']);
+    const [mail] = harness.wrote('INSERT INTO outbox_events');
+    expect(mail.params[0]).toBe('STAFF_INVITED');
+    expect(JSON.parse(String(mail.params[1]))).toMatchObject({
+      userId: 'u-1',
+      roles: ['staff_orders'],
+      existing: false,
+    });
+    expect(harness.wrote('INSERT INTO audit_log')[0].params).toContain(
+      'STAFF_INVITE_RESENT'
+    );
+  });
+
+  it.each([
+    ['a completed reset', { resets: 1, created: 'true' }],
+    ['a buyer brought into the staff', { resets: 0, created: 'false' }],
+  ])(
+    'tells a person who already chose a password to sign in as usual: %s (O4)',
+    async (_name, audit) => {
+      const { harness, result } = resend(OWNER, { audit });
+      await result;
+      const [mail] = harness.wrote('INSERT INTO outbox_events');
+      expect(JSON.parse(String(mail.params[1])).existing).toBe(true);
+    }
+  );
+
+  it('takes an account without either entry as new', async () => {
+    const { harness, result } = resend(OWNER, {
+      audit: { resets: 0, created: null },
+    });
+    await result;
+    const [mail] = harness.wrote('INSERT INTO outbox_events');
+    expect(JSON.parse(String(mail.params[1])).existing).toBe(false);
+  });
+
+  it('lets an administrator resend to a seller', async () => {
+    await expect(resend(ADMIN).result).resolves.toMatchObject({ id: 'u-1' });
+  });
+
+  it.each([
+    [
+      'an account that finished joining',
+      { totp: 1 },
+      'STAFF_ALREADY_ONBOARDED',
+    ],
+    ['an account switched off', { isActive: 0 }, 'STAFF_INACTIVE'],
+    ['a buyer outside the staff', { held: ['customer'] }, 'STAFF_NOT_ELIGIBLE'],
+    ['an unknown account', { held: [] }, 'USER_NOT_FOUND'],
+    ['the owner', { held: ['owner', 'customer'] }, 'OWNER_IMMUTABLE'],
+  ] as const)('sends nothing to %s: %s', async (_name, over, code) => {
+    const { harness, result } = resend(OWNER, over as Partial<Scenario>);
+    await expect(result).resolves.toBe(code);
+    expect(harness.wrote('INSERT')).toEqual([]);
+    expect(harness.wrote('UPDATE')).toEqual([]);
+  });
+
+  it('keeps the hierarchy of FC 072: no administrator reaches an administrator, no seller acts, no session without its second factor', async () => {
+    await expect(
+      resend(ADMIN, { held: ['admin', 'customer'] }).result
+    ).resolves.toBe('ADMIN_CANNOT_ELEVATE_ADMIN');
+    await expect(resend(SELLER).result).resolves.toBe('ACTOR_UNAUTHORIZED');
+    await expect(resend({ ...OWNER, totpEnabled: false }).result).resolves.toBe(
+      'VALIDATION_OR_2FA_FAILED'
+    );
   });
 });

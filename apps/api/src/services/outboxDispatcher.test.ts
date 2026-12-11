@@ -1637,3 +1637,90 @@ describe('back-in-stock mail (FC 093)', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('the invitation to the staff, STAFF_INVITED (FC 100 T0.1, T2.1, O4, O10)', () => {
+  const token = 'b'.repeat(64);
+  const invite = (over: Record<string, unknown> = {}) =>
+    row(1, {
+      event_type: 'STAFF_INVITED',
+      payload: JSON.stringify({
+        userId: USER,
+        token: encryptTotpSecret(KEY, USER, Buffer.from(token)),
+        roles: ['admin', 'bodega'],
+        existing: false,
+        ...over,
+      }),
+    });
+
+  /** The outbox of one invitation, with the catalog of roles the mail names. */
+  async function sentFor(
+    event: ReturnType<typeof row>,
+    locale: string | null = 'es-MX'
+  ) {
+    const base = outboxDb([[event]], { locale });
+    const db = {
+      async query(text: string, params: readonly unknown[] = []) {
+        if (text.startsWith('SELECT id, name FROM roles')) {
+          base.sql.push({ text, params });
+          return [
+            { id: 'admin', name: 'Administrador' },
+            { id: 'bodega', name: 'Bodega' },
+          ];
+        }
+        return base.db.query(text, params);
+      },
+    } as unknown as Db & Transactional;
+    const { outbox, send } = dispatcher(db);
+    outbox.kick();
+    await outbox.drain();
+    return { message: send.mock.calls[0][0], sql: base.sql };
+  }
+
+  it('sends its own branded mail with the roles by name, the 24-hour welcome link and the second factor, never the words of a reset', async () => {
+    const { message, sql } = await sentFor(invite());
+    expect(message.subject).toBe('Te invitaron al personal de YĒKORA');
+    const link = `https://yekora.mx/cuenta/?action=reset-password&token=${token}&invite=1`;
+    for (const body of [message.text, message.html ?? '']) {
+      expect(body).toContain('con el rol de Administrador, Bodega');
+      expect(body).toContain('24 horas');
+      expect(body).toContain('verificación en dos pasos');
+      expect(body).toContain('contacto@yekora.mx');
+      expect(body).not.toContain('ignora este correo');
+      expect(body).not.toContain('Restablece');
+    }
+    expect(message.text).toContain(link);
+    expect(message.html).toContain(link.replaceAll('&', '&amp;'));
+    expect(message.html).toContain('Elegir mi contraseña');
+    expect(
+      sql.find(({ text }) => text.startsWith('SELECT id, name FROM roles'))
+        ?.params
+    ).toEqual([['admin', 'bodega']]);
+  });
+
+  it('tells a person who already has a password to sign in as usual (O4)', async () => {
+    const { message } = await sentFor(invite({ existing: true }));
+    expect(message.text).toContain('Ya tienes cuenta');
+    expect(message.html).toContain('Elegir una contraseña nueva');
+  });
+
+  it('writes the whole invitation in English, with the English names of the store roles and the owner’s name for its own (O10)', async () => {
+    const { message } = await sentFor(invite(), 'en');
+    expect(message.subject).toBe('You were invited to the YĒKORA staff');
+    expect(message.text).toContain('with the role of Administrator, Bodega');
+    expect(message.text).toContain(
+      `https://yekora.mx/en/account/?action=reset-password&token=${token}&invite=1`
+    );
+    expect(message.text).toContain('Choose my password');
+    const existing = await sentFor(invite({ existing: true }), 'en');
+    expect(existing.message.text).toContain('You already have an account');
+    expect(existing.message.text).toContain('Choose a new password');
+  });
+
+  it('names no role when the event carries none, without asking the catalog', async () => {
+    const { message, sql } = await sentFor(invite({ roles: [] }));
+    expect(message.text).toContain('con el rol de .');
+    expect(
+      sql.some(({ text }) => text.startsWith('SELECT id, name FROM roles'))
+    ).toBe(false);
+  });
+});

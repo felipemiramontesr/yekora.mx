@@ -1576,7 +1576,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'POST',
     path: '/v1/admin/users',
     summary:
-      'Brings a person into the staff with its roles and a 15-minute link, no password (audited)',
+      'Brings a person into the staff with its roles and a 24-hour invitation, no password (audited)',
     permission: 'sellers:manage',
     request: { headers: mutationHeaders, body: staffCreateRequestSchema },
     responses: {
@@ -1603,6 +1603,22 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: problemSchema,
       404: problemSchema,
       422: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 100 O1, T1.4: a new invitation for an account of the staff that has not finished joining.
+  {
+    method: 'POST',
+    path: '/v1/admin/users/:id/resend-invite',
+    summary:
+      'Resends the 24-hour invitation of an account of the staff that has not finished joining, spending the earlier links (audited)',
+    permission: 'sellers:manage',
+    request: { params: adminUserParams, headers: mutationHeaders },
+    responses: {
+      200: adminUserSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

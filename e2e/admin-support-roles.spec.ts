@@ -93,9 +93,13 @@ test('an administrator creates a role of support, edits its permissions and give
   const invite = main.locator('form').filter({ hasText: 'Enviar invitación' });
   await expect(invite.getByLabel('Administrador')).toHaveCount(0);
   await invite.getByLabel('Bodeguero').check();
-  await main.getByRole('button', { name: 'Enviar invitación' }).click();
+  await main
+    .getByRole('button', { name: 'Enviar invitación', exact: true })
+    .click();
   await expect(
-    main.getByText('Listo. Enviamos el enlace a leo@example.test.')
+    main.getByText(
+      'Listo. Invitamos a Leo Bodega (leo@example.test) con los roles: Bodeguero. El enlace dura 24 horas.'
+    )
   ).toBeVisible();
   expect(writes).toEqual([
     'POST /v1/admin/roles key',

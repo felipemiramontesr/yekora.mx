@@ -354,7 +354,7 @@ function answerRoles(route: Route, roles: StaffRole[], actor: Persona) {
 /**
  * `/v1/admin/users` for the owner (FC 072 T1.1, T2.1): writes need an Idempotency-Key, the
  * owner's account is immutable, a person already in the staff is a conflict and the roles that
- * come with a write replace the ones an account held.
+ * come with a write replace the ones an account held. A new invitation is {@link answerResend}.
  */
 function answerStaff(route: Route, accounts: StaffAccount[]) {
   const request = route.request();
@@ -364,6 +364,10 @@ function answerStaff(route: Route, accounts: StaffAccount[]) {
     return problem(route, 400, 'IDEMP_KEY_MISSING');
   }
   const body = request.postDataJSON() as Record<string, unknown>;
+  const path = new URL(request.url()).pathname.split('/');
+  if (path.at(-1) === 'resend-invite') {
+    return answerResend(route, accounts, path.at(-2));
+  }
   if (method === 'POST') {
     const email = String(body.email).trim().toLowerCase();
     const taken = accounts.find((account) => account.email === email);
@@ -384,13 +388,32 @@ function answerStaff(route: Route, accounts: StaffAccount[]) {
     accounts.push(created);
     return json(route, 201, created);
   }
-  const id = new URL(request.url()).pathname.split('/').pop();
+  const id = path.at(-1);
   if (id === OWNER_ID) return problem(route, 403, 'OWNER_IMMUTABLE');
   const account = accounts.find((candidate) => candidate.id === id);
   if (!account) return problem(route, 404, 'USER_NOT_FOUND');
   if (typeof body.isActive === 'boolean') account.isActive = body.isActive;
   if (Array.isArray(body.roles)) {
     account.roles = ['customer', ...(body.roles as string[])].sort();
+  }
+  return json(route, 200, account);
+}
+
+/**
+ * `POST /v1/admin/users/:id/resend-invite` (FC 100 O1): a new invitation goes only to an active
+ * account of the staff that has not finished joining; the owner's is immutable.
+ */
+function answerResend(
+  route: Route,
+  accounts: readonly StaffAccount[],
+  id: string | undefined
+) {
+  if (id === OWNER_ID) return problem(route, 403, 'OWNER_IMMUTABLE');
+  const account = accounts.find((candidate) => candidate.id === id);
+  if (!account) return problem(route, 404, 'USER_NOT_FOUND');
+  if (!account.isActive) return problem(route, 409, 'STAFF_INACTIVE');
+  if (account.totpEnabled) {
+    return problem(route, 409, 'STAFF_ALREADY_ONBOARDED');
   }
   return json(route, 200, account);
 }

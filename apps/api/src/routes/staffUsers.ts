@@ -6,8 +6,10 @@
  *
  * - `GET /v1/admin/users` lists the staff the actor may see: the owner all of it, an administrator
  *   only the accounts whose roles an administrator may give (T2.2).
- * - `POST /v1/admin/users` brings a person into the staff with its roles and a 15-minute link, no
- *   password (T2.4).
+ * - `POST /v1/admin/users` brings a person into the staff with its roles and a 24-hour invitation,
+ *   no password (T2.4, FC 100 T0.1).
+ * - `POST /v1/admin/users/:id/resend-invite` (FC 100 O1, T1.4) sends a new invitation to an account
+ *   that has not finished joining and spends the earlier links; refusals of the gate answer 409.
  * - `PATCH /v1/admin/users/:id` switches an account on or off or replaces its roles, ending its
  *   sessions and remembered devices (T2.3). The owner is never reached (T2.1).
  * Writes run once per `Idempotency-Key` (FC 029 T1.3), in the order key, payload, hierarchy.
@@ -34,6 +36,7 @@ import {
 import {
   createStaff,
   listStaff,
+  resendStaffInvite,
   type StaffRefusal,
   updateStaff,
 } from '../services/staffUsers';
@@ -68,6 +71,9 @@ const REFUSALS: Readonly<Record<StaffRefusal, readonly [number, string]>> = {
   USER_NOT_FOUND: [404, 'Not found'],
   ROLE_NOT_FOUND: [422, 'Unknown or retired role'],
   STAFF_ALREADY_EXISTS: [409, 'Already part of the staff'],
+  STAFF_NOT_ELIGIBLE: [409, 'That account is not part of the staff'],
+  STAFF_INACTIVE: [409, 'Switch the account on before inviting it again'],
+  STAFF_ALREADY_ONBOARDED: [409, 'That person already finished joining'],
 };
 
 /** The session user as the hierarchy reads it; the guard set it, so no route here is public. */
@@ -165,5 +171,31 @@ export function registerStaffUserRoutes(
         false
       )
     );
+  });
+
+  app.post('/v1/admin/users/:id/resend-invite', async (request, reply) => {
+    const key = checkIdempotencyKey(request.headers['idempotency-key']);
+    if (key.code !== 'IDEMP_KEY_ACCEPTED') {
+      return refuse(reply, 400, 'Idempotency-Key required', key.code);
+    }
+    const params = adminUserParams.safeParse(request.params);
+    if (!params.success) {
+      return refuse(reply, 400, 'Invalid request', 'INVALID_REQUEST');
+    }
+    // The guard answered 503 without the identity secrets.
+    const { totpKey } = deps.auth as AuthSecrets;
+    const sent = await runOnce(deps, request, reply, key.key, async (tx) =>
+      answerOf(
+        await resendStaffInvite(
+          tx,
+          { id: params.data.id, totpKey, now: deps.now() },
+          actorOf(request)
+        ),
+        false
+      )
+    );
+    // The new invitation is queued: app.ts wakes the dispatcher once the answer has left.
+    request.outboxQueued = reply.statusCode === 200;
+    return sent;
   });
 }

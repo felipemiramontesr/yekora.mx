@@ -32,6 +32,7 @@ import {
   inviteStaffUser,
   listStaffRoles,
   listStaffUsers,
+  resendStaffInvite,
   updateStaffUser,
 } from '@/lib/api/staffClient';
 import {
@@ -93,6 +94,7 @@ vi.mock('@/lib/api/staffClient', () => ({
   listStaffUsers: vi.fn(),
   listStaffRoles: vi.fn(),
   inviteStaffUser: vi.fn(),
+  resendStaffInvite: vi.fn(),
   updateStaffUser: vi.fn(),
 }));
 
@@ -186,6 +188,7 @@ const api = {
   listStaffUsers: vi.mocked(listStaffUsers),
   listStaffRoles: vi.mocked(listStaffRoles),
   inviteStaffUser: vi.mocked(inviteStaffUser),
+  resendStaffInvite: vi.mocked(resendStaffInvite),
   updateStaffUser: vi.mocked(updateStaffUser),
   register: vi.mocked(register),
   login: vi.mocked(login),
@@ -1615,6 +1618,35 @@ describe('account area · passwords (FC 042 F2)', () => {
     });
   });
 
+  it('welcomes an invited person and, when the invitation died, asks them to have it resent (FC 100 T1.3)', async () => {
+    globalThis.history.replaceState(
+      null,
+      '',
+      `/cuenta/?action=reset-password&token=${'e'.repeat(64)}&invite=1`
+    );
+    api.checkReset.mockResolvedValueOnce(
+      ok({ email: BUYER.email, fullName: BUYER.fullName })
+    );
+    renderApp();
+    await screen.findByRole('heading', { name: account.reset.welcomeTitle });
+    expect(screen.getByText(account.reset.welcomeIntro)).toBeTruthy();
+    expect(globalThis.location.search).toBe('');
+    await screen.findByText(`Cambiando la contraseña de ${BUYER.email}`);
+    cleanup();
+    globalThis.history.replaceState(
+      null,
+      '',
+      `/cuenta/?action=reset-password&token=${'f'.repeat(64)}&invite=1`
+    );
+    api.checkReset.mockResolvedValueOnce(no('RESET_TOKEN_INVALID'));
+    renderApp();
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        account.reset.welcomeExpired
+      )
+    );
+  });
+
   it('offers another link when the mailed one expired or was used, asking no password', async () => {
     globalThis.history.replaceState(
       null,
@@ -1839,8 +1871,14 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
     api.inviteStaffUser.mockResolvedValue(ok(LEO));
     api.listStaffUsers.mockResolvedValue(accounts(OWNER_ROW, LEO));
     press(t.invite);
+    // FC 100 T1.2: the button waits and the notice says what is under way until the API answers.
     expect(screen.getByRole('button', { name: t.inviting })).toBeTruthy();
-    await screen.findByText('Listo. Enviamos el enlace a leo@example.test.');
+    expect(
+      screen.getByText('Enviando la invitación a leo@example.test…')
+    ).toBeTruthy();
+    await screen.findByText(
+      'Listo. Invitamos a Leo Vendedor (leo@example.test) con los roles: Vendedor. El enlace dura 24 horas.'
+    );
     expect(api.inviteStaffUser).toHaveBeenCalledWith({
       email: 'leo@example.test',
       fullName: 'Leo Vendedor',
@@ -1866,7 +1904,11 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
     fireEvent.click(within(inviteForm()).getByLabelText('Vendedor'));
     api.inviteStaffUser.mockResolvedValue(no('STAFF_ALREADY_EXISTS'));
     press(t.invite);
-    await screen.findByText(t.errors.STAFF_ALREADY_EXISTS);
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        t.errors.STAFF_ALREADY_EXISTS
+      )
+    );
     expect((screen.getByLabelText(t.email) as HTMLInputElement).value).toBe(
       'leo@example.test'
     );
@@ -1877,11 +1919,18 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
     await openPanel(OWNER, OWNER_ROW, ZOE, LEO);
     api.updateStaffUser.mockResolvedValue(ok({ ...ZOE, isActive: false }));
     press(`${t.deactivate}: Zoe Admin`);
-    await screen.findByText(t.saved);
+    expect(
+      screen.getByText('Guardando los cambios de Zoe Admin…')
+    ).toBeTruthy();
+    await screen.findByText(
+      'Listo. Desactivamos la cuenta de Zoe Admin; ya no puede entrar al panel.'
+    );
     expect(api.updateStaffUser).toHaveBeenLastCalledWith(ZOE.id, {
       isActive: false,
     });
+    api.updateStaffUser.mockResolvedValue(ok({ ...LEO, isActive: true }));
     press(`${t.activate}: Leo Vendedor`);
+    await screen.findByText('Listo. Activamos la cuenta de Leo Vendedor.');
     await waitFor(() =>
       expect(api.updateStaffUser).toHaveBeenLastCalledWith(LEO.id, {
         isActive: true,
@@ -1904,9 +1953,13 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
         .checked
     ).toBe(false);
     fireEvent.click(within(form).getByLabelText('Staff · Catálogo'));
-    api.updateStaffUser.mockResolvedValue(ok(LEO));
+    api.updateStaffUser.mockResolvedValue(
+      ok({ ...LEO, roles: ['customer', 'staff_orders', 'staff_catalog'] })
+    );
     fireEvent.click(within(form).getByRole('button', { name: t.saveRoles }));
-    await screen.findByText(t.saved);
+    await screen.findByText(
+      'Listo. Leo Vendedor ahora tiene los roles: Vendedor, Staff · Catálogo.'
+    );
     expect(api.updateStaffUser).toHaveBeenCalledWith(LEO.id, {
       roles: ['staff_orders', 'staff_catalog'],
     });
@@ -1950,6 +2003,53 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
     await screen.findByText(t.caption);
     expect(screen.getAllByRole('row')[2].textContent).toContain('staff_orders');
     expect(within(inviteForm()).queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('resends the invitation only to someone active who has not finished joining (FC 100 O1)', async () => {
+    await openPanel(OWNER, OWNER_ROW, ZOE, LEO);
+    // Leo is switched off and the owner finished joining long ago: neither row offers it.
+    expect(
+      screen.queryByRole('button', { name: `${t.resend}: Leo Vendedor` })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: `${t.resend}: GrayMan` })
+    ).toBeNull();
+    const late =
+      Promise.withResolvers<Awaited<ReturnType<typeof resendStaffInvite>>>();
+    api.resendStaffInvite.mockReturnValueOnce(late.promise);
+    press(`${t.resend}: Zoe Admin`);
+    // A second press while the first is under way sends nothing more.
+    const button = screen.getByRole('button', {
+      name: `${t.resend}: Zoe Admin`,
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(
+      screen.getByText(
+        'Reenviando la invitación a Zoe Admin (zoe@example.test)…'
+      )
+    ).toBeTruthy();
+    late.resolve(ok(ZOE));
+    await screen.findByText(
+      'Listo. Enviamos una invitación nueva a Zoe Admin (zoe@example.test). Dura 24 horas y el enlace anterior ya no sirve.'
+    );
+    expect(api.resendStaffInvite).toHaveBeenCalledTimes(1);
+    expect(api.resendStaffInvite).toHaveBeenCalledWith(ZOE.id);
+    await waitFor(() => expect(api.listStaffUsers).toHaveBeenCalledTimes(2));
+  });
+
+  it('names the refusal of a resend and lets the notice be closed', async () => {
+    await openPanel(OWNER, OWNER_ROW, ZOE);
+    api.resendStaffInvite.mockResolvedValueOnce(no('STAFF_ALREADY_ONBOARDED'));
+    press(`${t.resend}: Zoe Admin`);
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        t.errors.STAFF_ALREADY_ONBOARDED
+      )
+    );
+    expect(api.listStaffUsers).toHaveBeenCalledTimes(1);
+    press(t.dismiss);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says why the list could not be read, by its code or generically', async () => {

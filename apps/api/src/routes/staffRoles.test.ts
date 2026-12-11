@@ -54,7 +54,9 @@ const store = {
   held: [] as string[],
   system: 0 as number | null,
   taken: false,
+  totp: 0,
   audit: [] as unknown[][],
+  mails: [] as unknown[][],
   keys: new Map<string, Record<string, unknown>>(),
 };
 
@@ -137,7 +139,17 @@ const HANDLERS: [string, Handler][] = [
     'SELECT role_id FROM user_roles',
     () => store.held.map((role_id) => ({ role_id })),
   ],
-  ['SELECT u.id, u.email, u.full_name', () => [STAFF_ROW]],
+  [
+    'SELECT u.id, u.email, u.full_name',
+    () => [{ ...STAFF_ROW, totp_enabled: store.totp }],
+  ],
+  [
+    'INSERT INTO outbox_events',
+    (p) => {
+      store.mails.push([...p]);
+      return [];
+    },
+  ],
   [
     'SELECT id FROM roles WHERE id = ?',
     () => (store.taken ? [{ id: 'bodega' }] : []),
@@ -195,7 +207,9 @@ beforeEach(() => {
   store.held = ['customer', 'staff_orders'];
   store.system = 0;
   store.taken = false;
+  store.totp = 0;
   store.audit = [];
+  store.mails = [];
   store.keys.clear();
 });
 
@@ -398,6 +412,71 @@ describe('PATCH /v1/admin/users/:id', () => {
     ).toBe(400);
     expect(
       (await send('PATCH', URL, { key: 'k-9', payload: {} })).statusCode
+    ).toBe(400);
+  });
+});
+
+describe('POST /v1/admin/users/:id/resend-invite (FC 100 O1, T1.4)', () => {
+  const URL = `/v1/admin/users/${TARGET}/resend-invite`;
+
+  it('sends a new invitation: 200 with the account, once per key, queued as STAFF_INVITED and audited', async () => {
+    const first = await send('POST', URL, { who: 'a', key: 'k-r1' });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ id: TARGET, totpEnabled: false });
+    expect(store.mails).toHaveLength(1);
+    expect(store.mails[0][0]).toBe('STAFF_INVITED');
+    expect(store.audit.flat()).toContain('STAFF_INVITE_RESENT');
+    const again = await send('POST', URL, { who: 'a', key: 'k-r1' });
+    expect(again.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(store.mails).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'a person who finished joining',
+      (): void => {
+        store.totp = 1;
+      },
+      'STAFF_ALREADY_ONBOARDED',
+    ],
+    [
+      'a buyer outside the staff',
+      (): void => {
+        store.held = ['customer'];
+      },
+      'STAFF_NOT_ELIGIBLE',
+    ],
+  ] as const)(
+    'answers 409 and sends nothing to %s',
+    async (_name, arrange, code) => {
+      arrange();
+      const answer = await send('POST', URL, { key: `k-${code}` });
+      expect(answer.statusCode).toBe(409);
+      expect(answer.json().detail).toBe(code);
+      expect(store.mails).toEqual([]);
+    }
+  );
+
+  it('keeps the guard and the hierarchy: a seller is a 403, the owner a 403 OWNER_IMMUTABLE, an unknown account a 404', async () => {
+    expect(
+      (await send('POST', URL, { who: 's', key: 'k-r2' })).json().detail
+    ).toBe('PERMISSION_DENIED');
+    store.held = ['owner', 'customer'];
+    expect((await send('POST', URL, { key: 'k-r3' })).json().detail).toBe(
+      'OWNER_IMMUTABLE'
+    );
+    store.held = [];
+    expect((await send('POST', URL, { key: 'k-r4' })).statusCode).toBe(404);
+  });
+
+  it('is a 400 without a key or with a bad id', async () => {
+    expect((await send('POST', URL)).json().detail).toBe('IDEMP_KEY_MISSING');
+    expect(
+      (
+        await send('POST', '/v1/admin/users/abc/resend-invite', {
+          key: 'k-r5',
+        })
+      ).statusCode
     ).toBe(400);
   });
 });

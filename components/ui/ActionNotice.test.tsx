@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+/**
+ * FC 100 F0 evidence: the one notice of the result of an action (T1.2, T2.2): what each tone
+ * announces and how, how long a confirmation stays, and that it is brought into view.
+ */
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActionNotice } from './ActionNotice';
+
+/** The time a confirmation stays on screen (FC 100 T2.2). */
+const SUCCESS_DISMISS_MS = 8000;
+
+const CLOSE = 'Cerrar aviso';
+
+/** Renders a notice with a spy for its close handler. */
+function show(
+  tone: 'pending' | 'success' | 'error',
+  autoDismissMs?: number | null
+) {
+  const onDismiss = vi.fn();
+  const view = render(
+    <ActionNotice
+      tone={tone}
+      message="Listo. Invitamos a Ana."
+      dismissLabel={CLOSE}
+      onDismiss={onDismiss}
+      autoDismissMs={autoDismissMs}
+    />
+  );
+  return {
+    onDismiss,
+    view,
+    box: view.container.firstElementChild as HTMLElement,
+  };
+}
+
+describe('ActionNotice (FC 100 F0)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+
+  it('says a pending action through an output, with no close button and no timer', () => {
+    const { onDismiss, box } = show('pending');
+    expect(box.dataset.notice).toBe('pending');
+    expect(screen.getByRole('status').tagName).toBe('OUTPUT');
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('closes a confirmation by itself after its time, and by its button', () => {
+    const { onDismiss } = show('success');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Listo. Invitamos a Ana.'
+    );
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS - 1);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: CLOSE }));
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a confirmation while the pointer or the focus rests on it', () => {
+    const { onDismiss, box } = show('success');
+    fireEvent.mouseEnter(box);
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(box);
+    const button = screen.getByRole('button', { name: CLOSE });
+    fireEvent.focus(button);
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    // A focus that moves inside the notice still holds it; leaving it lets the time run again.
+    fireEvent.blur(button, { relatedTarget: box });
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.blur(button, { relatedTarget: null });
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a confirmation that must be copied until it is closed', () => {
+    const { onDismiss } = show('success', null);
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 10);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('says a refusal through an alert that never closes by itself', () => {
+    const { onDismiss, box } = show('error');
+    expect(box.dataset.notice).toBe('error');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Listo. Invitamos a Ana.'
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    // The close button is outside the live region: only the message is announced.
+    expect(screen.getByRole('alert').contains(screen.getByRole('button'))).toBe(
+      false
+    );
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 10);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('brings a result into view, smoothly or not as the system asks', () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    show('pending');
+    expect(scroll).not.toHaveBeenCalled();
+    cleanup();
+    show('success');
+    expect(scroll).toHaveBeenLastCalledWith({
+      behavior: 'smooth',
+      block: 'nearest',
+    });
+    cleanup();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    }));
+    show('error');
+    expect(scroll).toHaveBeenLastCalledWith({
+      behavior: 'auto',
+      block: 'nearest',
+    });
+  });
+
+  it('does nothing to scroll where the browser cannot', () => {
+    expect(() => show('success')).not.toThrow();
+  });
+});

@@ -202,13 +202,34 @@ test('the owner invites, switches off and changes the roles of the staff; the ow
   await page.getByLabel('Nombre').fill('Leo Nuevo');
   await page.getByLabel('Correo').fill('leo@example.test');
   await invite.getByLabel('Vendedor').check();
-  await page.getByRole('button', { name: 'Enviar invitación' }).click();
+  await page
+    .getByRole('button', { name: 'Enviar invitación', exact: true })
+    .click();
   await expect(
-    page.getByText('Listo. Enviamos el enlace a leo@example.test.')
+    page.getByText(
+      'Listo. Invitamos a Leo Nuevo (leo@example.test) con los roles: Vendedor. El enlace dura 24 horas.'
+    )
   ).toBeVisible();
   await expect(row('Leo Nuevo')).toContainText('Vendedor');
   await expect(row('Leo Nuevo')).toContainText('Sin activar');
+  // FC 100 O1: someone who has not finished joining gets a new invitation from their row.
+  await expect(
+    row('Zoe E2E').getByRole('button', { name: 'Reenviar invitación: Zoe E2E' })
+  ).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Reenviar invitación: Leo Nuevo' })
+    .click();
+  await expect(
+    page.getByText(
+      'Listo. Enviamos una invitación nueva a Leo Nuevo (leo@example.test). Dura 24 horas y el enlace anterior ya no sirve.'
+    )
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Desactivar: Zoe E2E' }).click();
+  await expect(
+    page.getByText(
+      'Listo. Desactivamos la cuenta de Zoe E2E; ya no puede entrar al panel.'
+    )
+  ).toBeVisible();
   await expect(row('Zoe E2E')).toContainText('Desactivada');
   await page.getByRole('button', { name: 'Cambiar roles: Zoe E2E' }).click();
   const roles = page.getByRole('group', { name: 'Roles de Zoe E2E' });
@@ -224,12 +245,12 @@ test('the owner invites, switches off and changes the roles of the staff; the ow
   await page.getByLabel('Nombre').fill('Leo Nuevo');
   await page.getByLabel('Correo').fill('leo@example.test');
   await invite.getByLabel('Vendedor').check();
-  await page.getByRole('button', { name: 'Enviar invitación' }).click();
-  await expect(
-    page.getByText(
-      'Esa persona ya es parte del personal; cambia sus roles en la lista.'
-    )
-  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Enviar invitación', exact: true })
+    .click();
+  await expect(page.locator('main').getByRole('alert')).toHaveText(
+    'Esa persona ya es parte del personal. Si no le llegó la invitación o caducó, usa «Reenviar invitación» en su fila.'
+  );
 });
 
 test('the owner creates a role from a template and edits its permissions in the matrix, confirming the summary (FC 072 F3, T1.2, T2.7)', async ({

@@ -416,17 +416,21 @@ export function ForgotForm({
  *
  * @param messages - `account` texts.
  * @param token - The token of the link, already taken out of the address bar.
+ * @param invite - The link is a staff invitation (FC 100 T1.3): the page welcomes the person and,
+ *   when the link no longer works, tells them to ask for it to be resent.
  * @param onDone - The password changed: back to sign-in with a notice.
  * @param onForgot - Ask for another link.
  */
 export function ResetForm({
   messages,
   token,
+  invite = false,
   onDone,
   onForgot,
 }: Readonly<{
   messages: AccountMessages;
   token: string;
+  invite?: boolean;
   onDone: () => void;
   onForgot: () => void;
 }>) {
@@ -468,9 +472,19 @@ export function ResetForm({
       onSubmit={submit}
       className="flex max-w-md flex-col gap-4"
     >
-      <h2 className="text-2xl font-semibold">{messages.reset.title}</h2>
-      <p className="text-petroleo/80">{messages.reset.intro}</p>
-      <FormAlert text={error && failureText(messages, error)} />
+      <h2 className="text-2xl font-semibold">
+        {invite ? messages.reset.welcomeTitle : messages.reset.title}
+      </h2>
+      <p className="text-petroleo/80">
+        {invite ? messages.reset.welcomeIntro : messages.reset.intro}
+      </p>
+      <FormAlert
+        text={
+          invite && error === 'RESET_TOKEN_INVALID'
+            ? messages.reset.welcomeExpired
+            : error && failureText(messages, error)
+        }
+      />
       {account === null && error === null && (
         <output className="block">{messages.reset.checking}</output>
       )}

@@ -19,6 +19,13 @@ import { enqueueMail } from './outbox';
 /** How long a mailed link opens the reset form: 15 minutes (T2.2). */
 const RESET_TTL_MS = 15 * 60_000;
 
+/**
+ * How long the link of an invitation to the staff lasts: 24 hours (FC 100 T0.1, O2). A person opens
+ * an invitation when they can, not within minutes; it still serves once, and resending it spends
+ * the previous one (T1.4). «¿Olvidaste tu contraseña?» keeps its 15 minutes.
+ */
+const INVITE_TTL_MS = 24 * 60 * 60_000;
+
 /** A link still valid, with what the password policy needs to know about its account. */
 interface LiveReset {
   /** Row of `password_reset_tokens`. */
@@ -34,19 +41,72 @@ interface LiveReset {
  * @param tx - Transaction that also queues the mail of the link.
  * @param userId - The account.
  * @param now - Current time.
+ * @param ttlMs - How long the link lasts: {@link RESET_TTL_MS} unless an invitation asks for more.
  * @returns The token of the link (64 hex characters); only its hash is stored.
  */
 async function openReset(
   tx: TxQuery,
   userId: string,
-  now: Date
+  now: Date,
+  ttlMs: number = RESET_TTL_MS
 ): Promise<string> {
   const token = randomBytes(32).toString('hex');
   await tx.query(
     'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
-    [userId, tokenHash(token), new Date(now.getTime() + RESET_TTL_MS)]
+    [userId, tokenHash(token), new Date(now.getTime() + ttlMs)]
   );
   return token;
+}
+
+/**
+ * Opens the 24-hour link of an invitation to the staff and queues its own mail, `STAFF_INVITED`,
+ * in the caller's transaction (FC 100 T0.1, T2.1): never the mail of «¿Olvidaste tu contraseña?».
+ * The mail names the roles given and tells a new account from one that already had a password.
+ *
+ * @param tx - Transaction of the invitation.
+ * @param input - The account, its staff roles, whether it existed before, the outbox key and the clock.
+ */
+export async function mailStaffInvite(
+  tx: TxQuery,
+  input: {
+    userId: string;
+    roles: readonly string[];
+    existing: boolean;
+    totpKey: Buffer;
+    now: Date;
+  }
+): Promise<void> {
+  const token = await openReset(tx, input.userId, input.now, INVITE_TTL_MS);
+  await enqueueMail(tx, {
+    type: 'STAFF_INVITED',
+    userId: input.userId,
+    token: encryptTotpSecret(
+      input.totpKey,
+      input.userId,
+      Buffer.from(token, 'utf8')
+    ),
+    roles: input.roles.filter((role) => role !== 'customer'),
+    existing: input.existing,
+  });
+}
+
+/**
+ * Spends every open link of an account (FC 100 T1.4): a resent invitation leaves only the newest
+ * link working, so a mail forwarded or left in an old inbox stops opening anything.
+ *
+ * @param tx - Transaction of the resend.
+ * @param userId - The account.
+ * @param now - Current time, kept as the moment the links were spent.
+ */
+export async function spendOpenLinks(
+  tx: TxQuery,
+  userId: string,
+  now: Date
+): Promise<void> {
+  await tx.query(
+    'UPDATE password_reset_tokens SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL',
+    [now, userId]
+  );
 }
 
 /**
