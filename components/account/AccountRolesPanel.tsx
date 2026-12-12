@@ -9,6 +9,7 @@ import {
 } from '@/lib/api/staffClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
+import { DataTable } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import {
   FIELD,
@@ -159,51 +160,49 @@ export function AccountRolesPanel({
           onDismiss={close}
         />
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">{t.caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t.name}</th>
-              <th scope="col">{t.slug}</th>
-              <th scope="col">{t.description}</th>
-              <th scope="col">{t.state}</th>
-              <th scope="col">{t.givenBy}</th>
-              <th scope="col">{t.permissions}</th>
-              {support && <th scope="col">{t.actions}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {roles.map((role) => (
-              <tr key={role.id}>
-                <td>{role.name}</td>
-                <td>{role.id}</td>
-                <td>{role.description ?? ''}</td>
-                <td>{role.isActive ? t.active : t.inactive}</td>
-                <td>{role.assignableByAdmin ? t.adminToo : t.ownerOnly}</td>
-                <td>{role.permissions.length}</td>
-                {support && (
-                  <td>
-                    <RoleCell
-                      texts={t}
-                      reach={reach}
-                      role={role}
-                      busy={busy}
-                      onChange={(change) =>
-                        run(
-                          () => updateStaffRole(role.id, change),
-                          fill(t.saving, { name: role.name }),
-                          fill(t.saved, { name: role.name })
-                        )
-                      }
-                    />
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        stackBelow="lg"
+        caption={t.caption}
+        rowHeader
+        columns={[
+          t.name,
+          t.slug,
+          t.description,
+          t.state,
+          t.givenBy,
+          { label: t.permissions, align: 'end' },
+          ...(support ? [t.actions] : []),
+        ]}
+        rows={roles.map((role) => ({
+          key: role.id,
+          cells: [
+            role.name,
+            role.id,
+            role.description ?? '',
+            role.isActive ? t.active : t.inactive,
+            role.assignableByAdmin ? t.adminToo : t.ownerOnly,
+            role.permissions.length,
+            ...(support
+              ? [
+                  <RoleCell
+                    key="actions"
+                    texts={t}
+                    reach={reach}
+                    role={role}
+                    busy={busy}
+                    onChange={(change) =>
+                      run(
+                        () => updateStaffRole(role.id, change),
+                        fill(t.saving, { name: role.name }),
+                        fill(t.saved, { name: role.name })
+                      )
+                    }
+                  />,
+                ]
+              : []),
+          ],
+        }))}
+      />
       {support ? (
         <form
           onSubmit={(event) => void create(event)}

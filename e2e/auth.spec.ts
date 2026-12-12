@@ -275,11 +275,13 @@ test('the owner creates a role from a template and edits its permissions in the 
   await expect(
     page.getByRole('row').filter({ hasText: 'Vendedor' })
   ).toContainText('El dueño y los administradores');
-  // The owner and the buyer are roles of the system: nothing in their rows can change them.
+  // The owner and the buyer are roles of the system: nothing in their rows can change them. The
+  // row is found by its text: the name of a role heads its row, and on a phone the row is a card
+  // whose cells are also named by their column (FC 103 F1).
   await expect(
     page
       .getByRole('row')
-      .filter({ has: page.getByRole('cell', { name: 'Dueño', exact: true }) })
+      .filter({ has: page.getByText('Dueño', { exact: true }) })
   ).toContainText('Del sistema: no se edita');
   await page.getByRole('button', { name: 'Bodeguero' }).click();
   await expect(page.getByLabel('Identificador')).toHaveValue('warehouse');

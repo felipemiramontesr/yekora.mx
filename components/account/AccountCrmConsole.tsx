@@ -18,12 +18,8 @@ import {
 import { formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
-import {
-  ConsoleTabs,
-  ListState,
-  RecordTable,
-  useListPage,
-} from './consoleParts';
+import { ConsoleTabs, ListState, useListPage } from './consoleParts';
+import { DataTable } from '../ui/DataTable';
 import { CrmCustomerCard } from './crm/CrmCustomerCard';
 import { type CrmWords, failureText } from './crm/crmShared';
 import { CrmTagPicker } from './crm/CrmTagPicker';
@@ -208,7 +204,8 @@ function CustomersTab({
         page={list.page}
       />
       {list.page && list.page.items.length > 0 && (
-        <RecordTable
+        <DataTable
+          stackBelow="lg"
           caption={table.caption}
           columns={[
             table.customer,
@@ -220,7 +217,7 @@ function CustomersTab({
             table.tags,
             table.open,
           ]}
-          lines={list.page.items.map((customer) => ({
+          rows={list.page.items.map((customer) => ({
             key: customer.id,
             cells: [
               `${customer.fullName} · ${customer.email}`,

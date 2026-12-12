@@ -32,6 +32,7 @@ import {
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
+import { DataTable } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
@@ -322,58 +323,43 @@ function HistoryTable({
         <p>{t.empty}</p>
       )}
       {phase.kind === 'ready' && phase.data.tickets.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <caption className="text-left text-petroleo/80">
-              {t.caption}
-            </caption>
-            <thead>
-              <tr>
-                {(
-                  [
-                    'createdAt',
-                    'targetMode',
-                    'status',
-                    'requestedBy',
-                    'confirmedBy',
-                    'reason',
-                  ] as const
-                ).map((column) => (
-                  <th key={column} scope="col" className="px-2 py-1">
-                    {t.columns[column]}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {phase.data.tickets.map((ticket) => (
-                <tr key={ticket.id} className="border-t border-petroleo/20">
-                  <td className="px-2 py-1">
-                    {when(ticket.createdAt, locale)}
-                  </td>
-                  <td className="px-2 py-1">
-                    {texts.health.modes[ticket.targetMode]}
-                  </td>
-                  <td className="px-2 py-1">
-                    {t.statuses[ticket.status]}
-                    {ticket.status === 'CONSUMED' && (
-                      <span className="block text-petroleo/80">
-                        {ticket.activatedAt === null
-                          ? t.notActivated
-                          : fill(t.activated, {
-                              date: when(ticket.activatedAt, locale),
-                            })}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-2 py-1">{ticket.requestedBy}</td>
-                  <td className="px-2 py-1">{ticket.confirmedBy ?? t.none}</td>
-                  <td className="px-2 py-1">{ticket.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          stackBelow="lg"
+          caption={t.caption}
+          captionVisible
+          columns={(
+            [
+              'createdAt',
+              'targetMode',
+              'status',
+              'requestedBy',
+              'confirmedBy',
+              'reason',
+            ] as const
+          ).map((column) => t.columns[column])}
+          rows={phase.data.tickets.map((ticket) => ({
+            key: ticket.id,
+            cells: [
+              when(ticket.createdAt, locale),
+              texts.health.modes[ticket.targetMode],
+              <>
+                {t.statuses[ticket.status]}
+                {ticket.status === 'CONSUMED' && (
+                  <span className="block text-petroleo/80">
+                    {ticket.activatedAt === null
+                      ? t.notActivated
+                      : fill(t.activated, {
+                          date: when(ticket.activatedAt, locale),
+                        })}
+                  </span>
+                )}
+              </>,
+              ticket.requestedBy,
+              ticket.confirmedBy ?? t.none,
+              ticket.reason,
+            ],
+          }))}
+        />
       )}
     </section>
   );

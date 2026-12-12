@@ -13,6 +13,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
+import { DataTable } from '../ui/DataTable';
 import { Account2faRecoveryPanel } from './Account2faRecoveryPanel';
 import { AccountMatrixPanel } from './AccountMatrixPanel';
 import { AccountRolesPanel } from './AccountRolesPanel';
@@ -418,110 +419,105 @@ function StaffTable({
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">{texts.caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{texts.name}</th>
-            <th scope="col">{texts.email}</th>
-            <th scope="col">{texts.roles}</th>
-            <th scope="col">{texts.status}</th>
-            <th scope="col">{texts.twoStep}</th>
-            <th scope="col">{texts.actions}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {accounts.map((account) => {
-            const owner = account.roles.includes('owner');
-            // Each control names its account: several rows carry the same two actions.
-            const toggle = account.isActive ? texts.deactivate : texts.activate;
-            const held = account.roles.filter((role) => role !== 'customer');
-            return (
-              <tr key={account.id}>
-                <td>{account.fullName}</td>
-                <td>{account.email}</td>
-                <td>{rolesNamed(account)}</td>
-                <td>{account.isActive ? texts.active : texts.inactive}</td>
-                <td>
-                  {account.totpEnabled ? texts.twoStepOn : texts.twoStepOff}
-                </td>
-                {owner ? (
-                  <td>{texts.protected}</td>
-                ) : (
-                  <td className="flex flex-col gap-2">
-                    <span className="flex flex-wrap gap-3">
+    <DataTable
+      stackBelow="lg"
+      caption={texts.caption}
+      rowHeader
+      columns={[
+        texts.name,
+        texts.email,
+        texts.roles,
+        texts.status,
+        texts.twoStep,
+        texts.actions,
+      ]}
+      rows={accounts.map((account) => {
+        const owner = account.roles.includes('owner');
+        // Each control names its account: several rows carry the same two actions.
+        const toggle = account.isActive ? texts.deactivate : texts.activate;
+        const held = account.roles.filter((role) => role !== 'customer');
+        return {
+          key: account.id,
+          cells: [
+            account.fullName,
+            account.email,
+            rolesNamed(account),
+            account.isActive ? texts.active : texts.inactive,
+            account.totpEnabled ? texts.twoStepOn : texts.twoStepOff,
+            owner ? (
+              texts.protected
+            ) : (
+              <span key="actions" className="flex flex-col gap-2">
+                <span className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`${toggle}: ${account.fullName}`}
+                    onClick={() =>
+                      void onChange(account, {
+                        isActive: !account.isActive,
+                      })
+                    }
+                    className="tap-target underline"
+                  >
+                    {toggle}
+                  </button>
+                  {account.isActive && !account.totpEnabled && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`${texts.resend}: ${account.fullName}`}
+                      onClick={() => onResend(account)}
+                      className="tap-target underline"
+                    >
+                      {texts.resend}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`${texts.changeRoles}: ${account.fullName}`}
+                    onClick={() => setEditing(account.id)}
+                    className="tap-target underline"
+                  >
+                    {texts.changeRoles}
+                  </button>
+                </span>
+                {editing === account.id && (
+                  <form
+                    onSubmit={(event) => void saveRoles(event, account)}
+                    className="flex flex-col gap-2"
+                  >
+                    <RoleChoices
+                      legend={fill(texts.rolesLegend, {
+                        name: account.fullName,
+                      })}
+                      roles={grantable}
+                      chosen={held}
+                    />
+                    <span className="flex gap-3">
                       <button
-                        type="button"
+                        type="submit"
                         disabled={busy}
-                        aria-label={`${toggle}: ${account.fullName}`}
-                        onClick={() =>
-                          void onChange(account, {
-                            isActive: !account.isActive,
-                          })
-                        }
                         className="tap-target underline"
                       >
-                        {toggle}
+                        {texts.saveRoles}
                       </button>
-                      {account.isActive && !account.totpEnabled && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          aria-label={`${texts.resend}: ${account.fullName}`}
-                          onClick={() => onResend(account)}
-                          className="tap-target underline"
-                        >
-                          {texts.resend}
-                        </button>
-                      )}
                       <button
                         type="button"
-                        disabled={busy}
-                        aria-label={`${texts.changeRoles}: ${account.fullName}`}
-                        onClick={() => setEditing(account.id)}
+                        onClick={() => setEditing(null)}
                         className="tap-target underline"
                       >
-                        {texts.changeRoles}
+                        {texts.cancel}
                       </button>
                     </span>
-                    {editing === account.id && (
-                      <form
-                        onSubmit={(event) => void saveRoles(event, account)}
-                        className="flex flex-col gap-2"
-                      >
-                        <RoleChoices
-                          legend={fill(texts.rolesLegend, {
-                            name: account.fullName,
-                          })}
-                          roles={grantable}
-                          chosen={held}
-                        />
-                        <span className="flex gap-3">
-                          <button
-                            type="submit"
-                            disabled={busy}
-                            className="tap-target underline"
-                          >
-                            {texts.saveRoles}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditing(null)}
-                            className="tap-target underline"
-                          >
-                            {texts.cancel}
-                          </button>
-                        </span>
-                      </form>
-                    )}
-                  </td>
+                  </form>
                 )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+              </span>
+            ),
+          ],
+        };
+      })}
+    />
   );
 }

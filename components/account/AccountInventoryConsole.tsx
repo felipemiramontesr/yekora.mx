@@ -25,7 +25,8 @@ import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
-import { ListState, RecordTable, useListPage } from './consoleParts';
+import { ListState, useListPage } from './consoleParts';
+import { DataTable } from '../ui/DataTable';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
 
@@ -416,7 +417,8 @@ function StockTab({
         page={list.page}
       />
       {list.page && list.page.items.length > 0 && (
-        <RecordTable
+        <DataTable
+          stackBelow="lg"
           caption={texts.summary.caption}
           columns={(
             [
@@ -429,7 +431,7 @@ function StockTab({
               'actions',
             ] as const
           ).map((column) => texts.summary[column])}
-          lines={list.page.items.map((row) => ({
+          rows={list.page.items.map((row) => ({
             key: row.productId,
             cells: [
               row.sku,
@@ -589,7 +591,8 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
         page={list.page}
       />
       {list.page && list.page.items.length > 0 && (
-        <RecordTable
+        <DataTable
+          stackBelow="lg"
           caption={texts.kardex.caption}
           columns={(
             [
@@ -602,7 +605,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
               'reference',
             ] as const
           ).map((column) => texts.kardex[column])}
-          lines={list.page.items.map((row) => ({
+          rows={list.page.items.map((row) => ({
             key: row.id,
             cells: [
               when.format(new Date(row.createdAt)),

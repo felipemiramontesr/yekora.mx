@@ -11,6 +11,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import { DataTable } from '../../ui/DataTable';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { GalleryEditor } from './GalleryEditor';
 import { ProductForm } from './ProductForm';
@@ -133,66 +134,65 @@ export function ProductsPanel({
       {data === null && <output className="block">{texts.loading}</output>}
       {data?.items.length === 0 && <p>{t.empty}</p>}
       {data && data.items.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">{t.caption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t.sku}</th>
-                <th scope="col">{t.name}</th>
-                <th scope="col">{t.price}</th>
-                <th scope="col">{t.stock}</th>
-                <th scope="col">{t.status}</th>
-                <th scope="col">{t.actions}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((product) => (
-                <tr key={product.id}>
-                  <td>{product.sku}</td>
-                  <td>{product.nameEs}</td>
-                  <td>{formatMoney(product.priceMxnCents, 'MXN', locale)}</td>
-                  <td>
-                    {product.stock}
-                    {product.reservedStock > 0 &&
-                      ` · ${fill(t.reserved, { n: String(product.reservedStock) })}`}
-                  </td>
-                  <td>
-                    {product.isActive ? t.active : t.retired}
-                    {product.isTest && ` · ${t.test}`}
-                  </td>
-                  <td className="flex gap-3">
-                    <button
-                      type="button"
-                      aria-label={`${t.edit}: ${product.nameEs}`}
-                      onClick={() => setForm({ product })}
-                      className="tap-target underline"
-                    >
-                      {t.edit}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`${t.gallery}: ${product.nameEs}`}
-                      onClick={() => setGallery(product)}
-                      className="tap-target underline"
-                    >
-                      {t.gallery}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`${product.isActive ? t.retire : t.reactivate}: ${product.nameEs}`}
-                      onClick={() => void toggle(product)}
-                      className="tap-target underline"
-                    >
-                      {product.isActive ? t.retire : t.reactivate}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          stackBelow="lg"
+          caption={t.caption}
+          rowHeader
+          columns={[
+            t.sku,
+            t.name,
+            { label: t.price, align: 'end' },
+            { label: t.stock, align: 'end' },
+            t.status,
+            t.actions,
+          ]}
+          rows={data.items.map((product) => ({
+            key: product.id,
+            cells: [
+              <span key="sku" className="font-mono">
+                {product.sku}
+              </span>,
+              product.nameEs,
+              formatMoney(product.priceMxnCents, 'MXN', locale),
+              <>
+                {product.stock}
+                {product.reservedStock > 0 &&
+                  ` · ${fill(t.reserved, { n: String(product.reservedStock) })}`}
+              </>,
+              <>
+                {product.isActive ? t.active : t.retired}
+                {product.isTest && ` · ${t.test}`}
+              </>,
+              <span key="actions" className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  aria-label={`${t.edit}: ${product.nameEs}`}
+                  onClick={() => setForm({ product })}
+                  className="tap-target underline"
+                >
+                  {t.edit}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`${t.gallery}: ${product.nameEs}`}
+                  onClick={() => setGallery(product)}
+                  className="tap-target underline"
+                >
+                  {t.gallery}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`${product.isActive ? t.retire : t.reactivate}: ${product.nameEs}`}
+                  onClick={() => void toggle(product)}
+                  className="tap-target underline"
+                >
+                  {product.isActive ? t.retire : t.reactivate}
+                </button>
+              </span>,
+            ],
+          }))}
+        />
       )}
       {data && (
         <CursorPager texts={pager} stack={stack} nextCursor={data.nextCursor} />

@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import { DataTable } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { textOf } from './formHelpers';
@@ -200,75 +201,68 @@ function BrandTable({
   const base = useId();
   if (brands.length === 0) return <p>{t.empty}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">{t.caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t.name}</th>
-            <th scope="col">{t.slug}</th>
-            <th scope="col">{t.website}</th>
-            <th scope="col">{t.status}</th>
-            <th scope="col">{t.actions}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {brands.map((brand) =>
-            editing === brand.id ? (
-              <tr key={brand.id}>
-                <td colSpan={5}>
-                  <form
-                    onSubmit={(event) => void onSave(event, brand.id)}
-                    className="flex flex-wrap items-end gap-3 py-2"
+    <DataTable
+      caption={t.caption}
+      rowHeader
+      columns={[t.name, t.slug, t.website, t.status, t.actions]}
+      rows={brands.map((brand) =>
+        editing === brand.id
+          ? {
+              key: brand.id,
+              span: (
+                <form
+                  onSubmit={(event) => void onSave(event, brand.id)}
+                  className="flex flex-wrap items-end gap-3 py-2"
+                >
+                  <TextField
+                    id={`${base}-edit-name`}
+                    label={t.name}
+                    {...t.fields.name}
+                    exampleLabel={texts.exampleLabel}
+                    input={{
+                      name: 'name',
+                      required: true,
+                      maxLength: 150,
+                      defaultValue: brand.name,
+                    }}
+                  />
+                  <TextField
+                    id={`${base}-edit-website`}
+                    label={t.website}
+                    {...t.fields.website}
+                    exampleLabel={texts.exampleLabel}
+                    input={{
+                      name: 'website',
+                      type: 'url',
+                      maxLength: 255,
+                      defaultValue: brand.website ?? '',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="tap-target underline"
                   >
-                    <TextField
-                      id={`${base}-edit-name`}
-                      label={t.name}
-                      {...t.fields.name}
-                      exampleLabel={texts.exampleLabel}
-                      input={{
-                        name: 'name',
-                        required: true,
-                        maxLength: 150,
-                        defaultValue: brand.name,
-                      }}
-                    />
-                    <TextField
-                      id={`${base}-edit-website`}
-                      label={t.website}
-                      {...t.fields.website}
-                      exampleLabel={texts.exampleLabel}
-                      input={{
-                        name: 'website',
-                        type: 'url',
-                        maxLength: 255,
-                        defaultValue: brand.website ?? '',
-                      }}
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="tap-target underline"
-                    >
-                      {busy ? t.saving : t.save}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(null)}
-                      className="tap-target underline"
-                    >
-                      {t.cancel}
-                    </button>
-                  </form>
-                </td>
-              </tr>
-            ) : (
-              <tr key={brand.id}>
-                <td>{brand.name}</td>
-                <td>{brand.slug}</td>
-                <td>{brand.website ?? '—'}</td>
-                <td>{brand.isActive ? t.active : t.retired}</td>
-                <td className="flex gap-3">
+                    {busy ? t.saving : t.save}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(null)}
+                    className="tap-target underline"
+                  >
+                    {t.cancel}
+                  </button>
+                </form>
+              ),
+            }
+          : {
+              key: brand.id,
+              cells: [
+                brand.name,
+                brand.slug,
+                brand.website ?? '—',
+                brand.isActive ? t.active : t.retired,
+                <span key="actions" className="flex gap-3">
                   <button
                     type="button"
                     onClick={() => onEdit(brand.id)}
@@ -284,12 +278,10 @@ function BrandTable({
                   >
                     {brand.isActive ? t.retire : t.reactivate}
                   </button>
-                </td>
-              </tr>
-            )
-          )}
-        </tbody>
-      </table>
-    </div>
+                </span>,
+              ],
+            }
+      )}
+    />
   );
 }

@@ -12,6 +12,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ORDER_STATUS_CODES } from '@/lib/checkout/checkoutTypes';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
+import { DataTable } from '../ui/DataTable';
 import { FormAlert, failureText } from './AccountForms';
 import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
@@ -151,62 +152,40 @@ export function OrderList({
       )}
       {load.kind === 'ready' && load.data.items.length > 0 && (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-left text-sm">
-              <caption className="sr-only">{account.orders.caption}</caption>
-              <thead>
-                <tr className="border-b border-petroleo/20">
-                  <th scope="col" className="py-2 pr-4">
-                    {account.orders.number}
-                  </th>
-                  <th scope="col" className="py-2 pr-4">
-                    {account.orders.date}
-                  </th>
-                  <th scope="col" className="py-2 pr-4">
-                    {account.orders.status}
-                  </th>
-                  <th scope="col" className="py-2 text-right">
-                    {account.orders.total}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {load.data.items.map((order) => (
-                  <tr
-                    key={order.orderNumber}
-                    className="border-b border-petroleo/10"
+          <DataTable
+            caption={account.orders.caption}
+            columns={[
+              account.orders.number,
+              account.orders.date,
+              account.orders.status,
+              { label: account.orders.total, align: 'end' },
+            ]}
+            rows={load.data.items.map((order) => ({
+              key: order.orderNumber,
+              cells: [
+                <>
+                  <InAreaLink
+                    href={hrefOf(order.orderNumber)}
+                    onNavigate={() => onOpen(order.orderNumber)}
+                    label={fill(account.orders.open, {
+                      number: order.orderNumber,
+                    })}
+                    className="tap-target font-mono underline underline-offset-4"
                   >
-                    <td className="py-2 pr-4">
-                      <InAreaLink
-                        href={hrefOf(order.orderNumber)}
-                        onNavigate={() => onOpen(order.orderNumber)}
-                        label={fill(account.orders.open, {
-                          number: order.orderNumber,
-                        })}
-                        className="tap-target font-mono underline underline-offset-4"
-                      >
-                        {order.orderNumber}
-                      </InAreaLink>
-                      {order.isTest && (
-                        <span className="ml-2 rounded bg-arena/40 px-2 text-xs">
-                          {account.orders.test}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 pr-4">
-                      {when(order.createdAt, locale)}
-                    </td>
-                    <td className="py-2 pr-4">
-                      {account.statuses[order.fulfillment ?? order.status]}
-                    </td>
-                    <td className="py-2 text-right">
-                      {formatMoney(order.totalMxnCents, 'MXN', locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    {order.orderNumber}
+                  </InAreaLink>
+                  {order.isTest && (
+                    <span className="ml-2 rounded bg-arena/40 px-2 text-xs">
+                      {account.orders.test}
+                    </span>
+                  )}
+                </>,
+                when(order.createdAt, locale),
+                account.statuses[order.fulfillment ?? order.status],
+                formatMoney(order.totalMxnCents, 'MXN', locale),
+              ],
+            }))}
+          />
           <CursorPager
             texts={account.cursorPager}
             stack={stack}
@@ -288,42 +267,24 @@ function OrderFacts({
         </a>
       )}
       <h3 className="mt-4 text-lg font-semibold">{orders.lines}</h3>
-      {/* Four short columns fit a phone when the cells wrap: nothing scrolls sideways, so no
-          region is left that a keyboard could not reach (axe scrollable-region-focusable). */}
-      <div>
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-petroleo/20">
-              <th scope="col" className="py-2 pr-4">
-                {orders.sku}
-              </th>
-              <th scope="col" className="py-2 pr-4 text-right">
-                {orders.quantity}
-              </th>
-              <th scope="col" className="py-2 pr-4 text-right">
-                {orders.unitPrice}
-              </th>
-              <th scope="col" className="py-2 text-right">
-                {orders.lineTotal}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.lines.map((line) => (
-              <tr key={line.sku} className="border-b border-petroleo/10">
-                <td className="py-2 pr-4 font-mono break-all">{line.sku}</td>
-                <td className="py-2 pr-4 text-right">{line.quantity}</td>
-                <td className="py-2 pr-4 text-right">
-                  {money(line.unitPriceMxnCents)}
-                </td>
-                <td className="py-2 text-right">
-                  {money(line.lineTotalMxnCents)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        caption={orders.lines}
+        columns={[
+          orders.sku,
+          { label: orders.quantity, align: 'end' },
+          { label: orders.unitPrice, align: 'end' },
+          { label: orders.lineTotal, align: 'end' },
+        ]}
+        rows={order.lines.map((line) => ({
+          key: line.sku,
+          cells: [
+            <span className="font-mono break-all">{line.sku}</span>,
+            line.quantity,
+            money(line.unitPriceMxnCents),
+            money(line.lineTotalMxnCents),
+          ],
+        }))}
+      />
       <h3 className="mt-4 text-lg font-semibold">{orders.payments}</h3>
       {order.paymentEvents.length === 0 ? (
         <p>{orders.noPayments}</p>

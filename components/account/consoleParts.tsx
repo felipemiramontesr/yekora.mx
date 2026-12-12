@@ -112,64 +112,6 @@ export function ListState({
   );
 }
 
-/** One row of a {@link RecordTable}. */
-export interface Line {
-  key: number | string;
-  /** One value for each column, in their order. */
-  cells: ReactNode[];
-}
-
-/**
- * A table of a console. From 1024 px it reads as a table; below, where its columns do not fit,
- * each row is a card that names every value, so nothing has to be scrolled sideways.
- *
- * @param caption - What the table holds, for screen readers.
- * @param columns - The heading of each column.
- * @param lines - The rows.
- */
-export function RecordTable({
-  caption,
-  columns,
-  lines,
-}: Readonly<{
-  caption: string;
-  columns: readonly string[];
-  lines: readonly Line[];
-}>) {
-  return (
-    <table className="block w-full text-left text-sm lg:table">
-      <caption className="sr-only">{caption}</caption>
-      <thead className="hidden lg:table-header-group">
-        <tr>
-          {columns.map((column) => (
-            <th key={column} scope="col" className="p-2">
-              {column}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody className="block lg:table-row-group">
-        {lines.map((line) => (
-          <tr
-            key={line.key}
-            className="block border-t border-petroleo/20 py-2 lg:table-row"
-          >
-            {columns.map((column, index) => (
-              <td
-                key={column}
-                className="flex flex-wrap gap-2 px-2 py-1 break-words lg:table-cell"
-              >
-                <span className="font-semibold lg:hidden">{column}:</span>
-                <span>{line.cells[index]}</span>
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 /** The answer of a write: what was saved, or why not. */
 type WriteAnswer<T, Reason> =
   { ok: true; data: T } | { ok: false; reason: Reason };

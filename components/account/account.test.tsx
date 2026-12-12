@@ -2599,7 +2599,7 @@ describe('returns in the area (FC 073)', () => {
       })
     );
     renderApp();
-    await screen.findByText(account.orders.lines);
+    await screen.findByRole('heading', { name: account.orders.lines });
     expect(
       screen.queryByRole('button', { name: account.returnRequest.open })
     ).toBeNull();

@@ -45,11 +45,12 @@ test('an administrator creates a role of support, edits its permissions and give
     main.getByText('Siempre asignable por administradores')
   ).toBeVisible();
   const roles = main.getByRole('table', { name: 'Roles de la tienda' });
-  /** The row of a role, by its identifier. */
+  /**
+   * The row of a role, by its identifier. By its text, not by the name of the cell: on a phone the
+   * row is a card whose cells are also named by their column (FC 103 F1).
+   */
   const row = (id: string) =>
-    roles
-      .getByRole('row')
-      .filter({ has: page.getByRole('cell', { name: id, exact: true }) });
+    roles.getByRole('row').filter({ has: page.getByText(id, { exact: true }) });
   await expect(row('admin').getByRole('cell').last()).toHaveText(
     'Solo el dueño'
   );

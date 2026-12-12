@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DataTable } from '../ui/DataTable';
 import type { RoleView } from '@/lib/account/staffTypes';
 import { updateStaffRole } from '@/lib/api/staffClient';
 import {
@@ -206,51 +207,35 @@ export function AccountMatrixPanel({
           {reach.support ? t.adminScopeNote : t.readOnly}
         </p>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">{t.caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t.permission}</th>
-              {roles.map((role) => (
-                <th key={role.id} scope="col">
-                  {role.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {areas.map((area) => (
-            <tbody key={area}>
-              <tr>
-                <th scope="rowgroup" colSpan={roles.length + 1}>
-                  {modules[area] ?? area}
-                </th>
-              </tr>
-              {catalog
-                .filter((permission) => moduleOf(permission) === area)
-                .map((permission) => (
-                  <tr key={permission}>
-                    <th scope="row" className="font-normal">
-                      {label(permission)}
-                    </th>
-                    {roles.map((role) => (
-                      <td key={role.id}>
-                        <input
-                          type="checkbox"
-                          aria-label={`${label(permission)}: ${role.name}`}
-                          checked={heldBy(role).includes(permission)}
-                          disabled={lockedCell(reach, role, permission)}
-                          onChange={() => toggle(role, permission)}
-                          className="size-5 accent-petroleo"
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
+      <DataTable
+        responsive="matrix"
+        regionLabel={t.caption}
+        caption={t.caption}
+        rowHeader
+        columns={[t.permission, ...roles.map((role) => role.name)]}
+        rows={areas.flatMap((area) => [
+          { key: `area-${area}`, group: modules[area] ?? area },
+          ...catalog
+            .filter((permission) => moduleOf(permission) === area)
+            .map((permission) => ({
+              key: permission,
+              cells: [
+                label(permission),
+                ...roles.map((role) => (
+                  <input
+                    key={role.id}
+                    type="checkbox"
+                    aria-label={`${label(permission)}: ${role.name}`}
+                    checked={heldBy(role).includes(permission)}
+                    disabled={lockedCell(reach, role, permission)}
+                    onChange={() => toggle(role, permission)}
+                    className="size-5 accent-petroleo"
+                  />
+                )),
+              ],
+            })),
+        ])}
+      />
       {reach.support && (
         <span className="flex gap-3">
           <button

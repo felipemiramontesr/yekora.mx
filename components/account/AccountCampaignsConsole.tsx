@@ -21,7 +21,8 @@ import { CampaignActions } from './campaigns/CampaignActions';
 import { CampaignDraftForm } from './campaigns/CampaignDraftForm';
 import { DeliverabilityCard } from './campaigns/DeliverabilityCard';
 import { type CampaignWords, failureText } from './campaigns/campaignsShared';
-import { ListState, RecordTable, useListPage } from './consoleParts';
+import { ListState, useListPage } from './consoleParts';
+import { DataTable } from '../ui/DataTable';
 
 /** Props of {@link AccountCampaignsConsole}. */
 interface AccountCampaignsConsoleProps {
@@ -99,7 +100,8 @@ export function AccountCampaignsConsole({
         page={list.page}
       />
       {list.page && list.page.items.length > 0 && (
-        <RecordTable
+        <DataTable
+          stackBelow="lg"
           caption={columns.caption}
           columns={[
             columns.name,
@@ -109,7 +111,7 @@ export function AccountCampaignsConsole({
             columns.createdAt,
             ...(canWrite ? [columns.actions] : []),
           ]}
-          lines={list.page.items.map((campaign) => ({
+          rows={list.page.items.map((campaign) => ({
             key: campaign.id,
             cells: [
               campaign.name,

@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import { DataTable } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
@@ -502,109 +503,103 @@ function ValuesTable({
   const base = useId();
   if (group.values.length === 0) return <p>{texts.noValues}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">{`${texts.values}: ${group.nameEs}`}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{texts.code}</th>
-            <th scope="col">{texts.valueEs}</th>
-            <th scope="col">{texts.valueEn}</th>
-            <th scope="col">{texts.order}</th>
-            <td />
-          </tr>
-        </thead>
-        <tbody>
-          {group.values.map((value) =>
-            editingValue === value.id ? (
-              <tr key={value.id}>
-                <td colSpan={5}>
-                  <form
-                    onSubmit={(event) => onSaveValue(event, value.id)}
-                    aria-label={`${texts.edit}: ${value.valueEs}`}
-                    className="flex flex-wrap items-end gap-3 py-2"
+    <DataTable
+      caption={`${texts.values}: ${group.nameEs}`}
+      columns={[
+        texts.code,
+        texts.valueEs,
+        texts.valueEn,
+        { label: texts.order, align: 'end' },
+        '',
+      ]}
+      rows={group.values.map((value) =>
+        editingValue === value.id
+          ? {
+              key: value.id,
+              span: (
+                <form
+                  onSubmit={(event) => onSaveValue(event, value.id)}
+                  aria-label={`${texts.edit}: ${value.valueEs}`}
+                  className="flex flex-wrap items-end gap-3 py-2"
+                >
+                  <PanelField
+                    texts={texts}
+                    id={`${base}-edit-es`}
+                    name="valueEs"
+                    label={texts.valueEs}
+                    input={{
+                      name: 'valueEs',
+                      required: true,
+                      maxLength: 100,
+                      defaultValue: value.valueEs,
+                    }}
+                  />
+                  <EnglishDisclosure
+                    label={texts.bilingual.englishRequired}
+                    filled={Boolean(value.valueEn)}
                   >
                     <PanelField
                       texts={texts}
-                      id={`${base}-edit-es`}
-                      name="valueEs"
-                      label={texts.valueEs}
+                      id={`${base}-edit-en`}
+                      name="valueEn"
+                      label={texts.valueEn}
                       input={{
-                        name: 'valueEs',
+                        name: 'valueEn',
                         required: true,
                         maxLength: 100,
-                        defaultValue: value.valueEs,
+                        defaultValue: value.valueEn,
                       }}
                     />
-                    <EnglishDisclosure
-                      label={texts.bilingual.englishRequired}
-                      filled={Boolean(value.valueEn)}
-                    >
-                      <PanelField
-                        texts={texts}
-                        id={`${base}-edit-en`}
-                        name="valueEn"
-                        label={texts.valueEn}
-                        input={{
-                          name: 'valueEn',
-                          required: true,
-                          maxLength: 100,
-                          defaultValue: value.valueEn,
-                        }}
-                      />
-                    </EnglishDisclosure>
-                    <PanelField
-                      texts={texts}
-                      id={`${base}-edit-order`}
-                      name="valueOrder"
-                      label={texts.order}
-                      input={{
-                        name: 'sortOrder',
-                        type: 'number',
-                        required: true,
-                        min: -1000,
-                        max: 1000,
-                        defaultValue: value.sortOrder,
-                      }}
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="tap-target underline"
-                    >
-                      {busy ? texts.saving : texts.save}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditValue(null)}
-                      className="tap-target underline"
-                    >
-                      {texts.cancel}
-                    </button>
-                  </form>
-                </td>
-              </tr>
-            ) : (
-              <tr key={value.id}>
-                <td>{value.code}</td>
-                <td>{value.valueEs}</td>
-                <td>{value.valueEn}</td>
-                <td>{value.sortOrder}</td>
-                <td>
+                  </EnglishDisclosure>
+                  <PanelField
+                    texts={texts}
+                    id={`${base}-edit-order`}
+                    name="valueOrder"
+                    label={texts.order}
+                    input={{
+                      name: 'sortOrder',
+                      type: 'number',
+                      required: true,
+                      min: -1000,
+                      max: 1000,
+                      defaultValue: value.sortOrder,
+                    }}
+                  />
                   <button
-                    type="button"
-                    aria-label={`${texts.edit}: ${value.valueEs}`}
-                    onClick={() => onEditValue(value.id)}
+                    type="submit"
+                    disabled={busy}
                     className="tap-target underline"
                   >
-                    {texts.edit}
+                    {busy ? texts.saving : texts.save}
                   </button>
-                </td>
-              </tr>
-            )
-          )}
-        </tbody>
-      </table>
-    </div>
+                  <button
+                    type="button"
+                    onClick={() => onEditValue(null)}
+                    className="tap-target underline"
+                  >
+                    {texts.cancel}
+                  </button>
+                </form>
+              ),
+            }
+          : {
+              key: value.id,
+              cells: [
+                value.code,
+                value.valueEs,
+                value.valueEn,
+                value.sortOrder,
+                <button
+                  type="button"
+                  aria-label={`${texts.edit}: ${value.valueEs}`}
+                  onClick={() => onEditValue(value.id)}
+                  className="tap-target underline"
+                >
+                  {texts.edit}
+                </button>,
+              ],
+            }
+      )}
+    />
   );
 }
