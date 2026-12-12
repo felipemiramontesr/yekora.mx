@@ -47,6 +47,11 @@ async function signIn(page: Page) {
 
 /** Opens an address of the area as the page does when a person follows a link inside it. */
 async function inArea(page: Page, path: string) {
+  // The cached greeting («Hola, Ana») shows before the API confirms the session, and until then
+  // Back or Forward to an inside page leaves it (FC 101 F1): wait for the confirmed full name.
+  await expect(
+    page.getByRole('main').getByText('Hola, Ana E2E', { exact: true })
+  ).toBeVisible();
   await page.evaluate((target) => {
     globalThis.history.pushState(null, '', target);
     globalThis.dispatchEvent(new PopStateEvent('popstate'));
