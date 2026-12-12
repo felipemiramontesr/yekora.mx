@@ -104,7 +104,7 @@ test('the buyer writes a review from a delivered order and it waits for review (
   await form.getByLabel('Tu opinión').fill('La usé tres días y no molestó.');
   await form.getByRole('button', { name: 'Enviar reseña' }).click();
   await expect(
-    page.getByText('Tu reseña quedó en revisión', { exact: false })
+    page.getByText(/^Gracias\. Tu reseña de .+ quedó en revisión/)
   ).toBeVisible();
   await expect(page.getByText('En revisión').first()).toBeVisible();
   await expect(page.getByText('Muy cómoda')).toBeVisible();
@@ -149,7 +149,11 @@ test('the owner approves and rejects reviews whatever their stars (FC 094 T2.4)'
     .filter({ hasText: 'Texto de Una estrella' })
     .getByRole('button', { name: 'Aprobar' });
   await approve.click();
-  await expect(queue.getByText('Listo.')).toBeVisible();
+  await expect(
+    queue.getByText(
+      /^Listo\. La reseña «Una estrella» de .+ quedó publicada\.$/
+    )
+  ).toBeVisible();
   await expect(queue.getByText('Texto de Una estrella')).toHaveCount(0);
 
   await queue
@@ -159,6 +163,9 @@ test('the owner approves and rejects reviews whatever their stars (FC 094 T2.4)'
     .click();
   await queue.getByLabel('Motivo del rechazo').selectOption('SPAM');
   await queue.getByRole('button', { name: 'Confirmar rechazo' }).click();
+  await expect(
+    queue.getByText(/^Listo\. La reseña «Spam» de .+ quedó rechazada\.$/)
+  ).toBeVisible();
   await expect(queue.getByText('Texto de Spam')).toHaveCount(0);
 
   await queue.getByLabel('Estado').selectOption('REJECTED');

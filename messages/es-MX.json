@@ -436,8 +436,10 @@
       "invalidCode": "Ese código postal no existe. Revisa los 5 dígitos.",
       "loading": "Cargando…",
       "failedLoad": "No pudimos leer tus direcciones. Revisa tu conexión.",
-      "failedSave": "No pudimos cambiar la dirección. Intenta de nuevo.",
-      "retry": "Reintentar"
+      "failedSave": "No pudimos cambiar la entrega a {address}. Intenta de nuevo.",
+      "retry": "Reintentar",
+      "dismiss": "Cerrar aviso",
+      "savingNotice": "Cambiando tu entrega a {address}…"
     },
     "accountMenu": {
       "enter": "Entrar",
@@ -788,7 +790,7 @@
       "consent": "Para continuar, acepta el Aviso de privacidad y los Términos y condiciones."
     },
     "pay": "Ir a pagar {total}",
-    "submitting": "Preparando tu pago seguro…",
+    "submitting": "Preparando tu pago seguro de {total}…",
     "unavailable": {
       "title": "Tus productos ya no están disponibles",
       "text": "Ninguno de los productos de tu mochila tiene existencias en este momento, así que no hay nada que pagar. Revisa tu mochila o sigue viendo el catálogo.",
@@ -910,7 +912,8 @@
       "saveCard": "Guardar esta tarjeta en mi cuenta para próximas compras",
       "saveCardHint": "La guarda Stripe, no YĒKORA. Puedes eliminarla cuando quieras en Mi cuenta › Métodos de pago.",
       "quickPay": "Si ya guardaste una tarjeta, aparecerá en la página segura de Stripe para pagar con un clic; también puedes usar otra."
-    }
+    },
+    "dismiss": "Cerrar aviso"
   },
   "account": {
     "metaTitle": "Mi cuenta | YĒKORA",
@@ -923,7 +926,8 @@
       "submit": "Continuar",
       "submitting": "Revisando… puede tardar unos segundos",
       "toRegister": "¿No tienes cuenta? Crea una",
-      "forgot": "¿Olvidaste tu contraseña?"
+      "forgot": "¿Olvidaste tu contraseña?",
+      "workingNotice": "Revisando los datos de {email}…"
     },
     "register": {
       "title": "Crear cuenta",
@@ -935,12 +939,13 @@
       "submit": "Crear cuenta",
       "submitting": "Creando tu cuenta… puede tardar unos segundos",
       "toSignIn": "¿Ya tienes cuenta? Entra",
-      "accepted": "Listo. Si el correo no tenía cuenta, ya la tiene: entra con él y tu contraseña.",
+      "accepted": "Listo. Si {email} no tenía cuenta, ya la tiene: entra con ese correo y tu contraseña.",
       "privacyNotice": {
         "before": "Ana Karen Flores Baca (YĒKORA), con domicilio en Av. Barones 209, col. Las Américas, C.P. 98612, Guadalupe, Zacatecas, trata tu nombre y correo para crear tu cuenta, gestionar tus compras y darte soporte (finalidades primarias). Opcionalmente puedes autorizar promociones en tu cuenta (finalidad secundaria). Puedes limitar el uso de tus datos y ejercer tus derechos ARCO en Mi cuenta › Privacidad o enviando una solicitud a contacto@yekora.mx. Consulta el ",
         "link": "Aviso de privacidad",
         "after": "."
-      }
+      },
+      "workingNotice": "Creando la cuenta de {email}…"
     },
     "password": {
       "show": "Mostrar contraseña",
@@ -981,8 +986,9 @@
       "email": "Correo electrónico",
       "submit": "Enviar enlace",
       "submitting": "Enviando… puede tardar unos segundos",
-      "sent": "Si el correo está registrado, te enviamos un enlace. Revisa también la carpeta de spam.",
-      "back": "Volver a entrar"
+      "sent": "Listo. Si {email} tiene cuenta, le enviamos un enlace. Revisa también la carpeta de spam.",
+      "back": "Volver a entrar",
+      "workingNotice": "Enviando el enlace a {email}…"
     },
     "reset": {
       "title": "Elige tu contraseña nueva",
@@ -991,14 +997,15 @@
       "confirm": "Repetir contraseña nueva",
       "submit": "Guardar contraseña nueva",
       "submitting": "Guardando… puede tardar unos segundos",
-      "done": "Listo: tu contraseña cambió y cerramos tus sesiones abiertas. Entra con la nueva.",
+      "done": "Listo: la contraseña de {email} cambió y cerramos sus sesiones abiertas. Entra con la nueva.",
       "again": "Pedir otro enlace",
       "checking": "Revisando tu enlace…",
       "account": "Cambiando la contraseña de {email}",
       "missingLink": "Ese enlace para cambiar tu contraseña está incompleto o ya no sirve. Escribe tu correo y te enviamos uno nuevo.",
       "welcomeTitle": "Bienvenida a YĒKORA: elige tu contraseña",
       "welcomeIntro": "Con tu contraseña y tu verificación en dos pasos entrarás al panel del personal.",
-      "welcomeExpired": "Esta invitación caducó o ya se usó. Pide a quien te invitó que te la reenvíe desde el panel."
+      "welcomeExpired": "Esta invitación caducó o ya se usó. Pide a quien te invitó que te la reenvíe desde el panel.",
+      "workingNotice": "Guardando la contraseña nueva de {email}…"
     },
     "code": {
       "titleEmail": "Revisa tu correo",
@@ -1010,7 +1017,8 @@
       "submitting": "Confirmando… puede tardar unos segundos",
       "restart": "Volver a empezar",
       "remember": "Recordar este dispositivo 30 días",
-      "rememberHint": "Solo en un dispositivo tuyo: aquí no te pediremos el código durante 30 días. No lo marques en una computadora compartida."
+      "rememberHint": "Solo en un dispositivo tuyo: aquí no te pediremos el código durante 30 días. No lo marques en una computadora compartida.",
+      "workingNotice": "Confirmando el código de {email}…"
     },
     "enroll": {
       "title": "Activa la verificación en dos pasos",
@@ -1022,7 +1030,8 @@
       "label": "Código que muestra tu app",
       "submit": "Activar",
       "submitting": "Activando… puede tardar unos segundos",
-      "loading": "Preparando tu clave…"
+      "loading": "Preparando tu clave…",
+      "workingNotice": "Activando la verificación en dos pasos de tu cuenta…"
     },
     "backup": {
       "title": "Guarda tus códigos de respaldo",
@@ -1219,11 +1228,11 @@
         "new": "Nueva marca",
         "create": "Crear marca",
         "creating": "Creando…",
-        "created": "Marca creada.",
+        "created": "Listo. La marca {name} quedó creada.",
         "edit": "Editar",
         "save": "Guardar",
         "saving": "Guardando…",
-        "saved": "Cambios guardados.",
+        "saved": "Listo. La marca {name} quedó guardada.",
         "cancel": "Cancelar",
         "retire": "Retirar",
         "reactivate": "Reactivar",
@@ -1240,7 +1249,10 @@
             "description": "Opcional. Debe empezar con https://",
             "example": "https://cumbre.example"
           }
-        }
+        },
+        "retiredDone": "Listo. La marca {name} quedó retirada.",
+        "reactivatedDone": "Listo. La marca {name} volvió a estar activa.",
+        "savingNotice": "Guardando la marca {name}…"
       },
       "facets": {
         "caption": "Grupos de propiedades con sus valores",
@@ -1259,11 +1271,10 @@
         "newGroup": "Nuevo grupo",
         "createGroup": "Crear grupo",
         "creating": "Creando…",
-        "groupCreated": "Grupo creado.",
+        "groupCreated": "Listo. El grupo {name} quedó creado.",
         "edit": "Editar",
         "save": "Guardar",
         "saving": "Guardando…",
-        "saved": "Cambios guardados.",
         "cancel": "Cancelar",
         "retire": "Retirar",
         "reactivate": "Reactivar",
@@ -1274,7 +1285,7 @@
         "newValue": "Nuevo valor",
         "addValue": "Agregar valor",
         "adding": "Agregando…",
-        "valueAdded": "Valor agregado.",
+        "valueAdded": "Listo. El valor {name} quedó agregado a {group}.",
         "fields": {
           "code": {
             "description": "Identificador del grupo: minúsculas, números y guiones. No cambia después.",
@@ -1308,7 +1319,12 @@
             "description": "Un número que ordena los valores del grupo: el menor va primero.",
             "example": "0"
           }
-        }
+        },
+        "groupSaved": "Listo. El grupo {name} quedó guardado.",
+        "groupRetired": "Listo. El grupo {name} quedó retirado.",
+        "groupReactivated": "Listo. El grupo {name} volvió a estar activo.",
+        "valueSaved": "Listo. El valor {name} quedó guardado.",
+        "savingNotice": "Guardando {name}…"
       },
       "products": {
         "caption": "Productos, activos y retirados",
@@ -1327,8 +1343,8 @@
         "edit": "Editar",
         "retire": "Retirar",
         "reactivate": "Reactivar",
-        "saved": "Cambios guardados.",
-        "created": "Producto creado.",
+        "saved": "Listo. El producto {sku} quedó guardado; se verá en la tienda al publicar.",
+        "created": "Listo. El producto {sku} quedó creado; se verá en la tienda al publicar.",
         "titleNew": "Nuevo producto",
         "titleEdit": "Editar producto",
         "back": "Volver a la lista",
@@ -1449,7 +1465,11 @@
           "help": "Todo producto lleva de 1 a 5 fotos cuadradas. La primera es la principal. Recórtala, súbela y ponle su texto alternativo."
         },
         "stockReadOnlyNote": "Las existencias de un producto ya creado se modifican mediante movimientos en Inventario y Kardex para conservar el historial.",
-        "openInventory": "Ir a Inventario y Kardex"
+        "openInventory": "Ir a Inventario y Kardex",
+        "savingNotice": "Guardando el producto {sku}…",
+        "creatingNotice": "Creando el producto {sku}…",
+        "retiredDone": "Listo. El producto {sku} quedó retirado; deja de verse al publicar.",
+        "reactivatedDone": "Listo. El producto {sku} quedó activo; se verá al publicar."
       },
       "media": {
         "title": "Galería de {name}",
@@ -1466,7 +1486,7 @@
         "duplicate": "Esa foto ya está en la galería.",
         "save": "Guardar galería",
         "saving": "Guardando…",
-        "saved": "Galería guardada.",
+        "saved": "Listo. La galería de {sku} quedó guardada (fotos: {count}).",
         "cropTitle": "Nueva foto",
         "choose": "Elige una foto (JPG, PNG o WebP)",
         "invalid": "No se pudo leer esa imagen. Usa una foto JPG, PNG o WebP.",
@@ -1501,14 +1521,16 @@
             "description": "Más grande se ve más nítida, pero pesa más. Para el catálogo basta con 600 px.",
             "example": "Catálogo (600 px)"
           }
-        }
+        },
+        "savingNotice": "Guardando la galería de {sku}…"
       },
       "publish": {
         "title": "Publicar cambios",
         "explain": "Los cambios del catálogo se guardan al momento, pero la tienda los muestra hasta que publicas. Al publicar, el sistema revisa todo y vuelve a armar la tienda; tarda de 15 a 20 minutos.",
         "button": "Publicar cambios",
         "publishing": "Enviando…",
-        "requested": "Listo. Pedimos la publicación a las {time}. La tienda se actualizará en 15 a 20 minutos."
+        "requested": "Listo. Pedimos la publicación a las {time}. La tienda se actualizará en 15 a 20 minutos.",
+        "publishingNotice": "Pidiendo la publicación del catálogo…"
       },
       "errors": {
         "CAT_VALIDATION_ERROR": "Revisa los datos: hay un campo vacío o con un formato no válido.",
@@ -1555,7 +1577,8 @@
         "description": "Descripción",
         "englishRequired": "Inglés (obligatorio)",
         "englishOptional": "Inglés (opcional)"
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "users": {
       "tabs": {
@@ -1785,7 +1808,8 @@
           "network": "Error de conexión al procesar la solicitud. Comprueba tu conexión o verifica si la acción ya se aplicó.",
           "generic": "Ocurrió un error al procesar la recuperación. Revisa los datos o tu sesión."
         },
-        "success": "El segundo factor fue desactivado exitosamente y todas las sesiones de la cuenta han sido revocadas."
+        "success": "Listo. Desactivamos el segundo factor de {email} y cerramos todas sus sesiones.",
+        "workingNotice": "Desactivando el segundo factor de {email}…"
       }
     },
     "exampleLabel": "Ejemplo",
@@ -1814,8 +1838,9 @@
         "phone": "Teléfono",
         "save": "Guardar datos",
         "saving": "Guardando…",
-        "saved": "Datos guardados.",
-        "incomplete": "Falta tu teléfono: lo necesitamos para entregar tus pedidos."
+        "saved": "Listo. Guardamos los datos de {name}.",
+        "incomplete": "Falta tu teléfono: lo necesitamos para entregar tus pedidos.",
+        "savingNotice": "Guardando los datos de {name}…"
       },
       "addresses": {
         "title": "Domicilios de entrega",
@@ -1831,15 +1856,18 @@
         "default": "Predeterminado",
         "incomplete": "Falta completar este domicilio para usarlo en tus pedidos.",
         "unlabeled": "Domicilio",
-        "saved": "Domicilio guardado.",
-        "madeDefault": "Ahora es tu domicilio predeterminado.",
-        "removed": "Domicilio eliminado.",
+        "saved": "Listo. El domicilio {label} quedó guardado.",
+        "madeDefault": "Listo. {label} es ahora tu domicilio predeterminado.",
+        "removed": "Listo. Eliminamos el domicilio {label}.",
         "confirm": {
           "title": "¿Eliminar este domicilio?",
           "text": "Se borra de tu cuenta. Tus pedidos anteriores no cambian.",
           "yes": "Sí, eliminar",
           "no": "Conservar"
-        }
+        },
+        "savingNotice": "Guardando el domicilio {label}…",
+        "makingDefaultNotice": "Haciendo de {label} tu domicilio predeterminado…",
+        "removingNotice": "Eliminando el domicilio {label}…"
       },
       "form": {
         "titleNew": "Nuevo domicilio",
@@ -1921,7 +1949,8 @@
         "server": "No pudimos completar la solicitud. Intenta de nuevo.",
         "invalid": "No pudimos completar la solicitud. Intenta de nuevo.",
         "unknown": "No pudimos completar la solicitud. Intenta de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "shipping": {
       "loading": "Cargando los envíos…",
@@ -2432,16 +2461,19 @@
         "new": "Contraseña nueva",
         "repeat": "Repetir contraseña nueva",
         "submit": "Cambiar contraseña",
-        "done": "Tu contraseña cambió."
+        "done": "Listo. La contraseña de {email} cambió; cerramos tus otras sesiones y olvidamos tus dispositivos recordados.",
+        "workingNotice": "Cambiando la contraseña de {email}…"
       },
       "sessions": {
         "title": "Sesiones abiertas",
         "intro": "Los lugares donde tu cuenta está abierta. Si no reconoces alguno, ciérralo y cambia tu contraseña.",
         "current": "Sesión actual",
         "close": "Cerrar sesión",
-        "closed": "Cerramos esa sesión.",
+        "closed": "Listo. Cerramos la sesión de {device}.",
         "closeOthers": "Cerrar todas las demás",
-        "closedOthers": "Cerramos las demás sesiones."
+        "closedOthers": "Listo. Cerramos todas tus otras sesiones; solo queda abierta esta.",
+        "closingNotice": "Cerrando la sesión de {device}…",
+        "closingOthersNotice": "Cerrando tus otras sesiones…"
       },
       "devices": {
         "title": "Dispositivos recordados",
@@ -2449,9 +2481,11 @@
         "empty": "No hay dispositivos recordados.",
         "until": "Recordado hasta el {date}",
         "forget": "Olvidar",
-        "forgotten": "Olvidamos ese dispositivo.",
+        "forgotten": "Listo. Olvidamos {device}: ahí te pediremos el código al entrar.",
         "forgetAll": "Olvidar todos",
-        "forgottenAll": "Olvidamos todos tus dispositivos."
+        "forgottenAll": "Listo. Olvidamos todos tus dispositivos recordados.",
+        "forgettingNotice": "Olvidando {device}…",
+        "forgettingAllNotice": "Olvidando todos tus dispositivos recordados…"
       },
       "twoFactor": {
         "title": "Verificación en dos pasos",
@@ -2468,14 +2502,20 @@
           "text": "Tu cuenta quedará protegida solo con la contraseña.",
           "code": "Código de tu app o código de respaldo",
           "submit": "Sí, desactivar",
-          "done": "Desactivamos la verificación en dos pasos."
+          "done": "Listo. Desactivamos la verificación en dos pasos de {email}.",
+          "workingNotice": "Desactivando la verificación en dos pasos de {email}…"
         },
         "codes": {
           "open": "Generar códigos de respaldo nuevos",
           "title": "Códigos de respaldo nuevos",
           "text": "Los códigos que tienes ahora dejarán de servir.",
-          "submit": "Generar códigos nuevos"
-        }
+          "submit": "Generar códigos nuevos",
+          "workingNotice": "Generando códigos de respaldo nuevos para {email}…",
+          "done": "Listo. Generamos códigos de respaldo nuevos para {email}; los anteriores ya no sirven."
+        },
+        "preparingNotice": "Preparando la clave para tu app de autenticación…",
+        "enablingNotice": "Activando la verificación en dos pasos de {email}…",
+        "enabled": "Listo. La verificación en dos pasos de {email} está activada."
       },
       "fields": {
         "code": {
@@ -2520,7 +2560,8 @@
         "server": "Algo salió mal. Intenta de nuevo.",
         "invalid": "Algo salió mal. Intenta de nuevo.",
         "unknown": "Algo salió mal. Intenta de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "privacy": {
       "title": "Privacidad",
@@ -2530,8 +2571,8 @@
         "title": "Tus datos",
         "intro": "Descarga un archivo con lo que guardamos de ti: perfil, domicilios, preferencias, datos fiscales, pedidos, devoluciones y facturas. No incluye contraseñas ni códigos.",
         "button": "Descargar mis datos personales",
-        "preparing": "Preparando tu archivo…",
-        "done": "Tu archivo se descargó.",
+        "preparing": "Preparando el archivo con tus datos personales…",
+        "done": "Listo. Tus datos personales se descargaron en {file}.",
         "fileName": "yekora-datos-personales.json"
       },
       "consent": {
@@ -2540,7 +2581,10 @@
         "label": "Recibir promociones y novedades",
         "on": "Aceptaste recibirlas.",
         "off": "No las recibes.",
-        "since": "Respuesta del {date}."
+        "since": "Respuesta del {date}.",
+        "workingNotice": "Guardando tu respuesta sobre los correos de promoción…",
+        "turnedOn": "Listo. Te enviaremos promociones y novedades por correo.",
+        "turnedOff": "Listo. Ya no te enviaremos promociones ni novedades."
       },
       "correction": {
         "title": "Corregir tus datos",
@@ -2564,7 +2608,7 @@
         "confirm": "Sí, cancelar mi cuenta",
         "keep": "Conservar mi cuenta",
         "doneTitle": "Cuenta cancelada",
-        "done": "Cancelamos tu cuenta y te enviamos un correo de confirmación.",
+        "done": "Listo. Cancelamos tu cuenta y te enviamos un correo de confirmación.",
         "home": "Ir al inicio",
         "fields": {
           "code": {
@@ -2575,7 +2619,8 @@
             "description": "En mayúsculas, para confirmar que quieres cancelarla.",
             "example": "ELIMINAR MI CUENTA"
           }
-        }
+        },
+        "workingNotice": "Cancelando tu cuenta…"
       },
       "stillOpen": {
         "intro": "Todavía no se puede cancelar: tienes {list}. Cuando terminen, vuelve a intentarlo o escríbenos a contacto@yekora.mx.",
@@ -2603,7 +2648,8 @@
         "server": "Algo salió mal. Intenta de nuevo.",
         "invalid": "Algo salió mal. Intenta de nuevo.",
         "unknown": "Algo salió mal. Intenta de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "sessionLoading": "Confirmando tu sesión…",
     "sessionExpired": {
@@ -3127,9 +3173,10 @@
         "ordersTitle": "Pedidos recientes",
         "noOrders": "Este cliente aún no tiene pedidos.",
         "working": "Guardando…",
-        "noteSaved": "Nota guardada.",
-        "tagAssigned": "Etiqueta asignada.",
-        "tagRemoved": "Etiqueta quitada."
+        "noteSaved": "Listo. La nota quedó guardada en la ficha de {name}.",
+        "tagAssigned": "Listo. {name} ahora tiene la etiqueta {tag}.",
+        "tagRemoved": "Listo. Quitamos la etiqueta {tag} a {name}.",
+        "savingNotice": "Guardando en la ficha de {name}…"
       },
       "tags": {
         "title": "Etiquetas de segmentación",
@@ -3150,8 +3197,10 @@
         "active": "Activa",
         "inactive": "Inactiva",
         "empty": "Todavía no hay etiquetas creadas.",
-        "created": "Etiqueta creada.",
-        "updated": "Etiqueta actualizada."
+        "created": "Listo. La etiqueta {name} quedó creada.",
+        "deactivated": "Listo. La etiqueta {name} quedó desactivada.",
+        "activated": "Listo. La etiqueta {name} quedó activa.",
+        "savingNotice": "Guardando la etiqueta {name}…"
       },
       "errors": {
         "CUSTOMER_NOT_FOUND": "No encontramos la ficha de ese cliente.",
@@ -3168,7 +3217,8 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "nav": {
       "crm": "Clientes",
@@ -3211,9 +3261,10 @@
         "set": "Activar retención legal",
         "clear": "Quitar retención legal",
         "applying": "Aplicando…",
-        "held": "Retención legal activada en {order}.",
-        "cleared": "Retención legal quitada en {order}.",
-        "orderInvalid": "Escribe un número de pedido válido, como YEK-2015-ABCD1234."
+        "held": "Listo. El pedido {order} quedó con retención legal; no se suprimirá.",
+        "cleared": "Listo. Quitamos la retención legal del pedido {order}.",
+        "orderInvalid": "Escribe un número de pedido válido, como YEK-2015-ABCD1234.",
+        "workingNotice": "Guardando la retención del pedido {order}…"
       },
       "purge": {
         "title": "Supresión definitiva",
@@ -3221,8 +3272,9 @@
         "backup": "Confirmo que existe un respaldo reciente y legible de la base de datos",
         "button": "Ejecutar supresión definitiva",
         "applying": "Suprimiendo…",
-        "done": "Pedidos suprimidos: {count}.",
-        "none": "No se suprimió ningún pedido."
+        "done": "Listo. Se suprimieron los datos de los pedidos vencidos (pedidos: {count}).",
+        "none": "Listo. No había pedidos vencidos por suprimir en este lote.",
+        "workingNotice": "Suprimiendo un lote de pedidos vencidos…"
       },
       "errors": {
         "RETENTION_BACKUP_NOT_CONFIRMED": "Confirma antes que existe un respaldo reciente y legible.",
@@ -3236,7 +3288,8 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "cursorPager": {
       "pageNumber": "Página {page}",
@@ -3283,8 +3336,9 @@
         "cancelConfirmYes": "Sí, cancelar",
         "keep": "Volver",
         "working": "Procesando…",
-        "launched": "Campaña en cola de envío para {count} destinatarios.",
-        "cancelled": "Campaña cancelada."
+        "launched": "Listo. La campaña {name} quedó en cola de envío para {count} destinatarios.",
+        "cancelled": "Listo. La campaña {name} quedó cancelada.",
+        "actingNotice": "Procesando la campaña {name}…"
       },
       "form": {
         "title": "Nueva campaña (borrador)",
@@ -3319,7 +3373,8 @@
         "previewAudience": "Calcular audiencia",
         "audienceResult": "Audiencia elegible actual: {count} clientes con consentimiento.",
         "saveDraft": "Guardar borrador",
-        "saved": "Borrador guardado."
+        "saved": "Listo. El borrador {name} quedó guardado.",
+        "savingNotice": "Guardando el borrador {name}…"
       },
       "errors": {
         "CAMPAIGN_NOT_FOUND": "No encontramos esa campaña.",
@@ -3337,7 +3392,8 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "reviews": {
       "title": "Mis reseñas",
@@ -3378,8 +3434,8 @@
         "submit": "Enviar reseña",
         "saving": "Enviando…",
         "cancel": "Cancelar",
-        "savedNew": "Gracias. Tu reseña quedó en revisión y se publica en cuanto la aprobemos.",
-        "savedEdit": "Listo. Tu reseña volvió a revisión y se publica en cuanto la aprobemos.",
+        "savedNew": "Gracias. Tu reseña de {product} quedó en revisión y se publica en cuanto la aprobemos.",
+        "savedEdit": "Listo. Tu reseña de {product} volvió a revisión y se publica en cuanto la aprobemos.",
         "policyLink": "Consulta nuestra política de reseñas",
         "plainHint": "Escribe solo texto: sin enlaces, direcciones web ni correos.",
         "errors": {
@@ -3409,7 +3465,8 @@
             "example": "La usé en un trekking de tres días y aguantó muy bien."
           }
         },
-        "ratingRequired": "Elige una calificación de 1 a 5 estrellas."
+        "ratingRequired": "Elige una calificación de 1 a 5 estrellas.",
+        "savingNotice": "Enviando tu reseña de {product}…"
       },
       "moderation": {
         "title": "Moderación de reseñas",
@@ -3433,7 +3490,6 @@
         "confirmReject": "Confirmar rechazo",
         "cancel": "Cancelar",
         "applying": "Aplicando…",
-        "done": "Listo.",
         "errors": {
           "REVIEW_INVALID_TRANSITION": "La reseña ya cambió de estado. Recarga la cola.",
           "REVIEW_REASON_REQUIRED": "Elige un motivo; con «Otro motivo» escribe la explicación.",
@@ -3456,8 +3512,15 @@
             "description": "Elige qué reseñas quieres ver.",
             "example": "En revisión"
           }
-        }
-      }
+        },
+        "dismiss": "Cerrar aviso",
+        "applyingNotice": "Aplicando el cambio a la reseña «{title}» de {author}…",
+        "approved": "Listo. La reseña «{title}» de {author} quedó publicada.",
+        "rejected": "Listo. La reseña «{title}» de {author} quedó rechazada.",
+        "hidden": "Listo. La reseña «{title}» de {author} quedó oculta.",
+        "restored": "Listo. La reseña «{title}» de {author} quedó restaurada."
+      },
+      "dismiss": "Cerrar aviso"
     },
     "sandboxBadge": {
       "label": "Modo de pruebas",
@@ -3650,7 +3713,8 @@
         "IDEMP_PAYLOAD_MISMATCH": "Esa petición ya se envió con otros datos. Recarga la página e inténtalo otra vez.",
         "unknown": "Algo salió mal. Inténtalo otra vez."
       }
-    }
+    },
+    "dismiss": "Cerrar aviso"
   },
   "breadcrumbs": {
     "label": "Estás en",

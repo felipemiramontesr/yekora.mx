@@ -96,8 +96,10 @@ describe('writing a new review', () => {
     show({ kind: 'create', orderItemId: 5 });
     type(t.form.titleLabel, 'Ligera y firme');
     send();
-    expect(screen.getByText(t.form.ratingRequired)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(t.form.ratingRequired);
     expect(api.createReview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([
@@ -163,6 +165,12 @@ describe('editing a review', () => {
         'disabled'
       )
     ).toBe(true);
+    // The notice names the product whose review is on its way.
+    expect(
+      screen.getByText(
+        t.form.savingNotice.replace('{product}', 'Tienda de expedición')
+      )
+    ).toBeTruthy();
     gate.resolve({ ok: true, data: { id: 7, status: 'PENDING' } } as never);
     await waitFor(() => expect(screen.queryByText(t.form.saving)).toBeNull());
   });

@@ -68,15 +68,21 @@ test('the owner finds a customer, writes a note, and gives and takes off a tag (
     .getByRole('textbox', { name: 'Nueva nota' })
     .fill('Prefiere DHL a domicilio laboral');
   await card.getByRole('button', { name: 'Guardar nota' }).click();
-  await expect(card.getByText('Nota guardada.')).toBeVisible();
+  await expect(
+    card.getByText('Listo. La nota quedó guardada en la ficha de Ana Cliente.')
+  ).toBeVisible();
   await expect(
     card.getByText('Prefiere DHL a domicilio laboral')
   ).toBeVisible();
 
   await card.getByRole('button', { name: 'Asignar' }).click();
-  await expect(card.getByText('Etiqueta asignada.')).toBeVisible();
+  await expect(
+    card.getByText(/^Listo\. Ana Cliente ahora tiene la etiqueta .+\.$/)
+  ).toBeVisible();
   await card.getByRole('button', { name: 'Quitar Mayoreo' }).click();
-  await expect(card.getByText('Etiqueta quitada.')).toBeVisible();
+  await expect(
+    card.getByText('Listo. Quitamos la etiqueta Mayoreo a Ana Cliente.')
+  ).toBeVisible();
   await expect(card.getByText('Sin etiquetas asignadas.')).toBeVisible();
 
   await card.getByRole('button', { name: 'Volver al directorio' }).click();
@@ -101,13 +107,17 @@ test('the owner creates a tag and retires it, never erasing it (FC 087 T1.1, T1.
     .getByLabel('Descripción (opcional)')
     .fill('Clientes con 2 o más compras de equipo de senderismo');
   await main.getByRole('button', { name: 'Crear etiqueta' }).click();
-  await expect(main.getByText('Etiqueta creada.')).toBeVisible();
+  await expect(
+    main.getByText('Listo. La etiqueta Senderismo frecuente quedó creada.')
+  ).toBeVisible();
   const created = main
     .getByRole('listitem')
     .filter({ hasText: 'Senderismo frecuente · senderismo-frecuente' });
   await expect(created).toContainText('Activa');
   await created.getByRole('button', { name: 'Desactivar' }).click();
-  await expect(main.getByText('Etiqueta actualizada.')).toBeVisible();
+  await expect(
+    main.getByText('Listo. La etiqueta Senderismo frecuente quedó desactivada.')
+  ).toBeVisible();
   await expect(created).toContainText('Inactiva');
   await expect(created.getByRole('button', { name: 'Activar' })).toBeVisible();
 });

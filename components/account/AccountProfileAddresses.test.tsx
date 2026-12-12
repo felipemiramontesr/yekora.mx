@@ -167,7 +167,13 @@ describe('profile of the account (FC 051 T1.1, T2.3)', () => {
     type(t.profile.fullName, 'Ana P. López', form);
     type(t.profile.phone, '4929421781', form);
     fireEvent.submit(form);
-    expect(await screen.findByText(t.profile.saved)).toBeTruthy();
+    expect(
+      screen.getByText(t.profile.savingNotice.replace('{name}', 'Ana P. López'))
+    ).toBeTruthy();
+    const saved = t.profile.saved.replace('{name}', 'Ana P. López');
+    expect(await screen.findByText(saved)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(saved)).toBeNull();
     expect(api.profile).toHaveBeenCalledWith({
       fullName: 'Ana P. López',
       phone: '4929421781',
@@ -196,7 +202,7 @@ describe('language of the mail in «Mi información» (FC 067 T2.3)', () => {
     expect(select.value).toBe('en');
     fireEvent.change(select, { target: { value: 'es-MX' } });
     fireEvent.submit(form);
-    await screen.findByText(t.profile.saved);
+    await screen.findByText(new RegExp(t.profile.saved.split('{name}')[0]));
     expect(api.profile).toHaveBeenCalledWith(
       expect.objectContaining({ preferredLocale: 'es-MX' })
     );
@@ -338,7 +344,9 @@ describe('book of addresses (FC 051 T1.4, T2.6)', () => {
     fireEvent.click(within(form).getByLabelText(t.form.isDefault));
     api.list.mockResolvedValue(book([view(), OFICINA]));
     fireEvent.submit(form);
-    expect(await screen.findByText(t.addresses.saved)).toBeTruthy();
+    expect(
+      await screen.findByText(t.addresses.saved.replace('{label}', 'Oficina'))
+    ).toBeTruthy();
     expect(api.create).toHaveBeenCalledWith({
       label: 'Oficina',
       name: 'Ana Pérez',
@@ -403,7 +411,16 @@ describe('book of addresses (FC 051 T1.4, T2.6)', () => {
     type(t.form.neighborhood, 'Centro', form);
     type(t.form.municipality, 'Zacatecas', form);
     fireEvent.submit(form);
-    expect(await screen.findByText(t.addresses.saved)).toBeTruthy();
+    expect(
+      screen.getByText(
+        t.addresses.savingNotice.replace('{label}', t.addresses.unlabeled)
+      )
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(
+        t.addresses.saved.replace('{label}', t.addresses.unlabeled)
+      )
+    ).toBeTruthy();
     expect(api.update).toHaveBeenCalledWith(
       INCOMPLETE.id,
       expect.objectContaining({ street: 'Calle Hidalgo', postalCode: '98000' })
@@ -446,7 +463,16 @@ describe('book of addresses (FC 051 T1.4, T2.6)', () => {
         name: `${t.addresses.makeDefault}: Oficina`,
       })
     );
-    expect(await screen.findByText(t.addresses.madeDefault)).toBeTruthy();
+    expect(
+      screen.getByText(
+        t.addresses.makingDefaultNotice.replace('{label}', 'Oficina')
+      )
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(
+        t.addresses.madeDefault.replace('{label}', 'Oficina')
+      )
+    ).toBeTruthy();
     expect(api.update).toHaveBeenCalledWith(OFICINA.id, { isDefault: true });
     await waitFor(() =>
       expect(getDestinationStore().getSnapshot()).toBe('ZAC')
@@ -475,7 +501,12 @@ describe('book of addresses (FC 051 T1.4, T2.6)', () => {
     fireEvent.click(
       screen.getByRole('button', { name: t.addresses.confirm.yes })
     );
-    expect(await screen.findByText(t.addresses.removed)).toBeTruthy();
+    expect(
+      screen.getByText(t.addresses.removingNotice.replace('{label}', 'Oficina'))
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(t.addresses.removed.replace('{label}', 'Oficina'))
+    ).toBeTruthy();
     expect(api.remove).toHaveBeenCalledWith(OFICINA.id);
     await waitFor(() => expect(screen.queryByText('Oficina')).toBeNull());
   });

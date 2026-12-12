@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
 import { reviewPolicyPath } from '@/lib/routes';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 
@@ -75,26 +76,29 @@ export function OrderReviewForm({
   const [title, setTitle] = useState(own?.title ?? '');
   const [body, setBody] = useState(own?.body ?? '');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const form = texts.form;
 
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const stars = Number(rating);
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
-      setError(form.ratingRequired);
+      setNote({ tone: 'error', text: form.ratingRequired });
       return;
     }
     const draft = { rating: stars, title: title.trim(), body: body.trim() };
     setBusy(true);
-    setError(null);
+    setNote({
+      tone: 'pending',
+      text: fill(form.savingNotice, { product: productName }),
+    });
     const result =
       target.kind === 'edit'
         ? await editReview(target.review.id, draft)
         : await createReview(target.orderItemId, draft);
     setBusy(false);
     if (!result.ok) {
-      setError(failureText(form, result.reason));
+      setNote({ tone: 'error', text: failureText(form, result.reason) });
       return;
     }
     onSaved(target.kind);
@@ -109,11 +113,11 @@ export function OrderReviewForm({
     >
       <h3 className="text-lg font-semibold">{productName}</h3>
       <p className="text-sm text-petroleo/80">{form.plainHint}</p>
-      {error && (
-        <p role="alert" className="text-red-800">
-          {error}
-        </p>
-      )}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <Field
         id={`${base}-rating`}
         label={form.ratingLabel}

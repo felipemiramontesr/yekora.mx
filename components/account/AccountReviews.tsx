@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
 import { productPath } from '@/lib/routes';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { AdminReviewsConsole } from './AdminReviewsConsole';
 import { OrderReviewForm, type ReviewTarget } from './OrderReviewForm';
 
@@ -91,7 +92,7 @@ export function AccountReviews({
     key: string;
     target: ReviewTarget;
   } | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<NoticeState>(null);
 
   const load = useCallback(async () => {
     const answer = await listOwnReviews();
@@ -112,9 +113,11 @@ export function AccountReviews({
     void load();
   }, [load]);
 
-  const done = (kind: ReviewTarget['kind']) => {
+  /** The form is closed and the page says, naming the product, where its review went. */
+  const done = (kind: ReviewTarget['kind'], product: string) => {
     setOpen(null);
-    setSaved(kind === 'edit' ? texts.form.savedEdit : texts.form.savedNew);
+    const text = kind === 'edit' ? texts.form.savedEdit : texts.form.savedNew;
+    setSaved({ tone: 'success', text: fill(text, { product }) });
     void load();
   };
 
@@ -127,7 +130,7 @@ export function AccountReviews({
       locale={locale}
       target={target}
       productName={nameOf(slug)}
-      onSaved={done}
+      onSaved={(kind) => done(kind, nameOf(slug))}
       onCancel={() => setOpen(null)}
       key={key}
     />
@@ -140,7 +143,11 @@ export function AccountReviews({
           {texts.title}
         </h2>
         <p>{texts.intro}</p>
-        {saved && <output className="block">{saved}</output>}
+        <NoticeSlot
+          notice={saved}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setSaved(null)}
+        />
         {phase === 'loading' && <output>{texts.loading}</output>}
         {phase === 'failed' && (
           <p role="alert">

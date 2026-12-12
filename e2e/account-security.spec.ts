@@ -87,7 +87,11 @@ test('changes the password, and the other phone is signed out (FC 079 T2.1)', as
     .getByLabel('Repetir contraseña nueva', { exact: true })
     .fill(NEXT);
   await submit.click();
-  await expect(page.getByText('Tu contraseña cambió.')).toBeVisible();
+  await expect(
+    page.getByText(
+      /^Listo\. La contraseña de .+ cambió; cerramos tus otras sesiones/
+    )
+  ).toBeVisible();
   await expect(
     card(page, 'Sesiones abiertas').getByRole('listitem')
   ).toHaveCount(1);
@@ -109,13 +113,19 @@ test('closes the session of another phone and forgets a device (FC 079 T1.2)', a
   await card(page, 'Sesiones abiertas')
     .getByRole('button', { name: /^Cerrar sesión:/ })
     .click();
-  await expect(page.getByText('Cerramos esa sesión.')).toBeVisible();
+  await expect(
+    page.getByText(/^Listo\. Cerramos la sesión de .+\.$/)
+  ).toBeVisible();
   expect(security.sessions).toEqual([E2E_SESSIONS[0]]);
 
   await card(page, 'Dispositivos recordados')
     .getByRole('button', { name: /^Olvidar:/ })
     .click();
-  await expect(page.getByText('Olvidamos ese dispositivo.')).toBeVisible();
+  await expect(
+    page.getByText(
+      /^Listo\. Olvidamos .+: ahí te pediremos el código al entrar\.$/
+    )
+  ).toBeVisible();
   expect(security.devices).toEqual([]);
 });
 
@@ -145,7 +155,9 @@ test('turns the second factor on, shows the codes once and turns it off (FC 079 
   const codes = dialog.getByRole('list', { name: 'Códigos de respaldo' });
   await expect(codes.getByRole('listitem')).toHaveCount(8);
   await dialog.getByRole('button', { name: 'Ya los guardé' }).click();
-  await expect(factor.getByText('Está activada.')).toBeVisible();
+  await expect(
+    factor.getByText('Está activada.', { exact: true })
+  ).toBeVisible();
 
   await factor.getByRole('button', { name: 'Desactivar' }).click();
   await dialog.getByLabel('Contraseña actual', { exact: true }).fill(E2E_TYPED);
@@ -153,7 +165,9 @@ test('turns the second factor on, shows the codes once and turns it off (FC 079 
     .getByLabel('Código de tu app o código de respaldo')
     .fill(E2E_BACKUP_CODES[0]);
   await dialog.getByRole('button', { name: 'Sí, desactivar' }).click();
-  await expect(factor.getByText('Está desactivada.')).toBeVisible();
+  await expect(
+    factor.getByText('Está desactivada.', { exact: true })
+  ).toBeVisible();
 });
 
 test('meets WCAG 2.1 AA, with and without a dialog, and never scrolls sideways (FC 079 T0.5)', async ({
@@ -216,7 +230,9 @@ test('the owner turns off the second factor of a customer, who then signs in wit
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await dialog.getByRole('button', { name: 'Sí, desactivar 2FA' }).click();
   await expect(
-    page.getByText(/^El segundo factor fue desactivado/)
+    page.getByText(
+      'Listo. Desactivamos el segundo factor de ana@example.test y cerramos todas sus sesiones.'
+    )
   ).toBeVisible();
   expect(factor).toMatchObject({ twoFactor: false, sessions: [] });
 

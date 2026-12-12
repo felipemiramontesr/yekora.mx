@@ -2,9 +2,11 @@
 
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { recoverCustomer2fa } from '@/lib/api/accountSecurityClient';
+import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
-import { FIELD, type Note, type UsersTexts } from './usersShared';
+import { FIELD, type UsersTexts } from './usersShared';
 
 /** What the form holds. */
 interface Values {
@@ -65,8 +67,9 @@ export function Account2faRecoveryPanel({
   const [values, setValues] = useState<Values>(EMPTY);
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const unanswered = useRef<string | null>(null);
+  const closeNote = () => setNote(null);
 
   const body = bodyOf(values);
   const ready =
@@ -87,7 +90,9 @@ export function Account2faRecoveryPanel({
   }
 
   async function recover() {
+    const email = body.targetEmail;
     setSubmitting(true);
+    setNote({ tone: 'pending', text: fill(words.workingNotice, { email }) });
     const key = unanswered.current ?? crypto.randomUUID();
     const result = await recoverCustomer2fa(body, key);
     setSubmitting(false);
@@ -97,11 +102,11 @@ export function Account2faRecoveryPanel({
       (result.reason === 'offline' || result.reason === 'timeout');
     unanswered.current = lost ? key : null;
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(words, result.reason) });
+      setNote({ tone: 'error', text: failureText(words, result.reason) });
       return;
     }
     setValues(EMPTY);
-    setNote({ kind: 'ok', text: words.success });
+    setNote({ tone: 'success', text: fill(words.success, { email }) });
   }
 
   const input = (field: keyof Values) => ({
@@ -116,12 +121,14 @@ export function Account2faRecoveryPanel({
     <section className="flex max-w-md flex-col gap-4">
       <h2 className="text-lg font-semibold">{words.title}</h2>
       <p className="text-petroleo/80">{words.description}</p>
-      <output
-        aria-live="polite"
-        className={`block ${note?.kind === 'error' ? 'text-red-800' : ''}`}
-      >
-        {note?.text}
-      </output>
+      {/* While the dialog is open the notice lives inside it, where the owner is looking. */}
+      {!confirming && (
+        <NoticeSlot
+          notice={note}
+          dismissLabel={texts.dismiss}
+          onDismiss={closeNote}
+        />
+      )}
       <form noValidate onSubmit={ask} className="flex flex-col gap-4">
         <Field
           id={`${base}-email`}
@@ -180,6 +187,11 @@ export function Account2faRecoveryPanel({
         >
           <p>{words.confirm.message}</p>
           <p className="font-semibold">{body.targetEmail}</p>
+          <NoticeSlot
+            notice={note}
+            dismissLabel={texts.dismiss}
+            onDismiss={closeNote}
+          />
           <div className="flex flex-wrap gap-3">
             <button
               type="button"

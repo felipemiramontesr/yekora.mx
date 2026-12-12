@@ -33,6 +33,7 @@ import { CartSummary, StateSelect } from '../cart/CartSummary';
 import { useCartLines, useCartQuote, useDeliveryState } from '../cart/useCart';
 import { useStoreMaintenance } from '../maintenance/MaintenanceBanner';
 import { useHeaderAccount } from '../useHeaderAccount';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { CouponField } from './CouponField';
@@ -515,18 +516,19 @@ export function CheckoutForm({
             total: formatMoney(total, 'MXN', locale),
           })}
         </button>
+        {/* What the payment is doing, or why it was refused, in the store's one notice. */}
+        <NoticeSlot
+          notice={payNotice(phase, total, locale, messages, cartMessages)}
+          dismissLabel={messages.dismiss}
+          onDismiss={() => setPhase({ kind: 'idle' })}
+        />
+        {/* What the button waits for, before anything is sent. */}
         <output
           id={`${base}-pay-status`}
           aria-live="polite"
           className="block text-sm"
         >
-          {statusText(
-            phase,
-            closed,
-            ready,
-            messages,
-            cartMessages.coupon.errors
-          )}
+          {statusText(closed, ready, messages)}
         </output>
         <p className="text-xs text-petroleo/80">{messages.secure}</p>
         <Link
@@ -541,23 +543,39 @@ export function CheckoutForm({
 }
 
 /**
- * What the line under the pay button says: progress, a maintenance window, the last refusal, or
- * what is missing.
+ * The notice of the payment (FC 100 F2): the amount while the order is being prepared, then the
+ * refusal by its own words; nothing before the buyer pays. Success is the gateway's page itself.
  */
-function statusText(
+function payNotice(
   phase: Phase,
-  closed: boolean,
-  ready: ReturnType<typeof readiness>,
+  total: number,
+  locale: Locale,
   messages: Messages['checkout'],
-  couponErrors: Messages['cart']['coupon']['errors']
-): string | null {
-  if (phase.kind === 'submitting') return messages.submitting;
-  if (closed) return messages.outcome.STORE_MAINTENANCE;
-  if (phase.kind === 'failed') {
-    const { reason } = phase;
-    return reason in couponErrors
+  cartMessages: Messages['cart']
+): NoticeState {
+  if (phase.kind === 'idle') return null;
+  if (phase.kind === 'submitting') {
+    const amount = formatMoney(total, 'MXN', locale);
+    return {
+      tone: 'pending',
+      text: fill(messages.submitting, { total: amount }),
+    };
+  }
+  const { reason } = phase;
+  const couponErrors = cartMessages.coupon.errors;
+  const text =
+    reason in couponErrors
       ? couponErrors[reason as keyof typeof couponErrors]
       : messages.outcome[reason as keyof Messages['checkout']['outcome']];
-  }
+  return { tone: 'error', text };
+}
+
+/** What the line under the pay button says before anything is sent: a maintenance window or what is missing. */
+function statusText(
+  closed: boolean,
+  ready: ReturnType<typeof readiness>,
+  messages: Messages['checkout']
+): string | null {
+  if (closed) return messages.outcome.STORE_MAINTENANCE;
   return ready === 'ready' ? null : messages.notReady[ready];
 }

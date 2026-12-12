@@ -11,7 +11,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ActionNotice } from './ActionNotice';
+import { ActionNotice, NoticeSlot } from './ActionNotice';
 
 /** The time a confirmation stays on screen (FC 100 T2.2). */
 const SUCCESS_DISMISS_MS = 8000;
@@ -159,5 +159,43 @@ describe('ActionNotice (FC 100 F0)', () => {
 
   it('does nothing to scroll where the browser cannot', () => {
     expect(() => show('success')).not.toThrow();
+  });
+});
+
+describe('NoticeSlot (FC 100 F2)', () => {
+  it('shows nothing without a notice, and the notice of its tone when there is one', () => {
+    const onDismiss = vi.fn();
+    const view = render(
+      <NoticeSlot notice={null} dismissLabel={CLOSE} onDismiss={onDismiss} />
+    );
+    expect(view.container.firstChild).toBeNull();
+    view.rerender(
+      <NoticeSlot
+        notice={{ tone: 'error', text: 'No se pudo guardar.' }}
+        dismissLabel={CLOSE}
+        onDismiss={onDismiss}
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toBe('No se pudo guardar.');
+    fireEvent.click(screen.getByRole('button', { name: CLOSE }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a confirmation until it is closed when asked to', () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    render(
+      <NoticeSlot
+        notice={{ tone: 'success', text: 'Listo. Folio A1.' }}
+        dismissLabel={CLOSE}
+        onDismiss={onDismiss}
+        autoDismissMs={null}
+      />
+    );
+    act(() => {
+      vi.advanceTimersByTime(SUCCESS_DISMISS_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

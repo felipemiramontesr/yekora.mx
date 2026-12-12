@@ -39,6 +39,7 @@ import {
   ConsoleTabs,
   ListState,
   useKeyedWrite,
+  WriteNotice,
   useListPage,
 } from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
@@ -144,42 +145,6 @@ function WindowFields({
       ))}
     </>
   );
-}
-
-/**
- * What a form says while it is sent, and its refusal (FC 100 F1).
- *
- * @param write - The form's write: whether it waits, its error and how to close it.
- * @param texts - `account.pricing` texts.
- * @param working - What is being saved, by name.
- */
-function FormNotice({
-  write,
-  texts,
-  working,
-}: Readonly<{
-  write: Pick<ReturnType<typeof useWrite>, 'busy' | 'error' | 'dismiss'>;
-  texts: PricingTexts;
-  working: string;
-}>) {
-  if (write.busy) {
-    return (
-      <ActionNotice
-        tone="pending"
-        message={working}
-        dismissLabel={texts.dismiss}
-        onDismiss={write.dismiss}
-      />
-    );
-  }
-  return write.error ? (
-    <ActionNotice
-      tone="error"
-      message={write.error}
-      dismissLabel={texts.dismiss}
-      onDismiss={write.dismiss}
-    />
-  ) : null;
 }
 
 /** The buttons of a form: save (busy while it waits) and cancel. */
@@ -294,9 +259,9 @@ function PromotionForm({
       onSubmit={(event) => void submit(event)}
       className="flex max-w-md flex-col gap-4"
     >
-      <FormNotice
+      <WriteNotice
         write={write}
-        texts={texts}
+        dismissLabel={texts.dismiss}
         working={fill(texts.promoSaving, { sku: sku.trim() })}
       />
       <Guided words={words} name="sku">
@@ -443,9 +408,9 @@ function CouponForm({
       onSubmit={(event) => void submit(event)}
       className="flex max-w-md flex-col gap-4"
     >
-      <FormNotice
+      <WriteNotice
         write={write}
-        texts={texts}
+        dismissLabel={texts.dismiss}
         working={fill(texts.couponSaving, { code })}
       />
       <Guided words={words} name="code">
@@ -544,7 +509,11 @@ function ActiveToggle({
       >
         {active ? texts.retire : texts.reactivate}
       </button>
-      <FormNotice write={write} texts={texts} working={texts.toggling} />
+      <WriteNotice
+        write={write}
+        dismissLabel={texts.dismiss}
+        working={texts.toggling}
+      />
     </>
   );
 }

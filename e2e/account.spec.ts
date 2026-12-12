@@ -119,7 +119,9 @@ test('a buyer keeps their data and up to five addresses, and the header follows 
   const profile = page.getByRole('form', { name: 'Tus datos' });
   await profile.getByLabel('Teléfono').fill('4929421780');
   await profile.getByRole('button', { name: 'Guardar datos' }).click();
-  await expect(page.getByText('Datos guardados.')).toBeVisible();
+  await expect(
+    page.getByText(/^Listo\. Guardamos los datos de .+\.$/)
+  ).toBeVisible();
 
   const addAddress = async (label: string, street: string, postal: string) => {
     await page.getByRole('button', { name: 'Agregar domicilio' }).click();
@@ -131,7 +133,9 @@ test('a buyer keeps their data and up to five addresses, and the header follows 
     await form.getByLabel('Municipio o alcaldía').fill('Municipio');
     await form.getByLabel('Código postal').fill(postal);
     await form.getByRole('button', { name: 'Guardar domicilio' }).click();
-    await expect(page.getByText('Domicilio guardado.')).toBeVisible();
+    await expect(
+      page.getByText(`Listo. El domicilio ${label} quedó guardado.`)
+    ).toBeVisible();
   };
   await addAddress('Casa', 'Av. Barones', '98612');
   await expect(delivery).toContainText('Zac. 98612');
@@ -145,7 +149,7 @@ test('a buyer keeps their data and up to five addresses, and the header follows 
     .getByRole('button', { name: 'Hacer predeterminado: Oficina' })
     .click();
   await expect(
-    page.getByText('Ahora es tu domicilio predeterminado.')
+    page.getByText(/^Listo\. .+ es ahora tu domicilio predeterminado\.$/)
   ).toBeVisible();
   await expect(delivery).toContainText('CDMX 06600');
   // The browser keeps the state of the default address and nothing else of it.
@@ -162,7 +166,9 @@ test('a buyer keeps their data and up to five addresses, and the header follows 
   await expect(page.getByText('2 de 5 domicilios')).toBeVisible();
   await page.getByRole('button', { name: 'Eliminar: Oficina' }).click();
   await page.getByRole('button', { name: 'Sí, eliminar' }).click();
-  await expect(page.getByText('Domicilio eliminado.')).toBeVisible();
+  await expect(
+    page.getByText('Listo. Eliminamos el domicilio Oficina.')
+  ).toBeVisible();
   await expect(page.getByText('1 de 5 domicilios')).toBeVisible();
   await expect(delivery).toContainText('Zac. 98612');
 });

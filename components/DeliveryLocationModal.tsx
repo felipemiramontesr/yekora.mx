@@ -16,6 +16,8 @@ import { getDestinationStore } from '@/lib/cart/destinationStore';
 import { stateOfPostalCode } from '@/lib/cart/postalRanges';
 import { rememberDeliveryPlace } from '@/lib/delivery/deliveryPlace';
 import { abbreviationOf } from '@/lib/delivery/stateAbbreviations';
+import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from './ui/ActionNotice';
 import { TextField } from './ui/TextField';
 
 /** `header.delivery` texts. */
@@ -48,15 +50,16 @@ function SavedAddresses({
   onChosen: () => void;
 }>) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [note, setNote] = useState<NoticeState>(null);
 
   async function choose(address: AddressView) {
+    const named = { address: lineOf(address) };
     setBusy(address.id);
-    setFailed(false);
+    setNote({ tone: 'pending', text: fill(texts.savingNotice, named) });
     const result = await updateAddress(address.id, { isDefault: true });
     if (!result.ok) {
       setBusy(null);
-      setFailed(true);
+      setNote({ tone: 'error', text: fill(texts.failedSave, named) });
       return;
     }
     // The cart quotes the state of the default address; the header asks for the account again.
@@ -89,11 +92,12 @@ function SavedAddresses({
           </li>
         ))}
       </ul>
-      {failed && (
-        <p role="alert" className="text-red-800">
-          {texts.failedSave}
-        </p>
-      )}
+      {/* Once the API answers, the dialog closes and the header shows the new place. */}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </>
   );
 }

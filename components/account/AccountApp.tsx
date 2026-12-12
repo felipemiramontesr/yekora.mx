@@ -62,7 +62,7 @@ import { AccountPaymentMethods } from './AccountPaymentMethods';
 import { AccountProfileAddresses } from './AccountProfileAddresses';
 import { SessionSkeleton } from './SessionSkeleton';
 import { AccountFiscalProfile } from './AccountFiscalProfile';
-import { ActionNotice } from '../ui/ActionNotice';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Breadcrumbs } from '../ui/Breadcrumbs';
 import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
@@ -322,7 +322,7 @@ type Stage =
   | {
       kind: 'signIn';
       email: string;
-      notice: string | null;
+      notice: NoticeState;
       /** The session ended while this tab used it (FC 101 T1.2): say so above the form. */
       evicted?: boolean;
     }
@@ -334,7 +334,7 @@ type Stage =
   | { kind: 'backup'; codes: string[] }
   | { kind: 'signedIn'; user: MeResponse };
 
-const signedOut = (notice: string | null = null): Stage => ({
+const signedOut = (notice: NoticeState = null): Stage => ({
   kind: 'signIn',
   email: '',
   notice,
@@ -518,7 +518,9 @@ export function AccountApp({
         leaveInside();
       }
       const next = signedOut(
-        quiet ? null : failureText(messages, result.reason)
+        quiet
+          ? null
+          : { tone: 'error', text: failureText(messages, result.reason) }
       );
       setStage((current) =>
         behindForm && current.kind !== 'signIn' ? current : next
@@ -634,6 +636,7 @@ export function AccountApp({
               messages={messages}
               initialEmail={stage.email}
               notice={stage.notice}
+              onDismissNotice={() => setStage({ ...stage, notice: null })}
               onChallenge={(challenge) =>
                 setStage({ kind: 'code', ...challenge })
               }
@@ -657,7 +660,14 @@ export function AccountApp({
           messages={messages}
           token={stage.token}
           invite={stage.invite}
-          onDone={() => setStage(signedOut(messages.reset.done))}
+          onDone={(email) =>
+            setStage(
+              signedOut({
+                tone: 'success',
+                text: fill(messages.reset.done, { email }),
+              })
+            )
+          }
           onForgot={() => setStage({ kind: 'forgot', email: '' })}
         />
       )}
@@ -669,7 +679,10 @@ export function AccountApp({
             setStage({
               kind: 'signIn',
               email,
-              notice: messages.register.accepted,
+              notice: {
+                tone: 'success',
+                text: fill(messages.register.accepted, { email }),
+              },
             })
           }
           onSignIn={() => setStage(signedOut())}

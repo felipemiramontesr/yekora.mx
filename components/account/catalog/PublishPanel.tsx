@@ -3,33 +3,38 @@
 import { useState } from 'react';
 import { publishCatalog } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 
 /**
  * «Publicar cambios» (FC 029 T2.5): explains that the store shows catalog changes only after a
  * publication, and asks the API to rebuild it. The answer says when it was requested; the
- * rebuild itself takes 15 to 20 minutes, through every gate of the pipeline.
+ * rebuild itself takes 15 to 20 minutes, through every gate of the pipeline. While it is asked the
+ * panel says so (FC 100 F2).
  *
  * @param texts - `account.catalog` texts.
  */
 export function PublishPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   async function publish() {
     setBusy(true);
-    setNote(null);
+    setNote({ tone: 'pending', text: texts.publish.publishingNotice });
     const result = await publishCatalog();
     setBusy(false);
     setNote(
       result.ok
-        ? fill(texts.publish.requested, {
-            time: new Date(result.data.requestedAt).toLocaleTimeString(
-              undefined,
-              { hour: '2-digit', minute: '2-digit' }
-            ),
-          })
-        : catalogFailureText(texts, result.reason)
+        ? {
+            tone: 'success',
+            text: fill(texts.publish.requested, {
+              time: new Date(result.data.requestedAt).toLocaleTimeString(
+                undefined,
+                { hour: '2-digit', minute: '2-digit' }
+              ),
+            }),
+          }
+        : { tone: 'error', text: catalogFailureText(texts, result.reason) }
     );
   }
 
@@ -45,7 +50,11 @@ export function PublishPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
       >
         {busy ? texts.publish.publishing : texts.publish.button}
       </button>
-      {note && <output className="block">{note}</output>}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </section>
   );
 }

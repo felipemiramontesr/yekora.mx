@@ -6,6 +6,7 @@ import {
   replaceGallery,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { imagesOf, type Photo, PhotoList, photosInRange } from './PhotoList';
 
@@ -40,17 +41,23 @@ export function GalleryEditor({
       altEn: image.altEn ?? '',
     }))
   );
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   async function save() {
+    const images = imagesOf(photos);
     setBusy(true);
-    const result = await replaceGallery(product.id, {
-      images: imagesOf(photos),
+    setNote({
+      tone: 'pending',
+      text: fill(t.savingNotice, { sku: product.sku }),
     });
+    const result = await replaceGallery(product.id, { images });
     setBusy(false);
-    if (result.ok) onSaved(t.saved);
-    else setNote(catalogFailureText(texts, result.reason));
+    if (result.ok) {
+      onSaved(fill(t.saved, { sku: product.sku, count: images.length }));
+      return;
+    }
+    setNote({ tone: 'error', text: catalogFailureText(texts, result.reason) });
   }
 
   return (
@@ -65,7 +72,11 @@ export function GalleryEditor({
       <h2 className="text-lg font-semibold">
         {fill(t.title, { name: product.nameEs })}
       </h2>
-      {note && <output className="block text-red-800">{note}</output>}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <PhotoList texts={texts} photos={photos} onChange={setPhotos} />
       <button
         type="button"

@@ -52,7 +52,9 @@ test('the owner opens the console from the hub, holds an order and erases the re
     .getByRole('button', { name: 'Activar retención legal' })
     .click();
   await expect(
-    console_.getByText('Retención legal activada en YEK-2015-E2E00001.')
+    console_.getByText(
+      'Listo. El pedido YEK-2015-E2E00001 quedó con retención legal; no se suprimirá.'
+    )
   ).toBeVisible();
   await expect(
     console_.getByRole('list').getByText('YEK-2015-E2E00001')
@@ -73,7 +75,11 @@ test('the owner opens the console from the hub, holds an order and erases the re
     .check();
   await expect(purge).toBeEnabled();
   await purge.click();
-  await expect(console_.getByText('Pedidos suprimidos: 1.')).toBeVisible();
+  await expect(
+    console_.getByText(
+      'Listo. Se suprimieron los datos de los pedidos vencidos (pedidos: 1).'
+    )
+  ).toBeVisible();
   await expect(console_.getByText(/No hay pedidos vencidos/)).toBeVisible();
 });
 

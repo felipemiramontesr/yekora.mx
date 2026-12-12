@@ -14,6 +14,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import type { Campaign } from '@/lib/account/campaignTypes';
 import { type CampaignFailure, listCampaigns } from '@/lib/api/campaignsClient';
 import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { when } from './AccountOrders';
 import { CampaignActions } from './campaigns/CampaignActions';
@@ -58,7 +59,7 @@ export function AccountCampaignsConsole({
   const words: CampaignWords = { texts, segments, pager, exampleLabel, locale };
   const { list: columns } = texts;
   const stack = useCursorStack();
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const list = useListPage<Campaign, CampaignFailure>(
     (cursor) => listCampaigns(cursor),
     stack,
@@ -69,7 +70,7 @@ export function AccountCampaignsConsole({
     'campaigns'
   );
   const done = (text: string) => {
-    setNote(text);
+    setNote({ tone: 'success', text });
     list.reload();
   };
 
@@ -80,13 +81,15 @@ export function AccountCampaignsConsole({
         <p className="text-petroleo/80">{texts.intro}</p>
       </header>
       <DeliverabilityCard words={words} />
-      <output aria-live="polite" className="block">
-        {note}
-      </output>
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {canWrite && (
         <CampaignDraftForm
           words={words}
-          onSaved={() => done(texts.form.saved)}
+          onSaved={(name) => done(fill(texts.form.saved, { name }))}
         />
       )}
       <ListState
@@ -122,11 +125,15 @@ export function AccountCampaignsConsole({
                       campaign={campaign}
                       onDone={(saved, action) =>
                         done(
-                          action === 'launch'
-                            ? fill(columns.launched, {
-                                count: saved.recipientCount,
-                              })
-                            : columns.cancelled
+                          fill(
+                            action === 'launch'
+                              ? columns.launched
+                              : columns.cancelled,
+                            {
+                              name: saved.name,
+                              count: saved.recipientCount,
+                            }
+                          )
                         )
                       }
                     />,

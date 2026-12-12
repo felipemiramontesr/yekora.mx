@@ -37,6 +37,7 @@ import {
   updateProduct,
   uploadMedia,
 } from '@/lib/api/catalogAdminClient';
+import { fill } from '@/lib/catalog/format';
 import { canvasBlob, drawSquare, openImage } from '@/lib/catalog/imageCrop';
 import { AccountApp } from '../AccountApp';
 import { BrandsPanel } from './BrandsPanel';
@@ -184,6 +185,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** Any sentence of a template, whatever fills its blanks. */
+function said(template: string): RegExp {
+  const literal = template.replaceAll(/[.*+?^$()|[\]\\]/g, String.raw`\$&`);
+  return new RegExp(`^${literal.replaceAll(/\{\w+\}/g, '.+')}$`);
+}
+
 describe('catalog tab of /cuenta (FC 029 F3)', () => {
   it('opens the console at /cuenta/catalogo/ for an account with catalog:write', async () => {
     globalThis.history.replaceState(null, '', '/cuenta/catalogo/');
@@ -296,7 +303,7 @@ describe('brands (FC 029 F3a)', () => {
       }
     );
     fireEvent.submit(form);
-    expect(await screen.findByText(t.brands.created)).toBeTruthy();
+    expect(await screen.findByText(said(t.brands.created))).toBeTruthy();
     expect(api.createBrand).toHaveBeenCalledWith({
       slug: 'cumbre',
       name: 'Cumbre',
@@ -320,6 +327,8 @@ describe('brands (FC 029 F3a)', () => {
     });
     fireEvent.submit(form);
     expect(await screen.findByText(t.errors.CAT_CONFLICT)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_CONFLICT)).toBeNull();
     expect(
       (within(form).getByLabelText(t.brands.name) as HTMLInputElement).value
     ).toBe('Cumbre');
@@ -340,7 +349,7 @@ describe('brands (FC 029 F3a)', () => {
       target: { value: '' },
     });
     fireEvent.submit(row);
-    expect(await screen.findByText(t.brands.saved)).toBeTruthy();
+    expect(await screen.findByText(said(t.brands.saved))).toBeTruthy();
     expect(api.updateBrand).toHaveBeenCalledWith(1, {
       name: 'Cumbre',
       website: null,
@@ -431,6 +440,8 @@ describe('publish (FC 029 T2.5)', () => {
     expect(
       await screen.findByText(t.errors.CAT_PUBLISH_UNAVAILABLE)
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_PUBLISH_UNAVAILABLE)).toBeNull();
   });
 });
 
@@ -556,7 +567,7 @@ describe('facets (FC 029 F3b)', () => {
     type(create, f.nameEn, 'Weight');
     fireEvent.click(within(create).getByLabelText(f.flags.landing));
     fireEvent.submit(create);
-    expect(await screen.findByText(f.groupCreated)).toBeTruthy();
+    expect(await screen.findByText(said(f.groupCreated))).toBeTruthy();
     expect(api.createFacetGroup).toHaveBeenCalledWith({
       code: 'peso',
       nameEs: 'Peso',
@@ -586,6 +597,8 @@ describe('facets (FC 029 F3b)', () => {
     type(create, f.nameEn, 'Other');
     fireEvent.submit(create);
     expect(await screen.findByText(t.errors.CAT_CONFLICT)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_CONFLICT)).toBeNull();
     expect(
       (within(create).getByLabelText(f.nameEs) as HTMLInputElement).value
     ).toBe('Otro');
@@ -609,7 +622,7 @@ describe('facets (FC 029 F3b)', () => {
     fireEvent.click(within(edit).getByLabelText(f.flags.filterable));
     fireEvent.click(within(edit).getByLabelText(f.flags.required));
     fireEvent.submit(edit);
-    expect(await screen.findByText(f.saved)).toBeTruthy();
+    expect(await screen.findByText(said(f.groupSaved))).toBeTruthy();
     expect(api.updateFacetGroup).toHaveBeenCalledWith(2, {
       nameEs: 'Materiales',
       nameEn: 'Material',
@@ -646,7 +659,7 @@ describe('facets (FC 029 F3b)', () => {
     type(add, f.valueEs, 'Poliéster');
     type(add, f.valueEn, 'Polyester');
     fireEvent.submit(add);
-    expect(await screen.findByText(f.valueAdded)).toBeTruthy();
+    expect(await screen.findByText(said(f.valueAdded))).toBeTruthy();
     expect(api.createFacetValue).toHaveBeenCalledWith(2, {
       code: 'poliester',
       valueEs: 'Poliéster',
@@ -677,7 +690,7 @@ describe('facets (FC 029 F3b)', () => {
     const edit = form(`${f.edit}: Nailon`);
     type(edit, f.valueEn, 'Nylon 6');
     fireEvent.submit(edit);
-    expect(await screen.findByText(f.saved)).toBeTruthy();
+    expect(await screen.findByText(said(f.valueSaved))).toBeTruthy();
     expect(api.updateFacetValue).toHaveBeenCalledWith(10, {
       valueEs: 'Nailon',
       valueEn: 'Nylon 6',
@@ -836,7 +849,7 @@ describe('products (FC 029 F3c)', () => {
       screen.getByRole('link', { name: p.openInventory }).getAttribute('href')
     ).toBe('/cuenta/inventario/');
     fireEvent.submit(form);
-    await screen.findByText(p.saved);
+    await screen.findByText(said(p.saved));
     expect(api.updateProduct.mock.calls[0][1]).not.toHaveProperty('stock');
   });
 
@@ -846,15 +859,18 @@ describe('products (FC 029 F3c)', () => {
     fireEvent.click(
       screen.getByRole('button', { name: `${p.retire}: Tenis trail` })
     );
-    expect(await screen.findByText(p.saved)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(p.retiredDone, { sku: 'TRAIL-1' }))
+    ).toBeTruthy();
     expect(api.updateProduct).toHaveBeenCalledWith(7, { isActive: false });
     expect(api.listProducts).toHaveBeenCalledTimes(2);
     fireEvent.click(
       screen.getByRole('button', { name: `${p.reactivate}: Viejo de prueba` })
     );
-    await waitFor(() =>
-      expect(api.updateProduct).toHaveBeenCalledWith(8, { isActive: true })
-    );
+    expect(
+      await screen.findByText(fill(p.reactivatedDone, { sku: 'OLD-1' }))
+    ).toBeTruthy();
+    expect(api.updateProduct).toHaveBeenCalledWith(8, { isActive: true });
     api.updateProduct.mockResolvedValue(no('CAT_REFERENCE_INVALID'));
     fireEvent.click(
       screen.getByRole('button', { name: `${p.retire}: Tenis trail` })
@@ -862,6 +878,8 @@ describe('products (FC 029 F3c)', () => {
     expect(
       await screen.findByText(t.errors.CAT_REFERENCE_INVALID)
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_REFERENCE_INVALID)).toBeNull();
   });
 
   it('creates a product: pesos become cents, the brand and the properties come from the lists, and there is no level', async () => {
@@ -889,7 +907,9 @@ describe('products (FC 029 F3c)', () => {
     fireEvent.click(screen.getByLabelText('Nailon'));
     await addPhoto('a'.repeat(64));
     fireEvent.submit(screen.getByRole('form', { name: p.titleNew }));
-    expect(await screen.findByText(p.created)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(p.created, { sku: 'TRAIL-1' }))
+    ).toBeTruthy();
     expect(api.createProduct).toHaveBeenCalledWith({
       sku: 'TRAIL-1',
       slug: 'tenis-trail',
@@ -1033,7 +1053,7 @@ describe('products (FC 029 F3c)', () => {
     }
     await addPhoto('b'.repeat(64));
     fireEvent.submit(screen.getByRole('form', { name: p.titleNew }));
-    await screen.findByText(p.created);
+    await screen.findByText(said(p.created));
     expect(api.createProduct).toHaveBeenCalledWith(
       expect.objectContaining({ brandId: null, facetValueIds: [], stock: 0 })
     );
@@ -1069,7 +1089,7 @@ describe('products (FC 029 F3c)', () => {
     type(p.nameEs, 'Tenis trail 2');
     fireEvent.click(screen.getByLabelText('Nailon'));
     fireEvent.submit(screen.getByRole('form', { name: p.titleEdit }));
-    expect(await screen.findByText(p.saved)).toBeTruthy();
+    expect(await screen.findByText(said(p.saved))).toBeTruthy();
     expect(api.updateProduct).toHaveBeenCalledWith(
       7,
       expect.objectContaining({
@@ -1103,7 +1123,7 @@ describe('products (FC 029 F3c)', () => {
     type(p.height, '120');
     await addPhoto('a'.repeat(64));
     fireEvent.submit(screen.getByRole('form', { name: p.titleNew }));
-    await screen.findByText(p.created);
+    await screen.findByText(said(p.created));
     expect(api.createProduct).toHaveBeenCalledWith(
       expect.objectContaining({ allowsReturn: false })
     );
@@ -1118,7 +1138,7 @@ describe('products (FC 029 F3c)', () => {
     expect(current.checked).toBe(false);
     fireEvent.click(current);
     fireEvent.submit(screen.getByRole('form', { name: p.titleEdit }));
-    await screen.findByText(p.saved);
+    await screen.findByText(said(p.saved));
     expect(api.updateProduct).toHaveBeenCalledWith(
       7,
       expect.objectContaining({ allowsReturn: true })
@@ -1147,6 +1167,8 @@ describe('products (FC 029 F3c)', () => {
     fireEvent.click(screen.getByRole('button', { name: p.new }));
     expect(await screen.findByText(t.errors.CAT_FORBIDDEN)).toBeTruthy();
     expect(screen.queryByRole('form', { name: p.titleNew })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_FORBIDDEN)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: p.back }));
     api.listBrands.mockResolvedValue(ok([CUMBRE]));
     api.listFacets.mockResolvedValue(no('SESSION_INVALID_OR_EXPIRED'));
@@ -1261,7 +1283,7 @@ describe('product gallery (FC 029 F3d)', () => {
       target: { value: 'Front' },
     });
     fireEvent.click(screen.getByRole('button', { name: g.save }));
-    expect(await screen.findByText(g.saved)).toBeTruthy();
+    expect(await screen.findByText(said(g.saved))).toBeTruthy();
     expect(api.replaceGallery).toHaveBeenCalledWith(7, {
       images: [
         { sha256: SHA_A, altEs: 'Frente', altEn: 'Front' },
@@ -1281,6 +1303,8 @@ describe('product gallery (FC 029 F3d)', () => {
     expect(
       await screen.findByText(t.errors.CAT_REFERENCE_INVALID)
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_REFERENCE_INVALID)).toBeNull();
     expect(
       screen.getByRole('heading', { name: 'Galería de Tenis trail' })
     ).toBeTruthy();

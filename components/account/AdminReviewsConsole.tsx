@@ -16,6 +16,8 @@ import {
   type ModerationDecision,
   type ReviewsFailure,
 } from '@/lib/api/reviewsClient';
+import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 
 /** `account.reviews.moderation` texts. */
@@ -67,6 +69,24 @@ function actionLabel(
   return labels[action];
 }
 
+/** What an action says once the API applied it, naming the review and its author. */
+function doneText(
+  texts: ModerationTexts,
+  action: ModerationDecision['action'],
+  review: AdminReview
+) {
+  const said = {
+    APPROVE: texts.approved,
+    REJECT: texts.rejected,
+    HIDE: texts.hidden,
+    RESTORE: texts.restored,
+  };
+  return fill(said[action], {
+    title: review.title,
+    author: review.displayName,
+  });
+}
+
 /** Props of {@link AdminReviewsConsole}. */
 interface AdminReviewsConsoleProps {
   /** `account.reviews` texts. */
@@ -95,9 +115,7 @@ export function AdminReviewsConsole({
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
-    null
-  );
+  const [message, setMessage] = useState<NoticeState>(null);
 
   const load = useCallback(async (state: string, after: string | null) => {
     setPhase('loading');
@@ -122,17 +140,23 @@ export function AdminReviewsConsole({
   /** Applies one decision; the row leaves a filtered list once it no longer belongs to it. */
   async function decide(review: AdminReview, decision: ModerationDecision) {
     setBusy(true);
-    setMessage(null);
+    setMessage({
+      tone: 'pending',
+      text: fill(t.applyingNotice, {
+        title: review.title,
+        author: review.displayName,
+      }),
+    });
     const answer = await moderateReview(review.id, decision);
     setBusy(false);
     if (!answer.ok) {
-      setMessage({ ok: false, text: failureText(t, answer.reason) });
+      setMessage({ tone: 'error', text: failureText(t, answer.reason) });
       return;
     }
     setRejecting(null);
     setReason('');
     setNote('');
-    setMessage({ ok: true, text: t.done });
+    setMessage({ tone: 'success', text: doneText(t, decision.action, review) });
     setItems((current) =>
       current.flatMap((row) => {
         if (row.id !== review.id) return [row];
@@ -181,10 +205,11 @@ export function AdminReviewsConsole({
           )}
         </Field>
       </div>
-      {message?.ok === true && (
-        <output className="block">{message.text}</output>
-      )}
-      {message?.ok === false && <p role="alert">{message.text}</p>}
+      <NoticeSlot
+        notice={message}
+        dismissLabel={t.dismiss}
+        onDismiss={() => setMessage(null)}
+      />
       {phase === 'loading' && <output>{t.loading}</output>}
       {phase === 'failed' && (
         <p role="alert">

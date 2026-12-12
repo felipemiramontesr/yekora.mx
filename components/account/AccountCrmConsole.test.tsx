@@ -405,8 +405,17 @@ describe('the tags of a customer (T1.2)', () => {
     press(t.detail.assignTagButton);
     const busy = screen.getByRole('button', { name: t.detail.working });
     expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(
+      screen.getByText(fill(t.detail.savingNotice, { name: 'Ana Prueba' }))
+    ).toBeTruthy();
     await act(async () => answer(tagsOf(ANA, [])));
-    expect(await screen.findByText(t.detail.tagAssigned)).toBeTruthy();
+    const given = fill(t.detail.tagAssigned, {
+      name: 'Ana Prueba',
+      tag: 'B2B',
+    });
+    expect(await screen.findByText(given)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(given)).toBeNull();
     expect(api.assignCustomerTag).toHaveBeenCalledWith(
       ANA,
       5,
@@ -463,7 +472,11 @@ describe('the tags of a customer (T1.2)', () => {
       await screen.findByText(t.errors.CUSTOMER_TAG_LINK_NOT_FOUND)
     ).toBeTruthy();
     press(remove);
-    expect(await screen.findByText(t.detail.tagRemoved)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        fill(t.detail.tagRemoved, { name: 'Ana Prueba', tag: 'Mayoreo' })
+      )
+    ).toBeTruthy();
     expect(api.removeCustomerTag).toHaveBeenLastCalledWith(
       ANA,
       4,
@@ -495,7 +508,9 @@ describe('the notes (T1.3)', () => {
     press(t.detail.addNote);
     expect(await screen.findByText(t.errors.CRM_PAYLOAD_INVALID)).toBeTruthy();
     press(t.detail.addNote);
-    expect(await screen.findByText(t.detail.noteSaved)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.detail.noteSaved, { name: 'Ana Prueba' }))
+    ).toBeTruthy();
     expect(api.addCustomerNote).toHaveBeenLastCalledWith(
       ANA,
       'Llamar',
@@ -553,7 +568,9 @@ describe('the tags (T1.1, T1.4)', () => {
     );
     type(t.tags.descriptionLabel, '  Ventas B2B ');
     press(t.tags.create);
-    expect(await screen.findByText(t.tags.created)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.tags.created, { name: 'Mayoreo' }))
+    ).toBeTruthy();
     expect(api.createCrmTag).toHaveBeenLastCalledWith(
       { slug: 'mayoreo', name: 'Mayoreo', description: 'Ventas B2B' },
       expect.any(String)
@@ -571,6 +588,9 @@ describe('the tags (T1.1, T1.4)', () => {
   });
 
   it('retires and reactivates a tag, and says why not', async () => {
+    api.listCrmTags.mockResolvedValue(
+      page([tag(), tag({ id: 5, slug: 'b2b', name: 'B2B', isActive: false })])
+    );
     api.patchCrmTag
       .mockResolvedValueOnce(no('PERMISSION_DENIED'))
       .mockResolvedValue(ok(tag({ isActive: false })));
@@ -581,13 +601,27 @@ describe('the tags (T1.1, T1.4)', () => {
       );
     await deactivate();
     expect(await screen.findByText(t.errors.PERMISSION_DENIED)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.PERMISSION_DENIED)).toBeNull();
     await deactivate();
-    expect(await screen.findByText(t.tags.updated)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.tags.deactivated, { name: 'Mayoreo' }))
+    ).toBeTruthy();
     expect(api.patchCrmTag).toHaveBeenLastCalledWith(
       4,
       { isActive: false },
       expect.any(String)
     );
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: t.tags.activate }))[0]
+    );
+    expect(
+      await screen.findByText(fill(t.tags.activated, { name: 'B2B' }))
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(
+      screen.queryByText(fill(t.tags.activated, { name: 'B2B' }))
+    ).toBeNull();
   });
 
   it('offers no writes without crm:write, and reads a failure of the server as generic', async () => {

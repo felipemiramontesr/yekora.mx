@@ -21,6 +21,7 @@ import { listCrmTags } from '@/lib/api/crmClient';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../../ui/Field';
 import { CrmTagPicker } from '../crm/CrmTagPicker';
+import { WriteNotice } from '../consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { CampaignSegmentPicker } from './CampaignSegmentPicker';
@@ -159,12 +160,12 @@ function AudienceEstimate({
  * The form of a new draft.
  *
  * @param words - The texts and the language of the page.
- * @param onSaved - Tells the console a draft was saved.
+ * @param onSaved - Tells the console a draft was saved, by its name.
  */
 export function CampaignDraftForm({
   words,
   onSaved,
-}: Readonly<{ words: CampaignWords; onSaved: () => void }>) {
+}: Readonly<{ words: CampaignWords; onSaved: (name: string) => void }>) {
   const { form, list } = words.texts;
   const write = useCampaignWrite(words.texts);
   const base = useId();
@@ -182,7 +183,7 @@ export function CampaignDraftForm({
     const saved = await write.send((key) => createCampaign(request, key));
     if (saved === null) return;
     setDraft(EMPTY);
-    onSaved();
+    onSaved(saved.name);
   }
 
   return (
@@ -193,11 +194,11 @@ export function CampaignDraftForm({
       className="flex max-w-2xl flex-col gap-4"
     >
       <h3 className="text-lg font-semibold">{form.title}</h3>
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <WriteNotice
+        write={write}
+        working={fill(form.savingNotice, { name: draft.name.trim() })}
+        dismissLabel={words.texts.dismiss}
+      />
       {TEXT_FIELDS.map(([name, limit, kind]) => (
         <Field
           key={name}

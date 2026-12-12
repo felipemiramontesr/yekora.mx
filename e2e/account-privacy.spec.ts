@@ -58,7 +58,11 @@ test('downloads the copy of the data and gives the consent (FC 080 T1.1, T1.2)',
     orders: { orderNumber: string }[];
   };
   expect(copy.orders[0].orderNumber).toBe(E2E_ORDER);
-  await expect(page.getByText('Tu archivo se descargó.')).toBeVisible();
+  await expect(
+    page.getByText(
+      'Listo. Tus datos personales se descargaron en yekora-datos-personales.json.'
+    )
+  ).toBeVisible();
 
   const consent = page.getByRole('switch', {
     name: 'Recibir promociones y novedades',

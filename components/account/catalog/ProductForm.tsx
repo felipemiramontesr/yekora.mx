@@ -10,6 +10,7 @@ import {
 import {
   type AdminProduct,
   type Brand,
+  type CatalogFailure,
   createProduct,
   type FacetGroup,
   listBrands,
@@ -19,6 +20,7 @@ import {
 import type { Locale } from '@/app/i18n';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../../ui/Field';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
 import { PriceWithVat } from './PriceWithVat';
@@ -204,14 +206,16 @@ export function ProductForm({
       ? { idle: t.create, busy: t.creating }
       : { idle: t.save, busy: t.saving };
   const [options, setOptions] = useState<Options | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
 
   useEffect(() => {
     void Promise.all([listBrands(), listFacets()]).then(([brands, facets]) => {
-      if (!brands.ok) setError(catalogFailureText(texts, brands.reason));
-      else if (!facets.ok) setError(catalogFailureText(texts, facets.reason));
+      const fail = (reason: CatalogFailure) =>
+        setNote({ tone: 'error', text: catalogFailureText(texts, reason) });
+      if (!brands.ok) fail(brands.reason);
+      else if (!facets.ok) fail(facets.reason);
       else setOptions({ brands: brands.data, groups: facets.data });
     });
   }, [texts]);
@@ -220,7 +224,16 @@ export function ProductForm({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const fields = fieldsOf(data);
+    const step =
+      product === null
+        ? {
+            sku: textOf(data, 'sku'),
+            working: t.creatingNotice,
+            done: t.created,
+          }
+        : { sku: product.sku, working: t.savingNotice, done: t.saved };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(step.working, step) });
     const result =
       product === null
         ? await createProduct({
@@ -232,8 +245,12 @@ export function ProductForm({
           })
         : await updateProduct(product.id, fields);
     setBusy(false);
-    if (result.ok) onSaved(product === null ? t.created : t.saved);
-    else setError(catalogFailureText(texts, result.reason));
+    if (result.ok) onSaved(fill(step.done, step));
+    else
+      setNote({
+        tone: 'error',
+        text: catalogFailureText(texts, result.reason),
+      });
   }
 
   return (
@@ -248,7 +265,11 @@ export function ProductForm({
       <h2 className="text-lg font-semibold">
         {product === null ? t.titleNew : t.titleEdit}
       </h2>
-      {error && <output className="block text-red-800">{error}</output>}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {options === null ? (
         <output className="block">{texts.loading}</output>
       ) : (

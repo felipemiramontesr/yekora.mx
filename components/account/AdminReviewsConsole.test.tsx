@@ -15,6 +15,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { fill } from '@/lib/catalog/format';
 import * as client from '@/lib/api/reviewsClient';
 import { AdminReviewsConsole } from './AdminReviewsConsole';
 
@@ -24,6 +25,9 @@ const api = vi.mocked(client);
 const { account } = getMessages('es-MX');
 const t = account.reviews;
 const m = t.moderation;
+/** What a decision says once applied, for the review of the fixture with that id. */
+const said = (template: string, id: number) =>
+  fill(template, { title: `Título ${id}`, author: 'Ana F.' });
 const row = (
   id: number,
   status: 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'HIDDEN',
@@ -132,7 +136,18 @@ describe('deciding', () => {
     fireEvent.click(
       within(card('Opinión 1')).getByRole('button', { name: m.approve })
     );
-    await screen.findByText(m.done);
+    // While the API answers, the notice names the review and the actions wait.
+    expect(screen.getByText(said(m.applyingNotice, 1))).toBeTruthy();
+    expect(
+      (
+        within(card('Opinión 2')).getByRole('button', {
+          name: m.approve,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    await screen.findByText(said(m.approved, 1));
+    fireEvent.click(screen.getByRole('button', { name: m.dismiss }));
+    expect(screen.queryByText(said(m.approved, 1))).toBeNull();
     expect(api.moderateReview).toHaveBeenCalledWith(1, { action: 'APPROVE' });
     expect(screen.queryByText('Opinión 1')).toBeNull();
     expect(screen.getByText('Opinión 2')).toBeTruthy();
@@ -155,7 +170,7 @@ describe('deciding', () => {
     fireEvent.click(
       within(card('Opinión 2')).getByRole('button', { name: m.hide })
     );
-    await screen.findByText(m.done);
+    await screen.findByText(said(m.hidden, 2));
     expect(
       within(card('Opinión 2')).getByRole('button', { name: m.restore })
     ).toBeTruthy();
@@ -180,7 +195,7 @@ describe('deciding', () => {
       target: { value: ' Nombra a alguien ' },
     });
     fireEvent.click(screen.getByRole('button', { name: m.confirmReject }));
-    await screen.findByText(m.done);
+    await screen.findByText(said(m.rejected, 1));
     expect(api.moderateReview).toHaveBeenCalledWith(1, {
       action: 'REJECT',
       rejectionCode: 'OTHER',

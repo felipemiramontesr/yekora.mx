@@ -27,6 +27,7 @@ import {
   setLegalHold,
 } from '@/lib/api/retentionClient';
 import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { when } from './AccountOrders';
 
@@ -46,12 +47,6 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'failed' }
   | { kind: 'ready'; preview: RetentionPreview };
-
-/** What the last action said. */
-interface Notice {
-  ok: boolean;
-  text: string;
-}
 
 /** The message of a refusal: the console names each code; anything else is generic. */
 function failureText(texts: RetentionTexts, reason: RetentionFailure) {
@@ -89,7 +84,7 @@ export function AdminRetentionConsole({
   const [orderError, setOrderError] = useState<string | undefined>();
   const [backup, setBackup] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
 
   const load = useCallback(async () => {
     setPhase({ kind: 'loading' });
@@ -112,15 +107,18 @@ export function AdminRetentionConsole({
     }
     setOrderError(undefined);
     setBusy(true);
-    setNotice(null);
+    setNotice({
+      tone: 'pending',
+      text: fill(texts.hold.workingNotice, { order: number }),
+    });
     const answer = await setLegalHold(number, holding, reason.trim());
     setBusy(false);
     if (!answer.ok) {
-      setNotice({ ok: false, text: failureText(texts, answer.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, answer.reason) });
       return;
     }
     setNotice({
-      ok: true,
+      tone: 'success',
       text: fill(holding ? texts.hold.held : texts.hold.cleared, {
         order: answer.data.orderNumber,
       }),
@@ -131,16 +129,16 @@ export function AdminRetentionConsole({
   /** Erases one batch, only with the backup ticked. */
   async function purge() {
     setBusy(true);
-    setNotice(null);
+    setNotice({ tone: 'pending', text: texts.purge.workingNotice });
     const answer = await purgeRetention(backup);
     setBusy(false);
     if (!answer.ok) {
-      setNotice({ ok: false, text: failureText(texts, answer.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, answer.reason) });
       return;
     }
     setBackup(false);
     setNotice({
-      ok: true,
+      tone: 'success',
       text:
         answer.data.purged === 0
           ? texts.purge.none
@@ -158,8 +156,13 @@ export function AdminRetentionConsole({
         </h2>
         <p className="text-petroleo/80">{texts.intro}</p>
       </header>
-      {notice?.ok === true && <output className="block">{notice.text}</output>}
-      {notice?.ok === false && <p role="alert">{notice.text}</p>}
+      {/* Erasures and legal holds are records to keep: the notice stays until it is closed. */}
+      <NoticeSlot
+        notice={notice}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNotice(null)}
+        autoDismissMs={null}
+      />
 
       <section
         aria-labelledby={`${base}-preview`}

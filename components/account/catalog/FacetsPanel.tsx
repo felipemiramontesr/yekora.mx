@@ -17,10 +17,12 @@ import {
   updateFacetGroup,
   updateFacetValue,
 } from '@/lib/api/catalogAdminClient';
+import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
-import { type Note, textOf } from './formHelpers';
+import { textOf } from './formHelpers';
 
 /** `account.catalog.facets` texts, with the word that introduces an example. */
 type Texts = CatalogTexts['facets'] & {
@@ -110,7 +112,7 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
   };
   const base = useId();
   const [groups, setGroups] = useState<FacetGroup[] | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [editingGroup, setEditingGroup] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +122,7 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     if (result.ok) setGroups(result.data);
     else
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
   }, [texts]);
@@ -129,19 +131,27 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     void load();
   }, [load]);
 
-  /** Runs one write, then reloads the list and says how it went. */
-  async function run(write: () => Promise<Outcome>, done: string) {
+  /**
+   * Runs one write on the group or value of that name: says so while it runs, then reloads the
+   * list and says how it went, naming it (FC 100 F2).
+   */
+  async function run(
+    write: () => Promise<Outcome>,
+    names: { name: string; group?: string },
+    done: string
+  ) {
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(t.savingNotice, names) });
     const result = await write();
     setBusy(false);
     if (!result.ok) {
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
       return false;
     }
-    setNote({ kind: 'ok', text: done });
+    setNote({ tone: 'success', text: fill(done, names) });
     setEditingGroup(null);
     setEditingValue(null);
     await load();
@@ -152,8 +162,10 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     event.preventDefault();
     const form = event.currentTarget;
     const code = textOf(new FormData(form), 'code');
+    const fields = groupFieldsOf(form);
     const created = await run(
-      () => createFacetGroup({ code, ...groupFieldsOf(form) }),
+      () => createFacetGroup({ code, ...fields }),
+      { name: fields.nameEs },
       t.groupCreated
     );
     if (created) form.reset();
@@ -161,13 +173,11 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
 
   return (
     <section className="flex flex-col gap-6">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
-      )}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {groups === null && <output className="block">{texts.loading}</output>}
       {groups?.length === 0 && <p>{t.empty}</p>}
       {groups?.map((group) => (
@@ -182,32 +192,37 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           onEditValue={setEditingValue}
           onSaveGroup={(event) => {
             event.preventDefault();
+            const fields = groupFieldsOf(event.currentTarget);
             void run(
-              () =>
-                updateFacetGroup(group.id, groupFieldsOf(event.currentTarget)),
-              t.saved
+              () => updateFacetGroup(group.id, fields),
+              { name: fields.nameEs },
+              t.groupSaved
             );
           }}
           onToggle={() =>
             void run(
               () => updateFacetGroup(group.id, { isActive: !group.isActive }),
-              t.saved
+              { name: group.nameEs },
+              group.isActive ? t.groupRetired : t.groupReactivated
             )
           }
           onSaveValue={(event, id) => {
             event.preventDefault();
+            const fields = valueFieldsOf(event.currentTarget);
             void run(
-              () => updateFacetValue(id, valueFieldsOf(event.currentTarget)),
-              t.saved
+              () => updateFacetValue(id, fields),
+              { name: fields.valueEs },
+              t.valueSaved
             );
           }}
           onAddValue={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
             const code = textOf(new FormData(form), 'code');
+            const fields = valueFieldsOf(form);
             void run(
-              () =>
-                createFacetValue(group.id, { code, ...valueFieldsOf(form) }),
+              () => createFacetValue(group.id, { code, ...fields }),
+              { name: fields.valueEs, group: group.nameEs },
               t.valueAdded
             ).then((added) => added && form.reset());
           }}

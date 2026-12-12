@@ -23,9 +23,11 @@ import {
   removeCustomerTag,
 } from '@/lib/api/crmClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { Field } from '../../ui/Field';
 import { when } from '../AccountOrders';
+import { WriteNotice } from '../consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { type CrmWords, failureText, useCrmWrite } from './crmShared';
@@ -123,27 +125,33 @@ function Tags({
   const picked =
     offered.find((tag) => String(tag.id) === chosen) ?? offered.at(0);
 
-  async function assign(tagId: number) {
+  async function assign(tag: Pick<CrmTag, 'id' | 'name'>) {
     const saved = await write.send((key) =>
-      assignCustomerTag(card.id, tagId, key)
+      assignCustomerTag(card.id, tag.id, key)
     );
-    if (saved !== null) onChanged(detail.tagAssigned);
+    if (saved !== null)
+      onChanged(
+        fill(detail.tagAssigned, { name: card.fullName, tag: tag.name })
+      );
   }
 
-  async function remove(id: number) {
+  async function remove(tag: Pick<CrmTag, 'id' | 'name'>) {
     const saved = await write.send((key) =>
-      removeCustomerTag(card.id, id, key)
+      removeCustomerTag(card.id, tag.id, key)
     );
-    if (saved !== null) onChanged(detail.tagRemoved);
+    if (saved !== null)
+      onChanged(
+        fill(detail.tagRemoved, { name: card.fullName, tag: tag.name })
+      );
   }
 
   return (
     <Part title={detail.tagsTitle}>
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <WriteNotice
+        write={write}
+        working={fill(detail.savingNotice, { name: card.fullName })}
+        dismissLabel={words.texts.dismiss}
+      />
       {card.tags.length === 0 && <p>{detail.noTags}</p>}
       <ul className="flex flex-wrap gap-3">
         {card.tags.map((tag) => (
@@ -159,7 +167,7 @@ function Tags({
                 type="button"
                 disabled={write.busy}
                 aria-busy={write.busy}
-                onClick={() => void remove(tag.id)}
+                onClick={() => void remove(tag)}
                 className={SECTION_LINK}
               >
                 {fill(detail.removeTag, { name: tag.name })}
@@ -185,7 +193,7 @@ function Tags({
             type="button"
             disabled={write.busy}
             aria-busy={write.busy}
-            onClick={() => void assign(picked.id)}
+            onClick={() => void assign(picked)}
             className={SECTION_BUTTON}
           >
             {write.busy ? detail.working : detail.assignTagButton}
@@ -200,10 +208,12 @@ function Tags({
 function NoteForm({
   words,
   customerId,
+  customerName,
   onSaved,
 }: Readonly<{
   words: CrmWords;
   customerId: string;
+  customerName: string;
   onSaved: () => void;
 }>) {
   const { detail } = words.texts;
@@ -229,11 +239,11 @@ function NoteForm({
       onSubmit={(event) => void submit(event)}
       className="flex max-w-xl flex-col gap-3"
     >
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <WriteNotice
+        write={write}
+        working={fill(detail.savingNotice, { name: customerName })}
+        dismissLabel={words.texts.dismiss}
+      />
       <Field
         id={`${base}-note`}
         label={detail.noteLabel}
@@ -285,7 +295,12 @@ function Notes({
   return (
     <Part title={detail.notesTitle}>
       {canWrite && (
-        <NoteForm words={words} customerId={card.id} onSaved={onSaved} />
+        <NoteForm
+          words={words}
+          customerId={card.id}
+          customerName={card.fullName}
+          onSaved={onSaved}
+        />
       )}
       {card.notes.items.length === 0 && <p>{detail.noNotes}</p>}
       <ul className="flex flex-col gap-3">
@@ -358,7 +373,7 @@ export function CrmCustomerCard({
   const stack = useCursorStack();
   const [card, setCard] = useState<CrmCustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [round, setRound] = useState(0);
   const { cursor } = stack;
 
@@ -381,7 +396,7 @@ export function CrmCustomerCard({
   }, [customerId, cursor, round]);
 
   const changed = (text: string) => {
-    setNote(text);
+    setNote({ tone: 'success', text });
     setRound((value) => value + 1);
   };
 
@@ -390,9 +405,11 @@ export function CrmCustomerCard({
       <button type="button" onClick={onBack} className={SECTION_LINK}>
         {texts.detail.back}
       </button>
-      <output aria-live="polite" className="block">
-        {note}
-      </output>
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {error && (
         <p role="alert" className="text-red-800">
           {error}
@@ -421,7 +438,7 @@ export function CrmCustomerCard({
             stack={stack}
             onSaved={() => {
               stack.reset();
-              changed(texts.detail.noteSaved);
+              changed(fill(texts.detail.noteSaved, { name: card.fullName }));
             }}
           />
           <RecentOrders words={words} card={card} />

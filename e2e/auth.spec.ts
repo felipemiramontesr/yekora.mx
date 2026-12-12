@@ -100,7 +100,9 @@ test('sign-up turns its button on only when every rule is met and both match; th
     altcha: expect.any(String),
   });
   await expect(
-    page.getByText(/^Listo\. Si el correo no tenía cuenta/)
+    page.getByText(
+      'Listo. Si ana@example.test no tenía cuenta, ya la tiene: entra con ese correo y tu contraseña.'
+    )
   ).toBeVisible();
 });
 
@@ -118,9 +120,9 @@ test('«¿Olvidaste tu contraseña?» sends the link and says the same for any e
   );
   await page.getByRole('button', { name: 'Enviar enlace' }).click();
   await expect(
-    page.getByText('Si el correo está registrado, te enviamos un enlace.', {
-      exact: false,
-    })
+    page.getByText(
+      'Listo. Si ana@example.test tiene cuenta, le enviamos un enlace. Revisa también la carpeta de spam.'
+    )
   ).toBeVisible();
 });
 
@@ -146,7 +148,11 @@ test('the mailed link opens the new-password form, leaves the address and change
   await field.fill(STRONG);
   await page.getByLabel('Repetir contraseña nueva').fill(STRONG);
   await submit.click();
-  await expect(page.getByText(/^Listo: tu contraseña cambió/)).toBeVisible();
+  await expect(
+    page.getByText(
+      'Listo: la contraseña de ana@example.test cambió y cerramos sus sesiones abiertas. Entra con la nueva.'
+    )
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
 });
 
@@ -403,5 +409,7 @@ test('the owner crops a photo in the browser Canvas and uploads it at the chosen
   expect(uploads[0].type).toMatch(/^image\/(webp|jpeg)$/);
   await page.getByLabel('Texto alternativo en español').fill('Tenis de frente');
   await page.getByRole('button', { name: 'Guardar galería' }).click();
-  await expect(page.getByText('Galería guardada.')).toBeVisible();
+  await expect(
+    page.getByText(/^Listo\. La galería de .+ quedó guardada \(fotos: 1\)\.$/)
+  ).toBeVisible();
 });

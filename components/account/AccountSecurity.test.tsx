@@ -118,6 +118,10 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label, { selector: 'input' }), {
     target: { value },
   });
+/** A text of the page with the signed-in account in it. */
+const ofAna = (text: string) => text.replace('{email}', USER.email);
+const dismiss = () =>
+  fireEvent.click(screen.getByRole('button', { name: texts().dismiss }));
 const said = (text: string) =>
   waitFor(() => expect(screen.getByText(text)).toBeTruthy());
 
@@ -177,7 +181,10 @@ describe('the password card (FC 079 T1.1a, T1.1b)', () => {
     fill();
     expect(button.hasAttribute('disabled')).toBe(false);
     fireEvent.click(button);
-    await said(words().done);
+    expect(screen.getByText(ofAna(words().workingNotice))).toBeTruthy();
+    await said(ofAna(words().done));
+    dismiss();
+    expect(screen.queryByText(ofAna(words().done))).toBeNull();
     expect(api.changePassword).toHaveBeenCalledWith({
       currentPassword: 'la de antes',
       newPassword: TYPED,
@@ -209,7 +216,18 @@ describe('the sessions and devices cards (FC 079 T1.2)', () => {
     api.closeOtherSessions.mockResolvedValue(DONE);
     await open();
     press(new RegExp(`^${texts().sessions.close}:`));
-    await said(texts().sessions.closed);
+    // The session closed is named by its device, while it closes and once it did.
+    expect(
+      screen.getByText(
+        texts().sessions.closingNotice.replace(
+          '{device}',
+          texts().unknownDevice
+        )
+      )
+    ).toBeTruthy();
+    await said(
+      texts().sessions.closed.replace('{device}', texts().unknownDevice)
+    );
     expect(api.closeSession).toHaveBeenCalledWith('b'.repeat(64));
     await waitFor(() =>
       expect(
@@ -231,6 +249,11 @@ describe('the sessions and devices cards (FC 079 T1.2)', () => {
     press(new RegExp(`^${texts().devices.forget}:`));
     await said(texts().errors.DEVICE_NOT_FOUND);
     expect(api.forgetDevice).toHaveBeenCalledWith(7);
+    expect(screen.getByRole('alert').textContent).toBe(
+      texts().errors.DEVICE_NOT_FOUND
+    );
+    dismiss();
+    expect(screen.queryByRole('alert')).toBeNull();
     api.listDevices.mockResolvedValue(ok({ items: [] }));
     await waitFor(() =>
       expect(
@@ -280,12 +303,19 @@ describe('the second factor card (FC 079 T1.3, T1.4, T0.4)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       texts().errors.INVALID_TOTP_CODE
     );
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: texts().dismiss,
+      })
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     on();
     press(account().enroll.submit, within(screen.getByRole('dialog')) as never);
     const codes = await screen.findByRole('list', {
       name: account().backup.listLabel,
     });
     expect(within(codes).getAllByRole('listitem')).toHaveLength(8);
+    expect(screen.getByText(ofAna(words().enabled))).toBeTruthy();
     expect(close).toHaveBeenCalled();
     // Escape does not lose codes that are shown only once.
     fireEvent(screen.getByRole('dialog'), new Event('cancel'));
@@ -301,7 +331,10 @@ describe('the second factor card (FC 079 T1.3, T1.4, T0.4)', () => {
     await open();
     await screen.findByText(words().off);
     press(words().enable);
+    expect(screen.getByText(words().preparingNotice)).toBeTruthy();
     await said(texts().errors.rate_limited);
+    dismiss();
+    expect(screen.queryByText(texts().errors.rate_limited)).toBeNull();
     press(words().enable);
     fireEvent(await screen.findByRole('dialog'), new Event('cancel'));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -341,7 +374,8 @@ describe('the second factor card (FC 079 T1.3, T1.4, T0.4)', () => {
       ok({ enabled: false, mandatory: false })
     );
     press(words().disable.submit);
-    await said(words().disable.done);
+    expect(screen.getByText(ofAna(words().disable.workingNotice))).toBeTruthy();
+    await said(ofAna(words().disable.done));
     expect(api.disableTotp).toHaveBeenLastCalledWith({
       password: 'secreta',
       code: '12345678',
@@ -368,8 +402,13 @@ describe('the second factor card (FC 079 T1.3, T1.4, T0.4)', () => {
     );
     press(words().codes.submit);
     await screen.findByRole('alert');
+    // A refusal inside the dialog is closed there.
+    fireEvent.click(dialog.getByRole('button', { name: texts().dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     press(words().codes.submit);
+    expect(screen.getByText(ofAna(words().codes.workingNotice))).toBeTruthy();
     await screen.findByText(CODES.backupCodes[0]);
+    expect(screen.getByText(ofAna(words().codes.done))).toBeTruthy();
     expect(api.regenerateBackupCodes).toHaveBeenLastCalledWith('secreta');
   });
 

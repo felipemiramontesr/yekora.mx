@@ -101,7 +101,9 @@ test('the owner checks the domain, drafts, launches and cancels a campaign in tw
     .fill('Our new lightweight daypack collection is here.');
   await main.getByLabel('Segmento (opcional)').selectOption('REPEAT');
   await save.click();
-  await expect(main.getByText('Borrador guardado.')).toBeVisible();
+  await expect(
+    main.getByText('Listo. El borrador Temporada de montaña quedó guardado.')
+  ).toBeVisible();
 
   const table = main.getByRole('table', { name: 'Campañas de correo' });
   const row = table
@@ -122,13 +124,17 @@ test('the owner checks the domain, drafts, launches and cancels a campaign in tw
   await row.getByRole('button', { name: 'Lanzar campaña' }).click();
   await row.getByRole('button', { name: 'Sí, lanzar ahora' }).click();
   await expect(
-    main.getByText('Campaña en cola de envío para 1 destinatarios.')
+    main.getByText(
+      'Listo. La campaña Temporada de montaña quedó en cola de envío para 1 destinatarios.'
+    )
   ).toBeVisible();
   await expect(row).toContainText('En envío');
 
   await row.getByRole('button', { name: 'Cancelar' }).click();
   await row.getByRole('button', { name: 'Sí, cancelar' }).click();
-  await expect(main.getByText('Campaña cancelada.')).toBeVisible();
+  await expect(
+    main.getByText('Listo. La campaña Temporada de montaña quedó cancelada.')
+  ).toBeVisible();
   await expect(row).toContainText('Cancelada');
   await expect(row.getByRole('button')).toHaveCount(0);
   expect(writes.slice(2)).toEqual([

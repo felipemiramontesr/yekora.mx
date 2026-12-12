@@ -124,8 +124,15 @@ describe('the dialog of an account', () => {
     expect(screen.queryByRole('form', { name: texts.codeTitle })).toBeNull();
     update.mockResolvedValueOnce(no);
     fireEvent.click(chosen);
-    expect(await screen.findByText(texts.failedSave)).toBeTruthy();
+    // The notice names the place being chosen, while it is saved and when it was refused.
+    expect(
+      screen.getByText(texts.savingNotice.replace('{address}', 'Jal. 44100'))
+    ).toBeTruthy();
+    const refused = texts.failedSave.replace('{address}', 'Jal. 44100');
+    expect(await screen.findByText(refused)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: texts.dismiss }));
+    expect(screen.queryByText(refused)).toBeNull();
     update.mockResolvedValue(
       ok({ id: 'a2', isDefault: true, isComplete: true })
     );

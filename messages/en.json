@@ -436,8 +436,10 @@
       "invalidCode": "That postal code does not exist. Check the 5 digits.",
       "loading": "Loading…",
       "failedLoad": "We could not read your addresses. Check your connection.",
-      "failedSave": "We could not change the address. Try again.",
-      "retry": "Retry"
+      "failedSave": "We could not change the delivery to {address}. Try again.",
+      "retry": "Retry",
+      "dismiss": "Close notice",
+      "savingNotice": "Changing your delivery to {address}…"
     },
     "accountMenu": {
       "enter": "Sign in",
@@ -788,7 +790,7 @@
       "consent": "To continue, accept the Privacy notice and the Terms and conditions."
     },
     "pay": "Pay {total}",
-    "submitting": "Preparing your secure payment…",
+    "submitting": "Preparing your secure payment of {total}…",
     "unavailable": {
       "title": "Your products are no longer available",
       "text": "None of the products in your bag is in stock right now, so there is nothing to pay. Check your bag or keep browsing the catalog.",
@@ -910,7 +912,8 @@
       "saveCard": "Save this card to my account for future purchases",
       "saveCardHint": "Stripe keeps it, not YĒKORA. You can remove it any time in My account › Payment methods.",
       "quickPay": "If you already saved a card, it will appear on Stripe's secure page for one-click payment; you can also use another."
-    }
+    },
+    "dismiss": "Close notice"
   },
   "account": {
     "metaTitle": "My account | YĒKORA",
@@ -923,7 +926,8 @@
       "submit": "Continue",
       "submitting": "Checking… this can take a few seconds",
       "toRegister": "No account yet? Create one",
-      "forgot": "Forgot your password?"
+      "forgot": "Forgot your password?",
+      "workingNotice": "Checking the details of {email}…"
     },
     "register": {
       "title": "Create an account",
@@ -935,12 +939,13 @@
       "submit": "Create account",
       "submitting": "Creating your account… this can take a few seconds",
       "toSignIn": "Already have an account? Sign in",
-      "accepted": "Done. If that e-mail had no account, it has one now: sign in with it and your password.",
+      "accepted": "Done. If {email} had no account, it has one now: sign in with that e-mail and your password.",
       "privacyNotice": {
         "before": "Ana Karen Flores Baca (YĒKORA), located at Av. Barones 209, Las Américas, 98612 Guadalupe, Zacatecas, processes your name and email to create your account, manage your orders, and provide support (primary purposes). You may optionally enable promotions in your account (secondary purpose). You can limit data usage and exercise your ARCO rights in My account › Privacy or by sending a request to contacto@yekora.mx. Read our ",
         "link": "Privacy policy",
         "after": "."
-      }
+      },
+      "workingNotice": "Creating the account of {email}…"
     },
     "password": {
       "show": "Show password",
@@ -981,8 +986,9 @@
       "email": "E-mail",
       "submit": "Send link",
       "submitting": "Sending… this can take a few seconds",
-      "sent": "If that e-mail has an account, we sent it a link. Check your spam folder too.",
-      "back": "Back to sign in"
+      "sent": "Done. If {email} has an account, we sent it a link. Check the spam folder too.",
+      "back": "Back to sign in",
+      "workingNotice": "Sending the link to {email}…"
     },
     "reset": {
       "title": "Choose your new password",
@@ -991,14 +997,15 @@
       "confirm": "Repeat new password",
       "submit": "Save new password",
       "submitting": "Saving… this can take a few seconds",
-      "done": "Done: your password changed and every open session was closed. Sign in with the new one.",
+      "done": "Done: the password of {email} changed and its open sessions were closed. Sign in with the new one.",
       "again": "Ask for another link",
       "checking": "Checking your link…",
       "account": "Changing the password of {email}",
       "missingLink": "That link to change your password is incomplete or no longer works. Enter your e-mail and we will send you a new one.",
       "welcomeTitle": "Welcome to YĒKORA: choose your password",
       "welcomeIntro": "With your password and two-step verification you will sign in to the staff panel.",
-      "welcomeExpired": "This invitation expired or was already used. Ask the person who invited you to resend it from the panel."
+      "welcomeExpired": "This invitation expired or was already used. Ask the person who invited you to resend it from the panel.",
+      "workingNotice": "Saving the new password of {email}…"
     },
     "code": {
       "titleEmail": "Check your e-mail",
@@ -1010,7 +1017,8 @@
       "submitting": "Confirming… this can take a few seconds",
       "restart": "Start over",
       "remember": "Remember this device for 30 days",
-      "rememberHint": "Only on a device of your own: here we will not ask for the code for 30 days. Do not tick it on a shared computer."
+      "rememberHint": "Only on a device of your own: here we will not ask for the code for 30 days. Do not tick it on a shared computer.",
+      "workingNotice": "Confirming the code of {email}…"
     },
     "enroll": {
       "title": "Turn on two-step verification",
@@ -1022,7 +1030,8 @@
       "label": "Code your app shows",
       "submit": "Turn on",
       "submitting": "Turning on… this can take a few seconds",
-      "loading": "Preparing your key…"
+      "loading": "Preparing your key…",
+      "workingNotice": "Turning on the two-step verification of your account…"
     },
     "backup": {
       "title": "Save your backup codes",
@@ -1219,11 +1228,11 @@
         "new": "New brand",
         "create": "Create brand",
         "creating": "Creating…",
-        "created": "Brand created.",
+        "created": "Done. Brand {name} was created.",
         "edit": "Edit",
         "save": "Save",
         "saving": "Saving…",
-        "saved": "Changes saved.",
+        "saved": "Done. Brand {name} was saved.",
         "cancel": "Cancel",
         "retire": "Retire",
         "reactivate": "Reactivate",
@@ -1240,7 +1249,10 @@
             "description": "Optional. It must start with https://",
             "example": "https://cumbre.example"
           }
-        }
+        },
+        "retiredDone": "Done. Brand {name} was retired.",
+        "reactivatedDone": "Done. Brand {name} is active again.",
+        "savingNotice": "Saving brand {name}…"
       },
       "facets": {
         "caption": "Property groups with their values",
@@ -1259,11 +1271,10 @@
         "newGroup": "New group",
         "createGroup": "Create group",
         "creating": "Creating…",
-        "groupCreated": "Group created.",
+        "groupCreated": "Done. Group {name} was created.",
         "edit": "Edit",
         "save": "Save",
         "saving": "Saving…",
-        "saved": "Changes saved.",
         "cancel": "Cancel",
         "retire": "Retire",
         "reactivate": "Reactivate",
@@ -1274,7 +1285,7 @@
         "newValue": "New value",
         "addValue": "Add value",
         "adding": "Adding…",
-        "valueAdded": "Value added.",
+        "valueAdded": "Done. Value {name} was added to {group}.",
         "fields": {
           "code": {
             "description": "The group's identifier: lowercase letters, numbers and hyphens. It never changes.",
@@ -1308,7 +1319,12 @@
             "description": "A number that orders the group's values: the lowest goes first.",
             "example": "0"
           }
-        }
+        },
+        "groupSaved": "Done. Group {name} was saved.",
+        "groupRetired": "Done. Group {name} was retired.",
+        "groupReactivated": "Done. Group {name} is active again.",
+        "valueSaved": "Done. Value {name} was saved.",
+        "savingNotice": "Saving {name}…"
       },
       "products": {
         "caption": "Products, active and retired",
@@ -1327,8 +1343,8 @@
         "edit": "Edit",
         "retire": "Retire",
         "reactivate": "Reactivate",
-        "saved": "Changes saved.",
-        "created": "Product created.",
+        "saved": "Done. Product {sku} was saved; the store shows it once you publish.",
+        "created": "Done. Product {sku} was created; the store shows it once you publish.",
         "titleNew": "New product",
         "titleEdit": "Edit product",
         "back": "Back to the list",
@@ -1449,7 +1465,11 @@
           "help": "Every product has from 1 to 5 square photos. The first one is the primary. Crop it, upload it and give it its alt text."
         },
         "stockReadOnlyNote": "Stock for an existing product is updated through Inventory & Ledger movements to preserve its audit trail.",
-        "openInventory": "Go to Inventory & Ledger"
+        "openInventory": "Go to Inventory & Ledger",
+        "savingNotice": "Saving product {sku}…",
+        "creatingNotice": "Creating product {sku}…",
+        "retiredDone": "Done. Product {sku} was retired; it leaves the store once you publish.",
+        "reactivatedDone": "Done. Product {sku} is active; the store shows it once you publish."
       },
       "media": {
         "title": "Gallery of {name}",
@@ -1466,7 +1486,7 @@
         "duplicate": "That photo is already in the gallery.",
         "save": "Save gallery",
         "saving": "Saving…",
-        "saved": "Gallery saved.",
+        "saved": "Done. The gallery of {sku} was saved (photos: {count}).",
         "cropTitle": "New photo",
         "choose": "Choose a photo (JPG, PNG or WebP)",
         "invalid": "That image could not be read. Use a JPG, PNG or WebP photo.",
@@ -1501,14 +1521,16 @@
             "description": "Larger looks sharper but weighs more. 600 px is enough for the catalog.",
             "example": "Catalog (600 px)"
           }
-        }
+        },
+        "savingNotice": "Saving the gallery of {sku}…"
       },
       "publish": {
         "title": "Publish changes",
         "explain": "Catalog changes are saved right away, but the store shows them only after you publish. Publishing checks everything and rebuilds the store; it takes 15 to 20 minutes.",
         "button": "Publish changes",
         "publishing": "Sending…",
-        "requested": "Done. We requested the publication at {time}. The store will update in 15 to 20 minutes."
+        "requested": "Done. We requested the publication at {time}. The store will update in 15 to 20 minutes.",
+        "publishingNotice": "Asking for the catalog to be published…"
       },
       "errors": {
         "CAT_VALIDATION_ERROR": "Check the data: a field is empty or has an invalid format.",
@@ -1555,7 +1577,8 @@
         "description": "Description",
         "englishRequired": "English (required)",
         "englishOptional": "English (optional)"
-      }
+      },
+      "dismiss": "Close notice"
     },
     "users": {
       "tabs": {
@@ -1785,7 +1808,8 @@
           "network": "Network error processing the request. Check your connection or verify if the action was already applied.",
           "generic": "An error occurred processing the recovery. Check your inputs or your session."
         },
-        "success": "The second factor was successfully disabled and all account sessions have been revoked."
+        "success": "Done. The second factor of {email} is off and all of its sessions were closed.",
+        "workingNotice": "Turning off the second factor of {email}…"
       }
     },
     "exampleLabel": "Example",
@@ -1814,8 +1838,9 @@
         "phone": "Phone",
         "save": "Save details",
         "saving": "Saving…",
-        "saved": "Details saved.",
-        "incomplete": "Your phone is missing: we need it to deliver your orders."
+        "saved": "Done. The details of {name} are saved.",
+        "incomplete": "Your phone is missing: we need it to deliver your orders.",
+        "savingNotice": "Saving the details of {name}…"
       },
       "addresses": {
         "title": "Delivery addresses",
@@ -1831,15 +1856,18 @@
         "default": "Default",
         "incomplete": "This address is missing details before you can use it for your orders.",
         "unlabeled": "Address",
-        "saved": "Address saved.",
-        "madeDefault": "It is now your default address.",
-        "removed": "Address deleted.",
+        "saved": "Done. The address {label} is saved.",
+        "madeDefault": "Done. {label} is now your default address.",
+        "removed": "Done. The address {label} is removed.",
         "confirm": {
           "title": "Delete this address?",
           "text": "It is removed from your account. Your past orders do not change.",
           "yes": "Yes, delete",
           "no": "Keep it"
-        }
+        },
+        "savingNotice": "Saving the address {label}…",
+        "makingDefaultNotice": "Making {label} your default address…",
+        "removingNotice": "Removing the address {label}…"
       },
       "form": {
         "titleNew": "New address",
@@ -1921,7 +1949,8 @@
         "server": "We could not complete the request. Try again.",
         "invalid": "We could not complete the request. Try again.",
         "unknown": "We could not complete the request. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "shipping": {
       "loading": "Loading shipping…",
@@ -2432,16 +2461,19 @@
         "new": "New password",
         "repeat": "Repeat the new password",
         "submit": "Change password",
-        "done": "Your password changed."
+        "done": "Done. The password of {email} changed; your other sessions were closed and your remembered devices forgotten.",
+        "workingNotice": "Changing the password of {email}…"
       },
       "sessions": {
         "title": "Open sessions",
         "intro": "The places where your account is open. If you do not recognize one, close it and change your password.",
         "current": "Current session",
         "close": "Close session",
-        "closed": "We closed that session.",
+        "closed": "Done. The session of {device} is closed.",
         "closeOthers": "Close all the others",
-        "closedOthers": "We closed the other sessions."
+        "closedOthers": "Done. All your other sessions are closed; only this one stays open.",
+        "closingNotice": "Closing the session of {device}…",
+        "closingOthersNotice": "Closing your other sessions…"
       },
       "devices": {
         "title": "Remembered devices",
@@ -2449,9 +2481,11 @@
         "empty": "There are no remembered devices.",
         "until": "Remembered until {date}",
         "forget": "Forget",
-        "forgotten": "We forgot that device.",
+        "forgotten": "Done. {device} is forgotten: it will ask for the code at sign-in.",
         "forgetAll": "Forget all",
-        "forgottenAll": "We forgot all your devices."
+        "forgottenAll": "Done. All your remembered devices are forgotten.",
+        "forgettingNotice": "Forgetting {device}…",
+        "forgettingAllNotice": "Forgetting all your remembered devices…"
       },
       "twoFactor": {
         "title": "Two-step verification",
@@ -2468,14 +2502,20 @@
           "text": "Your account will be protected by the password only.",
           "code": "Code of your app or backup code",
           "submit": "Yes, turn off",
-          "done": "We turned off two-step verification."
+          "done": "Done. The two-step verification of {email} is off.",
+          "workingNotice": "Turning off the two-step verification of {email}…"
         },
         "codes": {
           "open": "Create new backup codes",
           "title": "New backup codes",
           "text": "The codes you have now will stop working.",
-          "submit": "Create new codes"
-        }
+          "submit": "Create new codes",
+          "workingNotice": "Creating new backup codes for {email}…",
+          "done": "Done. New backup codes were created for {email}; the old ones no longer work."
+        },
+        "preparingNotice": "Preparing the key for your authenticator app…",
+        "enablingNotice": "Turning on the two-step verification of {email}…",
+        "enabled": "Done. The two-step verification of {email} is on."
       },
       "fields": {
         "code": {
@@ -2520,7 +2560,8 @@
         "server": "Something went wrong. Try again.",
         "invalid": "Something went wrong. Try again.",
         "unknown": "Something went wrong. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "privacy": {
       "title": "Privacy",
@@ -2530,8 +2571,8 @@
         "title": "Your data",
         "intro": "Download a file with what we keep about you: profile, addresses, preferences, tax data, orders, returns and invoices. It holds no passwords or codes.",
         "button": "Download my personal data",
-        "preparing": "Preparing your file…",
-        "done": "Your file was downloaded.",
+        "preparing": "Preparing the file with your personal data…",
+        "done": "Done. Your personal data was downloaded to {file}.",
         "fileName": "yekora-personal-data.json"
       },
       "consent": {
@@ -2540,7 +2581,10 @@
         "label": "Receive promotions and news",
         "on": "You agreed to receive them.",
         "off": "You do not receive them.",
-        "since": "Answered on {date}."
+        "since": "Answered on {date}.",
+        "workingNotice": "Saving your answer about promotional mail…",
+        "turnedOn": "Done. We will send you promotions and news by mail.",
+        "turnedOff": "Done. We will no longer send you promotions or news."
       },
       "correction": {
         "title": "Correct your data",
@@ -2564,7 +2608,7 @@
         "confirm": "Yes, cancel my account",
         "keep": "Keep my account",
         "doneTitle": "Account cancelled",
-        "done": "We cancelled your account and sent you a confirmation e-mail.",
+        "done": "Done. Your account is cancelled and we sent you a confirmation e-mail.",
         "home": "Go to the home page",
         "fields": {
           "code": {
@@ -2575,7 +2619,8 @@
             "description": "In capital letters, to confirm you want to cancel it.",
             "example": "ELIMINAR MI CUENTA"
           }
-        }
+        },
+        "workingNotice": "Cancelling your account…"
       },
       "stillOpen": {
         "intro": "It cannot be cancelled yet: you have {list}. When they are done, try again or write to contacto@yekora.mx.",
@@ -2603,7 +2648,8 @@
         "server": "Something went wrong. Try again.",
         "invalid": "Something went wrong. Try again.",
         "unknown": "Something went wrong. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "sessionLoading": "Confirming your session…",
     "sessionExpired": {
@@ -3127,9 +3173,10 @@
         "ordersTitle": "Recent orders",
         "noOrders": "This customer has no orders yet.",
         "working": "Saving…",
-        "noteSaved": "Note saved.",
-        "tagAssigned": "Tag assigned.",
-        "tagRemoved": "Tag removed."
+        "noteSaved": "Done. The note was saved on {name}'s card.",
+        "tagAssigned": "Done. {name} now has the tag {tag}.",
+        "tagRemoved": "Done. The tag {tag} was taken off {name}.",
+        "savingNotice": "Saving on {name}'s card…"
       },
       "tags": {
         "title": "Segmentation tags",
@@ -3150,8 +3197,10 @@
         "active": "Active",
         "inactive": "Inactive",
         "empty": "No tags created yet.",
-        "created": "Tag created.",
-        "updated": "Tag updated."
+        "created": "Done. Tag {name} was created.",
+        "deactivated": "Done. Tag {name} was deactivated.",
+        "activated": "Done. Tag {name} is active.",
+        "savingNotice": "Saving tag {name}…"
       },
       "errors": {
         "CUSTOMER_NOT_FOUND": "We could not find that customer profile.",
@@ -3168,7 +3217,8 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "nav": {
       "crm": "Customers",
@@ -3211,9 +3261,10 @@
         "set": "Set legal hold",
         "clear": "Clear legal hold",
         "applying": "Applying…",
-        "held": "Legal hold set on {order}.",
-        "cleared": "Legal hold cleared on {order}.",
-        "orderInvalid": "Enter a valid order number, like YEK-2015-ABCD1234."
+        "held": "Done. Order {order} is under legal hold; it will not be erased.",
+        "cleared": "Done. The legal hold of order {order} was lifted.",
+        "orderInvalid": "Enter a valid order number, like YEK-2015-ABCD1234.",
+        "workingNotice": "Saving the hold of order {order}…"
       },
       "purge": {
         "title": "Permanent purge",
@@ -3221,8 +3272,9 @@
         "backup": "I confirm a recent, readable backup of the database exists",
         "button": "Run permanent purge",
         "applying": "Deleting…",
-        "done": "Orders deleted: {count}.",
-        "none": "No order was deleted."
+        "done": "Done. The data of the expired orders was erased (orders: {count}).",
+        "none": "Done. There were no expired orders to erase in this batch.",
+        "workingNotice": "Erasing a batch of expired orders…"
       },
       "errors": {
         "RETENTION_BACKUP_NOT_CONFIRMED": "Confirm first that a recent, readable backup exists.",
@@ -3236,7 +3288,8 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "cursorPager": {
       "pageNumber": "Page {page}",
@@ -3283,8 +3336,9 @@
         "cancelConfirmYes": "Yes, cancel",
         "keep": "Back",
         "working": "Working…",
-        "launched": "Campaign queued for {count} recipients.",
-        "cancelled": "Campaign cancelled."
+        "launched": "Done. Campaign {name} is queued for {count} recipients.",
+        "cancelled": "Done. Campaign {name} was cancelled.",
+        "actingNotice": "Processing campaign {name}…"
       },
       "form": {
         "title": "New campaign (draft)",
@@ -3319,7 +3373,8 @@
         "previewAudience": "Estimate audience",
         "audienceResult": "Current eligible audience: {count} opted-in customers.",
         "saveDraft": "Save draft",
-        "saved": "Draft saved."
+        "saved": "Done. Draft {name} was saved.",
+        "savingNotice": "Saving draft {name}…"
       },
       "errors": {
         "CAMPAIGN_NOT_FOUND": "We could not find that campaign.",
@@ -3337,7 +3392,8 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "reviews": {
       "title": "My reviews",
@@ -3378,8 +3434,8 @@
         "submit": "Send review",
         "saving": "Sending…",
         "cancel": "Cancel",
-        "savedNew": "Thank you. Your review is under review and will be published as soon as we approve it.",
-        "savedEdit": "Done. Your review went back to review and will be published as soon as we approve it.",
+        "savedNew": "Thank you. Your review of {product} is under review and goes live once we approve it.",
+        "savedEdit": "Done. Your review of {product} went back to review and goes live once we approve it.",
         "policyLink": "Read our review policy",
         "plainHint": "Write plain text only: no links, web addresses or e-mails.",
         "errors": {
@@ -3409,7 +3465,8 @@
             "example": "I used it on a three-day trek and it held up very well."
           }
         },
-        "ratingRequired": "Choose a rating from 1 to 5 stars."
+        "ratingRequired": "Choose a rating from 1 to 5 stars.",
+        "savingNotice": "Sending your review of {product}…"
       },
       "moderation": {
         "title": "Review moderation",
@@ -3433,7 +3490,6 @@
         "confirmReject": "Confirm rejection",
         "cancel": "Cancel",
         "applying": "Applying…",
-        "done": "Done.",
         "errors": {
           "REVIEW_INVALID_TRANSITION": "The review already changed state. Reload the queue.",
           "REVIEW_REASON_REQUIRED": "Choose a reason; with “Other reason” write the explanation.",
@@ -3456,8 +3512,15 @@
             "description": "Choose which reviews you want to see.",
             "example": "Under review"
           }
-        }
-      }
+        },
+        "dismiss": "Close notice",
+        "applyingNotice": "Applying the change to the review “{title}” by {author}…",
+        "approved": "Done. The review “{title}” by {author} is published.",
+        "rejected": "Done. The review “{title}” by {author} was rejected.",
+        "hidden": "Done. The review “{title}” by {author} is hidden.",
+        "restored": "Done. The review “{title}” by {author} was restored."
+      },
+      "dismiss": "Close notice"
     },
     "sandboxBadge": {
       "label": "Sandbox mode",
@@ -3650,7 +3713,8 @@
         "IDEMP_PAYLOAD_MISMATCH": "That request was already sent with other data. Reload the page and try again.",
         "unknown": "Something went wrong. Try again."
       }
-    }
+    },
+    "dismiss": "Close notice"
   },
   "breadcrumbs": {
     "label": "You are here",

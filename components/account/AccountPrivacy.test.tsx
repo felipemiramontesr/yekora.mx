@@ -139,8 +139,12 @@ describe('the copy of one’s data (FC 080 T1.2)', () => {
     api.downloadData.mockResolvedValue(ok({ profile: { email: 'a@b.mx' } }));
     await open();
     press(words().copy.button);
+    expect(screen.getByText(words().copy.preparing)).toBeTruthy();
     press(words().copy.button);
-    await screen.findByText(words().copy.done);
+    const done = words().copy.done.replace('{file}', words().copy.fileName);
+    await screen.findByText(done);
+    fireEvent.click(screen.getByRole('button', { name: words().dismiss }));
+    expect(screen.queryByText(done)).toBeNull();
     expect(api.downloadData).toHaveBeenCalledOnce();
     const [[content]] = createObjectURL.mock.calls;
     expect(await content.text()).toContain('a@b.mx');
@@ -157,6 +161,8 @@ describe('the copy of one’s data (FC 080 T1.2)', () => {
       words().errors.EXPORT_RATE_LIMIT_EXCEEDED
     );
     expect(createObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: words().dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -165,14 +171,20 @@ describe('the consent to marketing mail (FC 080 T1.1, T2.3)', () => {
     api.savePreferences.mockResolvedValue(ok(ON));
     await open();
     fireEvent.click(screen.getByRole('switch'));
+    expect(screen.getByText(words().consent.workingNotice)).toBeTruthy();
     fireEvent.click(screen.getByRole('switch'));
-    await screen.findByText(new RegExp(words().consent.on));
+    await screen.findByText(words().consent.turnedOn);
+    expect(screen.getByText(new RegExp(words().consent.on))).toBeTruthy();
     expect(api.savePreferences).toHaveBeenCalledOnce();
     expect(api.savePreferences).toHaveBeenCalledWith(true);
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe(
       'true'
     );
     expect(screen.getByText(/Respuesta del 28 nov 2026/)).toBeTruthy();
+    // Turning it off again says so as well.
+    api.savePreferences.mockResolvedValue(ok(OFF));
+    fireEvent.click(screen.getByRole('switch'));
+    await screen.findByText(words().consent.turnedOff);
   });
 
   it('keeps what it was when the answer cannot be stored or read', async () => {
@@ -185,6 +197,8 @@ describe('the consent to marketing mail (FC 080 T1.1, T2.3)', () => {
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe(
       'false'
     );
+    fireEvent.click(screen.getByRole('button', { name: words().dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     cleanup();
     api.readPreferences.mockResolvedValue(no('timeout'));
     render(
@@ -224,6 +238,9 @@ describe('cancelling the account (FC 080 T1.3b, T2.7)', () => {
     fill();
     fireEvent.click(confirm());
     await screen.findByText(cancel().done);
+    // The confirmation stays until it is closed; the way home stays after it.
+    fireEvent.click(screen.getByRole('button', { name: words().dismiss }));
+    expect(screen.queryByText(cancel().done)).toBeNull();
     expect(api.cancelAccount).toHaveBeenCalledWith({
       currentPassword: TYPED,
       confirmationPhrase: PHRASE,
@@ -275,7 +292,12 @@ describe('cancelling the account (FC 080 T1.3b, T2.7)', () => {
     fill();
     fireEvent.click(confirm());
     await screen.findByText(words().errors.INVALID_CURRENT_PASSWORD);
+    fireEvent.click(screen.getByRole('button', { name: words().dismiss }));
+    expect(
+      screen.queryByText(words().errors.INVALID_CURRENT_PASSWORD)
+    ).toBeNull();
     fireEvent.click(confirm());
+    expect(screen.getByText(cancel().workingNotice)).toBeTruthy();
     const open = [words().stillOpen.orders, words().stillOpen.invoices].join(
       ', '
     );

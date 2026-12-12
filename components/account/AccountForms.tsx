@@ -28,6 +28,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { writeLocaleCookie } from '@/lib/i18n/localePreference';
 import { routeFor } from '@/lib/routes';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
 import {
@@ -49,13 +50,44 @@ const BUTTON =
   'min-h-11 rounded-md bg-petroleo px-6 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60';
 const LINK_BUTTON = 'tap-target text-sm underline underline-offset-4';
 
-/** A refusal or a client-side check, announced to assistive technology. */
+/**
+ * A read that failed (a list, a link's check), announced to assistive technology. The result of an
+ * action never goes here: it goes to {@link FormNotice} (FC 100 F2).
+ */
 export function FormAlert({ text }: Readonly<{ text: string | null }>) {
   return text ? (
     <p role="alert" className="font-medium text-red-800">
       {text}
     </p>
   ) : null;
+}
+
+/**
+ * The notice of an account form (FC 100 F2): what is being done and for whom while the API
+ * answers, then its refusal, which the person closes; nothing while there is none.
+ *
+ * @param notice - What to say, or null.
+ * @param dismissLabel - Accessible name of the close button.
+ * @param onDismiss - Closes the notice.
+ */
+function FormNotice({
+  notice,
+  dismissLabel,
+  onDismiss,
+}: Readonly<{
+  notice: NoticeState;
+  dismissLabel: string;
+  onDismiss: () => void;
+}>) {
+  return (
+    <NoticeSlot
+      notice={notice}
+      dismissLabel={dismissLabel}
+      onDismiss={onDismiss}
+      // A confirmation here tells the person what to do next: it waits until they close it.
+      autoDismissMs={null}
+    />
+  );
 }
 
 /** The text of a failure. */
@@ -72,7 +104,9 @@ export function failureText(
  *
  * @param messages - `account` texts.
  * @param initialEmail - The e-mail just registered, if any.
- * @param notice - A message to show above the form (e.g. after registering).
+ * @param notice - What the area has to say above the form (a sign-up or a reset that went
+ *   through, a session that could not be read), if anything.
+ * @param onDismissNotice - Closes that notice.
  * @param onChallenge - Called with the open challenge.
  * @param onSignedIn - The session is open without a code (trusted device).
  * @param onRegister - Switches to the sign-up form.
@@ -82,6 +116,7 @@ export function SignInForm({
   messages,
   initialEmail,
   notice,
+  onDismissNotice,
   onChallenge,
   onSignedIn,
   onRegister,
@@ -89,7 +124,8 @@ export function SignInForm({
 }: Readonly<{
   messages: AccountMessages;
   initialEmail: string;
-  notice: string | null;
+  notice: NoticeState;
+  onDismissNotice: () => void;
   onChallenge: (challenge: {
     challengeId: string;
     channel: Channel;
@@ -103,7 +139,7 @@ export function SignInForm({
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   // The form is prerendered so it shows at once (322_AN), but React only owns it once it has
   // hydrated: until then its fields stay disabled, so nothing typed is lost and nothing is sent
   // natively (FC 035 T1.1, the same guard as the catalog filters).
@@ -113,14 +149,18 @@ export function SignInForm({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!email.trim() || !password) {
-      setError(messages.errors.required);
+      setNote({ tone: 'error', text: messages.errors.required });
       return;
     }
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(messages.signIn.workingNotice, { email: email.trim() }),
+    });
     const result = await login({ email, password });
     setBusy(false);
     if (!result.ok) {
-      setError(failureText(messages, result.reason));
+      setNote({ tone: 'error', text: failureText(messages, result.reason) });
       return;
     }
     const answer = result.data;
@@ -142,9 +182,16 @@ export function SignInForm({
       className="flex max-w-md flex-col gap-4"
     >
       <h2 className="text-2xl font-semibold">{messages.signIn.title}</h2>
-      {notice && <output className="block text-sm">{notice}</output>}
       <p className="text-petroleo/80">{messages.signIn.intro}</p>
-      <FormAlert text={error} />
+      {/* The form's own notice takes the place of the area's: one notice at a time. */}
+      <FormNotice
+        notice={note ?? notice}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => {
+          setNote(null);
+          onDismissNotice();
+        }}
+      />
       <fieldset disabled={!hydrated} className="contents">
         <TextField
           id={`${base}-email`}
@@ -225,18 +272,22 @@ export function RegisterForm({
   const [preferredLocale, setPreferredLocale] =
     useState<PreferredLocale>(locale);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const context = { email, fullName };
   const ready = newPasswordReady(password, repeated, context, ALL_RULES);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!fullName.trim() || !email.trim()) {
-      setError(messages.errors.required);
+      setNote({ tone: 'error', text: messages.errors.required });
       return;
     }
     // FC 055 T2.2: only identity is asked; the postal code is given with an address of the account.
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(messages.register.workingNotice, { email: email.trim() }),
+    });
     const result = await register({
       email,
       password,
@@ -250,7 +301,7 @@ export function RegisterForm({
       onRegistered(email.trim());
       return;
     }
-    setError(failureText(messages, result.reason));
+    setNote({ tone: 'error', text: failureText(messages, result.reason) });
   }
 
   return (
@@ -262,7 +313,11 @@ export function RegisterForm({
     >
       <h2 className="text-2xl font-semibold">{messages.register.title}</h2>
       <p className="text-petroleo/80">{messages.register.intro}</p>
-      <FormAlert text={error} />
+      <FormNotice
+        notice={note}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <TextField
         id={`${base}-name`}
         label={messages.register.fullName}
@@ -357,20 +412,33 @@ export function ForgotForm({
   const base = useId();
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Why the form opened by itself is said in the same place as what the form does.
+  const [note, setNote] = useState<NoticeState>(
+    notice === undefined ? null : { tone: 'error', text: notice }
+  );
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim()) {
-      setError(messages.errors.required);
+    const typed = email.trim();
+    if (!typed) {
+      setNote({ tone: 'error', text: messages.errors.required });
       return;
     }
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(messages.forgot.workingNotice, { email: typed }),
+    });
     const result = await forgotPassword(email);
     setBusy(false);
-    setError(result.ok ? null : failureText(messages, result.reason));
-    setSent(result.ok);
+    setNote(
+      result.ok
+        ? {
+            tone: 'success',
+            text: fill(messages.forgot.sent, { email: typed }),
+          }
+        : { tone: 'error', text: failureText(messages, result.reason) }
+    );
   }
 
   return (
@@ -381,10 +449,12 @@ export function ForgotForm({
       className="flex max-w-md flex-col gap-4"
     >
       <h2 className="text-2xl font-semibold">{messages.forgot.title}</h2>
-      {notice && <output className="block">{notice}</output>}
       <p className="text-petroleo/80">{messages.forgot.intro}</p>
-      <FormAlert text={error} />
-      {sent && <output className="block">{messages.forgot.sent}</output>}
+      <FormNotice
+        notice={note}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <TextField
         id={`${base}-email`}
         label={messages.forgot.email}
@@ -431,14 +501,18 @@ export function ResetForm({
   messages: AccountMessages;
   token: string;
   invite?: boolean;
-  onDone: () => void;
+  onDone: (email: string) => void;
   onForgot: () => void;
 }>) {
   const base = useId();
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Why the link could not be read. */
   const [error, setError] = useState<AccountFailure | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
+  /** The save was refused because the link no longer works: offer another. */
+  const [spent, setSpent] = useState(false);
   const [account, setAccount] = useState<PasswordContext | null>(null);
   const ready =
     account !== null &&
@@ -456,13 +530,28 @@ export function ResetForm({
     };
   }, [token]);
 
+  /** The words of a refusal: an invitation that no longer works says to ask for it again. */
+  const refusal = (reason: AccountFailure) =>
+    invite && reason === 'RESET_TOKEN_INVALID'
+      ? messages.reset.welcomeExpired
+      : failureText(messages, reason);
+
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    // The button only turns on once the link named its account.
+    const { email } = account as PasswordContext;
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(messages.reset.workingNotice, { email }),
+    });
     const result = await resetPassword({ token, password });
     setBusy(false);
-    if (result.ok) onDone();
-    else setError(result.reason);
+    if (result.ok) onDone(email);
+    else {
+      setNote({ tone: 'error', text: refusal(result.reason) });
+      setSpent(result.reason === 'RESET_TOKEN_INVALID');
+    }
   }
 
   return (
@@ -478,12 +567,11 @@ export function ResetForm({
       <p className="text-petroleo/80">
         {invite ? messages.reset.welcomeIntro : messages.reset.intro}
       </p>
-      <FormAlert
-        text={
-          invite && error === 'RESET_TOKEN_INVALID'
-            ? messages.reset.welcomeExpired
-            : error && failureText(messages, error)
-        }
+      <FormAlert text={error && refusal(error)} />
+      <FormNotice
+        notice={note}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => setNote(null)}
       />
       {account === null && error === null && (
         <output className="block">{messages.reset.checking}</output>
@@ -513,7 +601,7 @@ export function ResetForm({
           </button>
         </>
       )}
-      {error === 'RESET_TOKEN_INVALID' && (
+      {(spent || error === 'RESET_TOKEN_INVALID') && (
         <button type="button" onClick={onForgot} className={LINK_BUTTON}>
           {messages.reset.again}
         </button>
@@ -595,16 +683,20 @@ export function CodeForm({
   const [code, setCode] = useState('');
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const byMail = challenge.channel === 'email';
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!CODE.test(code)) {
-      setError(messages.errors.codeFormat);
+      setNote({ tone: 'error', text: messages.errors.codeFormat });
       return;
     }
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(messages.code.workingNotice, { email: challenge.email }),
+    });
     const result = await verify({
       challengeId: challenge.challengeId,
       code,
@@ -614,7 +706,7 @@ export function CodeForm({
     setBusy(false);
     if (result.ok) onSignedIn();
     else if (result.reason === 'TOTP_NOT_ENROLLED') onEnroll();
-    else setError(failureText(messages, result.reason));
+    else setNote({ tone: 'error', text: failureText(messages, result.reason) });
   }
 
   return (
@@ -627,7 +719,11 @@ export function CodeForm({
           ? fill(messages.code.hintEmail, { email: challenge.email })
           : messages.code.hintAuthenticator}
       </p>
-      <FormAlert text={error} />
+      <FormNotice
+        notice={note}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <CodeInput
         id={`${base}-code`}
         label={messages.code.label}
@@ -702,7 +798,9 @@ export function EnrollForm({
   } | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Why the secret could not be prepared. */
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   useEffect(() => {
     let live = true;
@@ -719,14 +817,15 @@ export function EnrollForm({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!/^\d{6}$/.test(code)) {
-      setError(messages.errors.codeFormat);
+      setNote({ tone: 'error', text: messages.errors.codeFormat });
       return;
     }
     setBusy(true);
+    setNote({ tone: 'pending', text: messages.enroll.workingNotice });
     const result = await confirm({ challengeId, code });
     setBusy(false);
     if (result.ok) onConfirmed(result.data.backupCodes);
-    else setError(failureText(messages, result.reason));
+    else setNote({ tone: 'error', text: failureText(messages, result.reason) });
   }
 
   return (
@@ -734,6 +833,11 @@ export function EnrollForm({
       <h2 className="text-2xl font-semibold">{messages.enroll.title}</h2>
       <p className="text-petroleo/80">{messages.enroll.intro}</p>
       <FormAlert text={error} />
+      <FormNotice
+        notice={note}
+        dismissLabel={messages.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {secret ? (
         <div className="flex flex-col gap-3">
           <p>{messages.enroll.scan}</p>

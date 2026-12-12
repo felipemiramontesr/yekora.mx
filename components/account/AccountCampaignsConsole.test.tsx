@@ -301,7 +301,9 @@ describe('the draft (T1.1, FC 050)', () => {
     type(t.form.tagLabel, '4');
     type(t.form.segmentLabel, 'VIP');
     fireEvent.submit(screen.getByRole('form', { name: t.form.title }));
-    expect(await screen.findByText(t.form.saved)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.form.saved, { name: 'Temporada' }))
+    ).toBeTruthy();
     expect(api.createCampaign).toHaveBeenCalledWith(
       {
         name: 'Temporada',
@@ -425,6 +427,9 @@ describe('launch and cancel in two steps (T1.2, T1.4)', () => {
     fireEvent.click(row.getByRole('button', { name: t.list.launchConfirmYes }));
     const busy = row.getByRole('button', { name: t.list.working });
     expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(
+      row.getByText(fill(t.list.actingNotice, { name: 'Temporada' }))
+    ).toBeTruthy();
     expect(api.actOnCampaign).toHaveBeenCalledWith(
       3,
       'launch',
@@ -433,7 +438,10 @@ describe('launch and cancel in two steps (T1.2, T1.4)', () => {
     await act(async () => {
       answer(ok(campaign({ status: 'QUEUED', recipientCount: 42 })));
     });
-    expect(screen.getByText(fill(t.list.launched, { count: 42 }))).toBeTruthy();
+    const launched = fill(t.list.launched, { name: 'Temporada', count: 42 });
+    expect(screen.getByText(launched)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(launched)).toBeNull();
   });
 
   it('cancels on the second click', async () => {
@@ -445,7 +453,9 @@ describe('launch and cancel in two steps (T1.2, T1.4)', () => {
       row.getByText(fill(t.list.cancelConfirm, { name: 'Temporada' }))
     ).toBeTruthy();
     fireEvent.click(row.getByRole('button', { name: t.list.cancelConfirmYes }));
-    expect(await screen.findByText(t.list.cancelled)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.list.cancelled, { name: 'Temporada' }))
+    ).toBeTruthy();
     expect(api.actOnCampaign).toHaveBeenCalledWith(
       3,
       'cancel',

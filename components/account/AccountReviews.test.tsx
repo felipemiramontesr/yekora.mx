@@ -171,7 +171,8 @@ describe('writing and editing', () => {
       target: { value: 'Aguantó tres días de trekking' },
     });
     fireEvent.click(within(form).getByRole('button', { name: t.form.submit }));
-    await screen.findByText(t.form.savedNew);
+    const savedNew = t.form.savedNew.replace('{product}', 'Producto mochila');
+    await screen.findByText(savedNew);
     await screen.findByText('Opinión 9');
     expect(screen.queryByRole('form')).toBeNull();
     expect(api.createReview).toHaveBeenCalledWith(5, {
@@ -193,7 +194,10 @@ describe('writing and editing', () => {
     expect(screen.queryByRole('form')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: t.edit }));
     fireEvent.click(screen.getByRole('button', { name: t.form.submit }));
-    await screen.findByText(t.form.savedEdit);
+    const savedEdit = t.form.savedEdit.replace('{product}', 'Producto tienda');
+    await screen.findByText(savedEdit);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(savedEdit)).toBeNull();
     expect(api.editReview).toHaveBeenCalledWith(1, {
       rating: 4,
       title: 'Título 1',

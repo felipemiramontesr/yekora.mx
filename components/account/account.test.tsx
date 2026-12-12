@@ -500,10 +500,18 @@ describe('account area · signing in (FC 028 F2)', () => {
     await waitFor(() => expect(api.me).toHaveBeenCalled());
     press(account.signIn.submit);
     expect(screen.getByRole('alert').textContent).toBe(account.errors.required);
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     api.login.mockResolvedValueOnce(no('INVALID_CREDENTIALS'));
     type(account.signIn.email, 'ana@example.test');
     type(account.signIn.password, 'wrong password');
     press(account.signIn.submit);
+    // FC 100 F2: while the API answers, the notice names the account being checked.
+    expect(
+      screen.getByText(
+        account.signIn.workingNotice.replace('{email}', 'ana@example.test')
+      )
+    ).toBeTruthy();
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe(
         account.errors.INVALID_CREDENTIALS
@@ -519,6 +527,8 @@ describe('account area · signing in (FC 028 F2)', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       account.errors.codeFormat
     );
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     api.verify.mockResolvedValueOnce(no('INVALID_CODE'));
     type(account.code.label, '12a3456');
     press(account.code.submit);
@@ -581,9 +591,18 @@ describe('account area · signing in (FC 028 F2)', () => {
         account.errors.PASSWORD_COMMON
       )
     );
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     api.register.mockResolvedValueOnce(ok({ status: 'accepted' }));
     press(account.register.submit);
-    await screen.findByText(account.register.accepted);
+    const accepted = account.register.accepted.replace(
+      '{email}',
+      'ana@example.test'
+    );
+    await screen.findByText(accepted);
+    // The area's notice above the sign-in form waits until the person closes it.
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByText(accepted)).toBeNull();
     // T2.7: the repetition never travels.
     expect(api.register).toHaveBeenLastCalledWith({
       email: 'ana@example.test',
@@ -623,7 +642,9 @@ describe('account area · signing in (FC 028 F2)', () => {
     type(account.register.confirm, STRONG);
     api.register.mockResolvedValueOnce(ok({ status: 'accepted' }));
     press(account.register.submit);
-    await screen.findByText(account.register.accepted);
+    await screen.findByText(
+      account.register.accepted.replace('{email}', 'ana@example.test')
+    );
     expect(api.register).toHaveBeenLastCalledWith({
       email: 'ana@example.test',
       password: STRONG,
@@ -673,6 +694,8 @@ describe('account area · signing in (FC 028 F2)', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       account.errors.codeFormat
     );
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     api.confirm.mockResolvedValueOnce(no('INVALID_CODE'));
     type(account.enroll.label, '654321');
     press(account.enroll.submit);
@@ -985,7 +1008,11 @@ describe('account area · data and addresses (FC 051 T1.4, T2.6)', () => {
       target: { value: '4929421780' },
     });
     fireEvent.submit(form);
-    expect(await screen.findByText(account.data.profile.saved)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        account.data.profile.saved.replace('{name}', BUYER.fullName)
+      )
+    ).toBeTruthy();
     await screen.findByText('Hola, Ana P. Flores');
   });
 });
@@ -1577,12 +1604,16 @@ describe('account area · passwords (FC 042 F2)', () => {
       ok({ ok: true, message: 'neutral' })
     );
     press(account.forgot.submit);
-    await screen.findByText(account.forgot.sent);
+    await screen.findByText(
+      account.forgot.sent.replace('{email}', 'ana@example.test')
+    );
     expect(screen.queryByRole('alert')).toBeNull();
     expect(api.forgotPassword).toHaveBeenLastCalledWith('ana@example.test');
     type(account.forgot.email, ' ');
     press(account.forgot.submit);
     expect(screen.getByRole('alert').textContent).toBe(account.errors.required);
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
     press(account.forgot.back);
     await screen.findByRole('heading', { name: account.signIn.title });
   });
@@ -1623,9 +1654,18 @@ describe('account area · passwords (FC 042 F2)', () => {
       )
     );
     expect(screen.queryByText(account.reset.again)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: account.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    // A link spent meanwhile is refused at the save, which offers another.
+    api.resetPassword.mockResolvedValueOnce(no('RESET_TOKEN_INVALID'));
+    press(account.reset.submit);
+    await screen.findByText(account.reset.again);
+    expect(screen.getByRole('alert').textContent).toBe(
+      account.errors.RESET_TOKEN_INVALID
+    );
     api.resetPassword.mockResolvedValueOnce(ok({ ok: true }));
     press(account.reset.submit);
-    await screen.findByText(account.reset.done);
+    await screen.findByText(account.reset.done.replace('{email}', BUYER.email));
     expect(api.resetPassword).toHaveBeenLastCalledWith({
       token,
       password: STRONG,
@@ -2818,7 +2858,11 @@ describe('account area · a session that ends (FC 101 F1, T1.2, T2.3)', () => {
     });
     const before = api.me.mock.calls.length;
     fireEvent.submit(form);
-    expect(await screen.findByText(account.data.profile.saved)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        account.data.profile.saved.replace('{name}', BUYER.fullName)
+      )
+    ).toBeTruthy();
     await waitFor(() =>
       expect(api.me.mock.calls.length).toBeGreaterThan(before)
     );

@@ -10,8 +10,8 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
-import type { Note } from './formHelpers';
 import { GalleryEditor } from './GalleryEditor';
 import { ProductForm } from './ProductForm';
 
@@ -19,6 +19,8 @@ import { ProductForm } from './ProductForm';
  * Products of the catalog (FC 029 F2b2, F3): every product, active or retired, page by page; a
  * form to create one; per product, editing it and retiring or reactivating it. Nothing is
  * deleted: retiring is `isActive: false` (T2.3c). The gallery is arranged in the media section.
+ * Each change says what it saves while it runs and names the product once the API answered
+ * (FC 100 F2).
  *
  * @param texts - `account.catalog` texts.
  * @param locale - Language of the page, for the prices.
@@ -43,7 +45,7 @@ export function ProductsPanel({
     null
   );
   const [gallery, setGallery] = useState<AdminProduct | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   const { cursor } = stack;
@@ -52,7 +54,7 @@ export function ProductsPanel({
     if (result.ok) setData(result.data);
     else
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
   }, [cursor, texts]);
@@ -62,19 +64,24 @@ export function ProductsPanel({
   }, [load]);
 
   async function toggle(product: AdminProduct) {
+    const sku = { sku: product.sku };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(t.savingNotice, sku) });
     const result = await updateProduct(product.id, {
       isActive: !product.isActive,
     });
     setBusy(false);
     if (!result.ok) {
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
       return;
     }
-    setNote({ kind: 'ok', text: t.saved });
+    setNote({
+      tone: 'success',
+      text: fill(product.isActive ? t.retiredDone : t.reactivatedDone, sku),
+    });
     await load();
   }
 
@@ -86,7 +93,7 @@ export function ProductsPanel({
         onCancel={() => setGallery(null)}
         onSaved={(message) => {
           setGallery(null);
-          setNote({ kind: 'ok', text: message });
+          setNote({ tone: 'success', text: message });
           void load();
         }}
       />
@@ -102,7 +109,7 @@ export function ProductsPanel({
         onCancel={() => setForm(null)}
         onSaved={(message) => {
           setForm(null);
-          setNote({ kind: 'ok', text: message });
+          setNote({ tone: 'success', text: message });
           void load();
         }}
       />
@@ -111,13 +118,11 @@ export function ProductsPanel({
 
   return (
     <section className="flex flex-col gap-6">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
-      )}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <button
         type="button"
         onClick={() => setForm({ product: null })}

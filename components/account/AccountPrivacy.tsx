@@ -21,6 +21,7 @@ import {
 import { readTwoFactor } from '@/lib/api/accountSecurityClient';
 import { fill } from '@/lib/catalog/format';
 import { TextField } from '../ui/TextField';
+import { ActionNotice, NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { FormAlert } from './AccountForms';
 import { PasswordField } from './PasswordFields';
 import { Card, Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
@@ -60,33 +61,33 @@ function saveFile(name: string, content: unknown): void {
 function CopyCard({ texts }: Readonly<{ texts: Texts }>) {
   const words = texts.copy;
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   async function download() {
     if (busy) return;
     setBusy(true);
-    setSaid(words.preparing);
-    setError(null);
+    setNote({ tone: 'pending', text: words.preparing });
     const result = await downloadData();
     setBusy(false);
     if (!result.ok) {
-      setSaid('');
-      setError(failureText(texts, result.reason));
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     saveFile(words.fileName, result.data);
-    setSaid(words.done);
+    setNote({
+      tone: 'success',
+      text: fill(words.done, { file: words.fileName }),
+    });
   }
 
   return (
     <Card title={words.title}>
       <p className="text-petroleo/80">{words.intro}</p>
-      <FormAlert text={error} />
-      {/* Always in the page, so a screen reader hears it. */}
-      <output aria-live="polite" className="block">
-        {said}
-      </output>
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <button
         type="button"
         aria-disabled={busy}
@@ -111,7 +112,9 @@ function ConsentCard({
     consentedAt: string | null;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Why the preference could not be read. */
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   useEffect(() => {
     void readPreferences().then((result) => {
@@ -123,11 +126,16 @@ function ConsentCard({
   async function change(next: boolean) {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setNote({ tone: 'pending', text: words.workingNotice });
     const result = await savePreferences(next);
     setBusy(false);
-    if (result.ok) setState(result.data);
-    else setError(failureText(texts, result.reason));
+    if (result.ok) {
+      setState(result.data);
+      const done = result.data.marketingOptIn
+        ? words.turnedOn
+        : words.turnedOff;
+      setNote({ tone: 'success', text: done });
+    } else setNote({ tone: 'error', text: failureText(texts, result.reason) });
   }
 
   const on = state?.marketingOptIn ?? false;
@@ -137,6 +145,11 @@ function ConsentCard({
         {words.intro}
       </p>
       <FormAlert text={error} />
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {state === null ? (
         <output className="block">{texts.loading}</output>
       ) : (
@@ -235,7 +248,7 @@ function CancelDialog({
   const [code, setCode] = useState('');
   const [phrase, setPhrase] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const ready =
     password !== '' &&
     phrase === CANCELLATION_PHRASE &&
@@ -244,7 +257,7 @@ function CancelDialog({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setNote({ tone: 'pending', text: words.workingNotice });
     const result = await cancelAccount({
       currentPassword: password,
       ...(twoFactor ? { totpCode: code } : {}),
@@ -255,7 +268,7 @@ function CancelDialog({
       return;
     }
     setBusy(false);
-    setError(failureText(texts, result.reason));
+    setNote({ tone: 'error', text: failureText(texts, result.reason) });
   }
 
   return (
@@ -263,7 +276,11 @@ function CancelDialog({
       <p>{words.deleted}</p>
       <p>{words.kept}</p>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <FormAlert text={error} />
+        <NoticeSlot
+          notice={note}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
         <PasswordField
           id={`${base}-password`}
           label={words.password}
@@ -397,6 +414,7 @@ export function AccountPrivacy({
 }>) {
   const texts = messages.privacy;
   const [cancelled, setCancelled] = useState(false);
+  const [doneShown, setDoneShown] = useState(true);
 
   // Leaving the message by any way inside the page also forgets who was signed in.
   useEffect(() => (cancelled ? forgetSession : undefined), [cancelled]);
@@ -404,7 +422,15 @@ export function AccountPrivacy({
   if (cancelled) {
     return (
       <Card title={texts.cancel.doneTitle}>
-        <output className="block">{texts.cancel.done}</output>
+        {doneShown && (
+          <ActionNotice
+            tone="success"
+            message={texts.cancel.done}
+            dismissLabel={texts.dismiss}
+            onDismiss={() => setDoneShown(false)}
+            autoDismissMs={null}
+          />
+        )}
         <button
           type="button"
           onClick={() => {

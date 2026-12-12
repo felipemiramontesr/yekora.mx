@@ -28,14 +28,12 @@ import { getDestinationStore } from '@/lib/cart/destinationStore';
 import { MEXICAN_STATES } from '@/lib/cart/mxStates';
 import { stateOfPostalCode } from '@/lib/cart/postalRanges';
 import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
 
 /** `account.data` texts. */
 type DataTexts = Messages['account']['data'];
-
-/** What the page says after an action: a confirmation or the refusal. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** The book as the API answers it. */
 interface Book {
@@ -89,6 +87,11 @@ const ADDRESS_INPUT: Record<AddressField, Record<string, string | number>> = {
 /** The message of a refusal: the page names every reason the client can give. */
 function failureText(texts: DataTexts, reason: AccountDataFailure): string {
   return texts.errors[reason];
+}
+
+/** How an address is named in the book and in each notice: its label, or the words for none. */
+function labelOf(label: string | null | undefined, texts: DataTexts): string {
+  return label ?? texts.addresses.unlabeled;
 }
 
 /** The name of a state in the page's language. */
@@ -157,11 +160,11 @@ function addressErrors(
 function ProfileForm({
   user,
   messages,
-  onSaved,
+  onNotice,
 }: Readonly<{
   user: MeResponse;
   messages: Messages['account'];
-  onSaved: (note: Note) => void;
+  onNotice: (notice: NoticeState) => void;
 }>) {
   const texts = messages.data;
   const t = texts.profile;
@@ -194,14 +197,16 @@ function ProfileForm({
     }
     setErrors({});
     setBusy(true);
+    const name = { name: fullName.trim() };
+    onNotice({ tone: 'pending', text: fill(t.savingNotice, name) });
     const result = await updateProfile(parsed.data);
     setBusy(false);
     // FC 092 T2.2: the language just saved is the one the site remembers.
     if (result.ok) writeLocaleCookie(preferredLocale);
-    onSaved(
+    onNotice(
       result.ok
-        ? { kind: 'ok', text: t.saved }
-        : { kind: 'error', text: failureText(texts, result.reason) }
+        ? { tone: 'success', text: fill(t.saved, name) }
+        : { tone: 'error', text: failureText(texts, result.reason) }
     );
   }
 
@@ -274,14 +279,14 @@ function AddressForm({
   user,
   messages,
   locale,
-  onSaved,
+  onNotice,
   onCancel,
 }: Readonly<{
   address: AddressView | undefined;
   user: MeResponse;
   messages: Messages['account'];
   locale: Locale;
-  onSaved: (note: Note) => void;
+  onNotice: (notice: NoticeState) => void;
   onCancel: () => void;
 }>) {
   const texts = messages.data;
@@ -304,14 +309,19 @@ function AddressForm({
     }
     setErrors({});
     setBusy(true);
+    const label = { label: labelOf(checked.address.label, texts) };
+    onNotice({
+      tone: 'pending',
+      text: fill(texts.addresses.savingNotice, label),
+    });
     const result = address
       ? await updateAddress(address.id, checked.address)
       : await createAddress(checked.address);
     setBusy(false);
-    onSaved(
+    onNotice(
       result.ok
-        ? { kind: 'ok', text: texts.addresses.saved }
-        : { kind: 'error', text: failureText(texts, result.reason) }
+        ? { tone: 'success', text: fill(texts.addresses.saved, label) }
+        : { tone: 'error', text: failureText(texts, result.reason) }
     );
   }
 
@@ -399,7 +409,7 @@ function AddressCard({
   onKeep: () => void;
 }>) {
   const t = texts.addresses;
-  const title = address.label ?? t.unlabeled;
+  const title = labelOf(address.label, texts);
   const street = [
     address.street,
     address.exteriorNumber,
@@ -533,7 +543,7 @@ export function AccountProfileAddresses({
   const texts = messages.data;
   const t = texts.addresses;
   const [book, setBook] = useState<Book | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   // The id of the address being edited, `new` for a new one, or none.
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -543,7 +553,7 @@ export function AccountProfileAddresses({
   const load = useCallback(async () => {
     const result = await listAddresses();
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setBook(result.data);
@@ -557,9 +567,9 @@ export function AccountProfileAddresses({
   }, [load]);
 
   /** What follows a write: its note, the book again and, if the account changed, the area. */
-  async function settle(next: Note, closing = true) {
+  async function settle(next: NoticeState, closing = true) {
     setNote(next);
-    if (next?.kind === 'ok') {
+    if (next?.tone === 'success') {
       if (closing) setEditing(null);
       setConfirming(null);
       await load();
@@ -567,26 +577,23 @@ export function AccountProfileAddresses({
     }
   }
 
-  async function makeDefault(address: AddressView) {
+  /** One change of an address of the book, said by its label while it runs and once done. */
+  async function change(
+    address: AddressView,
+    write: () => Promise<
+      { ok: true } | { ok: false; reason: AccountDataFailure }
+    >,
+    words: { working: string; done: string }
+  ) {
+    const label = { label: labelOf(address.label, texts) };
     setBusy(true);
-    const result = await updateAddress(address.id, { isDefault: true });
+    setNote({ tone: 'pending', text: fill(words.working, label) });
+    const result = await write();
     setBusy(false);
     await settle(
       result.ok
-        ? { kind: 'ok', text: t.madeDefault }
-        : { kind: 'error', text: failureText(texts, result.reason) },
-      false
-    );
-  }
-
-  async function remove(address: AddressView) {
-    setBusy(true);
-    const result = await deleteAddress(address.id);
-    setBusy(false);
-    await settle(
-      result.ok
-        ? { kind: 'ok', text: t.removed }
-        : { kind: 'error', text: failureText(texts, result.reason) },
+        ? { tone: 'success', text: fill(words.done, label) }
+        : { tone: 'error', text: failureText(texts, result.reason) },
       false
     );
   }
@@ -595,18 +602,16 @@ export function AccountProfileAddresses({
 
   return (
     <div className="flex min-w-0 flex-col gap-8">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
-      )}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       <ProfileForm
         key={`${user.fullName}|${user.phone ?? ''}|${user.preferredLocale ?? ''}`}
         user={user}
         messages={messages}
-        onSaved={(next) => void settle(next, false)}
+        onNotice={(next) => void settle(next, false)}
       />
       <section aria-label={t.title} className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t.title}</h2>
@@ -634,9 +639,20 @@ export function AccountProfileAddresses({
                   busy={busy}
                   confirming={confirming === address.id}
                   onEdit={() => setEditing(address.id)}
-                  onMakeDefault={() => void makeDefault(address)}
+                  onMakeDefault={() =>
+                    void change(
+                      address,
+                      () => updateAddress(address.id, { isDefault: true }),
+                      { working: t.makingDefaultNotice, done: t.madeDefault }
+                    )
+                  }
                   onAskRemove={() => setConfirming(address.id)}
-                  onRemove={() => void remove(address)}
+                  onRemove={() =>
+                    void change(address, () => deleteAddress(address.id), {
+                      working: t.removingNotice,
+                      done: t.removed,
+                    })
+                  }
                   onKeep={() => setConfirming(null)}
                 />
               ))}
@@ -661,7 +677,7 @@ export function AccountProfileAddresses({
                 user={user}
                 messages={messages}
                 locale={locale}
-                onSaved={(next) => void settle(next)}
+                onNotice={(next) => void settle(next)}
                 onCancel={() => setEditing(null)}
               />
             )}

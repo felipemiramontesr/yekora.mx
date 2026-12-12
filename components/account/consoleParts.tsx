@@ -9,6 +9,7 @@
  * @module
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ActionNotice } from '../ui/ActionNotice';
 import type { CursorStack } from '../ui/CursorPager';
 
 /** A page of a list as the API answers it. */
@@ -211,6 +212,43 @@ export function useKeyedWrite<Reason>(describe: (reason: Reason) => string) {
       return null;
     },
   };
+}
+
+/**
+ * What a keyed write says while it waits, and its refusal (FC 100 F2): the pending notice names
+ * what is being saved; the error can be closed.
+ *
+ * @param write - The write: whether it waits, its error and how to close it.
+ * @param working - What is being saved, by name.
+ * @param dismissLabel - Accessible name of the close button.
+ */
+export function WriteNotice({
+  write,
+  working,
+  dismissLabel,
+}: Readonly<{
+  write: Pick<ReturnType<typeof useKeyedWrite>, 'busy' | 'error' | 'dismiss'>;
+  working: string;
+  dismissLabel: string;
+}>) {
+  if (write.busy) {
+    return (
+      <ActionNotice
+        tone="pending"
+        message={working}
+        dismissLabel={dismissLabel}
+        onDismiss={write.dismiss}
+      />
+    );
+  }
+  return write.error ? (
+    <ActionNotice
+      tone="error"
+      message={write.error}
+      dismissLabel={dismissLabel}
+      onDismiss={write.dismiss}
+    />
+  ) : null;
 }
 
 /**

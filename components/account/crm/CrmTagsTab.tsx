@@ -15,9 +15,11 @@ import {
   listCrmTags,
   patchCrmTag,
 } from '@/lib/api/crmClient';
+import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { Field } from '../../ui/Field';
-import { ListState, useListPage } from '../consoleParts';
+import { ListState, useListPage, WriteNotice } from '../consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { type CrmWords, failureText, useCrmWrite } from './crmShared';
@@ -36,7 +38,7 @@ type TagDraft = Record<(typeof TAG_FIELDS)[number][0], string>;
 function TagForm({
   words,
   onSaved,
-}: Readonly<{ words: CrmWords; onSaved: () => void }>) {
+}: Readonly<{ words: CrmWords; onSaved: (name: string) => void }>) {
   const { tags: texts, detail } = words.texts;
   const write = useCrmWrite(words.texts);
   const base = useId();
@@ -72,7 +74,7 @@ function TagForm({
     );
     if (saved === null) return;
     setDraft({ slug: '', name: '', description: '' });
-    onSaved();
+    onSaved(name);
   }
 
   return (
@@ -83,11 +85,11 @@ function TagForm({
       className="flex max-w-md flex-col gap-4"
     >
       <h4 className="font-semibold">{texts.newTitle}</h4>
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <WriteNotice
+        write={write}
+        working={fill(texts.savingNotice, { name })}
+        dismissLabel={words.texts.dismiss}
+      />
       {TAG_FIELDS.map(([field, limit]) => {
         const [label, hint, example] = fieldTexts[field];
         return (
@@ -132,7 +134,11 @@ function ActiveToggle({
   words,
   tag,
   onDone,
-}: Readonly<{ words: CrmWords; tag: CrmTag; onDone: () => void }>) {
+}: Readonly<{
+  words: CrmWords;
+  tag: CrmTag;
+  onDone: (text: string) => void;
+}>) {
   const { tags: texts } = words.texts;
   const write = useCrmWrite(words.texts);
   return (
@@ -147,18 +153,23 @@ function ActiveToggle({
               patchCrmTag(tag.id, { isActive: !tag.isActive }, key)
             )
             .then((saved) => {
-              if (saved !== null) onDone();
+              if (saved !== null)
+                onDone(
+                  fill(tag.isActive ? texts.deactivated : texts.activated, {
+                    name: tag.name,
+                  })
+                );
             })
         }
         className={SECTION_LINK}
       >
         {tag.isActive ? texts.deactivate : texts.activate}
       </button>
-      {write.error && (
-        <span role="alert" className="text-red-800">
-          {write.error}
-        </span>
-      )}
+      <WriteNotice
+        write={write}
+        working={fill(texts.savingNotice, { name: tag.name })}
+        dismissLabel={words.texts.dismiss}
+      />
     </>
   );
 }
@@ -181,7 +192,7 @@ export function CrmTagsTab({
 }>) {
   const { tags: texts, errors, table } = words.texts;
   const stack = useCursorStack();
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const list = useListPage<CrmTag, CrmFailure>(
     (cursor) => listCrmTags({ cursor }),
     stack,
@@ -192,7 +203,7 @@ export function CrmTagsTab({
     'tags'
   );
   const done = (text: string) => {
-    setNote(text);
+    setNote({ tone: 'success', text });
     list.reload();
     onChanged();
   };
@@ -201,11 +212,16 @@ export function CrmTagsTab({
     <section className="flex flex-col gap-4">
       <h3 className="text-lg font-semibold">{texts.title}</h3>
       <p className="text-petroleo/80">{texts.intro}</p>
-      <output aria-live="polite" className="block">
-        {note}
-      </output>
+      <NoticeSlot
+        notice={note}
+        dismissLabel={words.texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {canWrite && (
-        <TagForm words={words} onSaved={() => done(texts.created)} />
+        <TagForm
+          words={words}
+          onSaved={(name) => done(fill(texts.created, { name }))}
+        />
       )}
       <ListState
         loading={table.loading}
@@ -222,13 +238,7 @@ export function CrmTagsTab({
             {tag.description && (
               <p className="break-words">{tag.description}</p>
             )}
-            {canWrite && (
-              <ActiveToggle
-                words={words}
-                tag={tag}
-                onDone={() => done(texts.updated)}
-              />
-            )}
+            {canWrite && <ActiveToggle words={words} tag={tag} onDone={done} />}
           </li>
         ))}
       </ul>

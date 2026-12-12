@@ -140,3 +140,32 @@ export function ActionNotice({
     </div>
   );
 }
+
+/**
+ * The place of a console's notice (FC 100 F2): nothing while there is none, else the
+ * {@link ActionNotice} of its tone and words.
+ *
+ * @param notice - What to say, or null.
+ * @param dismissLabel - Accessible name of the close button.
+ * @param onDismiss - Closes the notice.
+ * @param autoDismissMs - How long a confirmation stays; `null` keeps it until it is closed.
+ */
+export function NoticeSlot({
+  notice,
+  dismissLabel,
+  onDismiss,
+  autoDismissMs,
+}: Readonly<
+  { notice: NoticeState } & Omit<ActionNoticeProps, 'tone' | 'message'>
+>) {
+  if (notice === null) return null;
+  return (
+    <ActionNotice
+      tone={notice.tone}
+      message={notice.text}
+      dismissLabel={dismissLabel}
+      onDismiss={onDismiss}
+      {...(autoDismissMs === undefined ? {} : { autoDismissMs })}
+    />
+  );
+}

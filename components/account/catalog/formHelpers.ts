@@ -1,12 +1,9 @@
 /**
- * Pieces the panels of the catalog console share (FC 029 F3): the look of a text field, the note
- * a panel shows after an action, and the reading of a form field.
+ * Pieces the panels of the catalog console share (FC 029 F3): the look of a text field and the
+ * reading of a form field. Notices of actions go through `ActionNotice` (FC 100 F2).
  *
  * @module
  */
-
-/** What a panel says after an action: a confirmation or the refusal. */
-export type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** A text field, like the checkout's. */
 export const FIELD =

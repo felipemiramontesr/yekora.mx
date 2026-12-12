@@ -4,7 +4,8 @@
  * Launching a draft and cancelling a campaign (FC 088 T1.2, T1.4), each in two steps in the row
  * itself: the first click only asks, naming the campaign; the second sends. A draft can be
  * launched or cancelled, a campaign in sending only cancelled, and a completed or cancelled one
- * has nothing left to do. While the request is out its button is busy (`aria-busy="true"`).
+ * has nothing left to do. While the request is out its button is busy (`aria-busy="true"`) and
+ * a notice names the campaign (FC 100 F2).
  *
  * @module
  */
@@ -12,6 +13,7 @@ import { useState } from 'react';
 import type { Campaign } from '@/lib/account/campaignTypes';
 import { actOnCampaign } from '@/lib/api/campaignsClient';
 import { fill } from '@/lib/catalog/format';
+import { WriteNotice } from '../consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { type CampaignWords, useCampaignWrite } from './campaignsShared';
 
@@ -57,10 +59,12 @@ export function CampaignActions({
         onDone(saved, action);
       });
 
-  const error = write.error && (
-    <span role="alert" className="text-red-800">
-      {write.error}
-    </span>
+  const error = (
+    <WriteNotice
+      write={write}
+      working={fill(list.actingNotice, { name: campaign.name })}
+      dismissLabel={words.texts.dismiss}
+    />
   );
 
   if (asking !== null) {

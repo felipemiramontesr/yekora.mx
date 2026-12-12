@@ -261,7 +261,10 @@ describe('CheckoutForm', () => {
       accessToken: SESSION.accessToken,
       redirectUrl: SESSION.redirectUrl,
     });
-    expect(screen.getByText('Preparando tu pago seguro…')).toBeTruthy();
+    // The pending notice names the amount on its way to the processor.
+    expect(
+      screen.getByText('Preparando tu pago seguro de $2,000.00 MXN…')
+    ).toBeTruthy();
     // First test of the file: it pays the cold start of jsdom and React, slow on a busy machine.
   }, 15_000);
 
@@ -1128,9 +1131,19 @@ describe('a coupon at the checkout (FC 085 T2.8)', () => {
     });
     fillForm();
     fireEvent.click(payButton());
-    await screen.findByText(coupon.errors.COUPON_USAGE_LIMIT_REACHED, {
-      selector: 'output',
-    });
+    const refused = await screen.findByText(
+      coupon.errors.COUPON_USAGE_LIMIT_REACHED
+    );
+    expect(refused.closest('[role="alert"]')).toBeTruthy();
+    // The refusal is closed by the buyer; the button is there to pay again.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: getMessages('es-MX').checkout.dismiss,
+      })
+    );
+    expect(
+      screen.queryByText(coupon.errors.COUPON_USAGE_LIMIT_REACHED)
+    ).toBeNull();
     expect(liveQuote).toHaveBeenLastCalledWith(
       expect.anything(),
       'es-MX',

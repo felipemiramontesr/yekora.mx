@@ -667,6 +667,7 @@ describe('the recovery of a second factor (FC 083)', () => {
   const submit = () => screen.getByRole('button', { name: r.submit });
   const accept = () => screen.getByRole('button', { name: r.confirm.accept });
   const keys = () => api.recover.mock.calls.map((call) => call[1]);
+  const saidDone = r.success.replace('{email}', VALID.targetEmail);
 
   async function filled() {
     await open(OWNER, r.tab);
@@ -740,9 +741,11 @@ describe('the recovery of a second factor (FC 083)', () => {
     api.recover.mockResolvedValue(done);
     await filled();
     await send();
-    expect(await screen.findByText(r.success)).toBeTruthy();
+    expect(await screen.findByText(saidDone)).toBeTruthy();
     expect(api.recover).toHaveBeenCalledWith(VALID, expect.any(String));
     expect(valueOf('targetEmail')).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: texts.dismiss }));
+    expect(screen.queryByText(saidDone)).toBeNull();
   });
 
   it('locks the confirmation while the request is on its way (T2.9)', async () => {
@@ -764,10 +767,16 @@ describe('the recovery of a second factor (FC 083)', () => {
         .getByRole('button', { name: r.confirm.cancel })
         .hasAttribute('disabled')
     ).toBe(true);
+    // The dialog names the account being recovered while the API answers.
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        r.workingNotice.replace('{email}', VALID.targetEmail)
+      )
+    ).toBeTruthy();
     fireEvent.click(busy);
     expect(api.recover).toHaveBeenCalledTimes(1);
     answer(done);
-    expect(await screen.findByText(r.success)).toBeTruthy();
+    expect(await screen.findByText(saidDone)).toBeTruthy();
   });
 
   it.each([

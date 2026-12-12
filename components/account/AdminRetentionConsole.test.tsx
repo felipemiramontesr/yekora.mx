@@ -139,7 +139,25 @@ describe('the legal hold', () => {
     type(t.hold.fields.order.label, ` ${NUMBER.toLowerCase()} `);
     type(t.hold.fields.reason.label, ' Litigio abierto ');
     fireEvent.click(screen.getByRole('button', { name: t.hold.set }));
-    await screen.findByText(t.hold.held.replace('{order}', NUMBER));
+    // While the API answers, the notice names the order and the actions wait.
+    expect(
+      screen.getByText(t.hold.workingNotice.replace('{order}', NUMBER))
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: t.hold.clear }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    const held = await screen.findByText(
+      t.hold.held.replace('{order}', NUMBER)
+    );
+    // A hold is a record: the notice stays until the owner closes it.
+    expect(held.closest('[data-notice]')?.getAttribute('data-notice')).toBe(
+      'success'
+    );
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(
+      screen.queryByText(t.hold.held.replace('{order}', NUMBER))
+    ).toBeNull();
     expect(api.setLegalHold).toHaveBeenCalledWith(
       NUMBER,
       true,
@@ -208,6 +226,7 @@ describe('the permanent purge', () => {
     await screen.findByText(NUMBER);
     fireEvent.click(screen.getByLabelText(t.purge.backup));
     fireEvent.click(purgeButton());
+    expect(screen.getByText(t.purge.workingNotice)).toBeTruthy();
     await screen.findByText(t.purge.done.replace('{count}', '2'));
     expect(api.purgeRetention).toHaveBeenCalledWith(true);
     expect(api.previewRetention).toHaveBeenCalledTimes(2);
@@ -236,7 +255,10 @@ describe('the permanent purge', () => {
     await screen.findByText(NUMBER);
     fireEvent.click(screen.getByLabelText(t.purge.backup));
     fireEvent.click(purgeButton());
-    await screen.findByText(t.errors.RETENTION_BACKUP_NOT_CONFIRMED);
+    const refused = await screen.findByText(
+      t.errors.RETENTION_BACKUP_NOT_CONFIRMED
+    );
+    expect(refused.closest('[role="alert"]')).toBeTruthy();
     expect(
       (screen.getByLabelText(t.purge.backup) as HTMLInputElement).checked
     ).toBe(true);

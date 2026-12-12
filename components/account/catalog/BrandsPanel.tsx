@@ -13,9 +13,11 @@ import {
   listBrands,
   updateBrand,
 } from '@/lib/api/catalogAdminClient';
+import { fill } from '@/lib/catalog/format';
+import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
-import { type Note, textOf } from './formHelpers';
+import { textOf } from './formHelpers';
 
 /** An empty website field is "no website". */
 const websiteOf = (data: FormData) => textOf(data, 'website') || null;
@@ -31,7 +33,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
   const t = texts.brands;
   const base = useId();
   const [brands, setBrands] = useState<Brand[] | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +42,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     if (result.ok) setBrands(result.data);
     else
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
   }, [texts]);
@@ -49,22 +51,28 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     void load();
   }, [load]);
 
-  /** Runs one write, then reloads the list and says how it went. */
+  /**
+   * Runs one write on the brand of that name: says so while it runs, then reloads the list and
+   * says how it went, naming the brand (FC 100 F2).
+   */
   async function run(
     write: () => ReturnType<typeof createBrand>,
+    name: string,
     done: string
   ) {
+    const named = { name };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(t.savingNotice, named) });
     const result = await write();
     setBusy(false);
     if (!result.ok) {
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
       return false;
     }
-    setNote({ kind: 'ok', text: done });
+    setNote({ tone: 'success', text: fill(done, named) });
     setEditing(null);
     await load();
     return true;
@@ -81,6 +89,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           name: textOf(data, 'name'),
           website: websiteOf(data),
         }),
+      textOf(data, 'name'),
       t.created
     );
     if (created) form.reset();
@@ -95,19 +104,18 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           name: textOf(data, 'name'),
           website: websiteOf(data),
         }),
+      textOf(data, 'name'),
       t.saved
     );
   }
 
   return (
     <section className="flex flex-col gap-6">
-      {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
-      )}
+      <NoticeSlot
+        notice={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {brands === null ? (
         <output className="block">{texts.loading}</output>
       ) : (
@@ -121,7 +129,8 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           onToggle={(brand) =>
             void run(
               () => updateBrand(brand.id, { isActive: !brand.isActive }),
-              t.saved
+              brand.name,
+              brand.isActive ? t.retiredDone : t.reactivatedDone
             )
           }
         />

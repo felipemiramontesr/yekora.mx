@@ -133,7 +133,9 @@ test('an account chooses another of its addresses from the header (FC 078 T2.6)'
   const profile = page.getByRole('form', { name: 'Tus datos' });
   await profile.getByLabel('Teléfono').fill('4929421780');
   await profile.getByRole('button', { name: 'Guardar datos' }).click();
-  await expect(page.getByText('Datos guardados.')).toBeVisible();
+  await expect(
+    page.getByText(/^Listo\. Guardamos los datos de .+\.$/)
+  ).toBeVisible();
   const add = async (label: string, postal: string) => {
     await page.getByRole('button', { name: 'Agregar domicilio' }).click();
     const form = page.getByRole('form', { name: 'Nuevo domicilio' });
@@ -144,7 +146,9 @@ test('an account chooses another of its addresses from the header (FC 078 T2.6)'
     await form.getByLabel('Municipio o alcaldía').fill('Municipio');
     await form.getByLabel('Código postal').fill(postal);
     await form.getByRole('button', { name: 'Guardar domicilio' }).click();
-    await expect(page.getByText('Domicilio guardado.')).toBeVisible();
+    await expect(
+      page.getByText(`Listo. El domicilio ${label} quedó guardado.`)
+    ).toBeVisible();
   };
   await add('Casa', '98612');
   await add('Oficina', '06600');

@@ -27,6 +27,7 @@ import {
   setupTotp,
 } from '@/lib/api/accountSecurityClient';
 import { fill } from '@/lib/catalog/format';
+import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 import { FormAlert } from './AccountForms';
 import {
@@ -57,13 +58,35 @@ interface SecondFactor {
   mandatory: boolean;
 }
 
-/** What every card needs: its texts, and where to say what happened. */
+/** What every card needs: its texts and the account it acts on. */
 interface CardContext {
   messages: Messages['account'];
   texts: Texts;
   locale: Locale;
-  say: (text: string) => void;
-  fail: (reason: SecurityFailure) => void;
+  /** The e-mail of the signed-in account, which each notice names. */
+  email: string;
+}
+
+/**
+ * The notice of one card or dialog (FC 100 F2): what is being done and to what while the API
+ * answers, then what it did or why it refused, beside the controls that asked for it.
+ */
+function CardNotice({
+  context,
+  note,
+  onDismiss,
+}: Readonly<{
+  context: CardContext;
+  note: NoticeState;
+  onDismiss: () => void;
+}>) {
+  return (
+    <NoticeSlot
+      notice={note}
+      dismissLabel={context.texts.dismiss}
+      onDismiss={onDismiss}
+    />
+  );
 }
 
 /** The browsers and systems a `User-Agent` is named by; the first match wins. */
@@ -110,13 +133,13 @@ function PasswordCard({
   user: MeResponse;
   onChanged: () => void;
 }>) {
-  const { messages, texts, say } = context;
+  const { messages, texts, email } = context;
   const base = useId();
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const personal = { email: user.email, fullName: user.fullName };
   const ready =
     current !== '' &&
@@ -125,8 +148,10 @@ function PasswordCard({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
-    say('');
+    setNote({
+      tone: 'pending',
+      text: fill(texts.password.workingNotice, { email }),
+    });
     const result = await changePassword({
       currentPassword: current,
       newPassword: password,
@@ -134,13 +159,13 @@ function PasswordCard({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(texts.errors[result.reason]);
+      setNote({ tone: 'error', text: texts.errors[result.reason] });
       return;
     }
     setCurrent('');
     setPassword('');
     setConfirm('');
-    say(texts.password.done);
+    setNote({ tone: 'success', text: fill(texts.password.done, { email }) });
     onChanged();
   }
 
@@ -148,7 +173,11 @@ function PasswordCard({
     <Card title={texts.password.title}>
       <p className="text-petroleo/80">{texts.password.intro}</p>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <FormAlert text={error} />
+        <CardNotice
+          context={context}
+          note={note}
+          onDismiss={() => setNote(null)}
+        />
         <PasswordField
           id={`${base}-current`}
           label={texts.password.current}
@@ -215,22 +244,43 @@ function Origin({
   );
 }
 
-/** A one-click action of a list: says what happened, then reads the list again. */
-function useAction({ say, fail }: CardContext, reload: () => Promise<void>) {
+/** What a one-click action says while it runs and once it is done. */
+interface ActionWords {
+  working: string;
+  done: string;
+}
+
+/** A one-click action of a list: says what it does and what it did, then reads the list again. */
+function useAction({ texts }: CardContext, reload: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<NoticeState>(null);
   async function run(
     action: () => ReturnType<typeof closeSession>,
-    done: string
+    words: ActionWords
   ) {
     setBusy(true);
-    say('');
+    setNote({ tone: 'pending', text: words.working });
     const result = await action();
-    if (result.ok) say(done);
-    else fail(result.reason);
+    setNote(
+      result.ok
+        ? { tone: 'success', text: words.done }
+        : { tone: 'error', text: texts.errors[result.reason] }
+    );
     await reload();
     setBusy(false);
   }
-  return { busy, run };
+  return { busy, run, note, dismiss: () => setNote(null) };
+}
+
+/** The words of an action on one session or device, which name it. */
+function aboutOne(
+  context: CardContext,
+  userAgent: string | null,
+  working: string,
+  done: string
+): ActionWords {
+  const device = deviceName(userAgent, context.texts.unknownDevice);
+  return { working: fill(working, { device }), done: fill(done, { device }) };
 }
 
 /** Card 2: the open sessions, the one in use marked, and closing the others. */
@@ -244,11 +294,12 @@ function SessionsCard({
   reload: () => Promise<void>;
 }>) {
   const { texts } = context;
-  const { busy, run } = useAction(context, reload);
+  const { busy, run, note, dismiss } = useAction(context, reload);
 
   return (
     <Card title={texts.sessions.title}>
       <p className="text-petroleo/80">{texts.sessions.intro}</p>
+      <CardNotice context={context} note={note} onDismiss={dismiss} />
       {sessions === null ? (
         <output className="block">{texts.loading}</output>
       ) : (
@@ -270,7 +321,12 @@ function SessionsCard({
                   onClick={() =>
                     void run(
                       () => closeSession(session.id),
-                      texts.sessions.closed
+                      aboutOne(
+                        context,
+                        session.userAgent,
+                        texts.sessions.closingNotice,
+                        texts.sessions.closed
+                      )
                     )
                   }
                   aria-label={`${texts.sessions.close}: ${deviceName(session.userAgent, texts.unknownDevice)}, ${moment(session.createdAt, context.locale)}`}
@@ -288,7 +344,10 @@ function SessionsCard({
           type="button"
           disabled={busy}
           onClick={() =>
-            void run(closeOtherSessions, texts.sessions.closedOthers)
+            void run(closeOtherSessions, {
+              working: texts.sessions.closingOthersNotice,
+              done: texts.sessions.closedOthers,
+            })
           }
           className={SECTION_BUTTON}
         >
@@ -310,11 +369,12 @@ function DevicesCard({
   reload: () => Promise<void>;
 }>) {
   const { texts, locale } = context;
-  const { busy, run } = useAction(context, reload);
+  const { busy, run, note, dismiss } = useAction(context, reload);
 
   return (
     <Card title={texts.devices.title}>
       <p className="text-petroleo/80">{texts.devices.intro}</p>
+      <CardNotice context={context} note={note} onDismiss={dismiss} />
       {devices === null && <output className="block">{texts.loading}</output>}
       {devices?.length === 0 && <p>{texts.devices.empty}</p>}
       <ul className="flex flex-col gap-3">
@@ -333,7 +393,15 @@ function DevicesCard({
               type="button"
               disabled={busy}
               onClick={() =>
-                void run(() => forgetDevice(device.id), texts.devices.forgotten)
+                void run(
+                  () => forgetDevice(device.id),
+                  aboutOne(
+                    context,
+                    device.userAgent,
+                    texts.devices.forgettingNotice,
+                    texts.devices.forgotten
+                  )
+                )
               }
               aria-label={`${texts.devices.forget}: ${deviceName(device.userAgent, texts.unknownDevice)}, ${moment(device.createdAt, locale)}`}
               className={SECTION_LINK}
@@ -347,7 +415,12 @@ function DevicesCard({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void run(forgetAllDevices, texts.devices.forgottenAll)}
+          onClick={() =>
+            void run(forgetAllDevices, {
+              working: texts.devices.forgettingAllNotice,
+              done: texts.devices.forgottenAll,
+            })
+          }
           className={SECTION_BUTTON}
         >
           {texts.devices.forgetAll}
@@ -405,20 +478,23 @@ function EnableDialog({
   onCodes: (codes: string[]) => void;
   onClose: () => void;
 }>) {
-  const { messages, texts } = context;
+  const { messages, texts, email } = context;
   const base = useId();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setNote({
+      tone: 'pending',
+      text: fill(texts.twoFactor.enablingNotice, { email }),
+    });
     const result = await enableTotp(code);
     setBusy(false);
     if (result.ok) onCodes(result.data.backupCodes);
-    else setError(texts.errors[result.reason]);
+    else setNote({ tone: 'error', text: texts.errors[result.reason] });
   }
 
   return (
@@ -439,7 +515,11 @@ function EnableDialog({
         {messages.enroll.openApp}
       </a>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <FormAlert text={error} />
+        <CardNotice
+          context={context}
+          note={note}
+          onDismiss={() => setNote(null)}
+        />
         <TextField
           id={`${base}-code`}
           label={messages.enroll.label}
@@ -484,24 +564,24 @@ function ConfirmDialog({
   onCodes: (codes: string[]) => void;
   onClose: () => void;
 }>) {
-  const { messages, texts } = context;
+  const { messages, texts, email } = context;
   const base = useId();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const off = kind === 'disable';
   const words = off ? texts.twoFactor.disable : texts.twoFactor.codes;
   const ready = password !== '' && (!off || /^(?:\d{6}|\d{8})$/.test(code));
   const refused = (reason: SecurityFailure) => {
-    setError(texts.errors[reason]);
+    setNote({ tone: 'error', text: texts.errors[reason] });
     setBusy(false);
   };
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setNote({ tone: 'pending', text: fill(words.workingNotice, { email }) });
     if (off) {
       const result = await disableTotp({ password, code });
       if (result.ok) onDisabled();
@@ -517,7 +597,11 @@ function ConfirmDialog({
     <Modal title={words.title} onClose={onClose}>
       <p>{words.text}</p>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <FormAlert text={error} />
+        <CardNotice
+          context={context}
+          note={note}
+          onDismiss={() => setNote(null)}
+        />
         <PasswordField
           id={`${base}-password`}
           label={texts.password.current}
@@ -580,12 +664,15 @@ function TwoFactorCard({
   state: SecondFactor | null;
   reload: () => Promise<void>;
 }>) {
-  const { texts, say, fail } = context;
+  const { texts, email } = context;
   const words = texts.twoFactor;
   const [open, setOpen] = useState<OpenDialog>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<NoticeState>(null);
   const close = () => setOpen(null);
-  const shown = (codes: string[]) => {
+  /** The codes are shown once; the card keeps saying what was done once they are closed. */
+  const shown = (done: string) => (codes: string[]) => {
+    setNote({ tone: 'success', text: fill(done, { email }) });
     setOpen({ kind: 'shown', codes });
     void reload();
   };
@@ -593,15 +680,22 @@ function TwoFactorCard({
   async function start() {
     if (busy) return;
     setBusy(true);
-    say('');
+    setNote({ tone: 'pending', text: words.preparingNotice });
     const result = await setupTotp();
     setBusy(false);
-    if (result.ok) setOpen({ kind: 'enable', secret: result.data });
-    else fail(result.reason);
+    if (result.ok) {
+      setNote(null);
+      setOpen({ kind: 'enable', secret: result.data });
+    } else setNote({ tone: 'error', text: texts.errors[result.reason] });
   }
 
   return (
     <Card title={words.title}>
+      <CardNotice
+        context={context}
+        note={note}
+        onDismiss={() => setNote(null)}
+      />
       {state === null ? (
         <output className="block">{texts.loading}</output>
       ) : (
@@ -646,7 +740,7 @@ function TwoFactorCard({
         <EnableDialog
           context={context}
           secret={open.secret}
-          onCodes={shown}
+          onCodes={shown(words.enabled)}
           onClose={close}
         />
       )}
@@ -656,10 +750,13 @@ function TwoFactorCard({
           kind={open.kind}
           onDisabled={() => {
             close();
-            say(words.disable.done);
+            setNote({
+              tone: 'success',
+              text: fill(words.disable.done, { email }),
+            });
             void reload();
           }}
-          onCodes={shown}
+          onCodes={shown(words.codes.done)}
           onClose={close}
         />
       )}
@@ -689,21 +786,14 @@ export function AccountSecurity({
   user: MeResponse;
 }>) {
   const texts = messages.security;
-  const [note, setNote] = useState<{ error: boolean; text: string }>({
-    error: false,
-    text: '',
-  });
+  /** Why a list could not be read; what an action did is said in its own card. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [factor, setFactor] = useState<SecondFactor | null>(null);
 
-  const say = useCallback(
-    (text: string) => setNote({ error: false, text }),
-    []
-  );
   const fail = useCallback(
-    (reason: SecurityFailure) =>
-      setNote({ error: true, text: texts.errors[reason] }),
+    (reason: SecurityFailure) => setLoadError(texts.errors[reason]),
     [texts]
   );
 
@@ -730,17 +820,11 @@ export function AccountSecurity({
     void loadFactor();
   }, [loadSessions, loadFactor]);
 
-  const context = { messages, texts, locale, say, fail };
+  const context = { messages, texts, locale, email: user.email };
 
   return (
     <div className="flex min-w-0 max-w-2xl flex-col gap-6">
-      {/* Always in the page, so a screen reader hears what an action did. */}
-      <output
-        aria-live="polite"
-        className={`block ${note.error ? 'text-red-800' : ''}`}
-      >
-        {note.text}
-      </output>
+      <FormAlert text={loadError} />
       <PasswordCard
         context={context}
         user={user}
