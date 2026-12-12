@@ -125,7 +125,7 @@ test('the owner checks the domain, drafts, launches and cancels a campaign in tw
   await row.getByRole('button', { name: 'Sí, lanzar ahora' }).click();
   await expect(
     main.getByText(
-      'Listo. La campaña Temporada de montaña quedó en cola de envío para 1 destinatarios.'
+      'Listo. La campaña Temporada de montaña quedó en cola de envío (destinatarios: 1).'
     )
   ).toBeVisible();
   await expect(row).toContainText('En envío');

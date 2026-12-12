@@ -3336,7 +3336,7 @@
         "cancelConfirmYes": "Yes, cancel",
         "keep": "Back",
         "working": "Working…",
-        "launched": "Done. Campaign {name} is queued for {count} recipients.",
+        "launched": "Done. Campaign {name} is queued for sending (recipients: {count}).",
         "cancelled": "Done. Campaign {name} was cancelled.",
         "actingNotice": "Processing campaign {name}…"
       },

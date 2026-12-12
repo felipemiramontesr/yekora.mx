@@ -3336,7 +3336,7 @@
         "cancelConfirmYes": "Sí, cancelar",
         "keep": "Volver",
         "working": "Procesando…",
-        "launched": "Listo. La campaña {name} quedó en cola de envío para {count} destinatarios.",
+        "launched": "Listo. La campaña {name} quedó en cola de envío (destinatarios: {count}).",
         "cancelled": "Listo. La campaña {name} quedó cancelada.",
         "actingNotice": "Procesando la campaña {name}…"
       },

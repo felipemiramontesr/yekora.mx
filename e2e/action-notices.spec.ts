@@ -2,13 +2,18 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './support/test';
 import {
+  E2E_ORDER,
   mockAccountApi,
+  mockCatalogApi,
   mockReviewsApi,
   openAccountMenu,
 } from './support/accountApi';
+import { solidPng } from './support/imageFixtures';
 
 /**
- * FC 100 F2 · the one notice of an action in a real browser, one flow per family: what the
+ * FC 100 F2 · the one notice of an action in a real browser, one flow per family of the contract
+ * (staff, orders, refunds, invoices, catalog, prices, counter, CRM, campaigns, moderation,
+ * privacy and the buyer's account): what the
  * notice says names the entity, it speaks through `<output>` or `role="alert"` by its tone, it is
  * closed by its button, and axe finds nothing against WCAG 2.1 AA while it is on screen.
  */
@@ -127,5 +132,217 @@ test('the moderation: a review approved, by its title (FC 100 F2 · moderation)'
     page,
     'success',
     /^Listo\. La reseña «Una estrella» de .+ quedó publicada\.$/
+  );
+});
+
+test('the staff: an invitation and its resend, by name and e-mail (FC 100 F0 · staff)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, '/cuenta/usuarios/');
+  const invite = page
+    .getByRole('heading', { name: 'Invitar a una persona al personal' })
+    .locator('xpath=ancestor::form');
+  await page.getByLabel('Nombre').fill('Leo Nuevo');
+  await page.getByLabel('Correo').fill('leo@example.test');
+  await invite.getByLabel('Vendedor').check();
+  await page
+    .getByRole('button', { name: 'Enviar invitación', exact: true })
+    .click();
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. Invitamos a Leo Nuevo (leo@example.test) con los roles: Vendedor. El enlace dura 24 horas.'
+  );
+  await page
+    .getByRole('button', { name: 'Reenviar invitación: Leo Nuevo' })
+    .click();
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. Enviamos una invitación nueva a Leo Nuevo (leo@example.test). Dura 24 horas y el enlace anterior ya no sirve.'
+  );
+});
+
+test('the orders: a step of the fulfilment, by order number (FC 100 F1 · orders)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, `/cuenta/panel/${E2E_ORDER}/`);
+  await page.getByRole('button', { name: 'Empezar a preparar' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    `Listo. El pedido ${E2E_ORDER} quedó «En preparación».`
+  );
+});
+
+test('the refunds: a refund prepared and a refusal, by order and amount (FC 100 F1 · refunds)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
+  await openArea(page, '/cuenta/devoluciones/');
+  const request = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Pedido YEK-2026-E2E00001' });
+  await request.getByRole('button', { name: 'Preparar reembolso' }).click();
+  await request.getByLabel('Monto a reembolsar (MXN)').fill('4850.00');
+  await request
+    .getByRole('form')
+    .getByRole('button', { name: 'Preparar reembolso' })
+    .click();
+  await checkAndClose(
+    page,
+    'success',
+    /El reembolso de \$4,850\.00 MXN del pedido YEK-2026-E2E00001 quedó preparado/
+  );
+  // Whoever prepared a refund cannot confirm it: the refusal is said and closed the same way.
+  await request.getByRole('button', { name: 'Confirmar reembolso' }).click();
+  await request
+    .getByRole('form')
+    .getByRole('button', { name: 'Confirmar reembolso' })
+    .click();
+  await checkAndClose(
+    page,
+    'error',
+    'Otra persona debe confirmar lo que tú preparaste.'
+  );
+});
+
+test('the invoices: the fiscal data saved (FC 100 F1 · invoices)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, '/cuenta/datos-fiscales/');
+  const profile = page.getByRole('form', { name: 'Datos para factura' });
+  await profile.getByLabel('RFC', { exact: true }).fill('XAXX010101000');
+  await profile.getByLabel('Nombre o razón social').fill('La Rosa');
+  await profile.getByLabel('Régimen fiscal').selectOption('612');
+  await profile.getByLabel('Código postal fiscal').fill('98612');
+  await profile.getByRole('button', { name: 'Guardar datos fiscales' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. Tus datos fiscales quedaron guardados para tus próximas facturas.'
+  );
+});
+
+test('the catalog: a gallery saved, by product and photos (FC 100 F2 · catalog)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await mockCatalogApi(page);
+  await openArea(page, '/cuenta/catalogo/productos/');
+  await page.getByRole('button', { name: 'Galería: Tenis trail E2E' }).click();
+  await page.getByRole('button', { name: 'Agregar foto' }).click();
+  await page.getByLabel('Elige una foto (JPG, PNG o WebP)').setInputFiles({
+    name: 'foto.png',
+    mimeType: 'image/png',
+    buffer: solidPng(40, 20),
+  });
+  await expect(
+    page.getByText('Vista previa del recorte cuadrado')
+  ).toBeVisible();
+  await page.getByLabel('Tamaño de la foto').selectOption('600');
+  await page.getByRole('button', { name: 'Usar esta foto' }).click();
+  await expect(page.locator('ol img')).toHaveCount(1);
+  await page.getByLabel('Texto alternativo en español').fill('Tenis de frente');
+  await page.getByRole('button', { name: 'Guardar galería' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    /^Listo\. La galería de .+ quedó guardada \(fotos: 1\)\.$/
+  );
+});
+
+test('the prices: a coupon saved, by its code (FC 100 F1 · prices)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, '/cuenta/promociones/');
+  const main = page.getByRole('main');
+  await main.getByRole('tab', { name: 'Cupones' }).click();
+  await main.getByRole('button', { name: 'Nuevo cupón' }).click();
+  await main.getByLabel('Código del cupón').fill('bienvenida10');
+  await main.getByLabel('Valor del descuento').fill('10');
+  await main
+    .getByLabel('Inicio de vigencia (hora de México)')
+    .fill('2026-12-05T00:00');
+  await main
+    .getByLabel('Fin de vigencia (hora de México)')
+    .fill('2026-12-31T23:59');
+  await main.getByRole('button', { name: 'Guardar' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. El cupón BIENVENIDA10 quedó guardado.'
+  );
+});
+
+test('the counter: the till opened and a sale charged, by amount and folio (FC 100 F1 · counter)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, '/cuenta/pos/');
+  const open = page.getByRole('form', { name: 'Abrir la caja' });
+  await open.getByLabel('Fondo inicial (MXN)').fill('500');
+  await open.getByRole('button', { name: 'Abrir turno' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    /^Listo\. El turno quedó abierto con .+ en caja\.$/
+  );
+  await page
+    .getByRole('form', { name: 'Buscar producto' })
+    .getByRole('button', { name: 'Buscar' })
+    .click();
+  await page.getByRole('button', { name: 'Agregar: E2E-0001' }).click();
+  const charge = page.getByRole('form', { name: 'Cobrar' });
+  await charge.getByLabel('Recibido (MXN)').fill('1200');
+  await charge.getByRole('button', { name: 'Registrar venta' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    /La venta YEK-2026-E2E00001 quedó registrada/
+  );
+});
+
+test('the campaigns: a draft saved, by its name (FC 100 F2 · campaigns)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await openArea(page, '/cuenta/campanas/');
+  const main = page.getByRole('main');
+  await main.getByLabel('Nombre interno').fill('Temporada de montaña');
+  await main.getByLabel('Asunto (español)').fill('Nuevas mochilas');
+  await main
+    .getByLabel('Mensaje (español)')
+    .fill('Ya llegó la nueva colección de mochilas ligeras.');
+  await main.getByLabel('Asunto (inglés)').fill('New backpacks');
+  await main
+    .getByLabel('Mensaje (inglés)')
+    .fill('Our new lightweight daypack collection is here.');
+  await main.getByRole('button', { name: 'Guardar borrador' }).click();
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. El borrador Temporada de montaña quedó guardado.'
+  );
+});
+
+test('the privacy: the copy of the data, by its file (FC 100 F2 · privacy)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'buyer' });
+  await openArea(page, '/cuenta/privacidad/');
+  const waiting = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Descargar mis datos personales' })
+    .click();
+  await waiting;
+  await checkAndClose(
+    page,
+    'success',
+    'Listo. Tus datos personales se descargaron en yekora-datos-personales.json.'
   );
 });

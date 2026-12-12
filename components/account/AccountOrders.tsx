@@ -288,8 +288,10 @@ function OrderFacts({
         </a>
       )}
       <h3 className="mt-4 text-lg font-semibold">{orders.lines}</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[30rem] text-left text-sm">
+      {/* Four short columns fit a phone when the cells wrap: nothing scrolls sideways, so no
+          region is left that a keyboard could not reach (axe scrollable-region-focusable). */}
+      <div>
+        <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-petroleo/20">
               <th scope="col" className="py-2 pr-4">
@@ -309,7 +311,7 @@ function OrderFacts({
           <tbody>
             {order.lines.map((line) => (
               <tr key={line.sku} className="border-b border-petroleo/10">
-                <td className="py-2 pr-4 font-mono">{line.sku}</td>
+                <td className="py-2 pr-4 font-mono break-all">{line.sku}</td>
                 <td className="py-2 pr-4 text-right">{line.quantity}</td>
                 <td className="py-2 pr-4 text-right">
                   {money(line.unitPriceMxnCents)}
