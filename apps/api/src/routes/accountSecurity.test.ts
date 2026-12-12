@@ -718,9 +718,11 @@ describe('the recovery by the owner (FC 079 T1.5, T2.7)', () => {
     expect(store.totp.get(ANA)?.enabled).toBe(1);
     expect(store.mails).toEqual(['TOTP_RECOVERED']);
     expect(store.audit).toContain('CUSTOMER_2FA_RESET_BY_OWNER');
-    expect(JSON.stringify([...store.keys.values()])).not.toContain(
-      codeNow(owner)
+    // The hex digest may hold any six digits by chance; it cannot carry the code.
+    const kept = [...store.keys.values()].map((row) =>
+      Object.entries(row).filter(([field]) => field !== 'request_hash')
     );
+    expect(JSON.stringify(kept)).not.toContain(codeNow(owner));
     const again = await recover();
     expect(again.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
     expect(store.mails).toHaveLength(1);
