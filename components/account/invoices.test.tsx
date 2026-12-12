@@ -75,6 +75,13 @@ const submit = (name: string) =>
 const click = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name }));
 
+/** Closes the notice that says `text` with its own button, and checks it is gone. */
+function dismiss(text: string) {
+  const notice = screen.getByText(text).closest('[data-notice]') as HTMLElement;
+  fireEvent.click(within(notice).getByRole('button', { name: fiscal.dismiss }));
+  expect(screen.queryByText(text)).toBeNull();
+}
+
 function fillFiscal(inside?: HTMLElement) {
   type(fiscal.fields.rfc.label, 'xaxx010101000', inside);
   type(fiscal.fields.legalName.label, 'la rosa', inside);
@@ -103,6 +110,7 @@ describe('«Datos para factura»', () => {
     await screen.findByRole('form', { name: fiscal.title });
     submit(fiscal.title);
     expect(screen.getByText(fiscal.errors.INVALID_RFC_REJECT)).toBeTruthy();
+    dismiss(fiscal.errors.INVALID_RFC_REJECT);
     expect(api.save).not.toHaveBeenCalled();
     fillFiscal();
     api.save.mockResolvedValueOnce(no('SERVICE_UNAVAILABLE'));
@@ -172,6 +180,7 @@ describe('the invoice on the order page', () => {
     type(fiscal.fields.email.label, 'no');
     submit(fiscal.ask);
     expect(screen.getByText(fiscal.invalidEmail)).toBeTruthy();
+    dismiss(fiscal.invalidEmail);
     type(fiscal.fields.email.label, ' ana@example.test ');
     api.ask.mockResolvedValueOnce(no('FISCAL_DEADLINE_EXPIRED_REJECT'));
     submit(fiscal.ask);
@@ -181,7 +190,11 @@ describe('the invoice on the order page', () => {
     api.ask.mockResolvedValue(ok({ id: 1, status: 'PENDING' as const }));
     submit(fiscal.ask);
     expect(await screen.findByText(fiscal.states.PENDING)).toBeTruthy();
-    expect(screen.getByText(fiscal.requested)).toBeTruthy();
+    expect(
+      screen.getByText(
+        fill(fiscal.requested, { number: NUMBER, email: 'ana@example.test' })
+      )
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: fiscal.ask })).toBeNull();
     expect(api.ask).toHaveBeenLastCalledWith(NUMBER, {
       rfc: PROFILE.rfc,
@@ -282,6 +295,7 @@ describe('the queue of the staff', () => {
     expect(screen.getByText('$1,000.00 MXN')).toBeTruthy();
     fireEvent.submit(upload);
     expect(screen.getByText(t.chooseBoth)).toBeTruthy();
+    dismiss(t.chooseBoth);
     pick(t.fields.pdf.label, file('f.pdf', '%PDF-', 3_000_000));
     pick(t.fields.xml.label, file('f.xml', '<x/>'));
     fireEvent.submit(upload);
@@ -297,7 +311,9 @@ describe('the queue of the staff', () => {
     );
     fireEvent.submit(upload);
     expect(
-      await screen.findByText('Factura registrada y enviada. Folio FOLIO.')
+      await screen.findByText(
+        `Listo. La factura del pedido ${NUMBER} quedó registrada y enviada. Folio fiscal FOLIO.`
+      )
     ).toBeTruthy();
     expect(api.upload).toHaveBeenLastCalledWith(7, {
       pdfBase64: btoa('%PDF-'),
@@ -324,15 +340,19 @@ describe('the queue of the staff', () => {
     type(t.fields.reason.label, 'no');
     submit(name);
     expect(screen.getByText(t.shortReason)).toBeTruthy();
+    dismiss(t.shortReason);
     type(t.fields.reason.label, 'El RFC no corresponde');
     api.close.mockResolvedValueOnce(no('INVOICE_REQUEST_NOT_PENDING'));
     submit(name);
     expect(
       await screen.findByText(fiscal.errors.INVOICE_REQUEST_NOT_PENDING)
     ).toBeTruthy();
+    dismiss(fiscal.errors.INVOICE_REQUEST_NOT_PENDING);
     api.close.mockResolvedValue(ok({ id: 7, status: 'REJECTED' as const }));
     submit(name);
-    expect(await screen.findByText(t.close.reject.done)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.close.reject.done, { number: NUMBER }))
+    ).toBeTruthy();
     expect(api.close).toHaveBeenLastCalledWith(
       7,
       'reject',
@@ -353,7 +373,9 @@ describe('the queue of the staff', () => {
     type(t.fields.reason.label, 'Datos equivocados');
     api.close.mockResolvedValue(ok({ id: 7, status: 'CANCELLED' as const }));
     submit(name);
-    expect(await screen.findByText(t.close.cancel.done)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(t.close.cancel.done, { number: NUMBER }))
+    ).toBeTruthy();
     cleanup();
     api.list.mockResolvedValue(
       page([ITEM, { ...ITEM, id: 8, status: 'COMPLETED' }])
@@ -416,6 +438,7 @@ describe('the queue of the staff', () => {
     const form = screen.getByRole('form', { name: t.askForBuyer });
     submit(t.askForBuyer);
     expect(screen.getByText(fiscal.errors.INVALID_RFC_REJECT)).toBeTruthy();
+    dismiss(fiscal.errors.INVALID_RFC_REJECT);
     fillFiscal(form);
     type(t.fields.orderNumber.label, ` ${NUMBER.toLowerCase()} `);
     type(fiscal.fields.email.label, ' ana@example.test ', form);
@@ -426,7 +449,11 @@ describe('the queue of the staff', () => {
     ).toBeTruthy();
     api.askFor.mockResolvedValue(ok({ id: 9, status: 'PENDING' as const }));
     submit(t.askForBuyer);
-    expect(await screen.findByText(fiscal.requested)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        fill(fiscal.requested, { number: NUMBER, email: 'ana@example.test' })
+      )
+    ).toBeTruthy();
     expect(api.askFor).toHaveBeenLastCalledWith(
       expect.objectContaining({
         orderNumber: NUMBER,

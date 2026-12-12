@@ -30,6 +30,7 @@ import {
   readMaintenance,
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { useKeyedWrite } from './consoleParts';
 
@@ -122,7 +123,14 @@ export function AccountMaintenancePanel({
         {texts.title}
       </h3>
       <p className="max-w-2xl text-petroleo/80">{texts.intro}</p>
-      {done !== null && <output className="block">{done}</output>}
+      {done !== null && (
+        <ActionNotice
+          tone="success"
+          message={done}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setDone(null)}
+        />
+      )}
       {phase.kind === 'loading' && <output>{texts.loading}</output>}
       {phase.kind === 'failed' && (
         <p role="alert">
@@ -156,7 +164,15 @@ export function AccountMaintenancePanel({
               texts={texts}
               exampleLabel={exampleLabel}
               describe={describe}
-              onDone={(data) => changed(data, texts.enabled)}
+              onDone={(data) =>
+                changed(
+                  data,
+                  fill(texts.enabled, {
+                    // An open window always carries its end.
+                    time: hourOf(data.endsAt as string, locale),
+                  })
+                )
+              }
             />
           )}
         </>
@@ -212,24 +228,33 @@ function StateCard({
   );
 }
 
-/** A form of the tab: its title, its error and its button. */
+/**
+ * A form of the tab: its title, what it does while it is sent, its error and its button
+ * (FC 100 F1).
+ */
 function ToggleForm({
   title,
-  error,
-  busy,
+  sender,
+  dismissLabel,
   action,
   pending,
+  working,
   onSubmit,
   children,
 }: Readonly<{
   title: string;
-  error: string | null;
-  busy: boolean;
+  sender: Pick<
+    ReturnType<typeof useKeyedWrite<OperationsFailure>>,
+    'busy' | 'error' | 'dismiss'
+  >;
+  dismissLabel: string;
   action: string;
   pending: string;
+  working: string;
   onSubmit: () => void;
   children: ReactNode;
 }>) {
+  const { busy, error } = sender;
   return (
     <form
       noValidate
@@ -241,7 +266,22 @@ function ToggleForm({
       className="flex max-w-xl flex-col gap-3 rounded-xl border border-petroleo/30 p-4"
     >
       <h4 className="font-semibold">{title}</h4>
-      {error !== null && <p role="alert">{error}</p>}
+      {busy && (
+        <ActionNotice
+          tone="pending"
+          message={working}
+          dismissLabel={dismissLabel}
+          onDismiss={sender.dismiss}
+        />
+      )}
+      {error !== null && (
+        <ActionNotice
+          tone="error"
+          message={error}
+          dismissLabel={dismissLabel}
+          onDismiss={sender.dismiss}
+        />
+      )}
       {children}
       <button type="submit" disabled={busy} className={ACTION}>
         {busy ? pending : action}
@@ -380,10 +420,11 @@ function EnableForm({
   return (
     <ToggleForm
       title={texts.enableTitle}
-      error={sender.error}
-      busy={sender.busy}
+      sender={sender}
+      dismissLabel={texts.dismiss}
       action={texts.enable}
       pending={texts.enabling}
+      working={fill(texts.enablingNotice, { minutes: minutes.trim() })}
       onSubmit={() => void submit()}
     >
       {text('reason', 300)}
@@ -454,10 +495,11 @@ function DisableForm({
   return (
     <ToggleForm
       title={texts.disableTitle}
-      error={sender.error}
-      busy={sender.busy}
+      sender={sender}
+      dismissLabel={texts.dismiss}
       action={texts.disable}
       pending={texts.disabling}
+      working={texts.disablingNotice}
       onSubmit={() => void submit()}
     >
       <p>{texts.disableHint}</p>

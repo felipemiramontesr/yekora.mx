@@ -55,6 +55,7 @@ import {
 import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { sessionRequest } from '@/lib/api/http';
+import { fill } from '@/lib/catalog/format';
 import { z } from 'zod';
 import { AccountView } from '../views/AccountView';
 import { AccountApp } from './AccountApp';
@@ -1150,7 +1151,9 @@ describe('account area · tracking and fulfillment of an order (FC 068 F1, T2.3)
     fireEvent.click(await screen.findByRole('button', { name: cancel.button }));
     fireEvent.click(screen.getByRole('button', { name: cancel.confirm }));
     await waitFor(() => expect(api.readOrder).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(cancel.done)).toBeTruthy();
+    expect(
+      await screen.findByText(fill(cancel.done, { number: ORDER }))
+    ).toBeTruthy();
   });
 
   it('gives a manager with returns:prepare the resolution of a review, and re-reads the order (FC 086 F2)', async () => {
@@ -2523,7 +2526,9 @@ describe('returns in the area (FC 073)', () => {
     fireEvent.submit(
       screen.getByRole('form', { name: account.returnRequest.title })
     );
-    await screen.findByText(account.returnRequest.sent);
+    await screen.findByText(
+      fill(account.returnRequest.sent, { number: ORDER })
+    );
     await waitFor(() => expect(api.readOrder).toHaveBeenCalledTimes(2));
   });
 

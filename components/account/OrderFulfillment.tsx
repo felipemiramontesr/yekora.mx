@@ -10,13 +10,11 @@ import {
   shipOrder,
 } from '@/lib/api/fulfillmentClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 
 /** `account.fulfillment` texts. */
 export type FulfillmentTexts = Messages['account']['fulfillment'];
-
-/** What the panel says after an action. */
-export type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /**
  * The message of a refusal: the panel names each code; anything else is generic.
@@ -44,7 +42,8 @@ export const BUTTON =
  * order in a status the step does not admit. A paid order can be prepared or shipped, one being
  * prepared can be shipped (with its carrier, its tracking number and, if there is one, the link
  * to follow it), and a shipped one can be marked as delivered. Each step tells the buyer by
- * e-mail, except the delivery.
+ * e-mail, except the delivery. While a step runs the panel says which order it is saving; once
+ * the API applied it, it names the order and the status it reached (FC 100 F1).
  *
  * @param order - The order as loaded, for its status.
  * @param texts - `account.fulfillment` texts.
@@ -70,7 +69,8 @@ export function OrderFulfillment({
   const [trackingNumber, setTrackingNumber] = useState('');
   const [trackingUrl, setTrackingUrl] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
+  const number = { number: order.orderNumber };
   // A paid order keeps `status` PAID while it is being fulfilled: its step is `fulfillment`.
   const step = order.fulfillment ?? null;
   const paid = order.status === 'PAID';
@@ -83,15 +83,17 @@ export function OrderFulfillment({
     step: () => ReturnType<typeof prepareOrder>
   ): Promise<void> {
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(texts.saving, number) });
     const result = await step();
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setNote({
-      kind: 'ok',
+      tone: 'success',
       text: fill(texts.done, {
+        ...number,
         status: statuses[result.data.fulfillment],
       }),
     });
@@ -118,11 +120,12 @@ export function OrderFulfillment({
       <h3 className="text-lg font-semibold">{texts.title}</h3>
       <p className="text-sm text-petroleo/80">{texts.intro}</p>
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
       )}
       {!canShip && !canDeliver && <p>{texts.noActions}</p>}
       {canPrepare && (

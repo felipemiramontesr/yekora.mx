@@ -5,13 +5,9 @@ import type { ResolveReviewRequest } from '@/lib/account/fulfillmentTypes';
 import type { OrderDetail } from '@/lib/account/orderTypes';
 import { resolveOrderReview } from '@/lib/api/fulfillmentClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
-import {
-  BUTTON,
-  failureText,
-  type FulfillmentTexts,
-  type Note,
-} from './OrderFulfillment';
+import { BUTTON, failureText, type FulfillmentTexts } from './OrderFulfillment';
 
 /** The two ways an operator settles a review. */
 type Resolution = ResolveReviewRequest['resolution'];
@@ -33,7 +29,8 @@ function freshKeys(): Record<Resolution, string> {
  * approves it as paid (stock leaves, the buyer is told) or, with `returns:prepare` too, prepares
  * its refund for a second operator to confirm in Returns (four eyes). Both decisions need a short
  * note for the audit trail. Each decision keeps its key until it applies, so a retry after a
- * failure can never apply it twice.
+ * failure can never apply it twice. The panel says which order it is deciding while the request
+ * runs and names the order once the decision applied (FC 100 F1).
  *
  * @param order - The order as loaded: the block shows only while it is NEEDS_REVIEW.
  * @param texts - `account.fulfillment` texts (`review` and the shared `errors`).
@@ -57,12 +54,14 @@ export function OrderReviewResolution({
   const base = useId();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<Resolution | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [keys, setKeys] = useState(freshKeys);
-  if (order.status !== 'NEEDS_REVIEW' && note?.kind !== 'ok') return null;
+  if (order.status !== 'NEEDS_REVIEW' && note?.tone !== 'success') return null;
+  const number = { number: order.orderNumber };
 
   async function decide(resolution: Resolution): Promise<void> {
     setBusy(resolution);
+    setNote({ tone: 'pending', text: fill(texts.review.saving, number) });
     const result = await resolveOrderReview(
       order.orderNumber,
       { resolution, note: text.trim() },
@@ -70,16 +69,19 @@ export function OrderReviewResolution({
     );
     setBusy(null);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setKeys(freshKeys());
     setNote({
-      kind: 'ok',
+      tone: 'success',
       text:
         result.data.status === 'PAID'
-          ? texts.review.donePaid
-          : fill(texts.review.doneRefundPrepared, { id: result.data.returnId }),
+          ? fill(texts.review.donePaid, number)
+          : fill(texts.review.doneRefundPrepared, {
+              ...number,
+              id: result.data.returnId,
+            }),
     });
     onDone();
   }
@@ -94,11 +96,12 @@ export function OrderReviewResolution({
       <h3 className="text-lg font-semibold">{texts.review.title}</h3>
       <p className="text-sm text-petroleo/80">{texts.review.intro}</p>
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
       )}
       {open && (
         <>

@@ -32,6 +32,7 @@ import {
   type Promotion,
 } from '@/lib/account/pricingTypes';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import {
@@ -41,7 +42,7 @@ import {
   useListPage,
 } from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
-import { FIELD, type Note } from './usersShared';
+import { FIELD } from './usersShared';
 
 /** The words of the console (`account.pricing`). */
 type PricingTexts = Messages['account']['pricing'];
@@ -145,6 +146,42 @@ function WindowFields({
   );
 }
 
+/**
+ * What a form says while it is sent, and its refusal (FC 100 F1).
+ *
+ * @param write - The form's write: whether it waits, its error and how to close it.
+ * @param texts - `account.pricing` texts.
+ * @param working - What is being saved, by name.
+ */
+function FormNotice({
+  write,
+  texts,
+  working,
+}: Readonly<{
+  write: Pick<ReturnType<typeof useWrite>, 'busy' | 'error' | 'dismiss'>;
+  texts: PricingTexts;
+  working: string;
+}>) {
+  if (write.busy) {
+    return (
+      <ActionNotice
+        tone="pending"
+        message={working}
+        dismissLabel={texts.dismiss}
+        onDismiss={write.dismiss}
+      />
+    );
+  }
+  return write.error ? (
+    <ActionNotice
+      tone="error"
+      message={write.error}
+      dismissLabel={texts.dismiss}
+      onDismiss={write.dismiss}
+    />
+  ) : null;
+}
+
 /** The buttons of a form: save (busy while it waits) and cancel. */
 function FormButtons({
   texts,
@@ -198,10 +235,10 @@ function PromotionForm({
 }: Readonly<{
   words: Words;
   current: Promotion | null;
-  onSaved: () => void;
+  onSaved: (text: string) => void;
   onCancel: () => void;
 }>) {
-  const { texts } = words;
+  const { texts, locale } = words;
   const write = useWrite(texts);
   const [sku, setSku] = useState(current?.sku ?? '');
   const [price, setPrice] = useState(
@@ -228,11 +265,15 @@ function PromotionForm({
       startsAt: startsAt as string,
       endsAt: endsAt as string,
     };
+    const done = fill(texts.promoSaved, {
+      sku: sku.trim(),
+      price: formatMoney(terms.promoPriceMxnCents, 'MXN', locale),
+    });
     if (current !== null) {
       const saved = await write.send((key) =>
         patchPromotion(current.id, terms, key)
       );
-      if (saved !== null) onSaved();
+      if (saved !== null) onSaved(done);
       return;
     }
     const productId = await productIdOf(sku.trim());
@@ -243,7 +284,7 @@ function PromotionForm({
     const saved = await write.send((key) =>
       createPromotion({ productId, ...terms }, key)
     );
-    if (saved !== null) onSaved();
+    if (saved !== null) onSaved(done);
   }
 
   return (
@@ -253,11 +294,11 @@ function PromotionForm({
       onSubmit={(event) => void submit(event)}
       className="flex max-w-md flex-col gap-4"
     >
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <FormNotice
+        write={write}
+        texts={texts}
+        working={fill(texts.promoSaving, { sku: sku.trim() })}
+      />
       <Guided words={words} name="sku">
         {(control) => (
           <input
@@ -338,7 +379,7 @@ function CouponForm({
 }: Readonly<{
   words: Words;
   current: Coupon | null;
-  onSaved: () => void;
+  onSaved: (text: string) => void;
   onCancel: () => void;
 }>) {
   const { texts } = words;
@@ -374,7 +415,7 @@ function CouponForm({
         ? createCoupon({ code, ...body }, key)
         : patchCoupon(current.id, body, key)
     );
-    if (saved !== null) onSaved();
+    if (saved !== null) onSaved(fill(texts.couponSaved, { code }));
   }
 
   const text = (
@@ -402,11 +443,11 @@ function CouponForm({
       onSubmit={(event) => void submit(event)}
       className="flex max-w-md flex-col gap-4"
     >
-      {write.error && (
-        <p role="alert" className="text-red-800">
-          {write.error}
-        </p>
-      )}
+      <FormNotice
+        write={write}
+        texts={texts}
+        working={fill(texts.couponSaving, { code })}
+      />
       <Guided words={words} name="code">
         {(control) => (
           <input
@@ -469,21 +510,23 @@ function Fact({ name, value }: Readonly<{ name: string; value: ReactNode }>) {
   );
 }
 
-/** Retires or reactivates an offer or a coupon, then reloads its list. */
+/** Retires or reactivates an offer or a coupon, then reloads its list naming what changed. */
 function ActiveToggle({
   texts,
   active,
+  done,
   toggle,
   onDone,
 }: Readonly<{
   texts: PricingTexts;
   active: boolean;
+  done: string;
   toggle: (
     key: string
   ) => Promise<
     { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
   >;
-  onDone: (note: Note) => void;
+  onDone: (note: NoticeState) => void;
 }>) {
   const write = useWrite(texts);
   return (
@@ -494,18 +537,14 @@ function ActiveToggle({
         aria-busy={write.busy}
         onClick={() =>
           void write.send(toggle).then((saved) => {
-            if (saved !== null) onDone({ kind: 'ok', text: texts.saved });
+            if (saved !== null) onDone({ tone: 'success', text: done });
           })
         }
         className={SECTION_LINK}
       >
         {active ? texts.retire : texts.reactivate}
       </button>
-      {write.error && (
-        <span role="alert" className="text-red-800">
-          {write.error}
-        </span>
-      )}
+      <FormNotice write={write} texts={texts} working={texts.toggling} />
     </>
   );
 }
@@ -526,7 +565,7 @@ function useTab<Row>(
 ) {
   const [activeOnly, setActiveOnly] = useState(false);
   const [editing, setEditing] = useState<Editing<Row>>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const stack = useCursorStack();
   const list = useListPage<Row, PricingFailure>(
     (cursor) =>
@@ -550,7 +589,8 @@ function useTab<Row>(
       stack.reset();
       setActiveOnly(next);
     },
-    done: (next: Note) => {
+    dismiss: () => setNote(null),
+    done: (next: NoticeState) => {
       setEditing(null);
       setNote(next);
       list.reload();
@@ -562,19 +602,21 @@ function useTab<Row>(
 function RowActions({
   texts,
   active,
+  done,
   onEdit,
   toggle,
   onDone,
 }: Readonly<{
   texts: PricingTexts;
   active: boolean;
+  done: string;
   onEdit: () => void;
   toggle: (
     key: string
   ) => Promise<
     { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
   >;
-  onDone: (note: Note) => void;
+  onDone: (note: NoticeState) => void;
 }>) {
   return (
     <span className="flex flex-wrap gap-3">
@@ -584,6 +626,7 @@ function RowActions({
       <ActiveToggle
         texts={texts}
         active={active}
+        done={done}
         toggle={toggle}
         onDone={onDone}
       />
@@ -603,6 +646,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
   empty,
   Facts,
   toggle,
+  toggled,
 }: Readonly<{
   words: Words;
   tab: ReturnType<typeof useTab<Row>>;
@@ -616,13 +660,20 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
   ) => Promise<
     { ok: true; data: unknown } | { ok: false; reason: PricingFailure }
   >;
+  /** What to say once a row was retired or reactivated, by name. */
+  toggled: (row: Row) => string;
 }>) {
   const { texts } = words;
   return (
     <section className="flex flex-col gap-4">
-      <output aria-live="polite" className="block">
-        {tab.note?.text}
-      </output>
+      {tab.note && (
+        <ActionNotice
+          tone={tab.note.tone}
+          message={tab.note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={tab.dismiss}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2">
           <input
@@ -657,6 +708,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
               <RowActions
                 texts={texts}
                 active={row.isActive}
+                done={toggled(row)}
                 onEdit={() => tab.edit(row)}
                 toggle={(key) => toggle(row, key)}
                 onDone={tab.done}
@@ -755,7 +807,7 @@ function PromotionsTab({
       <PromotionForm
         words={words}
         current={tab.editing.row}
-        onSaved={() => tab.done({ kind: 'ok', text: texts.saved })}
+        onSaved={(text) => tab.done({ tone: 'success', text })}
         onCancel={tab.close}
       />
     );
@@ -765,6 +817,11 @@ function PromotionsTab({
       words={words}
       tab={tab}
       canWrite={canWrite}
+      toggled={(row) =>
+        fill(row.isActive ? texts.promoRetired : texts.promoReactivated, {
+          sku: row.sku,
+        })
+      }
       newLabel={texts.newPromo}
       empty={texts.emptyPromos}
       toggle={(row, key) =>
@@ -788,7 +845,7 @@ function CouponsTab({
       <CouponForm
         words={words}
         current={tab.editing.row}
-        onSaved={() => tab.done({ kind: 'ok', text: texts.saved })}
+        onSaved={(text) => tab.done({ tone: 'success', text })}
         onCancel={tab.close}
       />
     );
@@ -798,6 +855,11 @@ function CouponsTab({
       words={words}
       tab={tab}
       canWrite={canWrite}
+      toggled={(row) =>
+        fill(row.isActive ? texts.couponRetired : texts.couponReactivated, {
+          code: row.code,
+        })
+      }
       newLabel={texts.newCoupon}
       empty={texts.emptyCoupons}
       toggle={(row, key) =>

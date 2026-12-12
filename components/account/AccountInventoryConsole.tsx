@@ -22,11 +22,12 @@ import {
   type StockRow,
 } from '@/lib/account/inventoryTypes';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { ListState, RecordTable, useListPage } from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
-import { FIELD, type Note } from './usersShared';
+import { FIELD } from './usersShared';
 
 /** The words of the console (`account.inventory`). */
 type InventoryTexts = Messages['account']['inventory'];
@@ -94,6 +95,8 @@ function quantityWords(texts: InventoryTexts, type: ManualMovementType) {
  * The form of one movement of one product, the one of the row it was opened from (FC 084). The
  * key of idempotency is kept only to send again exactly what got no answer, so a movement already
  * recorded is not recorded twice; any answer, or any edit, starts a new request.
+ * While it is sent the form names the product; once recorded, the list names it with its new
+ * balance (FC 100 F1).
  */
 function MovementForm({
   words,
@@ -111,7 +114,7 @@ function MovementForm({
   const [type, setType] = useState<ManualMovementType>('STOCK_IN');
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
   const unanswered = useRef<string | null>(null);
 
@@ -127,8 +130,11 @@ function MovementForm({
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
     setBusy(true);
+    setNotice({
+      tone: 'pending',
+      text: fill(texts.form.recording, { sku: product.sku }),
+    });
     const key = unanswered.current ?? crypto.randomUUID();
     const result = await recordMovement(
       {
@@ -146,9 +152,14 @@ function MovementForm({
       (result.reason === 'offline' || result.reason === 'timeout');
     unanswered.current = lost ? key : null;
     if (result.ok) {
-      onRecorded(fill(texts.form.success, { after: result.data.stockAfter }));
+      onRecorded(
+        fill(texts.form.success, {
+          sku: product.sku,
+          after: result.data.stockAfter,
+        })
+      );
     } else {
-      setError(failureText(texts, result.reason));
+      setNotice({ tone: 'error', text: failureText(texts, result.reason) });
     }
   }
 
@@ -174,10 +185,13 @@ function MovementForm({
           available: product.stock - product.reservedStock,
         })}
       </p>
-      {error && (
-        <p role="alert" className="text-red-800">
-          {error}
-        </p>
+      {notice && (
+        <ActionNotice
+          tone={notice.tone}
+          message={notice.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNotice(null)}
+        />
       )}
       <form
         noValidate
@@ -311,7 +325,7 @@ function StockTab({
   const base = useId();
   const [filters, setFilters] = useState({ q: '', lowStockOnly: false });
   const [chosen, setChosen] = useState<StockRow | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const stack = useCursorStack();
   const list = useListPage<StockRow, InventoryFailure>(
     (cursor) => listStock({ ...filters, cursor }),
@@ -345,7 +359,7 @@ function StockTab({
         onBack={() => setChosen(null)}
         onRecorded={(message) => {
           setChosen(null);
-          setNote({ kind: 'ok', text: message });
+          setNote({ tone: 'success', text: message });
           list.reload();
         }}
       />
@@ -354,9 +368,14 @@ function StockTab({
 
   return (
     <section className="flex flex-col gap-4">
-      <output aria-live="polite" className="block">
-        {note?.text}
-      </output>
+      {note && (
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
+      )}
       <form onSubmit={apply} className="flex max-w-md flex-col gap-3">
         <Field
           id={`${base}-q`}

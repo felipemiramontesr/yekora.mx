@@ -41,7 +41,7 @@ export function AccountFiscalProfile({
         setForm({ ...saved, cfdiUse: defaultCfdiUse });
       } else if (result.reason !== 'FISCAL_PROFILE_NOT_FOUND') {
         setNote({
-          kind: 'error',
+          tone: 'error',
           text: invoiceFailureText(texts, result.reason),
         });
       }
@@ -57,11 +57,12 @@ export function AccountFiscalProfile({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ kind: 'error', text: texts.errors[verdict] });
+      setNote({ tone: 'error', text: texts.errors[verdict] });
       return;
     }
     const { cfdiUse, ...data } = values;
     setBusy(true);
+    setNote({ tone: 'pending', text: texts.saving });
     const result = await saveFiscalProfile({
       ...data,
       defaultCfdiUse: cfdiUse,
@@ -69,8 +70,8 @@ export function AccountFiscalProfile({
     setBusy(false);
     setNote(
       result.ok
-        ? { kind: 'ok', text: texts.saved }
-        : { kind: 'error', text: invoiceFailureText(texts, result.reason) }
+        ? { tone: 'success', text: texts.saved }
+        : { tone: 'error', text: invoiceFailureText(texts, result.reason) }
     );
   }
 
@@ -98,7 +99,11 @@ export function AccountFiscalProfile({
           </button>
         </form>
       )}
-      <NoteLine note={note} />
+      <NoteLine
+        note={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </section>
   );
 }

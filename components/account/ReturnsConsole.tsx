@@ -12,6 +12,7 @@ import {
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
@@ -25,9 +26,6 @@ const STAGES = ['REQUESTED', 'PREPARED', 'REFUNDING', 'REFUNDED'] as const;
 
 /** The reasons of a return, in the order the lists offer them. */
 const REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
-
-/** What the board says after an action, or about the list. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** What loading the board gave. */
 type Load =
@@ -98,38 +96,54 @@ function ReturnCard({
   const [reference, setReference] = useState('');
   const [refundMethod, setRefundMethod] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
+  const number = { number: item.orderNumber };
   const actions = boardActionsOf(item.status, grants);
   const cents = centsOf(amount);
   const confirmLabel =
     actions.confirm === 'retry' ? texts.retry : texts.confirm;
   const stepLabel = actions.prepare ? texts.prepare : confirmLabel;
 
-  /** Runs one step: it says how it went and, when it applied, hands the request back. */
+  /**
+   * Runs one step: it says which order it works on while it runs, then how it went and, when it
+   * applied, hands the request back. The confirmation names the amount the API recorded and stays
+   * until it is closed, since it is money (FC 100 F1).
+   */
   async function run(
     step: () => ReturnType<typeof prepareReturn>,
+    working: string,
     done: string
   ): Promise<void> {
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(working, number) });
     const result = await step();
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setForm(null);
-    setNote({ kind: 'ok', text: fill(done, { number: item.orderNumber }) });
+    // A prepared or refunded request always carries its amount.
+    const cents = result.data.refundMxnCents as number;
+    setNote({
+      tone: 'success',
+      text: fill(done, {
+        ...number,
+        amount: formatMoney(cents, 'MXN', locale),
+      }),
+    });
     onChanged(result.data);
   }
 
   function prepare(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (cents === null) {
-      setNote({ kind: 'error', text: texts.invalidAmount });
+      setNote({ tone: 'error', text: texts.invalidAmount });
       return;
     }
     void run(
       () => prepareReturn(item.id, { refundMxnCents: cents, restock }),
+      texts.preparing,
       texts.preparedDone
     );
   }
@@ -139,7 +153,7 @@ function ReturnCard({
     const typed = reference.trim();
     const method = REFUND_METHODS.find((name) => name === refundMethod);
     if (item.counter && method === undefined) {
-      setNote({ kind: 'error', text: texts.errors.REFUND_METHOD_REQUIRED });
+      setNote({ tone: 'error', text: texts.errors.REFUND_METHOD_REQUIRED });
       return;
     }
     void run(
@@ -148,6 +162,7 @@ function ReturnCard({
           ...(typed === '' ? {} : { manualReference: typed }),
           ...(item.counter ? { refundMethod: method } : {}),
         }),
+      texts.confirming,
       texts.confirmedDone
     );
   }
@@ -201,11 +216,13 @@ function ReturnCard({
         </p>
       )}
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+          autoDismissMs={null}
+        />
       )}
       {form === null && (actions.prepare || actions.confirm !== null) && (
         <button
@@ -347,7 +364,7 @@ function CounterReturn({
   const [sku, setSku] = useState('');
   const [units, setUnits] = useState('1');
   const [reason, setReason] = useState('');
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -355,24 +372,26 @@ function CounterReturn({
     const why = REASONS.find((name) => name === reason);
     const quantity = Number(units);
     if (why === undefined || !Number.isInteger(quantity) || quantity < 1) {
-      setNote({ kind: 'error', text: texts.counterInvalid });
+      setNote({ tone: 'error', text: texts.counterInvalid });
       return;
     }
+    const number = { number: orderNumber.trim() };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(texts.counterCreating, number) });
     const result = await requestCounterReturn({
-      orderNumber: orderNumber.trim(),
+      orderNumber: number.number,
       items: [{ sku: sku.trim(), quantity }],
       reason: why,
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setOrderNumber('');
     setSku('');
     setReason('');
-    setNote({ kind: 'ok', text: texts.counterDone });
+    setNote({ tone: 'success', text: fill(texts.counterDone, number) });
     onCreated();
   }
 
@@ -397,11 +416,13 @@ function CounterReturn({
   return (
     <div className="flex max-w-md flex-col gap-3">
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+          autoDismissMs={null}
+        />
       )}
       {open ? (
         <form

@@ -105,6 +105,7 @@ function UploadForm({
 }>) {
   const base = useId();
   const { texts, exampleLabel } = shared;
+  const number = { number: item.orderNumber };
   const [pdf, setPdf] = useState<File | null>(null);
   const [xml, setXml] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,26 +114,28 @@ function UploadForm({
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pdf === null || xml === null) {
-      setNote({ kind: 'error', text: texts.chooseBoth });
+      setNote({ tone: 'error', text: texts.chooseBoth });
       return;
     }
     if (pdf.size > MAX_PDF_BYTES || xml.size > MAX_XML_BYTES) {
-      setNote({ kind: 'error', text: texts.tooLarge });
+      setNote({ tone: 'error', text: texts.tooLarge });
       return;
     }
-    setNote(null);
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(texts.uploading, number) });
     const [pdfBase64, xmlBase64] = await Promise.all([
       base64Of(pdf),
       base64Of(xml),
     ]);
     const result = await uploadInvoiceFiles(item.id, { pdfBase64, xmlBase64 });
     setBusy(false);
-    if (result.ok) onDone(fill(texts.uploaded, { uuid: result.data.uuid }));
+    setNote(null);
+    if (result.ok)
+      onDone(fill(texts.uploaded, { ...number, uuid: result.data.uuid }));
     else onFail(result.reason);
   }
 
-  const name = fill(texts.uploadFor, { number: item.orderNumber });
+  const name = fill(texts.uploadFor, number);
   return (
     <form
       noValidate
@@ -157,7 +160,11 @@ function UploadForm({
       <button type="submit" disabled={busy} className={BUTTON}>
         {texts.upload}
       </button>
-      <NoteLine note={note} />
+      <NoteLine
+        note={note}
+        dismissLabel={shared.fiscal.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </form>
   );
 }
@@ -182,17 +189,20 @@ function CloseForm({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const words = texts.close[action];
+  const number = { number: item.orderNumber };
 
   async function send(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (reason.trim().length < 10) {
-      setNote({ kind: 'error', text: texts.shortReason });
+      setNote({ tone: 'error', text: texts.shortReason });
       return;
     }
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(words.working, number) });
     const result = await closeRequest(item.id, action, reason.trim());
     setBusy(false);
-    if (result.ok) onDone(words.done);
+    setNote(null);
+    if (result.ok) onDone(fill(words.done, number));
     else onFail(result.reason);
   }
 
@@ -200,7 +210,7 @@ function CloseForm({
     <form
       noValidate
       onSubmit={(event) => void send(event)}
-      aria-label={fill(words.formFor, { number: item.orderNumber })}
+      aria-label={fill(words.formFor, number)}
       className="flex flex-col gap-3"
     >
       <TextField
@@ -217,7 +227,11 @@ function CloseForm({
       <button type="submit" disabled={busy} className={QUIET}>
         {words.button}
       </button>
-      <NoteLine note={note} />
+      <NoteLine
+        note={note}
+        dismissLabel={shared.fiscal.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </form>
   );
 }
@@ -308,19 +322,24 @@ function StaffRequest({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ kind: 'error', text: fiscal.errors[verdict] });
+      setNote({ tone: 'error', text: fiscal.errors[verdict] });
       return;
     }
+    const asked = {
+      number: orderNumber.trim().toUpperCase(),
+      email: email.trim(),
+    };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(fiscal.sending, asked) });
     const result = await askForBuyer({
       ...values,
-      orderNumber: orderNumber.trim().toUpperCase(),
-      emailForInvoice: email.trim(),
+      orderNumber: asked.number,
+      emailForInvoice: asked.email,
     });
     setBusy(false);
     if (!result.ok) {
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: invoiceFailureText(fiscal, result.reason),
       });
       return;
@@ -330,7 +349,7 @@ function StaffRequest({
     setOrderNumber('');
     setEmail('');
     setForm(EMPTY_FISCAL);
-    onDone(fiscal.requested);
+    onDone(fill(fiscal.requested, asked));
   }
 
   if (!open) {
@@ -379,7 +398,11 @@ function StaffRequest({
       <button type="submit" disabled={busy} className={BUTTON}>
         {fiscal.send}
       </button>
-      <NoteLine note={note} />
+      <NoteLine
+        note={note}
+        dismissLabel={shared.fiscal.dismiss}
+        onDismiss={() => setNote(null)}
+      />
     </form>
   );
 }
@@ -393,7 +416,8 @@ type Load =
 /**
  * «Facturación» (FC 077 F4): the queue of invoice requests. With `invoices:upload` the files of a
  * waiting one are uploaded, or it is rejected, and a completed one is cancelled; with
- * `invoices:request` the staff asks for an order that has no account.
+ * `invoices:request` the staff asks for an order that has no account. Each step says which order
+ * it is working on while it runs, and names the order once the API applied it (FC 100 F1).
  *
  * @param texts - `account.invoicing` texts.
  * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
@@ -442,11 +466,11 @@ export function AccountInvoicesConsole({
   }, [read]);
 
   const done = (text: string) => {
-    setNote({ kind: 'ok', text });
+    setNote({ tone: 'success', text });
     void read();
   };
   const fail = (reason: InvoiceFailure) =>
-    setNote({ kind: 'error', text: invoiceFailureText(fiscal, reason) });
+    setNote({ tone: 'error', text: invoiceFailureText(fiscal, reason) });
 
   function search(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -505,7 +529,14 @@ export function AccountInvoicesConsole({
           {texts.search}
         </button>
       </form>
-      <NoteLine note={note} />
+      {/* The queue is read again after each step, and the item may leave the filtered list: the
+          success stays until it is closed, with the folio to copy. */}
+      <NoteLine
+        note={note}
+        dismissLabel={fiscal.dismiss}
+        onDismiss={() => setNote(null)}
+        keep
+      />
       {load.kind === 'loading' && (
         <output className="block">{fiscal.loading}</output>
       )}

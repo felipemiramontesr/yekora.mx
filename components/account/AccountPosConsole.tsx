@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/posClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { readStoreStatus } from '@/lib/maintenance/status';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 
@@ -30,9 +31,6 @@ export type PosTexts = Messages['account']['pos'];
 
 type Shift = z.infer<typeof posShiftSchema>;
 type Product = z.infer<typeof posProductsSchema>['items'][number];
-
-/** What the screen says after an action. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** One line of the sale being made. */
 interface CartLine {
@@ -62,12 +60,24 @@ function failureText(texts: PosTexts, reason: PosFailure) {
     : texts.errors.unknown;
 }
 
-/** A note as the page shows it. */
-function NoteLine({ note }: Readonly<{ note: Note }>) {
+/**
+ * A notice as the page shows it (FC 100 F1): pending while a step runs, then what the API
+ * answered. At the till every confirmation carries money to check against the drawer, so it stays
+ * until it is closed.
+ */
+function NoteLine({
+  note,
+  texts,
+  onDismiss,
+}: Readonly<{ note: NoticeState; texts: PosTexts; onDismiss: () => void }>) {
   return note ? (
-    <output className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}>
-      {note.text}
-    </output>
+    <ActionNotice
+      tone={note.tone}
+      message={note.text}
+      dismissLabel={texts.dismiss}
+      onDismiss={onDismiss}
+      autoDismissMs={null}
+    />
   ) : null;
 }
 
@@ -106,25 +116,34 @@ function MoneyField({
 /** The till closed: the opening cash starts the shift. */
 function OpenTill({
   texts,
+  locale,
   onOpened,
-}: Readonly<{ texts: PosTexts; onOpened: (shift: Shift) => void }>) {
+}: Readonly<{
+  texts: PosTexts;
+  locale: Locale;
+  onOpened: (shift: Shift) => void;
+}>) {
   const base = useId();
   const [cash, setCash] = useState('');
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const cents = centsOf(cash);
     if (cents === null) {
-      setNote({ kind: 'error', text: texts.invalidAmount });
+      setNote({ tone: 'error', text: texts.invalidAmount });
       return;
     }
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(texts.opening, { amount: formatMoney(cents, 'MXN', locale) }),
+    });
     const result = await openTill(cents);
     setBusy(false);
     if (result.ok) onOpened(result.data);
-    else setNote({ kind: 'error', text: failureText(texts, result.reason) });
+    else setNote({ tone: 'error', text: failureText(texts, result.reason) });
   }
 
   return (
@@ -143,7 +162,7 @@ function OpenTill({
         value={cash}
         onChange={setCash}
       />
-      <NoteLine note={note} />
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <button type="submit" disabled={busy} className={BUTTON}>
         {texts.open}
       </button>
@@ -154,37 +173,51 @@ function OpenTill({
 /** Cash put in or taken out of the drawer. */
 function Movements({
   texts,
+  locale,
   shift,
-}: Readonly<{ texts: PosTexts; shift: Shift }>) {
+}: Readonly<{ texts: PosTexts; locale: Locale; shift: Shift }>) {
   const base = useId();
   const [type, setType] = useState<'IN' | 'OUT'>('OUT');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const cents = centsOf(amount);
     if (cents === null || cents === 0 || reason.trim() === '') {
-      setNote({ kind: 'error', text: texts.invalidMovement });
+      setNote({ tone: 'error', text: texts.invalidMovement });
       return;
     }
+    const amountText = formatMoney(cents, 'MXN', locale);
+    const why = reason.trim();
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(texts.moving, { amount: amountText }),
+    });
     const result = await moveTillCash({
       shiftId: shift.id,
       type,
       amountMxnCents: cents,
-      reason: reason.trim(),
+      reason: why,
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setAmount('');
     setReason('');
-    setNote({ kind: 'ok', text: texts.moved });
+    setNote({
+      tone: 'success',
+      text: fill(texts.moved, {
+        type: type === 'IN' ? texts.movementIn : texts.movementOut,
+        amount: amountText,
+        reason: why,
+      }),
+    });
   }
 
   return (
@@ -233,7 +266,7 @@ function Movements({
           onChange: (event) => setReason(event.target.value),
         }}
       />
-      <NoteLine note={note} />
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <button type="submit" disabled={busy} className={QUIET}>
         {texts.recordMovement}
       </button>
@@ -256,25 +289,26 @@ function CloseTill({
   const base = useId();
   const [counted, setCounted] = useState('');
   const [notes, setNotes] = useState('');
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const cents = centsOf(counted);
     if (cents === null) {
-      setNote({ kind: 'error', text: texts.invalidAmount });
+      setNote({ tone: 'error', text: texts.invalidAmount });
       return;
     }
     const remark = notes.trim();
     setBusy(true);
+    setNote({ tone: 'pending', text: texts.closing });
     const result = await closeTill(shift.id, {
       countedCashMxnCents: cents,
       ...(remark === '' ? {} : { notes: remark }),
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     onClosed(
@@ -314,7 +348,7 @@ function CloseTill({
           onChange: (event) => setNotes(event.target.value),
         }}
       />
-      <NoteLine note={note} />
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <button type="submit" disabled={busy} className={QUIET}>
         {texts.close}
       </button>
@@ -367,12 +401,12 @@ function Receipt({
   orderNumber,
 }: Readonly<{ texts: PosTexts; orderNumber: string }>) {
   const [lines, setLines] = useState<string[] | null>(null);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
 
   async function show() {
     const result = await readReceipt(orderNumber, 80);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setNote(null);
@@ -381,7 +415,7 @@ function Receipt({
 
   return (
     <div className="flex flex-col gap-3">
-      <NoteLine note={note} />
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       {lines === null ? (
         <button type="button" onClick={() => void show()} className={QUIET}>
           {texts.showReceipt}
@@ -414,7 +448,7 @@ function Sale({
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [draft, setDraft] = useState<PaymentDraft>(EMPTY_PAYMENT);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [sold, setSold] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const total = cart.reduce(
@@ -431,7 +465,7 @@ function Sale({
     event.preventDefault();
     const result = await listCounterProducts(search);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setNote(null);
@@ -453,6 +487,10 @@ function Sale({
     event.preventDefault();
     const email = draft.email.trim();
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(texts.chargingNotice, { total: money(total) }),
+    });
     const result = await sell({
       items: cart.map((line) => ({
         sku: line.product.sku,
@@ -463,7 +501,7 @@ function Sale({
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setCart([]);
@@ -471,7 +509,7 @@ function Sale({
     setDraft(EMPTY_PAYMENT);
     setSold(result.data.orderNumber);
     setNote({
-      kind: 'ok',
+      tone: 'success',
       text: fill(texts.sold, {
         number: result.data.orderNumber,
         total: money(result.data.totalMxnCents),
@@ -538,7 +576,7 @@ function Sale({
           </li>
         ))}
       </ul>
-      <NoteLine note={note} />
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       {sold && <Receipt key={sold} texts={texts} orderNumber={sold} />}
       {cart.length > 0 && (
         <form
@@ -629,7 +667,8 @@ function Sale({
  * `pos:shift`, and only as a convenience, since the API refuses everyone else. With the till
  * closed it opens a shift; with it open it sells from the shared stock (cash with its change, or
  * the Banorte terminal with the voucher data), prints the receipt, moves cash in and out and
- * closes with a blind count.
+ * closes with a blind count. Each step says what it does while it runs and, once the API
+ * answered, the amounts it recorded, until the cashier closes the notice (FC 100 F1).
  *
  * @param texts - `account.pos` texts.
  * @param locale - Language of the page, for names and amounts.
@@ -639,14 +678,15 @@ export function AccountPosConsole({
   locale,
 }: Readonly<{ texts: PosTexts; locale: Locale }>) {
   const [shift, setShift] = useState<Shift | null | undefined>(undefined);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   // FC 099 T2.2: during a maintenance window the sale and the return wait; the till goes on.
   const [closedUntil, setClosedUntil] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const result = await readShift();
     if (result.ok) setShift(result.data.shift);
-    else setNote({ kind: 'error', text: failureText(texts, result.reason) });
+    else setFailed(failureText(texts, result.reason));
   }, [texts]);
 
   useEffect(() => {
@@ -679,15 +719,26 @@ export function AccountPosConsole({
           })}
         </output>
       )}
-      <NoteLine note={note} />
-      {shift === undefined && !note && (
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
+      {failed !== null && (
+        <p role="alert" className="text-red-800">
+          {failed}
+        </p>
+      )}
+      {shift === undefined && failed === null && (
         <output className="block">{texts.loading}</output>
       )}
       {shift === null && (
         <OpenTill
           texts={texts}
+          locale={locale}
           onOpened={(opened) => {
-            setNote(null);
+            setNote({
+              tone: 'success',
+              text: fill(texts.opened, {
+                amount: formatMoney(opened.openingCashMxnCents, 'MXN', locale),
+              }),
+            });
             setShift(opened);
           }}
         />
@@ -700,13 +751,13 @@ export function AccountPosConsole({
             })}
           </p>
           <Sale texts={texts} locale={locale} />
-          <Movements texts={texts} shift={shift} />
+          <Movements texts={texts} locale={locale} shift={shift} />
           <CloseTill
             texts={texts}
             locale={locale}
             shift={shift}
             onClosed={(message) => {
-              setNote({ kind: 'ok', text: message });
+              setNote({ tone: 'success', text: message });
               setShift(null);
             }}
           />

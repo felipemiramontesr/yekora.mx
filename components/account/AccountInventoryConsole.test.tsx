@@ -375,8 +375,14 @@ describe('the form of a movement', () => {
     const busy = screen.getByRole('button', { name: t.form.submitting });
     expect(busy.getAttribute('aria-busy')).toBe('true');
     expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.getByText('Registrando el movimiento de YEK-MOCH-01…')
+    ).toBeTruthy();
     answer(recorded(10));
-    await screen.findByText(fill(t.form.success, { after: 10 }));
+    const done = fill(t.form.success, { sku: 'YEK-MOCH-01', after: 10 });
+    await screen.findByText(done);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(done)).toBeNull();
     expect(api.recordMovement).toHaveBeenCalledWith(
       {
         productId: 1,
@@ -417,6 +423,8 @@ describe('the form of a movement', () => {
     );
     await attempt(4);
     expect(keyOf(3)).not.toBe(keyOf(2));
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('goes back to the list without recording', async () => {

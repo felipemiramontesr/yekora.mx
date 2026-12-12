@@ -31,7 +31,7 @@ test('the owner prepares, ships and delivers an order from its panel page (FC 06
 
   await page.getByRole('button', { name: 'Empezar a preparar' }).click();
   await expect(
-    page.getByText('Listo. El pedido quedó «En preparación».')
+    page.getByText(`Listo. El pedido ${E2E_ORDER} quedó «En preparación».`)
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Empezar a preparar' })
@@ -45,7 +45,7 @@ test('the owner prepares, ships and delivers an order from its panel page (FC 06
     .fill('https://www.dhl.com/track?id=1234567890');
   await form.getByRole('button', { name: 'Registrar el envío' }).click();
   await expect(
-    page.getByText('Listo. El pedido quedó «Enviado».')
+    page.getByText(`Listo. El pedido ${E2E_ORDER} quedó «Enviado».`)
   ).toBeVisible();
   const link = page.getByRole('link', { name: 'Rastrear el envío' });
   await expect(link).toHaveAttribute(
@@ -57,7 +57,7 @@ test('the owner prepares, ships and delivers an order from its panel page (FC 06
 
   await page.getByRole('button', { name: 'Marcar como entregado' }).click();
   await expect(
-    page.getByText('Listo. El pedido quedó «Entregado».')
+    page.getByText(`Listo. El pedido ${E2E_ORDER} quedó «Entregado».`)
   ).toBeVisible();
   await expect(
     page.getByText('Este pedido no admite más acciones.')

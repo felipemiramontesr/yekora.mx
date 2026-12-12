@@ -74,7 +74,9 @@ test('the owner prepares a refund, cannot confirm what they prepared, and confir
     .getByRole('button', { name: 'Preparar reembolso' })
     .click();
   await expect(
-    page.getByText(/El reembolso del pedido YEK-2026-E2E00001 quedó preparado/)
+    page.getByText(
+      /El reembolso de \$4,850\.00 MXN del pedido YEK-2026-E2E00001 quedó preparado/
+    )
   ).toBeVisible();
   // The same person confirming what they prepared: refused, with the explanation, board intact.
   await request.getByRole('button', { name: 'Confirmar reembolso' }).click();
@@ -92,7 +94,9 @@ test('the owner prepares a refund, cannot confirm what they prepared, and confir
     .getByRole('button', { name: 'Confirmar reembolso' })
     .click();
   await expect(
-    page.getByText('Listo. El pedido YEK-2026-E2E00002 quedó reembolsado.')
+    page.getByText(
+      'Listo. El pedido YEK-2026-E2E00002 quedó reembolsado por $4,850.00 MXN.'
+    )
   ).toBeVisible();
 });
 

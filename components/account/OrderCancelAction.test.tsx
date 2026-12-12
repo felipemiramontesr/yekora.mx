@@ -17,6 +17,8 @@ vi.mock('@/lib/api/accountClient', () => ({ cancelAccountOrder: vi.fn() }));
 const cancel = vi.mocked(cancelAccountOrder);
 const t = getMessages('es-MX').account.orders.cancel;
 const NUMBER = 'YEK-2026-AB12CD34';
+/** The confirmation, naming the order (FC 100 T1.2). */
+const DONE = `Listo. El pedido ${NUMBER} quedó cancelado y te enviamos un correo de confirmación.`;
 
 const order = (status: OrderDetail['status'] = 'PENDING_PAYMENT') =>
   ({ orderNumber: NUMBER, status }) as OrderDetail;
@@ -80,15 +82,18 @@ describe('the buyer cancels an order waiting for its payment (FC 086 F2)', () =>
     cancel.mockResolvedValue(cancelled);
     const { onDone, view } = show();
     confirm();
-    await screen.findByText(t.done);
+    await screen.findByText(DONE);
     expect(cancel).toHaveBeenCalledWith(NUMBER, expect.any(String));
     expect(onDone).toHaveBeenCalledTimes(1);
     // The order read again is CANCELLED: the confirmation stays, without a button.
     view.rerender(
       <OrderCancelAction order={order('CANCELLED')} texts={t} onDone={onDone} />
     );
-    expect(screen.getByText(t.done)).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText(DONE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t.button })).toBeNull();
+    // It stays until closed: a number to keep (FC 100 O8); closing it leaves nothing.
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(view.container.innerHTML).toBe('');
   });
 
   it('names a refusal, keeps the order, and a retry reuses the same key', async () => {
@@ -105,6 +110,8 @@ describe('the buyer cancels an order waiting for its payment (FC 086 F2)', () =>
     );
     expect(cancel.mock.calls[1][1]).toBe(cancel.mock.calls[0][1]);
     expect(onDone).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is busy and blocked while the cancellation runs', async () => {
@@ -119,8 +126,11 @@ describe('the buyer cancels an order waiting for its payment (FC 086 F2)', () =>
       (screen.getByRole('button', { name: t.keep }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(
+      `Cancelando el pedido ${NUMBER}…`
+    );
     pending.resolve(cancelled);
-    await screen.findByText(t.done);
+    await screen.findByText(DONE);
   });
 
   it('speaks English in the English page', () => {

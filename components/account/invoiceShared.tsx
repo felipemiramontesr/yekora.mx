@@ -3,6 +3,7 @@
 import type { Messages } from '@/app/i18n';
 import { CFDI_USES, TAX_SYSTEMS } from '@/lib/account/fiscalTypes';
 import { type InvoiceFailure, invoiceFileUrl } from '@/lib/api/invoiceClient';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 
@@ -21,16 +22,39 @@ export const QUIET =
 export const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
 
-/** What a screen says after an action. */
-export type Note = { kind: 'ok' | 'error'; text: string } | null;
+/** What a screen says while an action runs and after it (FC 100 F1). */
+export type Note = NoticeState;
 
-/** The note of an action, or nothing. */
-export function NoteLine({ note }: Readonly<{ note: Note }>) {
-  return note ? (
-    <output className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}>
-      {note.text}
-    </output>
-  ) : null;
+/**
+ * The notice of an action, or nothing: pending while it runs, then what the API answered.
+ *
+ * @param note - What to say, or null.
+ * @param dismissLabel - The name of the notice's close button.
+ * @param onDismiss - Closes the notice.
+ * @param keep - Whether a success stays until it is closed (it carries data to copy).
+ */
+export function NoteLine({
+  note,
+  dismissLabel,
+  onDismiss,
+  keep = false,
+}: Readonly<{
+  note: Note;
+  dismissLabel: string;
+  onDismiss: () => void;
+  keep?: boolean;
+}>) {
+  if (note === null) return null;
+  const stays = keep ? { autoDismissMs: null } : {};
+  return (
+    <ActionNotice
+      tone={note.tone}
+      message={note.text}
+      dismissLabel={dismissLabel}
+      onDismiss={onDismiss}
+      {...stays}
+    />
+  );
 }
 
 /**

@@ -31,6 +31,7 @@ import {
   readPaymentsHealth,
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
@@ -69,12 +70,6 @@ type Phase<T> =
   | { kind: 'loading' }
   | { kind: 'failed' }
   | { kind: 'ready'; data: T; at: Date };
-
-/** What the last action said. */
-interface Notice {
-  ok: boolean;
-  text: string;
-}
 
 /** The other mode: the only one the switch may ask for. */
 const otherMode = (mode: Mode): Mode => (mode === 'live' ? 'sandbox' : 'live');
@@ -420,7 +415,8 @@ function SwitchPanel({
   const [totp, setTotp] = useState('');
   const [errors, setErrors] = useState<{ code?: string; totp?: string }>({});
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const targetName = { mode: texts.health.modes[target] };
 
   /** Asks for the change: a ticket of ten minutes. */
   async function prepare() {
@@ -431,13 +427,15 @@ function SwitchPanel({
     }
     setReasonError(undefined);
     setBusy(true);
-    setNotice(null);
+    setNotice({ tone: 'pending', text: fill(t.preparingNotice, targetName) });
     const answer = await prepareModeChange(target, why);
     setBusy(false);
     if (!answer.ok) {
-      setNotice({ ok: false, text: failureText(texts, answer.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, answer.reason) });
       return;
     }
+    // The ticket below says what was created, with its code to share.
+    setNotice(null);
     setTicket(answer.data);
     setCode(answer.data.challengeId);
     setReason('');
@@ -453,7 +451,7 @@ function SwitchPanel({
     setErrors(next);
     if (next.code || next.totp) return;
     setBusy(true);
-    setNotice(null);
+    setNotice({ tone: 'pending', text: fill(t.confirmingNotice, targetName) });
     const answer = await confirmModeChange(
       code.trim(),
       phrase.trim(),
@@ -462,15 +460,16 @@ function SwitchPanel({
     setBusy(false);
     setTotp('');
     if (!answer.ok) {
-      setNotice({ ok: false, text: failureText(texts, answer.reason) });
+      setNotice({ tone: 'error', text: failureText(texts, answer.reason) });
       onChanged();
       return;
     }
     setTicket(null);
     setCode('');
     setPhrase('');
+    // A deadline to act on: the notice stays until it is closed.
     setNotice({
-      ok: true,
+      tone: 'success',
       text: fill(t.approved, {
         mode: texts.health.modes[answer.data.targetMode],
         deadline: when(answer.data.approvalExpiresAt, locale),
@@ -488,8 +487,15 @@ function SwitchPanel({
         {t.title}
       </h3>
       <p>{t.notHot}</p>
-      {notice?.ok === true && <output className="block">{notice.text}</output>}
-      {notice?.ok === false && <p role="alert">{notice.text}</p>}
+      {notice && (
+        <ActionNotice
+          tone={notice.tone}
+          message={notice.text}
+          dismissLabel={t.dismiss}
+          onDismiss={() => setNotice(null)}
+          autoDismissMs={null}
+        />
+      )}
       <form
         noValidate
         aria-label={t.prepare}

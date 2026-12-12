@@ -81,7 +81,9 @@ test('a movement is recorded from a row with its product fixed, under one key, a
     .fill('Recepción de pedido de proveedor F-104');
   await main.getByRole('button', { name: 'Registrar movimiento' }).click();
   await expect(
-    main.getByText('Movimiento registrado. Nuevo saldo físico: 16 piezas.')
+    main.getByText(
+      'Listo. Quedó registrado el movimiento de E2E-0001. Nuevo saldo físico: 16 piezas.'
+    )
   ).toBeVisible();
   expect(keys).toHaveLength(1);
   expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);

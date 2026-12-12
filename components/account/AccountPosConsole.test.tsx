@@ -96,6 +96,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** Closes the notice that says `text` with its own button, and checks it is gone. */
+function dismiss(text: string) {
+  const notice = screen.getByText(text).closest('[data-notice]') as HTMLElement;
+  fireEvent.click(within(notice).getByRole('button', { name: t.dismiss }));
+  expect(screen.queryByText(text)).toBeNull();
+}
+
 describe('the point of sale screen (FC 076 F4)', () => {
   it('opens the till when it is closed, refusing a bad amount and naming a refusal', async () => {
     api.shift.mockResolvedValue(ok({ shift: null }));
@@ -104,6 +111,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     field(t.openingCash, 'abc');
     submit(t.openTitle);
     expect(screen.getByText(t.invalidAmount)).toBeTruthy();
+    dismiss(t.invalidAmount);
     field(t.openingCash, '500');
     api.open.mockResolvedValueOnce(no('POS_SHIFT_ALREADY_OPEN'));
     submit(t.openTitle);
@@ -114,6 +122,10 @@ describe('the point of sale screen (FC 076 F4)', () => {
     submit(t.openTitle);
     expect(await screen.findByText(/Turno abierto/)).toBeTruthy();
     expect(api.open).toHaveBeenLastCalledWith(50000);
+    const opened = 'Listo. El turno quedó abierto con $500.00 MXN en caja.';
+    expect(screen.getByText(opened)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(opened)).toBeNull();
   });
 
   it('says why the till cannot be read, in a generic way for an unknown reason', async () => {
@@ -149,7 +161,9 @@ describe('the point of sale screen (FC 076 F4)', () => {
       })
     );
     submit(t.chargeTitle);
-    expect(await screen.findByText(/Venta YEK-2026-AAAA0001/)).toBeTruthy();
+    expect(
+      await screen.findByText(/La venta YEK-2026-AAAA0001 quedó registrada/)
+    ).toBeTruthy();
     expect(api.sell).toHaveBeenCalledWith({
       items: [{ sku: 'PACK', quantity: 1 }],
       payment: { method: 'POS_CASH', tenderedMxnCents: 120000 },
@@ -158,6 +172,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     api.receipt.mockResolvedValueOnce(no('offline'));
     fireEvent.click(screen.getByRole('button', { name: t.showReceipt }));
     expect(await screen.findByText(t.errors.offline)).toBeTruthy();
+    dismiss(t.errors.offline);
     api.receipt.mockResolvedValue(
       ok({
         orderNumber: 'YEK-2026-AAAA0001',
@@ -190,6 +205,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     expect(
       await screen.findByText(t.errors.INVALID_VOUCHER_DATA_REJECT)
     ).toBeTruthy();
+    dismiss(t.errors.INVALID_VOUCHER_DATA_REJECT);
     expect(screen.getByRole('form', { name: t.chargeTitle })).toBeTruthy();
     expect(api.sell).toHaveBeenCalledWith({
       items: [{ sku: 'PACK', quantity: 1 }],
@@ -225,6 +241,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     await openShiftScreen();
     submit(t.movementsTitle);
     expect(screen.getByText(t.invalidMovement)).toBeTruthy();
+    dismiss(t.invalidMovement);
     field(t.movementType, 'IN');
     field(t.movementAmount, '200');
     field(t.movementReason, 'Cambio');
@@ -237,8 +254,21 @@ describe('the point of sale screen (FC 076 F4)', () => {
       ok({ id: 1, shiftId: 4, type: 'IN' as const, amountMxnCents: 20000 })
     );
     submit(t.movementsTitle);
-    expect(await screen.findByText(t.moved)).toBeTruthy();
-    expect(api.move).toHaveBeenLastCalledWith({
+    expect(
+      await screen.findByText(
+        'Listo. Quedó registrado el movimiento «Entrada» de $200.00 MXN: Cambio.'
+      )
+    ).toBeTruthy();
+    field(t.movementType, 'OUT');
+    field(t.movementAmount, '50');
+    field(t.movementReason, 'Pago de garrafón');
+    submit(t.movementsTitle);
+    expect(
+      await screen.findByText(
+        'Listo. Quedó registrado el movimiento «Retiro» de $50.00 MXN: Pago de garrafón.'
+      )
+    ).toBeTruthy();
+    expect(api.move).toHaveBeenNthCalledWith(2, {
       shiftId: 4,
       type: 'IN',
       amountMxnCents: 20000,
@@ -258,6 +288,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     expect(
       await screen.findByText(t.errors.MISSING_DIFF_JUSTIFICATION_REJECT)
     ).toBeTruthy();
+    dismiss(t.errors.MISSING_DIFF_JUSTIFICATION_REJECT);
     expect(api.close).toHaveBeenLastCalledWith(4, {
       countedCashMxnCents: 49000,
     });
@@ -271,7 +302,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
       })
     );
     submit(t.closeTitle);
-    expect(await screen.findByText(/Turno cerrado/)).toBeTruthy();
+    expect(await screen.findByText(/El turno quedó cerrado/)).toBeTruthy();
     expect(screen.getByRole('form', { name: t.openTitle })).toBeTruthy();
     await waitFor(() =>
       expect(api.close).toHaveBeenLastCalledWith(4, {

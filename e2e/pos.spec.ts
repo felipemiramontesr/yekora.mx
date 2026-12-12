@@ -32,7 +32,7 @@ test('the owner opens the till, sells for cash, sees the receipt and closes with
   await expect(charge.getByText(/Cambio: \$40\.00 MXN/)).toBeVisible();
   await charge.getByRole('button', { name: 'Registrar venta' }).click();
   await expect(
-    page.getByText(/Venta YEK-2026-E2E00001 registrada/)
+    page.getByText(/La venta YEK-2026-E2E00001 quedó registrada/)
   ).toBeVisible();
   await page.getByRole('button', { name: 'Ver comprobante' }).click();
   await expect(page.getByText('No es comprobante fiscal')).toBeVisible();
@@ -47,6 +47,6 @@ test('the owner opens the till, sells for cash, sees the receipt and closes with
     .getByLabel('Nota de la diferencia (si la hay)')
     .fill('Faltó cambio de una venta');
   await close.getByRole('button', { name: 'Cerrar turno' }).click();
-  await expect(page.getByText(/Turno cerrado/)).toBeVisible();
+  await expect(page.getByText(/El turno quedó cerrado/)).toBeVisible();
   await expect(page.getByRole('form', { name: 'Abrir la caja' })).toBeVisible();
 });

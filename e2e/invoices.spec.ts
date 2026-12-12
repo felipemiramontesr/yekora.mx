@@ -34,7 +34,9 @@ test('fiscal data, request from the order, upload from the queue and download (F
   await profile.getByLabel('Código postal fiscal').fill('98612');
   await profile.getByRole('button', { name: 'Guardar datos fiscales' }).click();
   await expect(
-    page.getByText('Tus datos fiscales quedaron guardados.')
+    page.getByText(
+      'Listo. Tus datos fiscales quedaron guardados para tus próximas facturas.'
+    )
   ).toBeVisible();
 
   await goTo(page, `/cuenta/${E2E_ORDER}/`);
@@ -46,7 +48,9 @@ test('fiscal data, request from the order, upload from the queue and download (F
   await ask.getByLabel('Correo para la factura').fill('ana@example.test');
   await ask.getByRole('button', { name: 'Enviar solicitud' }).click();
   await expect(
-    page.getByText('La solicitud de factura quedó registrada.')
+    page.getByText(
+      `Listo. La solicitud de factura del pedido ${E2E_ORDER} quedó registrada; la factura llegará a ana@example.test.`
+    )
   ).toBeVisible();
 
   await goTo(page, '/cuenta/facturacion/');
@@ -64,7 +68,12 @@ test('fiscal data, request from the order, upload from the queue and download (F
     buffer: Buffer.from('<x/>'),
   });
   await upload.getByRole('button', { name: 'Subir factura' }).click();
-  await expect(page.getByText(/Factura registrada y enviada/)).toBeVisible();
+  await expect(
+    page.getByText(
+      `Listo. La factura del pedido ${E2E_ORDER} quedó registrada y enviada.`,
+      { exact: false }
+    )
+  ).toBeVisible();
 
   await goTo(page, `/cuenta/${E2E_ORDER}/`);
   await expect(

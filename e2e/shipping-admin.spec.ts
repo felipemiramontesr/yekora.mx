@@ -31,7 +31,12 @@ test('the owner edits the rate of a state and free shipping from Administración
   await expect(zacatecas).toHaveValue('150.00');
   await zacatecas.fill('99.50');
   await page.getByRole('button', { name: 'Guardar tarifas' }).click();
-  await expect(page.getByText('Cambios guardados.')).toBeVisible();
+  await expect(
+    page.getByText(
+      // The emulated API knows three states.
+      'Listo. Quedaron guardadas las tarifas de envío de los 3 estados.'
+    )
+  ).toBeVisible();
   await expect(zacatecas).toHaveValue('99.50');
   await expect(page.getByLabel('Tarifa de envío a Aguascalientes')).toHaveValue(
     '150.00'
@@ -42,7 +47,11 @@ test('the owner edits the rate of a state and free shipping from Administración
     .check();
   await page.getByLabel('Monto mínimo de compra (MXN)').fill('1500');
   await page.getByRole('button', { name: 'Guardar envío gratis' }).click();
-  await expect(page.getByText('Cambios guardados.')).toBeVisible();
+  await expect(
+    page.getByText(
+      'Listo. El envío gratis quedó activo para compras desde $1,500.00 MXN.'
+    )
+  ).toBeVisible();
   await expect(page.getByLabel('Monto mínimo de compra (MXN)')).toHaveValue(
     '1500.00'
   );

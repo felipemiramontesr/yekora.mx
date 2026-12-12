@@ -118,7 +118,9 @@ describe('the fulfillment of an order in the panel (FC 068 F1)', () => {
     api.prepare.mockResolvedValue(result('PREPARING'));
     const done = show(order());
     fireEvent.click(screen.getByRole('button', { name: t.prepare }));
-    await screen.findByText(`Listo. El pedido quedó «${statuses.PREPARING}».`);
+    await screen.findByText(
+      `Listo. El pedido YEK-2026-AB12CD34 quedó «${statuses.PREPARING}».`
+    );
     expect(api.prepare).toHaveBeenCalledWith('YEK-2026-AB12CD34');
     expect(done).toHaveBeenCalledTimes(1);
   });
@@ -137,7 +139,9 @@ describe('the fulfillment of an order in the panel (FC 068 F1)', () => {
       target: { value: ' https://www.dhl.com/track?id=1 ' },
     });
     fireEvent.submit(form);
-    await screen.findByText(`Listo. El pedido quedó «${statuses.SHIPPED}».`);
+    await screen.findByText(
+      `Listo. El pedido YEK-2026-AB12CD34 quedó «${statuses.SHIPPED}».`
+    );
     expect(api.ship).toHaveBeenCalledWith('YEK-2026-AB12CD34', {
       carrier: 'DHL',
       trackingNumber: '1234567890',
@@ -169,7 +173,9 @@ describe('the fulfillment of an order in the panel (FC 068 F1)', () => {
     api.deliver.mockResolvedValue(result('DELIVERED'));
     const done = show(order({ fulfillment: 'SHIPPED' }));
     fireEvent.click(screen.getByRole('button', { name: t.deliver }));
-    await screen.findByText(`Listo. El pedido quedó «${statuses.DELIVERED}».`);
+    await screen.findByText(
+      `Listo. El pedido YEK-2026-AB12CD34 quedó «${statuses.DELIVERED}».`
+    );
     expect(done).toHaveBeenCalled();
   });
 
@@ -198,8 +204,13 @@ describe('the fulfillment of an order in the panel (FC 068 F1)', () => {
           .every((button) => (button as HTMLButtonElement).disabled)
       ).toBe(true)
     );
+    expect(
+      screen.getByText('Guardando el pedido YEK-2026-AB12CD34…')
+    ).toBeTruthy();
     pending.resolve(result('PREPARING'));
     await screen.findByText(/Listo/);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(/Listo/)).toBeNull();
   });
 
   it('speaks English in the English page', () => {

@@ -175,7 +175,10 @@ describe('opening a window', () => {
     api.enableMaintenance.mockResolvedValue(ok(on()));
     await fill();
     fireEvent.submit(screen.getByRole('form', { name: t.enableTitle }));
-    await screen.findByText(t.enabled);
+    expect(
+      screen.getByText('Activando el mantenimiento por 45 min…')
+    ).toBeTruthy();
+    await screen.findByText(sentence(t.enabled), { exact: false });
     expect(api.enableMaintenance).toHaveBeenCalledWith(
       {
         reason: 'Cambio de precios',
@@ -198,6 +201,8 @@ describe('opening a window', () => {
     fireEvent.submit(screen.getByRole('form', { name: t.enableTitle }));
     await screen.findByText('No: MAINT_TOTP_FAILED');
     expect(screen.getByRole('form', { name: t.enableTitle })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText('No: MAINT_TOTP_FAILED')).toBeNull();
   });
 });
 
@@ -212,6 +217,8 @@ describe('closing the window', () => {
     type(t.code.label, '654321');
     fireEvent.submit(form);
     await screen.findByText(t.disabled);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.disabled)).toBeNull();
     expect(api.disableMaintenance).toHaveBeenCalledWith(
       '654321',
       expect.any(String)

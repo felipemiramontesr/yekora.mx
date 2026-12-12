@@ -11,6 +11,7 @@ import {
 import type { ReturnRequest } from '@/lib/account/returnTypes';
 import { requestReturn, type ReturnsFailure } from '@/lib/api/returnsClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 
@@ -19,9 +20,6 @@ type ReturnRequestTexts = Messages['account']['returnRequest'];
 
 /** The reasons the buyer may give, in the order the list offers them. */
 const REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
-
-/** What the page says after sending, or when something is missing. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** The button of a step. */
 const BUTTON =
@@ -52,7 +50,7 @@ function deadlineOf(deliveredAt: string, locale: Locale): string {
  * The buyer chooses how many pieces of each line come back, why, and may add a comment; the API
  * (FC 071) decides again and its refusal is the one that counts. When the request is sent the
  * page says so and asks the order to be read again, so the units already asked disappear from
- * the offer.
+ * the offer. While it is sent the page names the order it is asking for (FC 100 F1).
  *
  * @param order - The order as the buyer reads it.
  * @param texts - `account.returnRequest` texts.
@@ -79,7 +77,7 @@ export function OrderReturnRequest({
   const [reason, setReason] = useState('');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const offered = canRequestReturn(order, new Date());
   const lines = order.lines.filter((line) => returnableUnits(line) > 0);
 
@@ -106,20 +104,22 @@ export function OrderReturnRequest({
     event.preventDefault();
     const items = chosen();
     if (items === 'quantity') {
-      setNote({ kind: 'error', text: texts.invalidQuantity });
+      setNote({ tone: 'error', text: texts.invalidQuantity });
       return;
     }
     if (items === 'none') {
-      setNote({ kind: 'error', text: texts.chooseOne });
+      setNote({ tone: 'error', text: texts.chooseOne });
       return;
     }
     const why = REASONS.find((name) => name === reason);
     if (why === undefined) {
-      setNote({ kind: 'error', text: texts.chooseReason });
+      setNote({ tone: 'error', text: texts.chooseReason });
       return;
     }
     const remark = comment.trim();
+    const number = { number: order.orderNumber };
     setBusy(true);
+    setNote({ tone: 'pending', text: fill(texts.sendingNotice, number) });
     const result = await requestReturn(order.orderNumber, {
       items,
       reason: why,
@@ -127,14 +127,14 @@ export function OrderReturnRequest({
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     setOpen(false);
     setUnits({});
     setReason('');
     setComment('');
-    setNote({ kind: 'ok', text: texts.sent });
+    setNote({ tone: 'success', text: fill(texts.sent, number) });
     onDone();
   }
 
@@ -145,11 +145,12 @@ export function OrderReturnRequest({
       className="mt-4 flex max-w-xl flex-col gap-4 border-t border-petroleo/15 pt-4"
     >
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
       )}
       {offered && !open && (
         <button

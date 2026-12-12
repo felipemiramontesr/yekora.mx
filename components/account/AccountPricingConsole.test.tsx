@@ -174,7 +174,9 @@ describe('the offers (T2.7)', () => {
     type(t.promoPriceLabel, '1490');
     window('2026-12-05T00:00', '2026-12-31T23:59');
     press(t.save);
-    await screen.findByText(t.saved);
+    await screen.findByText(
+      'Listo. La oferta de YEK-MOCH-01 a $1,490.00 MXN quedó guardada.'
+    );
     expect(stock.listStock).toHaveBeenCalledWith({ q: 'YEK-MOCH-01' });
     expect(api.createPromotion).toHaveBeenCalledWith(
       {
@@ -223,7 +225,9 @@ describe('the offers (T2.7)', () => {
     press(t.save);
     expect(await screen.findByText(t.errors.PROMO_OVERLAP_REJECT)).toBeTruthy();
     press(t.save);
-    await screen.findByText(t.saved);
+    await screen.findByText(
+      'Listo. La oferta de YEK-MOCH-01 a $1,490.00 MXN quedó guardada.'
+    );
     const keys = api.patchPromotion.mock.calls.map((call) => call[2]);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
@@ -267,7 +271,7 @@ describe('the offers (T2.7)', () => {
     show();
     await screen.findAllByText(/YEK-MOCH-01/);
     press(t.retire);
-    await screen.findByText(t.saved);
+    await screen.findByText('Listo. La oferta de YEK-MOCH-01 quedó retirada.');
     expect(api.patchPromotion).toHaveBeenCalledWith(
       3,
       { isActive: false },
@@ -295,7 +299,12 @@ describe('the offers (T2.7)', () => {
     const busy = await screen.findByRole('button', { name: t.saving });
     expect(busy.getAttribute('aria-busy')).toBe('true');
     pending.resolve({ ok: true, data: offer() });
-    await screen.findByText(t.saved);
+    expect(
+      screen.getByText('Guardando la oferta de YEK-MOCH-01…')
+    ).toBeTruthy();
+    await screen.findByText(
+      'Listo. La oferta de YEK-MOCH-01 a $1,490.00 MXN quedó guardada.'
+    );
   });
 
   it('goes back to the first page with a notice when the cursor is no longer valid', async () => {
@@ -351,7 +360,7 @@ describe('the coupons', () => {
     type(t.maxUsesLabel, '100');
     window('2026-12-05T00:00', '2026-12-31T23:59');
     press(t.save);
-    await screen.findByText(t.saved);
+    await screen.findByText('Listo. El cupón BIENVENIDA10 quedó guardado.');
     expect(api.createCoupon).toHaveBeenCalledWith(
       {
         code: 'BIENVENIDA10',
@@ -402,7 +411,11 @@ describe('the coupons', () => {
     });
     await open();
     press(t.retire);
-    await screen.findByText(t.saved);
+    await screen.findByText('Listo. El cupón VERANO10 quedó retirado.');
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(
+      screen.queryByText('Listo. El cupón VERANO10 quedó retirado.')
+    ).toBeNull();
     expect(api.patchCoupon).toHaveBeenCalledWith(
       5,
       { isActive: false },

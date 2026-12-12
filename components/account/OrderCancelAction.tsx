@@ -8,6 +8,7 @@ import {
   type CancelFailure,
 } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
+import { ActionNotice } from '../ui/ActionNotice';
 
 /** `account.orders.cancel` texts. */
 type CancelTexts = Messages['account']['orders']['cancel'];
@@ -34,7 +35,9 @@ const BUTTON =
  * The buyer cancels their own order while its payment is pending (FC 086 T2.5). The page asks
  * twice, inline, before anything is sent (no browser dialog); the API closes the charge at the
  * processor and only then cancels. One key belongs to this cancellation, so a retry after a
- * failure is the same request and can never cancel twice.
+ * failure is the same request and can never cancel twice. While it is sent the notice says so; it
+ * confirms by the order's number only after the API's 2xx, and a refusal stays until it is closed
+ * (FC 100 T1.2).
  *
  * @param order - The order as loaded: the action shows only while it is PENDING_PAYMENT.
  * @param texts - `account.orders.cancel` texts.
@@ -67,6 +70,8 @@ export function OrderCancelAction({
 
   const working = stage.kind === 'working';
   const asking = stage.kind === 'confirming' || working;
+  const number = { number: order.orderNumber };
+  const close = () => setStage({ kind: 'idle' });
   return (
     <section
       aria-label={texts.title}
@@ -74,14 +79,31 @@ export function OrderCancelAction({
     >
       <h3 className="text-lg font-semibold">{texts.title}</h3>
       {stage.kind === 'done' ? (
-        <output className="block">{texts.done}</output>
+        <ActionNotice
+          tone="success"
+          message={fill(texts.done, number)}
+          dismissLabel={texts.dismiss}
+          onDismiss={close}
+          autoDismissMs={null}
+        />
       ) : (
         <p className="text-sm text-petroleo/80">{texts.intro}</p>
       )}
+      {working && (
+        <ActionNotice
+          tone="pending"
+          message={fill(texts.cancelling, number)}
+          dismissLabel={texts.dismiss}
+          onDismiss={close}
+        />
+      )}
       {stage.kind === 'failed' && (
-        <output role="alert" className="block text-red-800">
-          {failureText(texts, stage.reason)}
-        </output>
+        <ActionNotice
+          tone="error"
+          message={failureText(texts, stage.reason)}
+          dismissLabel={texts.dismiss}
+          onDismiss={close}
+        />
       )}
       {pending && !asking && stage.kind !== 'done' && (
         <button

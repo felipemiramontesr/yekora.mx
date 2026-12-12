@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages, type Locale } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
 import { requestReturn } from '@/lib/api/returnsClient';
+import { fill } from '@/lib/catalog/format';
 import { OrderReturnRequest } from './OrderReturnRequest';
 
 vi.mock('@/lib/api/returnsClient', () => ({ requestReturn: vi.fn() }));
 const send = vi.mocked(requestReturn);
 
 const t = getMessages('es-MX').account.returnRequest;
+const SENT = fill(t.sent, { number: 'YEK-2026-AAAA0001' });
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ago = (days: number) =>
   new Date(Date.now() - days * DAY_MS).toISOString();
@@ -128,7 +130,7 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
       target: { value: '  La cremallera llegó rota. ' },
     });
     submit();
-    expect(await screen.findByText(t.sent)).toBeTruthy();
+    expect(await screen.findByText(SENT)).toBeTruthy();
     expect(send).toHaveBeenCalledWith('YEK-2026-AAAA0001', {
       items: [{ sku: 'PACK-30', quantity: 2 }],
       reason: 'DEFECT',
@@ -145,7 +147,7 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
     units('1');
     reason('CHANGED_MIND');
     submit();
-    await screen.findByText(t.sent);
+    await screen.findByText(SENT);
     expect(send).toHaveBeenCalledWith('YEK-2026-AAAA0001', {
       items: [{ sku: 'PACK-30', quantity: 1 }],
       reason: 'CHANGED_MIND',
@@ -238,11 +240,14 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
     units('2');
     reason('DEFECT');
     submit();
-    await screen.findByText(t.sent);
+    await screen.findByText(SENT);
     // The order is read again: every unit is asked, so the offer is gone but the note stays.
     rerender(<OrderReturnRequest order={order({ lines: [] })} {...props} />);
-    expect(screen.getByText(t.sent)).toBeTruthy();
+    expect(screen.getByText(SENT)).toBeTruthy();
     expect(screen.queryByRole('button', { name: t.open })).toBeNull();
+    // Closed, with nothing left to offer, the block goes.
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByRole('region')).toBeNull();
   });
 
   it('speaks English', () => {

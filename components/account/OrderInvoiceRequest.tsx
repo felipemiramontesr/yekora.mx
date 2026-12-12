@@ -54,7 +54,8 @@ function StateLine({
  * «Factura» on the buyer's order page (FC 077 F4): where the request stands, the downloads once
  * there is an invoice, and the form to ask for one while the order is paid and none is waiting or
  * done. The API judges the window and what is left to invoice, and its refusal is the one that
- * counts.
+ * counts. While the request is sent the page says so; once recorded, it names the order and the
+ * address the invoice goes to (FC 100 F1).
  *
  * @param order - The order as the buyer reads it.
  * @param texts - `account.fiscal` texts.
@@ -112,15 +113,19 @@ export function OrderInvoiceRequest({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ kind: 'error', text: texts.errors[verdict] });
+      setNote({ tone: 'error', text: texts.errors[verdict] });
       return;
     }
     const emailForInvoice = sendTo.trim();
     if (!customerSchema.shape.email.safeParse(emailForInvoice).success) {
-      setNote({ kind: 'error', text: texts.invalidEmail });
+      setNote({ tone: 'error', text: texts.invalidEmail });
       return;
     }
     setBusy(true);
+    setNote({
+      tone: 'pending',
+      text: fill(texts.sending, { number: orderNumber }),
+    });
     const result = await askForInvoice(orderNumber, {
       ...values,
       emailForInvoice,
@@ -128,14 +133,20 @@ export function OrderInvoiceRequest({
     setBusy(false);
     if (!result.ok) {
       setNote({
-        kind: 'error',
+        tone: 'error',
         text: invoiceFailureText(texts, result.reason),
       });
       return;
     }
     setOpen(false);
     setState({ status: 'PENDING', reason: null });
-    setNote({ kind: 'ok', text: texts.requested });
+    setNote({
+      tone: 'success',
+      text: fill(texts.requested, {
+        number: orderNumber,
+        email: emailForInvoice,
+      }),
+    });
   }
 
   if (state === null || (state.status === null && !mayAsk)) return null;
@@ -146,7 +157,11 @@ export function OrderInvoiceRequest({
     >
       <h3 className="text-lg font-semibold">{texts.orderTitle}</h3>
       <StateLine state={state} orderNumber={orderNumber} texts={texts} />
-      <NoteLine note={note} />
+      <NoteLine
+        note={note}
+        dismissLabel={texts.dismiss}
+        onDismiss={() => setNote(null)}
+      />
       {mayAsk && !open && (
         <button type="button" onClick={() => void start()} className={BUTTON}>
           {texts.ask}

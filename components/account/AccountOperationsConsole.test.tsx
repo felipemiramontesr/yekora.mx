@@ -297,6 +297,9 @@ describe('the switch of FC 075', () => {
       '123456'
     );
     expect(screen.queryByText(CHALLENGE)).toBeNull();
+    // A deadline to act on: it stays until it is closed.
+    fireEvent.click(screen.getByRole('button', { name: t.switch.dismiss }));
+    expect(screen.queryByText(/quedó aprobado/)).toBeNull();
   });
 
   it('checks the shape of the ticket and the code before asking, and names a refusal', async () => {

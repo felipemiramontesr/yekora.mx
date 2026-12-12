@@ -1133,7 +1133,7 @@
         "confirm": "Yes, cancel order",
         "keep": "Keep order",
         "working": "Cancelling…",
-        "done": "Done. Your order is cancelled and we sent you a confirmation e-mail.",
+        "done": "Done. Order {number} is cancelled and we sent you a confirmation e-mail.",
         "errors": {
           "ORDER_STATUS_CONFLICT": "This order can no longer be cancelled because its status changed. Reload the page.",
           "ORDER_NOT_FOUND": "We could not find that order.",
@@ -1148,7 +1148,9 @@
           "timeout": "The server took too long. Try again.",
           "invalid": "The server answer could not be read. Try again.",
           "unknown": "We could not cancel the order. Try again."
-        }
+        },
+        "cancelling": "Cancelling order {number}…",
+        "dismiss": "Close notice"
       }
     },
     "statuses": {
@@ -1941,7 +1943,6 @@
       "rateFor": "Shipping rate to {state}",
       "saveRates": "Save rates",
       "saving": "Saving…",
-      "saved": "Changes saved.",
       "invalidAmount": "Check the amounts: use numbers from 0 to 100,000 with up to two decimals.",
       "errors": {
         "SHIPPING_STRATEGY_UNAVAILABLE": "That strategy has no active rates.",
@@ -1956,7 +1957,13 @@
         "invalid": "The server answer could not be read. Try again.",
         "unknown": "Something failed. Try again."
       },
-      "exampleLabel": "Example"
+      "exampleLabel": "Example",
+      "savedFreeOn": "Done. Free shipping is now on for purchases from {amount}.",
+      "savedFreeOff": "Done. Free shipping is now off; each state's rate is charged.",
+      "savedRates": "Done. The shipping rates of the {count} states were saved.",
+      "savingFree": "Saving free shipping…",
+      "savingRates": "Saving the rates of {count} states…",
+      "dismiss": "Close notice"
     },
     "language": {
       "label": "Language of your e-mails",
@@ -1974,7 +1981,7 @@
       "ship": "Record the shipment",
       "deliver": "Mark as delivered",
       "working": "Saving…",
-      "done": "Done. The order is now «{status}».",
+      "done": "Done. Order {number} is now “{status}”.",
       "noActions": "This order allows no more actions.",
       "shipTitle": "Shipment details",
       "carrier": "Carrier",
@@ -2020,9 +2027,12 @@
         },
         "approvePaid": "Approve as paid",
         "prepareRefund": "Prepare refund",
-        "donePaid": "Done. The order is now «Paid», inventory was deducted, and the buyer was notified.",
-        "doneRefundPrepared": "Done. The refund is prepared in Returns (#{id}) for a second operator to confirm and execute."
-      }
+        "donePaid": "Done. Order {number} is now “Paid”, the stock was taken out and the buyer was told.",
+        "doneRefundPrepared": "Done. The refund of order {number} is prepared in Returns (#{id}) for a second operator to confirm and carry out.",
+        "saving": "Saving the decision on order {number}…"
+      },
+      "saving": "Saving order {number}…",
+      "dismiss": "Close notice"
     },
     "adminHub": {
       "title": "Administration",
@@ -2097,7 +2107,7 @@
       "counterSku": "Product SKU",
       "counterUnits": "Pieces returned",
       "counterSubmit": "Create request",
-      "counterDone": "Request created. Now prepare it and have someone else confirm it.",
+      "counterDone": "Done. The return request of order {number} was created; now prepare it and have someone else confirm it.",
       "counterInvalid": "Check the pieces and choose the reason.",
       "title": "Return requests",
       "loading": "Loading the returns…",
@@ -2176,8 +2186,8 @@
       },
       "exampleLabel": "Example",
       "invalidAmount": "Write an amount in pesos greater than 0, with up to two decimals.",
-      "preparedDone": "Done. The refund of order {number} is prepared; someone else must confirm it.",
-      "confirmedDone": "Done. Order {number} was refunded.",
+      "preparedDone": "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
+      "confirmedDone": "Done. Order {number} was refunded {amount}.",
       "errors": {
         "REFUND_METHOD_REQUIRED": "Choose how this counter sale is paid back.",
         "POS_SHIFT_CLOSED_REJECT": "Open a till shift before giving cash.",
@@ -2203,7 +2213,11 @@
         "invalid": "The server's answer could not be read. Try again.",
         "STORE_MAINTENANCE": "The store is under maintenance: a counter return cannot be recorded for now. Try again when it ends.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "preparing": "Preparing the refund of order {number}…",
+      "confirming": "Confirming the refund of order {number}…",
+      "counterCreating": "Creating the return request of order {number}…",
+      "dismiss": "Close notice"
     },
     "returnRequest": {
       "open": "Request a return",
@@ -2236,7 +2250,7 @@
       "submit": "Send request",
       "sending": "Sending…",
       "cancel": "Cancel",
-      "sent": "Done. We received your return request. We will write to you by e-mail when the refund is made.",
+      "sent": "Done. We received your return request for order {number}. We will write to you by e-mail when the refund is made.",
       "chooseOne": "Choose at least one piece to return.",
       "chooseReason": "Choose the reason for the return.",
       "invalidQuantity": "Check the pieces: use whole numbers from 0 up to what you bought and have not returned yet.",
@@ -2256,7 +2270,9 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The answer of the server could not be read. Try again.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "sendingNotice": "Sending your return request for order {number}…",
+      "dismiss": "Close notice"
     },
     "pos": {
       "title": "Point of sale",
@@ -2276,13 +2292,13 @@
       "movementAmount": "Amount (MXN)",
       "movementReason": "Reason",
       "recordMovement": "Record movement",
-      "moved": "Movement recorded.",
+      "moved": "Done. The “{type}” movement of {amount} was recorded: {reason}.",
       "closeTitle": "Close the shift",
       "closeIntro": "Count the cash in the drawer and write the total: the system compares afterwards. A difference needs a note of at least 10 letters, and above $100 a supervisor closes it.",
       "counted": "Cash counted (MXN)",
       "notes": "Note about the difference (if any)",
       "close": "Close shift",
-      "closed": "Shift closed. {expected} was expected; difference: {difference}.",
+      "closed": "Done. The shift is closed. {expected} was expected; difference: {difference}.",
       "saleTitle": "New sale",
       "searchTitle": "Find a product",
       "search": "SKU or name",
@@ -2305,7 +2321,7 @@
       "email": "E-mail for the receipt (optional)",
       "charge": "Record sale",
       "charging": "Recording…",
-      "sold": "Sale {number} recorded: {total}. Change: {change}.",
+      "sold": "Done. Sale {number} was recorded for {total}. Change: {change}.",
       "showReceipt": "See receipt",
       "print": "Print",
       "fields": {
@@ -2392,7 +2408,13 @@
         "invalid": "The answer of the server could not be read.",
         "STORE_MAINTENANCE": "The store is under maintenance: the counter cannot sell for now. The shift and the till keep working.",
         "unknown": "Something failed. Try again."
-      }
+      },
+      "dismiss": "Close notice",
+      "opening": "Opening the shift with {amount} in the drawer…",
+      "opened": "Done. The shift is open with {amount} in the drawer.",
+      "moving": "Recording the movement of {amount}…",
+      "closing": "Closing the shift…",
+      "chargingNotice": "Charging {total}…"
     },
     "security": {
       "title": "Security",
@@ -2646,12 +2668,12 @@
       "intro": "Save your tax data and invoice requests will start filled in. Copy it as your Mexican tax status certificate shows it.",
       "loading": "Loading…",
       "save": "Save tax data",
-      "saved": "Your tax data was saved.",
+      "saved": "Done. Your tax data was saved for your next invoices.",
       "orderTitle": "Invoice",
       "ask": "Request invoice",
       "askIntro": "You have 30 days from payment. We issue it and send it to the e-mail you give.",
       "send": "Send request",
-      "requested": "The invoice request was recorded.",
+      "requested": "Done. The invoice request of order {number} was recorded; the invoice will go to {email}.",
       "invalidEmail": "Enter a valid e-mail.",
       "reasonLine": "Reason: {reason}",
       "downloadPdf": "Download PDF",
@@ -2773,7 +2795,10 @@
         "server": "Something failed in the store.",
         "invalid": "The answer could not be read.",
         "unknown": "It could not be completed."
-      }
+      },
+      "dismiss": "Close notice",
+      "saving": "Saving your tax data…",
+      "sending": "Sending the invoice request of order {number}…"
     },
     "invoicing": {
       "title": "Invoicing",
@@ -2803,7 +2828,7 @@
       },
       "upload": "Upload invoice",
       "uploadFor": "Upload the invoice of order {number}",
-      "uploaded": "Invoice recorded and sent. Folio {uuid}.",
+      "uploaded": "Done. The invoice of order {number} was recorded and sent. Tax folio {uuid}.",
       "chooseBoth": "Choose the PDF and the XML.",
       "tooLarge": "The PDF may weigh up to 2 MB and the XML up to 512 KB.",
       "shortReason": "Write a reason of at least 10 letters.",
@@ -2811,12 +2836,14 @@
         "reject": {
           "button": "Reject request",
           "formFor": "Reject the request of order {number}",
-          "done": "Request rejected."
+          "done": "Done. The invoice request of order {number} was rejected.",
+          "working": "Rejecting the request of order {number}…"
         },
         "cancel": {
           "button": "Void invoice",
           "formFor": "Void the invoice of order {number}",
-          "done": "Invoice voided. It may be requested again."
+          "done": "Done. The invoice of order {number} was voided; it may be requested again.",
+          "working": "Voiding the invoice of order {number}…"
         }
       },
       "fields": {
@@ -2850,7 +2877,8 @@
           "description": "The buyer will read it. At least 10 letters.",
           "example": "The RFC does not match"
         }
-      }
+      },
+      "uploading": "Uploading the invoice of order {number}…"
     },
     "inventory": {
       "title": "Inventory & Ledger",
@@ -2937,7 +2965,8 @@
         "preview": "Projected balance: {before} → {after} units (reserved: {reserved})",
         "submit": "Record movement",
         "submitting": "Recording…",
-        "success": "Movement recorded. New physical balance: {after} units."
+        "success": "Done. The movement of {sku} was recorded. New physical balance: {after} units.",
+        "recording": "Recording the movement of {sku}…"
       },
       "errors": {
         "INV_FORBIDDEN": "You do not have permission to perform this inventory action.",
@@ -2951,7 +2980,8 @@
         "RATE_LIMITED": "Too many requests in one minute. Wait a moment and try again.",
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
         "GENERIC": "Could not complete the inventory operation. Please try again."
-      }
+      },
+      "dismiss": "Close notice"
     },
     "pricing": {
       "title": "Pricing & promotions",
@@ -2971,7 +3001,6 @@
       "cancel": "Cancel",
       "emptyPromos": "There are no offers yet.",
       "emptyCoupons": "There are no coupons yet.",
-      "saved": "Changes saved.",
       "skuLabel": "Product SKU",
       "skuDescription": "Exact SKU code of the product on offer.",
       "skuExample": "YEK-MOCH-01",
@@ -3018,7 +3047,17 @@
         "INVALID_CURSOR": "The pagination cursor is invalid. Returned to the first page.",
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
         "GENERIC": "The change could not be saved. Check the fields and try again."
-      }
+      },
+      "dismiss": "Close notice",
+      "promoSaving": "Saving the offer of {sku}…",
+      "promoSaved": "Done. The offer of {sku} at {price} was saved.",
+      "promoRetired": "Done. The offer of {sku} was retired.",
+      "promoReactivated": "Done. The offer of {sku} is active again.",
+      "couponSaving": "Saving coupon {code}…",
+      "couponSaved": "Done. Coupon {code} was saved.",
+      "couponRetired": "Done. Coupon {code} was retired.",
+      "couponReactivated": "Done. Coupon {code} is active again.",
+      "toggling": "Saving the change…"
     },
     "crm": {
       "title": "Customers (CRM)",
@@ -3522,7 +3561,10 @@
         },
         "confirm": "Confirm the change",
         "confirming": "Confirming…",
-        "approved": "Change to {mode} approved. Redeploy the API before {deadline}."
+        "approved": "Done. The change to {mode} is approved. Redeploy the API before {deadline}.",
+        "preparingNotice": "Asking for the change to {mode}…",
+        "confirmingNotice": "Confirming the change to {mode}…",
+        "dismiss": "Close notice"
       },
       "purge": {
         "title": "Rehearsal clean-up",
@@ -3583,12 +3625,15 @@
         },
         "enable": "Turn on maintenance",
         "enabling": "Turning on…",
-        "enabled": "Done: the store is under maintenance. We e-mailed the owner and the administrators.",
+        "enabled": "Done. The store is in maintenance until {time}. We told the Owner and the administrators by e-mail.",
         "disableTitle": "Turn off maintenance",
         "disableHint": "The store sells again as soon as you turn it off.",
         "disable": "Turn off maintenance",
         "disabling": "Turning off…",
-        "disabled": "Done: the store is open again. We e-mailed the owner and the administrators."
+        "disabled": "Done: the store is open again. We e-mailed the owner and the administrators.",
+        "enablingNotice": "Turning maintenance on for {minutes} min…",
+        "disablingNotice": "Turning maintenance off; the store sells again…",
+        "dismiss": "Close notice"
       },
       "errors": {
         "SWITCH_TARGET_UNCHANGED": "The API already runs that mode.",

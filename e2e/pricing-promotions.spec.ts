@@ -94,8 +94,10 @@ test('the owner creates a coupon, its window typed in Mexico City time and sent 
     .getByLabel('Fin de vigencia (hora de México)')
     .fill('2026-12-31T23:59');
   await main.getByRole('button', { name: 'Guardar' }).click();
-  await expect(main.getByText('Cambios guardados.')).toBeVisible();
-  await expect(main.getByText('BIENVENIDA10')).toBeVisible();
+  await expect(
+    main.getByText('Listo. El cupón BIENVENIDA10 quedó guardado.')
+  ).toBeVisible();
+  await expect(main.getByText('Código del cupón: BIENVENIDA10')).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({
     code: 'BIENVENIDA10',

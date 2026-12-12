@@ -12,14 +12,12 @@ import {
   saveShippingConfig,
   saveShippingRules,
 } from '@/lib/api/shippingAdminClient';
-import { fill } from '@/lib/catalog/format';
+import { fill, formatMoney } from '@/lib/catalog/format';
+import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 
 /** `account.shipping` texts. */
 export type ShippingAdminTexts = Messages['account']['shipping'];
-
-/** What the console says after an action: a confirmation or the refusal. */
-type Note = { kind: 'ok' | 'error'; text: string } | null;
 
 /** A text field, like the checkout's. */
 const FIELD = 'min-h-11 rounded-md border border-petroleo/30 bg-white px-3';
@@ -64,6 +62,8 @@ function draftsOf(view: ShippingAdminView): Record<number, string> {
  * `shipping:manage`, and only as a convenience, since the API refuses everyone else. It shows the
  * active strategy, lets the administrator switch free shipping on or off with its threshold, and
  * edit the rate of each of the 32 states. Amounts are typed in pesos and travel as whole cents.
+ * While a write runs the console says what it saves; once the API answered, it says what the
+ * saved view now holds: the threshold of free shipping, or how many rates (FC 100 F1).
  *
  * @param texts - `account.shipping` texts.
  * @param locale - Language of the page, for the names of the states.
@@ -76,7 +76,7 @@ export function ShippingAdminConsole({
   const [freeOn, setFreeOn] = useState(false);
   const [threshold, setThreshold] = useState('');
   const [rates, setRates] = useState<Record<number, string>>({});
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
   /** Shows a view: its drafts replace what was typed. */
@@ -96,29 +96,47 @@ export function ShippingAdminConsole({
     void readShippingAdmin().then((result) => {
       if (!current) return;
       if (result.ok) show(result.data);
-      else setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      else setNote({ tone: 'error', text: failureText(texts, result.reason) });
     });
     return () => {
       current = false;
     };
   }, [show, texts]);
 
-  /** Runs one write, then shows the view it answers and says how it went. */
-  async function run(write: () => ReturnType<typeof saveShippingConfig>) {
+  /**
+   * Runs one write, saying what it saves while it runs, then shows the view it answers and says
+   * what that view now holds.
+   */
+  async function run(
+    write: () => ReturnType<typeof saveShippingConfig>,
+    saving: string,
+    saved: (next: ShippingAdminView) => string
+  ) {
     setBusy(true);
+    setNote({ tone: 'pending', text: saving });
     const result = await write();
     setBusy(false);
     if (!result.ok) {
-      setNote({ kind: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
     }
     show(result.data);
-    setNote({ kind: 'ok', text: texts.saved });
+    setNote({ tone: 'success', text: saved(result.data) });
+  }
+
+  /** What the free shipping of a saved view is, in words. */
+  function freeSaved(next: ShippingAdminView): string {
+    const cents = next.config.freeShippingThresholdMxnCents;
+    return next.config.isFreeShippingActive && cents !== null
+      ? fill(texts.savedFreeOn, { amount: formatMoney(cents, 'MXN', locale) })
+      : texts.savedFreeOff;
   }
 
   if (view === null) {
     return note ? (
-      <output className="block text-red-800">{note.text}</output>
+      <p role="alert" className="text-red-800">
+        {note.text}
+      </p>
     ) : (
       <output className="block">{texts.loading}</output>
     );
@@ -133,15 +151,18 @@ export function ShippingAdminConsole({
     event.preventDefault();
     const cents = freeOn ? centsOf(threshold) : null;
     if (freeOn && (cents === null || cents === 0)) {
-      setNote({ kind: 'error', text: texts.invalidAmount });
+      setNote({ tone: 'error', text: texts.invalidAmount });
       return;
     }
-    void run(() =>
-      saveShippingConfig({
-        strategyId: (view as ShippingAdminView).config.strategyId,
-        isFreeShippingActive: freeOn,
-        freeShippingThresholdMxnCents: cents,
-      })
+    void run(
+      () =>
+        saveShippingConfig({
+          strategyId: (view as ShippingAdminView).config.strategyId,
+          isFreeShippingActive: freeOn,
+          freeShippingThresholdMxnCents: cents,
+        }),
+      texts.savingFree,
+      freeSaved
     );
   }
 
@@ -152,16 +173,20 @@ export function ShippingAdminConsole({
       cents: centsOf(rates[zone.id] ?? ''),
     }));
     if (typed.some((entry) => entry.cents === null)) {
-      setNote({ kind: 'error', text: texts.invalidAmount });
+      setNote({ tone: 'error', text: texts.invalidAmount });
       return;
     }
-    void run(() =>
-      saveShippingRules({
-        rules: typed.map((entry) => ({
-          zoneId: entry.zoneId,
-          rateMxnCents: entry.cents as number,
-        })),
-      })
+    const count = { count: typed.length };
+    void run(
+      () =>
+        saveShippingRules({
+          rules: typed.map((entry) => ({
+            zoneId: entry.zoneId,
+            rateMxnCents: entry.cents as number,
+          })),
+        }),
+      fill(texts.savingRates, count),
+      () => fill(texts.savedRates, count)
     );
   }
 
@@ -169,11 +194,12 @@ export function ShippingAdminConsole({
     <section className="flex flex-col gap-8">
       <p className="max-w-2xl">{texts.intro}</p>
       {note && (
-        <output
-          className={`block ${note.kind === 'error' ? 'text-red-800' : ''}`}
-        >
-          {note.text}
-        </output>
+        <ActionNotice
+          tone={note.tone}
+          message={note.text}
+          dismissLabel={texts.dismiss}
+          onDismiss={() => setNote(null)}
+        />
       )}
       <div className="flex max-w-2xl flex-col gap-2">
         <h2 className="text-lg font-semibold">{texts.strategyTitle}</h2>

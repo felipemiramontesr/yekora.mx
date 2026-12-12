@@ -40,8 +40,14 @@ test('the buyer cancels an order waiting for its payment, after confirming inlin
   await region.getByRole('button', { name: 'Mantener pedido' }).click();
   await region.getByRole('button', { name: 'Cancelar pedido' }).click();
   await region.getByRole('button', { name: 'Sí, cancelar pedido' }).click();
-  await expect(region.getByText(/Tu pedido quedó cancelado/)).toBeVisible();
-  await expect(region.getByRole('button')).toHaveCount(0);
+  await expect(
+    region.getByText(`El pedido ${E2E_ORDER} quedó cancelado`, { exact: false })
+  ).toBeVisible();
+  // Only the notice's own close button is left.
+  await expect(region.getByRole('button')).toHaveCount(1);
+  await expect(
+    region.getByRole('button', { name: 'Cerrar aviso' })
+  ).toBeVisible();
 });
 
 test('a paid order offers the buyer no cancellation (FC 086 T2.5)', async ({
@@ -70,8 +76,14 @@ test('the owner approves an order in review as paid (FC 086 T2.6)', async ({
     .getByLabel('Nota operativa')
     .fill('Pago confirmado en Stripe y existencia verificada');
   await approve.click();
-  await expect(region.getByText(/El pedido quedó «Pagado»/)).toBeVisible();
-  await expect(region.getByRole('button')).toHaveCount(0);
+  await expect(
+    region.getByText(`El pedido ${E2E_ORDER} quedó «Pagado»`, { exact: false })
+  ).toBeVisible();
+  // Only the notice's own close button is left.
+  await expect(region.getByRole('button')).toHaveCount(1);
+  await expect(
+    region.getByRole('button', { name: 'Cerrar aviso' })
+  ).toBeVisible();
   // Paid now, the fulfillment offers its first step.
   await expect(
     page.getByRole('button', { name: 'Empezar a preparar' })

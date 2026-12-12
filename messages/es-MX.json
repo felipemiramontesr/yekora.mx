@@ -1133,7 +1133,7 @@
         "confirm": "Sí, cancelar pedido",
         "keep": "Mantener pedido",
         "working": "Cancelando…",
-        "done": "Listo. Tu pedido quedó cancelado y te enviamos un correo de confirmación.",
+        "done": "Listo. El pedido {number} quedó cancelado y te enviamos un correo de confirmación.",
         "errors": {
           "ORDER_STATUS_CONFLICT": "Este pedido ya no puede cancelarse porque cambió de estado. Recarga la página.",
           "ORDER_NOT_FOUND": "No encontramos ese pedido.",
@@ -1148,7 +1148,9 @@
           "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
           "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
           "unknown": "No pudimos cancelar el pedido. Inténtalo de nuevo."
-        }
+        },
+        "cancelling": "Cancelando el pedido {number}…",
+        "dismiss": "Cerrar aviso"
       }
     },
     "statuses": {
@@ -1941,7 +1943,6 @@
       "rateFor": "Tarifa de envío a {state}",
       "saveRates": "Guardar tarifas",
       "saving": "Guardando…",
-      "saved": "Cambios guardados.",
       "invalidAmount": "Revisa los importes: usa números de 0 a 100,000 con hasta dos decimales.",
       "errors": {
         "SHIPPING_STRATEGY_UNAVAILABLE": "Esa estrategia no tiene tarifas activas.",
@@ -1956,7 +1957,13 @@
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
       },
-      "exampleLabel": "Ejemplo"
+      "exampleLabel": "Ejemplo",
+      "savedFreeOn": "Listo. El envío gratis quedó activo para compras desde {amount}.",
+      "savedFreeOff": "Listo. El envío gratis quedó apagado; se cobra la tarifa de cada estado.",
+      "savedRates": "Listo. Quedaron guardadas las tarifas de envío de los {count} estados.",
+      "savingFree": "Guardando el envío gratis…",
+      "savingRates": "Guardando las tarifas de {count} estados…",
+      "dismiss": "Cerrar aviso"
     },
     "language": {
       "label": "Idioma de tus correos",
@@ -1974,7 +1981,7 @@
       "ship": "Registrar el envío",
       "deliver": "Marcar como entregado",
       "working": "Guardando…",
-      "done": "Listo. El pedido quedó «{status}».",
+      "done": "Listo. El pedido {number} quedó «{status}».",
       "noActions": "Este pedido no admite más acciones.",
       "shipTitle": "Datos del envío",
       "carrier": "Transportista",
@@ -2020,9 +2027,12 @@
         },
         "approvePaid": "Aprobar como pagado",
         "prepareRefund": "Preparar reembolso",
-        "donePaid": "Listo. El pedido quedó «Pagado», se descontó el inventario y se avisó al comprador.",
-        "doneRefundPrepared": "Listo. El reembolso quedó preparado en Devoluciones (#{id}) para que un segundo operador lo confirme y ejecute."
-      }
+        "donePaid": "Listo. El pedido {number} quedó «Pagado», se descontó el inventario y se avisó al comprador.",
+        "doneRefundPrepared": "Listo. El reembolso del pedido {number} quedó preparado en Devoluciones (#{id}) para que un segundo operador lo confirme y ejecute.",
+        "saving": "Guardando la decisión sobre el pedido {number}…"
+      },
+      "saving": "Guardando el pedido {number}…",
+      "dismiss": "Cerrar aviso"
     },
     "adminHub": {
       "title": "Administración",
@@ -2097,7 +2107,7 @@
       "counterSku": "Clave del producto",
       "counterUnits": "Piezas que devuelve",
       "counterSubmit": "Crear solicitud",
-      "counterDone": "Solicitud creada. Ahora prepárala y que otra persona la confirme.",
+      "counterDone": "Listo. Quedó creada la solicitud de devolución del pedido {number}; ahora prepárala y que otra persona la confirme.",
       "counterInvalid": "Revisa las piezas y elige el motivo.",
       "title": "Solicitudes de devolución",
       "loading": "Cargando las devoluciones…",
@@ -2176,8 +2186,8 @@
       },
       "exampleLabel": "Ejemplo",
       "invalidAmount": "Escribe un monto en pesos mayor que 0, con hasta dos decimales.",
-      "preparedDone": "Listo. El reembolso del pedido {number} quedó preparado; otra persona debe confirmarlo.",
-      "confirmedDone": "Listo. El pedido {number} quedó reembolsado.",
+      "preparedDone": "Listo. El reembolso de {amount} del pedido {number} quedó preparado; otra persona debe confirmarlo.",
+      "confirmedDone": "Listo. El pedido {number} quedó reembolsado por {amount}.",
       "errors": {
         "REFUND_METHOD_REQUIRED": "Elige cómo se reembolsa esta venta de mostrador.",
         "POS_SHIFT_CLOSED_REJECT": "Abre un turno de caja antes de dar efectivo.",
@@ -2203,7 +2213,11 @@
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede registrar una devolución de mostrador. Inténtalo cuando termine.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "preparing": "Preparando el reembolso del pedido {number}…",
+      "confirming": "Confirmando el reembolso del pedido {number}…",
+      "counterCreating": "Creando la solicitud de devolución del pedido {number}…",
+      "dismiss": "Cerrar aviso"
     },
     "returnRequest": {
       "open": "Solicitar devolución",
@@ -2236,7 +2250,7 @@
       "submit": "Enviar solicitud",
       "sending": "Enviando…",
       "cancel": "Cancelar",
-      "sent": "Listo. Recibimos tu solicitud de devolución. Te escribiremos por correo cuando el reembolso esté hecho.",
+      "sent": "Listo. Recibimos tu solicitud de devolución del pedido {number}. Te escribiremos por correo cuando el reembolso esté hecho.",
       "chooseOne": "Elige al menos una pieza para devolver.",
       "chooseReason": "Elige el motivo de la devolución.",
       "invalidQuantity": "Revisa las piezas: usa números enteros de 0 hasta lo que compraste y aún no has devuelto.",
@@ -2256,7 +2270,9 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "sendingNotice": "Enviando tu solicitud de devolución del pedido {number}…",
+      "dismiss": "Cerrar aviso"
     },
     "pos": {
       "title": "Punto de venta",
@@ -2276,13 +2292,13 @@
       "movementAmount": "Monto (MXN)",
       "movementReason": "Motivo",
       "recordMovement": "Registrar movimiento",
-      "moved": "Movimiento registrado.",
+      "moved": "Listo. Quedó registrado el movimiento «{type}» de {amount}: {reason}.",
       "closeTitle": "Cerrar el turno",
       "closeIntro": "Cuenta el efectivo de la caja y escribe el total: el sistema compara después. Una diferencia pide una nota de al menos 10 letras, y si pasa de $100 la cierra un supervisor.",
       "counted": "Efectivo contado (MXN)",
       "notes": "Nota de la diferencia (si la hay)",
       "close": "Cerrar turno",
-      "closed": "Turno cerrado. Se esperaban {expected}; diferencia: {difference}.",
+      "closed": "Listo. El turno quedó cerrado. Se esperaban {expected}; diferencia: {difference}.",
       "saleTitle": "Nueva venta",
       "searchTitle": "Buscar producto",
       "search": "Clave o nombre",
@@ -2305,7 +2321,7 @@
       "email": "Correo para el comprobante (opcional)",
       "charge": "Registrar venta",
       "charging": "Registrando…",
-      "sold": "Venta {number} registrada: {total}. Cambio: {change}.",
+      "sold": "Listo. La venta {number} quedó registrada por {total}. Cambio: {change}.",
       "showReceipt": "Ver comprobante",
       "print": "Imprimir",
       "fields": {
@@ -2392,7 +2408,13 @@
         "invalid": "La respuesta del servidor no se pudo leer.",
         "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede vender en mostrador. El turno y la caja siguen funcionando.",
         "unknown": "Algo falló. Inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso",
+      "opening": "Abriendo el turno con {amount} en caja…",
+      "opened": "Listo. El turno quedó abierto con {amount} en caja.",
+      "moving": "Registrando el movimiento de {amount}…",
+      "closing": "Cerrando el turno…",
+      "chargingNotice": "Cobrando {total}…"
     },
     "security": {
       "title": "Seguridad",
@@ -2646,12 +2668,12 @@
       "intro": "Guarda tus datos fiscales y al pedir una factura ya vendrán escritos. Cópialos como aparecen en tu Constancia de Situación Fiscal.",
       "loading": "Cargando…",
       "save": "Guardar datos fiscales",
-      "saved": "Tus datos fiscales quedaron guardados.",
+      "saved": "Listo. Tus datos fiscales quedaron guardados para tus próximas facturas.",
       "orderTitle": "Factura",
       "ask": "Pedir factura",
       "askIntro": "Tienes 30 días desde el pago. La emitimos y te la enviamos al correo que indiques.",
       "send": "Enviar solicitud",
-      "requested": "La solicitud de factura quedó registrada.",
+      "requested": "Listo. La solicitud de factura del pedido {number} quedó registrada; la factura llegará a {email}.",
       "invalidEmail": "Escribe un correo válido.",
       "reasonLine": "Motivo: {reason}",
       "downloadPdf": "Descargar PDF",
@@ -2773,7 +2795,10 @@
         "server": "Algo falló en la tienda.",
         "invalid": "La respuesta no se entendió.",
         "unknown": "No se pudo completar."
-      }
+      },
+      "dismiss": "Cerrar aviso",
+      "saving": "Guardando tus datos fiscales…",
+      "sending": "Enviando la solicitud de factura del pedido {number}…"
     },
     "invoicing": {
       "title": "Facturación",
@@ -2803,7 +2828,7 @@
       },
       "upload": "Subir factura",
       "uploadFor": "Subir factura del pedido {number}",
-      "uploaded": "Factura registrada y enviada. Folio {uuid}.",
+      "uploaded": "Listo. La factura del pedido {number} quedó registrada y enviada. Folio fiscal {uuid}.",
       "chooseBoth": "Elige el PDF y el XML.",
       "tooLarge": "El PDF puede pesar hasta 2 MB y el XML hasta 512 KB.",
       "shortReason": "Escribe un motivo de al menos 10 letras.",
@@ -2811,12 +2836,14 @@
         "reject": {
           "button": "Rechazar solicitud",
           "formFor": "Rechazar la solicitud del pedido {number}",
-          "done": "Solicitud rechazada."
+          "done": "Listo. La solicitud de factura del pedido {number} quedó rechazada.",
+          "working": "Rechazando la solicitud del pedido {number}…"
         },
         "cancel": {
           "button": "Anular factura",
           "formFor": "Anular la factura del pedido {number}",
-          "done": "Factura anulada. Puede pedirse de nuevo."
+          "done": "Listo. La factura del pedido {number} quedó anulada; puede pedirse de nuevo.",
+          "working": "Anulando la factura del pedido {number}…"
         }
       },
       "fields": {
@@ -2850,7 +2877,8 @@
           "description": "La persona lo leerá. Al menos 10 letras.",
           "example": "El RFC no corresponde"
         }
-      }
+      },
+      "uploading": "Subiendo la factura del pedido {number}…"
     },
     "inventory": {
       "title": "Inventario y Kardex",
@@ -2937,7 +2965,8 @@
         "preview": "Saldo proyectado: {before} → {after} piezas (reservadas: {reserved})",
         "submit": "Registrar movimiento",
         "submitting": "Registrando…",
-        "success": "Movimiento registrado. Nuevo saldo físico: {after} piezas."
+        "success": "Listo. Quedó registrado el movimiento de {sku}. Nuevo saldo físico: {after} piezas.",
+        "recording": "Registrando el movimiento de {sku}…"
       },
       "errors": {
         "INV_FORBIDDEN": "No tienes permiso para realizar esta acción en inventario.",
@@ -2951,7 +2980,8 @@
         "RATE_LIMITED": "Demasiadas solicitudes en un minuto. Espera un momento e inténtalo de nuevo.",
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
         "GENERIC": "No fue posible completar la operación de inventario. Inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso"
     },
     "pricing": {
       "title": "Precios y promociones",
@@ -2971,7 +3001,6 @@
       "cancel": "Cancelar",
       "emptyPromos": "No hay ofertas registradas.",
       "emptyCoupons": "No hay cupones registrados.",
-      "saved": "Cambios guardados.",
       "skuLabel": "SKU del producto",
       "skuDescription": "Código SKU exacto del producto en oferta.",
       "skuExample": "YEK-MOCH-01",
@@ -3018,7 +3047,17 @@
         "INVALID_CURSOR": "El cursor de paginación no es válido. Volvimos al inicio de la lista.",
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
         "GENERIC": "No fue posible guardar el cambio. Revisa los datos e inténtalo de nuevo."
-      }
+      },
+      "dismiss": "Cerrar aviso",
+      "promoSaving": "Guardando la oferta de {sku}…",
+      "promoSaved": "Listo. La oferta de {sku} a {price} quedó guardada.",
+      "promoRetired": "Listo. La oferta de {sku} quedó retirada.",
+      "promoReactivated": "Listo. La oferta de {sku} volvió a estar activa.",
+      "couponSaving": "Guardando el cupón {code}…",
+      "couponSaved": "Listo. El cupón {code} quedó guardado.",
+      "couponRetired": "Listo. El cupón {code} quedó retirado.",
+      "couponReactivated": "Listo. El cupón {code} volvió a estar activo.",
+      "toggling": "Guardando el cambio…"
     },
     "crm": {
       "title": "Clientes (CRM)",
@@ -3522,7 +3561,10 @@
         },
         "confirm": "Confirmar el cambio",
         "confirming": "Confirmando…",
-        "approved": "Cambio a {mode} aprobado. Redespliega la API antes del {deadline}."
+        "approved": "Listo. El cambio a {mode} quedó aprobado. Redespliega la API antes del {deadline}.",
+        "preparingNotice": "Pidiendo el cambio a {mode}…",
+        "confirmingNotice": "Confirmando el cambio a {mode}…",
+        "dismiss": "Cerrar aviso"
       },
       "purge": {
         "title": "Limpieza del ensayo",
@@ -3583,12 +3625,15 @@
         },
         "enable": "Activar mantenimiento",
         "enabling": "Activando…",
-        "enabled": "Listo: la tienda está en mantenimiento. Avisamos por correo al Dueño y a los administradores.",
+        "enabled": "Listo. La tienda quedó en mantenimiento hasta las {time}. Avisamos por correo al Dueño y a los administradores.",
         "disableTitle": "Desactivar mantenimiento",
         "disableHint": "La tienda vuelve a vender en cuanto lo desactives.",
         "disable": "Desactivar mantenimiento",
         "disabling": "Desactivando…",
-        "disabled": "Listo: la tienda volvió a abrir. Avisamos por correo al Dueño y a los administradores."
+        "disabled": "Listo: la tienda volvió a abrir. Avisamos por correo al Dueño y a los administradores.",
+        "enablingNotice": "Activando el mantenimiento por {minutes} min…",
+        "disablingNotice": "Desactivando el mantenimiento; la tienda vuelve a vender…",
+        "dismiss": "Cerrar aviso"
       },
       "errors": {
         "SWITCH_TARGET_UNCHANGED": "La API ya está en ese modo.",

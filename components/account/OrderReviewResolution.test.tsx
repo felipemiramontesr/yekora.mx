@@ -18,6 +18,7 @@ const resolve = vi.mocked(resolveOrderReview);
 const t = getMessages('es-MX').account.fulfillment;
 const NUMBER = 'YEK-2026-AB12CD34';
 const NOTE = 'Pago confirmado en Stripe';
+const DONE_PAID = `Listo. El pedido ${NUMBER} quedó «Pagado», se descontó el inventario y se avisó al comprador.`;
 
 const order = (status: OrderDetail['status'] = 'NEEDS_REVIEW') =>
   ({ orderNumber: NUMBER, status }) as OrderDetail;
@@ -99,7 +100,7 @@ describe('an operator settles an order in review (FC 086 F2)', () => {
     const { onDone, view } = show();
     type(`  ${NOTE}  `);
     fireEvent.click(button(t.review.approvePaid));
-    await screen.findByText(t.review.donePaid);
+    await screen.findByText(DONE_PAID);
     expect(resolve).toHaveBeenCalledWith(
       NUMBER,
       { resolution: 'approve_paid', note: NOTE },
@@ -116,8 +117,14 @@ describe('an operator settles an order in review (FC 086 F2)', () => {
         onDone={onDone}
       />
     );
-    expect(screen.getByText(t.review.donePaid)).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText(DONE_PAID)).toBeTruthy();
+    // Only the notice's own close button is left.
+    expect(screen.getAllByRole('button')).toEqual([
+      screen.getByRole('button', { name: t.dismiss }),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    // Closed, and the order no longer in review: nothing is left to show.
+    expect(screen.queryByRole('region')).toBeNull();
   });
 
   it('prepares the refund and names the return that a second operator confirms', async () => {
@@ -126,7 +133,7 @@ describe('an operator settles an order in review (FC 086 F2)', () => {
     type(NOTE);
     fireEvent.click(button(t.review.prepareRefund));
     await screen.findByText(
-      'Listo. El reembolso quedó preparado en Devoluciones (#42) para que un segundo operador lo confirme y ejecute.'
+      `Listo. El reembolso del pedido ${NUMBER} quedó preparado en Devoluciones (#42) para que un segundo operador lo confirme y ejecute.`
     );
     expect(resolve.mock.calls[0][1]).toEqual({
       resolution: 'prepare_refund',
@@ -166,14 +173,15 @@ describe('an operator settles an order in review (FC 086 F2)', () => {
     fireEvent.click(button(t.review.approvePaid));
     const working = await screen.findByRole('button', { name: t.working });
     expect(working.getAttribute('aria-busy')).toBe('true');
+    expect(
+      screen.getByText(`Guardando la decisión sobre el pedido ${NUMBER}…`)
+    ).toBeTruthy();
     expect(button(t.review.prepareRefund).disabled).toBe(true);
     expect(button(t.review.prepareRefund).getAttribute('aria-busy')).toBe(
       'false'
     );
     pending.resolve(paid);
-    await waitFor(() =>
-      expect(screen.getByText(t.review.donePaid)).toBeTruthy()
-    );
+    await waitFor(() => expect(screen.getByText(DONE_PAID)).toBeTruthy());
   });
 
   it('the refund button shows its own progress', async () => {

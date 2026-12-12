@@ -232,13 +232,15 @@ describe('board of returns (FC 073 F1)', () => {
       ).getByRole('button', { name: t.prepare })
     );
     await screen.findByText(
-      'Listo. El reembolso del pedido YEK-2026-AAAA0001 quedó preparado; otra persona debe confirmarlo.'
+      'Listo. El reembolso de $485.50 MXN del pedido YEK-2026-AAAA0001 quedó preparado; otra persona debe confirmarlo.'
     );
     expect(api.prepare).toHaveBeenCalledWith(7, {
       refundMxnCents: 48550,
       restock: false,
     });
     expect(screen.getByText(/Reembolso preparado: \$485\.50 MXN/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(/quedó preparado; otra persona/)).toBeNull();
     expect(
       screen.getByText(/Las piezas no vuelven al inventario/)
     ).toBeTruthy();
@@ -301,7 +303,7 @@ describe('board of returns (FC 073 F1)', () => {
     expect(screen.queryByText(t.retryNote)).toBeNull();
     fireEvent.submit(screen.getByRole('form'));
     await screen.findByText(
-      'Listo. El pedido YEK-2026-AAAA0001 quedó reembolsado.'
+      'Listo. El pedido YEK-2026-AAAA0001 quedó reembolsado por $485.00 MXN.'
     );
     expect(api.confirm).toHaveBeenCalledWith(7, {});
     expect(screen.queryByRole('button', { name: t.confirm })).toBeNull();
@@ -477,7 +479,16 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
     api.counter.mockResolvedValue(ok(counter));
     api.list.mockResolvedValue(page([counter]));
     fireEvent.submit(form);
-    expect(await screen.findByText(t.counterDone)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        fill(t.counterDone, { number: 'YEK-2026-AAAA0001' })
+      )
+    ).toBeTruthy();
+    // Data the staff acts on: it stays until it is closed.
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(
+      screen.queryByText(fill(t.counterDone, { number: 'YEK-2026-AAAA0001' }))
+    ).toBeNull();
     expect(api.counter).toHaveBeenLastCalledWith({
       orderNumber: 'YEK-2026-AAAA0001',
       items: [{ sku: 'PACK', quantity: 1 }],

@@ -66,6 +66,10 @@ const view = (
   ],
 });
 
+/** What the console says once both rates are saved. */
+const RATES_SAVED =
+  'Listo. Quedaron guardadas las tarifas de envío de los 2 estados.';
+
 const ok = (data: ShippingAdminView) => ({ ok: true as const, data });
 const no = (reason: string) => ({ ok: false as const, reason }) as never;
 
@@ -149,7 +153,9 @@ describe('shipping console (FC 061 F1)', () => {
       )
     );
     fireEvent.click(screen.getByRole('button', { name: t.saveFree }));
-    await screen.findByText(t.saved);
+    await screen.findByText(
+      'Listo. El envío gratis quedó activo para compras desde $1,500.50 MXN.'
+    );
     expect(api.config).toHaveBeenCalledWith({
       strategyId: 2,
       isFreeShippingActive: true,
@@ -170,7 +176,7 @@ describe('shipping console (FC 061 F1)', () => {
     );
     fireEvent.click(screen.getByLabelText(t.freeToggle));
     fireEvent.click(screen.getByRole('button', { name: t.saveFree }));
-    await screen.findByText(t.saved);
+    await screen.findByText(t.savedFreeOff);
     expect(api.config).toHaveBeenCalledWith({
       strategyId: 2,
       isFreeShippingActive: false,
@@ -206,7 +212,7 @@ describe('shipping console (FC 061 F1)', () => {
       })
     );
     fireEvent.click(screen.getByRole('button', { name: t.saveRates }));
-    await screen.findByText(t.saved);
+    await screen.findByText(RATES_SAVED);
     expect(api.rules).toHaveBeenCalledWith({
       rules: [
         { zoneId: 1, rateMxnCents: 12000 },
@@ -248,8 +254,13 @@ describe('shipping console (FC 061 F1)', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('button', { name: t.saving })).toHaveLength(2)
     );
+    expect(
+      screen.getByText('Guardando las tarifas de 2 estados…')
+    ).toBeTruthy();
     pending.resolve(ok(view()));
-    await screen.findByText(t.saved);
+    await screen.findByText(RATES_SAVED);
+    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(RATES_SAVED)).toBeNull();
   });
 
   it('leaves a state without a rate empty, and refuses to save until it has one', async () => {

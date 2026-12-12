@@ -179,7 +179,8 @@ type WriteAnswer<T, Reason> =
  * edit, starts a new request with a new key.
  *
  * @param describe - The words of a refusal.
- * @returns The error and whether it waits, and the ways to send, fail and mark an edit.
+ * @returns The error and whether it waits, and the ways to send, fail, close the error and mark
+ *   an edit.
  */
 export function useKeyedWrite<Reason>(describe: (reason: Reason) => string) {
   const [error, setError] = useState<string | null>(null);
@@ -189,6 +190,7 @@ export function useKeyedWrite<Reason>(describe: (reason: Reason) => string) {
     error,
     busy,
     fail: (text: string) => setError(text),
+    dismiss: () => setError(null),
     edited: () => {
       unanswered.current = null;
     },
