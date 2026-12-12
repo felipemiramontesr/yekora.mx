@@ -2765,6 +2765,29 @@ describe('account area · a session that ends (FC 101 F1, T1.2, T2.3)', () => {
     expect(api.me).toHaveBeenCalledTimes(4);
   });
 
+  it('drops a reading of the badge that answers after the person was put out', async () => {
+    const late =
+      Promise.withResolvers<Awaited<ReturnType<typeof readPaymentsHealth>>>();
+    vi.mocked(readPaymentsHealth).mockReturnValueOnce(late.promise);
+    api.me.mockResolvedValue(ok(STAFF));
+    renderApp();
+    await screen.findByText('Hola, Luis Staff');
+    await expire();
+    await act(async () => {
+      late.resolve(ok({ mode: 'sandbox' } as never));
+    });
+    expect(screen.queryByText(account.sandboxBadge.label)).toBeNull();
+  });
+
+  it('asks nothing when the tab comes back without a session', async () => {
+    renderApp();
+    await screen.findByRole('heading', { name: account.signIn.title });
+    const asked = api.me.mock.calls.length;
+    aMinuteLater();
+    await backToTab();
+    expect(api.me).toHaveBeenCalledTimes(asked);
+  });
+
   it('puts the person out when the session ended while the tab was away', async () => {
     await insideData();
     aMinuteLater();

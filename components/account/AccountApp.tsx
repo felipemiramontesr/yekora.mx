@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -419,10 +420,11 @@ export function AccountApp({
     orderNumber: null,
   });
   // FC 101 F1: the stage as the listeners outside render see it, and when the API last confirmed
-  // the session, so a return to the tab after a while asks again.
+  // the session, so a return to the tab after a while asks again. It is updated before the
+  // browser paints, so no event that follows what the person sees can read an older stage.
   const stageRef = useRef<Stage>(stage);
   const confirmedAt = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     stageRef.current = stage;
   }, [stage]);
 
