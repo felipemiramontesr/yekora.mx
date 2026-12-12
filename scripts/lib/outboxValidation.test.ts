@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OUTBOX_DISPATCHER,
   outboxViolations,
+  RENDER_ONLY,
   retryDelaySeconds,
 } from './outboxValidation';
 
@@ -42,6 +43,22 @@ describe('outboxViolations (FC 027 T2.5, ADR 0013)', () => {
     ]);
     expect(outboxViolations(files)).toEqual([
       'apps/api/src/routes/account.ts imports the outbox dispatcher (a route only enqueues)',
+    ]);
+  });
+
+  it('keeps the renderer and the mail gallery away from the transport (FC 100 F3)', () => {
+    const files = new Map(
+      RENDER_ONLY.map((path, index) => [
+        path,
+        index === 0
+          ? "import { send } from './outboxDispatcher';"
+          : "import nodemailer from 'nodemailer';",
+      ])
+    );
+    expect(outboxViolations(files)).toEqual([
+      'apps/api/src/services/mailRender.ts imports the outbox dispatcher (it only renders mail)',
+      'scripts/lib/emailSamples.ts imports the SMTP client nodemailer (only the outbox dispatcher may)',
+      'scripts/renderEmailGallery.ts imports the SMTP client nodemailer (only the outbox dispatcher may)',
     ]);
   });
 

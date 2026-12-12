@@ -15,6 +15,17 @@ export const OUTBOX_DISPATCHER = 'apps/api/src/services/outboxDispatcher.ts';
 /** Modules that open SMTP connections. */
 const SMTP_CLIENTS = ['nodemailer', 'smtp-client', 'emailjs'];
 
+/**
+ * Modules that only write mail (FC 100 F3): the renderer of every message and the local gallery
+ * of samples. They may import neither an SMTP client nor the dispatcher, so rendering a message,
+ * or every message for review, can never send one.
+ */
+export const RENDER_ONLY = [
+  'apps/api/src/services/mailRender.ts',
+  'scripts/lib/emailSamples.ts',
+  'scripts/renderEmailGallery.ts',
+] as const;
+
 /** Directory of the HTTP route handlers. */
 const ROUTES_DIR = 'apps/api/src/routes/';
 
@@ -27,29 +38,41 @@ function importedModules(source: string): string[] {
 }
 
 /**
- * Finds every file that could send mail outside the outbox.
+ * Finds every file that could send mail outside the outbox, and every module that only renders
+ * mail but could reach the transport.
  *
  * @param files - Source files by repository path (forward slashes).
  * @returns One message per forbidden import; empty when mail can only leave through the outbox.
  */
 export function outboxViolations(files: ReadonlyMap<string, string>): string[] {
+  return [...files]
+    .filter(([path]) => !path.endsWith('.test.ts'))
+    .flatMap(([path, source]) =>
+      importedModules(source).flatMap((module) =>
+        importViolations(path, module)
+      )
+    );
+}
+
+/** What is wrong with one import of one file, if anything. */
+function importViolations(path: string, module: string): string[] {
   const violations: string[] = [];
-  for (const [path, source] of files) {
-    if (path.endsWith('.test.ts')) continue;
-    for (const module of importedModules(source)) {
-      const isSmtp = SMTP_CLIENTS.some(
-        (client) => module === client || module.startsWith(`${client}/`)
-      );
-      if (isSmtp && path !== OUTBOX_DISPATCHER)
-        violations.push(
-          `${path} imports the SMTP client ${module} (only the outbox dispatcher may)`
-        );
-      if (path.startsWith(ROUTES_DIR) && module.endsWith('outboxDispatcher'))
-        violations.push(
-          `${path} imports the outbox dispatcher (a route only enqueues)`
-        );
-    }
-  }
+  const isSmtp = SMTP_CLIENTS.some(
+    (client) => module === client || module.startsWith(`${client}/`)
+  );
+  if (isSmtp && path !== OUTBOX_DISPATCHER)
+    violations.push(
+      `${path} imports the SMTP client ${module} (only the outbox dispatcher may)`
+    );
+  if (!module.endsWith('outboxDispatcher')) return violations;
+  if (path.startsWith(ROUTES_DIR))
+    violations.push(
+      `${path} imports the outbox dispatcher (a route only enqueues)`
+    );
+  if ((RENDER_ONLY as readonly string[]).includes(path))
+    violations.push(
+      `${path} imports the outbox dispatcher (it only renders mail)`
+    );
   return violations;
 }
 

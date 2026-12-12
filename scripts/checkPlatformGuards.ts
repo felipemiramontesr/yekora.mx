@@ -4,7 +4,8 @@
  *   b) Every SPA area the site has (`cuenta` and `en/account`; `admin` and `en/admin`) has its
  *      Apache fallback to its own index.html (T2.4, FC 028 T2.6c).
  *   c) No module of apps/api/src imports an SMTP client except the outbox dispatcher, and no
- *      route imports the dispatcher (T2.5).
+ *      route imports the dispatcher (T2.5); the renderer and the local mail gallery import
+ *      neither (FC 100 F3).
  *   d) FC 035 T1.2: no source of the site imports next/font/google or names a Google Fonts host,
  *      so the build never depends on Google answering.
  *   e) FC 044 T2.3: the owner's e-mail comes from OWNER_EMAIL at run time; only the provisioning
@@ -14,7 +15,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { remoteFontViolations } from './lib/hermeticBuild';
-import { outboxViolations } from './lib/outboxValidation';
+import { outboxViolations, RENDER_ONLY } from './lib/outboxValidation';
 import { ownerEmailViolations } from './lib/ownerHygiene';
 import {
   accountWhitelistViolations,
@@ -62,7 +63,15 @@ const failures = [
     readFileSync('public/.htaccess', 'utf8'),
     areas.filter((area) => area === 'cuenta' || area === 'en/account')
   ).map((v) => `b2) ${v}`),
-  ...outboxViolations(sources('apps/api/src')).map((v) => `c) ${v}`),
+  ...outboxViolations(
+    new Map([
+      ...sources('apps/api/src'),
+      // FC 100 F3: the mail gallery and its samples only render, like mailRender.ts.
+      ...RENDER_ONLY.filter((path) => path.startsWith('scripts/')).map(
+        (path) => [path, readFileSync(path, 'utf8')] as const
+      ),
+    ])
+  ).map((v) => `c) ${v}`),
   ...remoteFontViolations(
     new Map(
       ['app', 'components', 'lib'].flatMap((dir) => [...sources(dir, true)])

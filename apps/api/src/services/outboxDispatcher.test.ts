@@ -4,13 +4,22 @@
  * FAILED after its retries; a full batch or a kick during a run starts another run; the sweep
  * runs at start and on its timer. The SMTP transport is nodemailer, mocked here.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { encryptTotpSecret } from './authCrypto';
 import { readStockAlertToken, readUnsubscribeToken } from './campaignTokens';
 import { encryptPii } from './checkoutCrypto';
 import type { Db, Transactional } from './db';
+import {
+  MAIL_KINDS,
+  MAIL_LOCALES,
+  type MailKind,
+  renderSample,
+  SAMPLE_RECIPIENT,
+} from '../../../../scripts/lib/emailSamples';
+import { assertMultipart } from './emailTemplate';
+import type { MailEvent } from './outbox';
 import { createOutboxDispatcher, smtpSender } from './outboxDispatcher';
 
 const { sendMail, createTransport } = vi.hoisted(() => {
@@ -710,7 +719,7 @@ describe('the order mails of the outbox (FC 066 T1.1, T2.2, T2.3, T2.4)', () => 
       `Confirmamos tu pedido ${ORDER_NUMBER} en YĒKORA`
     );
     for (const body of [message.text, message.html ?? '']) {
-      expect(body).toContain('Hola Ana Flores');
+      expect(body).toContain('Hola, Ana Flores:');
       expect(body).toContain(ORDER_NUMBER);
       expect(body).toContain('Tienda 2P');
       expect(body).toContain('TENT');
@@ -1106,7 +1115,13 @@ describe('the alerts of the payments (FC 075 T2.4)', () => {
       outbox.kick();
       await outbox.drain();
       const [mode, probe, anomaly] = send.mock.calls.map(([m]) => m);
-      expect(mode.text).toContain('live');
+      // The mode in the words of the mail's language, never its raw value (FC 100 F3).
+      expect(mode.text).toContain(
+        locale === 'en'
+          ? 'live mode (real charges)'
+          : 'modo real (cobros reales)'
+      );
+      expect(mode.text).not.toContain('«live»');
       expect(probe.text).toContain('STRIPE');
       expect(anomaly.text).toContain('MERCADO_PAGO');
       for (const message of [mode, probe, anomaly]) {
@@ -1255,8 +1270,8 @@ describe('the cancelled account (FC 080 T2.2, T2.6)', () => {
     });
 
   it.each([
-    ['es-MX', 'Tu cuenta de YĒKORA se canceló', 'Hola, Ana.'],
-    ['en', 'Your YĒKORA account was cancelled', 'Hello, Ana.'],
+    ['es-MX', 'Tu cuenta de YĒKORA se canceló', 'Hola, Ana: cancelamos'],
+    ['en', 'Your YĒKORA account was cancelled', 'Hello, Ana: we cancelled'],
   ])(
     'writes to the sealed address in %s, with no account left to read',
     async (locale, subject, greeting) => {
@@ -1723,4 +1738,83 @@ describe('the invitation to the staff, STAFF_INVITED (FC 100 T0.1, T2.1, O4, O10
       sql.some(({ text }) => text.startsWith('SELECT id, name FROM roles'))
     ).toBe(false);
   });
+});
+
+describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => {
+  /** Words only Spanish copy uses, and words only English copy uses. */
+  const SPANISH = /\b(tu|tus|pedido|cuenta|contraseña|escríbenos|Hola|para)\b/i;
+  const ENGLISH = /\b(your|the|order|account|password|write|Hello|with)\b/i;
+  const SUPPORT = 'contacto@yekora.mx';
+  const cases = MAIL_KINDS.flatMap((kind) =>
+    MAIL_LOCALES.map((locale) => [kind, locale] as const)
+  );
+  const subjects = async (locale: (typeof MAIL_LOCALES)[number]) =>
+    Promise.all(
+      MAIL_KINDS.map(async (kind) => (await renderSample(kind, locale)).subject)
+    );
+
+  it('covers the closed catalog: every queued event and the campaign, 25 kinds', () => {
+    expectTypeOf<
+      MailEvent['type'] | 'CAMPAIGN_EMAIL'
+    >().toEqualTypeOf<MailKind>();
+    expect(new Set(MAIL_KINDS).size).toBe(25);
+    expect(cases).toHaveLength(50);
+  });
+
+  it.each(cases)(
+    '%s in %s: the brand template, both bodies, one language, no address but its own',
+    async (kind, locale) => {
+      const message = await renderSample(kind, locale);
+      const html = message.html ?? '';
+      // H · EMAIL_TEMPLATE_MISSING: the brand template, in the language of the message.
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toContain('alt="YĒKORA"');
+      // M · EMAIL_MULTIPART_INVALID: a plain-text body and an HTML body, both valid.
+      expect(() => assertMultipart(html, message.text)).not.toThrow();
+      // I · EMAIL_COPY_OR_LOCALE_INVALID: one language only, and no one's address but the
+      // recipient's and the store's: nothing of the owner.
+      // Links are addresses, not words: `reset-password` is the same in both languages.
+      const copy = `${message.subject}\n${message.text}`.replaceAll(
+        /https?:\/\/\S+/g,
+        ''
+      );
+      expect(copy).not.toMatch(locale === 'en' ? SPANISH : ENGLISH);
+      expect(message.to).toBe(SAMPLE_RECIPIENT);
+      const addresses = message.text
+        .split(/\s+/)
+        .filter((word) => word.includes('@'))
+        .map((word) => word.replace(/^[(<]/, '').replace(/[.,;:)>]$/, ''));
+      for (const address of addresses) {
+        expect([SUPPORT, SAMPLE_RECIPIENT]).toContain(address);
+      }
+    }
+  );
+
+  it.each(MAIL_LOCALES)(
+    'gives each kind its own subject in %s, never the words of another flow',
+    async (locale) => {
+      const all = await subjects(locale);
+      expect(new Set(all).size).toBe(25);
+      const of = async (kind: MailKind) => renderSample(kind, locale);
+      const [invite, reset, recovered, disabled, receipt, confirmed] =
+        await Promise.all(
+          (
+            [
+              'STAFF_INVITED',
+              'PASSWORD_RESET',
+              'TOTP_RECOVERED',
+              'TOTP_DISABLED',
+              'POS_RECEIPT_EMAIL',
+              'ORDER_CONFIRMED',
+            ] as const
+          ).map(of)
+        );
+      // The invitation is never the reset, nor tells anyone to ignore it.
+      expect(invite.text).not.toContain(reset.text.split('\n')[0]);
+      expect(invite.text).not.toMatch(/ignora este correo|ignore this e-mail/);
+      expect(recovered.text).not.toBe(disabled.text);
+      expect(receipt.text).not.toBe(confirmed.text);
+      expect(receipt.subject).not.toBe(confirmed.subject);
+    }
+  );
 });

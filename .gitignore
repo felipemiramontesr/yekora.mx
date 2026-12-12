@@ -31,6 +31,9 @@ playwright-report/
 test-results/
 test-results.xml
 
+# FC 100 F3: the local mail gallery (scripts/renderEmailGallery.ts) is for review only, never committed.
+/tmp/
+
 # --- Protocol L · governancePublish=local-only ---
 # Law and brokers stay on disk. Product remote does not receive them.
 protocols/
