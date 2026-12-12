@@ -132987,24 +132987,8 @@ ${words.label}: ${unsubscribeUrl}`]
   return { html, text: text4 };
 }
 
-// src/services/outboxDispatcher.ts
+// src/services/mailRender.ts
 var SUPPORT_EMAIL2 = "contacto@yekora.mx";
-var BATCH = 10;
-var GAP_MS = 1e3;
-var CAMPAIGN_GAP_MS = 4e3;
-var LEASE_MS = 5 * 6e4;
-var SWEEP_MS = 6e4;
-function smtpSender(mail) {
-  const transport = nodemailer_default.createTransport({
-    host: mail.host,
-    port: mail.port,
-    secure: mail.port === 465,
-    auth: { user: mail.user, pass: mail.password }
-  });
-  return async (message) => {
-    await transport.sendMail({ from: mail.from, ...message });
-  };
-}
 function resetLink(siteUrl, token, locale) {
   const area = locale === "en" ? "/en/account/" : "/cuenta/";
   return `${siteUrl}${area}?action=reset-password&token=${token}`;
@@ -133071,6 +133055,10 @@ async function staffInviteOf(db, keys, event, locale) {
     locale
   );
 }
+var MODE_NAMES = {
+  "es-MX": { sandbox: "modo de prueba", live: "modo real (cobros reales)" },
+  en: { sandbox: "test mode", live: "live mode (real charges)" }
+};
 var COPY = {
   SIGN_IN_CODE: {
     "es-MX": (code2) => ({
@@ -133144,11 +133132,11 @@ var COPY = {
   },
   PAYMENTS_MODE_APPROVED: {
     "es-MX": (mode2) => ({
-      subject: "Aprobaste un cambio de modo de pagos en Y\u0112KORA",
+      subject: "Se aprob\xF3 un cambio de modo de pagos en Y\u0112KORA",
       content: {
         heading: "Cambio de modo de pagos aprobado",
         paragraphs: [
-          `Se aprob\xF3 cambiar los pagos a modo \xAB${mode2}\xBB. El cambio no ocurre solo: hay que actualizar el modo y las llaves en el servidor y volver a desplegar, dentro de las pr\xF3ximas 24 horas.`
+          `Se aprob\xF3 cambiar los pagos al ${MODE_NAMES["es-MX"][mode2]}. El cambio no ocurre solo: hay que actualizar el modo y las llaves en el servidor y volver a desplegar, dentro de las pr\xF3ximas 24 horas.`
         ],
         notice: `Si nadie de tu equipo lo pidi\xF3, revisa la bit\xE1cora y cambia las llaves de pago.`
       }
@@ -133158,7 +133146,7 @@ var COPY = {
       content: {
         heading: "Payments mode change approved",
         paragraphs: [
-          `A change of the payments to \xAB${mode2}\xBB mode was approved. It does not happen by itself: the mode and the keys must be updated on the server and the API redeployed, within the next 24 hours.`
+          `A change of the payments to ${MODE_NAMES.en[mode2]} was approved. It does not happen by itself: the mode and the keys must be updated on the server and the API redeployed, within the next 24 hours.`
         ],
         notice: `If nobody on your team asked for it, check the audit log and rotate the payment keys.`
       }
@@ -133170,7 +133158,7 @@ var COPY = {
       content: {
         heading: "Modo mantenimiento activado",
         paragraphs: [
-          `Se activ\xF3 el modo mantenimiento desde el panel. Hasta ${until} (hora del centro de M\xE9xico) nadie puede comprar en la tienda ni cobrar en mostrador; los pagos ya iniciados y el panel siguen funcionando. Se apaga solo a esa hora.`
+          `Se activ\xF3 el modo mantenimiento desde el panel. Hasta el ${until} (hora del centro de M\xE9xico) nadie puede comprar en la tienda ni cobrar en mostrador; los pagos ya iniciados y el panel siguen funcionando. Se apaga solo a esa hora.`
         ],
         notice: "Si nadie de tu equipo lo activ\xF3, desact\xEDvalo en Operaci\xF3n de la tienda y revisa la bit\xE1cora."
       }
@@ -133210,7 +133198,7 @@ var COPY = {
   },
   PAYMENTS_PROBE_FAILED: {
     "es-MX": (processor) => ({
-      subject: "Un procesador de pagos no respondi\xF3",
+      subject: "Un procesador de pagos de Y\u0112KORA no respondi\xF3",
       content: {
         heading: "Un procesador de pagos no respondi\xF3",
         paragraphs: [
@@ -133220,7 +133208,7 @@ var COPY = {
       }
     }),
     en: (processor) => ({
-      subject: "A payment processor did not answer",
+      subject: "A Y\u0112KORA payment processor did not answer",
       content: {
         heading: "A payment processor did not answer",
         paragraphs: [
@@ -133232,7 +133220,7 @@ var COPY = {
   },
   WEBHOOK_SIGNATURE_ANOMALY: {
     "es-MX": (processor) => ({
-      subject: "Avisos de pago con firma inv\xE1lida",
+      subject: "Avisos de pago con firma inv\xE1lida en Y\u0112KORA",
       content: {
         heading: "Avisos de pago con firma inv\xE1lida",
         paragraphs: [
@@ -133242,7 +133230,7 @@ var COPY = {
       }
     }),
     en: (processor) => ({
-      subject: "Payment notices with a bad signature",
+      subject: "Payment notices with a bad signature at Y\u0112KORA",
       content: {
         heading: "Payment notices with a bad signature",
         paragraphs: [
@@ -133279,7 +133267,9 @@ var COPY = {
       subject: "Se generaron nuevos c\xF3digos de respaldo en Y\u0112KORA",
       content: {
         heading: "Nuevos c\xF3digos de respaldo",
-        paragraphs: ["Los c\xF3digos de respaldo anteriores dejaron de servir."],
+        paragraphs: [
+          "Generamos c\xF3digos de respaldo nuevos para tu cuenta; los anteriores dejaron de servir."
+        ],
         notice: `Si no fuiste t\xFA, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
       }
     }),
@@ -133287,7 +133277,9 @@ var COPY = {
       subject: "New backup codes were created on Y\u0112KORA",
       content: {
         heading: "New backup codes",
-        paragraphs: ["The previous backup codes no longer work."],
+        paragraphs: [
+          "New backup codes were created for your account; the previous ones no longer work."
+        ],
         notice: `If this was not you, write to ${SUPPORT_EMAIL2} right away.`
       }
     })
@@ -133412,7 +133404,7 @@ var ORDER_COPY = {
       content: {
         heading: "Gracias por tu compra",
         paragraphs: [
-          `Hola ${name2}: recibimos tu pago y tu pedido ${number4} est\xE1 confirmado. Este es el resumen.`
+          `Hola, ${name2}: recibimos tu pago y tu pedido ${number4} est\xE1 confirmado. Este es el resumen.`
         ],
         button: {
           label: "Ver mi pedido",
@@ -133426,7 +133418,7 @@ var ORDER_COPY = {
       content: {
         heading: "Thank you for your purchase",
         paragraphs: [
-          `Hello ${name2}: we received your payment and your order ${number4} is confirmed. Here is the summary.`
+          `Hello, ${name2}: we received your payment and your order ${number4} is confirmed. Here is the summary.`
         ],
         button: {
           label: "View my order",
@@ -133442,7 +133434,7 @@ var ORDER_COPY = {
       content: {
         heading: "Tu pedido venci\xF3",
         paragraphs: [
-          `Hola ${name2}: no recibimos el pago de tu pedido ${number4} a tiempo, as\xED que liberamos los productos que reservamos. No se hizo ning\xFAn cargo.`
+          `Hola, ${name2}: no recibimos el pago de tu pedido ${number4} a tiempo, as\xED que liberamos los productos que reservamos. No se hizo ning\xFAn cargo.`
         ],
         button: { label: "Volver a la tienda", url: `${site}/catalogo/` }
       }
@@ -133452,7 +133444,7 @@ var ORDER_COPY = {
       content: {
         heading: "Your order expired",
         paragraphs: [
-          `Hello ${name2}: we did not receive the payment for your order ${number4} in time, so we released the products we held. You were not charged.`
+          `Hello, ${name2}: we did not receive the payment for your order ${number4} in time, so we released the products we held. You were not charged.`
         ],
         button: { label: "Back to the store", url: `${site}/en/catalog/` }
       }
@@ -133464,7 +133456,7 @@ var ORDER_COPY = {
       content: {
         heading: "Cancelamos tu pedido",
         paragraphs: [
-          `Hola ${name2}: no pudimos abrir la p\xE1gina de pago de tu pedido ${number4}, as\xED que lo cancelamos y liberamos los productos. No se hizo ning\xFAn cargo. Puedes intentar tu compra de nuevo.`
+          `Hola, ${name2}: no pudimos abrir la p\xE1gina de pago de tu pedido ${number4}, as\xED que lo cancelamos y liberamos los productos. No se hizo ning\xFAn cargo. Puedes intentar tu compra de nuevo.`
         ],
         button: { label: "Volver a la tienda", url: `${site}/catalogo/` }
       }
@@ -133474,7 +133466,7 @@ var ORDER_COPY = {
       content: {
         heading: "We cancelled your order",
         paragraphs: [
-          `Hello ${name2}: we could not open the payment page of your order ${number4}, so we cancelled it and released the products. You were not charged. You can try your purchase again.`
+          `Hello, ${name2}: we could not open the payment page of your order ${number4}, so we cancelled it and released the products. You were not charged. You can try your purchase again.`
         ],
         button: { label: "Back to the store", url: `${site}/en/catalog/` }
       }
@@ -133486,7 +133478,7 @@ var ORDER_COPY = {
       content: {
         heading: "Reembolsamos tu pedido",
         paragraphs: [
-          `Hola ${name2}: reembolsamos el pago completo de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
+          `Hola, ${name2}: reembolsamos el pago completo de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
         ],
         button: {
           label: "Ver mi pedido",
@@ -133499,7 +133491,7 @@ var ORDER_COPY = {
       content: {
         heading: "We refunded your order",
         paragraphs: [
-          `Hello ${name2}: we refunded the full payment of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
+          `Hello, ${name2}: we refunded the full payment of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
         ],
         button: {
           label: "View my order",
@@ -133514,7 +133506,7 @@ var ORDER_COPY = {
       content: {
         heading: "Reembolsamos tu devoluci\xF3n",
         paragraphs: [
-          `Hola ${name2}: reembolsamos ${refund} por la devoluci\xF3n de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
+          `Hola, ${name2}: reembolsamos ${refund} por la devoluci\xF3n de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
         ],
         button: {
           label: "Ver mi pedido",
@@ -133527,7 +133519,7 @@ var ORDER_COPY = {
       content: {
         heading: "We refunded your return",
         paragraphs: [
-          `Hello ${name2}: we refunded ${refund} for the return of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
+          `Hello, ${name2}: we refunded ${refund} for the return of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
         ],
         button: {
           label: "View my order",
@@ -133542,7 +133534,7 @@ var ORDER_COPY = {
       content: {
         heading: "Estamos preparando tu pedido",
         paragraphs: [
-          `Hola ${name2}: tu pedido ${number4} ya est\xE1 en preparaci\xF3n. Te avisaremos en cuanto salga.`
+          `Hola, ${name2}: tu pedido ${number4} ya est\xE1 en preparaci\xF3n. Te avisaremos en cuanto salga.`
         ],
         button: {
           label: "Ver mi pedido",
@@ -133555,7 +133547,7 @@ var ORDER_COPY = {
       content: {
         heading: "We are preparing your order",
         paragraphs: [
-          `Hello ${name2}: your order ${number4} is being prepared. We will let you know as soon as it ships.`
+          `Hello, ${name2}: your order ${number4} is being prepared. We will let you know as soon as it ships.`
         ],
         button: {
           label: "View my order",
@@ -133577,7 +133569,7 @@ var ORDER_COPY = {
       content: {
         heading: "Tu pedido va en camino",
         paragraphs: [
-          `Hola ${name2}: tu pedido ${number4} sali\xF3 con ${carrier2}. Tu gu\xEDa de rastreo es ${trackingNumber}.`
+          `Hola, ${name2}: tu pedido ${number4} sali\xF3 con ${carrier2}. Tu gu\xEDa de rastreo es ${trackingNumber}.`
         ],
         button: {
           label: "Rastrear mi env\xEDo",
@@ -133597,7 +133589,7 @@ var ORDER_COPY = {
       content: {
         heading: "Your order is on its way",
         paragraphs: [
-          `Hello ${name2}: your order ${number4} shipped with ${carrier2}. Your tracking number is ${trackingNumber}.`
+          `Hello, ${name2}: your order ${number4} shipped with ${carrier2}. Your tracking number is ${trackingNumber}.`
         ],
         button: {
           label: "Track my shipment",
@@ -133724,7 +133716,7 @@ var INVOICE_COPY = {
       heading: "Tu factura",
       paragraphs: [
         `Van adjuntos el XML y el PDF de la factura del pedido ${number4}.`,
-        "Si alg\xFAn dato no es correcto, escr\xEDbenos y la revisamos."
+        `Si alg\xFAn dato no es correcto, escr\xEDbenos a ${SUPPORT_EMAIL2} y la revisamos.`
       ]
     }
   }),
@@ -133734,7 +133726,7 @@ var INVOICE_COPY = {
       heading: "Your invoice",
       paragraphs: [
         `The XML and the PDF of the invoice of order ${number4} are attached.`,
-        "If something in it is wrong, write to us and we will review it."
+        `If something in it is wrong, write to ${SUPPORT_EMAIL2} and we will review it.`
       ]
     }
   })
@@ -133809,7 +133801,7 @@ var CANCELLATION_COPY = {
     content: {
       heading: "Cuenta cancelada",
       paragraphs: [
-        `Hola, ${name2}. Cancelamos tu cuenta como lo pediste.`,
+        `Hola, ${name2}: cancelamos tu cuenta como lo pediste.`,
         "Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados.",
         CANCELLATION_BLOCKED["es-MX"](event)
       ],
@@ -133821,7 +133813,7 @@ var CANCELLATION_COPY = {
     content: {
       heading: "Account cancelled",
       paragraphs: [
-        `Hello, ${name2}. We cancelled your account as you asked.`,
+        `Hello, ${name2}: we cancelled your account as you asked.`,
         "We deleted your sign-in data, your addresses, your preferences and your saved tax data.",
         CANCELLATION_BLOCKED.en(event)
       ],
@@ -133906,11 +133898,7 @@ async function renderStockAlert(db, keys, event, now) {
     }
   };
 }
-async function render(db, keys, row5, now) {
-  const event = {
-    type: row5.event_type,
-    ...JSON.parse(row5.payload)
-  };
+async function renderMail(db, keys, event, now) {
   if (event.type === "INVOICE_DELIVERED") return renderInvoice(db, keys, event);
   if (event.type === "ACCOUNT_CANCELLED")
     return renderCancellation(keys, event);
@@ -133958,6 +133946,24 @@ function campaignMessage(keys, mail, now) {
     }
   };
 }
+
+// src/services/outboxDispatcher.ts
+var BATCH = 10;
+var GAP_MS = 1e3;
+var CAMPAIGN_GAP_MS = 4e3;
+var LEASE_MS = 5 * 6e4;
+var SWEEP_MS = 6e4;
+function smtpSender(mail) {
+  const transport = nodemailer_default.createTransport({
+    host: mail.host,
+    port: mail.port,
+    secure: mail.port === 465,
+    auth: { user: mail.user, pass: mail.password }
+  });
+  return async (message) => {
+    await transport.sendMail({ from: mail.from, ...message });
+  };
+}
 async function markDone(db, id, sentAt) {
   await db.query(
     "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
@@ -133986,7 +133992,11 @@ function createOutboxDispatcher(deps) {
   }
   async function carryOut(row5) {
     if (row5.event_type !== CUSTOMER_DELETION) {
-      await deps.send(await render(db, deps, row5, deps.now()));
+      const event = {
+        type: row5.event_type,
+        ...JSON.parse(row5.payload)
+      };
+      await deps.send(await renderMail(db, deps, event, deps.now()));
       return;
     }
     if (!deps.forgetCustomer) throw new Error("STRIPE_NOT_CONFIGURED");
@@ -135215,7 +135225,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "e1c9a0aa37606efc44d2cbb0d588a3e9769fb67e" : void 0;
+var sha = true ? "aef41f122a02121d7999e913f863b02ea08c3b77" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
