@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import { signOutFromHeader } from '@/lib/account/headerSession';
+import { ACCOUNT_NAVIGATION_EVENT } from '@/lib/account/scrollManager';
 import { forgetDevice } from '@/lib/api/accountClient';
 import { AccountMenu } from './AccountMenu';
 import { useHeaderAccount } from './useHeaderAccount';
@@ -189,20 +190,24 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     );
   });
 
-  it('changes the view inside the area without reloading it: it pushes the address and tells the area', () => {
+  it('changes the view inside the area without reloading it: it pushes the address and tells the area, never by a synthetic popstate (FC 103 T1.1)', () => {
     account.mockReturnValue({
       firstName: 'Ana',
       user: { ...BUYER, permissions: ['orders:read'] },
     });
-    const heard = vi.fn();
-    globalThis.addEventListener('popstate', heard);
+    const told = vi.fn();
+    const back = vi.fn();
+    globalThis.addEventListener(ACCOUNT_NAVIGATION_EVENT, told);
+    globalThis.addEventListener('popstate', back);
     const push = vi.spyOn(globalThis.history, 'pushState');
     renderMenu();
     const panel = screen.getByRole('link', { name: 'Administración' });
     expect(fireEvent.click(panel)).toBe(false);
     expect(push).toHaveBeenCalledWith(null, '', '/cuenta/administracion/');
-    expect(heard).toHaveBeenCalledTimes(1);
-    globalThis.removeEventListener('popstate', heard);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(back).not.toHaveBeenCalled();
+    globalThis.removeEventListener(ACCOUNT_NAVIGATION_EVENT, told);
+    globalThis.removeEventListener('popstate', back);
     push.mockRestore();
   });
 

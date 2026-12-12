@@ -43,6 +43,18 @@ import {
 import { addEngagement } from '@/lib/api/engagementClient';
 import { canOpen, isOwner } from '@/lib/account/sections';
 import { readPaymentsHealth } from '@/lib/api/operationsClient';
+import {
+  type ConsoleChunks,
+  preloadConsole,
+  preloadWhenIdle,
+} from '@/lib/account/preloadConsoles';
+import {
+  ACCOUNT_NAVIGATION_EVENT,
+  type Arrival,
+  arrivalOf,
+  navigateAccount,
+  settleAccountView,
+} from '@/lib/account/scrollManager';
 import { fill } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
 import {
@@ -63,6 +75,7 @@ import { AccountProfileAddresses } from './AccountProfileAddresses';
 import { SessionSkeleton } from './SessionSkeleton';
 import { AccountFiscalProfile } from './AccountFiscalProfile';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
+import { ConsoleSkeleton } from '../ui/ConsoleSkeleton';
 import { Breadcrumbs } from '../ui/Breadcrumbs';
 import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
@@ -73,11 +86,35 @@ import type { ShippingAdminTexts } from './ShippingAdminConsole';
 import type { CatalogTexts } from './catalog/catalogTexts';
 
 /**
+ * The chunk of each console of the area, by the section that opens it (FC 103 F0, T2.2): the
+ * consoles below load from here, and lib/account/preloadConsoles fetches here, ahead of a click,
+ * only what the session may open. Each one stays a chunk of its own.
+ */
+const CONSOLE_CHUNKS = {
+  catalog: () => import('./catalog/CatalogConsole'),
+  users: () => import('./AccountUsersConsole'),
+  invoicing: () => import('./AccountInvoicesConsole'),
+  security: () => import('./AccountSecurity'),
+  wishlist: () => import('./AccountWishlist'),
+  reviews: () => import('./AccountReviews'),
+  privacy: () => import('./AccountPrivacy'),
+  pos: () => import('./AccountPosConsole'),
+  returns: () => import('./ReturnsConsole'),
+  inventory: () => import('./AccountInventoryConsole'),
+  pricing: () => import('./AccountPricingConsole'),
+  crm: () => import('./AccountCrmConsole'),
+  campaigns: () => import('./AccountCampaignsConsole'),
+  retention: () => import('./AdminRetentionConsole'),
+  operations: () => import('./AccountOperationsConsole'),
+  shipping: () => import('./ShippingAdminConsole'),
+} satisfies ConsoleChunks;
+
+/**
  * The catalog console, in its own chunk (FC 043 T1.3, T2.4): only an account with
  * `catalog:write` opens it, so buyers never download it with `/cuenta/`. `ssr: false` because it
- * only ever renders after sign-in, in the browser. While the chunk arrives the panel stays empty
- * under the tabs (a placeholder could not be localized: `loading` gets no props); once loaded, the
- * console shows its own «Cargando…» until the API answers.
+ * only ever renders after sign-in, in the browser. While the chunk arrives the console's place
+ * holds a {@link ConsoleSkeleton} with no words (`loading` gets no props, FC 103 T2.2); once
+ * loaded, the console shows its own «Cargando…» until the API answers.
  */
 const CatalogConsole = dynamic<{
   texts: CatalogTexts;
@@ -87,11 +124,10 @@ const CatalogConsole = dynamic<{
   inventoryHref: string | null;
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
-}>(
-  () =>
-    import('./catalog/CatalogConsole').then((module) => module.CatalogConsole),
-  { ssr: false }
-);
+}>(() => CONSOLE_CHUNKS.catalog().then((module) => module.CatalogConsole), {
+  ssr: false,
+  loading: () => <ConsoleSkeleton />,
+});
 
 /**
  * The panel of users and roles, in its own chunk too (FC 072 F2): only the owner and the
@@ -100,13 +136,10 @@ const CatalogConsole = dynamic<{
 const AccountUsersConsole = dynamic<{
   texts: UsersTexts;
   session: StaffSession;
-}>(
-  () =>
-    import('./AccountUsersConsole').then(
-      (module) => module.AccountUsersConsole
-    ),
-  { ssr: false }
-);
+}>(() => CONSOLE_CHUNKS.users().then((module) => module.AccountUsersConsole), {
+  ssr: false,
+  loading: () => <ConsoleSkeleton />,
+});
 
 /**
  * The queue of invoice requests, in its own chunk (FC 077): only an account with `invoices:read`
@@ -122,10 +155,8 @@ const AccountInvoicesConsole = dynamic<{
   canRequest: boolean;
 }>(
   () =>
-    import('./AccountInvoicesConsole').then(
-      (module) => module.AccountInvoicesConsole
-    ),
-  { ssr: false }
+    CONSOLE_CHUNKS.invoicing().then((module) => module.AccountInvoicesConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /** «Seguridad» of the account, in its own chunk (FC 079): most visits never open it. */
@@ -133,16 +164,18 @@ const AccountSecurity = dynamic<{
   messages: Messages['account'];
   locale: Locale;
   user: MeResponse;
-}>(() => import('./AccountSecurity').then((module) => module.AccountSecurity), {
+}>(() => CONSOLE_CHUNKS.security().then((module) => module.AccountSecurity), {
   ssr: false,
+  loading: () => <ConsoleSkeleton />,
 });
 
 /** «Lista de deseos» of the account, in its own chunk (FC 093): most visits never open it. */
 const AccountWishlist = dynamic<{
   texts: Messages['account']['wishlist'];
   locale: Locale;
-}>(() => import('./AccountWishlist').then((module) => module.AccountWishlist), {
+}>(() => CONSOLE_CHUNKS.wishlist().then((module) => module.AccountWishlist), {
   ssr: false,
+  loading: () => <ConsoleSkeleton />,
 });
 
 /** «Mis reseñas» of the account, and the moderation queue for who may (FC 094), in its own chunk. */
@@ -151,8 +184,9 @@ const AccountReviews = dynamic<{
   exampleLabel: string;
   locale: Locale;
   canModerate: boolean;
-}>(() => import('./AccountReviews').then((module) => module.AccountReviews), {
+}>(() => CONSOLE_CHUNKS.reviews().then((module) => module.AccountReviews), {
   ssr: false,
+  loading: () => <ConsoleSkeleton />,
 });
 
 /** «Privacidad» of the account, in its own chunk (FC 080). */
@@ -161,15 +195,15 @@ const AccountPrivacy = dynamic<{
   locale: Locale;
   area: string;
   onNavigate: (view: AccountView) => void;
-}>(() => import('./AccountPrivacy').then((module) => module.AccountPrivacy), {
+}>(() => CONSOLE_CHUNKS.privacy().then((module) => module.AccountPrivacy), {
   ssr: false,
+  loading: () => <ConsoleSkeleton />,
 });
 
 /** The point of sale, in its own chunk (FC 076): only the counter staff opens it. */
 const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
-  () =>
-    import('./AccountPosConsole').then((module) => module.AccountPosConsole),
-  { ssr: false }
+  () => CONSOLE_CHUNKS.pos().then((module) => module.AccountPosConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -182,8 +216,9 @@ const ReturnsConsole = dynamic<{
   locale: Locale;
   canPrepare: boolean;
   canConfirm: boolean;
-}>(() => import('./ReturnsConsole').then((module) => module.ReturnsConsole), {
+}>(() => CONSOLE_CHUNKS.returns().then((module) => module.ReturnsConsole), {
   ssr: false,
+  loading: () => <ConsoleSkeleton />,
 });
 
 /**
@@ -198,10 +233,8 @@ const InventoryConsole = dynamic<{
   canWrite: boolean;
 }>(
   () =>
-    import('./AccountInventoryConsole').then(
-      (module) => module.AccountInventoryConsole
-    ),
-  { ssr: false }
+    CONSOLE_CHUNKS.inventory().then((module) => module.AccountInventoryConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -216,11 +249,8 @@ const PricingConsole = dynamic<{
   locale: Locale;
   canWrite: boolean;
 }>(
-  () =>
-    import('./AccountPricingConsole').then(
-      (module) => module.AccountPricingConsole
-    ),
-  { ssr: false }
+  () => CONSOLE_CHUNKS.pricing().then((module) => module.AccountPricingConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -234,11 +264,10 @@ const CrmConsole = dynamic<{
   exampleLabel: string;
   locale: Locale;
   canWrite: boolean;
-}>(
-  () =>
-    import('./AccountCrmConsole').then((module) => module.AccountCrmConsole),
-  { ssr: false }
-);
+}>(() => CONSOLE_CHUNKS.crm().then((module) => module.AccountCrmConsole), {
+  ssr: false,
+  loading: () => <ConsoleSkeleton />,
+});
 
 /**
  * The e-mail campaigns and the health of the sending domain, in their own chunk (FC 088): only an
@@ -253,10 +282,8 @@ const CampaignsConsole = dynamic<{
   canWrite: boolean;
 }>(
   () =>
-    import('./AccountCampaignsConsole').then(
-      (module) => module.AccountCampaignsConsole
-    ),
-  { ssr: false }
+    CONSOLE_CHUNKS.campaigns().then((module) => module.AccountCampaignsConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -269,10 +296,8 @@ const RetentionConsole = dynamic<{
   locale: Locale;
 }>(
   () =>
-    import('./AdminRetentionConsole').then(
-      (module) => module.AdminRetentionConsole
-    ),
-  { ssr: false }
+    CONSOLE_CHUNKS.retention().then((module) => module.AdminRetentionConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -286,10 +311,10 @@ const OperationsConsole = dynamic<{
   isOwner: boolean;
 }>(
   () =>
-    import('./AccountOperationsConsole').then(
+    CONSOLE_CHUNKS.operations().then(
       (module) => module.AccountOperationsConsole
     ),
-  { ssr: false }
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /**
@@ -300,11 +325,8 @@ const ShippingAdminConsole = dynamic<{
   texts: ShippingAdminTexts;
   locale: Locale;
 }>(
-  () =>
-    import('./ShippingAdminConsole').then(
-      (module) => module.ShippingAdminConsole
-    ),
-  { ssr: false }
+  () => CONSOLE_CHUNKS.shipping().then((module) => module.ShippingAdminConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
 /** Props of {@link AccountApp}. */
@@ -427,6 +449,13 @@ export function AccountApp({
   useLayoutEffect(() => {
     stageRef.current = stage;
   }, [stage]);
+  // FC 103 T1.1: where the last change of view leaves the page, applied once the view is painted.
+  // A new object each time, so two moves to the same view still settle twice.
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (arrival !== null) settleAccountView(arrival, box.current);
+  }, [arrival]);
 
   /** Leaves any address inside the area for the area itself, which then shows the sign-in form. */
   const leaveInside = useCallback(() => {
@@ -547,11 +576,16 @@ export function AccountApp({
     // FC 101 F1: Back and Forward never bring an inside page back without a confirmed session.
     // It only leaves the inside page: the form the visitor is in stays, as for any address that
     // is not one of the header's two intentions (FC 056).
-    const onHistory = () => {
+    // FC 103 T1.1: a real popstate (P = ⊤) may bring back the position its entry kept; a move of the
+    // area or of the account menu (ACCOUNT_NAVIGATION_EVENT, P = ⊥) opens the view at the top.
+    const change = (fromHistory: boolean) => {
       const inside = globalThis.location.pathname !== area;
       if (inside && stageRef.current.kind !== 'signedIn') leaveInside();
       else read();
+      setArrival(arrivalOf(fromHistory, globalThis.history.state));
     };
+    const onHistory = () => change(true);
+    const onForward = () => change(false);
     // FC 042: a mailed reset link opens the new-password form. Its token leaves the address bar
     // at once, so it stays out of the history, of a shared screen and of any Referer.
     const token = resetTokenOf(globalThis.location.search);
@@ -573,6 +607,11 @@ export function AccountApp({
       setStage({ kind: 'reset', token, invite });
     }
     globalThis.addEventListener('popstate', onHistory);
+    globalThis.addEventListener(ACCOUNT_NAVIGATION_EVENT, onForward);
+    // The area puts the page itself (T1.1): the browser's own restoration would act before the view
+    // it restores is painted. Given back as it was when the area goes.
+    const restoration = globalThis.history.scrollRestoration;
+    globalThis.history.scrollRestoration = 'manual';
     // FC 046: signing out from the header, or from another tab, erases the hint; this area then
     // shows the sign-in form instead of a session that no longer exists.
     const unsubscribe = subscribeSessionHint(() => {
@@ -585,6 +624,8 @@ export function AccountApp({
     });
     return () => {
       globalThis.removeEventListener('popstate', onHistory);
+      globalThis.removeEventListener(ACCOUNT_NAVIGATION_EVENT, onForward);
+      globalThis.history.scrollRestoration = restoration;
       unsubscribe();
     };
   }, [area, loadSession, leaveInside]);
@@ -603,14 +644,14 @@ export function AccountApp({
     });
   }, [stage.kind]);
 
+  // FC 103 T1.1: the same way as the account menu; the listener above reads the new address.
   const navigate = (next: AccountView) => {
-    globalThis.history.pushState(null, '', accountPath(area, next));
-    setView(next);
+    navigateAccount(accountPath(area, next));
     recheck();
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={box} className="flex flex-col gap-6">
       {stage.kind === 'signIn' && (
         <>
           {stage.evicted && (
@@ -888,6 +929,9 @@ function Dashboard({
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
   const open = (orderNumber: string | null) => onNavigate({ tab, orderNumber });
+  // FC 103 T2.2: while the person reads, the consoles this session may open arrive one by one, so
+  // the next one opens at once; a buyer fetches none of the staff's.
+  useEffect(() => preloadWhenIdle(user, CONSOLE_CHUNKS), [user]);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -992,6 +1036,9 @@ function Dashboard({
           area={area}
           texts={texts.account.adminHub}
           onNavigate={onNavigate}
+          onPreload={(section) =>
+            void preloadConsole(user, section, CONSOLE_CHUNKS)
+          }
         />
       )}
       {tab === 'catalog' && (

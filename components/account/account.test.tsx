@@ -56,6 +56,8 @@ import { listPromotions } from '@/lib/api/pricingClient';
 import { readShippingAdmin } from '@/lib/api/shippingAdminClient';
 import { sessionRequest } from '@/lib/api/http';
 import { fill } from '@/lib/catalog/format';
+import { navigateAccount } from '@/lib/account/scrollManager';
+import { preloadConsole } from '@/lib/account/preloadConsoles';
 import { z } from 'zod';
 import { AccountView } from '../views/AccountView';
 import { AccountApp } from './AccountApp';
@@ -78,6 +80,11 @@ vi.mock('@/lib/api/accountClient', () => ({
   checkReset: vi.fn(),
 }));
 
+// FC 103 T2.2: the real early loading, watched to see what the area asks it for.
+vi.mock('@/lib/account/preloadConsoles', async (original) => {
+  const real = await original<typeof import('@/lib/account/preloadConsoles')>();
+  return { ...real, preloadConsole: vi.fn(real.preloadConsole) };
+});
 vi.mock('@/lib/api/accountDataClient', () => ({
   listAddresses: vi.fn(),
   updateProfile: vi.fn(),
@@ -310,6 +317,8 @@ beforeEach(() => {
       throw new TypeError('The network is off in these tests.');
     })
   );
+  // FC 103 T1.1: the area puts the page itself; jsdom has no scrolling to do it with.
+  vi.stubGlobal('scrollTo', vi.fn());
   globalThis.history.replaceState(null, '', '/cuenta/');
   api.me.mockResolvedValue(no('SESSION_INVALID_OR_EXPIRED'));
   api.listOrders.mockResolvedValue(
@@ -839,11 +848,10 @@ describe('account area · trusted device (FC 028 Enmienda 1, E2)', () => {
 describe('account area · the header switches the visitor between forms (FC 056)', () => {
   type Form = 'signIn' | 'register' | 'forgot' | 'code' | 'enroll' | 'reset';
 
-  /** What the header does inside the area: push the address and tell the area, as AccountMenu does. */
+  /** What the header does inside the area (FC 103 T1.1): the same move as AccountMenu's. */
   const headerGo = (url: string) => {
-    globalThis.history.pushState(null, '', url);
     act(() => {
-      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+      navigateAccount(url);
     });
   };
 
@@ -1422,6 +1430,13 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
       '/cuenta/catalogo/',
       '/cuenta/usuarios/',
     ]);
+    // FC 103 T2.2: pointing at a card asks for its console ahead of the click.
+    fireEvent.mouseEnter(within(hub).getAllByRole('link')[2]);
+    expect(preloadConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ roles: ['owner'] }),
+      'users',
+      expect.objectContaining({ users: expect.any(Function) })
+    );
     fireEvent.click(
       within(hub).getByRole('link', {
         name: new RegExp(account.adminHub.cards.products.name),
@@ -2653,6 +2668,68 @@ describe('security in the area (FC 079 F3)', () => {
         .getByText(account.dashboard.security, { selector: 'li' })
         .getAttribute('aria-current')
     ).toBe('page');
+  });
+});
+
+describe('account area · where a change of view leaves the page (FC 103 T1.1)', () => {
+  it('opens a view at the top with the focus on its heading, keeping where the page was left', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    const link = await screen.findByRole('link', {
+      name: account.fiscal.title,
+    });
+    vi.stubGlobal('scrollY', 640);
+    const kept = vi.spyOn(globalThis.history, 'replaceState');
+    fireEvent.click(link);
+    expect(kept).toHaveBeenCalledWith(
+      expect.objectContaining({ yekoraScrollY: 640 }),
+      ''
+    );
+    await waitFor(() =>
+      expect(globalThis.scrollTo).toHaveBeenLastCalledWith({
+        top: 0,
+        behavior: 'auto',
+      })
+    );
+    expect(['H1', 'H2']).toContain(globalThis.document.activeElement?.tagName);
+    kept.mockRestore();
+  });
+
+  it('brings back, on Back, the position the entry kept, and opens at the top when it kept none', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/datos/');
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByRole('link', { name: account.fiscal.title });
+    // The area reads the state of the entry the browser restored: here, as a browser would leave it.
+    globalThis.history.replaceState({ yekoraScrollY: 480 }, '');
+    act(() => {
+      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() =>
+      expect(globalThis.scrollTo).toHaveBeenLastCalledWith({
+        top: 480,
+        behavior: 'auto',
+      })
+    );
+    globalThis.history.replaceState(null, '');
+    act(() => {
+      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() =>
+      expect(globalThis.scrollTo).toHaveBeenLastCalledWith({
+        top: 0,
+        behavior: 'auto',
+      })
+    );
+  });
+
+  it('gives the browser back its own restoration when the area goes', () => {
+    globalThis.history.scrollRestoration = 'auto';
+    const view = renderApp();
+    expect(globalThis.history.scrollRestoration).toBe('manual');
+    view.unmount();
+    expect(globalThis.history.scrollRestoration).toBe('auto');
   });
 });
 

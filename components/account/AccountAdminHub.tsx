@@ -56,17 +56,21 @@ function viewOf(card: AdminCard): AccountView {
  * @param area - Path of the account area in the page's language.
  * @param texts - `account.adminHub` texts.
  * @param onNavigate - Opens a view of the area.
+ * @param onPreload - Fetches the chunk of a console ahead of the click, when the pointer or the
+ *   focus reaches its card (FC 103 T2.2); the area fetches only what the session may open.
  */
 export function AccountAdminHub({
   user,
   area,
   texts,
   onNavigate,
+  onPreload,
 }: Readonly<{
   user: Pick<MeResponse, 'roles' | 'permissions'>;
   area: string;
   texts: Messages['account']['adminHub'];
   onNavigate: (view: AccountView) => void;
+  onPreload: (section: AdminCard['tab']) => void;
 }>) {
   const cards = adminCardsOf(user);
   return (
@@ -88,6 +92,8 @@ export function AccountAdminHub({
                   event.preventDefault();
                   onNavigate(viewOf(card));
                 }}
+                onMouseEnter={() => onPreload(card.tab)}
+                onFocus={() => onPreload(card.tab)}
                 className="flex h-full flex-col gap-3 rounded-xl border border-petroleo/20 bg-white/60 p-5 hover:border-petroleo focus-visible:border-petroleo"
               >
                 <span className="flex items-center gap-3 text-lg font-semibold">

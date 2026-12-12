@@ -18,11 +18,11 @@ const SUCCESS_DISMISS_MS = 8000;
 
 const CLOSE = 'Cerrar aviso';
 
+/** How an action stands. */
+type Tone = 'pending' | 'success' | 'error';
+
 /** Renders a notice with a spy for its close handler. */
-function show(
-  tone: 'pending' | 'success' | 'error',
-  autoDismissMs?: number | null
-) {
+function show(tone: Tone, autoDismissMs?: number | null) {
   const onDismiss = vi.fn();
   const view = render(
     <ActionNotice
@@ -132,16 +132,43 @@ describe('ActionNotice (FC 100 F0)', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it('brings a result into view, smoothly or not as the system asks', () => {
+  it('does nothing to scroll where the browser cannot', () => {
+    expect(() => show('success')).not.toThrow();
+  });
+});
+
+describe('ActionNotice reveal (FC 103 T1.2 · RevealScrollAllowed ⟺ U ∧ V)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  });
+
+  /** Gives the browser a `scrollIntoView` to watch (V = ⊤). */
+  function scrollable() {
     const scroll = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: scroll,
     });
-    show('pending');
-    expect(scroll).not.toHaveBeenCalled();
-    cleanup();
-    show('success');
+    return scroll;
+  }
+
+  /** A notice that starts in `first` and then turns into `next`, as a console's would. */
+  function turn(first: Tone, next: Tone) {
+    const props = { dismissLabel: CLOSE, onDismiss: vi.fn() };
+    const view = render(
+      <ActionNotice tone={first} message="Guardando…" {...props} />
+    );
+    view.rerender(
+      <ActionNotice tone={next} message="Guardamos «Sabritas»." {...props} />
+    );
+  }
+
+  it('U ⊤ · V ⊤ → SCROLL_INTO_VIEW, smoothly or not as the system asks', () => {
+    const scroll = scrollable();
+    turn('pending', 'success');
+    expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll).toHaveBeenLastCalledWith({
       behavior: 'smooth',
       block: 'nearest',
@@ -150,15 +177,34 @@ describe('ActionNotice (FC 100 F0)', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',
     }));
-    show('error');
+    turn('pending', 'error');
+    expect(scroll).toHaveBeenCalledTimes(2);
     expect(scroll).toHaveBeenLastCalledWith({
       behavior: 'auto',
       block: 'nearest',
     });
   });
 
-  it('does nothing to scroll where the browser cannot', () => {
-    expect(() => show('success')).not.toThrow();
+  it('U ⊤ · V ⊥ → NO_SCROLL_REVEAL: a browser that cannot scroll is left alone', () => {
+    expect(() => turn('pending', 'success')).not.toThrow();
+  });
+
+  it('U ⊥ · V ⊤ → NO_SCROLL_REVEAL: a notice born as a result, or never pending, stays put', () => {
+    const scroll = scrollable();
+    show('error');
+    cleanup();
+    show('success');
+    cleanup();
+    show('pending');
+    cleanup();
+    turn('success', 'error');
+    cleanup();
+    turn('error', 'pending');
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it('U ⊥ · V ⊥ → NO_SCROLL_REVEAL', () => {
+    expect(() => show('error')).not.toThrow();
   });
 });
 

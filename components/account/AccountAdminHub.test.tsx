@@ -10,7 +10,8 @@ const none = { roles: ['customer'], permissions: ['account:self'] };
 const show = (
   user: { roles: string[]; permissions: string[] },
   locale: Locale = 'es-MX',
-  onNavigate = vi.fn()
+  onNavigate = vi.fn(),
+  onPreload = vi.fn()
 ) => {
   render(
     <AccountAdminHub
@@ -18,6 +19,7 @@ const show = (
       area={locale === 'en' ? '/en/account/' : '/cuenta/'}
       texts={getMessages(locale).account.adminHub}
       onNavigate={onNavigate}
+      onPreload={onPreload}
     />
   );
   return onNavigate;
@@ -188,5 +190,21 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       orderNumber: null,
       section: null,
     });
+  });
+
+  it('asks for the chunk of a console when the pointer or the focus reaches its card (FC 103 T2.2)', () => {
+    const preload = vi.fn();
+    show(
+      { roles: ['admin'], permissions: ['catalog:write', 'returns:view'] },
+      'es-MX',
+      vi.fn(),
+      preload
+    );
+    const [products, returns] = screen.getAllByRole('link');
+    fireEvent.mouseEnter(products);
+    expect(preload).toHaveBeenLastCalledWith('catalog');
+    fireEvent.focus(returns);
+    expect(preload).toHaveBeenLastCalledWith('returns');
+    expect(preload).toHaveBeenCalledTimes(2);
   });
 });

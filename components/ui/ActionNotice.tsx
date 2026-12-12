@@ -49,11 +49,18 @@ const TONES = {
 
 /**
  * Brings a notice into view when it appeared outside of it, without motion for whoever asked the
- * system for less (FC 100 O7). `block: 'nearest'` leaves a notice already in view where it is.
+ * system for less (FC 100 O7). `block: 'nearest'` leaves a notice already in view where it is, and
+ * the page's `scroll-padding-top` keeps it clear of the sticky header (FC 103 F0).
+ *
+ * FC 103 T1.2 · `RevealScrollAllowed ⟺ U ∧ V`: U, the notice comes from `pending` (the trace of an
+ * action of the person; a notice born as an error or a confirmation, as a failed read on load is,
+ * never moves the page); V, the browser can scroll it into view.
  *
  * @param node - The notice.
+ * @param fromPending - U: the tone before this one was `pending`.
  */
-function reveal(node: HTMLElement | null): void {
+function reveal(node: HTMLElement | null, fromPending: boolean): void {
+  if (!fromPending) return;
   if (!node || typeof node.scrollIntoView !== 'function') return;
   const reduce =
     typeof globalThis.matchMedia === 'function' &&
@@ -74,6 +81,7 @@ function reveal(node: HTMLElement | null): void {
  * - A confirmation closes itself after {@link SUCCESS_DISMISS_MS} unless the pointer or the focus
  *   rests on it; the time starts again when they leave.
  * - The close button sits outside the live region, so only the message is announced.
+ * - It scrolls into view only when an action ends: from `pending` to a result (FC 103 T1.2).
  *
  * Only text reaches the page: no markup is ever built from the message.
  *
@@ -91,11 +99,14 @@ export function ActionNotice({
   autoDismissMs = SUCCESS_DISMISS_MS,
 }: Readonly<ActionNoticeProps>) {
   const box = useRef<HTMLDivElement>(null);
+  // FC 103 T1.2: the tone the notice had before, so only a result of `pending` is brought into view.
+  const before = useRef<NoticeTone | null>(null);
   const [held, setHeld] = useState(false);
   const { Icon, frame, icon } = TONES[tone];
 
   useEffect(() => {
-    if (tone !== 'pending') reveal(box.current);
+    reveal(box.current, tone !== 'pending' && before.current === 'pending');
+    before.current = tone;
   }, [tone, message]);
 
   useEffect(() => {

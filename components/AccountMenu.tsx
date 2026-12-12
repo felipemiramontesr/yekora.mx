@@ -11,6 +11,7 @@ import { type MouseEvent, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { accountPath } from '@/lib/account/accountPaths';
 import { signOutFromHeader } from '@/lib/account/headerSession';
+import { navigateAccount } from '@/lib/account/scrollManager';
 import { isOwner, sectionsOf } from '@/lib/account/sections';
 import { forgetDevice } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
@@ -61,8 +62,9 @@ export function AccountMenu({
 
   // The sections of the area are paths the area routes by itself (Apache serves it for each of
   // them; the static export has no page per path), so they are plain anchors. Inside the area a
-  // click changes the view without reloading it: the address is pushed and the area, which reads
-  // the address, is told. Anywhere else, or with a modifier key, it is an ordinary navigation.
+  // click changes the view without reloading it, the same way as the area's own links (FC 103
+  // T1.1): never a synthetic popstate, which the area would take for Back. Anywhere else, or with a
+  // modifier key, it is an ordinary navigation.
   const inArea = pathname?.startsWith(area) ?? false;
   function follow(event: MouseEvent<HTMLAnchorElement>, href: string) {
     const modified =
@@ -73,8 +75,7 @@ export function AccountMenu({
       event.altKey;
     if (!inArea || modified) return;
     event.preventDefault();
-    globalThis.history.pushState(null, '', href);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    navigateAccount(href);
   }
 
   async function leave() {

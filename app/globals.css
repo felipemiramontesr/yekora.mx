@@ -10,6 +10,19 @@ body {
   padding-bottom: var(--cookie-banner-height, 0);
 }
 
+/* FC 103 F0: the header stays on top while the page scrolls (`sticky top-0`), so whatever the page
+   brings into view (a notice, a focused field, an anchor) stops below it instead of under it. Its
+   height, measured in the three E2E browsers: 157 px below `md`, where it wraps in rows, and 60 px
+   from `md` up; a rem more leaves a little air. e2e/ux-navigation-tables.spec.ts checks it. */
+html {
+  scroll-padding-top: calc(157px + 1rem);
+}
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: calc(60px + 1rem);
+  }
+}
+
 @layer components {
   /* FC 059: the width of the content of every page, centred. Up to 72 rem (1152 px) it is the whole
      screen, as before; beyond it the side margins are half of what a fixed 72 rem box left:
