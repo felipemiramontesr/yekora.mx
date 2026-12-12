@@ -270,6 +270,7 @@ export function ShippingAdminConsole({
                 cells: [
                   name,
                   <input
+                    key="rate"
                     name={`rate-${zone.code}`}
                     inputMode="decimal"
                     autoComplete="off"

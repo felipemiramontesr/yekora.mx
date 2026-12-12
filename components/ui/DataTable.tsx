@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
 /** A column of a {@link DataTable}: its heading, and whether it holds figures. */
 interface DataColumn {
@@ -120,9 +120,11 @@ function bodiesOf(rows: readonly DataRow[]): DataRow[][] {
 }
 
 /**
- * The scrolling frame of a matrix. It is a named region, and it takes a place in the Tab order
- * only while its grid is wider than the frame: then the keyboard can reach it and scroll it (axe
- * `scrollable-region-focusable`); when the grid fits, there is nothing to scroll and no empty stop.
+ * The scrolling frame of a matrix. It is a named region (`<section>` with a name), and it takes a
+ * place in the Tab order only while its grid is wider than the frame: then the keyboard can reach
+ * it and scroll it, as WCAG 2.1.1 and axe `scrollable-region-focusable` ask; when the grid fits,
+ * there is nothing to scroll and no empty stop. The stop is set on the node as it is measured, not
+ * declared in the markup: it belongs to the size of the frame, which only the browser knows.
  *
  * @param label - The name of the region.
  * @param children - The table.
@@ -131,11 +133,13 @@ function ScrollRegion({
   label,
   children,
 }: Readonly<{ label: string; children: ReactNode }>) {
-  const frame = useRef<HTMLDivElement>(null);
-  const [scrolls, setScrolls] = useState(false);
+  const frame = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const node = frame.current as HTMLDivElement;
-    const measure = () => setScrolls(node.scrollWidth > node.clientWidth);
+    const node = frame.current as HTMLElement;
+    const measure = () => {
+      if (node.scrollWidth > node.clientWidth) node.tabIndex = 0;
+      else node.removeAttribute('tabindex');
+    };
     measure();
     if (typeof globalThis.ResizeObserver !== 'function') return;
     const observer = new globalThis.ResizeObserver(measure);
@@ -143,15 +147,13 @@ function ScrollRegion({
     return () => observer.disconnect();
   }, []);
   return (
-    <div
+    <section
       ref={frame}
-      role="region"
       aria-label={label}
-      tabIndex={scrolls ? 0 : undefined}
       className="overflow-x-auto rounded-xl border border-petroleo/15 bg-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocre"
     >
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -180,7 +182,13 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
     busy = false,
     stickyHeader = false,
   } = props;
-  const columns = props.columns.map(columnOf);
+  // Each column keyed by its heading and how many columns before it share that heading.
+  const seen = new Map<string, number>();
+  const columns = props.columns.map(columnOf).map((column) => {
+    const count = seen.get(column.label) ?? 0;
+    seen.set(column.label, count + 1);
+    return { ...column, id: `${column.label}#${count}` };
+  });
   if (rows.length === 0 && empty !== undefined) return <>{empty}</>;
   const matrix = props.responsive === 'matrix';
   const stack = STACK[props.stackBelow ?? 'sm'];
@@ -210,7 +218,7 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
       if (rowHeader && index === 0) {
         return (
           <th
-            key={`${key}-${column.label}-${index}`}
+            key={`${key}-${column.id}`}
             scope="row"
             data-label={label}
             className={`${className} font-semibold`}
@@ -221,7 +229,7 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
       }
       return (
         <td
-          key={`${key}-${column.label}-${index}`}
+          key={`${key}-${column.id}`}
           data-label={label}
           className={className}
         >
@@ -283,10 +291,10 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
         <tr>
           {columns.map((column, index) =>
             column.label === '' ? (
-              <td key={`head-${index}`} className={`${heading} ${sticky}`} />
+              <td key={column.id} className={`${heading} ${sticky}`} />
             ) : (
               <th
-                key={`${column.label}-${index}`}
+                key={column.id}
                 scope="col"
                 className={`${heading} ${sticky} ${index === 0 ? pin : ''} ${column.align === 'end' ? 'text-right' : ''}`}
               >

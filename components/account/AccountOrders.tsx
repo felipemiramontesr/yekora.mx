@@ -278,7 +278,9 @@ function OrderFacts({
         rows={order.lines.map((line) => ({
           key: line.sku,
           cells: [
-            <span className="font-mono break-all">{line.sku}</span>,
+            <span key="sku" className="font-mono break-all">
+              {line.sku}
+            </span>,
             line.quantity,
             money(line.unitPriceMxnCents),
             money(line.lineTotalMxnCents),

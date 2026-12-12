@@ -590,6 +590,7 @@ function ValuesTable({
                 value.valueEn,
                 value.sortOrder,
                 <button
+                  key="edit"
                   type="button"
                   aria-label={`${texts.edit}: ${value.valueEs}`}
                   onClick={() => onEditValue(value.id)}
