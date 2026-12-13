@@ -72,7 +72,17 @@ describe('renderSample (FC 102 F0)', () => {
     expect(custom.message.attachments).toHaveLength(2);
   });
 
-  it('applies an override to the alerts and the invitation too', async () => {
+  it('resolves the tokens of an override with the values of the message (FC 102 F1)', async () => {
+    const custom = await renderSample('ORDER_SHIPPED', 'es-MX', {
+      paragraphs: ['{name}, tu pedido {order} va con {carrier}: {tracking}.'],
+    });
+    expect(custom.words.paragraphs[0]).toMatch(
+      /^Ana López, tu pedido YEK-2026-000123 va con /
+    );
+    expect(custom.words.paragraphs[0]).not.toContain('{');
+  });
+
+  it('applies an override to the alerts and only to the welcome of the invitation', async () => {
     const alert = await renderSample('STOCK_BACK_IN_STOCK', 'en', {
       paragraphs: ['Back again.'],
     });
@@ -80,11 +90,25 @@ describe('renderSample (FC 102 F0)', () => {
     expect(alert.message.headers?.['List-Unsubscribe-Post']).toBe(
       'List-Unsubscribe=One-Click'
     );
+    const plain = await renderSample('STAFF_INVITED', 'es-MX');
     const invite = await renderSample('STAFF_INVITED', 'es-MX', {
-      paragraphs: ['Bienvenida.'],
+      subject: 'Otro asunto',
+      paragraphs: ['Bienvenida, {roles}.'],
     });
-    expect(invite.words.paragraphs).toEqual(['Bienvenida.']);
+    expect(invite.words.subject).toBe(plain.words.subject);
+    expect(invite.words.paragraphs[0]).toMatch(/^Bienvenida, \S/);
+    expect(invite.words.paragraphs.slice(1)).toEqual(
+      plain.words.paragraphs.slice(1)
+    );
     expect(invite.message.text).toContain('Elegir mi contraseña');
+  });
+
+  it('keeps the code’s words for a locked kind whatever the override says', async () => {
+    const plain = await renderSample('PASSWORD_CHANGED', 'en');
+    const custom = await renderSample('PASSWORD_CHANGED', 'en', {
+      subject: 'Changed',
+    });
+    expect(custom.words).toEqual(plain.words);
   });
 
   it('gives a campaign its subject as heading and its body as paragraphs', async () => {

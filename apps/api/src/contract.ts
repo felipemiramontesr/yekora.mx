@@ -166,7 +166,13 @@ import {
   maintenanceStateSchema,
   publicStatusSchema,
 } from '../../../lib/account/maintenanceTypes';
-import { mailTemplateListSchema } from '../../../lib/account/mailTemplateTypes';
+import {
+  mailTemplateDraftSchema,
+  mailTemplateListSchema,
+  mailTemplateParams,
+  mailTemplatePreviewSchema,
+  mailTemplateSavedSchema,
+} from '../../../lib/account/mailTemplateTypes';
 import {
   cashMovementResultSchema,
   cashMovementSchema,
@@ -1485,6 +1491,54 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: {},
     responses: {
       200: mailTemplateListSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/mail/templates/:event_type/:locale/preview',
+    summary:
+      'Renders a draft of one rewritable mail through the gate of a save, with made-up data; writes nothing (FC 102 T1.4)',
+    permission: 'mail:templates',
+    request: { params: mailTemplateParams, body: mailTemplateDraftSchema },
+    responses: {
+      200: mailTemplatePreviewSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PUT',
+    path: '/v1/admin/mail/templates/:event_type/:locale',
+    summary:
+      'Saves the store’s words of one of the 11 rewritable mails: plain text and its tokens only (audited, FC 102 T1.1)',
+    permission: 'mail:templates',
+    request: {
+      params: mailTemplateParams,
+      headers: mutationHeaders,
+      body: mailTemplateDraftSchema,
+    },
+    responses: {
+      200: mailTemplateSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/mail/templates/:event_type/:locale/reset',
+    summary:
+      'Restores the default words of one rewritable mail; with nothing saved it answers the same (audited, FC 102 Enmienda 3)',
+    permission: 'mail:templates',
+    request: { params: mailTemplateParams, headers: mutationHeaders },
+    responses: {
+      200: mailTemplateSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

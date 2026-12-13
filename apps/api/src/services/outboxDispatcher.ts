@@ -32,6 +32,7 @@ import {
 } from './campaigns';
 import type { Db, Transactional, TxQuery } from './db';
 import { campaignMessage, type MailMessage, renderMail } from './mailRender';
+import { readStoredOverrides } from './mailWords';
 import { CAMPAIGN_EMAIL, CUSTOMER_DELETION, type MailEvent } from './outbox';
 
 /** Messages one run sends at most. */
@@ -122,7 +123,11 @@ export function createOutboxDispatcher(deps: {
   /** Forgets a customer at Stripe; absent while Stripe has no key (FC 080). */
   forgetCustomer?: (customerId: string) => Promise<void>;
   now: () => Date;
-  log: { error(details: object, message: string): void };
+  log: {
+    error(details: object, message: string): void;
+    /** Where a mail that falls back to its default words is told (FC 102 T1.2). */
+    warn(details: object, message: string): void;
+  };
   wait?: (ms: number) => Promise<void>;
 }): OutboxDispatcher {
   const { db } = deps;
@@ -162,7 +167,9 @@ export function createOutboxDispatcher(deps: {
         type: row.event_type,
         ...JSON.parse(row.payload),
       } as MailEvent;
-      await deps.send(await renderMail(db, deps, event, deps.now()));
+      // FC 102 T1.2: the store's words, judged again; any doubt sends the defaults.
+      const overrides = await readStoredOverrides(db, event.type, deps.log);
+      await deps.send(await renderMail(db, deps, event, deps.now(), overrides));
       return;
     }
     if (!deps.forgetCustomer) throw new Error('STRIPE_NOT_CONFIGURED');

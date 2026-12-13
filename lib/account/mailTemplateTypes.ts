@@ -88,3 +88,35 @@ export type MailTemplate = z.infer<typeof mailTemplateSchema>;
 export const mailTemplateListSchema = z.object({
   templates: z.array(mailTemplateSchema),
 });
+
+/** The pair a path of the panel names: one kind of mail in one language. */
+export const mailTemplateParams = z.object({
+  event_type: z.string().max(64),
+  locale: z.string().max(8),
+});
+
+/**
+ * The store's words for one kind (FC 102 T1.1, T1.4), plain text with tokens in braces. The
+ * invitation takes only `paragraphs` with its single welcome; every other rewritable kind takes
+ * the three fields. The server's gate decides; this shape documents it.
+ */
+export const mailTemplateDraftSchema = z.strictObject({
+  subject: z.string().min(1).max(160).optional(),
+  heading: z.string().min(1).max(160).optional(),
+  paragraphs: z.array(z.string().min(1).max(600)).min(1).max(6),
+});
+
+/** One draft of the panel, as the console sends it. */
+export type MailTemplateDraft = z.infer<typeof mailTemplateDraftSchema>;
+
+/** The answer of a preview: what the draft would send, never saved (FC 102 T1.4). */
+export const mailTemplatePreviewSchema = z.object({
+  subject: z.string(),
+  html: z.string(),
+  text: z.string(),
+});
+
+/** The answer of a save or a reset: the entry as it now stands. */
+export const mailTemplateSavedSchema = z.object({
+  template: mailTemplateSchema,
+});

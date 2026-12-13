@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
- * FC 102 F0 evidence of the mail panel (T2.1, T2.4): every kind of mail in the language chosen,
+ * FC 102 evidence of the mail panel (T2.1, T2.4): every kind of mail in the language chosen,
  * grouped by who reads it, with what may be rewritten in it or why it is locked, who saved its
- * words, and its preview in a sandboxed frame with its plain text beside it. It only reads.
+ * words, and its preview in a sandboxed frame with its plain text beside it. F1: only the fields of
+ * a rewritable kind are edited, tokens go in by their buttons, the draft is previewed by the API
+ * without saving, and the save and the restore are confirmed by an `<ActionNotice />`.
  */
 import {
   cleanup,
@@ -177,7 +179,11 @@ describe('one kind of mail', () => {
     expect(screen.getByText(t.fields).nextSibling?.textContent).toBe(
       'Asunto, Título, Párrafos'
     );
-    expect(screen.getByText(`{order} · ${t.required}`)).toBeTruthy();
+    expect(
+      screen.getByRole('button', {
+        name: `Insertar ${t.editor.tokenNames.order}`,
+      }).textContent
+    ).toBe(`{order} · ${t.required}`);
     expect(screen.getByText('{support}')).toBeTruthy();
     expect(screen.getByText(/Ana Karen/).textContent).toMatch(/versión 2/);
     expect(screen.getByText('ORDER_CONFIRMED es-MX')).toBeTruthy();
@@ -217,5 +223,202 @@ describe('one kind of mail', () => {
     expect(screen.getByText(t.fields).nextSibling?.textContent).toBe(
       t.fieldNames['paragraphs[0]']
     );
+  });
+});
+
+const e = t.editor;
+
+/** The kind in the editor, once the list is read. */
+const openEditor = async () => {
+  show();
+  await screen.findByRole('navigation', { name: t.list });
+};
+
+const PREVIEW = {
+  subject: 'Borrador YEK-1',
+  html: '<html lang="es-MX"><body>Borrador</body></html>',
+  text: 'Borrador',
+};
+
+describe('the editor (FC 102 F1)', () => {
+  it('edits only the fields of the kind, previews the draft without saving and saves it', async () => {
+    api.previewMailTemplate.mockResolvedValue({ ok: true, data: PREVIEW });
+    const savedEntry = template('ORDER_CONFIRMED', 'es-MX', {
+      subject: 'Listo {order}',
+      source: 'custom',
+      version: 3,
+      updatedAt: '2026-12-13T18:00:00.000Z',
+      updatedByName: 'Ana Karen',
+    });
+    api.saveMailTemplate.mockResolvedValue({
+      ok: true,
+      data: { template: savedEntry },
+    });
+    await openEditor();
+    const save = screen.getByRole('button', { name: e.save });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    const subject = screen.getByLabelText(e.subject.label);
+    fireEvent.change(subject, { target: { value: 'Listo {order}' } });
+    expect(screen.getByText(e.previewing)).toBeTruthy();
+    await waitFor(() =>
+      expect(frame().getAttribute('srcdoc')).toContain('Borrador')
+    );
+    expect(api.previewMailTemplate).toHaveBeenLastCalledWith(
+      'ORDER_CONFIRMED',
+      'es-MX',
+      { subject: 'Listo {order}', heading: 'Gracias', paragraphs: ['Hola.'] }
+    );
+    expect(api.saveMailTemplate).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(
+      await screen.findByText(/Guardamos «Pedido confirmado» en Español/)
+    ).toBeTruthy();
+    const [kind, locale, body, key] = api.saveMailTemplate.mock.calls[0];
+    expect([kind, locale, body]).toEqual([
+      'ORDER_CONFIRMED',
+      'es-MX',
+      { subject: 'Listo {order}', heading: 'Gracias', paragraphs: ['Hola.'] },
+    ]);
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(screen.getByText(/versión 3/)).toBeTruthy();
+    expect(
+      (screen.getByLabelText(e.subject.label) as HTMLInputElement).value
+    ).toBe('Listo {order}');
+  });
+
+  it('says why the API refuses a draft, and why a save failed', async () => {
+    api.previewMailTemplate.mockResolvedValue({
+      ok: false,
+      reason: 'TEMPLATE_TOKENS_INVALID',
+    });
+    api.saveMailTemplate.mockResolvedValue({
+      ok: false,
+      reason: 'offline',
+    });
+    await openEditor();
+    fireEvent.change(screen.getByLabelText(e.heading.label), {
+      target: { value: 'Hola {roles}' },
+    });
+    expect(
+      (await screen.findByText(e.errors.TEMPLATE_TOKENS_INVALID)).getAttribute(
+        'role'
+      )
+    ).toBe('alert');
+    fireEvent.click(screen.getByRole('button', { name: e.save }));
+    expect(await screen.findByText(e.errors.generic)).toBeTruthy();
+  });
+
+  it('puts a token where the person was typing, and keeps the order of the paragraphs', async () => {
+    api.previewMailTemplate.mockResolvedValue({ ok: true, data: PREVIEW });
+    await openEditor();
+    const heading = screen.getByLabelText(e.heading.label) as HTMLInputElement;
+    fireEvent.focus(heading);
+    heading.setSelectionRange(0, 0);
+    const nameChip = screen.getByRole('button', {
+      name: `Insertar ${e.tokenNames.name}`,
+    });
+    fireEvent.mouseDown(nameChip);
+    fireEvent.click(nameChip);
+    expect(heading.value).toBe('{name}Gracias');
+    fireEvent.click(screen.getByRole('button', { name: e.addParagraph }));
+    const second = screen.getByLabelText('Párrafo 2') as HTMLTextAreaElement;
+    fireEvent.change(second, { target: { value: 'Segundo' } });
+    fireEvent.focus(second);
+    second.setSelectionRange(7, 7);
+    fireEvent.click(
+      screen.getByRole('button', { name: `Insertar ${e.tokenNames.order}` })
+    );
+    expect(second.value).toBe('Segundo{order}');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Quitar el párrafo 1' })
+    );
+    expect(
+      (screen.getByLabelText('Párrafo 1') as HTMLTextAreaElement).value
+    ).toBe('Segundo{order}');
+    expect(screen.queryByLabelText('Párrafo 2')).toBeNull();
+  });
+
+  it('stops offering a seventh paragraph', async () => {
+    await openEditor();
+    for (let added = 1; added < 6; added += 1) {
+      fireEvent.click(screen.getByRole('button', { name: e.addParagraph }));
+    }
+    expect(screen.getByLabelText('Párrafo 6')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: e.addParagraph })).toBeNull();
+  });
+
+  it('edits only the welcome of the invitation and restores the original', async () => {
+    api.previewMailTemplate.mockResolvedValue({ ok: true, data: PREVIEW });
+    api.resetMailTemplate.mockResolvedValue({
+      ok: true,
+      data: {
+        template: template('STAFF_INVITED', 'es-MX', { category: 'staff' }),
+      },
+    });
+    await openEditor();
+    fireEvent.click(
+      within(list()).getByText(t.kinds.STAFF_INVITED).closest('button')!
+    );
+    expect(screen.queryByLabelText(e.subject.label)).toBeNull();
+    const welcome = screen.getByLabelText(e.welcome.label);
+    fireEvent.change(welcome, { target: { value: 'Hola, {roles}.' } });
+    await waitFor(() =>
+      expect(api.previewMailTemplate).toHaveBeenCalledWith(
+        'STAFF_INVITED',
+        'es-MX',
+        { paragraphs: ['Hola, {roles}.'] }
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: e.reset }));
+    expect(
+      await screen.findByText(
+        'Restauramos el texto original de «Invitación al personal» en Español.'
+      )
+    ).toBeTruthy();
+    expect(api.resetMailTemplate).toHaveBeenCalledWith(
+      'STAFF_INVITED',
+      'es-MX'
+    );
+    expect(screen.getByText(t.source.default)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: e.dismiss }));
+    expect(screen.queryByText(/Restauramos/)).toBeNull();
+  });
+
+  it('cannot restore words that are already the original, nor a refused one', async () => {
+    api.resetMailTemplate.mockResolvedValue({
+      ok: false,
+      reason: 'TEMPLATE_LOCKED',
+    });
+    await openEditor();
+    fireEvent.click(screen.getByLabelText(t.locales.en));
+    expect(
+      (screen.getByRole('button', { name: e.reset }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByLabelText(t.locales['es-MX']));
+    fireEvent.click(screen.getByRole('button', { name: e.reset }));
+    expect(await screen.findByText(e.errors.TEMPLATE_LOCKED)).toBeTruthy();
+  });
+
+  it('forgets a preview that arrives after the draft went back to the saved words', async () => {
+    type PreviewAnswer = Awaited<ReturnType<typeof api.previewMailTemplate>>;
+    let answer = (value: PreviewAnswer): PreviewAnswer => value;
+    api.previewMailTemplate.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = (value) => {
+            resolve(value);
+            return value;
+          };
+        })
+    );
+    await openEditor();
+    const subject = screen.getByLabelText(e.subject.label);
+    fireEvent.change(subject, { target: { value: 'Otro {order}' } });
+    await waitFor(() => expect(api.previewMailTemplate).toHaveBeenCalled());
+    fireEvent.change(subject, { target: { value: 'ORDER_CONFIRMED es-MX' } });
+    answer({ ok: true, data: PREVIEW });
+    await waitFor(() => expect(screen.queryByText(e.previewing)).toBeNull());
+    expect(frame().getAttribute('srcdoc')).not.toContain('Borrador');
   });
 });

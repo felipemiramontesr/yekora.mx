@@ -78,7 +78,7 @@ function outboxDb(
 /** What the recording sender receives. */
 type Message = { to: string; subject: string; text: string; html?: string };
 
-const log = { error: vi.fn() };
+const log = { error: vi.fn(), warn: vi.fn() };
 
 function dispatcher(
   db: Db & Transactional,
@@ -1214,7 +1214,7 @@ describe('the mail of an invoice (FC 077 T2.6)', () => {
       siteUrl: 'https://yekora.mx',
       send,
       now: () => NOW,
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
       wait: async () => undefined,
     });
     dispatcher.kick();
@@ -1603,6 +1603,63 @@ describe('back-in-stock mail (FC 093)', () => {
   }
 
   const TENT = { slug: 'tent-2p', name_es: 'Tienda 2P', name_en: 'Tent 2P' };
+
+  /** The alert database with what `mail_templates` answers for the kind, or a failure. */
+  function withTemplates(rows: unknown[] | Error) {
+    const base = alertDb('es-MX', TENT);
+    return {
+      async query(text: string, params: readonly unknown[] = []) {
+        if (
+          text.startsWith('SELECT locale, subject, heading, paragraphs_json')
+        ) {
+          if (rows instanceof Error) throw rows;
+          return rows;
+        }
+        return base.query(text, params);
+      },
+    } as unknown as Db & Transactional;
+  }
+
+  /** The store's own words for the alert, in Spanish. */
+  const custom = (over: Record<string, unknown> = {}) => ({
+    locale: 'es-MX',
+    subject: '¡Llegó {product}!',
+    heading: 'De vuelta',
+    paragraphs_json: '["Ya hay {product}. Dudas: {support}."]',
+    ...over,
+  });
+
+  it('FC 102 T1.2 ⊤ ⊤: sends the store’s words, tokens resolved, and keeps the fixed parts', async () => {
+    const { outbox, send } = dispatcher(withTemplates([custom()]));
+    outbox.kick();
+    await outbox.drain();
+    const message = send.mock.calls[0][0] as Message;
+    expect(message.subject).toBe('¡Llegó Tienda 2P!');
+    expect(message.text).toContain(
+      'Ya hay Tienda 2P. Dudas: contacto@yekora.mx.'
+    );
+    expect(message.text).toContain('https://yekora.mx/catalogo/tent-2p/');
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['⊤ ⊥: a row the gate refuses', [custom({ heading: '<b>Hola</b>' })]],
+    ['⊥ ⊥: a database that fails', new Error('mail_templates gone')],
+  ])(
+    'FC 102 T1.2 %s: sends the defaults, logs the fallback and never stops the mail',
+    async (_case, rows) => {
+      const { outbox, send } = dispatcher(withTemplates(rows));
+      outbox.kick();
+      await outbox.drain();
+      expect((send.mock.calls[0][0] as Message).subject).toBe(
+        'Tienda 2P volvió a estar disponible en YĒKORA'
+      );
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ eventType: 'STOCK_BACK_IN_STOCK' }),
+        'mail_template.fallback_default'
+      );
+    }
+  );
 
   it('tells the account in Spanish, links the product and carries its own unsubscribe', async () => {
     const { outbox, send } = dispatcher(alertDb('es-MX', TENT));

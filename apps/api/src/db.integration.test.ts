@@ -113,7 +113,12 @@ import {
   uploadInvoice,
 } from './services/invoicesService';
 import { createDb } from './services/db';
-import { listMailTemplates } from './services/mailTemplates';
+import {
+  listMailTemplates,
+  resetMailTemplate,
+  saveMailTemplate,
+} from './services/mailTemplates';
+import { readStoredOverrides } from './services/mailWords';
 import {
   confirmReturn,
   listReturns,
@@ -1005,7 +1010,7 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
       params: { order_number: paid },
       query: { q: 'ana@example.com' },
       ip: '203.0.113.7',
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
     } as unknown as FastifyRequest;
     await auditTrail(db).call(undefined as never, request, {
       statusCode: 200,
@@ -1112,7 +1117,7 @@ describe('mailed code and outbox on real SQL (identity.ts, outbox.ts, outboxDisp
         sent.push(`${message.to} ${message.subject}`);
       },
       now: () => new Date(Date.now() + 1000),
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
       wait: async () => undefined,
     });
     outbox.kick();
@@ -1171,7 +1176,7 @@ describe('mailed code and outbox on real SQL (identity.ts, outbox.ts, outboxDisp
       },
       // An hour ahead, so the retries the previous test left are due too.
       now: () => new Date(Date.now() + 3_600_000),
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
       wait: async () => undefined,
     });
     outbox.kick();
@@ -4988,7 +4993,7 @@ describe('the campaigns on real SQL (migration 028, campaigns.ts, FC 088 F1)', (
         sent.push(message);
       },
       now: () => new Date(),
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
       wait: async () => undefined,
     });
     outbox.kick();
@@ -5049,7 +5054,7 @@ describe('the campaigns on real SQL (migration 028, campaigns.ts, FC 088 F1)', (
         sent.push(message.to);
       },
       now: () => new Date(),
-      log: { error: () => undefined },
+      log: { error: () => undefined, warn: () => undefined },
       wait: async () => undefined,
     });
     outbox.kick();
@@ -6147,6 +6152,131 @@ describe('migration 033 and the mail panel on real SQL (FC 102 F0, T2.1)', () =>
     } finally {
       await db.query('DELETE FROM mail_templates');
       await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
+    }
+  });
+});
+
+describe('the mail panel writes on real SQL (FC 102 F1, T2.2, T2.3)', () => {
+  const ADMIN = 'f1020000-0000-4000-8000-0000000000b2';
+  const actor = { userId: ADMIN, ip: '203.0.113.9' };
+  const DRAFT = {
+    subject: 'Va en camino {order}',
+    heading: 'En camino',
+    paragraphs: ['Sale con {carrier}, guía {tracking}.'],
+  };
+
+  it('saves at version 1 and 2, restores once, traces both without personal data and feeds the dispatcher', async () => {
+    await db.query(
+      "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, 'admin102b@example.test', '$argon2id$x', 'Admin Correos B')",
+      [ADMIN]
+    );
+    try {
+      const first = await db.transaction((tx) =>
+        saveMailTemplate(tx, 'ORDER_SHIPPED', 'es-MX', DRAFT, actor)
+      );
+      expect(first).toMatchObject({
+        source: 'custom',
+        version: 1,
+        updatedByName: 'Admin Correos B',
+      });
+      const second = await db.transaction((tx) =>
+        saveMailTemplate(
+          tx,
+          'ORDER_SHIPPED',
+          'es-MX',
+          { ...DRAFT, heading: 'Ya salió' },
+          actor
+        )
+      );
+      expect(second).toMatchObject({ version: 2, heading: 'Ya salió' });
+      const warn = { warn: () => undefined };
+      expect(
+        await readStoredOverrides(db, 'ORDER_SHIPPED', warn)
+      ).toMatchObject({ 'es-MX': { heading: 'Ya salió' } });
+
+      const refused = await db.transaction((tx) =>
+        saveMailTemplate(
+          tx,
+          'ORDER_SHIPPED',
+          'es-MX',
+          { ...DRAFT, heading: 'ana@x.test' },
+          actor
+        )
+      );
+      expect(refused).toBe('TEMPLATE_CONTENT_INVALID');
+
+      const reset = await db.transaction((tx) =>
+        resetMailTemplate(tx, 'ORDER_SHIPPED', 'es-MX', actor)
+      );
+      expect(reset).toMatchObject({ source: 'default', version: 0 });
+      const again = await db.transaction((tx) =>
+        resetMailTemplate(tx, 'ORDER_SHIPPED', 'es-MX', actor)
+      );
+      expect(again).toEqual(reset);
+      expect(
+        await db.query(
+          "SELECT 1 FROM mail_templates WHERE event_type = 'ORDER_SHIPPED'"
+        )
+      ).toEqual([]);
+
+      const trail = await db.query<{
+        action: string;
+        entity_id: string;
+        before_state: string | null;
+        after_state: string | null;
+      }>(
+        "SELECT action, entity_id, before_state, after_state FROM audit_log WHERE entity_type = 'mail_templates' AND user_id = ? ORDER BY id",
+        [ADMIN]
+      );
+      expect(trail.map((row) => row.action)).toEqual([
+        'MAIL_TEMPLATE_UPDATED',
+        'MAIL_TEMPLATE_UPDATED',
+        'MAIL_TEMPLATE_RESET',
+      ]);
+      expect(trail[0].entity_id).toBe('ORDER_SHIPPED|es-MX');
+      expect(JSON.parse(trail[1].before_state as string)).toMatchObject({
+        heading: 'En camino',
+        version: 1,
+      });
+      expect(JSON.parse(trail[2].before_state as string)).toMatchObject({
+        heading: 'Ya salió',
+        version: 2,
+      });
+      expect(trail[2].after_state).toBeNull();
+      expect(JSON.stringify(trail)).not.toContain('admin102b');
+    } finally {
+      await db.query('DELETE FROM mail_templates');
+      await db.query(
+        "DELETE FROM audit_log WHERE entity_type = 'mail_templates'"
+      );
+      await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
+    }
+  });
+
+  it('T1.2 on real rows: a row the gate refuses falls back, and a locked kind is never read', async () => {
+    try {
+      await db.query(
+        "INSERT INTO mail_templates (event_type, locale, subject, heading, paragraphs_json) VALUES ('ORDER_PREPARED', 'en', 'No token', 'Hi', '[\"Hello.\"]'), ('PASSWORD_RESET', 'en', 'x {order}', 'x', '[\"x\"]')"
+      );
+      const told: object[] = [];
+      const log = { warn: (details: object) => told.push(details) };
+      expect(await readStoredOverrides(db, 'ORDER_PREPARED', log)).toEqual({});
+      expect(told).toEqual([
+        {
+          eventType: 'ORDER_PREPARED',
+          locale: 'en',
+          reason: 'FALLBACK_INVALID_OVERRIDE',
+        },
+      ]);
+      expect(await readStoredOverrides(db, 'PASSWORD_RESET', log)).toEqual({});
+      const templates = await listMailTemplates(db);
+      expect(
+        templates.find(
+          (t) => t.eventType === 'ORDER_PREPARED' && t.locale === 'en'
+        )?.source
+      ).toBe('default');
+    } finally {
+      await db.query('DELETE FROM mail_templates');
     }
   });
 });

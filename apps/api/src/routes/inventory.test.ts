@@ -148,8 +148,12 @@ const INVENTORY = [
   '├── /v1/admin/maintenance (GET, HEAD)',
   '│   ├── /enable (POST)',
   '│   └── /disable (POST)',
-  // FC 102 F0: the mail panel (mail:templates), with the second factor.
+  // FC 102: the mail panel (mail:templates), with the second factor; F1 saves, previews and
+  // restores (Enmienda 3: a POST command, never a DELETE).
   '├── /v1/admin/mail/templates (GET, HEAD)',
+  '│   └── /:event_type/:locale (PUT)',
+  '│       ├── /preview (POST)',
+  '│       └── /reset (POST)',
   // FC 077: the queue of invoice requests (invoices:read) and the staff asking (invoices:request).
   '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
   // FC 077 F3: upload, reject and cancel (invoices:upload), and the files for the staff.

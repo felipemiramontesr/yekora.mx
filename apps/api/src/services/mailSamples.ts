@@ -303,5 +303,11 @@ export async function renderSample(
     return campaignParts(KEYS, campaignOf(locale), SAMPLE_NOW);
   }
   const db = sampleDb(locale, kind);
-  return renderMailParts(db, KEYS, eventOf(kind, locale), SAMPLE_NOW, override);
+  return renderMailParts(
+    db,
+    KEYS,
+    eventOf(kind, locale),
+    SAMPLE_NOW,
+    override && { [locale]: override }
+  );
 }

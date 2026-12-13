@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import type { Db } from './db';
-import { listMailTemplates } from './mailTemplates';
+import { describe, expect, it, vi } from 'vitest';
+import type { Db, TxQuery } from './db';
+import {
+  listMailTemplates,
+  previewMailTemplate,
+  resetMailTemplate,
+  saveMailTemplate,
+} from './mailTemplates';
 import { MAIL_KINDS } from './mailSamples';
 
 /** A database whose `mail_templates` holds `rows`. */
@@ -101,5 +106,216 @@ describe('listMailTemplates (FC 102 F0)', () => {
       source: 'custom',
       updatedByName: null,
     });
+  });
+});
+
+describe('the words the panel edits (FC 102 F1)', () => {
+  it('shows a rewritable kind as its template, tokens and all, and a locked one as sent', async () => {
+    const templates = await listMailTemplates(dbWith([row({ locale: 'fr' })]));
+    const of = (kind: string, locale: string) =>
+      templates.find((t) => t.eventType === kind && t.locale === locale);
+    expect(of('ORDER_SHIPPED', 'es-MX')?.subject).toBe(
+      'Tu pedido {order} va en camino'
+    );
+    expect(of('ORDER_SHIPPED', 'es-MX')?.preview.text).not.toContain('{order}');
+    expect(of('STAFF_INVITED', 'en')?.paragraphs).toEqual([
+      'The YĒKORA store invited you to its staff with the role of {roles}.',
+    ]);
+    expect(of('PASSWORD_RESET', 'es-MX')?.subject).not.toContain('{');
+  });
+});
+
+/** The draft of an order mail that passes the gate. */
+const draft = {
+  subject: 'Tu pedido {order} quedó listo',
+  heading: 'Gracias, {name}',
+  paragraphs: ['Escríbenos a {support}.'],
+};
+
+/** Who writes. */
+const actor = { userId: 'user-1', ip: '203.0.113.7' };
+
+/**
+ * A transaction over one pair of `mail_templates`: `saved` is the row before the write, and each
+ * statement is recorded. The row after an INSERT or UPDATE is what the write set.
+ */
+function txOver(saved: Record<string, unknown> | undefined) {
+  let current = saved;
+  const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('FOR UPDATE')) return current ? [current] : [];
+    if (sql.startsWith('INSERT INTO mail_templates')) {
+      current = row({
+        subject: params[0],
+        heading: params[1],
+        paragraphs_json: params[2],
+        version: 1,
+        updated_by_name: 'Ana Karen',
+      });
+    }
+    if (sql.startsWith('UPDATE mail_templates')) {
+      current = row({
+        subject: params[0],
+        heading: params[1],
+        paragraphs_json: params[2],
+        version: Number((current as { version: number }).version) + 1,
+      });
+    }
+    if (sql.startsWith('DELETE FROM mail_templates')) current = undefined;
+    return [];
+  });
+  return { tx: { query } as unknown as TxQuery, query };
+}
+
+/** The audit entries a transaction wrote. */
+const audits = (query: ReturnType<typeof txOver>['query']) =>
+  query.mock.calls
+    .filter(([sql]) => String(sql).startsWith('INSERT INTO audit_log'))
+    .map(([, params]) => params as unknown[]);
+
+describe('saveMailTemplate · T1.1', () => {
+  it('writes a first row at version 1 and traces MAIL_TEMPLATE_UPDATED without personal data', async () => {
+    const { tx, query } = txOver(undefined);
+    const saved = await saveMailTemplate(
+      tx,
+      'ORDER_CONFIRMED',
+      'es-MX',
+      draft,
+      actor
+    );
+    expect(saved).toMatchObject({
+      source: 'custom',
+      version: 1,
+      subject: draft.subject,
+      updatedByName: 'Ana Karen',
+    });
+    const [entry] = audits(query);
+    expect(entry.slice(0, 4)).toEqual([
+      'user-1',
+      'MAIL_TEMPLATE_UPDATED',
+      'mail_templates',
+      'ORDER_CONFIRMED|es-MX',
+    ]);
+    expect(entry[4]).toBeNull();
+    expect(JSON.parse(entry[5] as string)).toMatchObject({
+      subject: draft.subject,
+      version: 1,
+    });
+  });
+
+  it('raises the version of a row already saved and traces it before and after', async () => {
+    const { tx, query } = txOver(row({ version: 3 }));
+    const saved = await saveMailTemplate(
+      tx,
+      'ORDER_CONFIRMED',
+      'es-MX',
+      draft,
+      actor
+    );
+    expect(saved).toMatchObject({ version: 4 });
+    const [entry] = audits(query);
+    expect(JSON.parse(entry[4] as string)).toMatchObject({ version: 3 });
+    expect(JSON.parse(entry[5] as string)).toMatchObject({ version: 4 });
+  });
+
+  it.each([
+    ['UNKNOWN', 'es-MX', draft, 'TEMPLATE_NOT_FOUND'],
+    ['ORDER_CONFIRMED', 'fr', draft, 'TEMPLATE_NOT_FOUND'],
+    ['PASSWORD_RESET', 'es-MX', draft, 'TEMPLATE_LOCKED'],
+    [
+      'ORDER_CONFIRMED',
+      'es-MX',
+      { ...draft, heading: 'a@b' },
+      'TEMPLATE_CONTENT_INVALID',
+    ],
+    [
+      'ORDER_CONFIRMED',
+      'es-MX',
+      { ...draft, subject: 'Hola' },
+      'TEMPLATE_TOKENS_INVALID',
+    ],
+  ])(
+    'refuses %s/%s and writes nothing (%s)',
+    async (kind, locale, body, code) => {
+      const { tx, query } = txOver(undefined);
+      expect(await saveMailTemplate(tx, kind, locale, body, actor)).toBe(code);
+      expect(query).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe('resetMailTemplate (FC 102 Enmienda 3)', () => {
+  it('removes the row, traces MAIL_TEMPLATE_RESET and answers the defaults', async () => {
+    const { tx, query } = txOver(row({ version: 2 }));
+    const reset = await resetMailTemplate(
+      tx,
+      'ORDER_CONFIRMED',
+      'es-MX',
+      actor
+    );
+    expect(reset).toMatchObject({ source: 'default', version: 0 });
+    const [entry] = audits(query);
+    expect(entry[1]).toBe('MAIL_TEMPLATE_RESET');
+    expect(JSON.parse(entry[4] as string)).toMatchObject({ version: 2 });
+    expect(entry[5]).toBeNull();
+  });
+
+  it('answers the same with nothing saved, and traces nothing', async () => {
+    const { tx, query } = txOver(undefined);
+    const reset = await resetMailTemplate(tx, 'ORDER_CONFIRMED', 'en', actor);
+    expect(reset).toMatchObject({ source: 'default' });
+    expect(audits(query)).toEqual([]);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a locked or unknown kind', async () => {
+    const { tx } = txOver(undefined);
+    expect(await resetMailTemplate(tx, 'TOTP_ENABLED', 'en', actor)).toBe(
+      'TEMPLATE_LOCKED'
+    );
+    expect(await resetMailTemplate(tx, 'NOPE', 'en', actor)).toBe(
+      'TEMPLATE_NOT_FOUND'
+    );
+  });
+});
+
+describe('previewMailTemplate · T1.4', () => {
+  it('renders a valid draft with made-up data and writes nothing', async () => {
+    const preview = await previewMailTemplate(
+      'ORDER_CONFIRMED',
+      'es-MX',
+      draft
+    );
+    expect(preview).toMatchObject({
+      subject: 'Tu pedido YEK-2026-000123 quedó listo',
+    });
+    expect(typeof preview === 'object' && preview.html).toContain(
+      'contacto@yekora.mx'
+    );
+  });
+
+  it.each([
+    ['ORDER_CONFIRMED', draft, 'TEMPLATE_VALID'],
+    [
+      'ORDER_CONFIRMED',
+      { ...draft, subject: 'Hola' },
+      'TEMPLATE_TOKENS_INVALID',
+    ],
+    [
+      'ORDER_CONFIRMED',
+      { ...draft, heading: '<i>' },
+      'TEMPLATE_CONTENT_INVALID',
+    ],
+    [
+      'ORDER_CONFIRMED',
+      { ...draft, heading: '<{x}>' },
+      'TEMPLATE_CONTENT_INVALID',
+    ],
+    ['SIGN_IN_CODE', draft, 'TEMPLATE_LOCKED'],
+    ['SIGN_IN_CODE', { ...draft, subject: 'Hola' }, 'TEMPLATE_LOCKED'],
+    ['SIGN_IN_CODE', { ...draft, heading: '<i>' }, 'TEMPLATE_LOCKED'],
+    ['SIGN_IN_CODE', { ...draft, heading: '<{x}>' }, 'TEMPLATE_LOCKED'],
+  ])('the gate on %s gives %s', async (kind, body, code) => {
+    const preview = await previewMailTemplate(kind, 'en', body);
+    expect(typeof preview === 'string' ? preview : 'TEMPLATE_VALID').toBe(code);
   });
 });

@@ -3532,7 +3532,7 @@
     },
     "mailTemplates": {
       "title": "Correos de la tienda",
-      "intro": "Así llega cada correo que envía la tienda, con datos de ejemplo. Los de pedidos, facturas, avisos e invitaciones se podrán editar; los de seguridad, ley, operación y campañas solo se ven.",
+      "intro": "Así llega cada correo que envía la tienda, con datos de ejemplo. Los de pedidos, facturas, avisos e invitaciones se editan aquí; los de seguridad, ley, operación y campañas solo se ven.",
       "loading": "Cargando los correos…",
       "error": "No pudimos cargar los correos.",
       "retry": "Reintentar",
@@ -3600,6 +3600,58 @@
         "MAINTENANCE_DISABLED": "Mantenimiento desactivado",
         "PAYMENTS_PROBE_FAILED": "Un procesador de pagos no respondió",
         "WEBHOOK_SIGNATURE_ANOMALY": "Avisos de pago con firma inválida"
+      },
+      "editor": {
+        "title": "Editar este correo",
+        "intro": "Escribe en texto simple. Para poner un dato del pedido, toca su botón y se agrega donde estabas escribiendo. No se permiten enlaces, direcciones de correo ni los signos < y >: para la dirección de la tienda usa el dato de contacto.",
+        "subject": {
+          "label": "Asunto",
+          "description": "Lo primero que se lee en la bandeja de entrada; hasta 160 caracteres.",
+          "example": "Tu pedido {order} va en camino"
+        },
+        "heading": {
+          "label": "Título",
+          "description": "El título grande dentro del correo; hasta 160 caracteres.",
+          "example": "Tu pedido va en camino"
+        },
+        "paragraph": {
+          "label": "Párrafo {number}",
+          "description": "Hasta 600 caracteres, en una sola línea.",
+          "example": "Hola, {name}: tu pedido {order} ya salió."
+        },
+        "welcome": {
+          "label": "Mensaje de bienvenida",
+          "description": "Lo único de la invitación que se edita: el asunto, el enlace, su vigencia y la verificación en dos pasos los pone la tienda.",
+          "example": "Te damos la bienvenida al equipo con el rol de {roles}."
+        },
+        "addParagraph": "Agregar un párrafo",
+        "removeParagraph": "Quitar el párrafo {number}",
+        "insertToken": "Insertar {token}",
+        "tokenNames": {
+          "name": "Nombre de quien compra",
+          "order": "Número de pedido",
+          "amount": "Monto reembolsado",
+          "carrier": "Paquetería",
+          "tracking": "Guía de rastreo",
+          "product": "Producto",
+          "roles": "Rol en el personal",
+          "support": "Correo de contacto de la tienda"
+        },
+        "draftPreview": "Vista previa de tu borrador",
+        "previewing": "Actualizando la vista previa…",
+        "save": "Guardar cambios",
+        "saving": "Guardando «{name}»…",
+        "saved": "Guardamos «{name}» en {language}: así se enviará desde ahora.",
+        "reset": "Restaurar original",
+        "resetting": "Restaurando «{name}»…",
+        "resetDone": "Restauramos el texto original de «{name}» en {language}.",
+        "dismiss": "Cerrar aviso",
+        "errors": {
+          "TEMPLATE_CONTENT_INVALID": "Solo texto simple, sin enlaces, sin direcciones de correo (usa el dato de contacto) y sin < ni >. Revisa también que ningún campo quede vacío o sea muy largo.",
+          "TEMPLATE_TOKENS_INVALID": "Usa solo los datos de este correo, escritos con sus botones, e incluye todos los obligatorios.",
+          "TEMPLATE_LOCKED": "Este correo no se puede editar.",
+          "generic": "No pudimos completar la acción. Revisa tu conexión e intenta de nuevo."
+        }
       }
     },
     "operations": {

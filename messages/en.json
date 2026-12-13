@@ -3532,7 +3532,7 @@
     },
     "mailTemplates": {
       "title": "Store e-mails",
-      "intro": "This is how each e-mail the store sends arrives, with sample data. Those about orders, invoices, alerts and invitations will be editable; those about security, the law, operations and campaigns can only be viewed.",
+      "intro": "This is how each e-mail the store sends arrives, with sample data. Those about orders, invoices, alerts and invitations are edited here; those about security, the law, operations and campaigns can only be viewed.",
       "loading": "Loading the e-mails…",
       "error": "We could not load the e-mails.",
       "retry": "Try again",
@@ -3600,6 +3600,58 @@
         "MAINTENANCE_DISABLED": "Maintenance turned off",
         "PAYMENTS_PROBE_FAILED": "A payment processor did not answer",
         "WEBHOOK_SIGNATURE_ANOMALY": "Payment notices with a bad signature"
+      },
+      "editor": {
+        "title": "Edit this mail",
+        "intro": "Write in plain text. To add an order detail, tap its button and it goes where you were typing. Links, e-mail addresses and the signs < and > are not allowed: for the store's address use the contact detail.",
+        "subject": {
+          "label": "Subject",
+          "description": "The first thing read in the inbox; up to 160 characters.",
+          "example": "Your order {order} is on its way"
+        },
+        "heading": {
+          "label": "Heading",
+          "description": "The large title inside the mail; up to 160 characters.",
+          "example": "Your order is on its way"
+        },
+        "paragraph": {
+          "label": "Paragraph {number}",
+          "description": "Up to 600 characters, on a single line.",
+          "example": "Hello, {name}: your order {order} has shipped."
+        },
+        "welcome": {
+          "label": "Welcome message",
+          "description": "The only part of the invitation that is edited: the store writes the subject, the link, its expiry and the two-step verification.",
+          "example": "Welcome to the team with the role of {roles}."
+        },
+        "addParagraph": "Add a paragraph",
+        "removeParagraph": "Remove paragraph {number}",
+        "insertToken": "Insert {token}",
+        "tokenNames": {
+          "name": "Buyer's name",
+          "order": "Order number",
+          "amount": "Amount refunded",
+          "carrier": "Carrier",
+          "tracking": "Tracking number",
+          "product": "Product",
+          "roles": "Staff role",
+          "support": "Store's contact e-mail"
+        },
+        "draftPreview": "Preview of your draft",
+        "previewing": "Updating the preview…",
+        "save": "Save changes",
+        "saving": "Saving “{name}”…",
+        "saved": "We saved “{name}” in {language}: it will be sent like this from now on.",
+        "reset": "Restore original",
+        "resetting": "Restoring “{name}”…",
+        "resetDone": "We restored the original words of “{name}” in {language}.",
+        "dismiss": "Close notice",
+        "errors": {
+          "TEMPLATE_CONTENT_INVALID": "Plain text only, with no links, no e-mail addresses (use the contact detail) and no < or >. Also check that no field is empty or too long.",
+          "TEMPLATE_TOKENS_INVALID": "Use only the details of this mail, written with their buttons, and include every required one.",
+          "TEMPLATE_LOCKED": "This mail cannot be edited.",
+          "generic": "We could not finish. Check your connection and try again."
+        }
       }
     },
     "operations": {

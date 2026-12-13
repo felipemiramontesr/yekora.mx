@@ -23,10 +23,14 @@ import {
   pickMailLocale,
 } from './emailTemplate';
 import { emailOf } from './identity';
+import {
+  type EditableKind,
+  SUPPORT_EMAIL,
+  type TemplateWords,
+  type TokenValues,
+  wordsOf,
+} from './mailWords';
 import type { MailEvent } from './outbox';
-
-/** Where a mail tells the person to write when a change was not theirs (FC 042 Enmienda 3). */
-const SUPPORT_EMAIL = 'contacto@yekora.mx';
 
 /** One message as the SMTP transport receives it. */
 export interface MailMessage {
@@ -43,26 +47,19 @@ export interface MailMessage {
 }
 
 /**
- * The words a person reads in one message, apart from the fixed parts of the template (FC 102
- * F0): its subject, the heading and the paragraphs of its body. Buttons, links, the order summary
- * and the footer are never part of them.
+ * The store's words for one rewritable mail (FC 102 F1), as templates with their tokens, already
+ * through the gate: each field given wins, each field left out keeps the default. Locked kinds
+ * ignore it.
  */
-interface MailWords {
-  subject: string;
-  heading: string;
-  paragraphs: string[];
-}
+export type MailWordsOverride = Partial<TemplateWords>;
 
-/**
- * Words that replace those of the code in one message (FC 102 F0): each field given wins, each
- * field left out keeps the code's. They are already checked and resolved by whoever passes them.
- */
-export type MailWordsOverride = Partial<MailWords>;
+/** The store's words of one kind in each language it saved (FC 102 T1.2). */
+type MailOverrides = Partial<Record<MailLocale, MailWordsOverride>>;
 
 /** One message with the words it was written with (FC 102 F0), for the mail panel. */
 export interface RenderedMail {
   message: MailMessage;
-  words: MailWords;
+  words: TemplateWords;
 }
 
 /** The queued confirmation of a cancelled account. */
@@ -103,22 +100,30 @@ const ROLE_NAMES_EN: Readonly<Record<string, string>> = {
  * @param roles - Visible names of the roles given, in the language of the message.
  * @param existing - Whether the account already had a password.
  * @param locale - Language of the message.
+ * @param override - The store's welcome, already through the gate (FC 102 F1).
  * @returns Subject and content.
  */
 function staffInviteCopy(
   link: string,
   roles: readonly string[],
   existing: boolean,
-  locale: MailLocale
+  locale: MailLocale,
+  override?: MailWordsOverride
 ): Copy {
-  const named = roles.join(', ');
+  // Only the welcome is the store's: the subject and the heading stay fixed (FC 102 T1.1).
+  const { subject, heading, paragraphs } = wordsOf(
+    'STAFF_INVITED',
+    locale,
+    { roles: roles.join(', ') },
+    override && { paragraphs: override.paragraphs }
+  );
   if (locale === 'en') {
     return {
-      subject: 'You were invited to the YĒKORA staff',
+      subject,
       content: {
-        heading: 'Welcome to the YĒKORA staff',
+        heading,
         paragraphs: [
-          `The YĒKORA store invited you to its staff with the role of ${named}.`,
+          paragraphs[0],
           existing
             ? 'You already have an account: sign in with your e-mail and your usual password. If you would rather choose a new one, open the link; it expires in 24 hours and works once.'
             : 'To come in, open the link and choose your password. It expires in 24 hours and works once.',
@@ -133,11 +138,11 @@ function staffInviteCopy(
     };
   }
   return {
-    subject: 'Te invitaron al personal de YĒKORA',
+    subject,
     content: {
-      heading: 'Te damos la bienvenida al personal de YĒKORA',
+      heading,
       paragraphs: [
-        `La tienda YĒKORA te invitó a su personal con el rol de ${named}.`,
+        paragraphs[0],
         existing
           ? 'Ya tienes cuenta: entra con tu correo y tu contraseña de siempre. Si prefieres elegir una nueva, abre el enlace; vence en 24 horas y sirve una sola vez.'
           : 'Para entrar, abre el enlace y elige tu contraseña. Vence en 24 horas y sirve una sola vez.',
@@ -162,7 +167,8 @@ async function staffInviteOf(
   db: Db,
   keys: { totpKey: Buffer; siteUrl: string },
   event: StaffInviteEvent,
-  locale: MailLocale
+  locale: MailLocale,
+  override?: MailWordsOverride
 ): Promise<Copy> {
   const token = decryptTotpSecret(
     keys.totpKey,
@@ -182,7 +188,8 @@ async function staffInviteOf(
     `${resetLink(keys.siteUrl, token, locale)}&invite=1`,
     names,
     event.existing,
-    locale
+    locale,
+    override
   );
 }
 
@@ -192,23 +199,31 @@ interface Copy {
   content: Omit<EmailContent, 'locale'>;
 }
 
+/** The fixed parts of one message: everything but its subject, heading and paragraphs. */
+type FixedParts = Omit<Copy['content'], 'heading' | 'paragraphs'>;
+
 /**
- * The copy of one message with the words of an override in place of the code's (FC 102 F0). The
- * button, the notice and every other fixed part stay as the code wrote them.
+ * The copy of one rewritable message (FC 102 F1): its words from the store's template or the
+ * default, resolved with the values of the message, around the fixed parts the code writes.
  */
-function withOverride(copy: Copy, override: MailWordsOverride = {}): Copy {
-  return {
-    subject: override.subject ?? copy.subject,
-    content: {
-      ...copy.content,
-      heading: override.heading ?? copy.content.heading,
-      paragraphs: override.paragraphs ?? copy.content.paragraphs,
-    },
-  };
+function editableCopy(
+  kind: EditableKind,
+  locale: MailLocale,
+  values: TokenValues,
+  parts: FixedParts,
+  override?: MailWordsOverride
+): Copy {
+  const { subject, heading, paragraphs } = wordsOf(
+    kind,
+    locale,
+    values,
+    override
+  );
+  return { subject, content: { ...parts, heading, paragraphs } };
 }
 
 /** The words a person reads in one copy. */
-function wordsOf({ subject, content }: Copy): MailWords {
+function wordsIn({ subject, content }: Copy): TemplateWords {
   return {
     subject,
     heading: content.heading,
@@ -580,22 +595,14 @@ type OrderEvent = Exclude<
   InvoiceEvent
 >;
 
-/** What the words of an order message are made of. */
+/** What the fixed parts of an order message are made of. */
 interface OrderContext {
-  /** The buyer's name. */
-  name: string;
   /** Public order number. */
   number: string;
   /** The site's address, for links. */
   site: string;
-  /** The carrier, once the order shipped. */
-  carrier: string | null;
-  /** The tracking number, once the order shipped. */
-  trackingNumber: string | null;
   /** The link to follow the parcel, when the carrier gave one and it is http or https. */
   trackingUrl: string | null;
-  /** What a return refunded, as an amount with its currency, for the refund message (FC 071). */
-  refund: string | null;
 }
 
 /** The columns of an order a message needs, as MariaDB returns them. */
@@ -645,231 +652,67 @@ interface SealedAddress {
   counter?: string;
 }
 
-/** The words of the three order messages, in each language. */
-const ORDER_COPY = {
-  POS_RECEIPT_EMAIL: {
-    'es-MX': ({ number, site }: OrderContext): Copy => ({
-      subject: `Tu comprobante de compra ${number}`,
-      content: {
-        heading: 'Gracias por tu compra en la tienda',
-        paragraphs: [
-          `Este es el comprobante de tu compra ${number}. Consérvalo para cualquier devolución dentro de los 60 días naturales.`,
-        ],
-        button: { label: 'Ir a YĒKORA', url: `${site}/` },
-      },
-    }),
-    en: ({ number, site }: OrderContext): Copy => ({
-      subject: `Your receipt ${number}`,
-      content: {
-        heading: 'Thank you for shopping at the store',
-        paragraphs: [
-          `This is the receipt of your purchase ${number}. Keep it for any return within 60 calendar days.`,
-        ],
-        button: { label: 'Go to YĒKORA', url: `${site}/en/` },
-      },
-    }),
-  },
-  ORDER_CONFIRMED: {
-    'es-MX': ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Confirmamos tu pedido ${number} en YĒKORA`,
-      content: {
-        heading: 'Gracias por tu compra',
-        paragraphs: [
-          `Hola, ${name}: recibimos tu pago y tu pedido ${number} está confirmado. Este es el resumen.`,
-        ],
-        button: {
-          label: 'Ver mi pedido',
-          url: `${site}/cuenta/${number}/`,
-        },
-        notice: `Si no reconoces esta compra, escríbenos de inmediato a ${SUPPORT_EMAIL}.`,
-      },
-    }),
-    en: ({ name, number, site }: OrderContext): Copy => ({
-      subject: `We confirmed your order ${number} at YĒKORA`,
-      content: {
-        heading: 'Thank you for your purchase',
-        paragraphs: [
-          `Hello, ${name}: we received your payment and your order ${number} is confirmed. Here is the summary.`,
-        ],
-        button: {
-          label: 'View my order',
-          url: `${site}/en/account/${number}/`,
-        },
-        notice: `If you do not recognize this purchase, write to ${SUPPORT_EMAIL} right away.`,
-      },
-    }),
-  },
-  ORDER_EXPIRED: {
-    'es-MX': ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Tu pedido ${number} venció sin pago`,
-      content: {
-        heading: 'Tu pedido venció',
-        paragraphs: [
-          `Hola, ${name}: no recibimos el pago de tu pedido ${number} a tiempo, así que liberamos los productos que reservamos. No se hizo ningún cargo.`,
-        ],
-        button: { label: 'Volver a la tienda', url: `${site}/catalogo/` },
-      },
-    }),
-    en: ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Your order ${number} expired unpaid`,
-      content: {
-        heading: 'Your order expired',
-        paragraphs: [
-          `Hello, ${name}: we did not receive the payment for your order ${number} in time, so we released the products we held. You were not charged.`,
-        ],
-        button: { label: 'Back to the store', url: `${site}/en/catalog/` },
-      },
-    }),
-  },
-  ORDER_CANCELLED: {
-    'es-MX': ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Cancelamos tu pedido ${number}`,
-      content: {
-        heading: 'Cancelamos tu pedido',
-        paragraphs: [
-          `Hola, ${name}: no pudimos abrir la página de pago de tu pedido ${number}, así que lo cancelamos y liberamos los productos. No se hizo ningún cargo. Puedes intentar tu compra de nuevo.`,
-        ],
-        button: { label: 'Volver a la tienda', url: `${site}/catalogo/` },
-      },
-    }),
-    en: ({ name, number, site }: OrderContext): Copy => ({
-      subject: `We cancelled your order ${number}`,
-      content: {
-        heading: 'We cancelled your order',
-        paragraphs: [
-          `Hello, ${name}: we could not open the payment page of your order ${number}, so we cancelled it and released the products. You were not charged. You can try your purchase again.`,
-        ],
-        button: { label: 'Back to the store', url: `${site}/en/catalog/` },
-      },
-    }),
-  },
-  ORDER_REFUNDED: {
-    'es-MX': ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Reembolsamos tu pedido ${number}`,
-      content: {
-        heading: 'Reembolsamos tu pedido',
-        paragraphs: [
-          `Hola, ${name}: reembolsamos el pago completo de tu pedido ${number}. El dinero regresa a tu método de pago; según tu banco puede tardar unos días en verse reflejado.`,
-        ],
-        button: {
-          label: 'Ver mi pedido',
-          url: `${site}/cuenta/${number}/`,
-        },
-      },
-    }),
-    en: ({ name, number, site }: OrderContext): Copy => ({
-      subject: `We refunded your order ${number}`,
-      content: {
-        heading: 'We refunded your order',
-        paragraphs: [
-          `Hello, ${name}: we refunded the full payment of your order ${number}. The money goes back to your payment method; depending on your bank it may take a few days to show.`,
-        ],
-        button: {
-          label: 'View my order',
-          url: `${site}/en/account/${number}/`,
-        },
-      },
-    }),
-  },
-  RETURN_REFUNDED: {
-    'es-MX': ({ name, number, site, refund }: OrderContext): Copy => ({
-      subject: `Reembolsamos tu devolución del pedido ${number}`,
-      content: {
-        heading: 'Reembolsamos tu devolución',
-        paragraphs: [
-          `Hola, ${name}: reembolsamos ${refund} por la devolución de tu pedido ${number}. El dinero regresa a tu método de pago; según tu banco puede tardar unos días en verse reflejado.`,
-        ],
-        button: {
-          label: 'Ver mi pedido',
-          url: `${site}/cuenta/${number}/`,
-        },
-      },
-    }),
-    en: ({ name, number, site, refund }: OrderContext): Copy => ({
-      subject: `We refunded your return of order ${number}`,
-      content: {
-        heading: 'We refunded your return',
-        paragraphs: [
-          `Hello, ${name}: we refunded ${refund} for the return of your order ${number}. The money goes back to your payment method; depending on your bank it may take a few days to show.`,
-        ],
-        button: {
-          label: 'View my order',
-          url: `${site}/en/account/${number}/`,
-        },
-      },
-    }),
-  },
-  ORDER_PREPARED: {
-    'es-MX': ({ name, number, site }: OrderContext): Copy => ({
-      subject: `Estamos preparando tu pedido ${number}`,
-      content: {
-        heading: 'Estamos preparando tu pedido',
-        paragraphs: [
-          `Hola, ${name}: tu pedido ${number} ya está en preparación. Te avisaremos en cuanto salga.`,
-        ],
-        button: {
-          label: 'Ver mi pedido',
-          url: `${site}/cuenta/${number}/`,
-        },
-      },
-    }),
-    en: ({ name, number, site }: OrderContext): Copy => ({
-      subject: `We are preparing your order ${number}`,
-      content: {
-        heading: 'We are preparing your order',
-        paragraphs: [
-          `Hello, ${name}: your order ${number} is being prepared. We will let you know as soon as it ships.`,
-        ],
-        button: {
-          label: 'View my order',
-          url: `${site}/en/account/${number}/`,
-        },
-      },
-    }),
-  },
-  ORDER_SHIPPED: {
-    'es-MX': ({
-      name,
-      number,
-      site,
-      carrier,
-      trackingNumber,
-      trackingUrl,
-    }: OrderContext): Copy => ({
-      subject: `Tu pedido ${number} va en camino`,
-      content: {
-        heading: 'Tu pedido va en camino',
-        paragraphs: [
-          `Hola, ${name}: tu pedido ${number} salió con ${carrier}. Tu guía de rastreo es ${trackingNumber}.`,
-        ],
-        button: {
-          label: 'Rastrear mi envío',
-          url: trackingUrl ?? `${site}/cuenta/${number}/`,
-        },
-      },
-    }),
-    en: ({
-      name,
-      number,
-      site,
-      carrier,
-      trackingNumber,
-      trackingUrl,
-    }: OrderContext): Copy => ({
-      subject: `Your order ${number} is on its way`,
-      content: {
-        heading: 'Your order is on its way',
-        paragraphs: [
-          `Hello, ${name}: your order ${number} shipped with ${carrier}. Your tracking number is ${trackingNumber}.`,
-        ],
-        button: {
-          label: 'Track my shipment',
-          url: trackingUrl ?? `${site}/en/account/${number}/`,
-        },
-      },
-    }),
-  },
-} as const;
+/**
+ * The fixed parts of each order message (FC 102 F1): its button and, for a confirmation, the
+ * notice. The words come from `mailWords.ts`.
+ */
+const ORDER_PARTS: Record<
+  OrderEvent['type'],
+  (english: boolean, context: OrderContext) => FixedParts
+> = {
+  POS_RECEIPT_EMAIL: (english, { site }) => ({
+    button: english
+      ? { label: 'Go to YĒKORA', url: `${site}/en/` }
+      : { label: 'Ir a YĒKORA', url: `${site}/` },
+  }),
+  ORDER_CONFIRMED: (english, context) => ({
+    button: viewOrder(english, context),
+    notice: english
+      ? `If you do not recognize this purchase, write to ${SUPPORT_EMAIL} right away.`
+      : `Si no reconoces esta compra, escríbenos de inmediato a ${SUPPORT_EMAIL}.`,
+  }),
+  ORDER_EXPIRED: (english, { site }) => ({
+    button: backToStore(english, site),
+  }),
+  ORDER_CANCELLED: (english, { site }) => ({
+    button: backToStore(english, site),
+  }),
+  ORDER_REFUNDED: (english, context) => ({
+    button: viewOrder(english, context),
+  }),
+  RETURN_REFUNDED: (english, context) => ({
+    button: viewOrder(english, context),
+  }),
+  ORDER_PREPARED: (english, context) => ({
+    button: viewOrder(english, context),
+  }),
+  ORDER_SHIPPED: (english, context) => ({
+    button: {
+      label: english ? 'Track my shipment' : 'Rastrear mi envío',
+      url: context.trackingUrl ?? viewOrder(english, context).url,
+    },
+  }),
+};
+
+/** The button to an order in the buyer's account. */
+function viewOrder(
+  english: boolean,
+  { site, number }: OrderContext
+): { label: string; url: string } {
+  return english
+    ? { label: 'View my order', url: `${site}/en/account/${number}/` }
+    : { label: 'Ver mi pedido', url: `${site}/cuenta/${number}/` };
+}
+
+/** The button back to the catalog. */
+function backToStore(
+  english: boolean,
+  site: string
+): { label: string; url: string } {
+  return english
+    ? { label: 'Back to the store', url: `${site}/en/catalog/` }
+    : { label: 'Volver a la tienda', url: `${site}/catalogo/` };
+}
 
 /** An amount in MXN with its currency code, like the site shows it. */
 function money(cents: number, locale: MailLocale): string {
@@ -905,7 +748,7 @@ async function renderOrder(
   db: Db,
   keys: { piiKey: Buffer | null; siteUrl: string },
   event: OrderEvent,
-  override?: MailWordsOverride
+  overrides?: MailOverrides
 ): Promise<RenderedMail> {
   if (keys.piiKey === null) throw new Error('CHECKOUT_PII_KEY is not set');
   const [order] = await db.query<OrderData>(
@@ -961,20 +804,25 @@ async function renderOrder(
     order.tracking_url && /^https?:\/\//i.test(order.tracking_url)
       ? order.tracking_url
       : null;
-  const copy = withOverride(
-    ORDER_COPY[event.type][locale]({
+  const copy = editableCopy(
+    event.type,
+    locale,
+    {
       name,
-      number,
-      site: keys.siteUrl,
-      carrier: order.carrier,
-      trackingNumber: order.tracking_number,
-      trackingUrl,
-      refund:
+      order: number,
+      amount:
         event.type === 'RETURN_REFUNDED'
           ? money(event.refundMxnCents, locale)
-          : null,
+          : undefined,
+      carrier: order.carrier ?? undefined,
+      tracking: order.tracking_number ?? undefined,
+    },
+    ORDER_PARTS[event.type](english, {
+      number,
+      site: keys.siteUrl,
+      trackingUrl,
     }),
-    override
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const block: OrderBlock = {
@@ -1010,32 +858,8 @@ async function renderOrder(
     keys.siteUrl
   );
   assertMultipart(html, text);
-  return { message: { to, subject, text, html }, words: wordsOf(copy) };
+  return { message: { to, subject, text, html }, words: wordsIn(copy) };
 }
-
-/** The words of the mail that delivers an invoice, in each language. */
-const INVOICE_COPY = {
-  'es-MX': (number: string): Copy => ({
-    subject: `Tu factura del pedido ${number}`,
-    content: {
-      heading: 'Tu factura',
-      paragraphs: [
-        `Van adjuntos el XML y el PDF de la factura del pedido ${number}.`,
-        `Si algún dato no es correcto, escríbenos a ${SUPPORT_EMAIL} y la revisamos.`,
-      ],
-    },
-  }),
-  en: (number: string): Copy => ({
-    subject: `Your invoice for order ${number}`,
-    content: {
-      heading: 'Your invoice',
-      paragraphs: [
-        `The XML and the PDF of the invoice of order ${number} are attached.`,
-        `If something in it is wrong, write to ${SUPPORT_EMAIL} and we will review it.`,
-      ],
-    },
-  }),
-};
 
 /** One active invoice as the mail reads it. */
 interface DeliveredInvoice {
@@ -1057,7 +881,7 @@ async function renderInvoice(
   db: Db,
   keys: { piiKey: Buffer | null; siteUrl: string },
   event: InvoiceEvent,
-  override?: MailWordsOverride
+  overrides?: MailOverrides
 ): Promise<RenderedMail> {
   if (keys.piiKey === null) throw new Error('CHECKOUT_PII_KEY is not set');
   const [invoice] = await db.query<DeliveredInvoice>(
@@ -1066,9 +890,12 @@ async function renderInvoice(
   );
   if (invoice === undefined) throw new Error('No active invoice to deliver');
   const locale = pickMailLocale(event.locale, invoice.order_locale);
-  const copy = withOverride(
-    INVOICE_COPY[locale](invoice.order_number),
-    override
+  const copy = editableCopy(
+    'INVOICE_DELIVERED',
+    locale,
+    { order: invoice.order_number },
+    {},
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
@@ -1096,7 +923,7 @@ async function renderInvoice(
       },
     ],
   };
-  return { message, words: wordsOf(copy) };
+  return { message, words: wordsIn(copy) };
 }
 
 /** A moment as the staff reads it: day and hour in Mexico City, in their language. */
@@ -1183,41 +1010,23 @@ function renderCancellation(
   const { subject, content } = copy;
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
-  return { message: { to: email, subject, text, html }, words: wordsOf(copy) };
+  return { message: { to: email, subject, text, html }, words: wordsIn(copy) };
 }
 
 /**
- * The words of the back-in-stock alert (FC 093, 859_AN §3.2): the product, a link to it and the
- * note that availability and price are those of the inventory at the moment of buying (LFPC), as
- * nothing is reserved and no price is frozen.
+ * The button of the back-in-stock alert (FC 093, 859_AN §3.2). Its words, with the note that
+ * availability and price are those of the inventory at the moment of buying (LFPC), as nothing is
+ * reserved and no price is frozen, come from `mailWords.ts`.
  */
-const STOCK_ALERT_COPY = {
-  'es-MX': (name: string, site: string, slug: string): Copy => ({
-    subject: `${name} volvió a estar disponible en YĒKORA`,
-    content: {
-      heading: 'Volvió a estar disponible',
-      paragraphs: [
-        `${name}, que pediste que te avisáramos, ya tiene existencias.`,
-        'La disponibilidad y el precio corresponden al inventario vigente al momento de tu compra.',
-      ],
-      button: { label: 'Ver el producto', url: `${site}/catalogo/${slug}/` },
-    },
-  }),
-  en: (name: string, site: string, slug: string): Copy => ({
-    subject: `${name} is back in stock at YĒKORA`,
-    content: {
-      heading: 'It is back in stock',
-      paragraphs: [
-        `${name}, which you asked us to tell you about, is available again.`,
-        'Availability and price are subject to current inventory at the time of purchase.',
-      ],
-      button: {
-        label: 'View the product',
-        url: `${site}/en/catalog/${slug}/`,
-      },
-    },
-  }),
-} as const;
+function productButton(
+  locale: MailLocale,
+  site: string,
+  slug: string
+): { label: string; url: string } {
+  return locale === 'en'
+    ? { label: 'View the product', url: `${site}/en/catalog/${slug}/` }
+    : { label: 'Ver el producto', url: `${site}/catalogo/${slug}/` };
+}
 
 /**
  * The message of one back-in-stock alert (FC 093): in the language of the account, with the link
@@ -1228,7 +1037,7 @@ async function renderStockAlert(
   keys: { authSecret: Buffer; siteUrl: string; apiUrl: string },
   event: StockAlertEvent,
   now: Date,
-  override?: MailWordsOverride
+  overrides?: MailOverrides
 ): Promise<RenderedMail> {
   const to = await emailOf(db, event.userId);
   const [account] = await db.query<{ preferred_locale: string }>(
@@ -1246,9 +1055,12 @@ async function renderStockAlert(
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const name =
     locale === 'en' ? (product.name_en ?? product.name_es) : product.name_es;
-  const copy = withOverride(
-    STOCK_ALERT_COPY[locale](name, keys.siteUrl, product.slug),
-    override
+  const copy = editableCopy(
+    'STOCK_BACK_IN_STOCK',
+    locale,
+    { product: name },
+    { button: productButton(locale, keys.siteUrl, product.slug) },
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const token = issueStockAlertToken(keys.authSecret, event.userId, now);
@@ -1273,7 +1085,7 @@ async function renderStockAlert(
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   };
-  return { message, words: wordsOf(copy) };
+  return { message, words: wordsIn(copy) };
 }
 
 /** The keys and addresses a message needs: to open its secrets and to write its links. */
@@ -1293,13 +1105,13 @@ interface MailKeys {
 /**
  * The message of one queued event and the words it was written with (FC 102 F0): both bodies, in
  * one language, addressed to the account's current e-mail. It reads and decrypts what it needs
- * and sends nothing. The words of an override replace the code's; the fixed parts never change.
+ * and sends nothing. The store's words replace the defaults of a rewritable kind; the fixed parts never change.
  *
  * @param db - Database port, read only.
  * @param keys - The keys and addresses of the message.
  * @param event - The event as the queue holds it.
  * @param now - When it is sent, for the unsubscribe token of an alert.
- * @param override - Words that replace the code's, already checked; none keeps the code's.
+ * @param overrides - The store's words by language, already through the gate; none keeps the defaults.
  * @returns The message, its HTML from the brand template and its plain text, and its words.
  */
 export async function renderMailParts(
@@ -1307,16 +1119,16 @@ export async function renderMailParts(
   keys: MailKeys,
   event: MailEvent,
   now: Date,
-  override?: MailWordsOverride
+  overrides?: MailOverrides
 ): Promise<RenderedMail> {
   if (event.type === 'INVOICE_DELIVERED')
-    return renderInvoice(db, keys, event, override);
+    return renderInvoice(db, keys, event, overrides);
   if (event.type === 'ACCOUNT_CANCELLED')
     return renderCancellation(keys, event);
   if (event.type === 'STOCK_BACK_IN_STOCK') {
-    return renderStockAlert(db, keys, event, now, override);
+    return renderStockAlert(db, keys, event, now, overrides);
   }
-  if ('orderId' in event) return renderOrder(db, keys, event, override);
+  if ('orderId' in event) return renderOrder(db, keys, event, overrides);
   const to = await emailOf(db, event.userId);
   // FC 067 T1.1: what the event asked for, then the account's preference.
   const [account] = await db.query<{ preferred_locale: string }>(
@@ -1324,16 +1136,15 @@ export async function renderMailParts(
     [event.userId]
   );
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const copy = withOverride(
+  // A locked kind keeps the code's words: only the invitation takes the store's (FC 102 T1.1).
+  const copy =
     event.type === 'STAFF_INVITED'
-      ? await staffInviteOf(db, keys, event, locale)
-      : copyOf(keys, event, locale),
-    override
-  );
+      ? await staffInviteOf(db, keys, event, locale, overrides?.[locale])
+      : copyOf(keys, event, locale);
   const { subject, content } = copy;
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
-  return { message: { to, subject, text, html }, words: wordsOf(copy) };
+  return { message: { to, subject, text, html }, words: wordsIn(copy) };
 }
 
 /**
@@ -1344,15 +1155,17 @@ export async function renderMailParts(
  * @param keys - The keys and addresses of the message.
  * @param event - The event as the queue holds it.
  * @param now - When it is sent, for the unsubscribe token of an alert.
+ * @param overrides - The store's words by language, already through T1.2; none keeps the defaults.
  * @returns The message, its HTML from the brand template and its plain text.
  */
 export async function renderMail(
   db: Db,
   keys: MailKeys,
   event: MailEvent,
-  now: Date
+  now: Date,
+  overrides?: MailOverrides
 ): Promise<MailMessage> {
-  return (await renderMailParts(db, keys, event, now)).message;
+  return (await renderMailParts(db, keys, event, now, overrides)).message;
 }
 
 /** Where a campaign mail sends its links and its unsubscribe header. */

@@ -1,5 +1,5 @@
 /**
- * Client of the mail panel (FC 102 F0): what `{area}correos/` asks `/v1/admin/mail/templates`.
+ * Client of the mail panel (FC 102): what `{area}correos/` asks `/v1/admin/mail/templates/*`.
  * The API decides who may read it and what may be rewritten; this client carries the request and
  * names a refusal by its machine code (the problem's `detail`).
  *
@@ -8,8 +8,13 @@
  *
  * @module
  */
-import { mailTemplateListSchema } from '@/lib/account/mailTemplateTypes';
-import { consoleRequests } from './http';
+import {
+  type MailTemplateDraft,
+  mailTemplateListSchema,
+  mailTemplatePreviewSchema,
+  mailTemplateSavedSchema,
+} from '@/lib/account/mailTemplateTypes';
+import { codedRefusal, consoleRequests, sessionRequest } from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -19,9 +24,17 @@ const CODES = [
   'PERMISSION_DENIED',
   'SECOND_FACTOR_REQUIRED',
   'SESSION_INVALID_OR_EXPIRED',
+  'TEMPLATE_NOT_FOUND',
+  'TEMPLATE_LOCKED',
+  'TEMPLATE_CONTENT_INVALID',
+  'TEMPLATE_TOKENS_INVALID',
 ] as const;
 
-const { list } = consoleRequests(CODES, TIMEOUT_MS);
+const { list, write } = consoleRequests(CODES, TIMEOUT_MS);
+
+/** The path of one kind in one language. */
+const pathOf = (eventType: string, locale: string) =>
+  `/v1/admin/mail/templates/${encodeURIComponent(eventType)}/${encodeURIComponent(locale)}`;
 
 /**
  * Every kind of mail in both languages, with its rules, its words and its preview. It changes
@@ -35,6 +48,91 @@ export function listMailTemplates(fetchImpl: typeof fetch = fetch) {
     '/v1/admin/mail/templates',
     {},
     mailTemplateListSchema,
+    fetchImpl
+  );
+}
+
+/**
+ * What a draft would send, rendered by the API with made-up data (FC 102 T1.4). Nothing is
+ * saved, so it carries no `Idempotency-Key`.
+ *
+ * @param eventType - The kind of mail.
+ * @param locale - The language.
+ * @param draft - The words as the console holds them.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The subject and both bodies, or why there are none.
+ */
+export function previewMailTemplate(
+  eventType: string,
+  locale: string,
+  draft: MailTemplateDraft,
+  fetchImpl: typeof fetch = fetch
+) {
+  return sessionRequest(
+    fetchImpl,
+    `${pathOf(eventType, locale)}/preview`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: draft,
+    },
+    TIMEOUT_MS,
+    mailTemplatePreviewSchema,
+    codedRefusal(CODES)
+  );
+}
+
+/**
+ * Saves the store's words of one kind in one language (FC 102 T1.1), once per key.
+ *
+ * @param eventType - The kind of mail.
+ * @param locale - The language.
+ * @param draft - The words to save.
+ * @param idempotencyKey - The key of this save; a retry reuses it.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The entry as saved, or why it was not.
+ */
+export function saveMailTemplate(
+  eventType: string,
+  locale: string,
+  draft: MailTemplateDraft,
+  idempotencyKey: string = crypto.randomUUID(),
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    'PUT',
+    pathOf(eventType, locale),
+    draft,
+    idempotencyKey,
+    mailTemplateSavedSchema,
+    fetchImpl
+  );
+}
+
+/**
+ * Restores the default words of one kind in one language (FC 102 Enmienda 3), once per key.
+ *
+ * @param eventType - The kind of mail.
+ * @param locale - The language.
+ * @param idempotencyKey - The key of this reset; a retry reuses it.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The entry with its default words, or why it was not restored.
+ */
+export function resetMailTemplate(
+  eventType: string,
+  locale: string,
+  idempotencyKey: string = crypto.randomUUID(),
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    'POST',
+    `${pathOf(eventType, locale)}/reset`,
+    {},
+    idempotencyKey,
+    mailTemplateSavedSchema,
     fetchImpl
   );
 }
