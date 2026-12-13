@@ -155,10 +155,12 @@ function sampleDb(locale: MailLocale, kind: MailKind): Db {
     ['FROM products', () => [product]],
   ];
   return {
-    async query(text: string) {
+    query(text: string) {
       const answer = answers.find(([marker]) => text.includes(marker));
-      if (answer === undefined) throw new Error(`No sample for: ${text}`);
-      return answer[1]();
+      if (answer === undefined) {
+        return Promise.reject(new Error(`No sample for: ${text}`));
+      }
+      return Promise.resolve(answer[1]());
     },
   } as unknown as Db;
 }
