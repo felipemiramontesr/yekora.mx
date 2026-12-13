@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { locales, type Locale } from '@/app/i18n';
+import { locales, type Locale } from '@/lib/i18n/localeSet';
 
 /** Name of the cookie that remembers the language. */
 const LOCALE_COOKIE = 'yekora_locale';

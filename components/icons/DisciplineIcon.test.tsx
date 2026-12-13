@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { disciplines } from '@/app/i18n';
+import { disciplines } from '@/lib/i18n/localeSet';
 import { DisciplineIcon } from './DisciplineIcon';
 
 describe('DisciplineIcon', () => {

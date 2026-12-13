@@ -1,6 +1,6 @@
 import { getMessages } from '@/app/i18n';
 import { UnsubscribeView } from '@/components/privacy/UnsubscribeView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 // The unsubscribe link carries a personal token: never indexed, never followed (FC 088, A05).
 export const metadata = {

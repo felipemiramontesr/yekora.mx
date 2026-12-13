@@ -77,7 +77,14 @@ describe('the trail of the public pages', () => {
     'gives the catalog its trail (%s, "%s%s")',
     (locale, label, query, expected) => {
       search.value = query;
-      render(<CatalogTrail locale={locale as Locale} />);
+      const { breadcrumbs, disciplines } = getMessages(locale as Locale);
+      render(
+        <CatalogTrail
+          locale={locale as Locale}
+          texts={breadcrumbs}
+          disciplineNames={disciplines}
+        />
+      );
       expect(steps(label)).toEqual(expected);
     }
   );

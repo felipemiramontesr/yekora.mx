@@ -6,7 +6,7 @@
  * @module
  */
 import type { MetadataRoute } from 'next';
-import { defaultLocale, locales, type Locale } from '@/app/i18n';
+import { defaultLocale, locales, type Locale } from '@/lib/i18n/localeSet';
 import {
   disciplinePages,
   isIndexableDiscipline,

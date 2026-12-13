@@ -1,5 +1,5 @@
 import { CartView } from '@/components/views/CartView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 // The cart lives in each visitor's browser: nothing here for search engines.
 export const metadata = {

@@ -10,7 +10,7 @@
  */
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { locales } from '@/app/i18n';
+import { locales } from '@/lib/i18n/localeSet';
 import { PLACEHOLDER_SLUG } from '@/lib/catalog/snapshot';
 import { productPath } from '@/lib/routes';
 

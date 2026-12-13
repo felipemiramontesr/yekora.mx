@@ -52,7 +52,7 @@ export function CatalogView({
   locale,
   snapshot,
 }: Readonly<{ locale: Locale; snapshot: CatalogSnapshot }>) {
-  const { catalog, breadcrumbs } = getMessages(locale);
+  const { catalog, breadcrumbs, disciplines } = getMessages(locale);
   const products = snapshot.products[locale];
   return (
     <div className="mx-auto max-w-adaptive px-4 py-16">
@@ -67,7 +67,11 @@ export function CatalogView({
           breadcrumbLd(locale, [{ label: breadcrumbs.catalog }]),
         ]}
       />
-      <CatalogTrail locale={locale} />
+      <CatalogTrail
+        locale={locale}
+        texts={breadcrumbs}
+        disciplineNames={disciplines}
+      />
       <h1 className="mt-4 text-4xl font-semibold">{catalog.title}</h1>
       <p className="mt-4 max-w-3xl text-lg text-petroleo/80">{catalog.lede}</p>
       {products.length === 0 ? (
@@ -81,7 +85,7 @@ export function CatalogView({
             locale={locale}
             items={products.map((product) => gridItem(product, locale))}
             messages={catalog}
-            disciplineNames={getMessages(locale).disciplines}
+            disciplineNames={disciplines}
           />
         </>
       )}

@@ -3,7 +3,7 @@ import { getMessages } from '@/app/i18n';
 import { MaintenanceBanner } from '@/components/maintenance/MaintenanceBanner';
 import { PwaRegister } from '@/components/PwaRegister';
 import { SiteShell } from '@/components/views/SiteShell';
-import { siteMetadata } from '@/lib/routes';
+import { siteMetadata } from '@/lib/seo/routeMetadata';
 
 export const metadata = siteMetadata('en');
 

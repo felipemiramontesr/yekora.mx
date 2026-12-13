@@ -11,7 +11,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { isDiscipline, type Locale, type Messages } from '@/app/i18n';
+import type { Messages } from '@/app/i18n';
+import { isDiscipline, type Locale } from '@/lib/i18n/localeSet';
 import { fill } from '@/lib/catalog/format';
 import type { GridItem } from '@/lib/catalog/gridItem';
 import { matchEntries } from '@/lib/catalog/search';

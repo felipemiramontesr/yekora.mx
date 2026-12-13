@@ -3,18 +3,20 @@ import { CHECKOUT_RETURN_PATHS } from './checkout/checkoutTypes';
 import { getMessages } from '@/app/i18n';
 import { API_URL } from './api/http';
 import {
-  disciplineMetadata,
   disciplinePath,
   INDEXABLE_PAGES,
   isIndexablePage,
-  pageMetadata,
-  productMetadata,
   productPath,
   routeFor,
   searchIndexPath,
-  siteMetadata,
   translatePath,
 } from './routes';
+import {
+  disciplineMetadata,
+  pageMetadata,
+  productMetadata,
+  siteMetadata,
+} from './seo/routeMetadata';
 
 describe('routes', () => {
   it('puts Spanish at the root and English under /en/ with translated slugs', () => {

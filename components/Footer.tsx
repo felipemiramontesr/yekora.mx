@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { disciplines, type Locale, type Messages } from '@/app/i18n';
+import type { Messages } from '@/app/i18n';
+import { disciplines, type Locale } from '@/lib/i18n/localeSet';
 import { routeFor } from '@/lib/routes';
 
 /** Props of {@link Footer}. */

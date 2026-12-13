@@ -1,5 +1,5 @@
 import { CheckoutView } from '@/components/views/CheckoutView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 // The checkout works on the cart in each visitor's browser: nothing here for search engines.
 export const metadata = {

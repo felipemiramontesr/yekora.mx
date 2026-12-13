@@ -1,11 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
-import {
-  disciplines,
-  getMessages,
-  type Locale,
-  type Messages,
-} from '@/app/i18n';
+import { getMessages, type Messages } from '@/app/i18n';
+import { disciplines, type Locale } from '@/lib/i18n/localeSet';
 import type { Product } from '@/lib/api/catalogClient';
 import {
   disciplinePages,

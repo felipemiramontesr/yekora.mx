@@ -1,6 +1,6 @@
 import { HomeView } from '@/components/views/HomeView';
 import { loadSnapshot } from '@/lib/catalog/snapshot';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 export const metadata = pageMetadata('home', 'en');
 

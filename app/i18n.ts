@@ -8,6 +8,7 @@
  */
 import en from '../messages/en.json';
 import esMX from '../messages/es-MX.json';
+import type { Locale } from '@/lib/i18n/localeSet';
 
 /**
  * Shape of every dictionary. es-MX is the canonical one; typing `en` against it turns a
@@ -15,14 +16,9 @@ import esMX from '../messages/es-MX.json';
  */
 export type Messages = typeof esMX;
 
-/** Languages the site is published in, Spanish first. */
-export const locales = ['es-MX', 'en'] as const;
-
-/** One of the published languages. */
-export type Locale = (typeof locales)[number];
-
-/** Language of the root URLs (`/`) and of `x-default` in hreflang. */
-export const defaultLocale: Locale = 'es-MX';
+// Only the types come through here: the values live in lib/i18n/localeSet.ts alone, or the bundler
+// would merge them into this module and every page would load the dictionaries with them.
+export type { Discipline, Locale } from '@/lib/i18n/localeSet';
 
 const dictionaries: Record<Locale, Messages> = { 'es-MX': esMX, en };
 
@@ -34,31 +30,4 @@ const dictionaries: Record<Locale, Messages> = { 'es-MX': esMX, en };
  */
 export function getMessages(locale: Locale): Messages {
   return dictionaries[locale];
-}
-
-/**
- * The seven disciplines, in menu order. Each slug is a stable id: dictionary key, pictogram
- * key (components/icons/DisciplineIcon) and anchor on the home page (`/#escalada`).
- */
-export const disciplines = [
-  'senderismo',
-  'montana',
-  'escalada',
-  'canonismo',
-  'trail-running',
-  'campismo',
-  'preparacionismo',
-] as const;
-
-/** Slug of one discipline. */
-export type Discipline = (typeof disciplines)[number];
-
-/**
- * Whether a slug is one of the seven disciplines. Catalog references come from the database
- * (ADR 0007), so a discipline added there later is valid data without a pictogram of its own.
- *
- * @param slug - Discipline slug from the catalog.
- */
-export function isDiscipline(slug: string): slug is Discipline {
-  return (disciplines as readonly string[]).includes(slug);
 }

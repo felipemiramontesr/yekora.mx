@@ -1,5 +1,5 @@
 import { Mountain } from 'lucide-react';
-import { isDiscipline } from '@/app/i18n';
+import { isDiscipline } from '@/lib/i18n/localeSet';
 import { API_URL } from '@/lib/api/http';
 import { DisciplineIcon } from '../icons/DisciplineIcon';
 

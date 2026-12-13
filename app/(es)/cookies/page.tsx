@@ -1,5 +1,5 @@
 import { LegalView } from '@/components/views/LegalView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 export const metadata = pageMetadata('cookies', 'es-MX');
 

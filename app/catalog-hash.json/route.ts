@@ -1,4 +1,4 @@
-import { defaultLocale } from '@/app/i18n';
+import { defaultLocale } from '@/lib/i18n/localeSet';
 import { loadSnapshot } from '@/lib/catalog/snapshot';
 import { catalogFingerprint } from '@/lib/seo/catalogFreshness';
 

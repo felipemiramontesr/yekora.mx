@@ -10,12 +10,8 @@
  *
  * @module
  */
-import {
-  disciplines,
-  getMessages,
-  isDiscipline,
-  type Locale,
-} from '@/app/i18n';
+import { getMessages } from '@/app/i18n';
+import { disciplines, isDiscipline, type Locale } from '@/lib/i18n/localeSet';
 import type { Product } from '@/lib/api/catalogClient';
 import { fill } from '@/lib/catalog/format';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';

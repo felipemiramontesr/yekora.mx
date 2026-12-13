@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { disciplines } from '@/app/i18n';
+import { disciplines } from '@/lib/i18n/localeSet';
 import fixture from '@/e2e/fixtures/catalog.json';
 import {
   EMPTY_SNAPSHOT,

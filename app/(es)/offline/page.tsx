@@ -1,5 +1,5 @@
 import { OfflineView } from '@/components/views/OfflineView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 export const metadata = {
   ...pageMetadata('offline', 'es-MX'),

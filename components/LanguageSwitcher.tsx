@@ -1,7 +1,8 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { locales, type Locale, type Messages } from '@/app/i18n';
+import type { Messages } from '@/app/i18n';
+import { locales, type Locale } from '@/lib/i18n/localeSet';
 import { getHeaderUser } from '@/lib/account/headerSession';
 import { updateProfile } from '@/lib/api/accountDataClient';
 import { writeLocaleCookie } from '@/lib/i18n/localePreference';

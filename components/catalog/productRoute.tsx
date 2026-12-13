@@ -6,7 +6,7 @@ import {
   loadSnapshot,
   productParams,
 } from '@/lib/catalog/snapshot';
-import { productMetadata } from '@/lib/routes';
+import { productMetadata } from '@/lib/seo/routeMetadata';
 import { ProductView } from '../views/ProductView';
 
 /** Route params of a product page. */

@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import type { Locale } from '@/app/i18n';
 import { disciplinePages } from '@/lib/catalog/disciplinePages';
 import { loadSnapshot } from '@/lib/catalog/snapshot';
-import { disciplineMetadata } from '@/lib/routes';
+import { disciplineMetadata } from '@/lib/seo/routeMetadata';
 import { DisciplineView } from '../views/DisciplineView';
 
 /** Route params of a discipline page. */

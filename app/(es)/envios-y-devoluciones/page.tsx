@@ -1,5 +1,5 @@
 import { ShippingReturnsView } from '@/components/views/ShippingReturnsView';
-import { pageMetadata } from '@/lib/routes';
+import { pageMetadata } from '@/lib/seo/routeMetadata';
 
 export const metadata = pageMetadata('shipping', 'es-MX');
 

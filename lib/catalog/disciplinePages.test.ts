@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { disciplines, getMessages } from '@/app/i18n';
+import { getMessages } from '@/app/i18n';
+import { disciplines } from '@/lib/i18n/localeSet';
 import fixture from '@/e2e/fixtures/catalog.json';
 import type { Product } from '@/lib/api/catalogClient';
 import { isDescriptionInRange } from '@/lib/seo/metaDescription';
