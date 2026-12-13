@@ -115,4 +115,15 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
     ]);
     expect(pages.some(({ certified }) => certified)).toBe(false);
   });
+
+  it('certifies a page under the TBT gate of FC 103 Enmienda 3 (250 ms), above its 200 ms target', () => {
+    const near = report({ seo: 1, perf: 0.96, a11y: 1 }, 1052, 0, 239);
+    const [page] = budgetOf([
+      { path: '/disciplina/escalada/', reports: [near, near, near] },
+    ]);
+    expect(page).toMatchObject({
+      performance: 'WEB_VITALS_PASSED',
+      certified: true,
+    });
+  });
 });

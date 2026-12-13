@@ -10,7 +10,9 @@ import {
   evaluateReviewJsonLdTruth,
   evaluateSeoStaticIntegrity,
   PERF_MAX_CLS,
-  PERF_MAX_RESPONSIVENESS_MS,
+  PERF_MAX_INP_MS,
+  PERF_MAX_TBT_MS,
+  PERF_TBT_TARGET_MS,
 } from './seoGate';
 
 type SeoStaticCode = ReturnType<typeof evaluateSeoStaticIntegrity>['code'];
@@ -117,8 +119,9 @@ describe('T1.2 · CoreWebVitalsSeoGate(S, P, A, V) — 16 rows', () => {
 });
 
 describe('FC 103 T1.3 · PerformanceBudgetGate(L, C, R) — 8 rows', () => {
-  const within = { lcpMs: 2500, cls: 0.05, responsivenessMs: 200 };
-  const beyond = { lcpMs: 2501, cls: 0.0501, responsivenessMs: 201 };
+  const tbt = (ms: number) => ({ metric: 'TBT' as const, ms });
+  const within = { lcpMs: 2500, cls: 0.05, responsiveness: tbt(250) };
+  const beyond = { lcpMs: 2501, cls: 0.0501, responsiveness: tbt(251) };
   const expected = ([l, c, r]: boolean[]) => {
     if (!l) return 'LCP_BUDGET_EXCEEDED';
     if (!c) return 'CLS_BUDGET_EXCEEDED';
@@ -130,23 +133,38 @@ describe('FC 103 T1.3 · PerformanceBudgetGate(L, C, R) — 8 rows', () => {
       evaluatePerformanceBudget({
         lcpMs: l ? within.lcpMs : beyond.lcpMs,
         cls: c ? within.cls : beyond.cls,
-        responsivenessMs: r ? within.responsivenessMs : beyond.responsivenessMs,
+        responsiveness: r ? within.responsiveness : beyond.responsiveness,
       })
     ).toEqual({ certified: l && c && r, code: expected([l, c, r]) });
   });
 
   it('is tighter than FC 091 on CLS, and never passes what was not measured', () => {
     expect(PERF_MAX_CLS).toBeLessThan(CWV_MAX_CLS);
-    expect(PERF_MAX_RESPONSIVENESS_MS).toBe(200);
     for (const [field, code] of [
       ['lcpMs', 'LCP_BUDGET_EXCEEDED'],
       ['cls', 'CLS_BUDGET_EXCEEDED'],
-      ['responsivenessMs', 'RESPONSIVENESS_BUDGET_EXCEEDED'],
     ] as const) {
       expect(
         evaluatePerformanceBudget({ ...within, [field]: Number.NaN }).code
       ).toBe(code);
     }
+    expect(
+      evaluatePerformanceBudget({ ...within, responsiveness: tbt(Number.NaN) })
+        .code
+    ).toBe('RESPONSIVENESS_BUDGET_EXCEEDED');
+  });
+
+  it('Enmienda 3: TBT gates at 250 ms with 200 ms as a target only, and INP stays at 200 ms', () => {
+    expect([PERF_MAX_TBT_MS, PERF_TBT_TARGET_MS, PERF_MAX_INP_MS]).toEqual([
+      250, 200, 200,
+    ]);
+    const inp = (ms: number) => ({ metric: 'INP' as const, ms });
+    const verdict = (responsiveness: { metric: 'TBT' | 'INP'; ms: number }) =>
+      evaluatePerformanceBudget({ ...within, responsiveness }).code;
+    expect(verdict(tbt(239))).toBe('WEB_VITALS_PASSED');
+    expect(verdict(inp(200))).toBe('WEB_VITALS_PASSED');
+    expect(verdict(inp(201))).toBe('RESPONSIVENESS_BUDGET_EXCEEDED');
+    expect(verdict(inp(Number.NaN))).toBe('RESPONSIVENESS_BUDGET_EXCEEDED');
   });
 });
 

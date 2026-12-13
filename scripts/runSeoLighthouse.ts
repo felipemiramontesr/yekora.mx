@@ -36,7 +36,9 @@ import {
   CWV_MIN_PERF,
   CWV_MIN_SEO,
   PERF_MAX_CLS,
-  PERF_MAX_RESPONSIVENESS_MS,
+  PERF_MAX_INP_MS,
+  PERF_MAX_TBT_MS,
+  PERF_TBT_TARGET_MS,
 } from '../lib/seo/seoGate';
 
 /** The pages the budget covers, in the language of the site's root (E2E fixture). */
@@ -85,7 +87,7 @@ function runOnce(path: string, run: number): unknown {
 }
 
 console.log(
-  `[FC 103 T1.3] performance budget: LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${PERF_MAX_CLS} · TBT ≤ ${PERF_MAX_RESPONSIVENESS_MS} ms`
+  `[FC 103 T1.3] performance budget: LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${PERF_MAX_CLS} · TBT ≤ ${PERF_MAX_TBT_MS} ms (target ${PERF_TBT_TARGET_MS} ms, K-105) · INP ≤ ${PERF_MAX_INP_MS} ms in the E2E of the account area`
 );
 console.log(
   `[T1.2] budget on a phone: SEO ≥ ${CWV_MIN_SEO} · performance ≥ ${CWV_MIN_PERF} · accessibility ≥ ${CWV_MIN_A11Y} · LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${CWV_MAX_CLS}`

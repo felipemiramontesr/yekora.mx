@@ -7,6 +7,7 @@ import { fill } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
 import { CartDrawer } from './CartDrawer';
 import { useCartLines, useCartPanelRequests } from './useCart';
+import { pluralRules } from '@/lib/i18n/intlCache';
 
 /** Props of {@link CartButton}. */
 interface CartButtonProps {
@@ -33,7 +34,7 @@ export function CartButton({
   const show = useCallback(() => setOpen(true), []);
   useCartPanelRequests(show);
   const units = lines.reduce((sum, line) => sum + line.quantity, 0);
-  const plural = new Intl.PluralRules(locale).select(units);
+  const plural = pluralRules(locale).select(units);
   const count = fill(
     plural === 'one' ? messages.count.one : messages.count.other,
     {

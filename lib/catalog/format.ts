@@ -9,6 +9,7 @@
  */
 import type { Locale } from '@/app/i18n';
 import type { ExchangeRate } from '@/lib/api/catalogClient';
+import { dateTimeFormat, numberFormat } from '@/lib/i18n/intlCache';
 
 /**
  * Money with its currency code, e.g. `$4,850.00 MXN` or `$262.16 USD`. The code is spelled out
@@ -23,7 +24,7 @@ export function formatMoney(
   currency: 'MXN' | 'USD',
   locale: Locale
 ): string {
-  const amount = new Intl.NumberFormat(locale, {
+  const amount = numberFormat(locale, {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
@@ -38,7 +39,7 @@ export function formatMoney(
  * @param locale - Language of the page.
  */
 function formatFixDate(isoDate: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, {
+  return dateTimeFormat(locale, {
     dateStyle: 'long',
     timeZone: 'UTC',
   }).format(new Date(`${isoDate}T00:00:00Z`));

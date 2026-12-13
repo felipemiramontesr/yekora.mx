@@ -130,12 +130,29 @@ export function evaluateCoreWebVitalsSeo(
 export const PERF_MAX_CLS = 0.05;
 
 /**
- * Longest wait of a touch, in milliseconds (FC 103 T1.3 R). Lighthouse loads a page without
- * touching it, so it cannot measure INP: on the public pages R is its Total Blocking Time, the
- * laboratory stand-in. The account area, where people do touch, measures INP itself in
- * e2e/ux-navigation-tables.spec.ts, against the same figure.
+ * Most Total Blocking Time of a public page in the CI laboratory, in milliseconds (FC 103 T1.3 R,
+ * Enmienda 3). Lighthouse loads a page without touching it, so it cannot measure INP: on the
+ * public pages R is its TBT, the laboratory stand-in, on a phone, median of 3 runs.
  */
-export const PERF_MAX_RESPONSIVENESS_MS = 200;
+export const PERF_MAX_TBT_MS = 250;
+
+/**
+ * The TBT the public pages aim at (FC 103 Enmienda 3): a declared target, not a gate. The work to
+ * reach it (zod loaded on demand, prices formatted on the server) is K-105.
+ */
+export const PERF_TBT_TARGET_MS = 200;
+
+/**
+ * Longest wait of a touch in the account area, in milliseconds (FC 103 T1.3 R): INP, measured
+ * where people do touch, in e2e/ux-navigation-tables.spec.ts.
+ */
+export const PERF_MAX_INP_MS = 200;
+
+/** The gate of each measure of R. */
+const RESPONSIVENESS_BUDGET = {
+  TBT: PERF_MAX_TBT_MS,
+  INP: PERF_MAX_INP_MS,
+} as const;
 
 /** Outcome codes of FC 103 T1.3. */
 type PerformanceBudgetCode =
@@ -151,29 +168,30 @@ interface PerformanceBudgetInputs {
   /** C: Cumulative Layout Shift. */
   cls: number;
   /**
-   * R: how long the page keeps a touch waiting, in milliseconds: TBT under Lighthouse, INP in the
-   * account area.
+   * R: how long the page keeps a touch waiting, in milliseconds, and how it was measured: TBT
+   * under Lighthouse on the public pages, INP in the account area.
    */
-  responsivenessMs: number;
+  responsiveness: { metric: keyof typeof RESPONSIVENESS_BUDGET; ms: number };
 }
 
 /**
  * FC 103 T1.3 · PerformanceBudgetGate(L, C, R): WebVitalsPassed ⟺ L ∧ C ∧ R, read in that order:
- * LCP ≤ {@link CWV_MAX_LCP_MS}, CLS ≤ {@link PERF_MAX_CLS} and the responsiveness ≤
- * {@link PERF_MAX_RESPONSIVENESS_MS}. A figure that was not measured fails its row.
+ * LCP ≤ {@link CWV_MAX_LCP_MS}, CLS ≤ {@link PERF_MAX_CLS} and the responsiveness within the gate
+ * of its measure: TBT ≤ {@link PERF_MAX_TBT_MS}, INP ≤ {@link PERF_MAX_INP_MS}. A figure that was
+ * not measured fails its row.
  *
  * @param inputs - L, C and R.
  */
 export function evaluatePerformanceBudget(
   inputs: PerformanceBudgetInputs
 ): GateVerdict<PerformanceBudgetCode> {
-  const { lcpMs, cls, responsivenessMs } = inputs;
+  const { lcpMs, cls, responsiveness } = inputs;
   const failed = (code: PerformanceBudgetCode) => ({ certified: false, code });
   const over = (value: number, most: number) =>
     Number.isNaN(value) || value > most;
   if (over(lcpMs, CWV_MAX_LCP_MS)) return failed('LCP_BUDGET_EXCEEDED');
   if (over(cls, PERF_MAX_CLS)) return failed('CLS_BUDGET_EXCEEDED');
-  if (over(responsivenessMs, PERF_MAX_RESPONSIVENESS_MS))
+  if (over(responsiveness.ms, RESPONSIVENESS_BUDGET[responsiveness.metric]))
     return failed('RESPONSIVENESS_BUDGET_EXCEEDED');
   return { certified: true, code: 'WEB_VITALS_PASSED' };
 }

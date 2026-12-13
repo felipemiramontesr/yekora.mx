@@ -7,6 +7,7 @@ import type { Product } from '@/lib/api/catalogClient';
 import { listProductReviews } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
 import { reviewPolicyPath } from '@/lib/routes';
+import { dateTimeFormat, numberFormat } from '@/lib/i18n/intlCache';
 
 /** One published review, as the snapshot and the API give it. */
 type Review = NonNullable<Product['reviewSummary']>['recentReviews'][number];
@@ -42,14 +43,12 @@ interface ListState {
 
 /** A number as the page's language writes it: `4,5` in Spanish, `4.5` in English. */
 function numberIn(value: number, locale: Locale): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
-    value
-  );
+  return numberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 
 /** A review date, always in UTC so the build and the browser write the same day. */
 function dayIn(iso: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, {
+  return dateTimeFormat(locale, {
     dateStyle: 'medium',
     timeZone: 'UTC',
   }).format(new Date(iso));

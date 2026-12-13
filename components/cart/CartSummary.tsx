@@ -3,6 +3,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import type { QuoteState } from '@/lib/api/cartClient';
 import { MEXICAN_STATES } from '@/lib/cart/mxStates';
 import { fill, formatMoney, priceNote } from '@/lib/catalog/format';
+import { pluralRules } from '@/lib/i18n/intlCache';
 
 /** Props of {@link CartSummary}. */
 interface CartSummaryProps {
@@ -127,7 +128,7 @@ export function CartSummary({
   const selectId = useId();
   const { summary, shipping } = messages;
   const totals = state.quote?.summary;
-  const plural = new Intl.PluralRules(locale).select(totals?.totalItems ?? 0);
+  const plural = pluralRules(locale).select(totals?.totalItems ?? 0);
   const status = statusText(state, summary);
   const usd =
     locale === 'en' && totals?.referenceUsdCents != null

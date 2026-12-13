@@ -6,6 +6,7 @@ import { fill, formatMoney } from '@/lib/catalog/format';
 import type { CartLine, CartQuote } from '@/lib/cart/cartTypes';
 import { MAX_QUANTITY } from '@/lib/cart/cartTypes';
 import { getCartStore } from '@/lib/cart/cartStore';
+import { pluralRules } from '@/lib/i18n/intlCache';
 
 type QuotedItem = CartQuote['items'][number];
 
@@ -30,7 +31,7 @@ function problem(
   if (!quoted || quoted.purchasable) return null;
   if (quoted.stockStatus === 'unavailable') return messages.unavailable;
   if (quoted.stockStatus === 'out_of_stock') return messages.outOfStock;
-  const plural = new Intl.PluralRules(locale).select(quoted.availableQuantity);
+  const plural = pluralRules(locale).select(quoted.availableQuantity);
   return fill(
     plural === 'one' ? messages.insufficient.one : messages.insufficient.other,
     { count: quoted.availableQuantity }

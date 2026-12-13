@@ -17,6 +17,7 @@ import { fill } from '@/lib/catalog/format';
 import type { GridItem } from '@/lib/catalog/gridItem';
 import { matchEntries } from '@/lib/catalog/search';
 import { ProductCard, useLiveItems } from './ProductCards';
+import { collator, pluralRules } from '@/lib/i18n/intlCache';
 
 /** A filter built from the properties the products really carry (FC 048 T1.2). */
 interface PropertyFilter {
@@ -54,7 +55,7 @@ function propertyFilters(items: readonly GridItem[], locale: Locale) {
     name: group.name,
     values: [...group.values]
       .map(([valueCode, name]) => ({ code: valueCode, name }))
-      .sort((a, b) => a.name.localeCompare(b.name, locale)),
+      .sort((a, b) => collator(locale).compare(a.name, b.name)),
   }));
 }
 
@@ -82,7 +83,7 @@ function optionsOf(
   const names = new Map(items.map((item) => [slugOf(item), nameOf(item)]));
   return [...names]
     .map(([slug, name]) => ({ slug, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, locale));
+    .sort((a, b) => collator(locale).compare(a.name, b.name));
 }
 
 function comparator(sort: Sort, locale: Locale) {
@@ -92,7 +93,8 @@ function comparator(sort: Sort, locale: Locale) {
   if (sort === 'price_desc') {
     return (a: GridItem, b: GridItem) => b.priceMxnCents - a.priceMxnCents;
   }
-  return (a: GridItem, b: GridItem) => a.name.localeCompare(b.name, locale);
+  const { compare } = collator(locale);
+  return (a: GridItem, b: GridItem) => compare(a.name, b.name);
 }
 
 // A labelled select. The label points at the select (htmlFor) instead of wrapping it, so the
@@ -231,7 +233,7 @@ export function CatalogGrid({
         .sort(comparator(sort, locale)),
     [items, discipline, chosen, found, sort, locale]
   );
-  const plural = new Intl.PluralRules(locale).select(visible.length);
+  const plural = pluralRules(locale).select(visible.length);
 
   // Stable, so the address is read again only when it changes, never after a choice of the person.
   const setFilters = useCallback(

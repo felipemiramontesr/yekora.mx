@@ -133,7 +133,7 @@ export function budgetOf(pages: readonly PageRuns[]): PageBudget[] {
     const speed = evaluatePerformanceBudget({
       lcpMs: median.lcpMs,
       cls: median.cls,
-      responsivenessMs: median.tbtMs,
+      responsiveness: { metric: 'TBT', ms: median.tbtMs },
     });
     return {
       path,

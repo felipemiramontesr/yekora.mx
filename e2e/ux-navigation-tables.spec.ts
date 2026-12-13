@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import {
   evaluatePerformanceBudget,
   PERF_MAX_CLS,
-  PERF_MAX_RESPONSIVENESS_MS,
+  PERF_MAX_INP_MS,
 } from '../lib/seo/seoGate';
 import { mockAccountApi, openAccountMenu } from './support/accountApi';
 import { test } from './support/test';
@@ -200,10 +200,10 @@ test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms 
   const verdict = evaluatePerformanceBudget({
     lcpMs: 0,
     cls: vitals.cls,
-    responsivenessMs: vitals.inp,
+    responsiveness: { metric: 'INP', ms: vitals.inp },
   });
   expect(
     verdict,
-    `CLS ${vitals.cls.toFixed(3)} (≤ ${PERF_MAX_CLS}) · INP ${Math.round(vitals.inp)} ms (≤ ${PERF_MAX_RESPONSIVENESS_MS})`
+    `CLS ${vitals.cls.toFixed(3)} (≤ ${PERF_MAX_CLS}) · INP ${Math.round(vitals.inp)} ms (≤ ${PERF_MAX_INP_MS})`
   ).toEqual({ certified: true, code: 'WEB_VITALS_PASSED' });
 });
