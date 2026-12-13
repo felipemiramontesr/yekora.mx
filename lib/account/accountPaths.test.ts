@@ -112,6 +112,20 @@ describe('retention path (FC 095 F2)', () => {
   });
 });
 
+describe('mail panel path (FC 102 F0)', () => {
+  it('reads and writes /correos/ in both languages, with no order in it', () => {
+    for (const area of ['/cuenta/', '/en/account/']) {
+      expect(parseAccountPath(`${area}correos/`, area)).toEqual({
+        tab: 'mail-templates',
+        orderNumber: null,
+      });
+      expect(
+        accountPath(area, { tab: 'mail-templates', orderNumber: null })
+      ).toBe(`${area}correos/`);
+    }
+  });
+});
+
 describe('operations path (FC 099 F0)', () => {
   it('reads and writes /operacion/ in both languages, with no order in it', () => {
     for (const area of ['/cuenta/', '/en/account/']) {
@@ -239,6 +253,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
       crm: 'clientes',
       campaigns: 'campanas',
       retention: 'retencion',
+      'mail-templates': 'correos',
       operations: 'operacion',
       pos: 'pos',
       fiscal: 'datos-fiscales',

@@ -72,6 +72,12 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     const operator = { roles: ['admin'], permissions: ['users:manage'] };
     expect(canOpen(operator, 'operations')).toBe(true);
     expect(canOpen(operator, 'admin')).toBe(true);
+    // FC 102: the mail panel opens with `mail:templates` (the owner and the administrators).
+    expect(canOpen(buyer, 'mail-templates')).toBe(false);
+    expect(canOpen(operator, 'mail-templates')).toBe(false);
+    const mailer = { roles: ['admin'], permissions: ['mail:templates'] };
+    expect(canOpen(mailer, 'mail-templates')).toBe(true);
+    expect(canOpen(mailer, 'admin')).toBe(true);
   });
 
   it('gives each card of the administration hub to whoever holds its privilege and to no one else (T2.4)', () => {

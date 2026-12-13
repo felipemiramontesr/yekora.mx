@@ -59,6 +59,7 @@ import {
 import { registerCampaignsPublicRoutes } from './routes/campaignsPublic';
 import { registerEngagementRoutes } from './routes/engagement';
 import { registerRetentionRoutes } from './routes/adminRetention';
+import { registerMailTemplateRoutes } from './routes/adminMailTemplates';
 import { registerReviewRoutes } from './routes/reviews';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CheckoutDeps } from './services/checkout';
@@ -333,6 +334,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     deployToken: deps.config.maintenanceDeployToken ?? null,
     watch: maintenance,
   });
+  // FC 102 F0: the mail panel, every kind of mail with its preview (mail:templates).
+  registerMailTemplateRoutes(app, { db: deps.db });
   // FC 044 F1: the owner's console of administrators.
   // FC 072 F1: the staff, the roles and the matrix of permissions (sellers:manage, roles:manage).
   registerStaffUserRoutes(app, { db: deps.db, auth: deps.config.auth, now });

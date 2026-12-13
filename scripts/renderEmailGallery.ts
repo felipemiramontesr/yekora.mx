@@ -19,7 +19,7 @@ import {
   MAIL_LOCALES,
   type MailKind,
   renderSample,
-} from './lib/emailSamples';
+} from '../apps/api/src/services/mailSamples';
 
 /** Where the gallery is written, relative to the repository: ignored by git, outside `public/`. */
 export const GALLERY_PATH = join('tmp', 'email-gallery.html');
@@ -108,7 +108,7 @@ export async function renderGallery(): Promise<GalleryEntry[]> {
     pairs.map(async ({ kind, locale }) => ({
       kind,
       locale,
-      message: await renderSample(kind, locale),
+      message: (await renderSample(kind, locale)).message,
     }))
   );
 }

@@ -519,3 +519,51 @@ describe('031, the retention and blocking of orders (FC 095 F0, T2.4)', () => {
     );
   });
 });
+
+describe('033, the store’s own words for its mail (FC 102 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('033_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('keys each row by kind and language, in ASCII, with no ENUM (ADR 0007)', () => {
+    expect(file).toBe('033_V0.121.0_FC102-F0_20261213_mail_templates.sql');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS mail_templates');
+    expect(sql).toContain(
+      'event_type VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'
+    );
+    expect(sql).toContain('PRIMARY KEY (event_type, locale)');
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+  });
+
+  it('closes the language and the JSON of the paragraphs in the table itself', () => {
+    expect(sql).toContain(
+      "CONSTRAINT ck_mail_templates_locale CHECK (locale IN ('es-MX', 'en'))"
+    );
+    expect(sql).toContain(
+      'CONSTRAINT ck_mail_templates_json CHECK (JSON_VALID(paragraphs_json))'
+    );
+    expect(sql).toMatch(
+      /fk_mail_templates_user FOREIGN KEY \(updated_by\)\s+REFERENCES users \(id\) ON DELETE SET NULL/
+    );
+  });
+
+  it('seeds no words: an empty table sends every mail as the code writes it', () => {
+    expect(sql).not.toMatch(/INSERT (IGNORE )?INTO mail_templates/);
+    expect(sql).toContain('INSERT IGNORE INTO permissions');
+  });
+
+  it('drops the table and the permission on the way down', () => {
+    const down = readFileSync('migrations/033_down.sql', 'utf8');
+    expect(down).toContain('DROP TABLE IF EXISTS mail_templates');
+    expect(down).toContain(
+      "DELETE FROM role_permissions WHERE permission_id = 'mail:templates'"
+    );
+    expect(down).toContain(
+      "DELETE FROM permissions WHERE id = 'mail:templates'"
+    );
+  });
+});

@@ -166,6 +166,7 @@ import {
   maintenanceStateSchema,
   publicStatusSchema,
 } from '../../../lib/account/maintenanceTypes';
+import { mailTemplateListSchema } from '../../../lib/account/mailTemplateTypes';
 import {
   cashMovementResultSchema,
   cashMovementSchema,
@@ -1472,6 +1473,18 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       200: maintenanceStateSchema,
       400: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/mail/templates',
+    summary:
+      'Every kind of mail in both languages: what may be rewritten, the words it is sent with and a preview with made-up data; never writes (FC 102)',
+    permission: 'mail:templates',
+    request: {},
+    responses: {
+      200: mailTemplateListSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

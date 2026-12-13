@@ -113,6 +113,7 @@ import {
   uploadInvoice,
 } from './services/invoicesService';
 import { createDb } from './services/db';
+import { listMailTemplates } from './services/mailTemplates';
 import {
   confirmReturn,
   listReturns,
@@ -823,6 +824,7 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'invoices:read',
       'invoices:request',
       'invoices:upload',
+      'mail:templates',
       'orders:manage',
       'orders:read',
       'pos:sell',
@@ -6090,6 +6092,60 @@ describe('migration 032 and the maintenance window on real SQL (FC 099 F1)', () 
       ]);
       await db.query("DELETE FROM audit_log WHERE entity_type = 'maintenance'");
       await db.query('DELETE FROM user_roles WHERE user_id = ?', [ADMIN]);
+      await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
+    }
+  });
+});
+
+describe('migration 033 and the mail panel on real SQL (FC 102 F0, T2.1)', () => {
+  const ADMIN = 'f1020000-0000-4000-8000-0000000000b1';
+
+  it('grants mail:templates to the owner and the administrators only', async () => {
+    const grants = await db.query<{ role_id: string }>(
+      "SELECT role_id FROM role_permissions WHERE permission_id = 'mail:templates' ORDER BY role_id"
+    );
+    expect(grants.map((row) => row.role_id)).toEqual(['admin', 'owner']);
+  });
+
+  it('refuses an unknown language and paragraphs that are not JSON, and lets go of a deleted editor', async () => {
+    await expect(
+      db.query(
+        "INSERT INTO mail_templates (event_type, locale, subject, heading, paragraphs_json) VALUES ('ORDER_CONFIRMED', 'fr', 'a', 'b', '[]')"
+      )
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        "INSERT INTO mail_templates (event_type, locale, subject, heading, paragraphs_json) VALUES ('ORDER_CONFIRMED', 'en', 'a', 'b', 'not json')"
+      )
+    ).rejects.toThrow();
+    await db.query(
+      "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, 'admin102@example.test', '$argon2id$x', 'Admin Correos')",
+      [ADMIN]
+    );
+    try {
+      await db.query(
+        "INSERT INTO mail_templates (event_type, locale, subject, heading, paragraphs_json, updated_by) VALUES ('ORDER_CONFIRMED', 'es-MX', 'Pedido {order}', 'Gracias', '[\"Ya lo tenemos.\"]', ?)",
+        [ADMIN]
+      );
+      const templates = await listMailTemplates(db);
+      expect(templates).toHaveLength(50);
+      expect(
+        templates.find(
+          (t) => t.eventType === 'ORDER_CONFIRMED' && t.locale === 'es-MX'
+        )
+      ).toMatchObject({
+        source: 'custom',
+        version: 1,
+        updatedByName: 'Admin Correos',
+        paragraphs: ['Ya lo tenemos.'],
+      });
+      await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
+      const [row] = await db.query<{ updated_by: string | null }>(
+        "SELECT updated_by FROM mail_templates WHERE event_type = 'ORDER_CONFIRMED' AND locale = 'es-MX'"
+      );
+      expect(row.updated_by).toBeNull();
+    } finally {
+      await db.query('DELETE FROM mail_templates');
       await db.query('DELETE FROM users WHERE id = ?', [ADMIN]);
     }
   });

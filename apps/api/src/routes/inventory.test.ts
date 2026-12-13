@@ -148,6 +148,8 @@ const INVENTORY = [
   '├── /v1/admin/maintenance (GET, HEAD)',
   '│   ├── /enable (POST)',
   '│   └── /disable (POST)',
+  // FC 102 F0: the mail panel (mail:templates), with the second factor.
+  '├── /v1/admin/mail/templates (GET, HEAD)',
   // FC 077: the queue of invoice requests (invoices:read) and the staff asking (invoices:request).
   '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
   // FC 077 F3: upload, reject and cancel (invoices:upload), and the files for the staff.
@@ -397,6 +399,7 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/pricing/coupons (GET, HEAD, POST, DELETE)',
       // FC 099 F1: the maintenance window (users:manage).
       '├── /v1/admin/maintenance (GET, HEAD)',
+      '├── /v1/admin/mail/templates (GET, HEAD)',
       '├── /v1/admin/invoices/requests (POST, GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/xml (GET, HEAD)',
       '├── /v1/admin/invoices/:order_number/download/pdf (GET, HEAD)',

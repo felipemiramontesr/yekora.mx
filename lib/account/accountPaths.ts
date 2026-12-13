@@ -33,6 +33,8 @@
  *   `campaigns:read`);
  * - `{area}retencion/` the retention and the real erasure of the orders that finished their legal
  *   term (FC 095, `orders:retention`, the owner only);
+ * - `{area}correos/` the mail panel (FC 102, `mail:templates`, the owner and the administrators):
+ *   every kind of mail the store sends, in both languages, with its preview;
  * - `{area}operacion/` the operations console (FC 099, `users:manage`, the owner and the
  *   administrators): the payments mode, its switch and its history;
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
@@ -68,6 +70,7 @@ export interface AccountView {
     | 'crm'
     | 'campaigns'
     | 'retention'
+    | 'mail-templates'
     | 'operations'
     | 'shipping';
   /** The open order, or null for the list. */
@@ -98,6 +101,7 @@ export const ACCOUNT_SEGMENTS = {
   crm: 'clientes',
   campaigns: 'campanas',
   retention: 'retencion',
+  'mail-templates': 'correos',
   operations: 'operacion',
   pos: 'pos',
   fiscal: 'datos-fiscales',

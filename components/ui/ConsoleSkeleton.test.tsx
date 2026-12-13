@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * FC 103 F0 evidence (T2.2): the skeleton of a console that is still arriving, and that all 16
+ * FC 103 F0 evidence (T2.2): the skeleton of a console that is still arriving, and that all 17
  * consoles of the account area show it. The consoles are counted on the syntax tree of
  * AccountApp.tsx, so a generic call such as `dynamic<Props>(…)` counts like any other.
  */
@@ -67,13 +67,13 @@ describe('ConsoleSkeleton (FC 103 T2.2)', () => {
     }
   });
 
-  it('is what each of the 16 consoles of the area shows while its chunk arrives, in the browser only', () => {
+  it('is what each of the 17 consoles of the area shows while its chunk arrives, in the browser only', () => {
     const file = 'components/account/AccountApp.tsx';
     const calls = dynamicCalls(
       file,
       readFileSync(join(process.cwd(), file), 'utf8')
     );
-    expect(calls).toHaveLength(16);
+    expect(calls).toHaveLength(17);
     expect(calls.every((call) => call.typeArguments?.length === 1)).toBe(true);
     for (const call of calls) {
       expect(option(call, 'loading')).toBe('() => <ConsoleSkeleton />');

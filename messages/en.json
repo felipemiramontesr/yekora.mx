@@ -2120,6 +2120,10 @@
           "name": "Order retention",
           "description": "Owner only: orders that finished their legal term, legal hold and permanent purge."
         },
+        "mailTemplates": {
+          "name": "Store e-mails",
+          "description": "A preview of every e-mail the store sends, in Spanish and English, and which ones can be edited."
+        },
         "operations": {
           "name": "Store operations",
           "description": "Owner and administrators: the payments mode, its change, its history and the maintenance mode."
@@ -3525,6 +3529,78 @@
     "sandboxBadge": {
       "label": "Sandbox mode",
       "hint": "Payments are test payments: no real money is charged."
+    },
+    "mailTemplates": {
+      "title": "Store e-mails",
+      "intro": "This is how each e-mail the store sends arrives, with sample data. Those about orders, invoices, alerts and invitations will be editable; those about security, the law, operations and campaigns can only be viewed.",
+      "loading": "Loading the e-mails…",
+      "error": "We could not load the e-mails.",
+      "retry": "Try again",
+      "filters": {
+        "label": "Filter e-mails",
+        "category": "Type",
+        "categoryHelp": "Groups the e-mails by who receives them.",
+        "categoryExample": "Buyer",
+        "locale": "Language"
+      },
+      "categories": {
+        "all": "All",
+        "buyer": "Buyer",
+        "operations": "Operations and payments",
+        "staff": "Staff"
+      },
+      "locales": {
+        "es-MX": "Spanish",
+        "en": "English"
+      },
+      "list": "E-mails",
+      "editable": "Editable",
+      "locked": "Locked",
+      "lockedNote": "This e-mail is not edited here: it protects the accounts, complies with the law or is written in another screen.",
+      "fields": "What can be edited",
+      "fieldNames": {
+        "subject": "Subject",
+        "heading": "Heading",
+        "paragraphs": "Paragraphs",
+        "paragraphs[0]": "First paragraph"
+      },
+      "tokens": "Data that can be inserted",
+      "required": "required",
+      "source": {
+        "default": "The store’s original text",
+        "custom": "Edited by {name} on {date} · version {version}"
+      },
+      "unknownEditor": "an account that no longer exists",
+      "subject": "Subject",
+      "preview": "Preview of “{name}”",
+      "plainText": "Plain-text version",
+      "kinds": {
+        "SIGN_IN_CODE": "Sign-in code",
+        "PASSWORD_RESET": "Password reset",
+        "PASSWORD_CHANGED": "Password changed",
+        "TOTP_ENABLED": "Two-step verification turned on",
+        "TOTP_RECOVERED": "Two-step verification reset",
+        "TOTP_DISABLED": "Two-step verification turned off",
+        "TOTP_BACKUP_CODES_REGENERATED": "New backup codes",
+        "STAFF_INVITED": "Staff invitation",
+        "ORDER_CONFIRMED": "Order confirmed",
+        "ORDER_PREPARED": "Order being prepared",
+        "ORDER_SHIPPED": "Order shipped",
+        "ORDER_CANCELLED": "Order cancelled",
+        "ORDER_EXPIRED": "Order expired",
+        "ORDER_REFUNDED": "Order refunded",
+        "RETURN_REFUNDED": "Return refunded",
+        "INVOICE_DELIVERED": "Invoice delivered",
+        "ACCOUNT_CANCELLED": "Account cancelled",
+        "STOCK_BACK_IN_STOCK": "Back in stock",
+        "POS_RECEIPT_EMAIL": "In-store receipt",
+        "CAMPAIGN_EMAIL": "E-mail campaign",
+        "PAYMENTS_MODE_APPROVED": "Payments mode approved",
+        "MAINTENANCE_ENABLED": "Maintenance turned on",
+        "MAINTENANCE_DISABLED": "Maintenance turned off",
+        "PAYMENTS_PROBE_FAILED": "A payment processor did not answer",
+        "WEBHOOK_SIGNATURE_ANOMALY": "Payment notices with a bad signature"
+      }
     },
     "operations": {
       "title": "Store operations",

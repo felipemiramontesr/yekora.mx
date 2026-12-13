@@ -105,6 +105,7 @@ const CONSOLE_CHUNKS = {
   crm: () => import('./AccountCrmConsole'),
   campaigns: () => import('./AccountCampaignsConsole'),
   retention: () => import('./AdminRetentionConsole'),
+  'mail-templates': () => import('./AccountMailTemplatesConsole'),
   operations: () => import('./AccountOperationsConsole'),
   shipping: () => import('./ShippingAdminConsole'),
 } satisfies ConsoleChunks;
@@ -297,6 +298,22 @@ const RetentionConsole = dynamic<{
 }>(
   () =>
     CONSOLE_CHUNKS.retention().then((module) => module.AdminRetentionConsole),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
+);
+
+/**
+ * The mail panel, in its own chunk (FC 102): only the owner and the administrators
+ * (`mail:templates`) open it, so nobody else downloads it with `/cuenta/`.
+ */
+const MailTemplatesConsole = dynamic<{
+  texts: Messages['account']['mailTemplates'];
+  exampleLabel: string;
+  locale: Locale;
+}>(
+  () =>
+    CONSOLE_CHUNKS['mail-templates']().then(
+      (module) => module.AccountMailTemplatesConsole
+    ),
   { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
@@ -792,6 +809,7 @@ const CARD_CRUMBS: Partial<
   shipping: 'shipping',
   inventory: 'inventory',
   pricing: 'pricing',
+  'mail-templates': 'mailTemplates',
 };
 
 /** The consoles whose crumb is a short name of their own (`account.nav`). */
@@ -926,6 +944,7 @@ function Dashboard({
     tab === 'crm' ||
     tab === 'campaigns' ||
     tab === 'retention' ||
+    tab === 'mail-templates' ||
     tab === 'operations' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
@@ -1120,6 +1139,13 @@ function Dashboard({
       {tab === 'retention' && (
         <RetentionConsole
           texts={texts.account.retention}
+          exampleLabel={texts.account.catalog.exampleLabel}
+          locale={locale}
+        />
+      )}
+      {tab === 'mail-templates' && (
+        <MailTemplatesConsole
+          texts={texts.account.mailTemplates}
           exampleLabel={texts.account.catalog.exampleLabel}
           locale={locale}
         />

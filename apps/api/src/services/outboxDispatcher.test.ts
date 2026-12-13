@@ -16,8 +16,10 @@ import {
   MAIL_LOCALES,
   type MailKind,
   renderSample,
-  SAMPLE_RECIPIENT,
-} from '../../../../scripts/lib/emailSamples';
+} from './mailSamples';
+
+/** The address of every sample: a reserved domain that never receives mail (RFC 2606). */
+const SAMPLE_RECIPIENT = 'ana.lopez@example.test';
 import { assertMultipart } from './emailTemplate';
 import type { MailEvent } from './outbox';
 import { createOutboxDispatcher, smtpSender } from './outboxDispatcher';
@@ -1750,7 +1752,9 @@ describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => 
   );
   const subjects = async (locale: (typeof MAIL_LOCALES)[number]) =>
     Promise.all(
-      MAIL_KINDS.map(async (kind) => (await renderSample(kind, locale)).subject)
+      MAIL_KINDS.map(
+        async (kind) => (await renderSample(kind, locale)).message.subject
+      )
     );
 
   it('covers the closed catalog: every queued event and the campaign, 25 kinds', () => {
@@ -1764,7 +1768,7 @@ describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => 
   it.each(cases)(
     '%s in %s: the brand template, both bodies, one language, no address but its own',
     async (kind, locale) => {
-      const message = await renderSample(kind, locale);
+      const { message } = await renderSample(kind, locale);
       const html = message.html ?? '';
       // H · EMAIL_TEMPLATE_MISSING: the brand template, in the language of the message.
       expect(html).toContain(`<html lang="${locale}">`);
@@ -1795,7 +1799,8 @@ describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => 
     async (locale) => {
       const all = await subjects(locale);
       expect(new Set(all).size).toBe(25);
-      const of = async (kind: MailKind) => renderSample(kind, locale);
+      const of = async (kind: MailKind) =>
+        (await renderSample(kind, locale)).message;
       const [invite, reset, recovered, disabled, receipt, confirmed] =
         await Promise.all(
           (

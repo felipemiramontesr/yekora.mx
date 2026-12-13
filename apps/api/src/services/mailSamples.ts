@@ -1,8 +1,9 @@
 /**
  * The 25 kinds of mail the API sends, each rendered with made-up data through the same code that
- * renders the real ones (`apps/api/src/services/mailRender.ts`), in `es-MX` and `en` (FC 100 F3,
- * T1.3, T2.5). The outbox tests audit every one of them, and `scripts/renderEmailGallery.ts`
- * writes them to a local page for review.
+ * renders the real ones (`mailRender.ts`), in `es-MX` and `en` (FC 100 F3, T1.3, T2.5). The outbox
+ * tests audit every one of them, `scripts/renderEmailGallery.ts` writes them to a local page for
+ * review, and the mail panel shows them to the staff (FC 102 F0), with the words of the store's
+ * own version in place of the code's when there is one.
  *
  * Nothing here can send: there is no transport, no SMTP client and no real key. The database is a
  * read-only table of fictitious rows kept in memory, and the keys are fixed bytes that only seal
@@ -10,17 +11,18 @@
  *
  * @module
  */
-import { encryptTotpSecret } from '../../apps/api/src/services/authCrypto';
-import type { CampaignMail } from '../../apps/api/src/services/campaigns';
-import { encryptPii } from '../../apps/api/src/services/checkoutCrypto';
-import type { Db } from '../../apps/api/src/services/db';
-import type { MailLocale } from '../../apps/api/src/services/emailTemplate';
+import { encryptTotpSecret } from './authCrypto';
+import type { CampaignMail } from './campaigns';
+import { encryptPii } from './checkoutCrypto';
+import type { Db } from './db';
+import type { MailLocale } from './emailTemplate';
 import {
-  campaignMessage,
-  type MailMessage,
-  renderMail,
-} from '../../apps/api/src/services/mailRender';
-import type { MailEvent } from '../../apps/api/src/services/outbox';
+  campaignParts,
+  type MailWordsOverride,
+  type RenderedMail,
+  renderMailParts,
+} from './mailRender';
+import type { MailEvent } from './outbox';
 
 /** The closed catalog of the mail the API sends (FC 100 T2.5): 24 outbox events and campaigns. */
 export const MAIL_KINDS = [
@@ -58,13 +60,13 @@ export type MailKind = (typeof MAIL_KINDS)[number];
 export const MAIL_LOCALES: readonly MailLocale[] = ['es-MX', 'en'];
 
 /** The address of every sample: a reserved domain that never receives mail (RFC 2606). */
-export const SAMPLE_RECIPIENT = 'ana.lopez@example.test';
+const SAMPLE_RECIPIENT = 'ana.lopez@example.test';
 
 /** Fixed sample bytes: they seal and open the samples only, and are no key of any environment. */
 const SAMPLE_KEY = Buffer.alloc(32, 7);
 
 /** The keys and addresses of the samples. */
-const KEYS: Parameters<typeof renderMail>[1] = {
+const KEYS: Parameters<typeof renderMailParts>[1] = {
   totpKey: SAMPLE_KEY,
   piiKey: SAMPLE_KEY,
   siteUrl: 'https://yekora.mx',
@@ -283,19 +285,21 @@ function campaignOf(locale: MailLocale): CampaignMail {
 
 /**
  * One kind of mail in one language, rendered with made-up data by the code that renders the real
- * one. It sends nothing.
+ * one. It sends nothing. A campaign is written in its own screen, so it takes no override.
  *
  * @param kind - The kind of mail.
  * @param locale - The language it is written in.
- * @returns The message: recipient, subject, plain text and HTML.
+ * @param override - Words that replace the code's, already checked; none keeps the code's.
+ * @returns The message (recipient, subject, plain text and HTML) and the words it was written with.
  */
 export async function renderSample(
   kind: MailKind,
-  locale: MailLocale
-): Promise<MailMessage> {
+  locale: MailLocale,
+  override?: MailWordsOverride
+): Promise<RenderedMail> {
   if (kind === 'CAMPAIGN_EMAIL') {
-    return campaignMessage(KEYS, campaignOf(locale), SAMPLE_NOW);
+    return campaignParts(KEYS, campaignOf(locale), SAMPLE_NOW);
   }
   const db = sampleDb(locale, kind);
-  return renderMail(db, KEYS, eventOf(kind, locale), SAMPLE_NOW);
+  return renderMailParts(db, KEYS, eventOf(kind, locale), SAMPLE_NOW, override);
 }

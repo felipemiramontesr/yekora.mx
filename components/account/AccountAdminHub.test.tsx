@@ -47,6 +47,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
         'campaigns:read',
         'reviews:moderate',
         'orders:retention',
+        'mail:templates',
         'users:manage',
       ],
     });
@@ -56,7 +57,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       expect(screen.getByText(card.name)).toBeTruthy();
       expect(screen.getByText(card.description)).toBeTruthy();
     }
-    expect(screen.getAllByText(texts.open)).toHaveLength(14);
+    expect(screen.getAllByText(texts.open)).toHaveLength(15);
   });
 
   it.each([
@@ -97,6 +98,11 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       'orders:retention',
       { ...none, permissions: ['orders:retention'] },
       ['Retención de pedidos'],
+    ],
+    [
+      'mail:templates',
+      { ...none, permissions: ['mail:templates'] },
+      ['Correos de la tienda'],
     ],
     [
       'users:manage',

@@ -57,7 +57,7 @@ describe('outboxViolations (FC 027 T2.5, ADR 0013)', () => {
     );
     expect(outboxViolations(files)).toEqual([
       'apps/api/src/services/mailRender.ts imports the outbox dispatcher (it only renders mail)',
-      'scripts/lib/emailSamples.ts imports the SMTP client nodemailer (only the outbox dispatcher may)',
+      'apps/api/src/services/mailSamples.ts imports the SMTP client nodemailer (only the outbox dispatcher may)',
       'scripts/renderEmailGallery.ts imports the SMTP client nodemailer (only the outbox dispatcher may)',
     ]);
   });

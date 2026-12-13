@@ -1272,7 +1272,7 @@ describe('FC 043 T2.5 · the API smoke retries a cold-start 503 and keeps the bo
 describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3, FC 088 F3 · every release proves the keyset lists mounted and closed', () => {
   const lf = deploy.replace(/\r\n/g, '\n');
   const LOOP =
-    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability retention/preview payments/mode/history maintenance; do';
+    'for path in inventory/movements inventory/summary orders catalog/products returns invoices/requests pricing/promotions pricing/coupons crm/customers crm/tags campaigns campaigns/deliverability retention/preview payments/mode/history maintenance mail/templates; do';
 
   it('accepts the committed deploy.yml, which asks every list without a session', () => {
     expect(lf).toContain(LOOP);
@@ -1304,11 +1304,21 @@ describe('FC 084 T2.10, FC 085 T2.9, FC 087 F3, FC 088 F3 · every release prove
         'the api-release smoke must ask without a session: retention/preview',
         'the api-release smoke must ask without a session: payments/mode/history',
         'the api-release smoke must ask without a session: maintenance',
+        'the api-release smoke must ask without a session: mail/templates',
       ],
     ],
     [
+      'the mail panel that leaves the loop (FC 102 F0)',
+      (w: string) => w.replace(LOOP, LOOP.replace(' mail/templates;', ';')),
+      ['the api-release smoke must ask without a session: mail/templates'],
+    ],
+    [
       'the maintenance window that leaves the loop (FC 099 F1)',
-      (w: string) => w.replace(LOOP, LOOP.replace(' maintenance;', ';')),
+      (w: string) =>
+        w.replace(
+          LOOP,
+          LOOP.replace(' maintenance mail/templates;', ' mail/templates;')
+        ),
       ['the api-release smoke must ask without a session: maintenance'],
     ],
     [

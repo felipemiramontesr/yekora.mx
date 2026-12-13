@@ -66,7 +66,7 @@ const failures = [
   ...outboxViolations(
     new Map([
       ...sources('apps/api/src'),
-      // FC 100 F3: the mail gallery and its samples only render, like mailRender.ts.
+      // FC 100 F3: the mail gallery only renders, like mailRender.ts and mailSamples.ts.
       ...RENDER_ONLY.filter((path) => path.startsWith('scripts/')).map(
         (path) => [path, readFileSync(path, 'utf8')] as const
       ),

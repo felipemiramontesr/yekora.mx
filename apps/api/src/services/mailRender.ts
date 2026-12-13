@@ -42,6 +42,29 @@ export interface MailMessage {
   headers?: Record<string, string>;
 }
 
+/**
+ * The words a person reads in one message, apart from the fixed parts of the template (FC 102
+ * F0): its subject, the heading and the paragraphs of its body. Buttons, links, the order summary
+ * and the footer are never part of them.
+ */
+interface MailWords {
+  subject: string;
+  heading: string;
+  paragraphs: string[];
+}
+
+/**
+ * Words that replace those of the code in one message (FC 102 F0): each field given wins, each
+ * field left out keeps the code's. They are already checked and resolved by whoever passes them.
+ */
+export type MailWordsOverride = Partial<MailWords>;
+
+/** One message with the words it was written with (FC 102 F0), for the mail panel. */
+export interface RenderedMail {
+  message: MailMessage;
+  words: MailWords;
+}
+
 /** The queued confirmation of a cancelled account. */
 type CancellationEvent = Extract<MailEvent, { type: 'ACCOUNT_CANCELLED' }>;
 
@@ -167,6 +190,30 @@ async function staffInviteOf(
 interface Copy {
   subject: string;
   content: Omit<EmailContent, 'locale'>;
+}
+
+/**
+ * The copy of one message with the words of an override in place of the code's (FC 102 F0). The
+ * button, the notice and every other fixed part stay as the code wrote them.
+ */
+function withOverride(copy: Copy, override: MailWordsOverride = {}): Copy {
+  return {
+    subject: override.subject ?? copy.subject,
+    content: {
+      ...copy.content,
+      heading: override.heading ?? copy.content.heading,
+      paragraphs: override.paragraphs ?? copy.content.paragraphs,
+    },
+  };
+}
+
+/** The words a person reads in one copy. */
+function wordsOf({ subject, content }: Copy): MailWords {
+  return {
+    subject,
+    heading: content.heading,
+    paragraphs: [...content.paragraphs],
+  };
 }
 
 /** A payments mode as the approval mail names it. */
@@ -857,8 +904,9 @@ function addressLines(address: SealedAddress, state: string): string[] {
 async function renderOrder(
   db: Db,
   keys: { piiKey: Buffer | null; siteUrl: string },
-  event: OrderEvent
-): Promise<MailMessage> {
+  event: OrderEvent,
+  override?: MailWordsOverride
+): Promise<RenderedMail> {
   if (keys.piiKey === null) throw new Error('CHECKOUT_PII_KEY is not set');
   const [order] = await db.query<OrderData>(
     'SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?',
@@ -913,18 +961,22 @@ async function renderOrder(
     order.tracking_url && /^https?:\/\//i.test(order.tracking_url)
       ? order.tracking_url
       : null;
-  const { subject, content } = ORDER_COPY[event.type][locale]({
-    name,
-    number,
-    site: keys.siteUrl,
-    carrier: order.carrier,
-    trackingNumber: order.tracking_number,
-    trackingUrl,
-    refund:
-      event.type === 'RETURN_REFUNDED'
-        ? money(event.refundMxnCents, locale)
-        : null,
-  });
+  const copy = withOverride(
+    ORDER_COPY[event.type][locale]({
+      name,
+      number,
+      site: keys.siteUrl,
+      carrier: order.carrier,
+      trackingNumber: order.tracking_number,
+      trackingUrl,
+      refund:
+        event.type === 'RETURN_REFUNDED'
+          ? money(event.refundMxnCents, locale)
+          : null,
+    }),
+    override
+  );
+  const { subject, content } = copy;
   const block: OrderBlock = {
     number,
     date,
@@ -958,7 +1010,7 @@ async function renderOrder(
     keys.siteUrl
   );
   assertMultipart(html, text);
-  return { to, subject, text, html };
+  return { message: { to, subject, text, html }, words: wordsOf(copy) };
 }
 
 /** The words of the mail that delivers an invoice, in each language. */
@@ -1004,8 +1056,9 @@ interface DeliveredInvoice {
 async function renderInvoice(
   db: Db,
   keys: { piiKey: Buffer | null; siteUrl: string },
-  event: InvoiceEvent
-): Promise<MailMessage> {
+  event: InvoiceEvent,
+  override?: MailWordsOverride
+): Promise<RenderedMail> {
   if (keys.piiKey === null) throw new Error('CHECKOUT_PII_KEY is not set');
   const [invoice] = await db.query<DeliveredInvoice>(
     "SELECT o.order_number, o.locale AS order_locale, r.email_for_invoice_enc, i.xml_filename, i.xml_data, i.pdf_filename, i.pdf_data FROM invoice_requests r JOIN orders o ON o.id = r.order_id JOIN order_invoices i ON i.invoice_request_id = r.id AND i.status = 'ACTIVE' WHERE r.id = ?",
@@ -1013,10 +1066,14 @@ async function renderInvoice(
   );
   if (invoice === undefined) throw new Error('No active invoice to deliver');
   const locale = pickMailLocale(event.locale, invoice.order_locale);
-  const { subject, content } = INVOICE_COPY[locale](invoice.order_number);
+  const copy = withOverride(
+    INVOICE_COPY[locale](invoice.order_number),
+    override
+  );
+  const { subject, content } = copy;
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
-  return {
+  const message: MailMessage = {
     to: decryptPii(
       keys.piiKey,
       invoice.order_number,
@@ -1039,6 +1096,7 @@ async function renderInvoice(
       },
     ],
   };
+  return { message, words: wordsOf(copy) };
 }
 
 /** A moment as the staff reads it: day and hour in Mexico City, in their language. */
@@ -1116,15 +1174,16 @@ const CANCELLATION_COPY = {
 function renderCancellation(
   keys: { totpKey: Buffer; siteUrl: string },
   event: CancellationEvent
-): MailMessage {
+): RenderedMail {
   const { email, name } = JSON.parse(
     decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
   ) as { email: string; name: string };
   const locale = pickMailLocale(event.locale);
-  const { subject, content } = CANCELLATION_COPY[locale](name, event);
+  const copy = CANCELLATION_COPY[locale](name, event);
+  const { subject, content } = copy;
   const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text);
-  return { to: email, subject, text, html };
+  return { message: { to: email, subject, text, html }, words: wordsOf(copy) };
 }
 
 /**
@@ -1168,8 +1227,9 @@ async function renderStockAlert(
   db: Db,
   keys: { authSecret: Buffer; siteUrl: string; apiUrl: string },
   event: StockAlertEvent,
-  now: Date
-): Promise<MailMessage> {
+  now: Date,
+  override?: MailWordsOverride
+): Promise<RenderedMail> {
   const to = await emailOf(db, event.userId);
   const [account] = await db.query<{ preferred_locale: string }>(
     'SELECT preferred_locale FROM users WHERE id = ?',
@@ -1186,11 +1246,11 @@ async function renderStockAlert(
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const name =
     locale === 'en' ? (product.name_en ?? product.name_es) : product.name_es;
-  const { subject, content } = STOCK_ALERT_COPY[locale](
-    name,
-    keys.siteUrl,
-    product.slug
+  const copy = withOverride(
+    STOCK_ALERT_COPY[locale](name, keys.siteUrl, product.slug),
+    override
   );
+  const { subject, content } = copy;
   const token = issueStockAlertToken(keys.authSecret, event.userId, now);
   const page = locale === 'en' ? '/en/unsubscribe/' : '/desuscribir/';
   const { html, text } = renderEmail(
@@ -1203,7 +1263,7 @@ async function renderStockAlert(
     keys.siteUrl
   );
   assertMultipart(html, text);
-  return {
+  const message: MailMessage = {
     to,
     subject,
     text,
@@ -1213,6 +1273,7 @@ async function renderStockAlert(
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   };
+  return { message, words: wordsOf(copy) };
 }
 
 /** The keys and addresses a message needs: to open its secrets and to write its links. */
@@ -1227,6 +1288,52 @@ interface MailKeys {
   authSecret: Buffer;
   /** The API's public address, for the one-click unsubscribe header. */
   apiUrl: string;
+}
+
+/**
+ * The message of one queued event and the words it was written with (FC 102 F0): both bodies, in
+ * one language, addressed to the account's current e-mail. It reads and decrypts what it needs
+ * and sends nothing. The words of an override replace the code's; the fixed parts never change.
+ *
+ * @param db - Database port, read only.
+ * @param keys - The keys and addresses of the message.
+ * @param event - The event as the queue holds it.
+ * @param now - When it is sent, for the unsubscribe token of an alert.
+ * @param override - Words that replace the code's, already checked; none keeps the code's.
+ * @returns The message, its HTML from the brand template and its plain text, and its words.
+ */
+export async function renderMailParts(
+  db: Db,
+  keys: MailKeys,
+  event: MailEvent,
+  now: Date,
+  override?: MailWordsOverride
+): Promise<RenderedMail> {
+  if (event.type === 'INVOICE_DELIVERED')
+    return renderInvoice(db, keys, event, override);
+  if (event.type === 'ACCOUNT_CANCELLED')
+    return renderCancellation(keys, event);
+  if (event.type === 'STOCK_BACK_IN_STOCK') {
+    return renderStockAlert(db, keys, event, now, override);
+  }
+  if ('orderId' in event) return renderOrder(db, keys, event, override);
+  const to = await emailOf(db, event.userId);
+  // FC 067 T1.1: what the event asked for, then the account's preference.
+  const [account] = await db.query<{ preferred_locale: string }>(
+    'SELECT preferred_locale FROM users WHERE id = ?',
+    [event.userId]
+  );
+  const locale = pickMailLocale(event.locale, account?.preferred_locale);
+  const copy = withOverride(
+    event.type === 'STAFF_INVITED'
+      ? await staffInviteOf(db, keys, event, locale)
+      : copyOf(keys, event, locale),
+    override
+  );
+  const { subject, content } = copy;
+  const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
+  assertMultipart(html, text);
+  return { message: { to, subject, text, html }, words: wordsOf(copy) };
 }
 
 /**
@@ -1245,27 +1352,7 @@ export async function renderMail(
   event: MailEvent,
   now: Date
 ): Promise<MailMessage> {
-  if (event.type === 'INVOICE_DELIVERED') return renderInvoice(db, keys, event);
-  if (event.type === 'ACCOUNT_CANCELLED')
-    return renderCancellation(keys, event);
-  if (event.type === 'STOCK_BACK_IN_STOCK') {
-    return renderStockAlert(db, keys, event, now);
-  }
-  if ('orderId' in event) return renderOrder(db, keys, event);
-  const to = await emailOf(db, event.userId);
-  // FC 067 T1.1: what the event asked for, then the account's preference.
-  const [account] = await db.query<{ preferred_locale: string }>(
-    'SELECT preferred_locale FROM users WHERE id = ?',
-    [event.userId]
-  );
-  const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const { subject, content } =
-    event.type === 'STAFF_INVITED'
-      ? await staffInviteOf(db, keys, event, locale)
-      : copyOf(keys, event, locale);
-  const { html, text } = renderEmail({ ...content, locale }, keys.siteUrl);
-  assertMultipart(html, text);
-  return { to, subject, text, html };
+  return (await renderMailParts(db, keys, event, now)).message;
 }
 
 /** Where a campaign mail sends its links and its unsubscribe header. */
@@ -1292,20 +1379,38 @@ export function campaignMessage(
   mail: CampaignMail,
   now: Date
 ): MailMessage {
+  return campaignParts(keys, mail, now).message;
+}
+
+/**
+ * The message of one campaign recipient and the words it was written with (FC 102 F0), for the
+ * mail panel. A campaign is written in its own screen and is never overridden here.
+ *
+ * @param keys - The unsubscribe secret and the addresses of the site and the API.
+ * @param mail - The campaign as its recipient reads it.
+ * @param now - When it is sent, for the unsubscribe token.
+ * @returns The message, with its headers, and its words.
+ */
+export function campaignParts(
+  keys: CampaignKeys,
+  mail: CampaignMail,
+  now: Date
+): RenderedMail {
   const locale = pickMailLocale(mail.preferredLocale);
   const english = locale === 'en';
   const subject = english ? mail.subjectEn : mail.subjectEs;
   const label = english ? mail.ctaLabelEn : mail.ctaLabelEs;
   const token = issueUnsubscribeToken(keys.authSecret, mail.userId, now);
   const page = english ? '/en/unsubscribe/' : '/desuscribir/';
+  const paragraphs = (english ? mail.bodyEn : mail.bodyEs)
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
   const { html, text } = renderEmail(
     {
       locale,
       heading: subject,
-      paragraphs: (english ? mail.bodyEn : mail.bodyEs)
-        .split(/\n\s*\n/)
-        .map((part) => part.trim())
-        .filter((part) => part !== ''),
+      paragraphs,
       ...(mail.ctaUrl !== null && label !== null
         ? { button: { label, url: mail.ctaUrl } }
         : {}),
@@ -1314,7 +1419,7 @@ export function campaignMessage(
     keys.siteUrl
   );
   assertMultipart(html, text);
-  return {
+  const message: MailMessage = {
     to: mail.to,
     subject,
     text,
@@ -1324,4 +1429,5 @@ export function campaignMessage(
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   };
+  return { message, words: { subject, heading: subject, paragraphs } };
 }

@@ -47,6 +47,7 @@ import { listReturns, requestReturn } from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
 import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
 import { listCampaigns, readDeliverability } from '@/lib/api/campaignsClient';
+import { listMailTemplates } from '@/lib/api/mailTemplatesClient';
 import { previewRetention } from '@/lib/api/retentionClient';
 import {
   readModeHistory,
@@ -172,6 +173,9 @@ vi.mock('@/lib/api/crmClient', () => ({
 vi.mock('@/lib/api/campaignsClient', () => ({
   listCampaigns: vi.fn(),
   readDeliverability: vi.fn(),
+}));
+vi.mock('@/lib/api/mailTemplatesClient', () => ({
+  listMailTemplates: vi.fn(),
 }));
 vi.mock('@/lib/api/retentionClient', () => ({
   previewRetention: vi.fn(),
@@ -2397,6 +2401,34 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     await screen.findByText(/Hola, /);
     expect(screen.queryByText(account.retention.title)).toBeNull();
     expect(previewRetention).not.toHaveBeenCalled();
+  });
+
+  it('opens /correos/ under Administración with mail:templates, and its orders instead without it (FC 102 F0)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/correos/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'mail:templates'] })
+    );
+    vi.mocked(listMailTemplates).mockResolvedValue({
+      ok: false,
+      reason: 'offline',
+    });
+    renderApp();
+    await screen.findByText(account.mailTemplates.error, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.adminHub.cards.mailTemplates.name, {
+          selector: 'li',
+        })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    cleanup();
+    vi.mocked(listMailTemplates).mockClear();
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByText(/Hola, /);
+    expect(screen.queryByText(account.mailTemplates.intro)).toBeNull();
+    expect(listMailTemplates).not.toHaveBeenCalled();
   });
 
   it('opens /operacion/ under Administración with users:manage, and its orders instead without it (FC 099 T2.2)', async () => {

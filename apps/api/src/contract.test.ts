@@ -130,6 +130,8 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   if (route.path.startsWith('/v1/admin/retention')) return 'orders:retention';
   // FC 094: the moderation queue of the reviews.
   if (route.path.startsWith('/v1/admin/reviews')) return 'reviews:moderate';
+  // FC 102: the mail panel, for the owner and the administrators.
+  if (route.path.startsWith('/v1/admin/mail/')) return 'mail:templates';
   // FC 061, FC 084, FC 085, FC 087, FC 088: the shipping console, the inventory, the offers and
   // coupons, the CRM and the e-mail campaigns.
   if (

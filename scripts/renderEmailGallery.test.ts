@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAIL_KINDS } from './lib/emailSamples';
+import { MAIL_KINDS } from '../apps/api/src/services/mailSamples';
 import {
   GALLERY_PATH,
   galleryPage,
@@ -67,7 +67,7 @@ describe('renderEmailGallery (FC 100 F3, T2.5)', () => {
   it('has no transport: neither the script nor its samples can send', () => {
     for (const file of [
       'scripts/renderEmailGallery.ts',
-      'scripts/lib/emailSamples.ts',
+      'apps/api/src/services/mailSamples.ts',
     ]) {
       const source = readFileSync(file, 'utf8');
       expect(source).not.toMatch(/nodemailer|outboxDispatcher|smtpSender/);

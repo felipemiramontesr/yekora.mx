@@ -2120,6 +2120,10 @@
           "name": "Retención de pedidos",
           "description": "Solo el Dueño: pedidos que cumplieron su plazo legal, retención legal y supresión definitiva."
         },
+        "mailTemplates": {
+          "name": "Correos de la tienda",
+          "description": "Vista previa de cada correo que envía la tienda, en español e inglés, y cuáles se pueden editar."
+        },
         "operations": {
           "name": "Operación de la tienda",
           "description": "Dueño y administradores: el modo de pagos, su cambio, su historial y el modo mantenimiento."
@@ -3525,6 +3529,78 @@
     "sandboxBadge": {
       "label": "Modo de pruebas",
       "hint": "Los pagos son de prueba: no se cobra dinero real."
+    },
+    "mailTemplates": {
+      "title": "Correos de la tienda",
+      "intro": "Así llega cada correo que envía la tienda, con datos de ejemplo. Los de pedidos, facturas, avisos e invitaciones se podrán editar; los de seguridad, ley, operación y campañas solo se ven.",
+      "loading": "Cargando los correos…",
+      "error": "No pudimos cargar los correos.",
+      "retry": "Reintentar",
+      "filters": {
+        "label": "Filtrar correos",
+        "category": "Tipo",
+        "categoryHelp": "Agrupa los correos según quién los recibe.",
+        "categoryExample": "Compradora",
+        "locale": "Idioma"
+      },
+      "categories": {
+        "all": "Todos",
+        "buyer": "Compradora",
+        "operations": "Operación y pagos",
+        "staff": "Personal"
+      },
+      "locales": {
+        "es-MX": "Español",
+        "en": "Inglés"
+      },
+      "list": "Correos",
+      "editable": "Editable",
+      "locked": "Bloqueado",
+      "lockedNote": "Este correo no se edita aquí: protege la seguridad de las cuentas, cumple la ley o lo escribe otra pantalla.",
+      "fields": "Qué se puede editar",
+      "fieldNames": {
+        "subject": "Asunto",
+        "heading": "Título",
+        "paragraphs": "Párrafos",
+        "paragraphs[0]": "Primer párrafo"
+      },
+      "tokens": "Datos que se pueden insertar",
+      "required": "obligatorio",
+      "source": {
+        "default": "Texto original de la tienda",
+        "custom": "Editado por {name} el {date} · versión {version}"
+      },
+      "unknownEditor": "una cuenta que ya no existe",
+      "subject": "Asunto",
+      "preview": "Vista previa de «{name}»",
+      "plainText": "Versión de texto plano",
+      "kinds": {
+        "SIGN_IN_CODE": "Código de acceso",
+        "PASSWORD_RESET": "Recuperar la contraseña",
+        "PASSWORD_CHANGED": "Contraseña cambiada",
+        "TOTP_ENABLED": "Verificación en dos pasos activada",
+        "TOTP_RECOVERED": "Verificación en dos pasos restablecida",
+        "TOTP_DISABLED": "Verificación en dos pasos desactivada",
+        "TOTP_BACKUP_CODES_REGENERATED": "Códigos de respaldo nuevos",
+        "STAFF_INVITED": "Invitación al personal",
+        "ORDER_CONFIRMED": "Pedido confirmado",
+        "ORDER_PREPARED": "Pedido en preparación",
+        "ORDER_SHIPPED": "Pedido enviado",
+        "ORDER_CANCELLED": "Pedido cancelado",
+        "ORDER_EXPIRED": "Pedido vencido",
+        "ORDER_REFUNDED": "Pedido reembolsado",
+        "RETURN_REFUNDED": "Devolución reembolsada",
+        "INVOICE_DELIVERED": "Factura entregada",
+        "ACCOUNT_CANCELLED": "Cuenta cancelada",
+        "STOCK_BACK_IN_STOCK": "Producto disponible de nuevo",
+        "POS_RECEIPT_EMAIL": "Comprobante de compra en tienda",
+        "CAMPAIGN_EMAIL": "Campaña de correo",
+        "PAYMENTS_MODE_APPROVED": "Modo de pagos aprobado",
+        "MAINTENANCE_ENABLED": "Mantenimiento activado",
+        "MAINTENANCE_DISABLED": "Mantenimiento desactivado",
+        "PAYMENTS_PROBE_FAILED": "Un procesador de pagos no respondió",
+        "WEBHOOK_SIGNATURE_ANOMALY": "Avisos de pago con firma inválida"
+      }
     },
     "operations": {
       "title": "Operación de la tienda",

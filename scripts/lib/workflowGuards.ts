@@ -658,6 +658,8 @@ const ADMIN_PROBES = [
   'payments/mode/history',
   // FC 099 F1: the maintenance window of the operations console.
   'maintenance',
+  // FC 102 F0: the mail panel, closed to anyone without mail:templates.
+  'mail/templates',
 ] as const;
 
 /**

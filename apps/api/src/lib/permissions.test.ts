@@ -26,6 +26,7 @@ const migration027 = migration('027');
 const migration028 = migration('028');
 const migration030 = migration('030');
 const migration031 = migration('031');
+const migration033 = migration('033');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -53,7 +54,8 @@ describe('permission catalog (FC 028)', () => {
           !permission.startsWith('crm:') &&
           !permission.startsWith('campaigns:') &&
           permission !== 'reviews:moderate' &&
-          permission !== 'orders:retention'
+          permission !== 'orders:retention' &&
+          permission !== 'mail:templates'
       ).sort()
     );
   });
@@ -152,6 +154,14 @@ describe('permission catalog (FC 028)', () => {
     );
     expect(migration031).not.toMatch(/'orders:retention'[^;]*'admin'/);
     expect(PERMISSIONS).toContain('orders:retention');
+  });
+
+  it('opens mail:templates in migration 033 for owner and admin only (FC 102 F0, T2.1)', () => {
+    expect(migration033).toContain("('mail:templates', 'mail', ");
+    expect(migration033).toMatch(
+      /SELECT r\.id, 'mail:templates' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
+    );
+    expect(PERMISSIONS).toContain('mail:templates');
   });
 
   it('opens the two crm:* in migration 027: read for both staff roles, write for the order staff (FC 087 F0)', () => {

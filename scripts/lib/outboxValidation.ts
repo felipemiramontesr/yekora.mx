@@ -16,13 +16,14 @@ export const OUTBOX_DISPATCHER = 'apps/api/src/services/outboxDispatcher.ts';
 const SMTP_CLIENTS = ['nodemailer', 'smtp-client', 'emailjs'];
 
 /**
- * Modules that only write mail (FC 100 F3): the renderer of every message and the local gallery
- * of samples. They may import neither an SMTP client nor the dispatcher, so rendering a message,
- * or every message for review, can never send one.
+ * Modules that only write mail (FC 100 F3, FC 102 F0): the renderer of every message, its samples
+ * (which the mail panel and the local gallery show) and the gallery itself. They may import
+ * neither an SMTP client nor the dispatcher, so rendering a message, or every message for review,
+ * can never send one.
  */
 export const RENDER_ONLY = [
   'apps/api/src/services/mailRender.ts',
-  'scripts/lib/emailSamples.ts',
+  'apps/api/src/services/mailSamples.ts',
   'scripts/renderEmailGallery.ts',
 ] as const;
 
