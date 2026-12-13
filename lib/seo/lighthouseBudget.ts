@@ -1,7 +1,7 @@
 /**
- * What the `seo-lighthouse` job concludes from Lighthouse (FC 091 T1.2): each page is measured
- * three times on a phone, the median of every figure is taken, and the median is judged against
- * the budget by `evaluateCoreWebVitalsSeo`. A median shrugs off the one slow run a shared CI
+ * What the `seo-lighthouse` job concludes from Lighthouse (FC 091 T1.2, FC 103 T1.3): each page is
+ * measured three times on a phone, the median of every figure is taken, and the median is judged
+ * by `evaluateCoreWebVitalsSeo` and by the tighter `evaluatePerformanceBudget`. A median shrugs off the one slow run a shared CI
  * runner always has; a run Lighthouse could not complete counts as a failure, never as a pass.
  *
  * @module
@@ -9,8 +9,15 @@
 import { z } from 'zod';
 import {
   evaluateCoreWebVitalsSeo,
+  evaluatePerformanceBudget,
   type CoreWebVitalsInputs,
 } from '@/lib/seo/seoGate';
+
+/** What one run measured: the inputs of FC 091 T1.2 and the Total Blocking Time of FC 103 T1.3. */
+type Measurement = CoreWebVitalsInputs & {
+  /** Total Blocking Time, in milliseconds. */
+  tbtMs: number;
+};
 
 /** Lighthouse runs per page; an odd number, so the median is one of the runs. */
 export const LIGHTHOUSE_RUNS = 3;
@@ -28,6 +35,7 @@ const reportSchema = z.object({
   audits: z.object({
     'largest-contentful-paint': audit,
     'cumulative-layout-shift': audit,
+    'total-blocking-time': audit,
   }),
 });
 
@@ -42,7 +50,7 @@ function figure(value: number | null | undefined): number {
  *
  * @param lhr - The parsed JSON report of one run.
  */
-function measurementOf(lhr: unknown): CoreWebVitalsInputs {
+function measurementOf(lhr: unknown): Measurement {
   const parsed = reportSchema.safeParse(lhr);
   if (!parsed.success) {
     return {
@@ -51,6 +59,7 @@ function measurementOf(lhr: unknown): CoreWebVitalsInputs {
       accessibilityScore: Number.NaN,
       lcpMs: Number.NaN,
       cls: Number.NaN,
+      tbtMs: Number.NaN,
     };
   }
   const { categories, audits } = parsed.data;
@@ -62,6 +71,7 @@ function measurementOf(lhr: unknown): CoreWebVitalsInputs {
     accessibilityScore: points(categories.accessibility.score),
     lcpMs: figure(audits['largest-contentful-paint'].numericValue),
     cls: figure(audits['cumulative-layout-shift'].numericValue),
+    tbtMs: figure(audits['total-blocking-time'].numericValue),
   };
 }
 
@@ -93,15 +103,17 @@ interface PageBudget {
   /** Its path. */
   path: string;
   /** The median of each figure. */
-  median: CoreWebVitalsInputs;
-  /** The effect of T1.2 on it. */
+  median: Measurement;
+  /** The effect of FC 091 T1.2 on it. */
   code: ReturnType<typeof evaluateCoreWebVitalsSeo>['code'];
-  /** Whether it is within the budget. */
+  /** The effect of FC 103 T1.3 on it. */
+  performance: ReturnType<typeof evaluatePerformanceBudget>['code'];
+  /** Whether it is within both budgets. */
   certified: boolean;
 }
 
 /**
- * Judges every page by the median of its runs. A page with no run has no median, and no median
+ * Judges every page by the median of its runs, against both budgets. A page with no run has no median, and no median
  * is within any budget.
  *
  * @param pages - The reports of each page.
@@ -109,13 +121,26 @@ interface PageBudget {
 export function budgetOf(pages: readonly PageRuns[]): PageBudget[] {
   return pages.map(({ path, reports }) => {
     const runs = reports.map(measurementOf);
-    const median: CoreWebVitalsInputs = {
+    const median: Measurement = {
       seoScore: medianOf(runs.map((run) => run.seoScore)),
       performanceScore: medianOf(runs.map((run) => run.performanceScore)),
       accessibilityScore: medianOf(runs.map((run) => run.accessibilityScore)),
       lcpMs: medianOf(runs.map((run) => run.lcpMs)),
       cls: medianOf(runs.map((run) => run.cls)),
+      tbtMs: medianOf(runs.map((run) => run.tbtMs)),
     };
-    return { path, median, ...evaluateCoreWebVitalsSeo(median) };
+    const seo = evaluateCoreWebVitalsSeo(median);
+    const speed = evaluatePerformanceBudget({
+      lcpMs: median.lcpMs,
+      cls: median.cls,
+      responsivenessMs: median.tbtMs,
+    });
+    return {
+      path,
+      median,
+      code: seo.code,
+      performance: speed.code,
+      certified: seo.certified && speed.certified,
+    };
   });
 }

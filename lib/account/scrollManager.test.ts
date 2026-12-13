@@ -149,8 +149,84 @@ describe('settleAccountView', () => {
   });
 
   it('only scrolls on a page with no heading at all', () => {
-    settleAccountView({ effect: 'SCROLL_TOP_FOCUS_HEADING' }, null);
+    const stop = settleAccountView(
+      { effect: 'SCROLL_TOP_FOCUS_HEADING' },
+      null
+    );
     expect(globalThis.scrollTo).toHaveBeenCalledTimes(1);
     expect(globalThis.document.activeElement).toBe(globalThis.document.body);
+    expect(stop()).toBeUndefined();
+  });
+});
+
+describe('settleAccountView · a restore waits for the view to grow (FC 103 F2)', () => {
+  /** A ResizeObserver the test drives by hand. */
+  const watches: Watch[] = [];
+  class Watch {
+    readonly observe = vi.fn();
+    readonly disconnect = vi.fn();
+    constructor(readonly grew: () => void) {
+      watches.push(this);
+    }
+  }
+  const RESTORE = { effect: 'RESTORE_SAVED_SCROLL', scrollY: 900 } as const;
+
+  beforeEach(() => {
+    watches.length = 0;
+    vi.stubGlobal('ResizeObserver', Watch);
+    vi.stubGlobal('scrollY', 0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('watches nothing when the page already reaches the position', () => {
+    vi.stubGlobal('scrollY', 900);
+    settleAccountView(RESTORE, null)();
+    expect(watches).toHaveLength(0);
+  });
+
+  it('watches nothing in a browser with no ResizeObserver', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    settleAccountView(RESTORE, null)();
+    expect(globalThis.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again as the page grows, and stops once the position is reached', () => {
+    settleAccountView(RESTORE, null);
+    const watch = watches.at(-1) as Watch;
+    expect(watch.observe).toHaveBeenCalledWith(globalThis.document.body);
+    watch.grew();
+    expect(watch.disconnect).not.toHaveBeenCalled();
+    vi.stubGlobal('scrollY', 900);
+    watch.grew();
+    expect(globalThis.scrollTo).toHaveBeenCalledTimes(3);
+    expect(watch.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after its patience runs out', () => {
+    vi.useFakeTimers();
+    settleAccountView(RESTORE, null);
+    vi.advanceTimersByTime(3000);
+    expect((watches.at(-1) as Watch).disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['wheel', 'touchstart', 'keydown', 'pointerdown'])(
+    'leaves the page to the person on %s',
+    (name) => {
+      settleAccountView(RESTORE, null);
+      globalThis.dispatchEvent(new Event(name));
+      const watch = watches.at(-1) as Watch;
+      expect(watch.disconnect).toHaveBeenCalledTimes(1);
+      watch.grew();
+      expect(globalThis.scrollTo).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('stops when the area moves on to another view', () => {
+    const stop = settleAccountView(RESTORE, null);
+    stop();
+    expect((watches.at(-1) as Watch).disconnect).toHaveBeenCalledTimes(1);
   });
 });

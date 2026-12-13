@@ -453,9 +453,11 @@ export function AccountApp({
   // A new object each time, so two moves to the same view still settle twice.
   const [arrival, setArrival] = useState<Arrival | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (arrival !== null) settleAccountView(arrival, box.current);
-  }, [arrival]);
+  useEffect(
+    () =>
+      arrival === null ? undefined : settleAccountView(arrival, box.current),
+    [arrival]
+  );
 
   /** Leaves any address inside the area for the area itself, which then shows the sign-in form. */
   const leaveInside = useCallback(() => {

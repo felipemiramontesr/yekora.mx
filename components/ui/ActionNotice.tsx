@@ -50,7 +50,8 @@ const TONES = {
 /**
  * Brings a notice into view when it appeared outside of it, without motion for whoever asked the
  * system for less (FC 100 O7). `block: 'nearest'` leaves a notice already in view where it is, and
- * the page's `scroll-padding-top` keeps it clear of the sticky header (FC 103 F0).
+ * the `scroll-margin-top` of the content (app/globals.css) keeps it clear of the sticky header
+ * (FC 103 F0).
  *
  * FC 103 T1.2 · `RevealScrollAllowed ⟺ U ∧ V`: U, the notice comes from `pending` (the trace of an
  * action of the person; a notice born as an error or a confirmation, as a failed read on load is,

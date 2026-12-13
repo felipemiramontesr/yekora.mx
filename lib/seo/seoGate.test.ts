@@ -6,8 +6,11 @@ import {
   CWV_MIN_PERF,
   CWV_MIN_SEO,
   evaluateCoreWebVitalsSeo,
+  evaluatePerformanceBudget,
   evaluateReviewJsonLdTruth,
   evaluateSeoStaticIntegrity,
+  PERF_MAX_CLS,
+  PERF_MAX_RESPONSIVENESS_MS,
 } from './seoGate';
 
 type SeoStaticCode = ReturnType<typeof evaluateSeoStaticIntegrity>['code'];
@@ -110,6 +113,40 @@ describe('T1.2 · CoreWebVitalsSeoGate(S, P, A, V) — 16 rows', () => {
     expect(evaluateCoreWebVitalsSeo({ ...good, cls: NaN }).code).toBe(
       'CWV_VITALS_EXCEEDED'
     );
+  });
+});
+
+describe('FC 103 T1.3 · PerformanceBudgetGate(L, C, R) — 8 rows', () => {
+  const within = { lcpMs: 2500, cls: 0.05, responsivenessMs: 200 };
+  const beyond = { lcpMs: 2501, cls: 0.0501, responsivenessMs: 201 };
+  const expected = ([l, c, r]: boolean[]) => {
+    if (!l) return 'LCP_BUDGET_EXCEEDED';
+    if (!c) return 'CLS_BUDGET_EXCEEDED';
+    if (!r) return 'RESPONSIVENESS_BUDGET_EXCEEDED';
+    return 'WEB_VITALS_PASSED';
+  };
+  it.each(combinations(3))('L=%s C=%s R=%s', (l, c, r) => {
+    expect(
+      evaluatePerformanceBudget({
+        lcpMs: l ? within.lcpMs : beyond.lcpMs,
+        cls: c ? within.cls : beyond.cls,
+        responsivenessMs: r ? within.responsivenessMs : beyond.responsivenessMs,
+      })
+    ).toEqual({ certified: l && c && r, code: expected([l, c, r]) });
+  });
+
+  it('is tighter than FC 091 on CLS, and never passes what was not measured', () => {
+    expect(PERF_MAX_CLS).toBeLessThan(CWV_MAX_CLS);
+    expect(PERF_MAX_RESPONSIVENESS_MS).toBe(200);
+    for (const [field, code] of [
+      ['lcpMs', 'LCP_BUDGET_EXCEEDED'],
+      ['cls', 'CLS_BUDGET_EXCEEDED'],
+      ['responsivenessMs', 'RESPONSIVENESS_BUDGET_EXCEEDED'],
+    ] as const) {
+      expect(
+        evaluatePerformanceBudget({ ...within, [field]: Number.NaN }).code
+      ).toBe(code);
+    }
   });
 });
 

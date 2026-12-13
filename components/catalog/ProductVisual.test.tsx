@@ -18,6 +18,9 @@ describe('ProductVisual', () => {
     );
     expect(html).toContain('alt="Alpine harness"');
     expect(html).toContain('loading="lazy"');
+    // FC 103 F2: decoded off the main thread, with no `sizes` (the API serves one size).
+    expect(html).toContain('decoding="async"');
+    expect(html).not.toContain('sizes');
     expect(html).not.toContain('fetchPriority');
   });
 
@@ -34,6 +37,7 @@ describe('ProductVisual', () => {
     );
     expect(html).toContain('loading="eager"');
     expect(html).toContain('fetchPriority="high"');
+    expect(html).not.toContain('decoding');
     expect(html).toContain('width="800" height="800"');
   });
 

@@ -47,8 +47,12 @@ async function checkAndClose(
   const live =
     tone === 'error' ? shown.getByRole('alert') : shown.locator('output');
   await expect(live).toHaveText(text);
+  // A confirmation closes itself after 8 s unless the focus rests on it (T2.2), and axe can take
+  // longer than that on a busy phone: the focus holds it while it is checked, as a reader would.
+  const close = shown.getByRole('button', { name: 'Cerrar aviso' });
+  await close.focus();
   expect(await violations(page)).toEqual([]);
-  await shown.getByRole('button', { name: 'Cerrar aviso' }).click();
+  await close.click();
   await expect(shown).toHaveCount(0);
 }
 

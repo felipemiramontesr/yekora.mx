@@ -10,16 +10,21 @@ body {
   padding-bottom: var(--cookie-banner-height, 0);
 }
 
-/* FC 103 F0: the header stays on top while the page scrolls (`sticky top-0`), so whatever the page
-   brings into view (a notice, a focused field, an anchor) stops below it instead of under it. Its
-   height, measured in the three E2E browsers: 157 px below `md`, where it wraps in rows, and 60 px
-   from `md` up; a rem more leaves a little air. e2e/ux-navigation-tables.spec.ts checks it. */
-html {
-  scroll-padding-top: calc(157px + 1rem);
-}
-@media (min-width: 768px) {
-  html {
-    scroll-padding-top: calc(60px + 1rem);
+/* FC 103 F0/F2: the header stays on top while the page scrolls (`sticky top-0`), so whatever the
+   page content brings into view (a notice, a focused field, an anchor) stops below it instead of
+   under it. Its height, measured in the three E2E browsers: 157 px below `md`, where it wraps in
+   rows, and 60 px from `md` up; a rem more leaves a little air. It is a margin of what is inside
+   `main`, not a padding of the page: a padding would also count the header itself as covered, and
+   a touch on an entry of the account menu would scroll the page under it (F2). In the base layer,
+   so a `scroll-mt-*` of a section still wins. e2e/ux-navigation-tables.spec.ts checks both. */
+@layer base {
+  main * {
+    scroll-margin-top: calc(157px + 1rem);
+  }
+  @media (min-width: 768px) {
+    main * {
+      scroll-margin-top: calc(60px + 1rem);
+    }
   }
 }
 

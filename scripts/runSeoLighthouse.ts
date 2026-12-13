@@ -1,7 +1,8 @@
 /**
- * FC 091 T1.2 · Lighthouse budget of a phone: measures the home page, the catalog, a discipline
- * with products and a product page of a served build, three runs each, and judges the median of
- * every figure with `evaluateCoreWebVitalsSeo`.
+ * FC 091 T1.2 and FC 103 T1.3 · Lighthouse budget of a phone: measures the home page, the catalog,
+ * a discipline with products and a product page of a served build, three runs each, and judges the
+ * median of every figure with `evaluateCoreWebVitalsSeo` and `evaluatePerformanceBudget`. It also
+ * names the heaviest JavaScript chunk of `out/` (FC 103 T2.4), so a growing bundle shows in the log.
  *
  * Usage: bun scripts/runSeoLighthouse.ts [baseUrl]   (default: http://localhost:3100)
  * The build must be the E2E one (`CATALOG_FIXTURE=e2e/fixtures/catalog.json bun run build`),
@@ -13,7 +14,13 @@
  * @module
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -28,6 +35,8 @@ import {
   CWV_MIN_A11Y,
   CWV_MIN_PERF,
   CWV_MIN_SEO,
+  PERF_MAX_CLS,
+  PERF_MAX_RESPONSIVENESS_MS,
 } from '../lib/seo/seoGate';
 
 /** The pages the budget covers, in the language of the site's root (E2E fixture). */
@@ -76,6 +85,9 @@ function runOnce(path: string, run: number): unknown {
 }
 
 console.log(
+  `[FC 103 T1.3] performance budget: LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${PERF_MAX_CLS} · TBT ≤ ${PERF_MAX_RESPONSIVENESS_MS} ms`
+);
+console.log(
   `[T1.2] budget on a phone: SEO ≥ ${CWV_MIN_SEO} · performance ≥ ${CWV_MIN_PERF} · accessibility ≥ ${CWV_MIN_A11Y} · LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${CWV_MAX_CLS}`
 );
 const measured: PageRuns[] = [];
@@ -90,10 +102,21 @@ for (const path of PAGES) {
 rmSync(work, { recursive: true, force: true });
 
 const verdicts = budgetOf(measured);
-for (const { path, median, code } of verdicts) {
+for (const { path, median, code, performance } of verdicts) {
   console.log(
-    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} → ${code}`
+    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} · TBT ${Math.round(median.tbtMs)} ms → ${code} · ${performance}`
   );
+}
+
+// FC 103 T2.4: the heaviest chunk of the export, by name and size, for the record of each build.
+const chunks = join(process.cwd(), 'out', '_next', 'static', 'chunks');
+const heaviest = readdirSync(chunks, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.js'))
+  .map((name) => ({ name, bytes: statSync(join(chunks, name)).size }))
+  .sort((a, b) => b.bytes - a.bytes)
+  .slice(0, 3);
+for (const { name, bytes } of heaviest) {
+  console.log(`  chunk ${name} · ${(bytes / 1024).toFixed(1)} KiB`);
 }
 const certified = verdicts.every((page) => page.certified);
 console.log(certified ? '[CWV_SEO_CERTIFIED]' : '[CWV_SEO_NOT_CERTIFIED]');

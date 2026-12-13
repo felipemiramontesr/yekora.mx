@@ -34,6 +34,9 @@ export function ProductVisual({
         width={800}
         height={800}
         loading={loading}
+        // FC 103 F2: a photo below the fold is decoded off the main thread, so scrolling to it
+        // never waits; the first one keeps the default, as it is the largest paint.
+        decoding={loading === 'lazy' ? 'async' : undefined}
         fetchPriority={loading === 'eager' ? 'high' : undefined}
         className="aspect-square w-full rounded-lg object-cover"
       />

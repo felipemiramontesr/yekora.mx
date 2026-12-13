@@ -103,29 +103,73 @@ export function arrivalOf(fromHistory: boolean, state: unknown): Arrival {
     : { effect: 'SCROLL_TOP_FOCUS_HEADING' };
 }
 
+/** How long a restore waits for the view to grow tall enough (a console loads after the swap). */
+const RESTORE_PATIENCE_MS = 3000;
+
+/** What the person does that ends the wait: from then on the page is theirs to move. */
+const TAKE_OVER_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+
+/**
+ * Brings the saved position back, and keeps trying while the page grows. Back often arrives
+ * before the view is as tall as when it was left (a console shows its skeleton first), and the
+ * browser clamps the scroll to what the page holds. So the page is watched with a
+ * `ResizeObserver` until the position is reached, {@link RESTORE_PATIENCE_MS} pass, or the person
+ * scrolls, touches or types.
+ *
+ * @param target - The position the entry kept.
+ * @returns What stops the watch (a no-op when there is nothing to watch).
+ */
+function restoreScroll(target: number): () => void {
+  const reached = () => {
+    globalThis.scrollTo({ top: target, behavior: 'auto' });
+    return globalThis.scrollY >= target - 1;
+  };
+  if (reached() || typeof globalThis.ResizeObserver !== 'function') {
+    return () => undefined;
+  }
+  const stop = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    for (const name of TAKE_OVER_EVENTS) {
+      globalThis.removeEventListener(name, stop);
+    }
+  };
+  const observer = new globalThis.ResizeObserver(() => {
+    if (reached()) stop();
+  });
+  const timer = setTimeout(stop, RESTORE_PATIENCE_MS);
+  observer.observe(globalThis.document.body);
+  for (const name of TAKE_OVER_EVENTS) {
+    globalThis.addEventListener(name, stop, { passive: true });
+  }
+  return stop;
+}
+
 /**
  * Puts the page where {@link arrivalOf} said, once the new view is painted.
  *
  * The move is instant (`behavior: 'auto'`): a new view replaces the old one at once, so there is no
  * motion to reduce, whatever the person asked of the system. The heading takes the focus without
  * scrolling again (`preventScroll`); it gets `tabindex="-1"` when it has none, so it can hold the
- * focus without entering the Tab order. The page's `scroll-padding-top` keeps it below the sticky
- * header.
+ * focus without entering the Tab order. The `scroll-margin-top` of the content (app/globals.css) keeps it below the sticky
+ * header. A restore waits for the view to grow back to the saved position ({@link restoreScroll}).
  *
  * @param arrival - What to do.
  * @param root - The element of the area that holds the view.
+ * @returns What stops a restore still waiting; the area calls it when the view changes again.
  */
 export function settleAccountView(
   arrival: Arrival,
   root: ParentNode | null
-): void {
+): () => void {
   if (arrival.effect === 'RESTORE_SAVED_SCROLL') {
-    globalThis.scrollTo({ top: arrival.scrollY, behavior: 'auto' });
-    return;
+    return restoreScroll(arrival.scrollY);
   }
   globalThis.scrollTo({ top: 0, behavior: 'auto' });
   const heading = headingOf(root);
-  if (heading === null) return;
-  if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
+  if (heading !== null) {
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  return () => undefined;
 }

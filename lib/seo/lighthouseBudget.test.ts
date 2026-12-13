@@ -5,7 +5,8 @@ import { budgetOf, LIGHTHOUSE_RUNS } from './lighthouseBudget';
 function report(
   scores: { seo: number | null; perf: number | null; a11y: number | null },
   lcp: number | undefined,
-  cls: number | undefined
+  cls: number | undefined,
+  tbt: number | undefined = 90
 ) {
   return {
     categories: {
@@ -16,6 +17,7 @@ function report(
     audits: {
       'largest-contentful-paint': { numericValue: lcp },
       'cumulative-layout-shift': { numericValue: cls },
+      'total-blocking-time': { numericValue: tbt },
     },
   };
 }
@@ -31,13 +33,14 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
   const measured = (lhr: unknown) =>
     budgetOf([{ path: '/', reports: [lhr, lhr, lhr] }])[0].median;
 
-  it('reads the scores in points, and LCP and CLS as measured', () => {
+  it('reads the scores in points, and LCP, CLS and TBT as measured', () => {
     expect(measured(good)).toEqual({
       seoScore: 100,
       performanceScore: 97,
       accessibilityScore: 100,
       lcpMs: 1800,
       cls: 0,
+      tbtMs: 90,
     });
   });
 
@@ -77,6 +80,7 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
       path: '/',
       certified: true,
       code: 'CWV_SEO_CERTIFIED',
+      performance: 'WEB_VITALS_PASSED',
     });
     expect(page.median.lcpMs).toBe(1800);
   });
@@ -90,6 +94,24 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
     expect(pages.map(({ code }) => code)).toEqual([
       'CWV_PERFORMANCE_LOW',
       'CWV_SEO_SCORE_LOW',
+    ]);
+    expect(pages.some(({ certified }) => certified)).toBe(false);
+  });
+
+  it('fails a page within FC 091 that breaks the tighter budget of FC 103 T1.3', () => {
+    const shifting = report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0.08);
+    const blocking = report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0, 350);
+    const pages = budgetOf([
+      { path: '/catalogo/', reports: [shifting, shifting, shifting] },
+      { path: '/', reports: [blocking, blocking, good] },
+    ]);
+    expect(pages.map(({ code }) => code)).toEqual([
+      'CWV_SEO_CERTIFIED',
+      'CWV_SEO_CERTIFIED',
+    ]);
+    expect(pages.map(({ performance }) => performance)).toEqual([
+      'CLS_BUDGET_EXCEEDED',
+      'RESPONSIVENESS_BUDGET_EXCEEDED',
     ]);
     expect(pages.some(({ certified }) => certified)).toBe(false);
   });

@@ -182,10 +182,13 @@ function StaffPanel({
   const [accounts, setAccounts] = useState<AdminUser[] | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  // FC 103 T1.3: the form waits for the first read, so the list arriving never pushes it down.
+  const [settled, setSettled] = useState(false);
   const close = useCallback(() => setNotice(null), []);
 
   const load = useCallback(async () => {
     const people = await listStaffUsers();
+    setSettled(true);
     if (!people.ok) {
       setNotice({ tone: 'error', text: failureText(texts, people.reason) });
       return;
@@ -301,60 +304,66 @@ function StaffPanel({
           onResend={resend}
         />
       )}
-      <form
-        onSubmit={(event) => void invite(event)}
-        aria-busy={busy}
-        className="flex max-w-xl flex-col gap-3"
-      >
-        <h2 className="text-lg font-semibold">{texts.new}</h2>
-        <p className="text-sm">{texts.explain}</p>
-        <Field
-          id="staff-fullName"
-          label={texts.name}
-          description={texts.fields.name.description}
-          example={texts.fields.name.example}
-          exampleLabel={texts.exampleLabel}
+      {settled && (
+        <form
+          onSubmit={(event) => void invite(event)}
+          aria-busy={busy}
+          className="flex max-w-xl flex-col gap-3"
         >
-          {(control) => (
-            <input
-              {...control}
-              name="fullName"
-              required
-              minLength={2}
-              maxLength={150}
-              autoComplete="off"
-              className={FIELD}
-            />
-          )}
-        </Field>
-        <Field
-          id="staff-email"
-          label={texts.email}
-          description={texts.fields.email.description}
-          example={texts.fields.email.example}
-          exampleLabel={texts.exampleLabel}
-        >
-          {(control) => (
-            <input
-              {...control}
-              name="email"
-              type="email"
-              required
-              maxLength={255}
-              autoComplete="off"
-              className={FIELD}
-            />
-          )}
-        </Field>
-        <RoleChoices legend={texts.rolesField} roles={grantable} chosen={[]} />
-        <button
-          type="submit"
-          disabled={busy}
-          className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
-        >
-          {busy ? texts.inviting : texts.invite}
-        </button>
-      </form>
+          <h2 className="text-lg font-semibold">{texts.new}</h2>
+          <p className="text-sm">{texts.explain}</p>
+          <Field
+            id="staff-fullName"
+            label={texts.name}
+            description={texts.fields.name.description}
+            example={texts.fields.name.example}
+            exampleLabel={texts.exampleLabel}
+          >
+            {(control) => (
+              <input
+                {...control}
+                name="fullName"
+                required
+                minLength={2}
+                maxLength={150}
+                autoComplete="off"
+                className={FIELD}
+              />
+            )}
+          </Field>
+          <Field
+            id="staff-email"
+            label={texts.email}
+            description={texts.fields.email.description}
+            example={texts.fields.email.example}
+            exampleLabel={texts.exampleLabel}
+          >
+            {(control) => (
+              <input
+                {...control}
+                name="email"
+                type="email"
+                required
+                maxLength={255}
+                autoComplete="off"
+                className={FIELD}
+              />
+            )}
+          </Field>
+          <RoleChoices
+            legend={texts.rolesField}
+            roles={grantable}
+            chosen={[]}
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+          >
+            {busy ? texts.inviting : texts.invite}
+          </button>
+        </form>
+      )}
     </section>
   );
 }

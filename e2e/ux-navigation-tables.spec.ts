@@ -1,0 +1,209 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+import {
+  evaluatePerformanceBudget,
+  PERF_MAX_CLS,
+  PERF_MAX_RESPONSIVENESS_MS,
+} from '../lib/seo/seoGate';
+import { mockAccountApi, openAccountMenu } from './support/accountApi';
+import { test } from './support/test';
+
+/**
+ * FC 103 F2 · T2.5, in a real browser: a change of view in the account area opens at the top with
+ * the focus on its heading, clear of the sticky header; Back brings the place back; the tables
+ * are cards on a phone with nothing scrolling sideways, and the permissions matrix scrolls in a
+ * region the keyboard reaches; and the area keeps its layout still and answers a touch in time
+ * (CLS and INP measured with PerformanceObserver, FC 103 T1.3).
+ */
+
+/** Signs the owner in and opens the area on its orders. */
+async function signedInOwner(page: Page) {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await page.goto('/cuenta/');
+  await expect(
+    page
+      .getByRole('main')
+      .getByText(/^Hola, /)
+      .first()
+  ).toBeVisible();
+}
+
+/** Opens a section of the area from the account menu of the header. */
+async function fromMenu(page: Page, name: string) {
+  await openAccountMenu(page);
+  await page.getByRole('banner').getByRole('link', { name }).click();
+}
+
+/** The bottom edge of the sticky header. */
+async function headerBottom(page: Page): Promise<number> {
+  const box = await page.getByRole('banner').boundingBox();
+  return (box?.y ?? 0) + (box?.height ?? 0);
+}
+
+test('a view opens at the top with the focus on its heading below the header, and Back brings the place back (T1.1)', async ({
+  page,
+}) => {
+  await signedInOwner(page);
+  await fromMenu(page, 'Administración');
+  await expect(page).toHaveURL(/\/cuenta\/administracion\/$/);
+  const heading = page
+    .getByRole('main')
+    .getByRole('heading', { level: 2, name: 'Administración' });
+  await expect(heading).toBeFocused();
+  expect((await heading.boundingBox())?.y).toBeGreaterThanOrEqual(
+    await headerBottom(page)
+  );
+
+  // Down to the last card of «Administración», then away through the menu.
+  await page.evaluate(() =>
+    globalThis.scrollTo({
+      top: document.body.scrollHeight,
+      behavior: 'instant',
+    })
+  );
+  await expect
+    .poll(() => page.evaluate(() => globalThis.scrollY))
+    .toBeGreaterThan(100);
+  // The place to come back to is the one at the moment of leaving: opening the menu answers the
+  // cookie notice first (the page loses the room it kept for it), and on a phone the entry of the
+  // menu has to be scrolled to before it can be touched.
+  await openAccountMenu(page);
+  const orders = page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Mis pedidos' });
+  await orders.scrollIntoViewIfNeeded();
+  const left = await page.evaluate(() => globalThis.scrollY);
+  await orders.click();
+  await expect(page).toHaveURL(/\/cuenta\/$/);
+  await expect.poll(() => page.evaluate(() => globalThis.scrollY)).toBe(0);
+  const focused = page.locator(':focus');
+  expect(await focused.evaluate((node) => node.tagName)).toMatch(/^H[12]$/);
+  expect((await focused.boundingBox())?.y).toBeGreaterThanOrEqual(
+    await headerBottom(page)
+  );
+
+  // A real Back: the hub comes back where it was left, not at the top.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/cuenta\/administracion\/$/);
+  await expect
+    .poll(() => page.evaluate(() => globalThis.scrollY))
+    .toBeGreaterThan(Math.max(left - 40, 100));
+});
+
+test('the tables are cards on a phone with nothing scrolling sideways, and rows on a wide screen (T2.3)', async ({
+  page,
+  isMobile,
+}) => {
+  await signedInOwner(page);
+  await fromMenu(page, 'Administración');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^Usuarios, roles y permisos/ })
+    .click();
+  await page.getByRole('tab', { name: 'Roles' }).click();
+  const table = page.getByRole('table', { name: 'Roles de la tienda' });
+  await expect(table).toBeVisible();
+  const row = table.locator('tbody tr').first();
+  await expect(row).toHaveCSS('display', isMobile ? 'block' : 'table-row');
+  const sideways = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+  expect(sideways).toBeLessThanOrEqual(0);
+});
+
+test('the permissions matrix keeps its grid in a region the keyboard reaches, with no axe violation (T2.3)', async ({
+  page,
+  isMobile,
+}) => {
+  await signedInOwner(page);
+  await fromMenu(page, 'Administración');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^Usuarios, roles y permisos/ })
+    .click();
+  await page.getByRole('tab', { name: 'Permisos' }).click();
+  const region = page.getByRole('region', {
+    name: 'Matriz de permisos por rol',
+  });
+  await expect(region).toBeVisible();
+  const scrolls = await region.evaluate(
+    (node) => node.scrollWidth > node.clientWidth
+  );
+  // On a phone the grid is wider than the screen: the region scrolls and takes a Tab stop.
+  if (isMobile) expect(scrolls).toBe(true);
+  if (scrolls) await expect(region).toHaveAttribute('tabindex', '0');
+  else await expect(region).not.toHaveAttribute('tabindex', /.*/);
+  const { violations } = await new AxeBuilder({ page })
+    .include('main')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+});
+
+test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms with PerformanceObserver (T1.3)', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const vitals = { cls: 0, inp: 0, supported: false };
+    (globalThis as unknown as { __vitals: typeof vitals }).__vitals = vitals;
+    const types = PerformanceObserver.supportedEntryTypes;
+    if (!types.includes('layout-shift') || !types.includes('event')) return;
+    vitals.supported = true;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & {
+        value: number;
+        hadRecentInput: boolean;
+      })[]) {
+        if (!entry.hadRecentInput) vitals.cls += entry.value;
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & {
+        interactionId: number;
+      })[]) {
+        if (entry.interactionId > 0) {
+          vitals.inp = Math.max(vitals.inp, entry.duration);
+        }
+      }
+    }).observe({
+      type: 'event',
+      buffered: true,
+      durationThreshold: 16,
+    } as PerformanceObserverInit);
+  });
+  await signedInOwner(page);
+  await fromMenu(page, 'Administración');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^Usuarios, roles y permisos/ })
+    .click();
+  await page.getByRole('tab', { name: 'Roles' }).click();
+  await page.getByRole('tab', { name: 'Permisos' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Matriz de permisos por rol' })
+  ).toBeVisible();
+  await fromMenu(page, 'Mis pedidos');
+  await expect(page).toHaveURL(/\/cuenta\/$/);
+
+  const vitals = await page.evaluate(
+    () =>
+      (
+        globalThis as unknown as {
+          __vitals: { cls: number; inp: number; supported: boolean };
+        }
+      ).__vitals
+  );
+  // WebKit has neither entry type: there the walk above still runs, and nothing is measured.
+  test.skip(!vitals.supported, 'this browser exposes no layout-shift or event');
+  const verdict = evaluatePerformanceBudget({
+    lcpMs: 0,
+    cls: vitals.cls,
+    responsivenessMs: vitals.inp,
+  });
+  expect(
+    verdict,
+    `CLS ${vitals.cls.toFixed(3)} (≤ ${PERF_MAX_CLS}) · INP ${Math.round(vitals.inp)} ms (≤ ${PERF_MAX_RESPONSIVENESS_MS})`
+  ).toEqual({ certified: true, code: 'WEB_VITALS_PASSED' });
+});

@@ -10,8 +10,10 @@ import { AccountApp } from '../account/AccountApp';
  */
 export function AccountView({ locale }: Readonly<{ locale: Locale }>) {
   const { account, checkout } = getMessages(locale);
+  // FC 103 T1.3: at least one screen tall, so the footer starts out of sight and the swap from the
+  // session skeleton to the area (or a console to its real height) never moves it on screen (CLS).
   return (
-    <div className="mx-auto max-w-adaptive px-4 py-16">
+    <div className="mx-auto min-h-svh max-w-adaptive px-4 py-16">
       <h1 className="text-4xl font-semibold">{account.title}</h1>
       <div className="mt-8">
         <AccountApp

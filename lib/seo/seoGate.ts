@@ -1,6 +1,6 @@
 /**
- * The two SEO gates of FC 091 that judge the build: T1.1 certifies the static export (`out/`) and
- * T1.2 the Lighthouse budget of a phone. Each reads its inputs in the order of its truth table and
+ * The SEO gates of FC 091 that judge the build, T1.1 for the static export (`out/`) and T1.2 for
+ * the Lighthouse budget of a phone, and the tighter performance budget of FC 103 T1.3. Each reads its inputs in the order of its truth table and
  * returns the effect of the first one that fails.
  *
  * @module
@@ -124,6 +124,58 @@ export function evaluateCoreWebVitalsSeo(
   if (over(lcpMs, CWV_MAX_LCP_MS) || over(cls, CWV_MAX_CLS))
     return failed('CWV_VITALS_EXCEEDED');
   return { certified: true, code: 'CWV_SEO_CERTIFIED' };
+}
+
+/** Largest Cumulative Layout Shift of FC 103 T1.3, half of FC 091's: nothing on the page moves. */
+export const PERF_MAX_CLS = 0.05;
+
+/**
+ * Longest wait of a touch, in milliseconds (FC 103 T1.3 R). Lighthouse loads a page without
+ * touching it, so it cannot measure INP: on the public pages R is its Total Blocking Time, the
+ * laboratory stand-in. The account area, where people do touch, measures INP itself in
+ * e2e/ux-navigation-tables.spec.ts, against the same figure.
+ */
+export const PERF_MAX_RESPONSIVENESS_MS = 200;
+
+/** Outcome codes of FC 103 T1.3. */
+type PerformanceBudgetCode =
+  | 'WEB_VITALS_PASSED'
+  | 'LCP_BUDGET_EXCEEDED'
+  | 'CLS_BUDGET_EXCEEDED'
+  | 'RESPONSIVENESS_BUDGET_EXCEEDED';
+
+/** What FC 103 T1.3 reads of a page, in the order it reads them. */
+interface PerformanceBudgetInputs {
+  /** L: Largest Contentful Paint, in milliseconds. */
+  lcpMs: number;
+  /** C: Cumulative Layout Shift. */
+  cls: number;
+  /**
+   * R: how long the page keeps a touch waiting, in milliseconds: TBT under Lighthouse, INP in the
+   * account area.
+   */
+  responsivenessMs: number;
+}
+
+/**
+ * FC 103 T1.3 · PerformanceBudgetGate(L, C, R): WebVitalsPassed ⟺ L ∧ C ∧ R, read in that order:
+ * LCP ≤ {@link CWV_MAX_LCP_MS}, CLS ≤ {@link PERF_MAX_CLS} and the responsiveness ≤
+ * {@link PERF_MAX_RESPONSIVENESS_MS}. A figure that was not measured fails its row.
+ *
+ * @param inputs - L, C and R.
+ */
+export function evaluatePerformanceBudget(
+  inputs: PerformanceBudgetInputs
+): GateVerdict<PerformanceBudgetCode> {
+  const { lcpMs, cls, responsivenessMs } = inputs;
+  const failed = (code: PerformanceBudgetCode) => ({ certified: false, code });
+  const over = (value: number, most: number) =>
+    Number.isNaN(value) || value > most;
+  if (over(lcpMs, CWV_MAX_LCP_MS)) return failed('LCP_BUDGET_EXCEEDED');
+  if (over(cls, PERF_MAX_CLS)) return failed('CLS_BUDGET_EXCEEDED');
+  if (over(responsivenessMs, PERF_MAX_RESPONSIVENESS_MS))
+    return failed('RESPONSIVENESS_BUDGET_EXCEEDED');
+  return { certified: true, code: 'WEB_VITALS_PASSED' };
 }
 
 /** Outcome codes of T1.3. */
