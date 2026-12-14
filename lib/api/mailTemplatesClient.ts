@@ -102,13 +102,22 @@ export function saveMailTemplate(
   idempotencyKey: string = crypto.randomUUID(),
   fetchImpl: typeof fetch = fetch
 ) {
-  return write(
-    'PUT',
+  // The shared console write knows POST and PATCH; a whole replacement goes by PUT here.
+  return sessionRequest(
+    fetchImpl,
     pathOf(eventType, locale),
-    draft,
-    idempotencyKey,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: draft,
+    },
+    TIMEOUT_MS,
     mailTemplateSavedSchema,
-    fetchImpl
+    codedRefusal(CODES)
   );
 }
 
