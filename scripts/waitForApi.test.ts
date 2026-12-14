@@ -179,6 +179,10 @@ describe('argsOf', () => {
     });
   });
 
+  it('reads the check of the origin secret (FC 104 T1.3 O)', () => {
+    expect(argsOf(['--origin-valid'])).toEqual({ mode: 'origin-valid' });
+  });
+
   it('reads the exit code of a probe', () => {
     expect(argsOf(['--probe-exit', '28'])).toEqual({
       mode: 'probe-exit',

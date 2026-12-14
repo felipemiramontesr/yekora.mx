@@ -14,6 +14,8 @@ import {
   sandboxPurgeWorkflowViolations,
   networkIdleViolations,
   serviceWorkerViolations,
+  deployRetryWorkflowViolations,
+  originSecretViolations,
   unpinnedActions,
   waitForApiViolations,
   workflowTriggers,
@@ -1041,7 +1043,7 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
     ],
     [
       'a probe that no longer hands over curl exit code (FC 104 T2.2)',
-      (w: string) => w.replace('              code=$?\n', ''),
+      (w: string) => w.replace(/^ +code=\$\?\n/gm, ''),
       ['the api-release smoke must run: code=$?'],
     ],
     [
@@ -1856,6 +1858,166 @@ describe('FC 104 T2.1 · waitForApi.ts keeps its checks (A08 k)', () => {
   ])('flags %s', (_case, removed, expected) => {
     expect(waitForApiViolations(source.replace(removed, ''))).toEqual([
       expected,
+    ]);
+  });
+});
+
+describe('FC 104 F1 · A08 p) deploy-retry.yml and the origin road', () => {
+  const retry = readFileSync(
+    '.github/workflows/deploy-retry.yml',
+    'utf8'
+  ).replace(/\r\n/g, '\n');
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const JOBS = [
+    '🏗️ Production Site Build',
+    '📦 API release (apiv1.yekora.mx)',
+    '🚀 Deployment to Hostinger',
+  ];
+
+  it('passes the real workflows', () => {
+    expect(deployRetryWorkflowViolations(retry, lf, JOBS)).toEqual([]);
+    expect(originSecretViolations(lf, new Map())).toEqual([]);
+  });
+
+  it.each([
+    [
+      'another trigger',
+      (w: string) =>
+        w.replace(
+          'on:\n  workflow_run:',
+          'on:\n  workflow_dispatch:\n  workflow_run:'
+        ),
+      [
+        'the only trigger must be workflow_run, found: workflow_dispatch, workflow_run',
+      ],
+    ],
+    [
+      'a third re-run',
+      (w: string) =>
+        w.replace(
+          '&& github.event.workflow_run.run_attempt <= 2',
+          '&& github.event.workflow_run.run_attempt <= 3'
+        ),
+      [
+        "deploy-retry.yml must have: if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 2",
+      ],
+    ],
+    [
+      'a write to the repository',
+      (w: string) => w.replace('  contents: read', '  contents: write'),
+      [
+        'deploy-retry.yml must have: contents: read',
+        'deploy-retry.yml must hold actions: write and contents: read only',
+      ],
+    ],
+    [
+      'a self-hosted runner',
+      (w: string) => w.replace('runs-on: ubuntu-24.04', 'runs-on: self-hosted'),
+      [
+        'every job of deploy-retry.yml must run on ubuntu-24.04',
+        'deploy-retry.yml must never target a self-hosted runner',
+      ],
+    ],
+    [
+      'an action pinned by tag',
+      (w: string) =>
+        w.replace(/actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v5'),
+      ['actions/checkout@v5 is not pinned by full commit SHA'],
+    ],
+    [
+      'another script',
+      (w: string) =>
+        w.replace(
+          'bun scripts/decideDeployRetry.ts',
+          'gh run rerun --failed "$RUN"'
+        ),
+      ['deploy-retry.yml must have: run: bun scripts/decideDeployRetry.ts'],
+    ],
+    [
+      'no time limit',
+      (w: string) => w.replace('    timeout-minutes: 10\n', ''),
+      ['the decide job must have timeout-minutes: 10, found: none'],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(retry);
+    expect(tampered).not.toBe(retry);
+    expect(deployRetryWorkflowViolations(tampered, lf, JOBS)).toEqual(expected);
+  });
+
+  it('flags a retried job whose name deploy.yml no longer has', () => {
+    const renamed = lf.replace(
+      'name: 🚀 Deployment to Hostinger',
+      'name: Deployment to Hostinger'
+    );
+    expect(deployRetryWorkflowViolations(retry, renamed, JOBS)).toEqual([
+      'the retried job «🚀 Deployment to Hostinger» is not a name: of deploy.yml',
+    ]);
+    expect(
+      deployRetryWorkflowViolations(retry, lf, ['🏗 Production Site Build'])
+    ).toEqual([
+      'the retried job «🏗 Production Site Build» is not a name: of deploy.yml',
+    ]);
+  });
+
+  it.each([
+    [
+      'the secret in a job that does not reach apiv1',
+      (w: string) =>
+        w.replace(
+          /( {2}e2e-build:\n(?:.*\n)*? {4}steps:\n)/,
+          '$1      - run: echo\n        env:\n          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}\n'
+        ),
+      ['the e2e-build job must not receive APIV1_ORIGIN_IP'],
+    ],
+    [
+      'the secret pasted into a command',
+      (w: string) =>
+        w.replace(
+          '          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}\n        run: bun run build\n',
+          '        run: APIV1_ORIGIN_IP=${{ secrets.APIV1_ORIGIN_IP }} bun run build\n'
+        ),
+      [
+        'the site-build job must pass APIV1_ORIGIN_IP only as APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}',
+        'the site-build job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
+      ],
+    ],
+    [
+      'a network job without the origin road',
+      (w: string) =>
+        w.replace(
+          /( {2}site-build:\n(?:.*\n)*?) {10}APIV1_ORIGIN_IP: \$\{\{ secrets\.APIV1_ORIGIN_IP \}\}\n/,
+          '$1'
+        ),
+      [
+        'the site-build job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
+      ],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(lf);
+    expect(tampered).not.toBe(lf);
+    expect(originSecretViolations(tampered, new Map())).toEqual(expected);
+  });
+
+  it('flags an address written into --resolve, and a curl or an argument that skips TLS', () => {
+    const address = ['203', '0', '113', '9'].join('.');
+    expect(
+      originSecretViolations(
+        lf,
+        new Map([
+          ['scripts/a.ts', `const r = 'apiv1.yekora.mx:443:${address}';`],
+          [
+            '.github/workflows/x.yml',
+            'run: curl -k https://apiv1.yekora.mx/health',
+          ],
+          ['.github/workflows/y.yml', '# curl -k is never used here'],
+          ['scripts/b.ts', "spawn('curl', ['--insecure', url]);"],
+          ['scripts/c.ts', '// never `-k` nor `--insecure`'],
+        ])
+      )
+    ).toEqual([
+      'scripts/a.ts writes an address into --resolve; it must come from APIV1_ORIGIN_IP',
+      '.github/workflows/x.yml skips the TLS check (-k or --insecure)',
+      'scripts/b.ts skips the TLS check (-k or --insecure)',
     ]);
   });
 });

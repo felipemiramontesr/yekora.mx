@@ -31,6 +31,11 @@
  *      hour at :45 on ubuntu-24.04, from main, with pinned actions.
  *   o) FC 098: sandbox-purge.yml is dispatched by the owner, shares the group of the migrations,
  *      deletes only the approved batch after a verified backup and prints no order number.
+ *   p) FC 104 F1: deploy-retry.yml re-runs a deploy only from a completed run, on ubuntu-24.04
+ *      with pinned actions, actions: write and contents: read only, run_attempt <= 2 and
+ *      decideDeployRetry.ts; the three jobs it re-runs are names of deploy.yml; the origin's
+ *      address comes only from the APIV1_ORIGIN_IP secret, in those three jobs, never written
+ *      into --resolve, and no curl skips the TLS check.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -49,10 +54,13 @@ import {
   migrationsWorkflowViolations,
   networkIdleViolations,
   sandboxPurgeWorkflowViolations,
+  deployRetryWorkflowViolations,
+  originSecretViolations,
   serviceWorkerViolations,
   waitForApiViolations,
   yamlSyntaxViolations,
 } from './lib/workflowGuards';
+import { RETRYABLE_JOBS } from './lib/deployRetryGate';
 
 /** GitHub login of GrayMan (Ω), the only actor allowed to migrate production. */
 const OWNER = 'felipemiramontesr';
@@ -250,6 +258,39 @@ for (const violation of networkIdleViolations(playwrightFiles)) {
   failures.push(`k) ${violation}`);
 }
 
+/** Every code file (not a test) under a folder, by repository path. */
+function codeFiles(dir: string): [string, string][] {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(
+    (entry): [string, string][] => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return codeFiles(path);
+      return /\.(?:ts|tsx|mjs|yml)$/.test(entry.name) &&
+        !/\.(?:test|spec)\.tsx?$/.test(entry.name)
+        ? [[path, readFileSync(join(root, path), 'utf8')]]
+        : [];
+    }
+  );
+}
+const retryPath = join(workflowsDir, 'deploy-retry.yml');
+if (existsSync(retryPath) && existsSync(deployPath)) {
+  const deployText = readFileSync(deployPath, 'utf8');
+  for (const violation of deployRetryWorkflowViolations(
+    readFileSync(retryPath, 'utf8'),
+    deployText,
+    [...RETRYABLE_JOBS.keys()]
+  )) {
+    failures.push(`p) deploy-retry.yml: ${violation}`);
+  }
+  for (const violation of originSecretViolations(
+    deployText,
+    new Map(['.github/workflows', 'scripts', 'lib'].flatMap(codeFiles))
+  )) {
+    failures.push(`p) ${violation}`);
+  }
+} else {
+  failures.push('p) .github/workflows/deploy-retry.yml is missing (FC 104)');
+}
+
 const accountApp = 'components/account/AccountApp.tsx';
 for (const violation of lazyAdminChunkViolations(
   accountApp,
@@ -265,5 +306,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry and the origin road from its secret.'
 );

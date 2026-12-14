@@ -489,8 +489,10 @@ jobs:
       - name: Build static export (out/)
         # FC 008/009: the catalog is always read from apiv1.yekora.mx; a failed read fails the
         # build and the previous deploy stays online.
+        # FC 104 T1.3: the origin road to apiv1.yekora.mx (the CDN when the secret is missing).
         env:
           CATALOG_API_URL: https://apiv1.yekora.mx
+          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
         run: bun run build
       - name: Upload the production site
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -947,9 +949,15 @@ jobs:
         # the sha alone let a restart's 503 (pool not connected yet) fail the next check.
         # FC 104 T1.2: waitForApi.ts waits 3, 6, 12, then 15 s (≤ 23 requests, not ~100 from one
         # IP) and leaves the network marker only when apiv1.yekora.mx could not be reached.
+        # FC 104 T1.3: the wait and every probe take the origin road (APIV1_ORIGIN_IP, through
+        # curl --resolve, TLS and SNI of apiv1.yekora.mx), and the CDN when it fails.
+        env:
+          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
         run: |
           set -uo pipefail
           bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || exit 1
+          ORIGIN=()
+          if bun scripts/waitForApi.ts --origin-valid; then ORIGIN=(--resolve "apiv1.yekora.mx:443:$APIV1_ORIGIN_IP"); fi
           # FC 043 T2.5: every check below goes through probe. A 503 right after the restart (a
           # cold start on Hostinger) is retried 5 times, 3 s apart; any other status stops at once.
           # The answer body is kept in a file and printed with the failure, so a red smoke says why
@@ -960,8 +968,17 @@ jobs:
             local name=$1 expected=$2 body=$3 status=000 code=0
             shift 3
             for attempt in 1 2 3 4 5; do
-              status=$(curl --connect-timeout 5 --max-time 10 -sS -o "$body" -w '%{http_code}' "$@")
+              status=$(curl --connect-timeout 5 --max-time 10 "${ORIGIN[@]}" -sS -o "$body" -w '%{http_code}' "$@")
               code=$?
+              case "$code" in
+                7|28|35|51|60)
+                  if [ "${#ORIGIN[@]}" -gt 0 ]; then
+                    echo "[ORIGIN] FALLBACK_TO_CDN $name (exit $code)"
+                    status=$(curl --connect-timeout 5 --max-time 10 -sS -o "$body" -w '%{http_code}' "$@")
+                    code=$?
+                  fi
+                  ;;
+              esac
               [ "$status" = "503" ] || break
               echo "[RETRY] $name → 503 (attempt $attempt/5): $(head -c 500 "$body")"
               sleep 3
@@ -1064,6 +1081,8 @@ jobs:
       # waited no longer; 300 s, the same deadline as the API smoke.
       - name: ⏱️ Wait for the API release — apiv1.yekora.mx serves this commit (≤ 300 s)
         # FC 104 T1.2: the same wait as the API smoke (backoff, diagnosis and network marker).
+        env:
+          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
         run: |
           set -uo pipefail
           bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || { echo "FATAL: the site is not deployed."; exit 1; }
@@ -1072,6 +1091,7 @@ jobs:
         # read again from the one just released; otherwise the early build is the same and stays.
         env:
           CATALOG_API_URL: https://apiv1.yekora.mx
+          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
           BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \

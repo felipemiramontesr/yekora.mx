@@ -13,6 +13,11 @@
  * - `bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha <sha> --max-seconds 300`
  * - `bun scripts/waitForApi.ts --probe-exit <code>`: the smoke's `probe` hands over curl's exit
  *   code; 7 (could not connect) and 28 (timed out) leave the marker, anything else does not.
+ * - `bun scripts/waitForApi.ts --origin-valid`: exits 0 when `APIV1_ORIGIN_IP` is a public IPv4,
+ *   so the smoke's `probe` may take the origin road (FC 104 T1.3 O); prints nothing.
+ *
+ * FC 104 F1 (T1.3): every request to apiv1.yekora.mx takes the origin road when the
+ * `APIV1_ORIGIN_IP` secret allows it, and the CDN when it does not or the origin fails.
  *
  * @module
  */
@@ -24,6 +29,7 @@ import {
   writeNetFailure,
   type NetFailureReason,
 } from './lib/apiHealthPoll';
+import { isValidPublicOriginIp, originFetch } from './lib/originFetch';
 
 /** One request to `/health` must never hold the job: ten seconds, as the curl it replaces. */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -186,6 +192,7 @@ export function reasonOfCurlExit(exitCode: string): NetFailureReason | null {
 export type WaitArgs =
   | { mode: 'wait'; apiUrl: string; expectedSha: string; budgetMs: number }
   | { mode: 'probe-exit'; exitCode: string }
+  | { mode: 'origin-valid' }
   | null;
 
 /**
@@ -199,6 +206,7 @@ export function argsOf(argv: readonly string[]): WaitArgs {
     const at = argv.indexOf(flag);
     return at === -1 ? undefined : argv[at + 1];
   };
+  if (argv.includes('--origin-valid')) return { mode: 'origin-valid' };
   const exitCode = value('--probe-exit');
   if (exitCode !== undefined) return { mode: 'probe-exit', exitCode };
   const apiUrl = value('--url');
@@ -259,6 +267,9 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
+  if (args.mode === 'origin-valid') {
+    process.exit(isValidPublicOriginIp(process.env.APIV1_ORIGIN_IP) ? 0 : 1);
+  }
   const mark = (reason: NetFailureReason) =>
     writeNetFailure(reason, process.env);
   if (args.mode === 'probe-exit') {
@@ -272,7 +283,11 @@ if (import.meta.main) {
     process.exit(0);
   }
   const outcome = await waitForApi(args, {
-    fetchImpl: fetch,
+    fetchImpl: originFetch({
+      originIp: process.env.APIV1_ORIGIN_IP,
+      maxSeconds: 10,
+      onRoute: (code, detail) => console.log(`[ORIGIN] ${code} ${detail}`),
+    }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     log: (line) => console.log(line),

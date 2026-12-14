@@ -1375,6 +1375,149 @@ export function catalogFreshnessViolations(workflow: string): string[] {
   return violations;
 }
 
+/** FC 104 F1: the condition of the retry job, verbatim. */
+const RETRY_IF =
+  "if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 2";
+
+/**
+ * FC 104 F1 (A08 p): deploy-retry.yml is triggered only by a completed run of the deploy, runs on
+ * ubuntu-24.04 with pinned actions, holds exactly actions: write and contents: read, filters on
+ * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts. The three job
+ * names the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
+ *
+ * @param workflow - Text of deploy-retry.yml.
+ * @param deploy - Text of deploy.yml.
+ * @param retryableJobs - The names the gate re-runs (RETRYABLE_JOBS of deployRetryGate.ts).
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function deployRetryWorkflowViolations(
+  workflow: string,
+  deploy: string,
+  retryableJobs: readonly string[]
+): string[] {
+  const violations: string[] = [];
+  const triggers = workflowTriggers(workflow);
+  if (triggers.join() !== 'workflow_run') {
+    violations.push(
+      `the only trigger must be workflow_run, found: ${triggers.join(', ') || 'none'}`
+    );
+  }
+  const lines = codeOf(workflow.split(/\r?\n/)).map((line) => line.trim());
+  for (const required of [
+    "workflows: ['🚀 Yekora Deployment']",
+    'types: [completed]',
+    RETRY_IF,
+    'run: bun scripts/decideDeployRetry.ts',
+    'actions: write',
+    'contents: read',
+  ]) {
+    if (!lines.includes(required)) {
+      violations.push(`deploy-retry.yml must have: ${required}`);
+    }
+  }
+  if (
+    lines.some((line) =>
+      /^(?:contents|pull-requests|issues|packages|id-token): write/.test(line)
+    )
+  ) {
+    violations.push(
+      'deploy-retry.yml must hold actions: write and contents: read only'
+    );
+  }
+  const runners = lines
+    .filter((line) => line.startsWith('runs-on:'))
+    .map((line) => line.slice('runs-on:'.length).trim());
+  if (
+    runners.length === 0 ||
+    runners.some((runner) => runner !== 'ubuntu-24.04')
+  ) {
+    violations.push('every job of deploy-retry.yml must run on ubuntu-24.04');
+  }
+  if (mentionsSelfHosted(workflow)) {
+    violations.push('deploy-retry.yml must never target a self-hosted runner');
+  }
+  for (const uses of unpinnedActions(workflow)) {
+    violations.push(`${uses} is not pinned by full commit SHA`);
+  }
+  violations.push(...jobTimeoutViolations(workflow, { decide: 10 }));
+  const names = new Set(
+    deploy
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('name: '))
+      .map((line) => line.slice('name: '.length))
+  );
+  for (const name of retryableJobs) {
+    if (!names.has(name)) {
+      violations.push(`the retried job «${name}» is not a name: of deploy.yml`);
+    }
+  }
+  return violations;
+}
+
+/**
+ * FC 104 T2.5: one file never writes an address into `--resolve`, and never skips the TLS check:
+ * a workflow's curl command, or a quoted argument of a script (comments may name the flags).
+ */
+function originFileViolations(path: string, text: string): string[] {
+  const violations: string[] = [];
+  if (/apiv1\.yekora\.mx:443:\d/.test(text)) {
+    violations.push(
+      `${path} writes an address into --resolve; it must come from APIV1_ORIGIN_IP`
+    );
+  }
+  const skips = path.endsWith('.yml')
+    ? codeOf(text.split(/\r?\n/)).some((line) =>
+        /\bcurl\b.*\s(?:-k|--insecure)(?:\s|$)/.test(line)
+      )
+    : /['"](?:-k|--insecure)['"]/.test(text);
+  if (skips) violations.push(`${path} skips the TLS check (-k or --insecure)`);
+  return violations;
+}
+
+/**
+ * FC 104 T2.5 (A08 · A09): the origin's address comes only from the APIV1_ORIGIN_IP secret,
+ * through `env:`, and only in the three jobs that reach apiv1.yekora.mx; no file writes an address
+ * into `--resolve`, and no curl skips the certificate (`-k`, `--insecure`): a workflow's curl
+ * command, or a quoted argument of a script. Tests stay out of `files`.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @param files - Path and text of every workflow and of the code under scripts/ and lib/.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function originSecretViolations(
+  deploy: string,
+  files: ReadonlyMap<string, string>
+): string[] {
+  const violations: string[] = [];
+  const secretLine = 'APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}';
+  for (const [job, block] of jobBlocks(deploy)) {
+    const uses = codeOf(block).filter((line) =>
+      line.includes('secrets.APIV1_ORIGIN_IP')
+    );
+    if (uses.length > 0 && !MARKER_JOBS.includes(job)) {
+      violations.push(`the ${job} job must not receive APIV1_ORIGIN_IP`);
+    }
+    if (uses.some((line) => line.trim() !== secretLine)) {
+      violations.push(
+        `the ${job} job must pass APIV1_ORIGIN_IP only as ${secretLine}`
+      );
+    }
+  }
+  for (const job of MARKER_JOBS) {
+    const block = codeOf(jobBlocks(deploy).get(job) ?? []);
+    if (!block.some((line) => line.trim() === secretLine)) {
+      violations.push(
+        `the ${job} job must take the origin road (${secretLine})`
+      );
+    }
+  }
+  for (const [path, text] of files) {
+    violations.push(...originFileViolations(path, text));
+  }
+  return violations;
+}
+
 /**
  * FC 038 T2.0: the expiry watch of SECURITY_AUTOFIX_TOKEN is a job of its own that runs on every
  * daily run (`if: always()`, no `needs`), so an audit at zero cannot skip it.

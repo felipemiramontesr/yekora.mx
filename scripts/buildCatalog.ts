@@ -10,7 +10,9 @@
  * partial catalog. FC 104 T2.2: only when the attempts ran out on the network
  * (`CATALOG_NET_EXHAUSTED`) it also leaves `$RUNNER_TEMP/apiv1-failure.json`, so the companion
  * workflow may re-run the job on another runner; a 4xx, a payload outside the contract or a
- * forbidden origin never does. CLI: `bun scripts/buildCatalog.ts` (run by `bun run build`).
+ * forbidden origin never does. FC 104 F1 (T1.3): reading apiv1.yekora.mx, the requests take the
+ * origin road when the `APIV1_ORIGIN_IP` secret allows it, and the CDN otherwise.
+ * CLI: `bun scripts/buildCatalog.ts` (run by `bun run build`).
  *
  * @module
  */
@@ -31,6 +33,7 @@ import {
   type CatalogSnapshot,
 } from '@/lib/catalog/snapshot';
 import { writeNetFailure } from './lib/apiHealthPoll';
+import { originFetch } from './lib/originFetch';
 
 const api = process.env.CATALOG_API_URL;
 const fixture = process.env.CATALOG_FIXTURE;
@@ -58,12 +61,27 @@ async function readSnapshot(): Promise<{
     const retry: RetryOptions = {
       onWait: (line) => console.log(`[WAIT] catalog snapshot: ${line}`),
     };
-    await warmCatalogApi(api, fetch, retry);
+    // FC 104 T1.3: the origin road for apiv1.yekora.mx; any other API (a local one) is fetched.
+    const roads = new Map<string, number>();
+    const read = originFetch({
+      originIp: process.env.APIV1_ORIGIN_IP,
+      maxSeconds: 15,
+      onRoute: (code, detail) => {
+        roads.set(code, (roads.get(code) ?? 0) + 1);
+        if (code === 'FALLBACK_TO_CDN')
+          console.log(`[ORIGIN] ${code} ${detail}`);
+      },
+    });
+    await warmCatalogApi(api, read, retry);
     const [es, en] = await Promise.all([
-      fetchCatalog(api, 'es-MX', fetch, retry),
-      fetchCatalog(api, 'en', fetch, retry),
+      fetchCatalog(api, 'es-MX', read, retry),
+      fetchCatalog(api, 'en', read, retry),
     ]);
-    return { snapshot: snapshotFrom(es, en), source: `API ${api}` };
+    const summary = [...roads].map(([code, n]) => `${code}=${n}`).join(' ');
+    return {
+      snapshot: snapshotFrom(es, en),
+      source: `API ${api} (${summary || 'fetch'})`,
+    };
   }
   return { snapshot: EMPTY_SNAPSHOT, source: 'empty (no CATALOG_API_URL)' };
 }
