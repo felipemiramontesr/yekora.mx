@@ -100712,6 +100712,9 @@ var mailTemplatePreviewSchema = external_exports.object({
 var mailTemplateSavedSchema = external_exports.object({
   template: mailTemplateSchema
 });
+var testMailQueuedSchema = external_exports.object({
+  code: external_exports.literal("TEST_MAIL_QUEUED")
+});
 
 // ../../lib/account/posTypes.ts
 var CENTS_MAX = 1e8;
@@ -104778,6 +104781,21 @@ var ROUTE_CONTRACTS = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/mail/templates/:event_type/:locale/test-send",
+    summary: "Queues a test of one mail, any of the 25 kinds, to the asker\u2019s own address and no one else: five an hour (FC 102 T1.3)",
+    permission: "mail:templates",
+    request: { params: mailTemplateParams, headers: mutationHeaders },
+    responses: {
+      202: testMailQueuedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      429: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -120164,6 +120182,18 @@ async function renderMailParts(db, keys, event, now, overrides) {
 async function renderMail(db, keys, event, now, overrides) {
   return (await renderMailParts(db, keys, event, now, overrides)).message;
 }
+var TEST_PREFIX = {
+  "es-MX": "[PRUEBA] ",
+  en: "[TEST] "
+};
+async function testMessageOf(db, sample, test) {
+  return {
+    to: await emailOf(db, test.userId),
+    subject: `${TEST_PREFIX[test.locale]}${sample.subject}`,
+    text: sample.text,
+    html: sample.html
+  };
+}
 function campaignMessage(keys, mail, now) {
   return campaignParts(keys, mail, now).message;
 }
@@ -120621,6 +120651,26 @@ async function resetMailTemplate(tx, eventType, locale, actor) {
   }
   return templateOf(key.kind, key.locale, void 0);
 }
+var TEST_MAIL_PER_HOUR = 5;
+async function testSendMailTemplate(tx, eventType, locale, userId) {
+  const key = keyOf3(eventType, locale);
+  if (key === null) return "TEMPLATE_NOT_FOUND";
+  await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
+  const [row5] = await tx.query(
+    "SELECT COUNT(*) AS sent FROM outbox_events WHERE event_type = 'MAIL_TEMPLATE_TEST' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.userId')) = ? AND created_at >= NOW() - INTERVAL 1 HOUR",
+    [userId]
+  );
+  if (Number(row5?.sent ?? 0) >= TEST_MAIL_PER_HOUR) {
+    return "TEST_MAIL_RATE_LIMITED";
+  }
+  await enqueueMail(tx, {
+    type: "MAIL_TEMPLATE_TEST",
+    kind: key.kind,
+    locale: key.locale,
+    userId
+  });
+  return "TEST_MAIL_QUEUED";
+}
 
 // src/routes/adminMailTemplates.ts
 var REFUSALS14 = {
@@ -120633,6 +120683,10 @@ var REFUSALS14 = {
   TEMPLATE_TOKENS_INVALID: {
     status: 400,
     title: "Use only the tokens of this mail, and every required one"
+  },
+  TEST_MAIL_RATE_LIMITED: {
+    status: 429,
+    title: "Five tests an hour at most"
   }
 };
 function pairOf(request2) {
@@ -120645,11 +120699,12 @@ function keyOf4(request2, reply) {
   refuse(reply, 400, "Idempotency-Key required", key.code);
   return null;
 }
+function refusalOf9(code2) {
+  const { status: status2, title } = REFUSALS14[code2];
+  return { status: status2, body: problem(status2, title, code2) };
+}
 function answerOf4(outcome) {
-  if (typeof outcome === "string") {
-    const { status: status2, title } = REFUSALS14[outcome];
-    return { status: status2, body: problem(status2, title, outcome) };
-  }
+  if (typeof outcome === "string") return refusalOf9(outcome);
   return {
     status: 200,
     body: mailTemplateSavedSchema.parse({ template: outcome })
@@ -120716,6 +120771,28 @@ function registerMailTemplateRoutes(app, deps) {
           })
         )
       );
+    }
+  );
+  app.post(
+    "/v1/admin/mail/templates/:event_type/:locale/test-send",
+    async (request2, reply) => {
+      const key = keyOf4(request2, reply);
+      if (key === null) return reply;
+      const { eventType, locale } = pairOf(request2);
+      return runOnce(deps, request2, reply, key, async (tx, userId) => {
+        const outcome = await testSendMailTemplate(
+          tx,
+          eventType,
+          locale,
+          userId
+        );
+        if (outcome !== "TEST_MAIL_QUEUED") return refusalOf9(outcome);
+        request2.outboxQueued = true;
+        return {
+          status: 202,
+          body: testMailQueuedSchema.parse({ code: outcome })
+        };
+      });
     }
   );
 }
@@ -134826,6 +134903,16 @@ function createOutboxDispatcher(deps) {
         type: row5.event_type,
         ...JSON.parse(row5.payload)
       };
+      if (event.type === "MAIL_TEMPLATE_TEST") {
+        const stored = await readStoredOverrides(db, event.kind, deps.log);
+        const sample = await renderSample(
+          event.kind,
+          event.locale,
+          stored[event.locale]
+        );
+        await deps.send(await testMessageOf(db, sample.message, event));
+        return;
+      }
       const overrides = await readStoredOverrides(db, event.type, deps.log);
       await deps.send(await renderMail(db, deps, event, deps.now(), overrides));
       return;
@@ -136057,7 +136144,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "51cdc0aef8396bf2a54407dd4cae9aa926566b8e" : void 0;
+var sha = true ? "87283ffd62c6a2b5e633f3f42375a5d155fdc206" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
