@@ -1,6 +1,14 @@
 'use client';
 
-import { type ReactNode, useLayoutEffect, useRef } from 'react';
+import { Search, X } from 'lucide-react';
+import {
+  isValidElement,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from 'react';
+import { Button } from './Button';
 
 /** A column of a {@link DataTable}: its heading, and whether it holds figures. */
 interface DataColumn {
@@ -17,7 +25,15 @@ interface DataColumn {
  * - `group`, the heading of the rows that follow it, until the next group.
  */
 type DataRow =
-  | { key: number | string; cells: ReactNode[] }
+  | {
+      key: number | string;
+      cells: ReactNode[];
+      /**
+       * Words the row shows that its cells do not spell out as text (a translated state drawn by
+       * a component, the value of a control), for the search of the table (FC 105 T2.3).
+       */
+      searchText?: string;
+    }
   | { key: number | string; span: ReactNode }
   | { key: number | string; group: ReactNode };
 
@@ -25,7 +41,7 @@ type DataRow =
 const STACK = {
   sm: {
     frame:
-      'sm:overflow-clip sm:rounded-xl sm:border sm:border-petroleo/15 sm:bg-white/70',
+      'w-full sm:overflow-clip sm:rounded-xl sm:border sm:border-petroleo/15 sm:bg-white/70',
     table: 'block w-full text-left text-sm sm:table',
     head: 'hidden sm:table-header-group',
     body: 'flex flex-col gap-3 sm:table-row-group',
@@ -40,7 +56,7 @@ const STACK = {
   },
   lg: {
     frame:
-      'lg:overflow-clip lg:rounded-xl lg:border lg:border-petroleo/15 lg:bg-white/70',
+      'w-full lg:overflow-clip lg:rounded-xl lg:border lg:border-petroleo/15 lg:bg-white/70',
     table: 'block w-full text-left text-sm lg:table',
     head: 'hidden lg:table-header-group',
     body: 'flex flex-col gap-3 lg:table-row-group',
@@ -57,16 +73,20 @@ const STACK = {
 
 /** The words of a heading cell. */
 const HEADING_TEXT =
-  'px-3 py-2.5 text-xs font-semibold tracking-wide text-petroleo/80 uppercase';
+  'px-3 py-2.5 text-xs font-semibold tracking-wide uppercase';
 
 /**
- * The heading cells of each layout. A matrix pins its first column over the cells that scroll
- * under it, so its headings are opaque.
+ * The heading cells (FC 105 T2.2): petroleo with marfil words (10.6:1), the colors of the store,
+ * opaque in both layouts so the pinned first column of a matrix never shows what scrolls under it.
  */
-const HEADING = {
-  cards: `${HEADING_TEXT} bg-petroleo/5`,
-  matrix: `${HEADING_TEXT} border-b border-petroleo/15 bg-white`,
-} as const;
+const HEADING = `${HEADING_TEXT} bg-petroleo text-marfil`;
+
+/** The heading of a group of rows: marfil with petroleo words, opaque, apart from the column headings. */
+const GROUP = `${HEADING_TEXT} bg-marfil text-petroleo`;
+
+/** The first column of a matrix stays in place: its heading over petroleo, its cells over white. */
+const PIN_HEADER = 'sticky left-0 z-20 bg-petroleo';
+const PIN_BODY = 'sticky left-0 z-10 bg-white';
 
 /** Props of {@link DataTable} shared by both layouts. */
 interface DataTableProps {
@@ -86,6 +106,32 @@ interface DataTableProps {
   busy?: boolean;
   /** Keeps the headings in sight below the store's header while a long table scrolls. */
   stickyHeader?: boolean;
+  /** The search box above the table (FC 105 T2.3); see {@link TableSearch}. */
+  search?: TableSearch;
+}
+
+/**
+ * The search box of a table (FC 105 T2.3): it finds any value the table shows.
+ * - `local`: the list is whole in the browser, so the table keeps the rows where any cell (or
+ *   the row's `searchText`) holds the words, without case or accents;
+ * - `server`: the list pages by cursor, so the console asks the API with `q` and passes the rows
+ *   it answered; filtering one page in memory would hide what is on the others.
+ */
+interface TableSearch {
+  /** Where the rows are searched. */
+  mode: 'local' | 'server';
+  /** What the box holds. */
+  value: string;
+  /** Takes what the person types. */
+  onChange: (value: string) => void;
+  /** The visible name of the box. */
+  label: string;
+  /** A hint inside the box, e.g. what it can find. */
+  placeholder?: string;
+  /** The name of the button that empties the box. */
+  clearLabel: string;
+  /** What the table says when nothing holds the words. */
+  noMatches: string;
 }
 
 /** Props of the layout of cards: each row becomes a card where its columns do not fit. */
@@ -107,6 +153,91 @@ interface MatrixProps extends DataTableProps {
 /** A column as an object. */
 function columnOf(column: string | DataColumn): DataColumn {
   return typeof column === 'string' ? { label: column } : column;
+}
+
+/** What a node shows as text: its words, its numbers and those of the elements inside it. */
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(' ');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return textOf(node.props.children);
+  }
+  return '';
+}
+
+/** A text without case and without accents, so «martinez» finds «Martínez». */
+function fold(text: string): string {
+  return text
+    .normalize('NFD')
+    .replaceAll(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('es-MX');
+}
+
+/**
+ * The rows that hold the words (FC 105 T2.3, local search): a row of cells when any of them, or its
+ * `searchText`, holds them; a group heading while one of its rows does; an edit in place always,
+ * as the person is working in it.
+ */
+function matchingRows(rows: readonly DataRow[], words: string): DataRow[] {
+  const wanted = fold(words);
+  const kept: DataRow[] = [];
+  let group: DataRow | null = null;
+  for (const row of rows) {
+    if ('group' in row) {
+      group = row;
+      continue;
+    }
+    const holds =
+      'span' in row ||
+      fold(`${textOf(row.cells)} ${row.searchText ?? ''}`).includes(wanted);
+    if (!holds) continue;
+    if (group !== null) kept.push(group);
+    group = null;
+    kept.push(row);
+  }
+  return kept;
+}
+
+/**
+ * The search box of a table: a named search region with its field and, while it holds words, a
+ * button that empties it.
+ *
+ * @param search - See {@link TableSearch}.
+ */
+function SearchBox({ search }: Readonly<{ search: TableSearch }>) {
+  const id = useId();
+  return (
+    <search className="flex w-full items-end gap-2">
+      <div className="flex w-full flex-col gap-1">
+        <label htmlFor={id} className="font-semibold">
+          {search.label}
+        </label>
+        <div className="relative flex items-center">
+          <Search
+            aria-hidden="true"
+            size={18}
+            className="pointer-events-none absolute left-3 text-petroleo/70"
+          />
+          <input
+            id={id}
+            type="search"
+            value={search.value}
+            placeholder={search.placeholder}
+            onChange={(event) => search.onChange(event.target.value)}
+            className="min-h-11 w-full rounded-lg border border-petroleo/30 bg-white pr-3 pl-10"
+          />
+        </div>
+      </div>
+      {search.value !== '' && (
+        <Button
+          variant="ghost"
+          icon={X}
+          aria-label={search.clearLabel}
+          onClick={() => search.onChange('')}
+        />
+      )}
+    </search>
+  );
 }
 
 /** The rows cut into the bodies of the table: a group heading opens a new one. */
@@ -173,12 +304,45 @@ function ScrollRegion({
  * @param props - See {@link CardsProps} and {@link MatrixProps}.
  */
 export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
+  const { search, empty } = props;
+  const words = search?.value.trim() ?? '';
+  // A list with nothing in it at all says so; there is nothing to search yet.
+  if (props.rows.length === 0 && words === '' && empty !== undefined) {
+    return <>{empty}</>;
+  }
+  const rows =
+    search?.mode === 'local' && words !== ''
+      ? matchingRows(props.rows, words)
+      : props.rows;
+  const found = rows.some((row) => !('group' in row));
+  const table =
+    found || words === '' ? (
+      <TableBody {...props} rows={rows} />
+    ) : (
+      <p role="status" className="text-petroleo/80">
+        {search?.noMatches}
+      </p>
+    );
+  if (search === undefined) return table;
+  return (
+    <div className="flex w-full flex-col gap-3">
+      <SearchBox search={search} />
+      {table}
+    </div>
+  );
+}
+
+/**
+ * The table itself, with the rows the search kept.
+ *
+ * @param props - See {@link CardsProps} and {@link MatrixProps}.
+ */
+function TableBody(props: Readonly<CardsProps | MatrixProps>) {
   const {
     caption,
     captionVisible = false,
     rows,
     rowHeader = false,
-    empty,
     busy = false,
     stickyHeader = false,
   } = props;
@@ -189,12 +353,11 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
     seen.set(column.label, count + 1);
     return { ...column, id: `${column.label}#${count}` };
   });
-  if (rows.length === 0 && empty !== undefined) return <>{empty}</>;
   const matrix = props.responsive === 'matrix';
   const stack = STACK[props.stackBelow ?? 'sm'];
-  const heading = HEADING[matrix ? 'matrix' : 'cards'];
   const sticky = stickyHeader ? 'sticky top-[60px] z-10' : '';
-  const pin = matrix ? 'sticky left-0 z-10 bg-white' : '';
+  const pin = matrix ? PIN_BODY : '';
+  const pinHeader = matrix ? PIN_HEADER : '';
 
   /** The classes of a value cell: its layout, its alignment and, first in a matrix, its pin. */
   const cellClass = (index: number, align: DataColumn['align']) => {
@@ -249,7 +412,7 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
           <th
             scope="rowgroup"
             colSpan={columns.length}
-            className={`${heading} ${matrix ? pin : stack.groupCell} text-left`}
+            className={`${GROUP} ${matrix ? 'sticky left-0 z-10' : stack.groupCell} text-left`}
           >
             {row.group}
           </th>
@@ -291,12 +454,12 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
         <tr>
           {columns.map((column, index) =>
             column.label === '' ? (
-              <td key={column.id} className={`${heading} ${sticky}`} />
+              <td key={column.id} className={`${HEADING} ${sticky}`} />
             ) : (
               <th
                 key={column.id}
                 scope="col"
-                className={`${heading} ${sticky} ${index === 0 ? pin : ''} ${column.align === 'end' ? 'text-right' : ''}`}
+                className={`${HEADING} ${sticky} ${index === 0 ? pinHeader : ''} ${column.align === 'end' ? 'text-right' : ''}`}
               >
                 {column.label}
               </th>

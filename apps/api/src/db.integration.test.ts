@@ -4068,6 +4068,23 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
       cursor: null,
     });
     expect(stock.items).toMatchObject([{ stock: 7, reservedStock: 5 }]);
+    // FC 105 T1.1 on real SQL: `_` and `%` are letters, never wildcards (ESCAPE '\\').
+    for (const q of ['ITEST_KARDEX', 'ITEST%KARDEX']) {
+      const literal = await listStock(db, {
+        q,
+        lowStockOnly: false,
+        limit: 50,
+        cursor: null,
+      });
+      expect(literal.items).toEqual([]);
+    }
+    const blank = await listStock(db, {
+      q: '   ',
+      lowStockOnly: true,
+      limit: 50,
+      cursor: null,
+    });
+    expect(blank.items.length).toBeGreaterThanOrEqual(stock.items.length);
   });
 
   it('squares a stock that moved without a row, once (migration 024, T2.9)', async () => {

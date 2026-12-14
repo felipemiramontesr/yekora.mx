@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
 /**
- * FC 103 F1 evidence (T2.3): the one table of the store, as cards and as a matrix.
+ * FC 103 F1 evidence (T2.3): the one table of the store, as cards and as a matrix. FC 105 F0
+ * (T2.2, T2.3): the whole width of its section, petroleo headings with marfil words, the pinned
+ * first column of a matrix apart from its heading, and a search box that finds any value shown.
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
 
@@ -200,5 +210,160 @@ describe('DataTable · matrix', () => {
     view.rerender(<span />);
     expect(disconnect).toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+});
+
+describe('DataTable · the colors and width of the store (FC 105 T2.2)', () => {
+  it('fills its section, with petroleo headings and marfil words', () => {
+    const { container } = render(
+      <DataTable caption="Marcas" columns={[...COLUMNS, '']} rows={ROWS} />
+    );
+    expect((container.firstElementChild as HTMLElement).className).toContain(
+      'w-full'
+    );
+    const heading = screen.getByRole('columnheader', { name: 'Marca' });
+    expect(heading.className).toContain('bg-petroleo text-marfil');
+    const blank = container.querySelector('thead td') as HTMLElement;
+    expect(blank.className).toContain('bg-petroleo');
+  });
+
+  it('pins the first column of a matrix: its heading over petroleo, its cells over white, its groups opaque', () => {
+    render(
+      <DataTable
+        responsive="matrix"
+        regionLabel="Matriz"
+        caption="Matriz"
+        rowHeader
+        columns={['Permiso', 'Dueño']}
+        rows={[
+          { key: 'g', group: 'Pedidos' },
+          { key: 'p', cells: ['Ver pedidos', 'Sí'] },
+        ]}
+      />
+    );
+    const head = screen.getByRole('columnheader', { name: 'Permiso' });
+    expect(head.className).toContain('sticky left-0 z-20 bg-petroleo');
+    const cell = screen.getByRole('rowheader', { name: 'Ver pedidos' });
+    expect(cell.className).toContain('sticky left-0 z-10 bg-white');
+    const group = screen.getByRole('rowheader', { name: 'Pedidos' });
+    expect(group.className).toContain('bg-marfil text-petroleo');
+  });
+});
+
+/** A table with its own search box, as a console holds it. */
+function Searchable({
+  mode = 'local',
+  rows = ROWS,
+  onChange,
+}: Readonly<{
+  mode?: 'local' | 'server';
+  rows?: Parameters<typeof DataTable>[0]['rows'];
+  onChange?: (value: string) => void;
+}>) {
+  const [value, setValue] = useState('');
+  return (
+    <DataTable
+      caption="Marcas"
+      columns={COLUMNS}
+      rows={rows}
+      empty={<p>Sin marcas</p>}
+      search={{
+        mode,
+        value,
+        onChange: (next) => {
+          setValue(next);
+          onChange?.(next);
+        },
+        label: 'Buscar en marcas',
+        placeholder: 'Nombre, estado o total',
+        clearLabel: 'Borrar la búsqueda',
+        noMatches: 'Ninguna marca coincide.',
+      }}
+    />
+  );
+}
+
+const box = () => screen.getByRole('searchbox', { name: 'Buscar en marcas' });
+const type = (value: string) => fireEvent.change(box(), { target: { value } });
+const shownBrands = () =>
+  screen
+    .queryAllByRole('row')
+    .slice(1)
+    .map((row) => row.querySelector('td, th')?.textContent);
+
+describe('DataTable · search (FC 105 T2.3)', () => {
+  it('finds any cell of a row, without case or accents, and empties again', () => {
+    render(<Searchable />);
+    expect(box().getAttribute('placeholder')).toBe('Nombre, estado o total');
+    type('RETIRADO');
+    expect(shownBrands()).toEqual(['Gamesa']);
+    type('1,850');
+    expect(shownBrands()).toEqual(['Sabritas']);
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar la búsqueda' }));
+    expect(shownBrands()).toEqual(['Sabritas', 'Gamesa']);
+    expect(
+      screen.queryByRole('button', { name: 'Borrar la búsqueda' })
+    ).toBeNull();
+  });
+
+  it('reads the words inside elements and a row’s own search text', () => {
+    render(
+      <Searchable
+        rows={[
+          {
+            key: 'a',
+            cells: [<strong key="n">Mochila Nevado</strong>, 'Activo', 1],
+            searchText: 'Enviado',
+          },
+          { key: 'b', cells: ['Casa', null, 2] },
+        ]}
+      />
+    );
+    type('nevado');
+    expect(shownBrands()).toEqual(['Mochila Nevado']);
+    type('enviado');
+    expect(shownBrands()).toEqual(['Mochila Nevado']);
+  });
+
+  it('keeps a group while one of its rows matches, and an edit in place always', () => {
+    render(
+      <Searchable
+        rows={[
+          { key: 'g1', group: 'Norte' },
+          { key: 'a', cells: ['Sabritas', 'Activo', 1] },
+          { key: 'g2', group: 'Sur' },
+          { key: 'b', cells: ['Gamesa', 'Activo', 2] },
+          { key: 'e', span: 'Editando Gamesa' },
+        ]}
+      />
+    );
+    type('gamesa');
+    expect(screen.queryByText('Norte')).toBeNull();
+    expect(screen.getByText('Sur')).toBeTruthy();
+    expect(screen.getByText('Editando Gamesa')).toBeTruthy();
+  });
+
+  it('says when nothing holds the words, and keeps the box to change them', () => {
+    render(<Searchable />);
+    type('zzz');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Ninguna marca coincide.'
+    );
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(box()).toBeTruthy();
+  });
+
+  it('leaves the rows of a list searched by the API as they came, and hands it the words', () => {
+    const onChange = vi.fn();
+    render(<Searchable mode="server" onChange={onChange} />);
+    type('zzz');
+    expect(onChange).toHaveBeenCalledWith('zzz');
+    expect(shownBrands()).toEqual(['Sabritas', 'Gamesa']);
+  });
+
+  it('says an empty list is empty, with nothing to search yet', () => {
+    render(<Searchable rows={[]} />);
+    expect(screen.getByText('Sin marcas')).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 });

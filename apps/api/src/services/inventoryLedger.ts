@@ -21,6 +21,7 @@ import {
   type StockRow,
 } from '../../../../lib/account/inventoryTypes';
 import { pageOf } from '../lib/keyset';
+import { judgeSearch } from '../lib/likePattern';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
 import { notifyStockAlertsIfRestocked } from './engagement';
@@ -213,14 +214,14 @@ export async function recordManualMovement(
   };
 }
 
-/** A character `LIKE` reads as a wildcard or an escape. */
-const LIKE_SPECIAL = /[\\%_]/g;
-/** The backslash that makes the matched character plain text. */
-const ESCAPED = String.raw`\$&`;
-
-/** The `LIKE` pattern that finds `text` anywhere, with its wildcards taken literally. */
-const contains = (text: string | undefined) =>
-  text === undefined ? null : `%${text.replace(LIKE_SPECIAL, ESCAPED)}%`;
+/**
+ * The `LIKE` pattern of a search of the stock (FC 105 T1.1), or null when there is nothing to look
+ * for: the shared gate of every paginated list, so a blank search reads the whole list.
+ */
+function contains(text: string | undefined): string | null {
+  const verdict = judgeSearch(text);
+  return verdict.code === 'QUERY_FILTERED_KEYSET' ? verdict.pattern : null;
+}
 
 /**
  * One page of the stock of every product, active or retired, by Spanish name.
@@ -250,7 +251,7 @@ export async function listStock(
     reserved_stock: number;
     is_active: number;
   }>(
-    'SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? OR p.name_es LIKE ? OR p.name_en LIKE ?) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?',
+    "SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\\\' OR p.name_es LIKE ? ESCAPE '\\\\' OR p.name_en LIKE ? ESCAPE '\\\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
     [
       like,
       like,

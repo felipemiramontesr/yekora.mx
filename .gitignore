@@ -10,6 +10,8 @@ apps/api/dist/
 
 # catalog snapshot (FC 008): written by scripts/buildCatalog.ts before each build
 .catalog/
+# FC 105 F0: the index of thumbnails, written by scripts/buildCatalog.ts from the same snapshot
+/public/catalog/
 
 # env / secrets
 .env

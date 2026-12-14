@@ -11,13 +11,15 @@
  * (`CATALOG_NET_EXHAUSTED`) it also leaves `$RUNNER_TEMP/apiv1-failure.json`, so the companion
  * workflow may re-run the job on another runner; a 4xx, a payload outside the contract or a
  * forbidden origin never does. FC 104 F1 (T1.3): reading apiv1.yekora.mx, the requests take the
- * origin road when the `APIV1_ORIGIN_IP` secret allows it, and the CDN otherwise.
+ * origin road when the `APIV1_ORIGIN_IP` secret allows it, and the CDN otherwise. FC 105 F0
+ * (T1.2): from the same snapshot it writes the index of thumbnails, `public/catalog/thumbs.json`,
+ * which the site serves so any screen can show a product's photo without asking the API.
  * CLI: `bun scripts/buildCatalog.ts` (run by `bun run build`).
  *
  * @module
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   CatalogNetExhausted,
   fetchCatalog,
@@ -32,8 +34,12 @@ import {
   snapshotFrom,
   type CatalogSnapshot,
 } from '@/lib/catalog/snapshot';
+import { buildThumbIndex, THUMBS_URL } from '@/lib/catalog/thumbIndex';
 import { writeNetFailure } from './lib/apiHealthPoll';
 import { originFetch } from './lib/originFetch';
+
+/** Where the index of thumbnails is written: `public/` is copied to the site as it is. */
+const THUMBS_FILE = join('public', THUMBS_URL);
 
 const api = process.env.CATALOG_API_URL;
 const fixture = process.env.CATALOG_FIXTURE;
@@ -110,6 +116,8 @@ if (import.meta.main) {
     const { snapshot, source } = await readSnapshot();
     mkdirSync(dirname(SNAPSHOT_FILE), { recursive: true });
     writeFileSync(SNAPSHOT_FILE, JSON.stringify(snapshot));
+    mkdirSync(dirname(THUMBS_FILE), { recursive: true });
+    writeFileSync(THUMBS_FILE, JSON.stringify(buildThumbIndex(snapshot)));
     console.log(
       `[OK] catalog snapshot: ${snapshot.products['es-MX'].length} product(s) · FIX ${snapshot.exchangeRate?.date ?? 'none'} · ${source}`
     );

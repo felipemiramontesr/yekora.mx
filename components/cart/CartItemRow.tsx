@@ -7,6 +7,7 @@ import type { CartLine, CartQuote } from '@/lib/cart/cartTypes';
 import { MAX_QUANTITY } from '@/lib/cart/cartTypes';
 import { getCartStore } from '@/lib/cart/cartStore';
 import { pluralRules } from '@/lib/i18n/intlCache';
+import { ProductThumb } from '../catalog/ProductThumb';
 
 type QuotedItem = CartQuote['items'][number];
 
@@ -44,7 +45,8 @@ const STEP =
 /**
  * One cart line: name, unit price, quantity controls, line total (from the quote), and what to
  * do when it cannot be bought (unavailable, out of stock, or fewer units left, with a one-click
- * adjustment). Every control is at least 44 px and named after the product.
+ * adjustment). Every control is at least 44 px and named after the product. FC 105: the line
+ * shows the product's thumbnail beside its name, from the index of the published catalog.
  */
 export function CartItemRow({
   locale,
@@ -60,15 +62,18 @@ export function CartItemRow({
   return (
     <li className="flex flex-col gap-3 border-b border-petroleo/15 py-4">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="font-semibold">{name}</p>
-          {quoted?.unitPriceMxnCents != null && (
-            <p className="text-sm text-petroleo/80">
-              {fill(messages.each, {
-                price: formatMoney(quoted.unitPriceMxnCents, 'MXN', locale),
-              })}
-            </p>
-          )}
+        <div className="flex items-start gap-3">
+          <ProductThumb sku={line.sku} size="md" />
+          <div>
+            <p className="font-semibold">{name}</p>
+            {quoted?.unitPriceMxnCents != null && (
+              <p className="text-sm text-petroleo/80">
+                {fill(messages.each, {
+                  price: formatMoney(quoted.unitPriceMxnCents, 'MXN', locale),
+                })}
+              </p>
+            )}
+          </div>
         </div>
         {quoted?.purchasable && quoted.lineTotalMxnCents != null && (
           <p className="font-semibold">
