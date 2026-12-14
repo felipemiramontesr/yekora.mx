@@ -18,11 +18,11 @@ import type { Db } from './db';
 import type { MailLocale } from './emailTemplate';
 import {
   campaignParts,
+  type DeliveredEvent,
   type MailWordsOverride,
   type RenderedMail,
   renderMailParts,
 } from './mailRender';
-import type { MailEvent } from './outbox';
 
 /** The closed catalog of the mail the API sends (FC 100 T2.5): 24 outbox events and campaigns. */
 export const MAIL_KINDS = [
@@ -209,7 +209,7 @@ function sealed(subject: string, value: string): string {
 function eventOf(
   kind: Exclude<MailKind, 'CAMPAIGN_EMAIL'>,
   locale: MailLocale
-): MailEvent {
+): DeliveredEvent {
   const account = { userId: USER, locale };
   const order = { orderId: 123, locale };
   switch (kind) {

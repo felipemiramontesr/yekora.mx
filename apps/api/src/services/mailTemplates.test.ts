@@ -5,7 +5,11 @@ import {
   previewMailTemplate,
   resetMailTemplate,
   saveMailTemplate,
+  testSendMailTemplate,
 } from './mailTemplates';
+
+/** T1.3: the tests one person may queue in an hour. */
+const TEST_MAIL_PER_HOUR = 5;
 import { MAIL_KINDS } from './mailSamples';
 
 /** A database whose `mail_templates` holds `rows`. */
@@ -317,5 +321,78 @@ describe('previewMailTemplate · T1.4', () => {
   ])('the gate on %s gives %s', async (kind, body, code) => {
     const preview = await previewMailTemplate(kind, 'en', body);
     expect(typeof preview === 'string' ? preview : 'TEMPLATE_VALID').toBe(code);
+  });
+});
+
+/** A transaction where the asker already queued `sent` tests this hour. */
+function txSent(sent: number | string) {
+  const query = vi.fn<(sql: string, params?: unknown[]) => Promise<unknown[]>>(
+    async (sql) => (sql.startsWith('SELECT COUNT(*)') ? [{ sent }] : [])
+  );
+  return { tx: { query } as unknown as TxQuery, query };
+}
+
+/** The tests a transaction queued. */
+const queued = (query: ReturnType<typeof txSent>['query']) =>
+  query.mock.calls
+    .filter(([sql]) => String(sql).startsWith('INSERT INTO outbox_events'))
+    .map(([, params]) => params as unknown[]);
+
+describe('testSendMailTemplate · T1.3 (P, L)', () => {
+  it('P ∧ L: queues the envelope to the asker alone, after locking the asker', async () => {
+    const { tx, query } = txSent(TEST_MAIL_PER_HOUR - 1);
+    expect(await testSendMailTemplate(tx, 'TOTP_ENABLED', 'en', 'user-1')).toBe(
+      'TEST_MAIL_QUEUED'
+    );
+    const [lock, count] = query.mock.calls;
+    expect(lock).toEqual([
+      'SELECT id FROM users WHERE id = ? FOR UPDATE',
+      ['user-1'],
+    ]);
+    expect(count?.[0]).toContain("event_type = 'MAIL_TEMPLATE_TEST'");
+    expect(count?.[0]).toContain('INTERVAL 1 HOUR');
+    expect(count?.[1]).toEqual(['user-1']);
+    expect(queued(query)).toEqual([
+      [
+        'MAIL_TEMPLATE_TEST',
+        JSON.stringify({
+          kind: 'TOTP_ENABLED',
+          locale: 'en',
+          userId: 'user-1',
+        }),
+      ],
+    ]);
+  });
+
+  it('P ∧ ¬L: the fifth test of the hour is the last, and the count may come as text', async () => {
+    for (const sent of [TEST_MAIL_PER_HOUR, '9']) {
+      const { tx, query } = txSent(sent);
+      expect(
+        await testSendMailTemplate(tx, 'ORDER_CONFIRMED', 'es-MX', 'user-1')
+      ).toBe('TEST_MAIL_RATE_LIMITED');
+      expect(queued(query)).toEqual([]);
+    }
+  });
+
+  it('counts nothing as none', async () => {
+    const query = vi.fn(async () => []);
+    const tx = { query } as unknown as TxQuery;
+    expect(
+      await testSendMailTemplate(tx, 'ORDER_CONFIRMED', 'es-MX', 'user-1')
+    ).toBe('TEST_MAIL_QUEUED');
+  });
+
+  it('¬P, with L or not: an unknown kind or language is refused before anything is read', async () => {
+    for (const [kind, locale] of [
+      ['NOPE', 'en'],
+      ['ORDER_CONFIRMED', 'fr'],
+      ['NOPE', 'fr'],
+    ] as const) {
+      const { tx, query } = txSent(TEST_MAIL_PER_HOUR);
+      expect(await testSendMailTemplate(tx, kind, locale, 'user-1')).toBe(
+        'TEMPLATE_NOT_FOUND'
+      );
+      expect(query).not.toHaveBeenCalled();
+    }
   });
 });

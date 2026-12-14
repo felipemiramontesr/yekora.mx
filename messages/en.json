@@ -3652,6 +3652,13 @@
           "TEMPLATE_LOCKED": "This mail cannot be edited.",
           "generic": "We could not finish. Check your connection and try again."
         }
+      },
+      "testSend": {
+        "button": "Send me a test",
+        "hint": "It goes only to your own e-mail, with “[TEST]” in the subject, the saved words and sample details. Up to 5 tests an hour.",
+        "sending": "Sending the test of “{name}” in {language}…",
+        "sent": "The test of “{name}” in {language} is on its way to your e-mail; it may take a few minutes.",
+        "limited": "You already sent 5 tests in the last hour. Wait a while and try again."
       }
     },
     "operations": {

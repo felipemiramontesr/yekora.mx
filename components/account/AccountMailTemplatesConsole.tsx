@@ -11,6 +11,9 @@
  * and «Restaurar original» (Enmienda 3), each confirmed by an `<ActionNotice />`. The API is the
  * only judge of a draft: this console never decides what passes.
  *
+ * F2: «Enviarme una prueba» queues any of the 25 kinds, with its saved words, to the person's own
+ * e-mail, five an hour (T1.3). The API picks the address; the console sends none.
+ *
  * The HTML of a mail is shown in an `<iframe sandbox="" srcDoc>`: no script runs, no form sends,
  * nothing reaches this page or its cookies. Its plain text is shown beside it, as text.
  *
@@ -37,6 +40,7 @@ import {
   previewMailTemplate,
   resetMailTemplate,
   saveMailTemplate,
+  testSendMailTemplate,
 } from '@/lib/api/mailTemplatesClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../ui/ActionNotice';
@@ -307,6 +311,14 @@ function TemplateDetail({
         onDismiss={() => setNotice(null)}
       />
       <p className="text-petroleo/80">{sourceLine(texts, template, locale)}</p>
+      <TestSend
+        // Another kind or language is another test, with its own key.
+        key={`${template.eventType}|${template.locale}`}
+        texts={texts}
+        template={template}
+        name={name}
+        setNotice={setNotice}
+      />
       {template.editable ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt>{texts.fields}</dt>
@@ -340,6 +352,81 @@ function TemplateDetail({
         />
       )}
     </article>
+  );
+}
+
+/** Props of {@link TestSend}. */
+interface TestSendProps {
+  texts: MailTemplatesTexts;
+  template: MailTemplate;
+  name: string;
+  /** Tells the outcome of the test. */
+  setNotice: (notice: NoticeState) => void;
+}
+
+/**
+ * «Enviarme una prueba» (FC 102 F2, T1.3): queues the kind in its language to the person's own
+ * e-mail, with the saved words. Each press is one test with its own key; while one is on its
+ * way, the button waits.
+ *
+ * @param texts - `account.mailTemplates` texts.
+ * @param template - The kind of mail in one language.
+ * @param name - The kind's name, for the notices.
+ * @param setNotice - Tells the outcome of the test.
+ */
+function TestSend({
+  texts,
+  template,
+  name,
+  setNotice,
+}: Readonly<TestSendProps>) {
+  const id = useId();
+  const words = texts.testSend;
+  const [busy, setBusy] = useState(false);
+  const language = texts.locales[template.locale];
+
+  const send = async () => {
+    setBusy(true);
+    setNotice({
+      tone: 'pending',
+      text: fill(words.sending, { name, language }),
+    });
+    const answer = await testSendMailTemplate(
+      template.eventType,
+      template.locale
+    );
+    setBusy(false);
+    if (answer.ok) {
+      setNotice({
+        tone: 'success',
+        text: fill(words.sent, { name, language }),
+      });
+      return;
+    }
+    setNotice({
+      tone: 'error',
+      text:
+        answer.reason === 'TEST_MAIL_RATE_LIMITED'
+          ? words.limited
+          : refusalText(texts, answer.reason),
+    });
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        disabled={busy}
+        aria-describedby={`${id}-hint`}
+        onClick={() => void send()}
+        className="tap-target rounded-md border border-petroleo px-4 font-semibold disabled:opacity-50"
+      >
+        {words.button}
+      </button>
+      <p id={`${id}-hint`} className="text-sm text-petroleo/80">
+        {words.hint}
+      </p>
+    </div>
   );
 }
 

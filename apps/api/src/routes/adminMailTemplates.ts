@@ -13,7 +13,10 @@
  *   and traces `MAIL_TEMPLATE_RESET`. It is a command, not a DELETE: no route of the panel deletes
  *   (FC 028 T2.3c, FC 102 Enmienda 3).
  *
- * None of them sends mail: the samples have no transport.
+ * - `POST …/:event_type/:locale/test-send` queues a test of one pair to the person who asks and to
+ *   no one else, at most five an hour, once per `Idempotency-Key` (T1.3).
+ *
+ * Only the test sends mail, through `outbox_events`; the samples of the rest have no transport.
  *
  * @module
  */
@@ -24,6 +27,7 @@ import {
   mailTemplateParams,
   mailTemplatePreviewSchema,
   mailTemplateSavedSchema,
+  testMailQueuedSchema,
 } from '../../../../lib/account/mailTemplateTypes';
 import { problem } from '../lib/problem';
 import type { Db, Transactional } from '../services/db';
@@ -37,6 +41,8 @@ import {
   resetMailTemplate,
   saveMailTemplate,
   type TemplateRefusal,
+  type TestSendRefusal,
+  testSendMailTemplate,
 } from '../services/mailTemplates';
 import { refuse, runOnce } from './catalogMutation';
 
@@ -50,7 +56,7 @@ interface MailTemplateDeps {
 
 /** The status and title of each refusal of the panel. */
 const REFUSALS: Readonly<
-  Record<TemplateRefusal, { status: number; title: string }>
+  Record<TemplateRefusal | TestSendRefusal, { status: number; title: string }>
 > = {
   TEMPLATE_NOT_FOUND: { status: 404, title: 'Unknown kind of mail' },
   TEMPLATE_LOCKED: { status: 403, title: 'This mail cannot be rewritten' },
@@ -61,6 +67,10 @@ const REFUSALS: Readonly<
   TEMPLATE_TOKENS_INVALID: {
     status: 400,
     title: 'Use only the tokens of this mail, and every required one',
+  },
+  TEST_MAIL_RATE_LIMITED: {
+    status: 429,
+    title: 'Five tests an hour at most',
   },
 };
 
@@ -84,12 +94,15 @@ function keyOf(request: FastifyRequest, reply: FastifyReply): string | null {
   return null;
 }
 
+/** A refusal of the panel as a problem. */
+function refusalOf(code: TemplateRefusal | TestSendRefusal): MutationAnswer {
+  const { status, title } = REFUSALS[code];
+  return { status, body: problem(status, title, code) };
+}
+
 /** The answer of a save or a reset: the entry, or its refusal as a problem. */
 function answerOf(outcome: TemplateRefusal | MailTemplate): MutationAnswer {
-  if (typeof outcome === 'string') {
-    const { status, title } = REFUSALS[outcome];
-    return { status, body: problem(status, title, outcome) };
-  }
+  if (typeof outcome === 'string') return refusalOf(outcome);
   return {
     status: 200,
     body: mailTemplateSavedSchema.parse({ template: outcome }),
@@ -160,6 +173,30 @@ export function registerMailTemplateRoutes(
           })
         )
       );
+    }
+  );
+
+  app.post(
+    '/v1/admin/mail/templates/:event_type/:locale/test-send',
+    async (request, reply) => {
+      const key = keyOf(request, reply);
+      if (key === null) return reply;
+      const { eventType, locale } = pairOf(request);
+      return runOnce(deps, request, reply, key, async (tx, userId) => {
+        const outcome = await testSendMailTemplate(
+          tx,
+          eventType,
+          locale,
+          userId
+        );
+        if (outcome !== 'TEST_MAIL_QUEUED') return refusalOf(outcome);
+        // The dispatcher wakes once the answer leaves; the queue holds the test until then.
+        request.outboxQueued = true;
+        return {
+          status: 202,
+          body: testMailQueuedSchema.parse({ code: outcome }),
+        };
+      });
     }
   );
 }

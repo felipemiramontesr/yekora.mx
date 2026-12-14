@@ -120,3 +120,8 @@ export const mailTemplatePreviewSchema = z.object({
 export const mailTemplateSavedSchema = z.object({
   template: mailTemplateSchema,
 });
+
+/** The answer of a test the panel queued to the person who asked (FC 102 T1.3). */
+export const testMailQueuedSchema = z.object({
+  code: z.literal('TEST_MAIL_QUEUED'),
+});

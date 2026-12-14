@@ -11,6 +11,8 @@
  * @module
  */
 import type { TxQuery } from './db';
+import type { MailLocale } from './emailTemplate';
+import type { MailKind } from './mailSamples';
 
 /**
  * The mail the API sends. Every event may name the language of its message (`locale`, FC 065
@@ -172,10 +174,27 @@ export type MailEvent = (
       /** `products.id`: its name and link are read when the mail is sent. */
       productId: number;
     }
+  | MailTemplateTest
 ) & {
   /** The language the message asks for, if any. */
   locale?: string;
 };
+
+/**
+ * A test of one mail of the catalog, asked from the mail panel (FC 102 F2, T1.3). It wraps a
+ * {@link MailKind} and is not one: the catalog stays closed at 25 kinds. It renders that kind's
+ * sample, with made-up data and the store's current words, and goes only to the account that
+ * asked for it, its subject marked as a test.
+ */
+export interface MailTemplateTest {
+  type: 'MAIL_TEMPLATE_TEST';
+  /** The kind of mail to show. */
+  kind: MailKind;
+  /** The language of the sample. */
+  locale: MailLocale;
+  /** Who asked for it: the only recipient, looked up when the message is sent. */
+  userId: string;
+}
 
 declare module 'fastify' {
   interface FastifyRequest {

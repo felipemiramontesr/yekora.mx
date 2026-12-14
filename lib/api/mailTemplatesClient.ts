@@ -13,6 +13,7 @@ import {
   mailTemplateListSchema,
   mailTemplatePreviewSchema,
   mailTemplateSavedSchema,
+  testMailQueuedSchema,
 } from '@/lib/account/mailTemplateTypes';
 import { codedRefusal, consoleRequests, sessionRequest } from './http';
 
@@ -31,6 +32,20 @@ const CODES = [
 ] as const;
 
 const { list, write } = consoleRequests(CODES, TIMEOUT_MS);
+
+/** The refusals of every request of the panel, by their machine code. */
+const refusal = codedRefusal(CODES);
+
+/**
+ * The refusal of a test (FC 102 T1.3): its own hourly limit by name, apart from the general limit
+ * of the API, which answers 429 too but means a burst of requests, not five tests.
+ */
+function testRefusal(status: number, body: unknown) {
+  const detail = (body as { detail?: unknown } | undefined)?.detail;
+  return status === 429 && detail === 'TEST_MAIL_RATE_LIMITED'
+    ? ('TEST_MAIL_RATE_LIMITED' as const)
+    : refusal(status, body);
+}
 
 /** The path of one kind in one language. */
 const pathOf = (eventType: string, locale: string) =>
@@ -81,7 +96,7 @@ export function previewMailTemplate(
     },
     TIMEOUT_MS,
     mailTemplatePreviewSchema,
-    codedRefusal(CODES)
+    refusal
   );
 }
 
@@ -117,7 +132,7 @@ export function saveMailTemplate(
     },
     TIMEOUT_MS,
     mailTemplateSavedSchema,
-    codedRefusal(CODES)
+    refusal
   );
 }
 
@@ -143,5 +158,39 @@ export function resetMailTemplate(
     idempotencyKey,
     mailTemplateSavedSchema,
     fetchImpl
+  );
+}
+
+/**
+ * Queues a test of one kind in one language to the person's own e-mail (FC 102 T1.3), with the
+ * saved words and made-up data, once per key. The API names the address; this sends none.
+ *
+ * @param eventType - The kind of mail.
+ * @param locale - The language.
+ * @param idempotencyKey - The key of this test; a retry reuses it.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns That it was queued, or why it was not.
+ */
+export function testSendMailTemplate(
+  eventType: string,
+  locale: string,
+  idempotencyKey: string = crypto.randomUUID(),
+  fetchImpl: typeof fetch = fetch
+) {
+  return sessionRequest(
+    fetchImpl,
+    `${pathOf(eventType, locale)}/test-send`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: {},
+    },
+    TIMEOUT_MS,
+    testMailQueuedSchema,
+    testRefusal
   );
 }

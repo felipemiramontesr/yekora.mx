@@ -189,6 +189,7 @@ const USERS: Record<Persona, object> = {
       'campaigns:write',
       'reviews:moderate',
       'orders:retention',
+      'mail:templates',
     ],
   },
 };
@@ -2777,4 +2778,79 @@ export async function mockReviewsApi(
       return json(route, 200, { id, status: next });
     })
   );
+}
+
+/** One kind of mail of the emulated panel (FC 102), in one language, with the code's words. */
+function e2eMailTemplate(
+  eventType: 'ORDER_CONFIRMED' | 'PASSWORD_RESET',
+  locale: 'es-MX' | 'en'
+) {
+  const editable = eventType === 'ORDER_CONFIRMED';
+  const words =
+    locale === 'en'
+      ? { subject: 'We confirmed your order', paragraph: 'Hello.' }
+      : { subject: 'Confirmamos tu pedido', paragraph: 'Hola.' };
+  return {
+    eventType,
+    locale,
+    category: 'buyer',
+    editable,
+    editableFields: editable ? ['subject', 'heading', 'paragraphs'] : [],
+    allowedTokens: editable ? ['name', 'order', 'support'] : [],
+    requiredTokens: editable ? ['order'] : [],
+    source: 'default',
+    version: 0,
+    updatedAt: null,
+    updatedByName: null,
+    subject: words.subject,
+    heading: words.subject,
+    paragraphs: [words.paragraph],
+    preview: {
+      html: `<!DOCTYPE html><html lang="${locale}"><head><title>${words.subject}</title></head><body><main><h1>${words.subject}</h1><p>${words.paragraph}</p></main></body></html>`,
+      text: words.paragraph,
+    },
+  };
+}
+
+/** A test the emulated panel received: its path, its key and the body it carried. */
+export interface E2eMailTest {
+  path: string;
+  key: string | null;
+  body: string | null;
+}
+
+/**
+ * Stands in for the mail panel of the API (FC 102): the list of two kinds in both languages, one
+ * rewritable and one locked, and the test (T1.3), queued five an hour and refused after that with
+ * `429 TEST_MAIL_RATE_LIMITED`, as the API counts them. Register it after {@link mockAccountApi}:
+ * its routes answer before that mock's for the same paths.
+ *
+ * @param page - The page whose API is emulated.
+ * @returns The tests the page asked for, in order.
+ */
+export async function mockMailTemplatesApi(page: Page): Promise<E2eMailTest[]> {
+  const tests: E2eMailTest[] = [];
+  const templates = (['ORDER_CONFIRMED', 'PASSWORD_RESET'] as const).flatMap(
+    (kind) =>
+      (['es-MX', 'en'] as const).map((locale) => e2eMailTemplate(kind, locale))
+  );
+  await page.route(
+    'https://apiv1.yekora.mx/v1/admin/mail/templates**',
+    withCors(async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'GET') return json(route, 200, { templates });
+      if (!path.endsWith('/test-send')) return problem(route, 404, 'NOT_FOUND');
+      tests.push({
+        path,
+        key: request.headers()['idempotency-key'] ?? null,
+        body: request.postData(),
+      });
+      const queued = tests.filter((test) => test.key !== null).length;
+      return queued > 5
+        ? problem(route, 429, 'TEST_MAIL_RATE_LIMITED')
+        : json(route, 202, { code: 'TEST_MAIL_QUEUED' });
+    })
+  );
+  return tests;
 }

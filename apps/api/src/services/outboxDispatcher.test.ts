@@ -1815,8 +1815,9 @@ describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => 
     );
 
   it('covers the closed catalog: every queued event and the campaign, 25 kinds', () => {
+    // FC 102 F2: the panel's test wraps a kind and is not one; the catalog stays at 25.
     expectTypeOf<
-      MailEvent['type'] | 'CAMPAIGN_EMAIL'
+      Exclude<MailEvent['type'], 'MAIL_TEMPLATE_TEST'> | 'CAMPAIGN_EMAIL'
     >().toEqualTypeOf<MailKind>();
     expect(new Set(MAIL_KINDS).size).toBe(25);
     expect(cases).toHaveLength(50);
@@ -1879,4 +1880,90 @@ describe('every kind of mail, in both languages (FC 100 F3, T1.3, T2.5)', () => 
       expect(receipt.subject).not.toBe(confirmed.subject);
     }
   );
+});
+
+describe('the panel’s test, MAIL_TEMPLATE_TEST (FC 102 F2, T1.3, T2.4)', () => {
+  /** A queued test of `kind` in `locale`, asked by USER. */
+  const test = (kind: MailKind, locale: string) =>
+    row(1, {
+      event_type: 'MAIL_TEMPLATE_TEST',
+      payload: JSON.stringify({ kind, locale, userId: USER }),
+    });
+
+  /** The outbox of one test, with `saved` as the store's words of its kind. */
+  async function sentFor(
+    event: ReturnType<typeof row>,
+    saved: Record<string, unknown>[] = []
+  ) {
+    const base = outboxDb([[event]]);
+    const db = {
+      async query(text: string, params: readonly unknown[] = []) {
+        if (text.includes('FROM mail_templates')) {
+          base.sql.push({ text, params });
+          return saved;
+        }
+        return base.db.query(text, params);
+      },
+    } as unknown as Db & Transactional;
+    const { outbox, send } = dispatcher(db);
+    outbox.kick();
+    await outbox.drain();
+    return { send, sql: base.sql };
+  }
+
+  it('sends the sample with the store’s words, marked [PRUEBA], to the asker alone', async () => {
+    const { send, sql } = await sentFor(test('ORDER_CONFIRMED', 'es-MX'), [
+      {
+        locale: 'es-MX',
+        subject: 'Recibimos tu pedido {order}',
+        heading: 'Gracias, {name}',
+        paragraphs_json: '["Escríbenos a {support} si algo falla."]',
+      },
+    ]);
+    expect(send).toHaveBeenCalledTimes(1);
+    const [message] = send.mock.calls[0];
+    expect(message.to).toBe('ana@example.test');
+    expect(message.subject).toMatch(/^\[PRUEBA\] Recibimos tu pedido YEK-/);
+    expect(message.text).toContain('Escríbenos a contacto@yekora.mx');
+    expect(message.text).not.toContain(SAMPLE_RECIPIENT);
+    expect(() =>
+      assertMultipart(message.html ?? '', message.text)
+    ).not.toThrow();
+    expect(
+      sql.find(({ text }) => text.startsWith('SELECT email FROM users'))?.params
+    ).toEqual([USER]);
+  });
+
+  it('marks an English test [TEST] and sends a locked kind with its own words, never the store’s', async () => {
+    const { send, sql } = await sentFor(test('TOTP_ENABLED', 'en'));
+    const [message] = send.mock.calls[0];
+    expect(message.subject.startsWith('[TEST] ')).toBe(true);
+    expect(message.html).toContain('<html lang="en">');
+    expect(sql.some(({ text }) => text.includes('mail_templates'))).toBe(false);
+  });
+
+  it('sends a campaign’s sample without its unsubscribe headers: they name no real subscription', async () => {
+    const { send } = await sentFor(test('CAMPAIGN_EMAIL', 'en'));
+    const [message] = send.mock.calls[0];
+    expect(message.subject.startsWith('[TEST] ')).toBe(true);
+    expect(Object.keys(message).sort((a, b) => a.localeCompare(b))).toEqual([
+      'html',
+      'subject',
+      'text',
+      'to',
+    ]);
+  });
+
+  it('retries a test whose asker is gone, and sends nothing', async () => {
+    const { db, updates } = outboxDb([[test('ORDER_CONFIRMED', 'es-MX')]], {
+      users: false,
+    });
+    const { outbox, send } = dispatcher(db);
+    outbox.kick();
+    await outbox.drain();
+    expect(send).not.toHaveBeenCalled();
+    expect(updates('UPDATE outbox_events SET status = ?')[0][0]).toBe(
+      'PENDING'
+    );
+  });
 });

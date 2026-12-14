@@ -172,6 +172,7 @@ import {
   mailTemplateParams,
   mailTemplatePreviewSchema,
   mailTemplateSavedSchema,
+  testMailQueuedSchema,
 } from '../../../lib/account/mailTemplateTypes';
 import {
   cashMovementResultSchema,
@@ -1539,6 +1540,22 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/mail/templates/:event_type/:locale/test-send',
+    summary:
+      'Queues a test of one mail, any of the 25 kinds, to the asker’s own address and no one else: five an hour (FC 102 T1.3)',
+    permission: 'mail:templates',
+    request: { params: mailTemplateParams, headers: mutationHeaders },
+    responses: {
+      202: testMailQueuedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      429: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

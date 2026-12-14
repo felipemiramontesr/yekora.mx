@@ -34,6 +34,7 @@ import {
   type StoredWords,
   type TemplateWords,
 } from './mailWords';
+import { enqueueMail } from './outbox';
 
 /**
  * The section of the panel of each kind (FC 102 F0). Sign-in, password and cancellation mail go
@@ -371,4 +372,49 @@ export async function resetMailTemplate(
     });
   }
   return templateOf(key.kind, key.locale, undefined);
+}
+
+/** Why a test of the panel is refused (T1.3). */
+export type TestSendRefusal = 'TEMPLATE_NOT_FOUND' | 'TEST_MAIL_RATE_LIMITED';
+
+/** How many tests one person may queue in an hour (T1.3, L). */
+const TEST_MAIL_PER_HOUR = 5;
+
+/**
+ * Queues a test of one pair to the person who asks (FC 102 T1.3), in its order: the pair must be
+ * one of the 25 × 2 (P), and the person must have queued fewer than five tests in the last hour
+ * (L). The count reads `outbox_events`, so it holds across restarts and servers. The person's
+ * row is locked first, so two requests at once cannot both pass with the fifth slot. The envelope
+ * names no address: the dispatcher sends it to the person's own mail, never to anyone else.
+ * Runs inside the transaction of the request.
+ *
+ * @param tx - The transaction of the request.
+ * @param eventType - The kind, as the path names it.
+ * @param locale - The language, as the path names it.
+ * @param userId - Who asks; the only one the test can go to.
+ * @returns The refusal, or `TEST_MAIL_QUEUED`.
+ */
+export async function testSendMailTemplate(
+  tx: TxQuery,
+  eventType: string,
+  locale: string,
+  userId: string
+): Promise<TestSendRefusal | 'TEST_MAIL_QUEUED'> {
+  const key = keyOf(eventType, locale);
+  if (key === null) return 'TEMPLATE_NOT_FOUND';
+  await tx.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+  const [row] = await tx.query<{ sent: number | string }>(
+    "SELECT COUNT(*) AS sent FROM outbox_events WHERE event_type = 'MAIL_TEMPLATE_TEST' AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.userId')) = ? AND created_at >= NOW() - INTERVAL 1 HOUR",
+    [userId]
+  );
+  if (Number(row?.sent ?? 0) >= TEST_MAIL_PER_HOUR) {
+    return 'TEST_MAIL_RATE_LIMITED';
+  }
+  await enqueueMail(tx, {
+    type: 'MAIL_TEMPLATE_TEST',
+    kind: key.kind,
+    locale: key.locale,
+    userId,
+  });
+  return 'TEST_MAIL_QUEUED';
 }

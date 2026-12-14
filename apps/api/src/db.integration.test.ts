@@ -117,6 +117,7 @@ import {
   listMailTemplates,
   resetMailTemplate,
   saveMailTemplate,
+  testSendMailTemplate,
 } from './services/mailTemplates';
 import { readStoredOverrides } from './services/mailWords';
 import {
@@ -6277,6 +6278,68 @@ describe('the mail panel writes on real SQL (FC 102 F1, T2.2, T2.3)', () => {
       ).toBe('default');
     } finally {
       await db.query('DELETE FROM mail_templates');
+    }
+  });
+});
+
+describe('the panel’s test on real SQL (FC 102 F2, T1.3, T2.4)', () => {
+  /** T1.3: the tests one person may queue in an hour. */
+  const TEST_MAIL_PER_HOUR = 5;
+  const ASKER = 'f1020000-0000-4000-8000-0000000000c1';
+  const OTHER = 'f1020000-0000-4000-8000-0000000000c2';
+  const testOf = (userId: string, kind = 'ORDER_CONFIRMED') =>
+    db.transaction((tx) => testSendMailTemplate(tx, kind, 'es-MX', userId));
+
+  it('queues five an hour per person in outbox_events, counts neither older tests nor another person’s, and refuses an unknown pair', async () => {
+    await db.query(
+      "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, 'asker102c@example.test', '$argon2id$x', 'Admin Prueba C'), (?, 'other102c@example.test', '$argon2id$x', 'Admin Prueba D')",
+      [ASKER, OTHER]
+    );
+    try {
+      // An hour and a minute ago: out of the window, so it does not count.
+      await db.query(
+        "INSERT INTO outbox_events (event_type, payload, status, created_at) VALUES ('MAIL_TEMPLATE_TEST', ?, 'SENT', NOW() - INTERVAL 61 MINUTE)",
+        [
+          JSON.stringify({
+            kind: 'ORDER_CONFIRMED',
+            locale: 'es-MX',
+            userId: ASKER,
+          }),
+        ]
+      );
+      for (let sent = 0; sent < TEST_MAIL_PER_HOUR; sent += 1) {
+        expect(
+          await testOf(ASKER, sent === 0 ? 'TOTP_ENABLED' : undefined)
+        ).toBe('TEST_MAIL_QUEUED');
+      }
+      expect(await testOf(ASKER)).toBe('TEST_MAIL_RATE_LIMITED');
+      expect(await testOf(OTHER)).toBe('TEST_MAIL_QUEUED');
+      expect(
+        await db.transaction((tx) =>
+          testSendMailTemplate(tx, 'NOPE', 'es-MX', OTHER)
+        )
+      ).toBe('TEMPLATE_NOT_FOUND');
+
+      const rows = await db.query<{ payload: string; status: string }>(
+        "SELECT payload, status FROM outbox_events WHERE event_type = 'MAIL_TEMPLATE_TEST' AND created_at >= NOW() - INTERVAL 1 HOUR ORDER BY id"
+      );
+      const payloads = rows.map((row) => JSON.parse(row.payload));
+      expect(payloads).toHaveLength(TEST_MAIL_PER_HOUR + 1);
+      expect(payloads[0]).toEqual({
+        kind: 'TOTP_ENABLED',
+        locale: 'es-MX',
+        userId: ASKER,
+      });
+      expect(payloads.filter((p) => p.userId === ASKER)).toHaveLength(
+        TEST_MAIL_PER_HOUR
+      );
+      expect(rows.every((row) => row.status === 'PENDING')).toBe(true);
+      expect(JSON.stringify(payloads)).not.toContain('@');
+    } finally {
+      await db.query(
+        "DELETE FROM outbox_events WHERE event_type = 'MAIL_TEMPLATE_TEST'"
+      );
+      await db.query('DELETE FROM users WHERE id IN (?, ?)', [ASKER, OTHER]);
     }
   });
 });

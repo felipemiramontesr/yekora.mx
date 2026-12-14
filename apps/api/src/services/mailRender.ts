@@ -30,7 +30,7 @@ import {
   type TokenValues,
   wordsOf,
 } from './mailWords';
-import type { MailEvent } from './outbox';
+import type { MailEvent, MailTemplateTest } from './outbox';
 
 /** One message as the SMTP transport receives it. */
 export interface MailMessage {
@@ -61,6 +61,12 @@ export interface RenderedMail {
   message: MailMessage;
   words: TemplateWords;
 }
+
+/**
+ * Every queued mail but the panel's test (FC 102 F2), which wraps a sample and never renders by
+ * itself.
+ */
+export type DeliveredEvent = Exclude<MailEvent, MailTemplateTest>;
 
 /** The queued confirmation of a cancelled account. */
 type CancellationEvent = Extract<MailEvent, { type: 'ACCOUNT_CANCELLED' }>;
@@ -541,6 +547,7 @@ function copyOf(
     | CancellationEvent
     | StockAlertEvent
     | StaffInviteEvent
+    | MailTemplateTest
   >,
   locale: MailLocale
 ): Copy {
@@ -1117,7 +1124,7 @@ interface MailKeys {
 export async function renderMailParts(
   db: Db,
   keys: MailKeys,
-  event: MailEvent,
+  event: DeliveredEvent,
   now: Date,
   overrides?: MailOverrides
 ): Promise<RenderedMail> {
@@ -1161,11 +1168,41 @@ export async function renderMailParts(
 export async function renderMail(
   db: Db,
   keys: MailKeys,
-  event: MailEvent,
+  event: DeliveredEvent,
   now: Date,
   overrides?: MailOverrides
 ): Promise<MailMessage> {
   return (await renderMailParts(db, keys, event, now, overrides)).message;
+}
+
+/** What marks a test in the subject, in the language of the sample (FC 102 F2). */
+const TEST_PREFIX: Readonly<Record<MailLocale, string>> = {
+  'es-MX': '[PRUEBA] ',
+  en: '[TEST] ',
+};
+
+/**
+ * The panel's test of one mail (FC 102 F2, T2.4): the sample, already rendered with made-up data
+ * and the store's words, addressed only to the account that asked for it, its subject marked as a
+ * test. Only the subject and both bodies travel: the sample's headers (a campaign's unsubscribe
+ * pair) name no real subscription.
+ *
+ * @param db - Database port, read only: the asker's current e-mail.
+ * @param sample - The sample as `renderSample` rendered it.
+ * @param test - The queued test.
+ * @returns The message to send.
+ */
+export async function testMessageOf(
+  db: Db,
+  sample: MailMessage,
+  test: MailTemplateTest
+): Promise<MailMessage> {
+  return {
+    to: await emailOf(db, test.userId),
+    subject: `${TEST_PREFIX[test.locale]}${sample.subject}`,
+    text: sample.text,
+    html: sample.html,
+  };
 }
 
 /** Where a campaign mail sends its links and its unsubscribe header. */

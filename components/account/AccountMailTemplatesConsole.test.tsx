@@ -4,7 +4,8 @@
  * grouped by who reads it, with what may be rewritten in it or why it is locked, who saved its
  * words, and its preview in a sandboxed frame with its plain text beside it. F1: only the fields of
  * a rewritable kind are edited, tokens go in by their buttons, the draft is previewed by the API
- * without saving, and the save and the restore are confirmed by an `<ActionNotice />`.
+ * without saving, and the save and the restore are confirmed by an `<ActionNotice />`. F2: any
+ * kind, locked or not, is sent as a test to the person's own e-mail, five an hour (T1.3).
  */
 import {
   cleanup,
@@ -420,5 +421,67 @@ describe('the editor (FC 102 F1)', () => {
     answer({ ok: true, data: PREVIEW });
     await waitFor(() => expect(screen.queryByText(e.previewing)).toBeNull());
     expect(frame().getAttribute('srcdoc')).not.toContain('Borrador');
+  });
+});
+
+describe('«Enviarme una prueba» (FC 102 F2, T1.3)', () => {
+  const s2 = t.testSend;
+
+  /** Opens a kind from the list. */
+  const openKind = async (kind: keyof typeof t.kinds) => {
+    show();
+    await screen.findByRole('navigation', { name: t.list });
+    fireEvent.click(within(list()).getByText(t.kinds[kind]).closest('button')!);
+    await screen.findByRole('heading', { name: t.kinds[kind] });
+  };
+
+  it('sends a locked kind to the person’s own e-mail, waits while it goes and confirms it', async () => {
+    type Queued = { ok: true; data: { code: 'TEST_MAIL_QUEUED' } };
+    let queued!: (value: Queued) => void;
+    api.testSendMailTemplate.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          queued = resolve;
+        })
+    );
+    await openKind('PASSWORD_RESET');
+    const button = screen.getByRole('button', {
+      name: s2.button,
+      description: s2.hint,
+    }) as HTMLButtonElement;
+    fireEvent.click(button);
+    expect(api.testSendMailTemplate).toHaveBeenCalledWith(
+      'PASSWORD_RESET',
+      'es-MX'
+    );
+    expect(button.disabled).toBe(true);
+    expect(
+      await screen.findByText(
+        `Enviando la prueba de «${t.kinds.PASSWORD_RESET}» en ${t.locales['es-MX']}…`
+      )
+    ).toBeTruthy();
+    queued({ ok: true, data: { code: 'TEST_MAIL_QUEUED' } });
+    expect(
+      await screen.findByText(
+        `La prueba de «${t.kinds.PASSWORD_RESET}» en ${t.locales['es-MX']} va en camino a tu correo; puede tardar unos minutos.`
+      )
+    ).toBeTruthy();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('says the five of the hour are spent, and any other refusal by its words', async () => {
+    api.testSendMailTemplate.mockResolvedValueOnce({
+      ok: false,
+      reason: 'TEST_MAIL_RATE_LIMITED',
+    });
+    await openKind('ORDER_CONFIRMED');
+    fireEvent.click(screen.getByRole('button', { name: s2.button }));
+    expect(await screen.findByText(s2.limited)).toBeTruthy();
+    api.testSendMailTemplate.mockResolvedValueOnce({
+      ok: false,
+      reason: 'rate_limited',
+    });
+    fireEvent.click(screen.getByRole('button', { name: s2.button }));
+    expect(await screen.findByText(t.editor.errors.generic)).toBeTruthy();
   });
 });

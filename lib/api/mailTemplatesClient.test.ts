@@ -1,6 +1,6 @@
 /**
- * FC 102 evidence of the mail panel's client: it reads the list, previews, saves and restores with
- * the session, checks each answer against the contract and names each refusal by its code.
+ * FC 102 evidence of the mail panel's client: it reads the list, previews, saves, restores and
+ * sends a test with the session, checks each answer against the contract and names each refusal by its code.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -8,6 +8,7 @@ import {
   previewMailTemplate,
   resetMailTemplate,
   saveMailTemplate,
+  testSendMailTemplate,
 } from './mailTemplatesClient';
 
 const TEMPLATE = {
@@ -127,5 +128,53 @@ describe('the writes of the panel (FC 102 F1)', () => {
         answering(403, { status: 403, detail: 'TEMPLATE_LOCKED' })
       )
     ).toEqual({ ok: false, reason: 'TEMPLATE_LOCKED' });
+  });
+});
+
+describe('the test of the panel (FC 102 F2, T1.3)', () => {
+  it('queues by POST …/test-send with its key and names no address', async () => {
+    const fetchImpl = answering(202, { code: 'TEST_MAIL_QUEUED' });
+    expect(
+      await testSendMailTemplate('TOTP_ENABLED', 'en', 'k-3', fetchImpl)
+    ).toEqual({ ok: true, data: { code: 'TEST_MAIL_QUEUED' } });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(
+      'https://apiv1.yekora.mx/v1/admin/mail/templates/TOTP_ENABLED/en/test-send'
+    );
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    expect(init?.headers).toMatchObject({ 'Idempotency-Key': 'k-3' });
+    expect(init?.body).toBe('{}');
+  });
+
+  it('tells its own hourly limit from the general one, and names the other refusals', async () => {
+    const limited = (detail?: string) =>
+      testSendMailTemplate(
+        'ORDER_CONFIRMED',
+        'es-MX',
+        undefined,
+        answering(429, { status: 429, detail })
+      );
+    expect(await limited('TEST_MAIL_RATE_LIMITED')).toEqual({
+      ok: false,
+      reason: 'TEST_MAIL_RATE_LIMITED',
+    });
+    expect(await limited()).toEqual({ ok: false, reason: 'rate_limited' });
+    expect(
+      await testSendMailTemplate(
+        'NOPE',
+        'en',
+        undefined,
+        answering(404, { status: 404, detail: 'TEMPLATE_NOT_FOUND' })
+      )
+    ).toEqual({ ok: false, reason: 'TEMPLATE_NOT_FOUND' });
+    expect(
+      await testSendMailTemplate(
+        'ORDER_CONFIRMED',
+        'en',
+        undefined,
+        answering(400)
+      )
+    ).toEqual({ ok: false, reason: 'unknown' });
   });
 });

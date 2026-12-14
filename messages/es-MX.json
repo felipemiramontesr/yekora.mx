@@ -3652,6 +3652,13 @@
           "TEMPLATE_LOCKED": "Este correo no se puede editar.",
           "generic": "No pudimos completar la acción. Revisa tu conexión e intenta de nuevo."
         }
+      },
+      "testSend": {
+        "button": "Enviarme una prueba",
+        "hint": "Llega solo a tu correo, con «[PRUEBA]» en el asunto, el texto guardado y datos de ejemplo. Hasta 5 pruebas por hora.",
+        "sending": "Enviando la prueba de «{name}» en {language}…",
+        "sent": "La prueba de «{name}» en {language} va en camino a tu correo; puede tardar unos minutos.",
+        "limited": "Ya enviaste 5 pruebas en la última hora. Espera un poco e intenta de nuevo."
       }
     },
     "operations": {

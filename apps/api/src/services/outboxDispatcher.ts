@@ -31,7 +31,13 @@ import {
   type DeliveryOutcome,
 } from './campaigns';
 import type { Db, Transactional, TxQuery } from './db';
-import { campaignMessage, type MailMessage, renderMail } from './mailRender';
+import {
+  campaignMessage,
+  type MailMessage,
+  renderMail,
+  testMessageOf,
+} from './mailRender';
+import { renderSample } from './mailSamples';
 import { readStoredOverrides } from './mailWords';
 import { CAMPAIGN_EMAIL, CUSTOMER_DELETION, type MailEvent } from './outbox';
 
@@ -167,6 +173,17 @@ export function createOutboxDispatcher(deps: {
         type: row.event_type,
         ...JSON.parse(row.payload),
       } as MailEvent;
+      if (event.type === 'MAIL_TEMPLATE_TEST') {
+        // FC 102 F2: the sample of the kind, with the store's current words, to the asker only.
+        const stored = await readStoredOverrides(db, event.kind, deps.log);
+        const sample = await renderSample(
+          event.kind,
+          event.locale,
+          stored[event.locale]
+        );
+        await deps.send(await testMessageOf(db, sample.message, event));
+        return;
+      }
       // FC 102 T1.2: the store's words, judged again; any doubt sends the defaults.
       const overrides = await readStoredOverrides(db, event.type, deps.log);
       await deps.send(await renderMail(db, deps, event, deps.now(), overrides));

@@ -1,7 +1,8 @@
 /**
  * FC 102 evidence of the mail panel's API, behind `mail:templates` and the second factor: the list
  * of the 25 kinds × 2 languages (F0, T2.1), and the preview (T1.4), the save (T1.1) and the reset
- * (Enmienda 3) of F1 (T2.2), the writes once per `Idempotency-Key`.
+ * (Enmienda 3) of F1 (T2.2), the writes once per `Idempotency-Key`, and the test of F2 (T1.3,
+ * T2.4), five an hour and only to the asker.
  *
  * The database is an in-memory table of handlers keyed by the start of each statement, so the real
  * guard, route and services run unchanged.
@@ -42,6 +43,8 @@ const store = {
   /** The actions the trail recorded, access lines and domain entries alike. */
   actions: [] as string[],
   sql: [] as string[],
+  /** The rows of `outbox_events`: what the test queued. */
+  outbox: [] as { eventType: string; payload: Record<string, unknown> }[],
 };
 
 /** The saved rows of one pair. */
@@ -119,6 +122,28 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     },
   ],
   [
+    'SELECT COUNT(*) AS sent FROM outbox_events',
+    (p) => [
+      {
+        sent: store.outbox.filter(
+          (row) =>
+            row.eventType === 'MAIL_TEMPLATE_TEST' &&
+            row.payload.userId === p[0]
+        ).length,
+      },
+    ],
+  ],
+  [
+    'INSERT INTO outbox_events',
+    (p) => {
+      store.outbox.push({
+        eventType: p[0] as string,
+        payload: JSON.parse(p[1] as string) as Record<string, unknown>,
+      });
+      return [];
+    },
+  ],
+  [
     'SELECT route, request_hash',
     (p) => {
       const row = store.keys.get(p[0] as string);
@@ -181,6 +206,7 @@ beforeEach(() => {
   store.keys.clear();
   store.actions.length = 0;
   store.sql.length = 0;
+  store.outbox.length = 0;
 });
 
 let caller = 0;
@@ -274,6 +300,7 @@ describe('who writes in the mail panel', () => {
     ['POST', 'ORDER_CONFIRMED/es-MX/preview'],
     ['PUT', 'ORDER_CONFIRMED/es-MX'],
     ['POST', 'ORDER_CONFIRMED/es-MX/reset'],
+    ['POST', 'ORDER_CONFIRMED/es-MX/test-send'],
   ] as const)(
     '%s %s refuses a role without mail:templates and an account without 2FA',
     async (method, url) => {
@@ -451,5 +478,69 @@ describe('POST …/:event_type/:locale/reset (Enmienda 3)', () => {
   it('refuses a locked kind (403) and an unknown one (404)', async () => {
     expect((await send('POST', 'TOTP_ENABLED/en/reset')).statusCode).toBe(403);
     expect((await send('POST', 'NOPE/en/reset')).statusCode).toBe(404);
+  });
+});
+
+describe('POST …/:event_type/:locale/test-send · T1.3', () => {
+  it('P ∧ L: queues 202 to the asker alone, a locked kind too, whatever the body names', async () => {
+    const answer = await send('POST', 'TOTP_ENABLED/en/test-send', {
+      body: { to: 'someone@else.test', userId: SELLER },
+    });
+    expect(answer.statusCode).toBe(202);
+    expect(answer.json()).toEqual({ code: 'TEST_MAIL_QUEUED' });
+    expect(store.outbox).toEqual([
+      {
+        eventType: 'MAIL_TEMPLATE_TEST',
+        payload: { kind: 'TOTP_ENABLED', locale: 'en', userId: ADMIN },
+      },
+    ]);
+    expect(store.sql).toContain('SELECT id FROM users WHERE id = ? FOR UPDATE');
+  });
+
+  it('replays the answer of a key without queueing again', async () => {
+    const first = await send('POST', 'ORDER_CONFIRMED/es-MX/test-send', {
+      key: 'same',
+    });
+    const again = await send('POST', 'ORDER_CONFIRMED/es-MX/test-send', {
+      key: 'same',
+    });
+    expect(again.statusCode).toBe(202);
+    expect(again.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(again.json()).toEqual(first.json());
+    expect(store.outbox).toHaveLength(1);
+  });
+
+  it('P ∧ ¬L: the sixth test of the hour is refused 429 and queues nothing', async () => {
+    for (let sent = 0; sent < 5; sent += 1) {
+      expect(
+        (await send('POST', 'ORDER_CONFIRMED/es-MX/test-send')).statusCode
+      ).toBe(202);
+    }
+    const sixth = await send('POST', 'ORDER_CONFIRMED/en/test-send');
+    expect(sixth.statusCode).toBe(429);
+    expect(sixth.headers['content-type']).toContain('application/problem+json');
+    expect(sixth.json()).toMatchObject({ detail: 'TEST_MAIL_RATE_LIMITED' });
+    expect(store.outbox).toHaveLength(5);
+  });
+
+  it('¬P: an unknown kind or language is refused 404, with L or not', async () => {
+    for (const pair of [
+      'NOPE/en',
+      'ORDER_CONFIRMED/fr',
+      `${'X'.repeat(65)}/en`,
+    ]) {
+      const answer = await send('POST', `${pair}/test-send`);
+      expect(answer.statusCode).toBe(404);
+      expect(answer.json()).toMatchObject({ detail: 'TEMPLATE_NOT_FOUND' });
+    }
+    expect(store.outbox).toEqual([]);
+  });
+
+  it('refuses a test without Idempotency-Key and queues nothing', async () => {
+    const answer = await send('POST', 'ORDER_CONFIRMED/en/test-send', {
+      key: null,
+    });
+    expect(answer.statusCode).toBe(400);
+    expect(store.outbox).toEqual([]);
   });
 });
