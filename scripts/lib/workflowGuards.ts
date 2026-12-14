@@ -592,9 +592,53 @@ function jobTimeoutViolations(
 const CURL_LIMITS = ['--connect-timeout 5', '--max-time 10'];
 
 /**
- * FC 026 Enmienda 9 (run 41248127975 hung 73 min): every curl is bounded; the API smoke waits
- * 300 s polling every 3 s and prints DNS and IPv4/IPv6 reachability on timeout; the site waits
- * for the released API (300 s, 282_AN) before its rsync; the browser cache follows Playwright only.
+ * FC 104 T1.2: every wait for the released API, in the smoke and before the rsync. waitForApi.ts
+ * holds the backoff, the 300 s budget, the healthy-and-this-commit check (FC 039) and the
+ * DNS/IPv4/IPv6 diagnosis; {@link waitForApiViolations} keeps those in its source.
+ */
+const WAIT_FOR_API =
+  'bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300';
+
+/** FC 104 T2.2: the smoke's probe hands curl's exit code over, and only that, for the marker. */
+const PROBE_MARKER = 'bun scripts/waitForApi.ts --probe-exit "$code"';
+
+/** FC 104 F0: the three jobs of deploy.yml that reach apiv1.yekora.mx and may leave a marker. */
+const MARKER_JOBS = ['site-build', 'api-release', 'hostinger-deployment'];
+
+/**
+ * FC 104 F0: each of the three jobs uploads its network marker on failure only, named after its
+ * run attempt, and a job that left no marker uploads nothing rather than failing the step.
+ */
+function markerUploadViolations(
+  blocks: ReadonlyMap<string, string[]>
+): string[] {
+  return MARKER_JOBS.flatMap((job) => {
+    const code = codeOf(blocks.get(job) ?? []).map((line) => line.trim());
+    const name = code.indexOf(
+      `name: apiv1-net-failure-${job}-attempt-\${{ github.run_attempt }}`
+    );
+    const step = code.slice(Math.max(0, name - 4), name + 4);
+    const complete =
+      name !== -1 &&
+      [
+        'if: failure()',
+        'path: ${{ runner.temp }}/apiv1-failure.json',
+        'if-no-files-found: ignore',
+      ].every((line) => step.includes(line)) &&
+      step.some((line) => line.startsWith('uses: actions/upload-artifact@'));
+    return complete
+      ? []
+      : [
+          `the ${job} job must upload its network marker on failure only (FC 104)`,
+        ];
+  });
+}
+
+/**
+ * FC 026 Enmienda 9 (run 41248127975 hung 73 min): every curl is bounded; the API smoke and the
+ * site wait for the released API through waitForApi.ts (FC 104 T1.2: 300 s with backoff, and its
+ * diagnosis on timeout); the browser cache follows Playwright only. FC 104 F0: deploy.yml never
+ * holds `actions: write`, and the three jobs that reach apiv1.yekora.mx upload their marker.
  */
 function boundedNetworkViolations(workflow: string): string[] {
   const violations: string[] = [];
@@ -610,19 +654,17 @@ function boundedNetworkViolations(workflow: string): string[] {
   }
   const blocks = jobBlocks(workflow);
   const release = codeOf(blocks.get('api-release') ?? []);
-  for (const required of [
-    'SECONDS + 300',
-    'sleep 3',
-    // FC 039: the wait itself demands this commit with status ok and its database connected.
-    HEALTHY_PROBE,
-    'getent ahosts apiv1.yekora.mx',
-    'curl -4',
-    'curl -6',
-  ]) {
+  for (const required of [WAIT_FOR_API, 'code=$?', PROBE_MARKER]) {
     if (!release.some((line) => line.includes(required))) {
       violations.push(`the api-release smoke must run: ${required}`);
     }
   }
+  if (code.some((line) => /^\s*actions:\s*write\b/.test(line))) {
+    violations.push(
+      'deploy.yml must never hold actions: write; only deploy-retry.yml may (FC 104)'
+    );
+  }
+  violations.push(...markerUploadViolations(blocks));
   violations.push(...smokeProbeViolations(release));
   violations.push(...adminProbeViolations(release));
   violations.push(
@@ -711,11 +753,7 @@ function smokeProbeViolations(release: readonly string[]): string[] {
     }
   }
   const bare = release.filter(
-    (line) =>
-      /\bcurl\b/.test(line) &&
-      !line.includes('until [ "$(curl') &&
-      !/curl -[46] /.test(line) &&
-      !line.includes(PROBE_CURL)
+    (line) => /\bcurl\b/.test(line) && !line.includes(PROBE_CURL)
   );
   if (bare.length > 0) {
     violations.push(
@@ -724,12 +762,6 @@ function smokeProbeViolations(release: readonly string[]): string[] {
   }
   return violations;
 }
-
-/**
- * FC 039 (270_AN): the jq filter every wait for the released API uses. It yields the sha only
- * when the API is healthy and connected to MariaDB, so a restart's 503 keeps the loop waiting.
- */
-const HEALTHY_PROBE = `jq -r 'select(.status == "ok" and .db == "connected") | .sha'`;
 
 /** The deploy builds after certification and syncs only once the API serves this commit. */
 function siteGateViolations(block: readonly string[]): string[] {
@@ -747,11 +779,8 @@ function siteGateViolations(block: readonly string[]): string[] {
     // FC 026 Enmienda 10: the site built at t = 0 by site-build.
     'actions/download-artifact@',
     'name: prod-static-out',
-    'https://apiv1.yekora.mx/health',
-    '$GITHUB_SHA',
-    HEALTHY_PROBE,
-    'SECONDS + 300',
-    'sleep 3',
+    // FC 104 T1.2: the same wait as the API smoke, then the job stops.
+    WAIT_FOR_API,
     'exit 1',
     // Rebuilt against the released API only when this push changed apps/api; any doubt rebuilds.
     'BEFORE: ${{ github.event.before }}',
@@ -767,6 +796,33 @@ function siteGateViolations(block: readonly string[]): string[] {
     }
   }
   return violations;
+}
+
+/**
+ * The checks waitForApi.ts must keep (FC 039 · FC 104 T2.1): only a 200 with `status: 'ok'`,
+ * `db: 'connected'` and this commit's sha ends the wait; each request is bounded; the waits come
+ * from the T1.2 gate; the timeout prints DNS and IPv4/IPv6 reachability; and only a failure on
+ * the network leaves the marker.
+ *
+ * @param source - Text of scripts/waitForApi.ts.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function waitForApiViolations(source: string): string[] {
+  return [
+    'answer.status === 200 &&',
+    "health?.status === 'ok' &&",
+    "health.db === 'connected' &&",
+    'health.sha === expectedSha',
+    'signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)',
+    'const REQUEST_TIMEOUT_MS = 10_000;',
+    'decideHealthWait(',
+    'nextWaitMs(round, elapsed, budget)',
+    "runCommand('getent', ['ahosts', hostname])",
+    '`-${family}`',
+    "probe.kind === 'network' ? deps.mark(probe.reason) : null",
+  ]
+    .filter((required) => !source.includes(required))
+    .map((required) => `scripts/waitForApi.ts must keep: ${required}`);
 }
 
 /** One cache key for every E2E lane, derived from Playwright's version, never bun.lock. */

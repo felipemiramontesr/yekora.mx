@@ -500,6 +500,16 @@ jobs:
           # out/.htaccess carries the rewrite rules, the CSP and the hardening headers.
           include-hidden-files: true
           retention-days: 1
+      # FC 104 F0: only a failure on the network to apiv1.yekora.mx leaves the marker; any other
+      # failure uploads nothing, and deploy-retry.yml never re-runs it.
+      - name: Upload the network marker (FC 104, network failures only)
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: apiv1-net-failure-site-build-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apiv1-failure.json
+          if-no-files-found: ignore
+          retention-days: 1
 
   e2e-validation:
     name: 🧪 E2E (${{ matrix.project }} · ${{ matrix.shard }})
@@ -930,39 +940,33 @@ jobs:
           echo "[OK] api-release ← $GITHUB_SHA"
       - name: 🔥 Smoke test — apiv1.yekora.mx serves this commit
         # FC 009 F0 · K-13: unconditional (the F5 bootstrap switch API_LIVE is gone; the A08 gate
-        # fails if it ever comes back). FC 026 Enmienda 9: a 300 s deadline polled every 3 s, every
-        # curl bounded; on timeout it prints DNS and IPv4/IPv6 reachability, so a blocked runner,
-        # an IPv6 route and a down server read differently (run 41248127975 hung 73 min blind).
+        # fails if it ever comes back). FC 026 Enmienda 9: a 300 s deadline, every request bounded;
+        # on timeout it prints DNS and IPv4/IPv6 reachability, so a blocked runner, an IPv6 route
+        # and a down server read differently (run 41248127975 hung 73 min blind).
         # FC 039 (270_AN): this commit, healthy and with its database, in one condition. Waiting for
         # the sha alone let a restart's 503 (pool not connected yet) fail the next check.
+        # FC 104 T1.2: waitForApi.ts waits 3, 6, 12, then 15 s (≤ 23 requests, not ~100 from one
+        # IP) and leaves the network marker only when apiv1.yekora.mx could not be reached.
         run: |
           set -uo pipefail
-          DEADLINE=$((SECONDS + 300))
-          until [ "$(curl --connect-timeout 5 --max-time 10 -fsS "https://apiv1.yekora.mx/health" | jq -r 'select(.status == "ok" and .db == "connected") | .sha' 2> /dev/null)" = "$GITHUB_SHA" ]; do
-            if [ "$SECONDS" -ge "$DEADLINE" ]; then
-              echo "FATAL: apiv1.yekora.mx does not run $GITHUB_SHA after 300 s. Network diagnosis:"
-              getent ahosts apiv1.yekora.mx || echo "DNS: no answer"
-              curl -4 -v --connect-timeout 5 --max-time 10 -o /dev/null https://apiv1.yekora.mx/health || echo "IPv4: unreachable"
-              curl -6 -v --connect-timeout 5 --max-time 10 -o /dev/null https://apiv1.yekora.mx/health || echo "IPv6: unreachable"
-              exit 1
-            fi
-            sleep 3
-          done
-          echo "[OK] apiv1.yekora.mx runs $GITHUB_SHA after ${SECONDS} s"
+          bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || exit 1
           # FC 043 T2.5: every check below goes through probe. A 503 right after the restart (a
           # cold start on Hostinger) is retried 5 times, 3 s apart; any other status stops at once.
           # The answer body is kept in a file and printed with the failure, so a red smoke says why
           # (runs 42332989996 and 42406872614 failed here on a transient 503 and passed on re-run).
+          # FC 104 T2.2: curl's own exit code goes to waitForApi.ts, which leaves the network marker
+          # only for 7 (could not connect) and 28 (timed out), never for an unexpected status.
           probe() {
-            local name=$1 expected=$2 body=$3 status=000
+            local name=$1 expected=$2 body=$3 status=000 code=0
             shift 3
             for attempt in 1 2 3 4 5; do
               status=$(curl --connect-timeout 5 --max-time 10 -sS -o "$body" -w '%{http_code}' "$@")
+              code=$?
               [ "$status" = "503" ] || break
               echo "[RETRY] $name → 503 (attempt $attempt/5): $(head -c 500 "$body")"
               sleep 3
             done
-            [ "$status" = "$expected" ] || { echo "FATAL: $name → $status: $(head -c 2000 "$body")"; exit 1; }
+            [ "$status" = "$expected" ] || { bun scripts/waitForApi.ts --probe-exit "$code"; echo "FATAL: $name → $status: $(head -c 2000 "$body")"; exit 1; }
           }
           fail() { echo "FATAL: $1: $(head -c 2000 "$2")"; exit 1; }
           probe health 200 /tmp/health.json https://apiv1.yekora.mx/health
@@ -1006,6 +1010,16 @@ jobs:
         env:
           MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}
         run: bun scripts/toggleDeployMaintenance.ts end
+      # FC 104 F0: only a failure on the network to apiv1.yekora.mx leaves the marker; any other
+      # failure uploads nothing, and deploy-retry.yml never re-runs it.
+      - name: Upload the network marker (FC 104, network failures only)
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: apiv1-net-failure-api-release-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apiv1-failure.json
+          if-no-files-found: ignore
+          retention-days: 1
 
   hostinger-deployment:
     name: 🚀 Deployment to Hostinger
@@ -1049,17 +1063,10 @@ jobs:
       # 282_AN (run 41892573422): Hostinger once took over 120 s to publish the API, and the site
       # waited no longer; 300 s, the same deadline as the API smoke.
       - name: ⏱️ Wait for the API release — apiv1.yekora.mx serves this commit (≤ 300 s)
+        # FC 104 T1.2: the same wait as the API smoke (backoff, diagnosis and network marker).
         run: |
           set -uo pipefail
-          DEADLINE=$((SECONDS + 300))
-          until [ "$(curl --connect-timeout 5 --max-time 10 -fsS https://apiv1.yekora.mx/health | jq -r 'select(.status == "ok" and .db == "connected") | .sha' 2> /dev/null)" = "$GITHUB_SHA" ]; do
-            if [ "$SECONDS" -ge "$DEADLINE" ]; then
-              echo "FATAL: apiv1.yekora.mx does not serve $GITHUB_SHA after 300 s; the site is not deployed."
-              exit 1
-            fi
-            sleep 3
-          done
-          echo "[OK] apiv1.yekora.mx serves $GITHUB_SHA"
+          bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || { echo "FATAL: the site is not deployed."; exit 1; }
       - name: Rebuild against the released API when this commit changed apps/api
         # The early build read the previous API. When this push changed the API, the catalog is
         # read again from the one just released; otherwise the early build is the same and stays.
@@ -1187,3 +1194,13 @@ jobs:
       - name: Remove the SSH key from the runner
         if: always()
         run: rm -f ~/.ssh/yekora_deploy
+      # FC 104 F0: only a failure on the network to apiv1.yekora.mx leaves the marker; any other
+      # failure uploads nothing, and deploy-retry.yml never re-runs it.
+      - name: Upload the network marker (FC 104, network failures only)
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: apiv1-net-failure-hostinger-deployment-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apiv1-failure.json
+          if-no-files-found: ignore
+          retention-days: 1

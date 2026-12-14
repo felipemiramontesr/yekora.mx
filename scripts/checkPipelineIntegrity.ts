@@ -19,7 +19,8 @@
  *   j) FC 037: dependabot-automerge.yml auto-merges Dependabot patches only, behind the Global
  *      Certification check, with SECURITY_AUTOFIX_TOKEN; minor and major wait for Ω.
  *   k) FC 039: no E2E suite waits for networkidle, and every wait for the released API demands
- *      this commit with status ok and its database connected.
+ *      this commit with status ok and its database connected (FC 104 T2.1: in waitForApi.ts,
+ *      with its backoff, its diagnosis and the network marker; deploy.yml without actions: write).
  *   l) FC 043 T2.4: the catalog console of the account area is a lazy chunk (next/dynamic with
  *      ssr: false), never imported statically, so buyers do not download it with /cuenta/.
  *   m) FC 090: deploy.yml runs the restore drill in database-validation and ships the hourly
@@ -49,6 +50,7 @@ import {
   networkIdleViolations,
   sandboxPurgeWorkflowViolations,
   serviceWorkerViolations,
+  waitForApiViolations,
   yamlSyntaxViolations,
 } from './lib/workflowGuards';
 
@@ -97,6 +99,11 @@ if (existsSync(deployPath)) {
     readFileSync(deployPath, 'utf8')
   )) {
     failures.push(`f) deploy.yml: ${violation}`);
+  }
+  for (const violation of waitForApiViolations(
+    readFileSync(join(root, 'scripts', 'waitForApi.ts'), 'utf8')
+  )) {
+    failures.push(`k) ${violation}`);
   }
 } else {
   failures.push('b) .github/workflows/deploy.yml is missing');

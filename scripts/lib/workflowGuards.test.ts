@@ -15,6 +15,7 @@ import {
   networkIdleViolations,
   serviceWorkerViolations,
   unpinnedActions,
+  waitForApiViolations,
   workflowTriggers,
   yamlSyntaxViolations,
 } from './workflowGuards';
@@ -987,12 +988,11 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
     '.github/workflows/dependency-audit-cron.yml',
     'utf8'
   ).replace(/\r\n/g, '\n');
-  // 282_AN: the site waits up to 300 s for the released API before its rsync.
-  // The API smoke has the same deadline; the site's wait is the one whose URL is unquoted.
-  const SITE_DEADLINE = [
-    'DEADLINE=$((SECONDS + 300))',
-    '          until [ "$(curl --connect-timeout 5 --max-time 10 -fsS https://apiv1.yekora.mx/health',
-  ].join('\n');
+  // 282_AN · FC 104 T1.2: the API smoke and the site wait up to 300 s through waitForApi.ts.
+  const WAIT =
+    'bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300';
+  const SITE_WAIT = `${WAIT} || { echo "FATAL: the site is not deployed."; exit 1; }`;
+  const RELEASE_WAIT = `${WAIT} || exit 1`;
 
   it.each([
     [
@@ -1028,13 +1028,73 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       ['every curl needs --connect-timeout 5 --max-time 10: 1 without them'],
     ],
     [
-      'an API smoke without its network diagnosis',
+      'an API smoke back on a fixed loop (FC 104 T1.2)',
       (w: string) =>
         w.replace(
-          'getent ahosts apiv1.yekora.mx || echo "DNS: no answer"',
-          'echo "no diagnosis"'
+          RELEASE_WAIT,
+          'until curl --connect-timeout 5 --max-time 10 -fsS https://apiv1.yekora.mx/health; do sleep 3; done'
         ),
-      ['the api-release smoke must run: getent ahosts apiv1.yekora.mx'],
+      [
+        `the api-release smoke must run: ${WAIT}`,
+        'every api-release smoke check must go through probe: 1 bare curl',
+      ],
+    ],
+    [
+      'a probe that no longer hands over curl exit code (FC 104 T2.2)',
+      (w: string) => w.replace('              code=$?\n', ''),
+      ['the api-release smoke must run: code=$?'],
+    ],
+    [
+      'a probe that leaves no marker on a network failure (FC 104 T2.2)',
+      (w: string) =>
+        w.replace('bun scripts/waitForApi.ts --probe-exit "$code"; ', ''),
+      [
+        'the api-release smoke must run: bun scripts/waitForApi.ts --probe-exit "$code"',
+      ],
+    ],
+    [
+      'deploy.yml holding actions: write (FC 104: only deploy-retry.yml may)',
+      (w: string) =>
+        w.replace(
+          '    permissions:\n      contents: write\n',
+          '    permissions:\n      contents: write\n      actions: write\n'
+        ),
+      [
+        'deploy.yml must never hold actions: write; only deploy-retry.yml may (FC 104)',
+      ],
+    ],
+    [
+      'a network job without its marker upload (FC 104 F0)',
+      (w: string) =>
+        w.replace(
+          'name: apiv1-net-failure-api-release-attempt-',
+          'name: apiv1-failure-api-release-attempt-'
+        ),
+      [
+        'the api-release job must upload its network marker on failure only (FC 104)',
+      ],
+    ],
+    [
+      'a marker upload that also runs when the job passed (FC 104 F0)',
+      (w: string) =>
+        w.replace(
+          /if: failure\(\)(\n.*\n.*\n {10}name: apiv1-net-failure-site-build-)/,
+          'if: always()$1'
+        ),
+      [
+        'the site-build job must upload its network marker on failure only (FC 104)',
+      ],
+    ],
+    [
+      'a marker upload that fails when the job left no marker (FC 104 F0)',
+      (w: string) =>
+        w.replace(
+          /(name: apiv1-net-failure-hostinger-deployment-.*\n.*\n {10})if-no-files-found: ignore/,
+          '$1if-no-files-found: error'
+        ),
+      [
+        'the hostinger-deployment job must upload its network marker on failure only (FC 104)',
+      ],
     ],
     [
       'a deploy that waits for the API release again in series',
@@ -1049,25 +1109,13 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       ],
     ],
     [
-      'API waits that trust the sha alone (FC 039: a restart answers 503 before the db connects)',
-      (w: string) =>
-        w.replaceAll(
-          `jq -r 'select(.status == "ok" and .db == "connected") | .sha'`,
-          "jq -r '.sha'"
-        ),
-      [
-        `the api-release smoke must run: jq -r 'select(.status == "ok" and .db == "connected") | .sha'`,
-        `the deploy must check before its rsync: jq -r 'select(.status == "ok" and .db == "connected") | .sha'`,
-      ],
-    ],
-    [
       'a deploy that syncs without waiting for the released API',
       (w: string) =>
         w.replace(
-          SITE_DEADLINE,
-          SITE_DEADLINE.replace('$((SECONDS + 300))', '$SECONDS')
+          SITE_WAIT,
+          SITE_WAIT.replace('--max-seconds 300', '--max-seconds 30')
         ),
-      ['the deploy must check before its rsync: SECONDS + 300'],
+      [`the deploy must check before its rsync: ${WAIT}`],
     ],
     [
       'a browser cache keyed on the whole lockfile again',
@@ -1774,5 +1822,40 @@ describe('sandboxPurgeWorkflowViolations (FC 098 T2.3)', () => {
     expect(check(early).join('\n')).toContain(
       'the backup must be verified before the purge'
     );
+  });
+});
+
+describe('FC 104 T2.1 · waitForApi.ts keeps its checks (A08 k)', () => {
+  const source = readFileSync('scripts/waitForApi.ts', 'utf8');
+
+  it('passes the real script', () => {
+    expect(waitForApiViolations(source)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a wait that trusts the sha alone (FC 039)',
+      "health?.status === 'ok' &&",
+      "scripts/waitForApi.ts must keep: health?.status === 'ok' &&",
+    ],
+    [
+      'a wait without the database',
+      "health.db === 'connected' &&",
+      "scripts/waitForApi.ts must keep: health.db === 'connected' &&",
+    ],
+    [
+      'a request without its bound',
+      'signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)',
+      'scripts/waitForApi.ts must keep: signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)',
+    ],
+    [
+      'a marker left on any failure',
+      "probe.kind === 'network' ? deps.mark(probe.reason) : null",
+      "scripts/waitForApi.ts must keep: probe.kind === 'network' ? deps.mark(probe.reason) : null",
+    ],
+  ])('flags %s', (_case, removed, expected) => {
+    expect(waitForApiViolations(source.replace(removed, ''))).toEqual([
+      expected,
+    ]);
   });
 });

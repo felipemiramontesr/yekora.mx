@@ -8,6 +8,8 @@
  * the previous deploy online, which is safer than shipping an empty or partial catalog.
  * FC 101 F0: a passing failure (a timeout, the network, 502/503/504) is tried again a few times,
  * because the API on Hostinger sleeps and may take longer than one request to wake up.
+ * FC 104 T2.2: when the attempts run out on the network, the error says so
+ * ({@link CatalogNetExhausted}), so the deploy may ask for a re-run on another runner.
  *
  * @module
  */
@@ -39,22 +41,44 @@ export interface RetryOptions {
   onWait?: (line: string) => void;
 }
 
-/** A failure that may pass by itself, so another attempt is worth it (FC 101 T1.1 R). */
-class PassingFailure extends Error {}
+/**
+ * A failure that may pass by itself, so another attempt is worth it (FC 101 T1.1 R). `network`
+ * tells a gateway that answered 502/503/504 from an API that answered but is not ready yet.
+ */
+class PassingFailure extends Error {
+  constructor(
+    message: string,
+    readonly network: boolean
+  ) {
+    super(message);
+  }
+}
 
 /**
- * Whether a failure may pass by itself: ours, an aborted or timed-out request, or the network.
- * Node's fetch reports the network as a `TypeError`; Bun's, which runs the build, as an `Error`
- * with a system code such as `ConnectionRefused` or `ECONNRESET`.
+ * The attempts ran out on the network (FC 104 T2.2): a timeout, a connection that failed, or a
+ * gateway that answered 502/503/504 every time. Never a 4xx, a payload outside the contract or a
+ * forbidden origin; the build writes the network marker only for this one.
  */
-function isPassing(error: unknown): boolean {
-  if (error instanceof PassingFailure || error instanceof TypeError) {
-    return true;
-  }
+export class CatalogNetExhausted extends Error {}
+
+/**
+ * Whether a failure came from reaching the API, not from its answer: an aborted or timed-out
+ * request, the network, or a gateway 502/503/504. Node's fetch reports the network as a
+ * `TypeError`; Bun's, which runs the build, as an `Error` with a system code such as
+ * `ConnectionRefused` or `ECONNRESET`.
+ */
+function isNetwork(error: unknown): boolean {
+  if (error instanceof PassingFailure) return error.network;
+  if (error instanceof TypeError) return true;
   const { name, code } = error as Error & { code?: unknown };
   return (
     name === 'TimeoutError' || name === 'AbortError' || typeof code === 'string'
   );
+}
+
+/** Whether a failure may pass by itself: the network, or an API that is not ready yet. */
+function isPassing(error: unknown): boolean {
+  return error instanceof PassingFailure || isNetwork(error);
 }
 
 /** A real wait of `ms` milliseconds. */
@@ -85,8 +109,11 @@ async function attemptRead<T>(
   );
   const reason = (failure as Error).message;
   if (verdict === 'CATALOG_RETRIES_EXHAUSTED') {
-    throw new Error(
-      `CATALOG_RETRIES_EXHAUSTED: ${reason} (${CATALOG_MAX_ATTEMPTS} attempts)`
+    const [Exhausted, code] = isNetwork(failure)
+      ? [CatalogNetExhausted, 'CATALOG_NET_EXHAUSTED']
+      : [Error, 'CATALOG_RETRIES_EXHAUSTED'];
+    throw new Exhausted(
+      `${code}: ${reason} (${CATALOG_MAX_ATTEMPTS} attempts)`
     );
   }
   if (verdict !== 'CATALOG_RETRY_WAIT') throw failure;
@@ -247,10 +274,10 @@ function getJson<T>(
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!answer.ok) {
-        const Failure = PASSING_STATUS.has(answer.status)
-          ? PassingFailure
-          : Error;
-        throw new Failure(`Catalog API answered ${answer.status} for ${path}`);
+        const message = `Catalog API answered ${answer.status} for ${path}`;
+        throw PASSING_STATUS.has(answer.status)
+          ? new PassingFailure(message, true)
+          : new Error(message);
       }
       return schema.parse(await answer.json());
     },
@@ -294,7 +321,8 @@ export function warmCatalogApi(
         health.db !== 'connected'
       ) {
         throw new PassingFailure(
-          `API not ready: /health answered ${answer.status} (status ${String(health?.status)}, db ${String(health?.db)})`
+          `API not ready: /health answered ${answer.status} (status ${String(health?.status)}, db ${String(health?.db)})`,
+          PASSING_STATUS.has(answer.status)
         );
       }
     },

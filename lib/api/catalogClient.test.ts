@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '@/e2e/fixtures/catalog.json';
 import {
+  CatalogNetExhausted,
   fetchCatalog,
   isAllowedApiBase,
   warmCatalogApi,
@@ -141,15 +142,15 @@ describe('fetchCatalog', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
-  it('tries a 503 again after 2, 4 and 8 s, then stops the build (FC 101 T1.1)', async () => {
+  it('tries a 503 again after 2, 4 and 8 s, then stops the build on the network (FC 101 T1.1 · FC 104 T2.2)', async () => {
     const api = fakeApi({ '/v1/catalog?lang=en&page=1&pageSize=48': {} }, 503);
     const sleep = vi.fn(async () => undefined);
     const onWait = vi.fn();
-    await expect(
-      fetchCatalog(BASE, 'en', api, { sleep, onWait })
-    ).rejects.toThrow(
-      'CATALOG_RETRIES_EXHAUSTED: Catalog API answered 503 for /v1/catalog?lang=en&page=1&pageSize=48 (4 attempts)'
+    const read = fetchCatalog(BASE, 'en', api, { sleep, onWait });
+    await expect(read).rejects.toThrow(
+      'CATALOG_NET_EXHAUSTED: Catalog API answered 503 for /v1/catalog?lang=en&page=1&pageSize=48 (4 attempts)'
     );
+    await expect(read).rejects.toBeInstanceOf(CatalogNetExhausted);
     expect(api).toHaveBeenCalledTimes(4);
     expect(sleep.mock.calls).toEqual([[2_000], [4_000], [8_000]]);
     expect(onWait).toHaveBeenNthCalledWith(
@@ -280,16 +281,48 @@ describe('warmCatalogApi (FC 101 F0)', () => {
     ]);
   });
 
-  it('stops the build when the API never wakes within the budget', async () => {
+  it('stops the build when the API answers but never wakes: not a network failure (FC 104 T2.2)', async () => {
     const api = vi
       .fn<typeof fetch>()
       .mockImplementation(async () =>
         health(200, { status: 'ok', db: 'unreachable' })
       );
+    const warm = warmCatalogApi(BASE, api, { sleep: async () => undefined });
+    await expect(warm).rejects.toThrow('CATALOG_RETRIES_EXHAUSTED');
+    await expect(warm).rejects.not.toBeInstanceOf(CatalogNetExhausted);
+    expect(api).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    [
+      'a timeout',
+      Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
+    ],
+    [
+      'a refused connection',
+      Object.assign(new Error('refused'), { code: 'ConnectionRefused' }),
+    ],
+    ['a fetch TypeError', new TypeError('fetch failed')],
+  ])(
+    'marks the build as a network failure when %s outlasts every attempt (FC 104 T2.2)',
+    async (_case, error) => {
+      const api = vi.fn<typeof fetch>().mockRejectedValue(error);
+      const warm = warmCatalogApi(BASE, api, { sleep: async () => undefined });
+      await expect(warm).rejects.toThrow(
+        /^CATALOG_NET_EXHAUSTED: .+ \(4 attempts\)$/
+      );
+      await expect(warm).rejects.toBeInstanceOf(CatalogNetExhausted);
+      expect(api).toHaveBeenCalledTimes(4);
+    }
+  );
+
+  it('marks a gateway that answers 502 on /health every time as a network failure (FC 104 T2.2)', async () => {
+    const api = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => health(502, {}));
     await expect(
       warmCatalogApi(BASE, api, { sleep: async () => undefined })
-    ).rejects.toThrow('CATALOG_RETRIES_EXHAUSTED');
-    expect(api).toHaveBeenCalledTimes(4);
+    ).rejects.toBeInstanceOf(CatalogNetExhausted);
   });
 
   it('stops at once on a 4xx', async () => {

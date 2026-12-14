@@ -7,13 +7,17 @@
  * - neither — an empty catalog: the site shows «Próximamente» (production until K-07).
  *
  * Any failure exits 1, so the build stops and the deployed site stays as it was: never a
- * partial catalog. CLI: `bun scripts/buildCatalog.ts` (run by `bun run build`).
+ * partial catalog. FC 104 T2.2: only when the attempts ran out on the network
+ * (`CATALOG_NET_EXHAUSTED`) it also leaves `$RUNNER_TEMP/apiv1-failure.json`, so the companion
+ * workflow may re-run the job on another runner; a 4xx, a payload outside the contract or a
+ * forbidden origin never does. CLI: `bun scripts/buildCatalog.ts` (run by `bun run build`).
  *
  * @module
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
+  CatalogNetExhausted,
   fetchCatalog,
   isAllowedApiBase,
   type RetryOptions,
@@ -26,6 +30,7 @@ import {
   snapshotFrom,
   type CatalogSnapshot,
 } from '@/lib/catalog/snapshot';
+import { writeNetFailure } from './lib/apiHealthPoll';
 
 const api = process.env.CATALOG_API_URL;
 const fixture = process.env.CATALOG_FIXTURE;
@@ -63,14 +68,37 @@ async function readSnapshot(): Promise<{
   return { snapshot: EMPTY_SNAPSHOT, source: 'empty (no CATALOG_API_URL)' };
 }
 
-try {
-  const { snapshot, source } = await readSnapshot();
-  mkdirSync(dirname(SNAPSHOT_FILE), { recursive: true });
-  writeFileSync(SNAPSHOT_FILE, JSON.stringify(snapshot));
-  console.log(
-    `[OK] catalog snapshot: ${snapshot.products['es-MX'].length} product(s) · FIX ${snapshot.exchangeRate?.date ?? 'none'} · ${source}`
-  );
-} catch (error) {
-  console.error(`[FAIL] catalog snapshot: ${(error as Error).message}`);
-  process.exit(1);
+/**
+ * Leaves the network marker when the catalog could not be read because of the network
+ * (FC 104 T2.2), and only then.
+ *
+ * @param error - Why the snapshot failed.
+ * @param env - The runner's variables (`RUNNER_TEMP`, `GITHUB_JOB`, the run and its attempt).
+ * @param write - How to write the file; the real one by default.
+ * @returns The path of the marker, or `null` when none was written.
+ */
+export function markNetFailure(
+  error: unknown,
+  env: Readonly<Record<string, string | undefined>>,
+  write?: (path: string, text: string) => void
+): string | null {
+  return error instanceof CatalogNetExhausted
+    ? writeNetFailure('CATALOG_NET_EXHAUSTED', env, write)
+    : null;
+}
+
+if (import.meta.main) {
+  try {
+    const { snapshot, source } = await readSnapshot();
+    mkdirSync(dirname(SNAPSHOT_FILE), { recursive: true });
+    writeFileSync(SNAPSHOT_FILE, JSON.stringify(snapshot));
+    console.log(
+      `[OK] catalog snapshot: ${snapshot.products['es-MX'].length} product(s) · FIX ${snapshot.exchangeRate?.date ?? 'none'} · ${source}`
+    );
+  } catch (error) {
+    console.error(`[FAIL] catalog snapshot: ${(error as Error).message}`);
+    const marker = markNetFailure(error, process.env);
+    if (marker) console.error(`[FAIL] network marker written: ${marker}`);
+    process.exit(1);
+  }
 }
