@@ -410,7 +410,7 @@ function contentOf(
     return null;
   }
   const rule = EDITABLE_RULES[kind];
-  const given = Object.keys(draft).sort();
+  const given = Object.keys(draft).sort((a, b) => a.localeCompare(b));
   if (given.join() !== fieldsOf(rule).join()) return null;
   const { subject, heading, paragraphs } = draft as Record<string, unknown>;
   const most = rule.editableFields.includes('paragraphs[0]')
