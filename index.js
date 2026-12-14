@@ -99796,8 +99796,8 @@ var LEGAL_NAME = /^[A-ZÑ&0-9.,'/\s]{1,254}$/;
 var POSTAL_CODE = /^\d{5}$/;
 var LEGAL_NAME_BYTES = 483;
 function carriesCapitalRegime(name2) {
-  const plain = name2.replaceAll(".", "").replaceAll(/[,\s-]+/g, " ").trim();
-  return CAPITAL_REGIMES.some((regime) => plain.endsWith(` ${regime}`));
+  const plain2 = name2.replaceAll(".", "").replaceAll(/[,\s-]+/g, " ").trim();
+  return CAPITAL_REGIMES.some((regime) => plain2.endsWith(` ${regime}`));
 }
 var capitalsSchema = external_exports.string().max(300).trim().toUpperCase();
 var fiscalDataShape = {
@@ -100695,6 +100695,23 @@ var mailTemplateSchema = external_exports.object({
 var mailTemplateListSchema = external_exports.object({
   templates: external_exports.array(mailTemplateSchema)
 });
+var mailTemplateParams = external_exports.object({
+  event_type: external_exports.string().max(64),
+  locale: external_exports.string().max(8)
+});
+var mailTemplateDraftSchema = external_exports.strictObject({
+  subject: external_exports.string().min(1).max(160).optional(),
+  heading: external_exports.string().min(1).max(160).optional(),
+  paragraphs: external_exports.array(external_exports.string().min(1).max(600)).min(1).max(6)
+});
+var mailTemplatePreviewSchema = external_exports.object({
+  subject: external_exports.string(),
+  html: external_exports.string(),
+  text: external_exports.string()
+});
+var mailTemplateSavedSchema = external_exports.object({
+  template: mailTemplateSchema
+});
 
 // ../../lib/account/posTypes.ts
 var CENTS_MAX = 1e8;
@@ -101399,12 +101416,12 @@ function judgeListQuery(raw, rules) {
   }
   return { ok: true, filters: parsed.data, limit, cursor };
 }
-function pageOf(rows, limit, keyOf4) {
+function pageOf(rows, limit, keyOf6) {
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
     rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf4(page.at(-1))) : null,
+    nextCursor: hasMore ? encodeCursor(keyOf6(page.at(-1))) : null,
     hasMore,
     limit
   };
@@ -103333,15 +103350,15 @@ async function lockedCoupon(tx, quote, emailHmacHex) {
   const quoted = quote.summary.coupon;
   if (quoted === void 0) return null;
   const discount = quote.summary.discountMxnCents;
-  const locked2 = await lockCoupon(
+  const locked = await lockCoupon(
     tx,
     quoted.code,
     emailHmacHex
   );
   const judgment = judgeCoupon(
-    locked2.row,
+    locked.row,
     quote.summary.itemsTotalMxnCents + discount,
-    locked2.customerUses
+    locked.customerUses
   );
   if (!judgment.ok) throw new CouponRefused(judgment.refusal);
   if (judgment.discountMxnCents !== discount) {
@@ -104716,6 +104733,51 @@ var ROUTE_CONTRACTS = [
     request: {},
     responses: {
       200: mailTemplateListSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/mail/templates/:event_type/:locale/preview",
+    summary: "Renders a draft of one rewritable mail through the gate of a save, with made-up data; writes nothing (FC 102 T1.4)",
+    permission: "mail:templates",
+    request: { params: mailTemplateParams, body: mailTemplateDraftSchema },
+    responses: {
+      200: mailTemplatePreviewSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PUT",
+    path: "/v1/admin/mail/templates/:event_type/:locale",
+    summary: "Saves the store\u2019s words of one of the 11 rewritable mails: plain text and its tokens only (audited, FC 102 T1.1)",
+    permission: "mail:templates",
+    request: {
+      params: mailTemplateParams,
+      headers: mutationHeaders,
+      body: mailTemplateDraftSchema
+    },
+    responses: {
+      200: mailTemplateSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/mail/templates/:event_type/:locale/reset",
+    summary: "Restores the default words of one rewritable mail; with nothing saved it answers the same (audited, FC 102 Enmienda 3)",
+    permission: "mail:templates",
+    request: { params: mailTemplateParams, headers: mutationHeaders },
+    responses: {
+      200: mailTemplateSavedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -107941,9 +108003,9 @@ function containsPersonal(password2, context) {
 function isCommon(password2) {
   const folded = fold(password2);
   if (new Set(folded).size < MIN_DISTINCT) return true;
-  const plain = [...folded].map((char) => LEET[char] ?? char).join("");
+  const plain2 = [...folded].map((char) => LEET[char] ?? char).join("");
   return COMMON_WORDS.some((word) => {
-    const at = plain.indexOf(word);
+    const at = plain2.indexOf(word);
     if (at === -1) return false;
     const rest = folded.slice(0, at) + folded.slice(at + word.length);
     return (rest.match(new RegExp("\\p{L}", "gu")) ?? []).length <= COMMON_SLACK;
@@ -118655,7 +118717,7 @@ async function setOrderLegalHold(tx, orderNumber, hold, reason, actor) {
 }
 async function purgeEligibleOrders(tx, now, limit, actor) {
   const candidates = await eligibleOrders(tx, now, limit);
-  const locked2 = (await Promise.all(
+  const locked = (await Promise.all(
     candidates.map(
       (order2) => tx.query(
         "SELECT id FROM orders WHERE id = ? AND legal_hold = 0 FOR UPDATE",
@@ -118663,7 +118725,7 @@ async function purgeEligibleOrders(tx, now, limit, actor) {
       )
     )
   )).flat();
-  const ids = locked2.map((row5) => row5.id);
+  const ids = locked.map((row5) => row5.id);
   await Promise.all(
     ids.map(
       (id) => tx.query(
@@ -118992,8 +119054,373 @@ ${words.label}: ${unsubscribeUrl}`]
   return { html, text: text4 };
 }
 
-// src/services/mailRender.ts
+// src/services/mailWords.ts
 var SUPPORT_EMAIL2 = "contacto@yekora.mx";
+var EDITABLE_KINDS = [
+  "POS_RECEIPT_EMAIL",
+  "ORDER_CONFIRMED",
+  "ORDER_EXPIRED",
+  "ORDER_CANCELLED",
+  "ORDER_REFUNDED",
+  "ORDER_PREPARED",
+  "RETURN_REFUNDED",
+  "ORDER_SHIPPED",
+  "INVOICE_DELIVERED",
+  "STOCK_BACK_IN_STOCK",
+  "STAFF_INVITED"
+];
+var ALL_FIELDS = ["subject", "heading", "paragraphs"];
+var ORDER_RULE = {
+  editableFields: ALL_FIELDS,
+  allowedTokens: ["name", "order", "support"],
+  requiredTokens: ["order"]
+};
+var EDITABLE_RULES = {
+  POS_RECEIPT_EMAIL: {
+    editableFields: ALL_FIELDS,
+    allowedTokens: ["order", "support"],
+    requiredTokens: ["order"]
+  },
+  ORDER_CONFIRMED: ORDER_RULE,
+  ORDER_EXPIRED: ORDER_RULE,
+  ORDER_CANCELLED: ORDER_RULE,
+  ORDER_REFUNDED: ORDER_RULE,
+  ORDER_PREPARED: ORDER_RULE,
+  RETURN_REFUNDED: {
+    editableFields: ALL_FIELDS,
+    allowedTokens: ["name", "order", "amount", "support"],
+    requiredTokens: ["order", "amount"]
+  },
+  ORDER_SHIPPED: {
+    editableFields: ALL_FIELDS,
+    allowedTokens: ["name", "order", "carrier", "tracking", "support"],
+    requiredTokens: ["order", "carrier", "tracking"]
+  },
+  INVOICE_DELIVERED: {
+    editableFields: ALL_FIELDS,
+    allowedTokens: ["order", "support"],
+    requiredTokens: ["order", "support"]
+  },
+  STOCK_BACK_IN_STOCK: {
+    editableFields: ALL_FIELDS,
+    allowedTokens: ["product", "support"],
+    requiredTokens: ["product"]
+  },
+  STAFF_INVITED: {
+    editableFields: ["paragraphs[0]"],
+    allowedTokens: ["roles", "support"],
+    requiredTokens: ["roles"]
+  }
+};
+var BANK_DELAY = {
+  "es-MX": "El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.",
+  en: "The money goes back to your payment method; depending on your bank it may take a few days to show."
+};
+var DEFAULT_WORDS = {
+  POS_RECEIPT_EMAIL: {
+    "es-MX": {
+      subject: "Tu comprobante de compra {order}",
+      heading: "Gracias por tu compra en la tienda",
+      paragraphs: [
+        "Este es el comprobante de tu compra {order}. Cons\xE9rvalo para cualquier devoluci\xF3n dentro de los 60 d\xEDas naturales."
+      ]
+    },
+    en: {
+      subject: "Your receipt {order}",
+      heading: "Thank you for shopping at the store",
+      paragraphs: [
+        "This is the receipt of your purchase {order}. Keep it for any return within 60 calendar days."
+      ]
+    }
+  },
+  ORDER_CONFIRMED: {
+    "es-MX": {
+      subject: "Confirmamos tu pedido {order} en Y\u0112KORA",
+      heading: "Gracias por tu compra",
+      paragraphs: [
+        "Hola, {name}: recibimos tu pago y tu pedido {order} est\xE1 confirmado. Este es el resumen."
+      ]
+    },
+    en: {
+      subject: "We confirmed your order {order} at Y\u0112KORA",
+      heading: "Thank you for your purchase",
+      paragraphs: [
+        "Hello, {name}: we received your payment and your order {order} is confirmed. Here is the summary."
+      ]
+    }
+  },
+  ORDER_EXPIRED: {
+    "es-MX": {
+      subject: "Tu pedido {order} venci\xF3 sin pago",
+      heading: "Tu pedido venci\xF3",
+      paragraphs: [
+        "Hola, {name}: no recibimos el pago de tu pedido {order} a tiempo, as\xED que liberamos los productos que reservamos. No se hizo ning\xFAn cargo."
+      ]
+    },
+    en: {
+      subject: "Your order {order} expired unpaid",
+      heading: "Your order expired",
+      paragraphs: [
+        "Hello, {name}: we did not receive the payment for your order {order} in time, so we released the products we held. You were not charged."
+      ]
+    }
+  },
+  ORDER_CANCELLED: {
+    "es-MX": {
+      subject: "Cancelamos tu pedido {order}",
+      heading: "Cancelamos tu pedido",
+      paragraphs: [
+        "Hola, {name}: no pudimos abrir la p\xE1gina de pago de tu pedido {order}, as\xED que lo cancelamos y liberamos los productos. No se hizo ning\xFAn cargo. Puedes intentar tu compra de nuevo."
+      ]
+    },
+    en: {
+      subject: "We cancelled your order {order}",
+      heading: "We cancelled your order",
+      paragraphs: [
+        "Hello, {name}: we could not open the payment page of your order {order}, so we cancelled it and released the products. You were not charged. You can try your purchase again."
+      ]
+    }
+  },
+  ORDER_REFUNDED: {
+    "es-MX": {
+      subject: "Reembolsamos tu pedido {order}",
+      heading: "Reembolsamos tu pedido",
+      paragraphs: [
+        `Hola, {name}: reembolsamos el pago completo de tu pedido {order}. ${BANK_DELAY["es-MX"]}`
+      ]
+    },
+    en: {
+      subject: "We refunded your order {order}",
+      heading: "We refunded your order",
+      paragraphs: [
+        `Hello, {name}: we refunded the full payment of your order {order}. ${BANK_DELAY.en}`
+      ]
+    }
+  },
+  RETURN_REFUNDED: {
+    "es-MX": {
+      subject: "Reembolsamos tu devoluci\xF3n del pedido {order}",
+      heading: "Reembolsamos tu devoluci\xF3n",
+      paragraphs: [
+        `Hola, {name}: reembolsamos {amount} por la devoluci\xF3n de tu pedido {order}. ${BANK_DELAY["es-MX"]}`
+      ]
+    },
+    en: {
+      subject: "We refunded your return of order {order}",
+      heading: "We refunded your return",
+      paragraphs: [
+        `Hello, {name}: we refunded {amount} for the return of your order {order}. ${BANK_DELAY.en}`
+      ]
+    }
+  },
+  ORDER_PREPARED: {
+    "es-MX": {
+      subject: "Estamos preparando tu pedido {order}",
+      heading: "Estamos preparando tu pedido",
+      paragraphs: [
+        "Hola, {name}: tu pedido {order} ya est\xE1 en preparaci\xF3n. Te avisaremos en cuanto salga."
+      ]
+    },
+    en: {
+      subject: "We are preparing your order {order}",
+      heading: "We are preparing your order",
+      paragraphs: [
+        "Hello, {name}: your order {order} is being prepared. We will let you know as soon as it ships."
+      ]
+    }
+  },
+  ORDER_SHIPPED: {
+    "es-MX": {
+      subject: "Tu pedido {order} va en camino",
+      heading: "Tu pedido va en camino",
+      paragraphs: [
+        "Hola, {name}: tu pedido {order} sali\xF3 con {carrier}. Tu gu\xEDa de rastreo es {tracking}."
+      ]
+    },
+    en: {
+      subject: "Your order {order} is on its way",
+      heading: "Your order is on its way",
+      paragraphs: [
+        "Hello, {name}: your order {order} shipped with {carrier}. Your tracking number is {tracking}."
+      ]
+    }
+  },
+  INVOICE_DELIVERED: {
+    "es-MX": {
+      subject: "Tu factura del pedido {order}",
+      heading: "Tu factura",
+      paragraphs: [
+        "Van adjuntos el XML y el PDF de la factura del pedido {order}.",
+        "Si alg\xFAn dato no es correcto, escr\xEDbenos a {support} y la revisamos."
+      ]
+    },
+    en: {
+      subject: "Your invoice for order {order}",
+      heading: "Your invoice",
+      paragraphs: [
+        "The XML and the PDF of the invoice of order {order} are attached.",
+        "If something in it is wrong, write to {support} and we will review it."
+      ]
+    }
+  },
+  STOCK_BACK_IN_STOCK: {
+    "es-MX": {
+      subject: "{product} volvi\xF3 a estar disponible en Y\u0112KORA",
+      heading: "Volvi\xF3 a estar disponible",
+      paragraphs: [
+        "{product}, que pediste que te avis\xE1ramos, ya tiene existencias.",
+        "La disponibilidad y el precio corresponden al inventario vigente al momento de tu compra."
+      ]
+    },
+    en: {
+      subject: "{product} is back in stock at Y\u0112KORA",
+      heading: "It is back in stock",
+      paragraphs: [
+        "{product}, which you asked us to tell you about, is available again.",
+        "Availability and price are subject to current inventory at the time of purchase."
+      ]
+    }
+  },
+  STAFF_INVITED: {
+    "es-MX": {
+      subject: "Te invitaron al personal de Y\u0112KORA",
+      heading: "Te damos la bienvenida al personal de Y\u0112KORA",
+      paragraphs: [
+        "La tienda Y\u0112KORA te invit\xF3 a su personal con el rol de {roles}."
+      ]
+    },
+    en: {
+      subject: "You were invited to the Y\u0112KORA staff",
+      heading: "Welcome to the Y\u0112KORA staff",
+      paragraphs: [
+        "The Y\u0112KORA store invited you to its staff with the role of {roles}."
+      ]
+    }
+  }
+};
+var TOKEN = /\{([^{}]*)\}/g;
+function resolveTokens(text4, values) {
+  const all = {
+    ...values,
+    support: SUPPORT_EMAIL2
+  };
+  return text4.replaceAll(TOKEN, (token, name2) => all[name2] ?? token);
+}
+function wordsOf(kind, locale, values, override) {
+  const template = { ...DEFAULT_WORDS[kind][locale], ...override };
+  return {
+    subject: resolveTokens(template.subject, values),
+    heading: resolveTokens(template.heading, values),
+    paragraphs: template.paragraphs.map((text4) => resolveTokens(text4, values))
+  };
+}
+function isEditableKind(kind) {
+  return EDITABLE_KINDS.includes(kind);
+}
+var LINE_MAX = 160;
+var PARAGRAPH_MAX = 600;
+var PARAGRAPHS_MAX = 6;
+var FORBIDDEN = /[<>@]|https?:\/\/|mailto:|www\./i;
+function hasControl(text4) {
+  return [...text4].some((char) => {
+    const code2 = char.codePointAt(0);
+    return code2 < 32 || code2 === 127;
+  });
+}
+function plain(text4, max) {
+  return typeof text4 === "string" && text4.trim() !== "" && text4.length <= max && !FORBIDDEN.test(text4) && !hasControl(text4);
+}
+function fieldsOf(rule) {
+  return rule.editableFields.includes("paragraphs[0]") ? ["paragraphs"] : ["heading", "paragraphs", "subject"];
+}
+function contentOf(kind, locale, draft) {
+  if (typeof draft !== "object" || draft === null || Array.isArray(draft)) {
+    return null;
+  }
+  const rule = EDITABLE_RULES[kind];
+  const given = Object.keys(draft).sort((a, b) => a.localeCompare(b));
+  if (given.join() !== fieldsOf(rule).join()) return null;
+  const { subject, heading, paragraphs } = draft;
+  const most = rule.editableFields.includes("paragraphs[0]") ? 1 : PARAGRAPHS_MAX;
+  if (!Array.isArray(paragraphs) || paragraphs.length === 0 || paragraphs.length > most || !paragraphs.every((text4) => plain(text4, PARAGRAPH_MAX))) {
+    return null;
+  }
+  if (most === 1) {
+    const fixed = DEFAULT_WORDS[kind][locale];
+    return { subject: fixed.subject, heading: fixed.heading, paragraphs };
+  }
+  if (!plain(subject, LINE_MAX) || !plain(heading, LINE_MAX)) return null;
+  return { subject, heading, paragraphs };
+}
+function tokensFit(kind, words) {
+  const rule = EDITABLE_RULES[kind];
+  const texts2 = [words.subject, words.heading, ...words.paragraphs];
+  const used = /* @__PURE__ */ new Set();
+  for (const text4 of texts2) {
+    for (const [, name2] of text4.matchAll(TOKEN)) used.add(name2);
+    if (/[{}]/.test(text4.replaceAll(TOKEN, ""))) return false;
+  }
+  return [...used].every(
+    (name2) => rule.allowedTokens.includes(name2)
+  ) && rule.requiredTokens.every((name2) => used.has(name2));
+}
+function judgeDraft(kind, locale, draft) {
+  if (!isEditableKind(kind)) return { code: "TEMPLATE_LOCKED" };
+  const words = contentOf(kind, locale, draft);
+  if (words === null) return { code: "TEMPLATE_CONTENT_INVALID" };
+  if (!tokensFit(kind, words)) return { code: "TEMPLATE_TOKENS_INVALID" };
+  return { code: "TEMPLATE_VALID", words };
+}
+function parsedParagraphs(json2) {
+  try {
+    return JSON.parse(json2);
+  } catch {
+    return null;
+  }
+}
+function judgeStored(kind, locale, row5) {
+  const paragraphs = parsedParagraphs(row5.paragraphs_json);
+  const draft = kind === "STAFF_INVITED" ? { paragraphs } : { subject: row5.subject, heading: row5.heading, paragraphs };
+  return judgeDraft(kind, locale, draft);
+}
+function isMailLocale(locale) {
+  return locale === "es-MX" || locale === "en";
+}
+async function readStoredOverrides(db, kind, log) {
+  if (!isEditableKind(kind)) return {};
+  let rows;
+  try {
+    rows = await db.query(
+      "SELECT locale, subject, heading, paragraphs_json FROM mail_templates WHERE event_type = ?",
+      [kind]
+    );
+  } catch {
+    log.warn(
+      { eventType: kind, reason: "FALLBACK_READ_FAILED" },
+      "mail_template.fallback_default"
+    );
+    return {};
+  }
+  const overrides = {};
+  for (const row5 of rows) {
+    const verdict = isMailLocale(row5.locale) ? judgeStored(kind, row5.locale, row5) : null;
+    if (verdict?.code === "TEMPLATE_VALID") {
+      overrides[row5.locale] = verdict.words;
+    } else {
+      log.warn(
+        {
+          eventType: kind,
+          locale: row5.locale,
+          reason: "FALLBACK_INVALID_OVERRIDE"
+        },
+        "mail_template.fallback_default"
+      );
+    }
+  }
+  return overrides;
+}
+
+// src/services/mailRender.ts
 function resetLink(siteUrl, token, locale) {
   const area = locale === "en" ? "/en/account/" : "/cuenta/";
   return `${siteUrl}${area}?action=reset-password&token=${token}`;
@@ -119003,15 +119430,20 @@ var ROLE_NAMES_EN = {
   staff_orders: "Seller",
   staff_catalog: "Staff \xB7 Catalog"
 };
-function staffInviteCopy(link, roles, existing, locale) {
-  const named = roles.join(", ");
+function staffInviteCopy(link, roles, existing, locale, override) {
+  const { subject, heading, paragraphs } = wordsOf(
+    "STAFF_INVITED",
+    locale,
+    { roles: roles.join(", ") },
+    override && { paragraphs: override.paragraphs }
+  );
   if (locale === "en") {
     return {
-      subject: "You were invited to the Y\u0112KORA staff",
+      subject,
       content: {
-        heading: "Welcome to the Y\u0112KORA staff",
+        heading,
         paragraphs: [
-          `The Y\u0112KORA store invited you to its staff with the role of ${named}.`,
+          paragraphs[0],
           existing ? "You already have an account: sign in with your e-mail and your usual password. If you would rather choose a new one, open the link; it expires in 24 hours and works once." : "To come in, open the link and choose your password. It expires in 24 hours and works once.",
           "When you sign in, the store will ask you to turn on two-step verification with an authenticator app on your phone."
         ],
@@ -119024,11 +119456,11 @@ function staffInviteCopy(link, roles, existing, locale) {
     };
   }
   return {
-    subject: "Te invitaron al personal de Y\u0112KORA",
+    subject,
     content: {
-      heading: "Te damos la bienvenida al personal de Y\u0112KORA",
+      heading,
       paragraphs: [
-        `La tienda Y\u0112KORA te invit\xF3 a su personal con el rol de ${named}.`,
+        paragraphs[0],
         existing ? "Ya tienes cuenta: entra con tu correo y tu contrase\xF1a de siempre. Si prefieres elegir una nueva, abre el enlace; vence en 24 horas y sirve una sola vez." : "Para entrar, abre el enlace y elige tu contrase\xF1a. Vence en 24 horas y sirve una sola vez.",
         "Al entrar, la tienda te pedir\xE1 activar la verificaci\xF3n en dos pasos con una app de autenticaci\xF3n en tu celular."
       ],
@@ -119040,7 +119472,7 @@ function staffInviteCopy(link, roles, existing, locale) {
     }
   };
 }
-async function staffInviteOf(db, keys, event, locale) {
+async function staffInviteOf(db, keys, event, locale, override) {
   const token = decryptTotpSecret(
     keys.totpKey,
     event.userId,
@@ -119057,20 +119489,20 @@ async function staffInviteOf(db, keys, event, locale) {
     `${resetLink(keys.siteUrl, token, locale)}&invite=1`,
     names,
     event.existing,
-    locale
+    locale,
+    override
   );
 }
-function withOverride(copy, override = {}) {
-  return {
-    subject: override.subject ?? copy.subject,
-    content: {
-      ...copy.content,
-      heading: override.heading ?? copy.content.heading,
-      paragraphs: override.paragraphs ?? copy.content.paragraphs
-    }
-  };
+function editableCopy(kind, locale, values, parts, override) {
+  const { subject, heading, paragraphs } = wordsOf(
+    kind,
+    locale,
+    values,
+    override
+  );
+  return { subject, content: { ...parts, heading, paragraphs } };
 }
-function wordsOf({ subject, content }) {
+function wordsIn({ subject, content }) {
   return {
     subject,
     heading: content.heading,
@@ -119397,230 +119829,42 @@ function copyOf(keys, event, locale) {
       return COPY.WEBHOOK_SIGNATURE_ANOMALY[locale](event.processor);
   }
 }
-var ORDER_COPY = {
-  POS_RECEIPT_EMAIL: {
-    "es-MX": ({ number: number4, site }) => ({
-      subject: `Tu comprobante de compra ${number4}`,
-      content: {
-        heading: "Gracias por tu compra en la tienda",
-        paragraphs: [
-          `Este es el comprobante de tu compra ${number4}. Cons\xE9rvalo para cualquier devoluci\xF3n dentro de los 60 d\xEDas naturales.`
-        ],
-        button: { label: "Ir a Y\u0112KORA", url: `${site}/` }
-      }
-    }),
-    en: ({ number: number4, site }) => ({
-      subject: `Your receipt ${number4}`,
-      content: {
-        heading: "Thank you for shopping at the store",
-        paragraphs: [
-          `This is the receipt of your purchase ${number4}. Keep it for any return within 60 calendar days.`
-        ],
-        button: { label: "Go to Y\u0112KORA", url: `${site}/en/` }
-      }
-    })
-  },
-  ORDER_CONFIRMED: {
-    "es-MX": ({ name: name2, number: number4, site }) => ({
-      subject: `Confirmamos tu pedido ${number4} en Y\u0112KORA`,
-      content: {
-        heading: "Gracias por tu compra",
-        paragraphs: [
-          `Hola, ${name2}: recibimos tu pago y tu pedido ${number4} est\xE1 confirmado. Este es el resumen.`
-        ],
-        button: {
-          label: "Ver mi pedido",
-          url: `${site}/cuenta/${number4}/`
-        },
-        notice: `Si no reconoces esta compra, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
-      }
-    }),
-    en: ({ name: name2, number: number4, site }) => ({
-      subject: `We confirmed your order ${number4} at Y\u0112KORA`,
-      content: {
-        heading: "Thank you for your purchase",
-        paragraphs: [
-          `Hello, ${name2}: we received your payment and your order ${number4} is confirmed. Here is the summary.`
-        ],
-        button: {
-          label: "View my order",
-          url: `${site}/en/account/${number4}/`
-        },
-        notice: `If you do not recognize this purchase, write to ${SUPPORT_EMAIL2} right away.`
-      }
-    })
-  },
-  ORDER_EXPIRED: {
-    "es-MX": ({ name: name2, number: number4, site }) => ({
-      subject: `Tu pedido ${number4} venci\xF3 sin pago`,
-      content: {
-        heading: "Tu pedido venci\xF3",
-        paragraphs: [
-          `Hola, ${name2}: no recibimos el pago de tu pedido ${number4} a tiempo, as\xED que liberamos los productos que reservamos. No se hizo ning\xFAn cargo.`
-        ],
-        button: { label: "Volver a la tienda", url: `${site}/catalogo/` }
-      }
-    }),
-    en: ({ name: name2, number: number4, site }) => ({
-      subject: `Your order ${number4} expired unpaid`,
-      content: {
-        heading: "Your order expired",
-        paragraphs: [
-          `Hello, ${name2}: we did not receive the payment for your order ${number4} in time, so we released the products we held. You were not charged.`
-        ],
-        button: { label: "Back to the store", url: `${site}/en/catalog/` }
-      }
-    })
-  },
-  ORDER_CANCELLED: {
-    "es-MX": ({ name: name2, number: number4, site }) => ({
-      subject: `Cancelamos tu pedido ${number4}`,
-      content: {
-        heading: "Cancelamos tu pedido",
-        paragraphs: [
-          `Hola, ${name2}: no pudimos abrir la p\xE1gina de pago de tu pedido ${number4}, as\xED que lo cancelamos y liberamos los productos. No se hizo ning\xFAn cargo. Puedes intentar tu compra de nuevo.`
-        ],
-        button: { label: "Volver a la tienda", url: `${site}/catalogo/` }
-      }
-    }),
-    en: ({ name: name2, number: number4, site }) => ({
-      subject: `We cancelled your order ${number4}`,
-      content: {
-        heading: "We cancelled your order",
-        paragraphs: [
-          `Hello, ${name2}: we could not open the payment page of your order ${number4}, so we cancelled it and released the products. You were not charged. You can try your purchase again.`
-        ],
-        button: { label: "Back to the store", url: `${site}/en/catalog/` }
-      }
-    })
-  },
-  ORDER_REFUNDED: {
-    "es-MX": ({ name: name2, number: number4, site }) => ({
-      subject: `Reembolsamos tu pedido ${number4}`,
-      content: {
-        heading: "Reembolsamos tu pedido",
-        paragraphs: [
-          `Hola, ${name2}: reembolsamos el pago completo de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
-        ],
-        button: {
-          label: "Ver mi pedido",
-          url: `${site}/cuenta/${number4}/`
-        }
-      }
-    }),
-    en: ({ name: name2, number: number4, site }) => ({
-      subject: `We refunded your order ${number4}`,
-      content: {
-        heading: "We refunded your order",
-        paragraphs: [
-          `Hello, ${name2}: we refunded the full payment of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
-        ],
-        button: {
-          label: "View my order",
-          url: `${site}/en/account/${number4}/`
-        }
-      }
-    })
-  },
-  RETURN_REFUNDED: {
-    "es-MX": ({ name: name2, number: number4, site, refund }) => ({
-      subject: `Reembolsamos tu devoluci\xF3n del pedido ${number4}`,
-      content: {
-        heading: "Reembolsamos tu devoluci\xF3n",
-        paragraphs: [
-          `Hola, ${name2}: reembolsamos ${refund} por la devoluci\xF3n de tu pedido ${number4}. El dinero regresa a tu m\xE9todo de pago; seg\xFAn tu banco puede tardar unos d\xEDas en verse reflejado.`
-        ],
-        button: {
-          label: "Ver mi pedido",
-          url: `${site}/cuenta/${number4}/`
-        }
-      }
-    }),
-    en: ({ name: name2, number: number4, site, refund }) => ({
-      subject: `We refunded your return of order ${number4}`,
-      content: {
-        heading: "We refunded your return",
-        paragraphs: [
-          `Hello, ${name2}: we refunded ${refund} for the return of your order ${number4}. The money goes back to your payment method; depending on your bank it may take a few days to show.`
-        ],
-        button: {
-          label: "View my order",
-          url: `${site}/en/account/${number4}/`
-        }
-      }
-    })
-  },
-  ORDER_PREPARED: {
-    "es-MX": ({ name: name2, number: number4, site }) => ({
-      subject: `Estamos preparando tu pedido ${number4}`,
-      content: {
-        heading: "Estamos preparando tu pedido",
-        paragraphs: [
-          `Hola, ${name2}: tu pedido ${number4} ya est\xE1 en preparaci\xF3n. Te avisaremos en cuanto salga.`
-        ],
-        button: {
-          label: "Ver mi pedido",
-          url: `${site}/cuenta/${number4}/`
-        }
-      }
-    }),
-    en: ({ name: name2, number: number4, site }) => ({
-      subject: `We are preparing your order ${number4}`,
-      content: {
-        heading: "We are preparing your order",
-        paragraphs: [
-          `Hello, ${name2}: your order ${number4} is being prepared. We will let you know as soon as it ships.`
-        ],
-        button: {
-          label: "View my order",
-          url: `${site}/en/account/${number4}/`
-        }
-      }
-    })
-  },
-  ORDER_SHIPPED: {
-    "es-MX": ({
-      name: name2,
-      number: number4,
-      site,
-      carrier: carrier2,
-      trackingNumber,
-      trackingUrl
-    }) => ({
-      subject: `Tu pedido ${number4} va en camino`,
-      content: {
-        heading: "Tu pedido va en camino",
-        paragraphs: [
-          `Hola, ${name2}: tu pedido ${number4} sali\xF3 con ${carrier2}. Tu gu\xEDa de rastreo es ${trackingNumber}.`
-        ],
-        button: {
-          label: "Rastrear mi env\xEDo",
-          url: trackingUrl ?? `${site}/cuenta/${number4}/`
-        }
-      }
-    }),
-    en: ({
-      name: name2,
-      number: number4,
-      site,
-      carrier: carrier2,
-      trackingNumber,
-      trackingUrl
-    }) => ({
-      subject: `Your order ${number4} is on its way`,
-      content: {
-        heading: "Your order is on its way",
-        paragraphs: [
-          `Hello, ${name2}: your order ${number4} shipped with ${carrier2}. Your tracking number is ${trackingNumber}.`
-        ],
-        button: {
-          label: "Track my shipment",
-          url: trackingUrl ?? `${site}/en/account/${number4}/`
-        }
-      }
-    })
-  }
+var ORDER_PARTS = {
+  POS_RECEIPT_EMAIL: (english, { site }) => ({
+    button: english ? { label: "Go to Y\u0112KORA", url: `${site}/en/` } : { label: "Ir a Y\u0112KORA", url: `${site}/` }
+  }),
+  ORDER_CONFIRMED: (english, context) => ({
+    button: viewOrder(english, context),
+    notice: english ? `If you do not recognize this purchase, write to ${SUPPORT_EMAIL2} right away.` : `Si no reconoces esta compra, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
+  }),
+  ORDER_EXPIRED: (english, { site }) => ({
+    button: backToStore(english, site)
+  }),
+  ORDER_CANCELLED: (english, { site }) => ({
+    button: backToStore(english, site)
+  }),
+  ORDER_REFUNDED: (english, context) => ({
+    button: viewOrder(english, context)
+  }),
+  RETURN_REFUNDED: (english, context) => ({
+    button: viewOrder(english, context)
+  }),
+  ORDER_PREPARED: (english, context) => ({
+    button: viewOrder(english, context)
+  }),
+  ORDER_SHIPPED: (english, context) => ({
+    button: {
+      label: english ? "Track my shipment" : "Rastrear mi env\xEDo",
+      url: context.trackingUrl ?? viewOrder(english, context).url
+    }
+  })
 };
+function viewOrder(english, { site, number: number4 }) {
+  return english ? { label: "View my order", url: `${site}/en/account/${number4}/` } : { label: "Ver mi pedido", url: `${site}/cuenta/${number4}/` };
+}
+function backToStore(english, site) {
+  return english ? { label: "Back to the store", url: `${site}/en/catalog/` } : { label: "Volver a la tienda", url: `${site}/catalogo/` };
+}
 function money2(cents4, locale) {
   const amount = new Intl.NumberFormat(locale, {
     style: "currency",
@@ -119639,7 +119883,7 @@ function addressLines(address, state) {
     ...address.references ? [address.references] : []
   ];
 }
-async function renderOrder(db, keys, event, override) {
+async function renderOrder(db, keys, event, overrides) {
   if (keys.piiKey === null) throw new Error("CHECKOUT_PII_KEY is not set");
   const [order2] = await db.query(
     "SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?",
@@ -119689,17 +119933,22 @@ async function renderOrder(db, keys, event, override) {
     timeZone: "America/Mexico_City"
   }).format(order2.created_at);
   const trackingUrl = order2.tracking_url && /^https?:\/\//i.test(order2.tracking_url) ? order2.tracking_url : null;
-  const copy = withOverride(
-    ORDER_COPY[event.type][locale]({
+  const copy = editableCopy(
+    event.type,
+    locale,
+    {
       name: name2,
+      order: number4,
+      amount: event.type === "RETURN_REFUNDED" ? money2(event.refundMxnCents, locale) : void 0,
+      carrier: order2.carrier ?? void 0,
+      tracking: order2.tracking_number ?? void 0
+    },
+    ORDER_PARTS[event.type](english, {
       number: number4,
       site: keys.siteUrl,
-      carrier: order2.carrier,
-      trackingNumber: order2.tracking_number,
-      trackingUrl,
-      refund: event.type === "RETURN_REFUNDED" ? money2(event.refundMxnCents, locale) : null
+      trackingUrl
     }),
-    override
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const block = {
@@ -119733,31 +119982,9 @@ async function renderOrder(db, keys, event, override) {
     keys.siteUrl
   );
   assertMultipart(html, text4);
-  return { message: { to, subject, text: text4, html }, words: wordsOf(copy) };
+  return { message: { to, subject, text: text4, html }, words: wordsIn(copy) };
 }
-var INVOICE_COPY = {
-  "es-MX": (number4) => ({
-    subject: `Tu factura del pedido ${number4}`,
-    content: {
-      heading: "Tu factura",
-      paragraphs: [
-        `Van adjuntos el XML y el PDF de la factura del pedido ${number4}.`,
-        `Si alg\xFAn dato no es correcto, escr\xEDbenos a ${SUPPORT_EMAIL2} y la revisamos.`
-      ]
-    }
-  }),
-  en: (number4) => ({
-    subject: `Your invoice for order ${number4}`,
-    content: {
-      heading: "Your invoice",
-      paragraphs: [
-        `The XML and the PDF of the invoice of order ${number4} are attached.`,
-        `If something in it is wrong, write to ${SUPPORT_EMAIL2} and we will review it.`
-      ]
-    }
-  })
-};
-async function renderInvoice(db, keys, event, override) {
+async function renderInvoice(db, keys, event, overrides) {
   if (keys.piiKey === null) throw new Error("CHECKOUT_PII_KEY is not set");
   const [invoice] = await db.query(
     "SELECT o.order_number, o.locale AS order_locale, r.email_for_invoice_enc, i.xml_filename, i.xml_data, i.pdf_filename, i.pdf_data FROM invoice_requests r JOIN orders o ON o.id = r.order_id JOIN order_invoices i ON i.invoice_request_id = r.id AND i.status = 'ACTIVE' WHERE r.id = ?",
@@ -119765,9 +119992,12 @@ async function renderInvoice(db, keys, event, override) {
   );
   if (invoice === void 0) throw new Error("No active invoice to deliver");
   const locale = pickMailLocale(event.locale, invoice.order_locale);
-  const copy = withOverride(
-    INVOICE_COPY[locale](invoice.order_number),
-    override
+  const copy = editableCopy(
+    "INVOICE_DELIVERED",
+    locale,
+    { order: invoice.order_number },
+    {},
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
@@ -119795,7 +120025,7 @@ async function renderInvoice(db, keys, event, override) {
       }
     ]
   };
-  return { message, words: wordsOf(copy) };
+  return { message, words: wordsIn(copy) };
 }
 function momentLabel(iso9, locale) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
@@ -119861,36 +120091,12 @@ function renderCancellation(keys, event) {
   const { subject, content } = copy;
   const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text4);
-  return { message: { to: email3, subject, text: text4, html }, words: wordsOf(copy) };
+  return { message: { to: email3, subject, text: text4, html }, words: wordsIn(copy) };
 }
-var STOCK_ALERT_COPY = {
-  "es-MX": (name2, site, slug3) => ({
-    subject: `${name2} volvi\xF3 a estar disponible en Y\u0112KORA`,
-    content: {
-      heading: "Volvi\xF3 a estar disponible",
-      paragraphs: [
-        `${name2}, que pediste que te avis\xE1ramos, ya tiene existencias.`,
-        "La disponibilidad y el precio corresponden al inventario vigente al momento de tu compra."
-      ],
-      button: { label: "Ver el producto", url: `${site}/catalogo/${slug3}/` }
-    }
-  }),
-  en: (name2, site, slug3) => ({
-    subject: `${name2} is back in stock at Y\u0112KORA`,
-    content: {
-      heading: "It is back in stock",
-      paragraphs: [
-        `${name2}, which you asked us to tell you about, is available again.`,
-        "Availability and price are subject to current inventory at the time of purchase."
-      ],
-      button: {
-        label: "View the product",
-        url: `${site}/en/catalog/${slug3}/`
-      }
-    }
-  })
-};
-async function renderStockAlert(db, keys, event, now, override) {
+function productButton(locale, site, slug3) {
+  return locale === "en" ? { label: "View the product", url: `${site}/en/catalog/${slug3}/` } : { label: "Ver el producto", url: `${site}/catalogo/${slug3}/` };
+}
+async function renderStockAlert(db, keys, event, now, overrides) {
   const to = await emailOf(db, event.userId);
   const [account] = await db.query(
     "SELECT preferred_locale FROM users WHERE id = ?",
@@ -119902,9 +120108,12 @@ async function renderStockAlert(db, keys, event, now, override) {
   if (!product2) throw new Error("STOCK_ALERT_PRODUCT_GONE");
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const name2 = locale === "en" ? product2.name_en ?? product2.name_es : product2.name_es;
-  const copy = withOverride(
-    STOCK_ALERT_COPY[locale](name2, keys.siteUrl, product2.slug),
-    override
+  const copy = editableCopy(
+    "STOCK_BACK_IN_STOCK",
+    locale,
+    { product: name2 },
+    { button: productButton(locale, keys.siteUrl, product2.slug) },
+    overrides?.[locale]
   );
   const { subject, content } = copy;
   const token = issueStockAlertToken(keys.authSecret, event.userId, now);
@@ -119929,34 +120138,31 @@ async function renderStockAlert(db, keys, event, now, override) {
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
     }
   };
-  return { message, words: wordsOf(copy) };
+  return { message, words: wordsIn(copy) };
 }
-async function renderMailParts(db, keys, event, now, override) {
+async function renderMailParts(db, keys, event, now, overrides) {
   if (event.type === "INVOICE_DELIVERED")
-    return renderInvoice(db, keys, event, override);
+    return renderInvoice(db, keys, event, overrides);
   if (event.type === "ACCOUNT_CANCELLED")
     return renderCancellation(keys, event);
   if (event.type === "STOCK_BACK_IN_STOCK") {
-    return renderStockAlert(db, keys, event, now, override);
+    return renderStockAlert(db, keys, event, now, overrides);
   }
-  if ("orderId" in event) return renderOrder(db, keys, event, override);
+  if ("orderId" in event) return renderOrder(db, keys, event, overrides);
   const to = await emailOf(db, event.userId);
   const [account] = await db.query(
     "SELECT preferred_locale FROM users WHERE id = ?",
     [event.userId]
   );
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const copy = withOverride(
-    event.type === "STAFF_INVITED" ? await staffInviteOf(db, keys, event, locale) : copyOf(keys, event, locale),
-    override
-  );
+  const copy = event.type === "STAFF_INVITED" ? await staffInviteOf(db, keys, event, locale, overrides?.[locale]) : copyOf(keys, event, locale);
   const { subject, content } = copy;
   const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text4);
-  return { message: { to, subject, text: text4, html }, words: wordsOf(copy) };
+  return { message: { to, subject, text: text4, html }, words: wordsIn(copy) };
 }
-async function renderMail(db, keys, event, now) {
-  return (await renderMailParts(db, keys, event, now)).message;
+async function renderMail(db, keys, event, now, overrides) {
+  return (await renderMailParts(db, keys, event, now, overrides)).message;
 }
 function campaignMessage(keys, mail, now) {
   return campaignParts(keys, mail, now).message;
@@ -120216,88 +120422,53 @@ async function renderSample(kind, locale, override) {
     return campaignParts(KEYS, campaignOf2(locale), SAMPLE_NOW);
   }
   const db = sampleDb(locale, kind);
-  return renderMailParts(db, KEYS, eventOf(kind, locale), SAMPLE_NOW, override);
+  return renderMailParts(
+    db,
+    KEYS,
+    eventOf(kind, locale),
+    SAMPLE_NOW,
+    override && { [locale]: override }
+  );
 }
 
 // src/services/mailTemplates.ts
-var locked = (category) => ({
-  category,
-  editableFields: [],
-  allowedTokens: [],
-  requiredTokens: []
-});
-var ALL_FIELDS = ["subject", "heading", "paragraphs"];
-var orderMail = {
-  category: "buyer",
-  editableFields: ALL_FIELDS,
-  allowedTokens: ["name", "order", "support"],
-  requiredTokens: ["order"]
+var CATEGORIES2 = {
+  POS_RECEIPT_EMAIL: "buyer",
+  ORDER_CONFIRMED: "buyer",
+  ORDER_EXPIRED: "buyer",
+  ORDER_CANCELLED: "buyer",
+  ORDER_REFUNDED: "buyer",
+  ORDER_PREPARED: "buyer",
+  RETURN_REFUNDED: "buyer",
+  ORDER_SHIPPED: "buyer",
+  INVOICE_DELIVERED: "buyer",
+  STOCK_BACK_IN_STOCK: "buyer",
+  SIGN_IN_CODE: "buyer",
+  PASSWORD_RESET: "buyer",
+  PASSWORD_CHANGED: "buyer",
+  ACCOUNT_CANCELLED: "buyer",
+  CAMPAIGN_EMAIL: "buyer",
+  STAFF_INVITED: "staff",
+  TOTP_ENABLED: "staff",
+  TOTP_RECOVERED: "staff",
+  TOTP_DISABLED: "staff",
+  TOTP_BACKUP_CODES_REGENERATED: "staff",
+  PAYMENTS_MODE_APPROVED: "operations",
+  PAYMENTS_PROBE_FAILED: "operations",
+  WEBHOOK_SIGNATURE_ANOMALY: "operations",
+  MAINTENANCE_ENABLED: "operations",
+  MAINTENANCE_DISABLED: "operations"
 };
-var MAIL_TEMPLATE_RULES = {
-  POS_RECEIPT_EMAIL: {
-    category: "buyer",
-    editableFields: ALL_FIELDS,
-    allowedTokens: ["order", "support"],
-    requiredTokens: ["order"]
-  },
-  ORDER_CONFIRMED: orderMail,
-  ORDER_EXPIRED: orderMail,
-  ORDER_CANCELLED: orderMail,
-  ORDER_REFUNDED: orderMail,
-  ORDER_PREPARED: orderMail,
-  RETURN_REFUNDED: {
-    category: "buyer",
-    editableFields: ALL_FIELDS,
-    allowedTokens: ["name", "order", "amount", "support"],
-    requiredTokens: ["order", "amount"]
-  },
-  ORDER_SHIPPED: {
-    category: "buyer",
-    editableFields: ALL_FIELDS,
-    allowedTokens: ["name", "order", "carrier", "tracking", "support"],
-    requiredTokens: ["order", "carrier", "tracking"]
-  },
-  INVOICE_DELIVERED: {
-    category: "buyer",
-    editableFields: ALL_FIELDS,
-    allowedTokens: ["order", "support"],
-    requiredTokens: ["order", "support"]
-  },
-  STOCK_BACK_IN_STOCK: {
-    category: "buyer",
-    editableFields: ALL_FIELDS,
-    allowedTokens: ["product", "support"],
-    requiredTokens: ["product"]
-  },
-  STAFF_INVITED: {
-    category: "staff",
-    editableFields: ["paragraphs[0]"],
-    allowedTokens: ["roles", "support"],
-    requiredTokens: ["roles"]
-  },
-  SIGN_IN_CODE: locked("buyer"),
-  PASSWORD_RESET: locked("buyer"),
-  PASSWORD_CHANGED: locked("buyer"),
-  ACCOUNT_CANCELLED: locked("buyer"),
-  CAMPAIGN_EMAIL: locked("buyer"),
-  TOTP_ENABLED: locked("staff"),
-  TOTP_RECOVERED: locked("staff"),
-  TOTP_DISABLED: locked("staff"),
-  TOTP_BACKUP_CODES_REGENERATED: locked("staff"),
-  PAYMENTS_MODE_APPROVED: locked("operations"),
-  PAYMENTS_PROBE_FAILED: locked("operations"),
-  WEBHOOK_SIGNATURE_ANOMALY: locked("operations"),
-  MAINTENANCE_ENABLED: locked("operations"),
-  MAINTENANCE_DISABLED: locked("operations")
-};
-var paragraphsSchema = external_exports.array(external_exports.string()).min(1);
-function paragraphsOf(json2) {
-  try {
-    const parsed = paragraphsSchema.safeParse(JSON.parse(json2));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+function savedOf(row5) {
+  const locale = MAIL_LOCALES.find((one) => one === row5.locale);
+  const verdict = locale && judgeStored(row5.event_type, locale, row5);
+  if (verdict?.code !== "TEMPLATE_VALID") return void 0;
+  return {
+    words: verdict.words,
+    version: Number(row5.version),
+    updatedAt: new Date(row5.updated_at),
+    updatedByName: row5.updated_by_name
+  };
 }
 async function savedWords(db) {
   const rows = await db.query(
@@ -120305,26 +120476,21 @@ async function savedWords(db) {
   );
   const saved = /* @__PURE__ */ new Map();
   for (const row5 of rows) {
-    const paragraphs = paragraphsOf(row5.paragraphs_json);
-    if (paragraphs === null) continue;
-    saved.set(`${row5.event_type}|${row5.locale}`, {
-      words: { subject: row5.subject, heading: row5.heading, paragraphs },
-      version: Number(row5.version),
-      updatedAt: new Date(row5.updated_at),
-      updatedByName: row5.updated_by_name
-    });
+    const words = savedOf(row5);
+    if (words) saved.set(`${row5.event_type}|${row5.locale}`, words);
   }
   return saved;
 }
 async function templateOf(kind, locale, saved) {
-  const rule = MAIL_TEMPLATE_RULES[kind];
-  const editable = rule.editableFields.length > 0;
+  const editable = isEditableKind(kind);
+  const rule = editable ? EDITABLE_RULES[kind] : { editableFields: [], allowedTokens: [], requiredTokens: [] };
   const custom2 = editable ? saved : void 0;
   const { message, words } = await renderSample(kind, locale, custom2?.words);
+  const shown = editable ? custom2?.words ?? DEFAULT_WORDS[kind][locale] : words;
   return {
     eventType: kind,
     locale,
-    category: rule.category,
+    category: CATEGORIES2[kind],
     editable,
     editableFields: [...rule.editableFields],
     allowedTokens: [...rule.allowedTokens],
@@ -120333,9 +120499,9 @@ async function templateOf(kind, locale, saved) {
     version: custom2?.version ?? 0,
     updatedAt: custom2?.updatedAt.toISOString() ?? null,
     updatedByName: custom2?.updatedByName ?? null,
-    subject: words.subject,
-    heading: words.heading,
-    paragraphs: words.paragraphs,
+    subject: shown.subject,
+    heading: shown.heading,
+    paragraphs: [...shown.paragraphs],
     // Every sample is rendered by the brand template, so it always has its HTML body.
     preview: { html: message.html, text: message.text }
   };
@@ -120350,8 +120516,145 @@ async function listMailTemplates(db) {
     )
   );
 }
+function keyOf3(eventType, locale) {
+  const kind = MAIL_KINDS.find((one) => one === eventType);
+  const language = MAIL_LOCALES.find((one) => one === locale);
+  return kind && language ? { kind, locale: language } : null;
+}
+function editableKeyOf(eventType, locale) {
+  const key = keyOf3(eventType, locale);
+  if (key === null) return "TEMPLATE_NOT_FOUND";
+  if (!isEditableKind(key.kind)) return "TEMPLATE_LOCKED";
+  return { kind: key.kind, locale: key.locale };
+}
+function draftWords(eventType, locale, draft) {
+  const key = editableKeyOf(eventType, locale);
+  if (typeof key === "string") return key;
+  const verdict = judgeDraft(key.kind, key.locale, draft);
+  if (verdict.code !== "TEMPLATE_VALID") return verdict.code;
+  return { ...key, words: verdict.words };
+}
+async function previewMailTemplate(eventType, locale, draft) {
+  const checked = draftWords(eventType, locale, draft);
+  if (typeof checked === "string") return checked;
+  const { message } = await renderSample(
+    checked.kind,
+    checked.locale,
+    checked.words
+  );
+  return {
+    subject: message.subject,
+    html: message.html,
+    text: message.text
+  };
+}
+async function rowOf(tx, kind, locale) {
+  const [row5] = await tx.query(
+    "SELECT t.event_type, t.locale, t.subject, t.heading, t.paragraphs_json, t.version, t.updated_at, u.full_name AS updated_by_name FROM mail_templates t LEFT JOIN users u ON u.id = t.updated_by WHERE t.event_type = ? AND t.locale = ? FOR UPDATE",
+    [kind, locale]
+  );
+  return row5;
+}
+function stateOf(row5) {
+  if (row5 === void 0) return null;
+  return {
+    subject: row5.subject,
+    heading: row5.heading,
+    paragraphsJson: row5.paragraphs_json,
+    version: Number(row5.version)
+  };
+}
+async function saveMailTemplate(tx, eventType, locale, draft, actor) {
+  const checked = draftWords(eventType, locale, draft);
+  if (typeof checked === "string") return checked;
+  const { kind, words } = checked;
+  const before = await rowOf(tx, kind, checked.locale);
+  const values = [
+    words.subject,
+    words.heading,
+    JSON.stringify(words.paragraphs),
+    actor.userId,
+    kind,
+    checked.locale
+  ];
+  if (before) {
+    await tx.query(
+      "UPDATE mail_templates SET subject = ?, heading = ?, paragraphs_json = ?, updated_by = ?, version = version + 1 WHERE event_type = ? AND locale = ?",
+      values
+    );
+  } else {
+    await tx.query(
+      "INSERT INTO mail_templates (subject, heading, paragraphs_json, updated_by, event_type, locale, version) VALUES (?, ?, ?, ?, ?, ?, 1)",
+      values
+    );
+  }
+  const after = await rowOf(tx, kind, checked.locale);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "MAIL_TEMPLATE_UPDATED",
+    entityType: "mail_templates",
+    entityId: `${kind}|${checked.locale}`,
+    before: stateOf(before),
+    after: stateOf(after),
+    ip: actor.ip
+  });
+  return templateOf(kind, checked.locale, after && savedOf(after));
+}
+async function resetMailTemplate(tx, eventType, locale, actor) {
+  const key = editableKeyOf(eventType, locale);
+  if (typeof key === "string") return key;
+  const before = await rowOf(tx, key.kind, key.locale);
+  if (before) {
+    await tx.query(
+      "DELETE FROM mail_templates WHERE event_type = ? AND locale = ?",
+      [key.kind, key.locale]
+    );
+    await recordAudit(tx, {
+      userId: actor.userId,
+      action: "MAIL_TEMPLATE_RESET",
+      entityType: "mail_templates",
+      entityId: `${key.kind}|${key.locale}`,
+      before: stateOf(before),
+      after: null,
+      ip: actor.ip
+    });
+  }
+  return templateOf(key.kind, key.locale, void 0);
+}
 
 // src/routes/adminMailTemplates.ts
+var REFUSALS14 = {
+  TEMPLATE_NOT_FOUND: { status: 404, title: "Unknown kind of mail" },
+  TEMPLATE_LOCKED: { status: 403, title: "This mail cannot be rewritten" },
+  TEMPLATE_CONTENT_INVALID: {
+    status: 400,
+    title: "Plain text only, in the fields of this mail"
+  },
+  TEMPLATE_TOKENS_INVALID: {
+    status: 400,
+    title: "Use only the tokens of this mail, and every required one"
+  }
+};
+function pairOf(request2) {
+  const params = mailTemplateParams.safeParse(request2.params);
+  return params.success ? { eventType: params.data.event_type, locale: params.data.locale } : { eventType: "", locale: "" };
+}
+function keyOf4(request2, reply) {
+  const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+  if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
+  refuse(reply, 400, "Idempotency-Key required", key.code);
+  return null;
+}
+function answerOf4(outcome) {
+  if (typeof outcome === "string") {
+    const { status: status2, title } = REFUSALS14[outcome];
+    return { status: status2, body: problem(status2, title, outcome) };
+  }
+  return {
+    status: 200,
+    body: mailTemplateSavedSchema.parse({ template: outcome })
+  };
+}
 function registerMailTemplateRoutes(app, deps) {
   app.get(
     "/v1/admin/mail/templates",
@@ -120359,10 +120662,66 @@ function registerMailTemplateRoutes(app, deps) {
       templates: await listMailTemplates(deps.db)
     })
   );
+  app.post(
+    "/v1/admin/mail/templates/:event_type/:locale/preview",
+    async (request2, reply) => {
+      const { eventType, locale } = pairOf(request2);
+      const preview = await previewMailTemplate(
+        eventType,
+        locale,
+        request2.body
+      );
+      if (typeof preview === "string") {
+        const { status: status2, title } = REFUSALS14[preview];
+        return refuse(reply, status2, title, preview);
+      }
+      return mailTemplatePreviewSchema.parse(preview);
+    }
+  );
+  app.put(
+    "/v1/admin/mail/templates/:event_type/:locale",
+    async (request2, reply) => {
+      const key = keyOf4(request2, reply);
+      if (key === null) return reply;
+      const { eventType, locale } = pairOf(request2);
+      return runOnce(
+        deps,
+        request2,
+        reply,
+        key,
+        async (tx, userId) => answerOf4(
+          await saveMailTemplate(tx, eventType, locale, request2.body, {
+            userId,
+            ip: request2.ip
+          })
+        )
+      );
+    }
+  );
+  app.post(
+    "/v1/admin/mail/templates/:event_type/:locale/reset",
+    async (request2, reply) => {
+      const key = keyOf4(request2, reply);
+      if (key === null) return reply;
+      const { eventType, locale } = pairOf(request2);
+      return runOnce(
+        deps,
+        request2,
+        reply,
+        key,
+        async (tx, userId) => answerOf4(
+          await resetMailTemplate(tx, eventType, locale, {
+            userId,
+            ip: request2.ip
+          })
+        )
+      );
+    }
+  );
 }
 
 // src/routes/reviews.ts
-var REFUSALS14 = {
+var REFUSALS15 = {
   REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
   REVIEW_ORDER_NOT_DELIVERED: [409, "The order has not been delivered"],
   REVIEW_LINE_REFUNDED: [409, "The line was refunded"],
@@ -120383,10 +120742,10 @@ var WRITE_LIMIT = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
 };
 var refusal = (code2) => {
-  const [status2, title] = REFUSALS14[code2];
+  const [status2, title] = REFUSALS15[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
-function keyOf3(request2, reply) {
+function keyOf5(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -120426,7 +120785,7 @@ function registerReviewRoutes(app, deps) {
     )
   );
   app.post("/v1/account/reviews", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf3(request2, reply);
+    const key = keyOf5(request2, reply);
     if (key === null) return reply;
     const body = reviewCreateSchema.safeParse(request2.body);
     if (!body.success) {
@@ -120451,7 +120810,7 @@ function registerReviewRoutes(app, deps) {
     });
   });
   app.patch("/v1/account/reviews/:id", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf3(request2, reply);
+    const key = keyOf5(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = reviewEditSchema.safeParse(request2.body);
@@ -120485,7 +120844,7 @@ function registerReviewRoutes(app, deps) {
     );
   });
   app.patch("/v1/admin/reviews/:id/moderate", async (request2, reply) => {
-    const key = keyOf3(request2, reply);
+    const key = keyOf5(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = moderateReviewSchema.safeParse(request2.body);
@@ -125274,7 +125633,7 @@ function buildHeaderParam(key, data, maxLength) {
     value: item.line
   }));
 }
-var TOKEN = /^[^\x00-\x20\x7f()<>@,;:\\"/[\]?=]+$/;
+var TOKEN2 = /^[^\x00-\x20\x7f()<>@,;:\\"/[\]?=]+$/;
 function _findCommentEnd(str, start2) {
   let depth = 0;
   for (let i = start2, len = str.length; i < len; i++) {
@@ -125417,7 +125776,7 @@ function parseHeaderValue(str, options) {
     }
     const charsetMatch = nr === 0 && encoded ? value2.match(/^([^']*)'[^']*'(.*)$/) : null;
     if (charsetMatch) {
-      continuation.charset = TOKEN.test(charsetMatch[1]) ? charsetMatch[1] : "iso-8859-1";
+      continuation.charset = TOKEN2.test(charsetMatch[1]) ? charsetMatch[1] : "iso-8859-1";
       value2 = charsetMatch[2];
     }
     continuation.sections.push({ nr, value: value2, encoded });
@@ -134467,7 +134826,8 @@ function createOutboxDispatcher(deps) {
         type: row5.event_type,
         ...JSON.parse(row5.payload)
       };
-      await deps.send(await renderMail(db, deps, event, deps.now()));
+      const overrides = await readStoredOverrides(db, event.type, deps.log);
+      await deps.send(await renderMail(db, deps, event, deps.now(), overrides));
       return;
     }
     if (!deps.forgetCustomer) throw new Error("STRIPE_NOT_CONFIGURED");
@@ -135295,7 +135655,7 @@ async function buildApp(deps) {
     deployToken: deps.config.maintenanceDeployToken ?? null,
     watch: maintenance
   });
-  registerMailTemplateRoutes(app, { db: deps.db });
+  registerMailTemplateRoutes(app, { db: deps.db, now });
   registerStaffUserRoutes(app, { db: deps.db, auth: deps.config.auth, now });
   registerAdminRoleRoutes(app, { db: deps.db, now });
   registerAdminOrderRoutes(app, { db: deps.db, now });
@@ -135697,7 +136057,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b08db12f67a4a36db890c83a03fa16dec134621f" : void 0;
+var sha = true ? "b9798e861796a6762a262a38bcc02c9ef8f88b25" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
