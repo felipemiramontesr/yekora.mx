@@ -100094,6 +100094,7 @@ var promotionSchema = external_exports.object({
 var promotionPageSchema = cursorPage(promotionSchema);
 var promotionQuerySchema = external_exports.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   productId: external_exports.coerce.number().int().positive().optional(),
   activeOnly: external_exports.enum(["true", "false"]).optional()
 });
@@ -100141,6 +100142,7 @@ var couponSchema = external_exports.object({
 var couponPageSchema = cursorPage(couponSchema);
 var couponQuerySchema = external_exports.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   activeOnly: external_exports.enum(["true", "false"]).optional()
 });
 var appliedCouponSchema = external_exports.object({
@@ -101476,2176 +101478,6 @@ function pageOfScan(scan, limit, keyOf7) {
     hasMore: scan.hasMore,
     limit,
     truncated: scan.truncated
-  };
-}
-
-// src/services/audit.ts
-var REDACTED = "[redacted]";
-var PII_KEY = /pass|secret|token|otp|backup|hash|code|name|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
-var CATALOG_PII_KEY = /pass|secret|token|otp|backup|hash|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
-var CATALOG_ENTITIES = /* @__PURE__ */ new Set([
-  "media",
-  "brands",
-  "facet_groups",
-  "facet_values",
-  "products"
-]);
-function redactPii(value, rule) {
-  if (typeof value === "string") return value.includes("@") ? REDACTED : value;
-  if (Array.isArray(value)) return value.map((item) => redactPii(item, rule));
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        rule.test(key) ? REDACTED : redactPii(item, rule)
-      ])
-    );
-  }
-  return value;
-}
-async function recordAudit(db, entry) {
-  const rule = CATALOG_ENTITIES.has(entry.entityType) ? CATALOG_PII_KEY : PII_KEY;
-  const json2 = (state) => state === null ? null : JSON.stringify(redactPii(state, rule));
-  await db.query(
-    "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [
-      entry.userId,
-      entry.action.slice(0, 100),
-      entry.entityType.slice(0, 50),
-      entry.entityId.slice(0, 100),
-      json2(entry.before),
-      json2(entry.after),
-      entry.ip
-    ]
-  );
-}
-function withoutFreeText(query) {
-  const asked = query;
-  return asked.accessReason === void 0 ? asked : { ...asked, accessReason: REDACTED };
-}
-function auditTrail(db) {
-  return async (request2, reply) => {
-    const route = request2.routeOptions.url;
-    if (request2.user === null || !route?.startsWith("/v1/admin/")) return;
-    const params = Object.values(request2.params);
-    try {
-      await recordAudit(db, {
-        userId: request2.user.userId,
-        action: `${request2.method} ${route}`,
-        entityType: route.split("/")[3],
-        entityId: params[0] ?? "*",
-        before: null,
-        after: {
-          query: withoutFreeText(request2.query),
-          status: reply.statusCode
-        },
-        ip: request2.ip
-      });
-    } catch (error63) {
-      request2.log.error({ err: error63 }, "audit_log write failed");
-    }
-  };
-}
-
-// src/services/pricing.ts
-function judgeCoupon(row5, itemsBeforeCoupon, customerUses) {
-  if (row5 === void 0) return { ok: false, refusal: "COUPON_NOT_FOUND" };
-  const refusal2 = eligibility(row5, itemsBeforeCoupon, customerUses);
-  if (refusal2 !== null) return { ok: false, refusal: refusal2 };
-  const raw = row5.discount_type === "PERCENT" ? Math.round(itemsBeforeCoupon * Number(row5.discount_value) / 100) : Number(row5.discount_value);
-  const ceiling = row5.max_discount_mxn_cents === null ? raw : Math.min(raw, Number(row5.max_discount_mxn_cents));
-  const discount = Math.min(
-    ceiling,
-    Math.max(0, itemsBeforeCoupon - MIN_CHARGE_MXN_CENTS)
-  );
-  if (discount === 0) return { ok: false, refusal: "COUPON_MIN_CHARGE_REJECT" };
-  return {
-    ok: true,
-    couponId: Number(row5.id),
-    code: row5.code,
-    discountMxnCents: discount,
-    clippedToFloor: discount < ceiling
-  };
-}
-function eligibility(row5, itemsBeforeCoupon, customerUses) {
-  if (Number(row5.is_active) !== 1) return "COUPON_INACTIVE";
-  if (Number(row5.in_window) !== 1) return "COUPON_EXPIRED_OR_NOT_STARTED";
-  if (itemsBeforeCoupon < Number(row5.min_subtotal_mxn_cents)) {
-    return "COUPON_MIN_SUBTOTAL_NOT_MET";
-  }
-  if (row5.max_uses !== null && Number(row5.used_count) >= Number(row5.max_uses)) {
-    return "COUPON_USAGE_LIMIT_REACHED";
-  }
-  if (customerUses !== null && row5.max_uses_per_customer !== null && customerUses >= Number(row5.max_uses_per_customer)) {
-    return "COUPON_CUSTOMER_LIMIT_REACHED";
-  }
-  return null;
-}
-async function readCoupon(db, code2) {
-  const [row5] = await db.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ?",
-    [code2]
-  );
-  return row5;
-}
-async function lockCoupon(tx, code2, emailHmacHex) {
-  const [row5] = await tx.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ? FOR UPDATE",
-    [code2]
-  );
-  if (row5 === void 0) return void 0;
-  const [uses] = await tx.query(
-    "SELECT COUNT(*) AS n FROM coupon_redemptions WHERE coupon_id = ? AND customer_email_hmac = ? AND status IN ('RESERVED', 'COMMITTED')",
-    [row5.id, emailHmacHex]
-  );
-  return { row: row5, customerUses: Number(uses.n) };
-}
-async function reserveCoupon(tx, use) {
-  await tx.query(
-    "UPDATE coupons SET used_count = used_count + 1 WHERE id = ?",
-    [use.couponId]
-  );
-  await tx.query(
-    "INSERT INTO coupon_redemptions (coupon_id, order_id, customer_email_hmac, discount_mxn_cents, status) VALUES (?, ?, ?, ?, 'RESERVED')",
-    [use.couponId, use.orderId, use.emailHmacHex, use.discountMxnCents]
-  );
-}
-async function releaseCoupons(tx, orderIds) {
-  await tx.query(
-    "UPDATE coupons c JOIN (SELECT coupon_id, COUNT(*) AS n FROM coupon_redemptions WHERE order_id IN (?) AND status = 'RESERVED' GROUP BY coupon_id) r ON r.coupon_id = c.id SET c.used_count = c.used_count - r.n",
-    [orderIds]
-  );
-  await tx.query(
-    "UPDATE coupon_redemptions SET status = 'RELEASED' WHERE order_id IN (?) AND status = 'RESERVED'",
-    [orderIds]
-  );
-}
-async function commitCoupon(tx, orderId) {
-  await tx.query(
-    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE order_id = ? AND status = 'RESERVED'",
-    [orderId]
-  );
-}
-async function recommitCoupon(tx, orderId) {
-  const [use] = await tx.query(
-    "SELECT id, coupon_id, status FROM coupon_redemptions WHERE order_id = ? FOR UPDATE",
-    [orderId]
-  );
-  if (use === void 0) {
-    return { couponRecommitted: false, couponCountIncremented: false };
-  }
-  const [coupon] = await tx.query("SELECT max_uses, used_count FROM coupons WHERE id = ? FOR UPDATE", [
-    use.coupon_id
-  ]);
-  const room = coupon.max_uses === null || Number(coupon.used_count) < Number(coupon.max_uses);
-  const counted = use.status === "RELEASED" && room;
-  if (counted) {
-    await tx.query(
-      "UPDATE coupons SET used_count = used_count + 1 WHERE id = ?",
-      [use.coupon_id]
-    );
-  }
-  await tx.query(
-    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE id = ?",
-    [use.id]
-  );
-  return { couponRecommitted: true, couponCountIncremented: counted };
-}
-var iso = (value) => new Date(value).toISOString();
-function promotionOf(row5) {
-  return {
-    id: Number(row5.id),
-    productId: Number(row5.product_id),
-    sku: row5.sku,
-    nameEs: row5.name_es,
-    nameEn: row5.name_en,
-    regularPriceMxnCents: Number(row5.price_mxn_cents),
-    promoPriceMxnCents: Number(row5.promo_price_mxn_cents),
-    startsAt: iso(row5.starts_at),
-    endsAt: iso(row5.ends_at),
-    isActive: Number(row5.is_active) === 1,
-    createdAt: iso(row5.created_at)
-  };
-}
-async function listPromotions(db, query) {
-  const productId = query.productId ?? null;
-  const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
-  const rows = await db.query(
-    "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?",
-    [
-      productId,
-      productId,
-      query.activeOnly ? 1 : 0,
-      at,
-      at,
-      at,
-      id,
-      query.limit + 1
-    ]
-  );
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso(row5.created_at),
-    i: Number(row5.id)
-  }));
-  return { items: page.map(promotionOf), ...rest };
-}
-async function judgePromotion(tx, terms) {
-  if (terms.endsAt.getTime() <= terms.startsAt.getTime()) {
-    return "INVALID_WINDOW";
-  }
-  if (terms.price >= terms.regular) return "PROMO_PRICE_NOT_LOWER";
-  const overlap = await tx.query(
-    "SELECT id FROM product_promotions WHERE product_id = ? AND is_active = 1 AND id <> ? AND starts_at < ? AND ends_at > ? FOR UPDATE",
-    [terms.productId, terms.exceptId, terms.endsAt, terms.startsAt]
-  );
-  return overlap.length > 0 ? "PROMO_OVERLAP_REJECT" : null;
-}
-async function lockProduct(tx, productId) {
-  const [product2] = await tx.query(
-    "SELECT price_mxn_cents FROM products WHERE id = ? FOR UPDATE",
-    [productId]
-  );
-  return product2 === void 0 ? void 0 : Number(product2.price_mxn_cents);
-}
-async function readPromotion(tx, id) {
-  const [row5] = await tx.query(
-    "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE pp.id = ?",
-    [id]
-  );
-  return promotionOf(row5);
-}
-async function createPromotion(tx, body, actor) {
-  const regular = await lockProduct(tx, body.productId);
-  if (regular === void 0) return "PRODUCT_NOT_FOUND";
-  const startsAt = new Date(body.startsAt);
-  const endsAt = new Date(body.endsAt);
-  const refusal2 = await judgePromotion(tx, {
-    productId: body.productId,
-    price: body.promoPriceMxnCents,
-    startsAt,
-    endsAt,
-    regular,
-    exceptId: 0
-  });
-  if (refusal2 !== null) return refusal2;
-  const inserted = await tx.query(
-    "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
-    [body.productId, body.promoPriceMxnCents, startsAt, endsAt, actor.userId]
-  );
-  const id = inserted.insertId;
-  const promotion = await readPromotion(tx, id);
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: "PROMOTION_COMMITTED",
-    entityType: "pricing",
-    entityId: `promotion:${id}`,
-    before: null,
-    after: termsOfPromotion(promotion),
-    ip: actor.ip
-  });
-  return promotion;
-}
-function termsOfPromotion(promotion) {
-  return {
-    productId: promotion.productId,
-    promoPriceMxnCents: promotion.promoPriceMxnCents,
-    startsAt: promotion.startsAt,
-    endsAt: promotion.endsAt,
-    isActive: promotion.isActive
-  };
-}
-async function patchPromotion(tx, id, patch, actor) {
-  const [owner] = await tx.query(
-    "SELECT product_id FROM product_promotions WHERE id = ?",
-    [id]
-  );
-  if (owner === void 0) return "PROMOTION_NOT_FOUND";
-  const regular = await lockProduct(tx, Number(owner.product_id));
-  const before = await readPromotion(tx, id);
-  const merged = {
-    price: patch.promoPriceMxnCents ?? before.promoPriceMxnCents,
-    startsAt: new Date(patch.startsAt ?? before.startsAt),
-    endsAt: new Date(patch.endsAt ?? before.endsAt),
-    isActive: patch.isActive ?? before.isActive
-  };
-  const refusal2 = merged.isActive ? await judgePromotion(tx, {
-    productId: before.productId,
-    price: merged.price,
-    startsAt: merged.startsAt,
-    endsAt: merged.endsAt,
-    regular,
-    exceptId: id
-  }) : null;
-  if (refusal2 !== null) return refusal2;
-  if (merged.endsAt.getTime() <= merged.startsAt.getTime()) {
-    return "INVALID_WINDOW";
-  }
-  await tx.query(
-    "UPDATE product_promotions SET promo_price_mxn_cents = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
-    [merged.price, merged.startsAt, merged.endsAt, merged.isActive ? 1 : 0, id]
-  );
-  const after = await readPromotion(tx, id);
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: merged.isActive ? "PROMOTION_COMMITTED" : "PROMOTION_RETIRED",
-    entityType: "pricing",
-    entityId: `promotion:${id}`,
-    before: termsOfPromotion(before),
-    after: termsOfPromotion(after),
-    ip: actor.ip
-  });
-  return after;
-}
-var orNull = (value) => value === null ? null : Number(value);
-function couponOf(row5) {
-  return {
-    id: Number(row5.id),
-    code: row5.code,
-    discountType: row5.discount_type,
-    discountValue: Number(row5.discount_value),
-    minSubtotalMxnCents: Number(row5.min_subtotal_mxn_cents),
-    maxDiscountMxnCents: orNull(row5.max_discount_mxn_cents),
-    maxUses: orNull(row5.max_uses),
-    maxUsesPerCustomer: orNull(row5.max_uses_per_customer),
-    usedCount: Number(row5.used_count),
-    startsAt: iso(row5.starts_at),
-    endsAt: iso(row5.ends_at),
-    isActive: Number(row5.is_active) === 1,
-    createdAt: iso(row5.created_at)
-  };
-}
-async function listCoupons(db, query) {
-  const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
-  const rows = await db.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-    [query.activeOnly ? 1 : 0, at, at, at, id, query.limit + 1]
-  );
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso(row5.created_at),
-    i: Number(row5.id)
-  }));
-  return { items: page.map(couponOf), ...rest };
-}
-async function readStoredCoupon(tx, id) {
-  const [row5] = await tx.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE id = ? FOR UPDATE",
-    [id]
-  );
-  return row5 === void 0 ? void 0 : couponOf(row5);
-}
-function termsOfCoupon(coupon) {
-  return {
-    code: coupon.code,
-    discountType: coupon.discountType,
-    discountValue: coupon.discountValue,
-    minSubtotalMxnCents: coupon.minSubtotalMxnCents,
-    maxDiscountMxnCents: coupon.maxDiscountMxnCents,
-    maxUses: coupon.maxUses,
-    maxUsesPerCustomer: coupon.maxUsesPerCustomer,
-    usedCount: coupon.usedCount,
-    startsAt: coupon.startsAt,
-    endsAt: coupon.endsAt,
-    isActive: coupon.isActive
-  };
-}
-async function createCoupon(tx, body, actor) {
-  const startsAt = new Date(body.startsAt);
-  const endsAt = new Date(body.endsAt);
-  if (endsAt.getTime() <= startsAt.getTime()) return "INVALID_WINDOW";
-  const [taken] = await tx.query(
-    "SELECT id FROM coupons WHERE code = ? FOR UPDATE",
-    [body.code]
-  );
-  if (taken !== void 0) return "COUPON_CODE_EXISTS";
-  const inserted = await tx.query(
-    "INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [
-      body.code,
-      body.discountType,
-      body.discountValue,
-      body.minSubtotalMxnCents,
-      body.maxDiscountMxnCents,
-      body.maxUses,
-      body.maxUsesPerCustomer,
-      startsAt,
-      endsAt,
-      actor.userId
-    ]
-  );
-  const id = inserted.insertId;
-  const coupon = await readStoredCoupon(tx, id);
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: "COUPON_CREATED",
-    entityType: "pricing",
-    entityId: `coupon:${id}`,
-    before: null,
-    after: termsOfCoupon(coupon),
-    ip: actor.ip
-  });
-  return coupon;
-}
-async function patchCoupon(tx, id, patch, actor) {
-  const before = await readStoredCoupon(tx, id);
-  if (before === void 0) return "COUPON_NOT_FOUND";
-  const merged = { ...before, ...patch };
-  if (new Date(merged.endsAt).getTime() <= new Date(merged.startsAt).getTime()) {
-    return "INVALID_WINDOW";
-  }
-  if (!discountFits(merged.discountType, merged.discountValue) || merged.maxUses !== null && merged.maxUses < before.usedCount) {
-    return "PRICING_VALIDATION_ERROR";
-  }
-  await tx.query(
-    "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
-    [
-      merged.discountType,
-      merged.discountValue,
-      merged.minSubtotalMxnCents,
-      merged.maxDiscountMxnCents,
-      merged.maxUses,
-      merged.maxUsesPerCustomer,
-      new Date(merged.startsAt),
-      new Date(merged.endsAt),
-      merged.isActive ? 1 : 0,
-      id
-    ]
-  );
-  const after = await readStoredCoupon(tx, id);
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: after.isActive ? "COUPON_UPDATED" : "COUPON_RETIRED",
-    entityType: "pricing",
-    entityId: `coupon:${id}`,
-    before: termsOfCoupon(before),
-    after: termsOfCoupon(after),
-    ip: actor.ip
-  });
-  return after;
-}
-
-// src/services/cartQuote.ts
-var LOW_STOCK = 5;
-var MAX_QUANTITY2 = 99;
-function stockStatus(stock) {
-  if (stock <= 0) return "out_of_stock";
-  return stock < LOW_STOCK ? "low_stock" : "available";
-}
-function quoteLine(line, row5, lang) {
-  if (!row5) {
-    return {
-      quoted: {
-        sku: line.sku,
-        slug: null,
-        name: null,
-        quantity: line.quantity,
-        unitPriceMxnCents: null,
-        lineTotalMxnCents: null,
-        lineBaseMxnCents: null,
-        lineTaxMxnCents: null,
-        stockStatus: "unavailable",
-        availableQuantity: 0,
-        purchasable: false
-      },
-      warning: "unavailable"
-    };
-  }
-  const unit = Number(row5.price_mxn_cents);
-  const regular = Number(row5.regular_price_mxn_cents ?? unit);
-  const stock = Number(row5.stock);
-  const total = unit * line.quantity;
-  const { base: base2, tax } = splitVat(total);
-  const status2 = stockStatus(stock);
-  const purchasable = stock >= line.quantity;
-  let warning;
-  if (status2 === "out_of_stock") warning = "out_of_stock";
-  else if (!purchasable) warning = "insufficient_stock";
-  return {
-    quoted: {
-      sku: row5.sku,
-      slug: row5.slug,
-      name: lang === "en" ? row5.name_en : row5.name_es,
-      quantity: line.quantity,
-      unitPriceMxnCents: unit,
-      ...regular > unit && { regularUnitPriceMxnCents: regular },
-      lineTotalMxnCents: total,
-      lineBaseMxnCents: base2,
-      lineTaxMxnCents: tax,
-      stockStatus: status2,
-      availableQuantity: Math.min(Math.max(stock, 0), MAX_QUANTITY2),
-      purchasable
-    },
-    warning,
-    counted: purchasable ? { base: base2, tax, total } : void 0
-  };
-}
-function withCoupon(items, coupon) {
-  if (coupon === void 0) return { items };
-  const judgment = judgeCoupon(coupon.row, items.total, null);
-  if (!judgment.ok) {
-    return {
-      items,
-      applied: {
-        code: coupon.code,
-        refusal: judgment.refusal,
-        discountMxnCents: 0,
-        clippedToFloor: false
-      }
-    };
-  }
-  const total = items.total - judgment.discountMxnCents;
-  return {
-    items: { ...splitVat(total), total },
-    applied: {
-      code: judgment.code,
-      refusal: null,
-      discountMxnCents: judgment.discountMxnCents,
-      clippedToFloor: judgment.clippedToFloor
-    }
-  };
-}
-function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
-  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
-  const items = [];
-  const warnings = [];
-  const summary2 = {
-    subtotalMxnCents: 0,
-    taxMxnCents: 0,
-    totalMxnCents: 0,
-    totalItems: 0
-  };
-  for (const line of lines) {
-    const { quoted, warning, counted } = quoteLine(
-      line,
-      bySku.get(line.sku),
-      lang
-    );
-    items.push(quoted);
-    if (warning) warnings.push({ sku: line.sku, code: warning });
-    if (counted) {
-      summary2.subtotalMxnCents += counted.base;
-      summary2.taxMxnCents += counted.tax;
-      summary2.totalMxnCents += counted.total;
-      summary2.totalItems += quoted.quantity;
-    }
-  }
-  const { items: net8, applied } = withCoupon(
-    {
-      base: summary2.subtotalMxnCents,
-      tax: summary2.taxMxnCents,
-      total: summary2.totalMxnCents
-    },
-    coupon
-  );
-  const totalMxnCents = net8.total + (shipping?.total ?? 0);
-  const fix = rate ? Number(rate.rate) : null;
-  const referenceUsdCents = totalMxnCents > 0 ? usdCents(totalMxnCents, fix) : null;
-  return {
-    items,
-    summary: {
-      itemsBaseMxnCents: net8.base,
-      itemsTaxMxnCents: net8.tax,
-      itemsTotalMxnCents: net8.total,
-      shippingCode: shipping?.code ?? null,
-      shippingBaseMxnCents: shipping?.base ?? null,
-      shippingTaxMxnCents: shipping?.tax ?? null,
-      shippingTotalMxnCents: shipping?.total ?? null,
-      serviceable: shipping?.code !== "UNSERVICEABLE_DESTINATION",
-      freeShippingRemainingMxnCents: shipping?.remaining ?? null,
-      subtotalMxnCents: net8.base + (shipping?.base ?? 0),
-      taxMxnCents: net8.tax + (shipping?.tax ?? 0),
-      totalMxnCents,
-      totalItems: summary2.totalItems,
-      ...applied !== void 0 && {
-        discountMxnCents: applied.discountMxnCents,
-        coupon: applied
-      },
-      referenceUsdCents,
-      exchangeRate: rate
-    },
-    warnings
-  };
-}
-async function readProducts(db, lines) {
-  if (lines.length === 0) return [];
-  return db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
-    [lines.map((line) => line.sku)]
-  );
-}
-async function typedCoupon(db, typed) {
-  if (typed === void 0) return void 0;
-  const code2 = normalizeCouponCode(typed);
-  return {
-    code: code2,
-    row: COUPON_CODE_PATTERN.test(code2) ? await readCoupon(db, code2) : void 0
-  };
-}
-async function quoteCart(db, lines, rate, lang, couponCode) {
-  return buildQuote(
-    lines,
-    await readProducts(db, lines),
-    rate,
-    lang,
-    null,
-    await typedCoupon(db, couponCode)
-  );
-}
-async function quoteCartToDestination(db, lines, rate, lang, destination, provider, couponCode) {
-  const rows = await readProducts(db, lines);
-  const coupon = await typedCoupon(db, couponCode);
-  const products = buildQuote(lines, rows, rate, lang, null, coupon);
-  if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
-    return { ok: false, code: "EMPTY_OR_UNAVAILABLE_CART" };
-  }
-  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
-  const shipment = await provider.quote({
-    stateCode: destination.stateCode,
-    itemsTotalMxnCents: products.summary.itemsTotalMxnCents,
-    lines: lines.map((line) => {
-      const row5 = bySku.get(line.sku);
-      return {
-        quantity: line.quantity,
-        weightGrams: Number(row5.weight_grams),
-        lengthMm: Number(row5.length_mm),
-        widthMm: Number(row5.width_mm),
-        heightMm: Number(row5.height_mm),
-        classId: Number(row5.shipping_class_id)
-      };
-    })
-  });
-  if (shipment.code === "INVALID_DESTINATION") {
-    return { ok: false, code: "INVALID_DESTINATION" };
-  }
-  const shipping = shipment.serviceable ? {
-    code: shipment.code,
-    base: shipment.baseMxnCents,
-    tax: shipment.taxMxnCents,
-    total: shipment.totalMxnCents,
-    remaining: shipment.freeShippingRemainingMxnCents
-  } : {
-    code: "UNSERVICEABLE_DESTINATION",
-    base: 0,
-    tax: 0,
-    total: 0,
-    remaining: null
-  };
-  return {
-    ok: true,
-    quote: buildQuote(lines, rows, rate, lang, shipping, coupon)
-  };
-}
-
-// src/routes/cart.ts
-var cartQuoteRequestSchema = external_exports.strictObject({
-  items: cartLinesSchema,
-  destination: destinationSchema.optional(),
-  /** FC 085: a coupon to try on the items; a refused one comes back with its reason (200). */
-  couponCode: external_exports.string().max(64).optional()
-});
-var REJECTION_TITLE = {
-  EMPTY_OR_UNAVAILABLE_CART: "Cart cannot be quoted",
-  INVALID_DESTINATION: "Invalid destination"
-};
-function registerCartRoutes(app, deps) {
-  app.post(
-    "/v1/cart/quote",
-    {
-      bodyLimit: 16 * 1024,
-      config: { rateLimit: { max: 60, timeWindow: "1 minute" } }
-    },
-    async (request2, reply) => {
-      const body = cartQuoteRequestSchema.safeParse(request2.body);
-      const language = languageSchema.safeParse(
-        request2.query.lang
-      );
-      if (!body.success || !language.success) {
-        return reply.code(400).type(PROBLEM_TYPE).send(
-          problem(
-            400,
-            "Invalid cart",
-            body.error?.issues[0]?.message ?? "Invalid lang"
-          )
-        );
-      }
-      const { items, destination, couponCode } = body.data;
-      const rate = await deps.rate();
-      if (destination === void 0) {
-        return cartQuoteSchema.parse(
-          await quoteCart(deps.db, items, rate, language.data, couponCode)
-        );
-      }
-      const result = await quoteCartToDestination(
-        deps.db,
-        items,
-        rate,
-        language.data,
-        destination,
-        deps.shipping,
-        couponCode
-      );
-      if (!result.ok) {
-        return reply.code(400).type(PROBLEM_TYPE).send(problem(400, REJECTION_TITLE[result.code], result.code));
-      }
-      return cartQuoteSchema.parse(result.quote);
-    }
-  );
-}
-
-// src/services/catalog.ts
-var SORTS = ["name", "price_asc", "price_desc"];
-async function listProducts(db, query) {
-  const filters = [query.discipline, query.discipline];
-  const [{ total }] = await db.query(
-    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?)",
-    filters
-  );
-  const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
-    [
-      ...filters,
-      query.sort,
-      query.sort,
-      query.lang,
-      query.pageSize,
-      (query.page - 1) * query.pageSize
-    ]
-  );
-  return { items, total: Number(total) };
-}
-function findProductMedia(db, slug3) {
-  return db.query(
-    "SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
-    [slug3]
-  );
-}
-function findProductProperties(db, slug3) {
-  return db.query(
-    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
-    [slug3]
-  );
-}
-async function findProduct(db, slug3) {
-  const [product2] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
-    [slug3]
-  );
-  return product2 ?? null;
-}
-
-// src/lib/reviewGates.ts
-function evaluateReviewEligibility(input2) {
-  if (!input2.ownsOrderItem) {
-    return { allowed: false, code: "REVIEW_ORDER_NOT_OWNED" };
-  }
-  if (!input2.orderDelivered) {
-    return { allowed: false, code: "REVIEW_ORDER_NOT_DELIVERED" };
-  }
-  if (!input2.lineNotRefunded) {
-    return { allowed: false, code: "REVIEW_LINE_REFUNDED" };
-  }
-  if (!input2.noPriorProductReview) {
-    return { allowed: false, code: "REVIEW_PRODUCT_ALREADY_REVIEWED" };
-  }
-  return { allowed: true, code: "REVIEW_ALLOWED" };
-}
-var TRANSITIONS = {
-  APPROVE: { from: "PENDING", to: "PUBLISHED" },
-  REJECT: { from: "PENDING", to: "REJECTED" },
-  HIDE: { from: "PUBLISHED", to: "HIDDEN" },
-  RESTORE: { from: "HIDDEN", to: "PUBLISHED" }
-};
-function payloadIsWhole(input2) {
-  if (input2.action !== "REJECT") return true;
-  if (!REJECTION_CODES.includes(input2.rejectionCode ?? "")) {
-    return false;
-  }
-  return input2.rejectionCode !== "OTHER" || (input2.rejectionReason ?? "").trim() !== "";
-}
-function evaluateReviewModeration(input2) {
-  if (!input2.hasModeratePerm) {
-    return {
-      allowed: false,
-      code: "REVIEW_MODERATION_FORBIDDEN",
-      next: null
-    };
-  }
-  const step = TRANSITIONS[input2.action];
-  if (step.from !== input2.status) {
-    return { allowed: false, code: "REVIEW_INVALID_TRANSITION", next: null };
-  }
-  if (!payloadIsWhole(input2)) {
-    return { allowed: false, code: "REVIEW_REASON_REQUIRED", next: null };
-  }
-  return {
-    allowed: true,
-    code: "REVIEW_MODERATION_APPLIED",
-    next: step.to
-  };
-}
-var TITLE_LENGTH = { min: 3, max: 120 };
-var BODY_LENGTH = { min: 10, max: 2e3 };
-var NOT_PLAIN = /[<>]|\/\/|mailto:|www\.|[a-z0-9-]\.[a-z]{2}/i;
-function validateReviewText(title, body) {
-  const fits = (text4, { min, max }) => text4.trim().length >= min && text4.length <= max;
-  if (!fits(title, TITLE_LENGTH) || !fits(body, BODY_LENGTH)) {
-    return { ok: false, code: "REVIEW_TEXT_LENGTH" };
-  }
-  if (NOT_PLAIN.test(title) || NOT_PLAIN.test(body)) {
-    return { ok: false, code: "REVIEW_TEXT_NOT_PLAIN" };
-  }
-  return { ok: true };
-}
-function roundReviewAverage(sum, count) {
-  return count === 0 ? 0 : Math.round(sum / count * 10) / 10;
-}
-function formatReviewerDisplayName(fullName) {
-  const words = fullName.trim().split(/\s+/).filter(Boolean);
-  const [first = ""] = words;
-  const last = words.length > 1 ? words.at(-1) : "";
-  return last === "" ? first : `${first} ${last[0].toUpperCase()}.`;
-}
-
-// src/services/reviews.ts
-var EDIT_WINDOW_DAYS = 30;
-var DAY_MS = 864e5;
-var iso2 = (value) => new Date(value).toISOString();
-async function createReview(tx, input2) {
-  const text4 = validateReviewText(input2.title, input2.body);
-  if (!text4.ok) return text4.code;
-  const [account] = await tx.query("SELECT full_name, preferred_locale FROM users WHERE id = ? FOR UPDATE", [
-    input2.userId
-  ]);
-  const [line] = await tx.query(
-    "SELECT oi.product_id, o.user_id AS owner, os.code AS status, (SELECT COUNT(*) FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AS refunded, (SELECT COUNT(*) FROM product_reviews x WHERE x.user_id = ? AND x.product_id = oi.product_id) AS reviewed FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id WHERE oi.id = ?",
-    [input2.userId, input2.orderItemId]
-  );
-  const verdict = evaluateReviewEligibility({
-    ownsOrderItem: line?.owner === input2.userId,
-    orderDelivered: line?.status === "DELIVERED",
-    lineNotRefunded: Number(line?.refunded) === 0,
-    noPriorProductReview: Number(line?.reviewed) === 0
-  });
-  if (!verdict.allowed || line === void 0) {
-    return verdict.code;
-  }
-  const inserted = await tx.query(
-    "INSERT INTO product_reviews (product_id, order_item_id, user_id, rating, title, body, display_name, locale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    [
-      line.product_id,
-      input2.orderItemId,
-      input2.userId,
-      input2.rating,
-      input2.title.trim(),
-      input2.body.trim(),
-      formatReviewerDisplayName(account?.full_name ?? ""),
-      account?.preferred_locale === "en" ? "en" : "es-MX"
-    ]
-  );
-  return {
-    id: inserted.insertId,
-    status: "PENDING"
-  };
-}
-async function editReview(tx, input2, now) {
-  const text4 = validateReviewText(input2.title, input2.body);
-  if (!text4.ok) return text4.code;
-  const [review] = await tx.query(
-    "SELECT status, created_at FROM product_reviews WHERE id = ? AND user_id = ? FOR UPDATE",
-    [input2.id, input2.userId]
-  );
-  if (review === void 0) return "REVIEW_NOT_FOUND";
-  if (review.status === "HIDDEN") return "REVIEW_EDIT_NOT_ALLOWED";
-  const age = now.getTime() - new Date(review.created_at).getTime();
-  if (age > EDIT_WINDOW_DAYS * DAY_MS) return "REVIEW_EDIT_WINDOW_CLOSED";
-  await tx.query(
-    "UPDATE product_reviews SET rating = ?, title = ?, body = ?, status = 'PENDING', rejection_code = NULL, rejection_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?",
-    [input2.rating, input2.title.trim(), input2.body.trim(), input2.id]
-  );
-  return { id: input2.id, status: "PENDING" };
-}
-async function listOwnReviews(db, userId) {
-  const rows = await db.query(
-    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.status, r.rejection_code, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.user_id = ? ORDER BY r.created_at DESC, r.id DESC",
-    [userId]
-  );
-  return rows.map((row5) => ({
-    id: Number(row5.id),
-    slug: row5.slug,
-    rating: Number(row5.rating),
-    title: row5.title,
-    body: row5.body,
-    status: row5.status,
-    rejectionCode: row5.rejection_code,
-    createdAt: iso2(row5.created_at),
-    editableUntil: new Date(
-      new Date(row5.created_at).getTime() + EDIT_WINDOW_DAYS * DAY_MS
-    ).toISOString()
-  }));
-}
-async function ownReviews(db, userId) {
-  const [items, lines] = await Promise.all([
-    listOwnReviews(db, userId),
-    db.query(
-      "SELECT oi.id, o.order_number, p.slug FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id AND os.code = 'DELIVERED' JOIN products p ON p.id = oi.product_id WHERE o.user_id = ? AND NOT EXISTS (SELECT 1 FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AND NOT EXISTS (SELECT 1 FROM product_reviews x WHERE x.user_id = o.user_id AND x.product_id = oi.product_id) ORDER BY o.created_at DESC, oi.id DESC LIMIT 100",
-      [userId]
-    )
-  ]);
-  const seen = /* @__PURE__ */ new Set();
-  return {
-    items,
-    eligible: lines.filter((line) => !seen.has(line.slug) && seen.add(line.slug)).map((line) => ({
-      orderItemId: Number(line.id),
-      orderNumber: line.order_number,
-      slug: line.slug
-    }))
-  };
-}
-async function reviewSummaryOf(db, productId) {
-  const rows = await db.query(
-    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' GROUP BY rating",
-    [productId]
-  );
-  const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  let sum = 0;
-  let count = 0;
-  for (const { rating, n } of rows) {
-    distribution[Number(rating)] = Number(n);
-    sum += Number(rating) * Number(n);
-    count += Number(n);
-  }
-  return {
-    averageRating: roundReviewAverage(sum, count),
-    reviewCount: count,
-    distribution
-  };
-}
-var publicOf = (row5) => ({
-  id: Number(row5.id),
-  rating: Number(row5.rating),
-  title: row5.title,
-  body: row5.body,
-  displayName: row5.display_name,
-  verified: true,
-  createdAt: iso2(row5.created_at)
-});
-async function publishedReviews(db, slug3, query) {
-  const [product2] = await db.query(
-    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
-    [slug3]
-  );
-  if (product2 === void 0) return null;
-  const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
-  const [rows, summary2] = await Promise.all([
-    db.query(
-      "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-      [product2.id, query.rating, query.rating, at, at, at, id, query.limit + 1]
-    ),
-    reviewSummaryOf(db, product2.id)
-  ]);
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso2(row5.created_at),
-    i: Number(row5.id)
-  }));
-  return { items: page.map(publicOf), ...rest, summary: summary2 };
-}
-async function recentReviews(db, productId) {
-  const rows = await db.query(
-    "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC, id DESC LIMIT 3",
-    [productId]
-  );
-  return rows.map(publicOf);
-}
-async function productReviewBlock(db, slug3) {
-  const [product2] = await db.query(
-    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
-    [slug3]
-  );
-  if (product2 === void 0) return void 0;
-  const [summary2, recent] = await Promise.all([
-    reviewSummaryOf(db, product2.id),
-    recentReviews(db, product2.id)
-  ]);
-  return summary2.reviewCount === 0 ? void 0 : {
-    averageRating: summary2.averageRating,
-    reviewCount: summary2.reviewCount,
-    recentReviews: recent
-  };
-}
-async function reviewQueue(db, query) {
-  const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
-  const rows = await db.query(
-    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?",
-    [query.status, query.status, at, at, at, id, query.limit + 1]
-  );
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso2(row5.created_at),
-    i: Number(row5.id)
-  }));
-  return {
-    items: page.map((row5) => ({
-      id: Number(row5.id),
-      rating: Number(row5.rating),
-      title: row5.title,
-      body: row5.body,
-      displayName: row5.display_name,
-      createdAt: iso2(row5.created_at),
-      slug: row5.slug,
-      locale: row5.locale,
-      status: row5.status,
-      rejectionCode: row5.rejection_code,
-      rejectionReason: row5.rejection_reason,
-      moderatedAt: row5.moderated_at === null ? null : iso2(row5.moderated_at)
-    })),
-    ...rest
-  };
-}
-var AUDIT_ACTION = {
-  APPROVE: "REVIEW_APPROVED",
-  REJECT: "REVIEW_REJECTED",
-  HIDE: "REVIEW_HIDDEN",
-  RESTORE: "REVIEW_RESTORED"
-};
-async function moderateReview(tx, input2, now) {
-  const [review] = await tx.query(
-    "SELECT status FROM product_reviews WHERE id = ? FOR UPDATE",
-    [input2.id]
-  );
-  if (review === void 0) return "REVIEW_NOT_FOUND";
-  const verdict = evaluateReviewModeration({
-    hasModeratePerm: true,
-    status: review.status,
-    action: input2.action,
-    rejectionCode: input2.rejectionCode,
-    rejectionReason: input2.rejectionReason
-  });
-  if (!verdict.allowed || verdict.next === null) {
-    return verdict.code;
-  }
-  const rejected = input2.action === "REJECT";
-  await tx.query(
-    "UPDATE product_reviews SET status = ?, rejection_code = ?, rejection_reason = ?, moderated_by = ?, moderated_at = ? WHERE id = ?",
-    [
-      verdict.next,
-      rejected ? input2.rejectionCode : null,
-      rejected && input2.rejectionCode === "OTHER" ? (
-        // The gate refused an OTHER without its note, so it is here.
-        input2.rejectionReason.trim()
-      ) : null,
-      input2.actor.userId,
-      now,
-      input2.id
-    ]
-  );
-  await recordAudit(tx, {
-    userId: input2.actor.userId,
-    action: AUDIT_ACTION[input2.action],
-    entityType: "reviews",
-    entityId: String(input2.id),
-    before: { status: review.status },
-    after: {
-      status: verdict.next,
-      // Not `rejectionCode`: the audit redacts every key that says «code», and this one is public.
-      reason: rejected ? input2.rejectionCode : null
-    },
-    ip: input2.actor.ip
-  });
-  return { id: input2.id, status: verdict.next };
-}
-
-// src/routes/catalog.ts
-var slug2 = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(160);
-var catalogListQuery = external_exports.object({
-  discipline: slug2.max(40).optional(),
-  sort: external_exports.enum(SORTS).default("name"),
-  lang: languageSchema,
-  page: external_exports.coerce.number().int().min(1).max(1e3).default(1),
-  pageSize: external_exports.coerce.number().int().min(1).max(48).default(24)
-});
-var catalogItemParams = external_exports.object({ slug: slug2 });
-function presentProperties(rows, language) {
-  const english = language === "en";
-  return rows.map((row5) => ({
-    groupCode: row5.group_code,
-    groupName: english ? row5.group_name_en : row5.group_name_es,
-    valueCode: row5.value_code,
-    valueName: english ? row5.value_en : row5.value_es,
-    isFilterable: Number(row5.is_filterable) === 1
-  }));
-}
-function priceOf(row5, fix) {
-  const price2 = Number(row5.effective_price_mxn_cents);
-  const regular = Number(row5.price_mxn_cents);
-  const onOffer = price2 < regular && row5.promo_ends_at !== null;
-  return {
-    priceMxnCents: price2,
-    priceUsdCents: usdCents(price2, fix),
-    regularPriceMxnCents: onOffer ? regular : null,
-    promoEndsAt: onOffer ? new Date(row5.promo_ends_at).toISOString() : null
-  };
-}
-function present(row5, language, fix, properties) {
-  const english = language === "en";
-  return {
-    sku: row5.sku,
-    slug: row5.slug,
-    name: english ? row5.name_en : row5.name_es,
-    description: english ? row5.description_en : row5.description_es,
-    discipline: row5.discipline,
-    disciplineName: english ? row5.discipline_name_en : row5.discipline_name_es,
-    brand: row5.brand,
-    brandName: row5.brand_name,
-    properties: presentProperties(properties, language),
-    ...priceOf(row5, fix),
-    inStock: Number(row5.stock) > 0,
-    allowsReturn: Number(row5.allows_return) === 1
-  };
-}
-function registerCatalogRoutes(app, deps) {
-  app.get("/v1/catalog", async (request2, reply) => {
-    const parsed = catalogListQuery.safeParse(request2.query);
-    if (!parsed.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", parsed.error.issues[0]?.message));
-    }
-    const query = parsed.data;
-    const [{ items, total }, rate] = await Promise.all([
-      listProducts(deps.db, {
-        ...query,
-        discipline: query.discipline ?? null
-      }),
-      deps.rate()
-    ]);
-    const fix = rate ? Number(rate.rate) : null;
-    const properties = await Promise.all(
-      items.map((row5) => findProductProperties(deps.db, row5.slug))
-    );
-    return {
-      items: items.map(
-        (row5, index) => present(row5, query.lang, fix, properties[index])
-      ),
-      page: query.page,
-      pageSize: query.pageSize,
-      total,
-      exchangeRate: rate
-    };
-  });
-  app.get("/v1/catalog/:slug", async (request2, reply) => {
-    const params = catalogItemParams.safeParse(request2.params);
-    const language = languageSchema.safeParse(
-      request2.query.lang
-    );
-    if (!params.success || !language.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid request"));
-    }
-    const [found, media, properties, rate, reviews] = await Promise.all([
-      findProduct(deps.db, params.data.slug),
-      findProductMedia(deps.db, params.data.slug),
-      findProductProperties(deps.db, params.data.slug),
-      deps.rate(),
-      productReviewBlock(deps.db, params.data.slug)
-    ]);
-    if (!found) {
-      return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Product not found"));
-    }
-    const product2 = present(
-      found,
-      language.data,
-      rate ? Number(rate.rate) : null,
-      properties
-    );
-    const english = language.data === "en";
-    return {
-      ...product2,
-      // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
-      // an alt text in this language is named after the product, never left unlabeled.
-      images: media.map((image) => ({
-        path: `/v1/media/${image.sha256}`,
-        alt: (english ? image.alt_text_en : image.alt_text_es) ?? product2.name
-      })),
-      exchangeRate: rate,
-      // FC 094: only a product with published reviews says anything of ratings.
-      ...reviews === void 0 ? {} : { reviewSummary: reviews }
-    };
-  });
-}
-
-// src/services/idempotency.ts
-var import_node_crypto = require("node:crypto");
-var IDEMPOTENCY_KEY_SYNTAX = /^[A-Za-z0-9_.:-]{1,128}$/;
-var TTL_MS = 24 * 60 * 60 * 1e3;
-function checkIdempotencyKey(header3) {
-  if (header3 === void 0) return { code: "IDEMP_KEY_MISSING" };
-  if (typeof header3 !== "string" || !IDEMPOTENCY_KEY_SYNTAX.test(header3))
-    return { code: "IDEMP_KEY_INVALID" };
-  return { code: "IDEMP_KEY_ACCEPTED", key: header3 };
-}
-function requestHash(contentType, body) {
-  return (0, import_node_crypto.createHash)("sha256").update(`${contentType}
-`).update(Buffer.isBuffer(body) ? body : JSON.stringify(body ?? null)).digest("hex");
-}
-var keyHash = (userId, key) => (0, import_node_crypto.createHash)("sha256").update(`${userId}
-${key}`).digest("hex");
-function runIdempotent(db, request2, work) {
-  const hash2 = keyHash(request2.userId, request2.key);
-  return db.transaction(async (tx) => {
-    const [row5] = await tx.query(
-      "SELECT route, request_hash, response_status, response_body, expires_at FROM idempotency_keys WHERE key_hash = ? FOR UPDATE",
-      [hash2]
-    );
-    if (row5 && new Date(row5.expires_at) > request2.now) {
-      if (row5.route !== request2.route || row5.request_hash !== request2.requestHash)
-        return { code: "IDEMP_PAYLOAD_MISMATCH" };
-      return {
-        code: "IDEMP_REPLAY_SUCCESS",
-        answer: {
-          status: Number(row5.response_status),
-          body: JSON.parse(row5.response_body)
-        }
-      };
-    }
-    if (row5) {
-      await tx.query("DELETE FROM idempotency_keys WHERE key_hash = ?", [hash2]);
-    }
-    const answer = await work(tx);
-    if (Math.floor(answer.status / 100) === 2) {
-      await tx.query(
-        "INSERT INTO idempotency_keys (key_hash, user_id, route, request_hash, response_status, response_headers, response_body, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [
-          hash2,
-          request2.userId,
-          request2.route,
-          request2.requestHash,
-          answer.status,
-          "{}",
-          JSON.stringify(answer.body),
-          new Date(request2.now.getTime() + TTL_MS)
-        ]
-      );
-    }
-    return { code: "IDEMP_FIRST_EXECUTION", answer };
-  });
-}
-
-// src/routes/catalogMutation.ts
-var mutationHeaders = external_exports.object({
-  "idempotency-key": external_exports.string().regex(IDEMPOTENCY_KEY_SYNTAX)
-});
-var idParams = external_exports.object({ id: external_exports.coerce.number().int().positive() });
-var REFUSALS = {
-  CAT_NOT_FOUND: [404, "Not found"],
-  CAT_VALIDATION_ERROR: [400, "Invalid catalog data"],
-  CAT_REFERENCE_INVALID: [422, "Unknown or retired reference"],
-  INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
-    409,
-    "Stock changes through inventory movements"
-  ]
-};
-function refuse(reply, status2, title, code2) {
-  return reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, title, code2));
-}
-async function runOnce(deps, request2, reply, key, mutation) {
-  const userId = request2.user.userId;
-  const outcome = await runIdempotent(
-    deps.db,
-    {
-      userId,
-      key,
-      route: `${request2.method} ${request2.routeOptions.url}`,
-      requestHash: requestHash(
-        String(request2.headers["content-type"]),
-        request2.body
-      ),
-      now: deps.now()
-    },
-    (tx) => mutation(tx, userId)
-  );
-  if (outcome.code === "IDEMP_PAYLOAD_MISMATCH") {
-    return refuse(reply, 409, "Idempotency-Key reused", outcome.code);
-  }
-  const { status: status2, body } = outcome.answer;
-  if (status2 >= 400) reply.type(PROBLEM_TYPE);
-  return reply.code(status2).header("idempotency-status", outcome.code).send(body);
-}
-var isDuplicate = (error63) => error63?.code === "ER_DUP_ENTRY";
-function mutationRoute(app, deps, route) {
-  app.route({
-    method: route.method,
-    url: route.url,
-    handler: async (request2, reply) => {
-      const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
-      if (key.code !== "IDEMP_KEY_ACCEPTED") {
-        return refuse(reply, 400, "Idempotency-Key required", key.code);
-      }
-      const params = (route.params ?? external_exports.object({})).safeParse(request2.params);
-      const body = route.body.safeParse(request2.body);
-      if (!params.success || !body.success) {
-        return refuse(
-          reply,
-          400,
-          "Invalid catalog data",
-          "CAT_VALIDATION_ERROR"
-        );
-      }
-      return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
-        let change;
-        try {
-          change = await route.run(tx, {
-            params: params.data,
-            body: body.data,
-            userId
-          });
-        } catch (error63) {
-          if (!isDuplicate(error63)) throw error63;
-          return {
-            status: 409,
-            body: problem(409, "Already exists", "CAT_CONFLICT")
-          };
-        }
-        if (typeof change === "string") {
-          const [status2, title] = REFUSALS[change];
-          return { status: status2, body: problem(status2, title, change) };
-        }
-        await recordAudit(tx, {
-          userId,
-          action: `${route.method} ${route.url}`,
-          entityType: route.entityType,
-          entityId: String(change.after.id),
-          before: change.before,
-          after: change.after,
-          ip: request2.ip
-        });
-        return { status: change.before ? 200 : 201, body: change.after };
-      });
-    }
-  });
-}
-
-// src/services/media.ts
-var import_node_crypto2 = require("node:crypto");
-
-// src/services/imageProbe.ts
-var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-function startsWith(bytes, prefix, offset = 0) {
-  return prefix.every((byte, index) => bytes[offset + index] === byte);
-}
-function probePng(bytes) {
-  if (bytes.length < 24 || !startsWith(bytes, PNG_SIGNATURE)) return null;
-  if (bytes.toString("latin1", 12, 16) !== "IHDR") return null;
-  return {
-    type: "image/png",
-    width: bytes.readUInt32BE(16),
-    height: bytes.readUInt32BE(20)
-  };
-}
-function isStartOfFrame(marker) {
-  return marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
-}
-function probeJpeg(bytes) {
-  if (!startsWith(bytes, [255, 216, 255])) return null;
-  let offset = 2;
-  while (offset + 9 <= bytes.length) {
-    if (bytes[offset] !== 255) return null;
-    const marker = bytes[offset + 1];
-    if (isStartOfFrame(marker)) {
-      return {
-        type: "image/jpeg",
-        height: bytes.readUInt16BE(offset + 5),
-        width: bytes.readUInt16BE(offset + 7)
-      };
-    }
-    offset += 2 + bytes.readUInt16BE(offset + 2);
-  }
-  return null;
-}
-function probeWebp(bytes) {
-  if (bytes.length < 30) return null;
-  if (bytes.toString("latin1", 0, 4) !== "RIFF") return null;
-  if (bytes.toString("latin1", 8, 12) !== "WEBP") return null;
-  const chunk = bytes.toString("latin1", 12, 16);
-  if (chunk === "VP8 " && startsWith(bytes, [157, 1, 42], 23)) {
-    return {
-      type: "image/webp",
-      width: bytes.readUInt16LE(26) & 16383,
-      height: bytes.readUInt16LE(28) & 16383
-    };
-  }
-  if (chunk === "VP8L" && bytes[20] === 47) {
-    const bits = bytes.readUInt32LE(21);
-    return {
-      type: "image/webp",
-      width: (bits & 16383) + 1,
-      height: (bits >>> 14 & 16383) + 1
-    };
-  }
-  if (chunk === "VP8X") {
-    return {
-      type: "image/webp",
-      width: bytes.readUIntLE(24, 3) + 1,
-      height: bytes.readUIntLE(27, 3) + 1
-    };
-  }
-  return null;
-}
-function probeImage(bytes) {
-  return probePng(bytes) ?? probeJpeg(bytes) ?? probeWebp(bytes);
-}
-
-// src/services/media.ts
-var MAX_MEDIA_BYTES = 2097152;
-var CANONICAL_WIDTHS = /* @__PURE__ */ new Set([1200, 600, 300]);
-var MAX_HEIGHT = 1200;
-function inspectMedia(bytes, declaredType) {
-  const probe2 = probeImage(bytes);
-  if (probe2?.type !== declaredType) return { code: "MEDIA_UNSAFE_TYPE" };
-  if (bytes.length > MAX_MEDIA_BYTES) return { code: "MEDIA_SIZE_EXCEEDED" };
-  if (!CANONICAL_WIDTHS.has(probe2.width) || probe2.height < 1 || probe2.height > MAX_HEIGHT) {
-    return { code: "MEDIA_DIMENSIONS_INVALID" };
-  }
-  return {
-    code: "MEDIA_ACCEPTED",
-    sha256: (0, import_node_crypto2.createHash)("sha256").update(bytes).digest("hex"),
-    mimeType: probe2.type,
-    width: probe2.width,
-    height: probe2.height,
-    sizeBytes: bytes.length
-  };
-}
-async function storeMedia(tx, bytes, verdict) {
-  const [existing] = await tx.query(
-    "SELECT sha256 FROM media_blobs WHERE sha256 = ? FOR UPDATE",
-    [verdict.sha256]
-  );
-  if (existing) return false;
-  await tx.query(
-    "INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES (?, ?, ?, ?, ?, ?)",
-    [
-      verdict.sha256,
-      verdict.mimeType,
-      verdict.width,
-      verdict.height,
-      verdict.sizeBytes,
-      bytes
-    ]
-  );
-  return true;
-}
-async function readMedia(db, sha2563) {
-  const [row5] = await db.query(
-    "SELECT mime_type, media_data FROM media_blobs WHERE sha256 = ?",
-    [sha2563]
-  );
-  return row5 ? { mimeType: row5.mime_type, data: row5.media_data } : null;
-}
-function matchesDigest(data, sha2563) {
-  return (0, import_node_crypto2.createHash)("sha256").update(data).digest("hex") === sha2563;
-}
-
-// src/routes/media.ts
-var mediaParams = external_exports.object({ sha256: external_exports.string().regex(SHA256_HEX) });
-var IMMUTABLE = "public, max-age=31536000, immutable";
-function registerMediaRoutes(app, deps) {
-  app.get("/v1/media/:sha256", async (request2, reply) => {
-    const params = mediaParams.safeParse(request2.params);
-    if (!params.success) {
-      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid media digest"));
-    }
-    const { sha256: sha2563 } = params.data;
-    const media = await readMedia(deps.db, sha2563);
-    if (!media) {
-      return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Media not found"));
-    }
-    if (!matchesDigest(media.data, sha2563)) {
-      request2.log.error({ sha256: sha2563 }, "media blob does not match its digest");
-      return reply.code(500).type(PROBLEM_TYPE).send(problem(500, "Internal error"));
-    }
-    return reply.type(media.mimeType).header("cache-control", IMMUTABLE).header("cross-origin-resource-policy", "same-site").header("x-content-type-options", "nosniff").send(media.data);
-  });
-}
-
-// src/routes/orders.ts
-var import_node_crypto5 = require("node:crypto");
-
-// src/services/accountAddresses.ts
-var import_node_crypto4 = require("node:crypto");
-
-// src/services/checkoutCrypto.ts
-var import_node_crypto3 = require("node:crypto");
-var FORMAT_V1 = 1;
-var IV_BYTES = 12;
-var TAG_BYTES = 16;
-var KEY_BYTES = 32;
-var ORDER_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-function parsePiiKey(base643) {
-  const key = Buffer.from(base643, "base64");
-  if (key.length !== KEY_BYTES || key.toString("base64") !== base643) {
-    throw new Error("CHECKOUT_PII_KEY must be 32 random bytes in base64");
-  }
-  return key;
-}
-function additionalData(subject, field) {
-  return Buffer.from(`${subject}|${field}`, "utf8");
-}
-function encryptPii(key, subject, field, value) {
-  const iv = (0, import_node_crypto3.randomBytes)(IV_BYTES);
-  const cipher = (0, import_node_crypto3.createCipheriv)("aes-256-gcm", key, iv, {
-    authTagLength: TAG_BYTES
-  });
-  cipher.setAAD(additionalData(subject, field));
-  const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
-  return Buffer.concat([
-    Buffer.from([FORMAT_V1]),
-    iv,
-    body,
-    cipher.getAuthTag()
-  ]);
-}
-function decryptPii(key, subject, field, stored) {
-  if (stored.length < 1 + IV_BYTES + TAG_BYTES || stored[0] !== FORMAT_V1) {
-    throw new Error("Unreadable personal data");
-  }
-  const iv = stored.subarray(1, 1 + IV_BYTES);
-  const tag = stored.subarray(stored.length - TAG_BYTES);
-  const body = stored.subarray(1 + IV_BYTES, stored.length - TAG_BYTES);
-  const decipher = (0, import_node_crypto3.createDecipheriv)("aes-256-gcm", key, iv, {
-    authTagLength: TAG_BYTES
-  });
-  decipher.setAAD(additionalData(subject, field));
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(body), decipher.final()]).toString(
-    "utf8"
-  );
-}
-function emailHmac(pepper, email3) {
-  return (0, import_node_crypto3.createHmac)("sha256", pepper).update(email3.trim().toLowerCase(), "utf8").digest();
-}
-function tokenHash(pepper, token) {
-  return (0, import_node_crypto3.createHmac)("sha256", pepper).update(token, "utf8").digest();
-}
-function newAccessToken() {
-  return (0, import_node_crypto3.randomBytes)(32).toString("base64url");
-}
-function newOrderNumber(now) {
-  let tail = "";
-  for (let i = 0; i < 8; i += 1)
-    tail += ORDER_ALPHABET[(0, import_node_crypto3.randomInt)(ORDER_ALPHABET.length)];
-  return `YEK-${now.getUTCFullYear()}-${tail}`;
-}
-
-// src/services/accountAddresses.ts
-var subjectOf = (userId, addressId) => `${userId}|${addressId}`;
-function sealed(key, userId, addressId, content) {
-  return encryptPii(
-    key,
-    subjectOf(userId, addressId),
-    "user_address",
-    JSON.stringify(content)
-  );
-}
-function opened(key, userId, row5) {
-  return addressContentSchema.parse(
-    JSON.parse(
-      decryptPii(
-        key,
-        subjectOf(userId, row5.id),
-        "user_address",
-        row5.address_enc
-      )
-    )
-  );
-}
-function viewOf(key, userId, row5, defaultId) {
-  const content = opened(key, userId, row5);
-  return {
-    id: row5.id,
-    isDefault: row5.id === defaultId,
-    isComplete: Number(row5.is_complete) === 1,
-    stateCode: row5.state_code,
-    postalCode: content.postalCode,
-    label: content.label ?? null,
-    name: content.name ?? null,
-    phone: content.phone ?? null,
-    street: content.street ?? null,
-    exteriorNumber: content.exteriorNumber ?? null,
-    interiorNumber: content.interiorNumber ?? null,
-    neighborhood: content.neighborhood ?? null,
-    municipality: content.municipality ?? null,
-    references: content.references ?? null
-  };
-}
-async function listAddresses(db, key, userId) {
-  const rows = await db.query(
-    "SELECT id, state_code, is_complete, address_enc FROM user_addresses WHERE user_id = ? ORDER BY created_at ASC, id ASC",
-    [userId]
-  );
-  const [owner] = await db.query(
-    "SELECT default_address_id FROM users WHERE id = ?",
-    [userId]
-  );
-  return rows.map(
-    (row5) => viewOf(key, userId, row5, owner?.default_address_id ?? null)
-  );
-}
-async function accountDelivery(db, key, userId) {
-  const [row5] = await db.query(
-    "SELECT u.phone_enc, u.preferred_locale, a.id AS address_id, a.state_code, a.address_enc FROM users u LEFT JOIN user_addresses a ON a.id = u.default_address_id AND a.user_id = u.id WHERE u.id = ?",
-    [userId]
-  );
-  const preferredLocale = row5.preferred_locale;
-  if (key === null) {
-    return { phone: null, postalCode: null, stateCode: null, preferredLocale };
-  }
-  const address = row5.address_enc ? opened(key, userId, {
-    id: row5.address_id,
-    state_code: row5.state_code,
-    is_complete: 0,
-    address_enc: row5.address_enc
-  }) : null;
-  return {
-    phone: row5.phone_enc ? decryptPii(key, userId, "user_phone", row5.phone_enc) : null,
-    postalCode: address?.postalCode ?? null,
-    stateCode: address ? row5.state_code : null,
-    preferredLocale
-  };
-}
-async function updateProfile(tx, key, userId, profile) {
-  await tx.query(
-    "UPDATE users SET full_name = COALESCE(?, full_name), phone_enc = COALESCE(?, phone_enc), preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?",
-    [
-      profile.fullName ?? null,
-      profile.phone === void 0 ? null : encryptPii(key, userId, "user_phone", profile.phone),
-      profile.preferredLocale ?? null,
-      userId
-    ]
-  );
-  const [row5] = await tx.query(
-    "SELECT full_name FROM users WHERE id = ?",
-    [userId]
-  );
-  return row5.full_name;
-}
-async function insertAddress(tx, key, userId, address) {
-  const id = (0, import_node_crypto4.randomUUID)();
-  await tx.query(
-    "INSERT INTO user_addresses (id, user_id, state_code, is_complete, address_enc) VALUES (?, ?, ?, ?, ?)",
-    [id, userId, address.stateCode, 1, sealed(key, userId, id, address.content)]
-  );
-  if (address.makeDefault) {
-    await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
-      id,
-      userId
-    ]);
-  }
-  return { id, isDefault: address.makeDefault, isComplete: true };
-}
-async function createAddress(tx, key, userId, input2, wantsDefault) {
-  await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
-  const [{ placed }] = await tx.query(
-    "SELECT COUNT(*) AS placed FROM user_addresses WHERE user_id = ?",
-    [userId]
-  );
-  if (Number(placed) >= MAX_USER_ADDRESSES) return "ADDRESS_LIMIT_REACHED";
-  return insertAddress(tx, key, userId, {
-    stateCode: input2.stateCode,
-    content: input2,
-    makeDefault: wantsDefault || Number(placed) === 0
-  });
-}
-async function ownedBy(tx, userId, addressId) {
-  const rows = await tx.query(
-    "SELECT id FROM user_addresses WHERE id = ? AND user_id = ? FOR UPDATE",
-    [addressId, userId]
-  );
-  return rows.length > 0;
-}
-async function updateAddress(tx, key, userId, addressId, change) {
-  if (!await ownedBy(tx, userId, addressId)) return "ADDRESS_NOT_FOUND";
-  const { isDefault, ...content } = change;
-  let isComplete = true;
-  if ("postalCode" in content) {
-    await tx.query(
-      "UPDATE user_addresses SET state_code = ?, is_complete = 1, address_enc = ? WHERE id = ? AND user_id = ?",
-      [
-        content.stateCode,
-        sealed(key, userId, addressId, content),
-        addressId,
-        userId
-      ]
-    );
-  } else {
-    const [row5] = await tx.query(
-      "SELECT is_complete FROM user_addresses WHERE id = ? AND user_id = ?",
-      [addressId, userId]
-    );
-    isComplete = Number(row5.is_complete) === 1;
-  }
-  if (isDefault) {
-    await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
-      addressId,
-      userId
-    ]);
-  }
-  const [owner] = await tx.query(
-    "SELECT default_address_id FROM users WHERE id = ?",
-    [userId]
-  );
-  return {
-    id: addressId,
-    isDefault: owner.default_address_id === addressId,
-    isComplete
-  };
-}
-async function deleteAddress(tx, userId, addressId) {
-  if (!await ownedBy(tx, userId, addressId)) return "ADDRESS_NOT_FOUND";
-  await tx.query("DELETE FROM user_addresses WHERE id = ? AND user_id = ?", [
-    addressId,
-    userId
-  ]);
-  const [owner] = await tx.query(
-    "SELECT default_address_id FROM users WHERE id = ?",
-    [userId]
-  );
-  if (owner.default_address_id === null) {
-    const [next] = await tx.query(
-      "SELECT id FROM user_addresses WHERE user_id = ? ORDER BY is_complete DESC, created_at DESC, id DESC LIMIT 1",
-      [userId]
-    );
-    if (next) {
-      await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
-        next.id,
-        userId
-      ]);
-    }
-  }
-  return null;
-}
-
-// src/services/outbox.ts
-async function enqueueMail(tx, event) {
-  const { type, ...payload } = event;
-  await tx.query(
-    "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
-    [type, JSON.stringify(payload)]
-  );
-}
-var CAMPAIGN_EMAIL = "CAMPAIGN_EMAIL";
-var CUSTOMER_DELETION = "STRIPE_CUSTOMER_DELETED";
-async function enqueueCustomerDeletion(tx, customerId) {
-  await tx.query(
-    "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
-    [CUSTOMER_DELETION, JSON.stringify({ customerId })]
-  );
-}
-
-// src/services/stripeCustomer.ts
-async function linkedCustomer(db, userId) {
-  const [row5] = await db.query(
-    "SELECT stripe_customer_id FROM user_stripe_customers WHERE user_id = ?",
-    [userId]
-  );
-  return row5?.stripe_customer_id ?? null;
-}
-async function ensureCustomer(db, cards, userId) {
-  const existing = await linkedCustomer(db, userId);
-  if (existing !== null) return existing;
-  const created = await cards.createCustomer(userId);
-  try {
-    await db.query(
-      "INSERT INTO user_stripe_customers (user_id, stripe_customer_id) VALUES (?, ?)",
-      [userId, created]
-    );
-  } catch (error63) {
-    const raced = await linkedCustomer(db, userId);
-    if (raced === null) throw error63;
-    return raced;
-  }
-  return created;
-}
-
-// src/services/checkout.ts
-var PROCESSOR_OF = {
-  CARD: "STRIPE",
-  OXXO: "STRIPE",
-  SPEI: "MERCADO_PAGO",
-  MERCADO_PAGO_BALANCE: "MERCADO_PAGO"
-};
-var refuse2 = (status2, code2) => ({ ok: false, status: status2, code: code2 });
-function affected(result) {
-  return result.affectedRows;
-}
-async function expireOverdueOrders(db, now) {
-  return db.transaction(async (tx) => {
-    const overdue = await tx.query(
-      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE",
-      [now, now]
-    );
-    if (overdue.length === 0) return 0;
-    const ids = overdue.map((row5) => row5.id);
-    await tx.query(
-      "UPDATE products p JOIN (SELECT product_id, SUM(quantity) AS units FROM order_items WHERE order_id IN (?) GROUP BY product_id) r ON r.product_id = p.id SET p.reserved_stock = p.reserved_stock - r.units",
-      [ids]
-    );
-    await tx.query(
-      "UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1",
-      [ids]
-    );
-    await releaseCoupons(tx, ids);
-    await Promise.all(
-      ids.map((orderId) => enqueueMail(tx, { type: "ORDER_EXPIRED", orderId }))
-    );
-    return ids.length;
-  });
-}
-var InsufficientStock = class extends Error {
-};
-var CouponRefused = class extends Error {
-  constructor(refusal2) {
-    super(refusal2);
-    this.refusal = refusal2;
-  }
-};
-async function reserveLines(tx, lines) {
-  const reserved = await Promise.all(
-    lines.map(async (line) => {
-      const result = await tx.query(
-        "UPDATE products SET reserved_stock = reserved_stock + ? WHERE sku = ? AND is_active = 1 AND stock - reserved_stock >= ?",
-        [line.quantity, line.sku, line.quantity]
-      );
-      if (affected(result) !== 1) return null;
-      const [row5] = await tx.query(
-        "SELECT id FROM products WHERE sku = ?",
-        [line.sku]
-      );
-      return [line.sku, row5.id];
-    })
-  );
-  if (reserved.includes(null)) throw new InsufficientStock();
-  return new Map(reserved);
-}
-async function cancelPendingOrder(tx, orderId) {
-  const result = await tx.query(
-    "UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1",
-    [orderId]
-  );
-  if (affected(result) !== 1) return false;
-  await tx.query(
-    "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
-    [orderId]
-  );
-  await releaseCoupons(tx, [orderId]);
-  await enqueueMail(tx, { type: "ORDER_CANCELLED", orderId });
-  return true;
-}
-async function cancelOrder(db, orderId) {
-  await db.transaction((tx) => cancelPendingOrder(tx, orderId));
-}
-function methodOf(body) {
-  const method = body?.method;
-  return PAYMENT_METHOD_CODES.find((code2) => code2 === method) ?? null;
-}
-function admit(deps, body) {
-  const method = methodOf(body);
-  if (method === null) return refuse2(400, "INVALID_REQUEST");
-  const processorCode = PROCESSOR_OF[method];
-  const processor = deps.processors[processorCode];
-  const secrets = deps.payments.checkout;
-  if (processor === void 0 || secrets === null) {
-    return refuse2(503, "SERVICE_UNAVAILABLE");
-  }
-  const parsed = checkoutRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    const buyerData = parsed.error.issues.some(
-      (issue3) => ["customer", "address"].includes(String(issue3.path[0]))
-    );
-    return refuse2(
-      400,
-      buyerData ? "INVALID_SHIPPING_ADDRESS" : "INVALID_REQUEST"
-    );
-  }
-  if (!parsed.data.privacyConsent) {
-    return refuse2(400, "PRIVACY_CONSENT_REQUIRED");
-  }
-  return { request: parsed.data, method, processorCode, processor, secrets };
-}
-async function price(deps, request2, lang) {
-  const quoted = await quoteCartToDestination(
-    deps.db,
-    request2.items,
-    await deps.rate(),
-    lang,
-    {
-      stateCode: request2.address.stateCode,
-      postalCode: request2.address.postalCode
-    },
-    deps.shipping,
-    request2.couponCode
-  );
-  if (!quoted.ok) {
-    return refuse2(
-      400,
-      quoted.code === "EMPTY_OR_UNAVAILABLE_CART" ? "EMPTY_OR_UNAVAILABLE_CART" : "INVALID_SHIPPING_ADDRESS"
-    );
-  }
-  const { shippingCode, totalMxnCents, coupon } = quoted.quote.summary;
-  if (shippingCode !== "STANDARD_RATE" && shippingCode !== "FREE_SHIPPING") {
-    return refuse2(400, "UNSERVICEABLE_DESTINATION");
-  }
-  if (coupon?.refusal) return refuse2(409, coupon.refusal);
-  if (totalMxnCents !== request2.expectedTotalMxnCents) {
-    return refuse2(409, "PRICE_CHANGED");
-  }
-  return quoted.quote;
-}
-async function lockedCoupon(tx, quote, emailHmacHex) {
-  const quoted = quote.summary.coupon;
-  if (quoted === void 0) return null;
-  const discount = quote.summary.discountMxnCents;
-  const locked = await lockCoupon(
-    tx,
-    quoted.code,
-    emailHmacHex
-  );
-  const judgment = judgeCoupon(
-    locked.row,
-    quote.summary.itemsTotalMxnCents + discount,
-    locked.customerUses
-  );
-  if (!judgment.ok) throw new CouponRefused(judgment.refusal);
-  if (judgment.discountMxnCents !== discount) {
-    throw new CouponRefused("PRICE_CHANGED");
-  }
-  return { couponId: judgment.couponId, code: judgment.code, discount };
-}
-async function persist(deps, admitted, quote, order2) {
-  const { request: request2, secrets } = admitted;
-  const { customer, address } = request2;
-  const summary2 = quote.summary;
-  const seal = (field, value) => encryptPii(secrets.piiKey, order2.orderNumber, field, value);
-  const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
-  try {
-    return await deps.db.transaction(async (tx) => {
-      if (summary2.coupon !== void 0) {
-        await tx.query(
-          "SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
-          [request2.items.map((line) => line.sku)]
-        );
-      }
-      const productIds = await reserveLines(tx, request2.items);
-      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString("hex"));
-      const inserted = await tx.query(
-        "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
-        [
-          order2.orderNumber,
-          order2.userId,
-          order2.methodId,
-          summary2.itemsBaseMxnCents,
-          summary2.itemsTaxMxnCents,
-          summary2.itemsTotalMxnCents,
-          summary2.shippingBaseMxnCents,
-          summary2.shippingTaxMxnCents,
-          summary2.shippingTotalMxnCents,
-          summary2.totalMxnCents,
-          seal("customer_name", customer.name),
-          seal("customer_email", customer.email),
-          seal("customer_phone", customer.phone),
-          seal("shipping_address", JSON.stringify(address)),
-          buyerHmac,
-          tokenHash(secrets.tokenPepper, order2.accessToken),
-          order2.now,
-          order2.expiresAt,
-          deps.payments.mode === "sandbox" ? 1 : 0,
-          order2.locale,
-          coupon?.couponId ?? null,
-          coupon?.code ?? null,
-          coupon?.discount ?? 0,
-          address.stateCode
-        ]
-      );
-      const id = inserted.insertId;
-      if (coupon !== null) {
-        await reserveCoupon(tx, {
-          couponId: coupon.couponId,
-          orderId: id,
-          emailHmacHex: buyerHmac.toString("hex"),
-          discountMxnCents: coupon.discount
-        });
-      }
-      if (order2.userId !== null && request2.saveAddress === true && stateOfPostalCode(address.postalCode) === address.stateCode) {
-        await createAddress(
-          tx,
-          secrets.piiKey,
-          order2.userId,
-          { ...address, name: customer.name, phone: customer.phone },
-          false
-        );
-      }
-      await tx.query(
-        "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES ?",
-        [
-          quote.items.map((item) => [
-            id,
-            productIds.get(item.sku),
-            item.sku,
-            item.quantity,
-            item.unitPriceMxnCents,
-            item.lineBaseMxnCents,
-            item.lineTaxMxnCents,
-            item.lineTotalMxnCents
-          ])
-        ]
-      );
-      await tx.query(
-        "UPDATE order_items i JOIN products p ON p.id = i.product_id SET i.allows_return = p.allows_return WHERE i.order_id = ?",
-        [id]
-      );
-      return id;
-    });
-  } catch (error63) {
-    if (error63 instanceof InsufficientStock) {
-      return refuse2(409, "INSUFFICIENT_STOCK");
-    }
-    if (error63 instanceof CouponRefused) {
-      return refuse2(409, error63.refusal);
-    }
-    throw error63;
-  }
-}
-async function customerForCard(deps, admitted, userId) {
-  const cards = deps.cards;
-  if (userId === null || admitted.method !== "CARD" || !cards) {
-    return void 0;
-  }
-  try {
-    return await ensureCustomer(deps.db, cards, userId);
-  } catch {
-    return void 0;
-  }
-}
-async function createCheckout(deps, body, lang, userId = null) {
-  const admitted = admit(deps, body);
-  if ("ok" in admitted) return admitted;
-  const now = deps.now();
-  await expireOverdueOrders(deps.db, now);
-  const quote = await price(deps, admitted.request, lang);
-  if ("ok" in quote) return quote;
-  const [methodRow] = await deps.db.query(
-    "SELECT id, hold_minutes FROM payment_methods WHERE code = ? AND is_active = 1",
-    [admitted.method]
-  );
-  if (methodRow === void 0) return refuse2(503, "SERVICE_UNAVAILABLE");
-  const order2 = {
-    orderNumber: newOrderNumber(now),
-    accessToken: newAccessToken(),
-    methodId: methodRow.id,
-    now,
-    expiresAt: new Date(
-      now.getTime() + Number(methodRow.hold_minutes) * 6e4
-    ),
-    userId,
-    locale: lang
-  };
-  const orderId = await persist(deps, admitted, quote, order2);
-  if (typeof orderId !== "number") return orderId;
-  const paths = CHECKOUT_RETURN_PATHS[lang];
-  const customerId = await customerForCard(deps, admitted, userId);
-  const webhook2 = admitted.processorCode === "STRIPE" ? "stripe" : "mercadopago";
-  const total = quote.summary.totalMxnCents;
-  try {
-    const session = await admitted.processor.createSession({
-      orderNumber: order2.orderNumber,
-      method: admitted.method,
-      totalMxnCents: total,
-      description: `Y\u0113kora \xB7 ${order2.orderNumber}`,
-      expiresAt: order2.expiresAt,
-      now,
-      successUrl: `${deps.payments.siteUrl}${paths.success}`,
-      cancelUrl: `${deps.payments.siteUrl}${paths.cancel}`,
-      notificationUrl: `${deps.payments.apiUrl}/v1/webhooks/${webhook2}`,
-      ...customerId !== void 0 && {
-        customerId,
-        saveCard: admitted.request.savePaymentMethod === true
-      }
-    });
-    await deps.db.query(
-      "UPDATE orders SET processor_reference = ? WHERE id = ?",
-      [session.reference, orderId]
-    );
-    return {
-      ok: true,
-      session: {
-        orderNumber: order2.orderNumber,
-        accessToken: order2.accessToken,
-        redirectUrl: session.redirectUrl,
-        expiresAt: order2.expiresAt.toISOString(),
-        totalMxnCents: total
-      }
-    };
-  } catch {
-    await cancelOrder(deps.db, orderId);
-    return refuse2(503, "SERVICE_UNAVAILABLE");
-  }
-}
-
-// src/lib/encryptedScan.ts
-var SCAN_CAP_ROWS = 2e3;
-var SCAN_BATCH = 200;
-function judgeScan(state) {
-  const missing = state.matched < state.limit && !state.eof;
-  if (!missing) return "RETURN_COMPLETE_PAGE";
-  return state.scanned < SCAN_CAP_ROWS ? "FETCH_NEXT_KEYSET_BATCH" : "RETURN_PARTIAL_TRUNCATED";
-}
-async function readBatch(source, state, limit, batch) {
-  const size = Math.min(batch, SCAN_CAP_ROWS - state.scanned);
-  const read2 = await source.read(state.after, size);
-  const next = { ...state, rows: [...state.rows] };
-  for (const row5 of read2) {
-    next.scanned += 1;
-    next.lastRead = row5;
-    next.after = source.keyOf(row5);
-    if (source.matches(row5)) next.rows.push(row5);
-    if (next.rows.length === limit) break;
-  }
-  next.eof = read2.length < size && next.rows.length < limit;
-  return next;
-}
-async function scanFrom(source, state, limit, batch) {
-  const step = judgeScan({
-    matched: state.rows.length,
-    limit,
-    eof: state.eof,
-    scanned: state.scanned
-  });
-  if (step !== "FETCH_NEXT_KEYSET_BATCH") return { state, step };
-  return scanFrom(
-    source,
-    await readBatch(source, state, limit, batch),
-    limit,
-    batch
-  );
-}
-async function scanPage(source, start2, limit, batch = SCAN_BATCH) {
-  const { state, step } = await scanFrom(
-    source,
-    { rows: [], after: start2, scanned: 0, eof: false, lastRead: null },
-    limit,
-    batch
-  );
-  if (step === "RETURN_PARTIAL_TRUNCATED") {
-    return {
-      rows: state.rows,
-      last: state.lastRead,
-      hasMore: true,
-      truncated: true
-    };
-  }
-  const full = state.rows.length === limit;
-  return {
-    rows: state.rows,
-    last: full ? state.rows.at(-1) : null,
-    hasMore: full,
-    truncated: false
   };
 }
 
@@ -106751,6 +104583,29 @@ var en_default2 = {
         coupons: "Coupons"
       },
       activeOnly: "Active only",
+      stateLabel: "State",
+      states: {
+        promotion: {
+          "1": "Active",
+          "0": "Retired"
+        },
+        coupon: {
+          "1": "Active",
+          "0": "Retired"
+        }
+      },
+      searchPromotions: {
+        label: "Search offers",
+        placeholder: "SKU, product or state",
+        clear: "Clear the search",
+        noMatches: "No offers hold those words."
+      },
+      searchCoupons: {
+        label: "Search coupons",
+        placeholder: "Code, type of discount or state",
+        clear: "Clear the search",
+        noMatches: "No coupons hold those words."
+      },
       newPromo: "New offer",
       newCoupon: "New coupon",
       retire: "Retire",
@@ -110765,6 +108620,29 @@ var es_MX_default = {
         coupons: "Cupones"
       },
       activeOnly: "Solo activas",
+      stateLabel: "Estado",
+      states: {
+        promotion: {
+          "1": "Activa",
+          "0": "Retirada"
+        },
+        coupon: {
+          "1": "Activo",
+          "0": "Retirado"
+        }
+      },
+      searchPromotions: {
+        label: "Buscar ofertas",
+        placeholder: "SKU, producto o estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay ofertas con esas palabras."
+      },
+      searchCoupons: {
+        label: "Buscar cupones",
+        placeholder: "C\xF3digo, tipo de descuento o estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay cupones con esas palabras."
+      },
       newPromo: "Nueva oferta",
       newCoupon: "Nuevo cup\xF3n",
       retire: "Retirar",
@@ -111689,6 +109567,14 @@ function codesShowing(text4, lang, labelsOf) {
   );
   return codes.size === 0 ? [""] : [...codes];
 }
+function labelledSearchOf(q, lang, labelsOf) {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== "QUERY_FILTERED_KEYSET") return null;
+  return {
+    pattern: verdict.pattern,
+    codes: codesShowing(verdict.text, lang, labelsOf)
+  };
+}
 function methodLabels(dictionary) {
   return Object.fromEntries(
     Object.entries(dictionary.checkout.method.options).map(([code2, option]) => [
@@ -111696,6 +109582,2208 @@ function methodLabels(dictionary) {
       option.label
     ])
   );
+}
+
+// src/services/audit.ts
+var REDACTED = "[redacted]";
+var PII_KEY = /pass|secret|token|otp|backup|hash|code|name|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
+var CATALOG_PII_KEY = /pass|secret|token|otp|backup|hash|mail|phone|address|street|exterior|interior|neighborhood|municipality|postal|zip/i;
+var CATALOG_ENTITIES = /* @__PURE__ */ new Set([
+  "media",
+  "brands",
+  "facet_groups",
+  "facet_values",
+  "products"
+]);
+function redactPii(value, rule) {
+  if (typeof value === "string") return value.includes("@") ? REDACTED : value;
+  if (Array.isArray(value)) return value.map((item) => redactPii(item, rule));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        rule.test(key) ? REDACTED : redactPii(item, rule)
+      ])
+    );
+  }
+  return value;
+}
+async function recordAudit(db, entry) {
+  const rule = CATALOG_ENTITIES.has(entry.entityType) ? CATALOG_PII_KEY : PII_KEY;
+  const json2 = (state) => state === null ? null : JSON.stringify(redactPii(state, rule));
+  await db.query(
+    "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [
+      entry.userId,
+      entry.action.slice(0, 100),
+      entry.entityType.slice(0, 50),
+      entry.entityId.slice(0, 100),
+      json2(entry.before),
+      json2(entry.after),
+      entry.ip
+    ]
+  );
+}
+function withoutFreeText(query) {
+  const asked = query;
+  return asked.accessReason === void 0 ? asked : { ...asked, accessReason: REDACTED };
+}
+function auditTrail(db) {
+  return async (request2, reply) => {
+    const route = request2.routeOptions.url;
+    if (request2.user === null || !route?.startsWith("/v1/admin/")) return;
+    const params = Object.values(request2.params);
+    try {
+      await recordAudit(db, {
+        userId: request2.user.userId,
+        action: `${request2.method} ${route}`,
+        entityType: route.split("/")[3],
+        entityId: params[0] ?? "*",
+        before: null,
+        after: {
+          query: withoutFreeText(request2.query),
+          status: reply.statusCode
+        },
+        ip: request2.ip
+      });
+    } catch (error63) {
+      request2.log.error({ err: error63 }, "audit_log write failed");
+    }
+  };
+}
+
+// src/services/pricing.ts
+function judgeCoupon(row5, itemsBeforeCoupon, customerUses) {
+  if (row5 === void 0) return { ok: false, refusal: "COUPON_NOT_FOUND" };
+  const refusal2 = eligibility(row5, itemsBeforeCoupon, customerUses);
+  if (refusal2 !== null) return { ok: false, refusal: refusal2 };
+  const raw = row5.discount_type === "PERCENT" ? Math.round(itemsBeforeCoupon * Number(row5.discount_value) / 100) : Number(row5.discount_value);
+  const ceiling = row5.max_discount_mxn_cents === null ? raw : Math.min(raw, Number(row5.max_discount_mxn_cents));
+  const discount = Math.min(
+    ceiling,
+    Math.max(0, itemsBeforeCoupon - MIN_CHARGE_MXN_CENTS)
+  );
+  if (discount === 0) return { ok: false, refusal: "COUPON_MIN_CHARGE_REJECT" };
+  return {
+    ok: true,
+    couponId: Number(row5.id),
+    code: row5.code,
+    discountMxnCents: discount,
+    clippedToFloor: discount < ceiling
+  };
+}
+function eligibility(row5, itemsBeforeCoupon, customerUses) {
+  if (Number(row5.is_active) !== 1) return "COUPON_INACTIVE";
+  if (Number(row5.in_window) !== 1) return "COUPON_EXPIRED_OR_NOT_STARTED";
+  if (itemsBeforeCoupon < Number(row5.min_subtotal_mxn_cents)) {
+    return "COUPON_MIN_SUBTOTAL_NOT_MET";
+  }
+  if (row5.max_uses !== null && Number(row5.used_count) >= Number(row5.max_uses)) {
+    return "COUPON_USAGE_LIMIT_REACHED";
+  }
+  if (customerUses !== null && row5.max_uses_per_customer !== null && customerUses >= Number(row5.max_uses_per_customer)) {
+    return "COUPON_CUSTOMER_LIMIT_REACHED";
+  }
+  return null;
+}
+async function readCoupon(db, code2) {
+  const [row5] = await db.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ?",
+    [code2]
+  );
+  return row5;
+}
+async function lockCoupon(tx, code2, emailHmacHex) {
+  const [row5] = await tx.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ? FOR UPDATE",
+    [code2]
+  );
+  if (row5 === void 0) return void 0;
+  const [uses] = await tx.query(
+    "SELECT COUNT(*) AS n FROM coupon_redemptions WHERE coupon_id = ? AND customer_email_hmac = ? AND status IN ('RESERVED', 'COMMITTED')",
+    [row5.id, emailHmacHex]
+  );
+  return { row: row5, customerUses: Number(uses.n) };
+}
+async function reserveCoupon(tx, use) {
+  await tx.query(
+    "UPDATE coupons SET used_count = used_count + 1 WHERE id = ?",
+    [use.couponId]
+  );
+  await tx.query(
+    "INSERT INTO coupon_redemptions (coupon_id, order_id, customer_email_hmac, discount_mxn_cents, status) VALUES (?, ?, ?, ?, 'RESERVED')",
+    [use.couponId, use.orderId, use.emailHmacHex, use.discountMxnCents]
+  );
+}
+async function releaseCoupons(tx, orderIds) {
+  await tx.query(
+    "UPDATE coupons c JOIN (SELECT coupon_id, COUNT(*) AS n FROM coupon_redemptions WHERE order_id IN (?) AND status = 'RESERVED' GROUP BY coupon_id) r ON r.coupon_id = c.id SET c.used_count = c.used_count - r.n",
+    [orderIds]
+  );
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'RELEASED' WHERE order_id IN (?) AND status = 'RESERVED'",
+    [orderIds]
+  );
+}
+async function commitCoupon(tx, orderId) {
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE order_id = ? AND status = 'RESERVED'",
+    [orderId]
+  );
+}
+async function recommitCoupon(tx, orderId) {
+  const [use] = await tx.query(
+    "SELECT id, coupon_id, status FROM coupon_redemptions WHERE order_id = ? FOR UPDATE",
+    [orderId]
+  );
+  if (use === void 0) {
+    return { couponRecommitted: false, couponCountIncremented: false };
+  }
+  const [coupon] = await tx.query("SELECT max_uses, used_count FROM coupons WHERE id = ? FOR UPDATE", [
+    use.coupon_id
+  ]);
+  const room = coupon.max_uses === null || Number(coupon.used_count) < Number(coupon.max_uses);
+  const counted = use.status === "RELEASED" && room;
+  if (counted) {
+    await tx.query(
+      "UPDATE coupons SET used_count = used_count + 1 WHERE id = ?",
+      [use.coupon_id]
+    );
+  }
+  await tx.query(
+    "UPDATE coupon_redemptions SET status = 'COMMITTED' WHERE id = ?",
+    [use.id]
+  );
+  return { couponRecommitted: true, couponCountIncremented: counted };
+}
+var iso = (value) => new Date(value).toISOString();
+function promotionOf(row5) {
+  return {
+    id: Number(row5.id),
+    productId: Number(row5.product_id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    regularPriceMxnCents: Number(row5.price_mxn_cents),
+    promoPriceMxnCents: Number(row5.promo_price_mxn_cents),
+    startsAt: iso(row5.starts_at),
+    endsAt: iso(row5.ends_at),
+    isActive: Number(row5.is_active) === 1,
+    createdAt: iso(row5.created_at)
+  };
+}
+async function listPromotions(db, query) {
+  const found = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.pricing.states.promotion
+  );
+  const like = found?.pattern ?? null;
+  const productId = query.productId ?? null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    String.raw`SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR CAST(pp.is_active AS CHAR) IN (?)) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?`,
+    [
+      productId,
+      productId,
+      query.activeOnly ? 1 : 0,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [""],
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(promotionOf), ...rest };
+}
+async function judgePromotion(tx, terms) {
+  if (terms.endsAt.getTime() <= terms.startsAt.getTime()) {
+    return "INVALID_WINDOW";
+  }
+  if (terms.price >= terms.regular) return "PROMO_PRICE_NOT_LOWER";
+  const overlap = await tx.query(
+    "SELECT id FROM product_promotions WHERE product_id = ? AND is_active = 1 AND id <> ? AND starts_at < ? AND ends_at > ? FOR UPDATE",
+    [terms.productId, terms.exceptId, terms.endsAt, terms.startsAt]
+  );
+  return overlap.length > 0 ? "PROMO_OVERLAP_REJECT" : null;
+}
+async function lockProduct(tx, productId) {
+  const [product2] = await tx.query(
+    "SELECT price_mxn_cents FROM products WHERE id = ? FOR UPDATE",
+    [productId]
+  );
+  return product2 === void 0 ? void 0 : Number(product2.price_mxn_cents);
+}
+async function readPromotion(tx, id) {
+  const [row5] = await tx.query(
+    "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE pp.id = ?",
+    [id]
+  );
+  return promotionOf(row5);
+}
+async function createPromotion(tx, body, actor) {
+  const regular = await lockProduct(tx, body.productId);
+  if (regular === void 0) return "PRODUCT_NOT_FOUND";
+  const startsAt = new Date(body.startsAt);
+  const endsAt = new Date(body.endsAt);
+  const refusal2 = await judgePromotion(tx, {
+    productId: body.productId,
+    price: body.promoPriceMxnCents,
+    startsAt,
+    endsAt,
+    regular,
+    exceptId: 0
+  });
+  if (refusal2 !== null) return refusal2;
+  const inserted = await tx.query(
+    "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
+    [body.productId, body.promoPriceMxnCents, startsAt, endsAt, actor.userId]
+  );
+  const id = inserted.insertId;
+  const promotion = await readPromotion(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "PROMOTION_COMMITTED",
+    entityType: "pricing",
+    entityId: `promotion:${id}`,
+    before: null,
+    after: termsOfPromotion(promotion),
+    ip: actor.ip
+  });
+  return promotion;
+}
+function termsOfPromotion(promotion) {
+  return {
+    productId: promotion.productId,
+    promoPriceMxnCents: promotion.promoPriceMxnCents,
+    startsAt: promotion.startsAt,
+    endsAt: promotion.endsAt,
+    isActive: promotion.isActive
+  };
+}
+async function patchPromotion(tx, id, patch, actor) {
+  const [owner] = await tx.query(
+    "SELECT product_id FROM product_promotions WHERE id = ?",
+    [id]
+  );
+  if (owner === void 0) return "PROMOTION_NOT_FOUND";
+  const regular = await lockProduct(tx, Number(owner.product_id));
+  const before = await readPromotion(tx, id);
+  const merged = {
+    price: patch.promoPriceMxnCents ?? before.promoPriceMxnCents,
+    startsAt: new Date(patch.startsAt ?? before.startsAt),
+    endsAt: new Date(patch.endsAt ?? before.endsAt),
+    isActive: patch.isActive ?? before.isActive
+  };
+  const refusal2 = merged.isActive ? await judgePromotion(tx, {
+    productId: before.productId,
+    price: merged.price,
+    startsAt: merged.startsAt,
+    endsAt: merged.endsAt,
+    regular,
+    exceptId: id
+  }) : null;
+  if (refusal2 !== null) return refusal2;
+  if (merged.endsAt.getTime() <= merged.startsAt.getTime()) {
+    return "INVALID_WINDOW";
+  }
+  await tx.query(
+    "UPDATE product_promotions SET promo_price_mxn_cents = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
+    [merged.price, merged.startsAt, merged.endsAt, merged.isActive ? 1 : 0, id]
+  );
+  const after = await readPromotion(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: merged.isActive ? "PROMOTION_COMMITTED" : "PROMOTION_RETIRED",
+    entityType: "pricing",
+    entityId: `promotion:${id}`,
+    before: termsOfPromotion(before),
+    after: termsOfPromotion(after),
+    ip: actor.ip
+  });
+  return after;
+}
+var orNull = (value) => value === null ? null : Number(value);
+function couponOf(row5) {
+  return {
+    id: Number(row5.id),
+    code: row5.code,
+    discountType: row5.discount_type,
+    discountValue: Number(row5.discount_value),
+    minSubtotalMxnCents: Number(row5.min_subtotal_mxn_cents),
+    maxDiscountMxnCents: orNull(row5.max_discount_mxn_cents),
+    maxUses: orNull(row5.max_uses),
+    maxUsesPerCustomer: orNull(row5.max_uses_per_customer),
+    usedCount: Number(row5.used_count),
+    startsAt: iso(row5.starts_at),
+    endsAt: iso(row5.ends_at),
+    isActive: Number(row5.is_active) === 1,
+    createdAt: iso(row5.created_at)
+  };
+}
+async function listCoupons(db, query) {
+  const types = labelledSearchOf(query.q, query.lang, (words) => ({
+    PERCENT: words.account.pricing.typePercent,
+    FIXED_MXN: words.account.pricing.typeFixed
+  }));
+  const states = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.pricing.states.coupon
+  );
+  const like = types?.pattern ?? null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [
+      query.activeOnly ? 1 : 0,
+      like,
+      like,
+      types?.codes ?? [""],
+      states?.codes ?? [""],
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(couponOf), ...rest };
+}
+async function readStoredCoupon(tx, id) {
+  const [row5] = await tx.query(
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return row5 === void 0 ? void 0 : couponOf(row5);
+}
+function termsOfCoupon(coupon) {
+  return {
+    code: coupon.code,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    minSubtotalMxnCents: coupon.minSubtotalMxnCents,
+    maxDiscountMxnCents: coupon.maxDiscountMxnCents,
+    maxUses: coupon.maxUses,
+    maxUsesPerCustomer: coupon.maxUsesPerCustomer,
+    usedCount: coupon.usedCount,
+    startsAt: coupon.startsAt,
+    endsAt: coupon.endsAt,
+    isActive: coupon.isActive
+  };
+}
+async function createCoupon(tx, body, actor) {
+  const startsAt = new Date(body.startsAt);
+  const endsAt = new Date(body.endsAt);
+  if (endsAt.getTime() <= startsAt.getTime()) return "INVALID_WINDOW";
+  const [taken] = await tx.query(
+    "SELECT id FROM coupons WHERE code = ? FOR UPDATE",
+    [body.code]
+  );
+  if (taken !== void 0) return "COUPON_CODE_EXISTS";
+  const inserted = await tx.query(
+    "INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      body.code,
+      body.discountType,
+      body.discountValue,
+      body.minSubtotalMxnCents,
+      body.maxDiscountMxnCents,
+      body.maxUses,
+      body.maxUsesPerCustomer,
+      startsAt,
+      endsAt,
+      actor.userId
+    ]
+  );
+  const id = inserted.insertId;
+  const coupon = await readStoredCoupon(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "COUPON_CREATED",
+    entityType: "pricing",
+    entityId: `coupon:${id}`,
+    before: null,
+    after: termsOfCoupon(coupon),
+    ip: actor.ip
+  });
+  return coupon;
+}
+async function patchCoupon(tx, id, patch, actor) {
+  const before = await readStoredCoupon(tx, id);
+  if (before === void 0) return "COUPON_NOT_FOUND";
+  const merged = { ...before, ...patch };
+  if (new Date(merged.endsAt).getTime() <= new Date(merged.startsAt).getTime()) {
+    return "INVALID_WINDOW";
+  }
+  if (!discountFits(merged.discountType, merged.discountValue) || merged.maxUses !== null && merged.maxUses < before.usedCount) {
+    return "PRICING_VALIDATION_ERROR";
+  }
+  await tx.query(
+    "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
+    [
+      merged.discountType,
+      merged.discountValue,
+      merged.minSubtotalMxnCents,
+      merged.maxDiscountMxnCents,
+      merged.maxUses,
+      merged.maxUsesPerCustomer,
+      new Date(merged.startsAt),
+      new Date(merged.endsAt),
+      merged.isActive ? 1 : 0,
+      id
+    ]
+  );
+  const after = await readStoredCoupon(tx, id);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: after.isActive ? "COUPON_UPDATED" : "COUPON_RETIRED",
+    entityType: "pricing",
+    entityId: `coupon:${id}`,
+    before: termsOfCoupon(before),
+    after: termsOfCoupon(after),
+    ip: actor.ip
+  });
+  return after;
+}
+
+// src/services/cartQuote.ts
+var LOW_STOCK = 5;
+var MAX_QUANTITY2 = 99;
+function stockStatus(stock) {
+  if (stock <= 0) return "out_of_stock";
+  return stock < LOW_STOCK ? "low_stock" : "available";
+}
+function quoteLine(line, row5, lang) {
+  if (!row5) {
+    return {
+      quoted: {
+        sku: line.sku,
+        slug: null,
+        name: null,
+        quantity: line.quantity,
+        unitPriceMxnCents: null,
+        lineTotalMxnCents: null,
+        lineBaseMxnCents: null,
+        lineTaxMxnCents: null,
+        stockStatus: "unavailable",
+        availableQuantity: 0,
+        purchasable: false
+      },
+      warning: "unavailable"
+    };
+  }
+  const unit = Number(row5.price_mxn_cents);
+  const regular = Number(row5.regular_price_mxn_cents ?? unit);
+  const stock = Number(row5.stock);
+  const total = unit * line.quantity;
+  const { base: base2, tax } = splitVat(total);
+  const status2 = stockStatus(stock);
+  const purchasable = stock >= line.quantity;
+  let warning;
+  if (status2 === "out_of_stock") warning = "out_of_stock";
+  else if (!purchasable) warning = "insufficient_stock";
+  return {
+    quoted: {
+      sku: row5.sku,
+      slug: row5.slug,
+      name: lang === "en" ? row5.name_en : row5.name_es,
+      quantity: line.quantity,
+      unitPriceMxnCents: unit,
+      ...regular > unit && { regularUnitPriceMxnCents: regular },
+      lineTotalMxnCents: total,
+      lineBaseMxnCents: base2,
+      lineTaxMxnCents: tax,
+      stockStatus: status2,
+      availableQuantity: Math.min(Math.max(stock, 0), MAX_QUANTITY2),
+      purchasable
+    },
+    warning,
+    counted: purchasable ? { base: base2, tax, total } : void 0
+  };
+}
+function withCoupon(items, coupon) {
+  if (coupon === void 0) return { items };
+  const judgment = judgeCoupon(coupon.row, items.total, null);
+  if (!judgment.ok) {
+    return {
+      items,
+      applied: {
+        code: coupon.code,
+        refusal: judgment.refusal,
+        discountMxnCents: 0,
+        clippedToFloor: false
+      }
+    };
+  }
+  const total = items.total - judgment.discountMxnCents;
+  return {
+    items: { ...splitVat(total), total },
+    applied: {
+      code: judgment.code,
+      refusal: null,
+      discountMxnCents: judgment.discountMxnCents,
+      clippedToFloor: judgment.clippedToFloor
+    }
+  };
+}
+function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
+  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
+  const items = [];
+  const warnings = [];
+  const summary2 = {
+    subtotalMxnCents: 0,
+    taxMxnCents: 0,
+    totalMxnCents: 0,
+    totalItems: 0
+  };
+  for (const line of lines) {
+    const { quoted, warning, counted } = quoteLine(
+      line,
+      bySku.get(line.sku),
+      lang
+    );
+    items.push(quoted);
+    if (warning) warnings.push({ sku: line.sku, code: warning });
+    if (counted) {
+      summary2.subtotalMxnCents += counted.base;
+      summary2.taxMxnCents += counted.tax;
+      summary2.totalMxnCents += counted.total;
+      summary2.totalItems += quoted.quantity;
+    }
+  }
+  const { items: net8, applied } = withCoupon(
+    {
+      base: summary2.subtotalMxnCents,
+      tax: summary2.taxMxnCents,
+      total: summary2.totalMxnCents
+    },
+    coupon
+  );
+  const totalMxnCents = net8.total + (shipping?.total ?? 0);
+  const fix = rate ? Number(rate.rate) : null;
+  const referenceUsdCents = totalMxnCents > 0 ? usdCents(totalMxnCents, fix) : null;
+  return {
+    items,
+    summary: {
+      itemsBaseMxnCents: net8.base,
+      itemsTaxMxnCents: net8.tax,
+      itemsTotalMxnCents: net8.total,
+      shippingCode: shipping?.code ?? null,
+      shippingBaseMxnCents: shipping?.base ?? null,
+      shippingTaxMxnCents: shipping?.tax ?? null,
+      shippingTotalMxnCents: shipping?.total ?? null,
+      serviceable: shipping?.code !== "UNSERVICEABLE_DESTINATION",
+      freeShippingRemainingMxnCents: shipping?.remaining ?? null,
+      subtotalMxnCents: net8.base + (shipping?.base ?? 0),
+      taxMxnCents: net8.tax + (shipping?.tax ?? 0),
+      totalMxnCents,
+      totalItems: summary2.totalItems,
+      ...applied !== void 0 && {
+        discountMxnCents: applied.discountMxnCents,
+        coupon: applied
+      },
+      referenceUsdCents,
+      exchangeRate: rate
+    },
+    warnings
+  };
+}
+async function readProducts(db, lines) {
+  if (lines.length === 0) return [];
+  return db.query(
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
+    [lines.map((line) => line.sku)]
+  );
+}
+async function typedCoupon(db, typed) {
+  if (typed === void 0) return void 0;
+  const code2 = normalizeCouponCode(typed);
+  return {
+    code: code2,
+    row: COUPON_CODE_PATTERN.test(code2) ? await readCoupon(db, code2) : void 0
+  };
+}
+async function quoteCart(db, lines, rate, lang, couponCode) {
+  return buildQuote(
+    lines,
+    await readProducts(db, lines),
+    rate,
+    lang,
+    null,
+    await typedCoupon(db, couponCode)
+  );
+}
+async function quoteCartToDestination(db, lines, rate, lang, destination, provider, couponCode) {
+  const rows = await readProducts(db, lines);
+  const coupon = await typedCoupon(db, couponCode);
+  const products = buildQuote(lines, rows, rate, lang, null, coupon);
+  if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
+    return { ok: false, code: "EMPTY_OR_UNAVAILABLE_CART" };
+  }
+  const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
+  const shipment = await provider.quote({
+    stateCode: destination.stateCode,
+    itemsTotalMxnCents: products.summary.itemsTotalMxnCents,
+    lines: lines.map((line) => {
+      const row5 = bySku.get(line.sku);
+      return {
+        quantity: line.quantity,
+        weightGrams: Number(row5.weight_grams),
+        lengthMm: Number(row5.length_mm),
+        widthMm: Number(row5.width_mm),
+        heightMm: Number(row5.height_mm),
+        classId: Number(row5.shipping_class_id)
+      };
+    })
+  });
+  if (shipment.code === "INVALID_DESTINATION") {
+    return { ok: false, code: "INVALID_DESTINATION" };
+  }
+  const shipping = shipment.serviceable ? {
+    code: shipment.code,
+    base: shipment.baseMxnCents,
+    tax: shipment.taxMxnCents,
+    total: shipment.totalMxnCents,
+    remaining: shipment.freeShippingRemainingMxnCents
+  } : {
+    code: "UNSERVICEABLE_DESTINATION",
+    base: 0,
+    tax: 0,
+    total: 0,
+    remaining: null
+  };
+  return {
+    ok: true,
+    quote: buildQuote(lines, rows, rate, lang, shipping, coupon)
+  };
+}
+
+// src/routes/cart.ts
+var cartQuoteRequestSchema = external_exports.strictObject({
+  items: cartLinesSchema,
+  destination: destinationSchema.optional(),
+  /** FC 085: a coupon to try on the items; a refused one comes back with its reason (200). */
+  couponCode: external_exports.string().max(64).optional()
+});
+var REJECTION_TITLE = {
+  EMPTY_OR_UNAVAILABLE_CART: "Cart cannot be quoted",
+  INVALID_DESTINATION: "Invalid destination"
+};
+function registerCartRoutes(app, deps) {
+  app.post(
+    "/v1/cart/quote",
+    {
+      bodyLimit: 16 * 1024,
+      config: { rateLimit: { max: 60, timeWindow: "1 minute" } }
+    },
+    async (request2, reply) => {
+      const body = cartQuoteRequestSchema.safeParse(request2.body);
+      const language = languageSchema.safeParse(
+        request2.query.lang
+      );
+      if (!body.success || !language.success) {
+        return reply.code(400).type(PROBLEM_TYPE).send(
+          problem(
+            400,
+            "Invalid cart",
+            body.error?.issues[0]?.message ?? "Invalid lang"
+          )
+        );
+      }
+      const { items, destination, couponCode } = body.data;
+      const rate = await deps.rate();
+      if (destination === void 0) {
+        return cartQuoteSchema.parse(
+          await quoteCart(deps.db, items, rate, language.data, couponCode)
+        );
+      }
+      const result = await quoteCartToDestination(
+        deps.db,
+        items,
+        rate,
+        language.data,
+        destination,
+        deps.shipping,
+        couponCode
+      );
+      if (!result.ok) {
+        return reply.code(400).type(PROBLEM_TYPE).send(problem(400, REJECTION_TITLE[result.code], result.code));
+      }
+      return cartQuoteSchema.parse(result.quote);
+    }
+  );
+}
+
+// src/services/catalog.ts
+var SORTS = ["name", "price_asc", "price_desc"];
+async function listProducts(db, query) {
+  const filters = [query.discipline, query.discipline];
+  const [{ total }] = await db.query(
+    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?)",
+    filters
+  );
+  const items = await db.query(
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    [
+      ...filters,
+      query.sort,
+      query.sort,
+      query.lang,
+      query.pageSize,
+      (query.page - 1) * query.pageSize
+    ]
+  );
+  return { items, total: Number(total) };
+}
+function findProductMedia(db, slug3) {
+  return db.query(
+    "SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
+    [slug3]
+  );
+}
+function findProductProperties(db, slug3) {
+  return db.query(
+    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
+    [slug3]
+  );
+}
+async function findProduct(db, slug3) {
+  const [product2] = await db.query(
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    [slug3]
+  );
+  return product2 ?? null;
+}
+
+// src/lib/reviewGates.ts
+function evaluateReviewEligibility(input2) {
+  if (!input2.ownsOrderItem) {
+    return { allowed: false, code: "REVIEW_ORDER_NOT_OWNED" };
+  }
+  if (!input2.orderDelivered) {
+    return { allowed: false, code: "REVIEW_ORDER_NOT_DELIVERED" };
+  }
+  if (!input2.lineNotRefunded) {
+    return { allowed: false, code: "REVIEW_LINE_REFUNDED" };
+  }
+  if (!input2.noPriorProductReview) {
+    return { allowed: false, code: "REVIEW_PRODUCT_ALREADY_REVIEWED" };
+  }
+  return { allowed: true, code: "REVIEW_ALLOWED" };
+}
+var TRANSITIONS = {
+  APPROVE: { from: "PENDING", to: "PUBLISHED" },
+  REJECT: { from: "PENDING", to: "REJECTED" },
+  HIDE: { from: "PUBLISHED", to: "HIDDEN" },
+  RESTORE: { from: "HIDDEN", to: "PUBLISHED" }
+};
+function payloadIsWhole(input2) {
+  if (input2.action !== "REJECT") return true;
+  if (!REJECTION_CODES.includes(input2.rejectionCode ?? "")) {
+    return false;
+  }
+  return input2.rejectionCode !== "OTHER" || (input2.rejectionReason ?? "").trim() !== "";
+}
+function evaluateReviewModeration(input2) {
+  if (!input2.hasModeratePerm) {
+    return {
+      allowed: false,
+      code: "REVIEW_MODERATION_FORBIDDEN",
+      next: null
+    };
+  }
+  const step = TRANSITIONS[input2.action];
+  if (step.from !== input2.status) {
+    return { allowed: false, code: "REVIEW_INVALID_TRANSITION", next: null };
+  }
+  if (!payloadIsWhole(input2)) {
+    return { allowed: false, code: "REVIEW_REASON_REQUIRED", next: null };
+  }
+  return {
+    allowed: true,
+    code: "REVIEW_MODERATION_APPLIED",
+    next: step.to
+  };
+}
+var TITLE_LENGTH = { min: 3, max: 120 };
+var BODY_LENGTH = { min: 10, max: 2e3 };
+var NOT_PLAIN = /[<>]|\/\/|mailto:|www\.|[a-z0-9-]\.[a-z]{2}/i;
+function validateReviewText(title, body) {
+  const fits = (text4, { min, max }) => text4.trim().length >= min && text4.length <= max;
+  if (!fits(title, TITLE_LENGTH) || !fits(body, BODY_LENGTH)) {
+    return { ok: false, code: "REVIEW_TEXT_LENGTH" };
+  }
+  if (NOT_PLAIN.test(title) || NOT_PLAIN.test(body)) {
+    return { ok: false, code: "REVIEW_TEXT_NOT_PLAIN" };
+  }
+  return { ok: true };
+}
+function roundReviewAverage(sum, count) {
+  return count === 0 ? 0 : Math.round(sum / count * 10) / 10;
+}
+function formatReviewerDisplayName(fullName) {
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  const [first = ""] = words;
+  const last = words.length > 1 ? words.at(-1) : "";
+  return last === "" ? first : `${first} ${last[0].toUpperCase()}.`;
+}
+
+// src/services/reviews.ts
+var EDIT_WINDOW_DAYS = 30;
+var DAY_MS = 864e5;
+var iso2 = (value) => new Date(value).toISOString();
+async function createReview(tx, input2) {
+  const text4 = validateReviewText(input2.title, input2.body);
+  if (!text4.ok) return text4.code;
+  const [account] = await tx.query("SELECT full_name, preferred_locale FROM users WHERE id = ? FOR UPDATE", [
+    input2.userId
+  ]);
+  const [line] = await tx.query(
+    "SELECT oi.product_id, o.user_id AS owner, os.code AS status, (SELECT COUNT(*) FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AS refunded, (SELECT COUNT(*) FROM product_reviews x WHERE x.user_id = ? AND x.product_id = oi.product_id) AS reviewed FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id WHERE oi.id = ?",
+    [input2.userId, input2.orderItemId]
+  );
+  const verdict = evaluateReviewEligibility({
+    ownsOrderItem: line?.owner === input2.userId,
+    orderDelivered: line?.status === "DELIVERED",
+    lineNotRefunded: Number(line?.refunded) === 0,
+    noPriorProductReview: Number(line?.reviewed) === 0
+  });
+  if (!verdict.allowed || line === void 0) {
+    return verdict.code;
+  }
+  const inserted = await tx.query(
+    "INSERT INTO product_reviews (product_id, order_item_id, user_id, rating, title, body, display_name, locale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      line.product_id,
+      input2.orderItemId,
+      input2.userId,
+      input2.rating,
+      input2.title.trim(),
+      input2.body.trim(),
+      formatReviewerDisplayName(account?.full_name ?? ""),
+      account?.preferred_locale === "en" ? "en" : "es-MX"
+    ]
+  );
+  return {
+    id: inserted.insertId,
+    status: "PENDING"
+  };
+}
+async function editReview(tx, input2, now) {
+  const text4 = validateReviewText(input2.title, input2.body);
+  if (!text4.ok) return text4.code;
+  const [review] = await tx.query(
+    "SELECT status, created_at FROM product_reviews WHERE id = ? AND user_id = ? FOR UPDATE",
+    [input2.id, input2.userId]
+  );
+  if (review === void 0) return "REVIEW_NOT_FOUND";
+  if (review.status === "HIDDEN") return "REVIEW_EDIT_NOT_ALLOWED";
+  const age = now.getTime() - new Date(review.created_at).getTime();
+  if (age > EDIT_WINDOW_DAYS * DAY_MS) return "REVIEW_EDIT_WINDOW_CLOSED";
+  await tx.query(
+    "UPDATE product_reviews SET rating = ?, title = ?, body = ?, status = 'PENDING', rejection_code = NULL, rejection_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?",
+    [input2.rating, input2.title.trim(), input2.body.trim(), input2.id]
+  );
+  return { id: input2.id, status: "PENDING" };
+}
+async function listOwnReviews(db, userId) {
+  const rows = await db.query(
+    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.status, r.rejection_code, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.user_id = ? ORDER BY r.created_at DESC, r.id DESC",
+    [userId]
+  );
+  return rows.map((row5) => ({
+    id: Number(row5.id),
+    slug: row5.slug,
+    rating: Number(row5.rating),
+    title: row5.title,
+    body: row5.body,
+    status: row5.status,
+    rejectionCode: row5.rejection_code,
+    createdAt: iso2(row5.created_at),
+    editableUntil: new Date(
+      new Date(row5.created_at).getTime() + EDIT_WINDOW_DAYS * DAY_MS
+    ).toISOString()
+  }));
+}
+async function ownReviews(db, userId) {
+  const [items, lines] = await Promise.all([
+    listOwnReviews(db, userId),
+    db.query(
+      "SELECT oi.id, o.order_number, p.slug FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN order_statuses os ON os.id = o.status_id AND os.code = 'DELIVERED' JOIN products p ON p.id = oi.product_id WHERE o.user_id = ? AND NOT EXISTS (SELECT 1 FROM order_return_items ri JOIN order_returns r ON r.id = ri.return_id WHERE ri.order_item_id = oi.id AND r.status = 'REFUNDED') AND NOT EXISTS (SELECT 1 FROM product_reviews x WHERE x.user_id = o.user_id AND x.product_id = oi.product_id) ORDER BY o.created_at DESC, oi.id DESC LIMIT 100",
+      [userId]
+    )
+  ]);
+  const seen = /* @__PURE__ */ new Set();
+  return {
+    items,
+    eligible: lines.filter((line) => !seen.has(line.slug) && seen.add(line.slug)).map((line) => ({
+      orderItemId: Number(line.id),
+      orderNumber: line.order_number,
+      slug: line.slug
+    }))
+  };
+}
+async function reviewSummaryOf(db, productId) {
+  const rows = await db.query(
+    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' GROUP BY rating",
+    [productId]
+  );
+  const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let sum = 0;
+  let count = 0;
+  for (const { rating, n } of rows) {
+    distribution[Number(rating)] = Number(n);
+    sum += Number(rating) * Number(n);
+    count += Number(n);
+  }
+  return {
+    averageRating: roundReviewAverage(sum, count),
+    reviewCount: count,
+    distribution
+  };
+}
+var publicOf = (row5) => ({
+  id: Number(row5.id),
+  rating: Number(row5.rating),
+  title: row5.title,
+  body: row5.body,
+  displayName: row5.display_name,
+  verified: true,
+  createdAt: iso2(row5.created_at)
+});
+async function publishedReviews(db, slug3, query) {
+  const [product2] = await db.query(
+    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
+    [slug3]
+  );
+  if (product2 === void 0) return null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const [rows, summary2] = await Promise.all([
+    db.query(
+      "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
+      [product2.id, query.rating, query.rating, at, at, at, id, query.limit + 1]
+    ),
+    reviewSummaryOf(db, product2.id)
+  ]);
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso2(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return { items: page.map(publicOf), ...rest, summary: summary2 };
+}
+async function recentReviews(db, productId) {
+  const rows = await db.query(
+    "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC, id DESC LIMIT 3",
+    [productId]
+  );
+  return rows.map(publicOf);
+}
+async function productReviewBlock(db, slug3) {
+  const [product2] = await db.query(
+    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
+    [slug3]
+  );
+  if (product2 === void 0) return void 0;
+  const [summary2, recent] = await Promise.all([
+    reviewSummaryOf(db, product2.id),
+    recentReviews(db, product2.id)
+  ]);
+  return summary2.reviewCount === 0 ? void 0 : {
+    averageRating: summary2.averageRating,
+    reviewCount: summary2.reviewCount,
+    recentReviews: recent
+  };
+}
+async function reviewQueue(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?",
+    [query.status, query.status, at, at, at, id, query.limit + 1]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: iso2(row5.created_at),
+    i: Number(row5.id)
+  }));
+  return {
+    items: page.map((row5) => ({
+      id: Number(row5.id),
+      rating: Number(row5.rating),
+      title: row5.title,
+      body: row5.body,
+      displayName: row5.display_name,
+      createdAt: iso2(row5.created_at),
+      slug: row5.slug,
+      locale: row5.locale,
+      status: row5.status,
+      rejectionCode: row5.rejection_code,
+      rejectionReason: row5.rejection_reason,
+      moderatedAt: row5.moderated_at === null ? null : iso2(row5.moderated_at)
+    })),
+    ...rest
+  };
+}
+var AUDIT_ACTION = {
+  APPROVE: "REVIEW_APPROVED",
+  REJECT: "REVIEW_REJECTED",
+  HIDE: "REVIEW_HIDDEN",
+  RESTORE: "REVIEW_RESTORED"
+};
+async function moderateReview(tx, input2, now) {
+  const [review] = await tx.query(
+    "SELECT status FROM product_reviews WHERE id = ? FOR UPDATE",
+    [input2.id]
+  );
+  if (review === void 0) return "REVIEW_NOT_FOUND";
+  const verdict = evaluateReviewModeration({
+    hasModeratePerm: true,
+    status: review.status,
+    action: input2.action,
+    rejectionCode: input2.rejectionCode,
+    rejectionReason: input2.rejectionReason
+  });
+  if (!verdict.allowed || verdict.next === null) {
+    return verdict.code;
+  }
+  const rejected = input2.action === "REJECT";
+  await tx.query(
+    "UPDATE product_reviews SET status = ?, rejection_code = ?, rejection_reason = ?, moderated_by = ?, moderated_at = ? WHERE id = ?",
+    [
+      verdict.next,
+      rejected ? input2.rejectionCode : null,
+      rejected && input2.rejectionCode === "OTHER" ? (
+        // The gate refused an OTHER without its note, so it is here.
+        input2.rejectionReason.trim()
+      ) : null,
+      input2.actor.userId,
+      now,
+      input2.id
+    ]
+  );
+  await recordAudit(tx, {
+    userId: input2.actor.userId,
+    action: AUDIT_ACTION[input2.action],
+    entityType: "reviews",
+    entityId: String(input2.id),
+    before: { status: review.status },
+    after: {
+      status: verdict.next,
+      // Not `rejectionCode`: the audit redacts every key that says «code», and this one is public.
+      reason: rejected ? input2.rejectionCode : null
+    },
+    ip: input2.actor.ip
+  });
+  return { id: input2.id, status: verdict.next };
+}
+
+// src/routes/catalog.ts
+var slug2 = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(160);
+var catalogListQuery = external_exports.object({
+  discipline: slug2.max(40).optional(),
+  sort: external_exports.enum(SORTS).default("name"),
+  lang: languageSchema,
+  page: external_exports.coerce.number().int().min(1).max(1e3).default(1),
+  pageSize: external_exports.coerce.number().int().min(1).max(48).default(24)
+});
+var catalogItemParams = external_exports.object({ slug: slug2 });
+function presentProperties(rows, language) {
+  const english = language === "en";
+  return rows.map((row5) => ({
+    groupCode: row5.group_code,
+    groupName: english ? row5.group_name_en : row5.group_name_es,
+    valueCode: row5.value_code,
+    valueName: english ? row5.value_en : row5.value_es,
+    isFilterable: Number(row5.is_filterable) === 1
+  }));
+}
+function priceOf(row5, fix) {
+  const price2 = Number(row5.effective_price_mxn_cents);
+  const regular = Number(row5.price_mxn_cents);
+  const onOffer = price2 < regular && row5.promo_ends_at !== null;
+  return {
+    priceMxnCents: price2,
+    priceUsdCents: usdCents(price2, fix),
+    regularPriceMxnCents: onOffer ? regular : null,
+    promoEndsAt: onOffer ? new Date(row5.promo_ends_at).toISOString() : null
+  };
+}
+function present(row5, language, fix, properties) {
+  const english = language === "en";
+  return {
+    sku: row5.sku,
+    slug: row5.slug,
+    name: english ? row5.name_en : row5.name_es,
+    description: english ? row5.description_en : row5.description_es,
+    discipline: row5.discipline,
+    disciplineName: english ? row5.discipline_name_en : row5.discipline_name_es,
+    brand: row5.brand,
+    brandName: row5.brand_name,
+    properties: presentProperties(properties, language),
+    ...priceOf(row5, fix),
+    inStock: Number(row5.stock) > 0,
+    allowsReturn: Number(row5.allows_return) === 1
+  };
+}
+function registerCatalogRoutes(app, deps) {
+  app.get("/v1/catalog", async (request2, reply) => {
+    const parsed = catalogListQuery.safeParse(request2.query);
+    if (!parsed.success) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", parsed.error.issues[0]?.message));
+    }
+    const query = parsed.data;
+    const [{ items, total }, rate] = await Promise.all([
+      listProducts(deps.db, {
+        ...query,
+        discipline: query.discipline ?? null
+      }),
+      deps.rate()
+    ]);
+    const fix = rate ? Number(rate.rate) : null;
+    const properties = await Promise.all(
+      items.map((row5) => findProductProperties(deps.db, row5.slug))
+    );
+    return {
+      items: items.map(
+        (row5, index) => present(row5, query.lang, fix, properties[index])
+      ),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      exchangeRate: rate
+    };
+  });
+  app.get("/v1/catalog/:slug", async (request2, reply) => {
+    const params = catalogItemParams.safeParse(request2.params);
+    const language = languageSchema.safeParse(
+      request2.query.lang
+    );
+    if (!params.success || !language.success) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid request"));
+    }
+    const [found, media, properties, rate, reviews] = await Promise.all([
+      findProduct(deps.db, params.data.slug),
+      findProductMedia(deps.db, params.data.slug),
+      findProductProperties(deps.db, params.data.slug),
+      deps.rate(),
+      productReviewBlock(deps.db, params.data.slug)
+    ]);
+    if (!found) {
+      return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Product not found"));
+    }
+    const product2 = present(
+      found,
+      language.data,
+      rate ? Number(rate.rate) : null,
+      properties
+    );
+    const english = language.data === "en";
+    return {
+      ...product2,
+      // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
+      // an alt text in this language is named after the product, never left unlabeled.
+      images: media.map((image) => ({
+        path: `/v1/media/${image.sha256}`,
+        alt: (english ? image.alt_text_en : image.alt_text_es) ?? product2.name
+      })),
+      exchangeRate: rate,
+      // FC 094: only a product with published reviews says anything of ratings.
+      ...reviews === void 0 ? {} : { reviewSummary: reviews }
+    };
+  });
+}
+
+// src/services/idempotency.ts
+var import_node_crypto = require("node:crypto");
+var IDEMPOTENCY_KEY_SYNTAX = /^[A-Za-z0-9_.:-]{1,128}$/;
+var TTL_MS = 24 * 60 * 60 * 1e3;
+function checkIdempotencyKey(header3) {
+  if (header3 === void 0) return { code: "IDEMP_KEY_MISSING" };
+  if (typeof header3 !== "string" || !IDEMPOTENCY_KEY_SYNTAX.test(header3))
+    return { code: "IDEMP_KEY_INVALID" };
+  return { code: "IDEMP_KEY_ACCEPTED", key: header3 };
+}
+function requestHash(contentType, body) {
+  return (0, import_node_crypto.createHash)("sha256").update(`${contentType}
+`).update(Buffer.isBuffer(body) ? body : JSON.stringify(body ?? null)).digest("hex");
+}
+var keyHash = (userId, key) => (0, import_node_crypto.createHash)("sha256").update(`${userId}
+${key}`).digest("hex");
+function runIdempotent(db, request2, work) {
+  const hash2 = keyHash(request2.userId, request2.key);
+  return db.transaction(async (tx) => {
+    const [row5] = await tx.query(
+      "SELECT route, request_hash, response_status, response_body, expires_at FROM idempotency_keys WHERE key_hash = ? FOR UPDATE",
+      [hash2]
+    );
+    if (row5 && new Date(row5.expires_at) > request2.now) {
+      if (row5.route !== request2.route || row5.request_hash !== request2.requestHash)
+        return { code: "IDEMP_PAYLOAD_MISMATCH" };
+      return {
+        code: "IDEMP_REPLAY_SUCCESS",
+        answer: {
+          status: Number(row5.response_status),
+          body: JSON.parse(row5.response_body)
+        }
+      };
+    }
+    if (row5) {
+      await tx.query("DELETE FROM idempotency_keys WHERE key_hash = ?", [hash2]);
+    }
+    const answer = await work(tx);
+    if (Math.floor(answer.status / 100) === 2) {
+      await tx.query(
+        "INSERT INTO idempotency_keys (key_hash, user_id, route, request_hash, response_status, response_headers, response_body, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          hash2,
+          request2.userId,
+          request2.route,
+          request2.requestHash,
+          answer.status,
+          "{}",
+          JSON.stringify(answer.body),
+          new Date(request2.now.getTime() + TTL_MS)
+        ]
+      );
+    }
+    return { code: "IDEMP_FIRST_EXECUTION", answer };
+  });
+}
+
+// src/routes/catalogMutation.ts
+var mutationHeaders = external_exports.object({
+  "idempotency-key": external_exports.string().regex(IDEMPOTENCY_KEY_SYNTAX)
+});
+var idParams = external_exports.object({ id: external_exports.coerce.number().int().positive() });
+var REFUSALS = {
+  CAT_NOT_FOUND: [404, "Not found"],
+  CAT_VALIDATION_ERROR: [400, "Invalid catalog data"],
+  CAT_REFERENCE_INVALID: [422, "Unknown or retired reference"],
+  INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
+    409,
+    "Stock changes through inventory movements"
+  ]
+};
+function refuse(reply, status2, title, code2) {
+  return reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, title, code2));
+}
+async function runOnce(deps, request2, reply, key, mutation) {
+  const userId = request2.user.userId;
+  const outcome = await runIdempotent(
+    deps.db,
+    {
+      userId,
+      key,
+      route: `${request2.method} ${request2.routeOptions.url}`,
+      requestHash: requestHash(
+        String(request2.headers["content-type"]),
+        request2.body
+      ),
+      now: deps.now()
+    },
+    (tx) => mutation(tx, userId)
+  );
+  if (outcome.code === "IDEMP_PAYLOAD_MISMATCH") {
+    return refuse(reply, 409, "Idempotency-Key reused", outcome.code);
+  }
+  const { status: status2, body } = outcome.answer;
+  if (status2 >= 400) reply.type(PROBLEM_TYPE);
+  return reply.code(status2).header("idempotency-status", outcome.code).send(body);
+}
+var isDuplicate = (error63) => error63?.code === "ER_DUP_ENTRY";
+function mutationRoute(app, deps, route) {
+  app.route({
+    method: route.method,
+    url: route.url,
+    handler: async (request2, reply) => {
+      const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+      if (key.code !== "IDEMP_KEY_ACCEPTED") {
+        return refuse(reply, 400, "Idempotency-Key required", key.code);
+      }
+      const params = (route.params ?? external_exports.object({})).safeParse(request2.params);
+      const body = route.body.safeParse(request2.body);
+      if (!params.success || !body.success) {
+        return refuse(
+          reply,
+          400,
+          "Invalid catalog data",
+          "CAT_VALIDATION_ERROR"
+        );
+      }
+      return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
+        let change;
+        try {
+          change = await route.run(tx, {
+            params: params.data,
+            body: body.data,
+            userId
+          });
+        } catch (error63) {
+          if (!isDuplicate(error63)) throw error63;
+          return {
+            status: 409,
+            body: problem(409, "Already exists", "CAT_CONFLICT")
+          };
+        }
+        if (typeof change === "string") {
+          const [status2, title] = REFUSALS[change];
+          return { status: status2, body: problem(status2, title, change) };
+        }
+        await recordAudit(tx, {
+          userId,
+          action: `${route.method} ${route.url}`,
+          entityType: route.entityType,
+          entityId: String(change.after.id),
+          before: change.before,
+          after: change.after,
+          ip: request2.ip
+        });
+        return { status: change.before ? 200 : 201, body: change.after };
+      });
+    }
+  });
+}
+
+// src/services/media.ts
+var import_node_crypto2 = require("node:crypto");
+
+// src/services/imageProbe.ts
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function startsWith(bytes, prefix, offset = 0) {
+  return prefix.every((byte, index) => bytes[offset + index] === byte);
+}
+function probePng(bytes) {
+  if (bytes.length < 24 || !startsWith(bytes, PNG_SIGNATURE)) return null;
+  if (bytes.toString("latin1", 12, 16) !== "IHDR") return null;
+  return {
+    type: "image/png",
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20)
+  };
+}
+function isStartOfFrame(marker) {
+  return marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+}
+function probeJpeg(bytes) {
+  if (!startsWith(bytes, [255, 216, 255])) return null;
+  let offset = 2;
+  while (offset + 9 <= bytes.length) {
+    if (bytes[offset] !== 255) return null;
+    const marker = bytes[offset + 1];
+    if (isStartOfFrame(marker)) {
+      return {
+        type: "image/jpeg",
+        height: bytes.readUInt16BE(offset + 5),
+        width: bytes.readUInt16BE(offset + 7)
+      };
+    }
+    offset += 2 + bytes.readUInt16BE(offset + 2);
+  }
+  return null;
+}
+function probeWebp(bytes) {
+  if (bytes.length < 30) return null;
+  if (bytes.toString("latin1", 0, 4) !== "RIFF") return null;
+  if (bytes.toString("latin1", 8, 12) !== "WEBP") return null;
+  const chunk = bytes.toString("latin1", 12, 16);
+  if (chunk === "VP8 " && startsWith(bytes, [157, 1, 42], 23)) {
+    return {
+      type: "image/webp",
+      width: bytes.readUInt16LE(26) & 16383,
+      height: bytes.readUInt16LE(28) & 16383
+    };
+  }
+  if (chunk === "VP8L" && bytes[20] === 47) {
+    const bits = bytes.readUInt32LE(21);
+    return {
+      type: "image/webp",
+      width: (bits & 16383) + 1,
+      height: (bits >>> 14 & 16383) + 1
+    };
+  }
+  if (chunk === "VP8X") {
+    return {
+      type: "image/webp",
+      width: bytes.readUIntLE(24, 3) + 1,
+      height: bytes.readUIntLE(27, 3) + 1
+    };
+  }
+  return null;
+}
+function probeImage(bytes) {
+  return probePng(bytes) ?? probeJpeg(bytes) ?? probeWebp(bytes);
+}
+
+// src/services/media.ts
+var MAX_MEDIA_BYTES = 2097152;
+var CANONICAL_WIDTHS = /* @__PURE__ */ new Set([1200, 600, 300]);
+var MAX_HEIGHT = 1200;
+function inspectMedia(bytes, declaredType) {
+  const probe2 = probeImage(bytes);
+  if (probe2?.type !== declaredType) return { code: "MEDIA_UNSAFE_TYPE" };
+  if (bytes.length > MAX_MEDIA_BYTES) return { code: "MEDIA_SIZE_EXCEEDED" };
+  if (!CANONICAL_WIDTHS.has(probe2.width) || probe2.height < 1 || probe2.height > MAX_HEIGHT) {
+    return { code: "MEDIA_DIMENSIONS_INVALID" };
+  }
+  return {
+    code: "MEDIA_ACCEPTED",
+    sha256: (0, import_node_crypto2.createHash)("sha256").update(bytes).digest("hex"),
+    mimeType: probe2.type,
+    width: probe2.width,
+    height: probe2.height,
+    sizeBytes: bytes.length
+  };
+}
+async function storeMedia(tx, bytes, verdict) {
+  const [existing] = await tx.query(
+    "SELECT sha256 FROM media_blobs WHERE sha256 = ? FOR UPDATE",
+    [verdict.sha256]
+  );
+  if (existing) return false;
+  await tx.query(
+    "INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES (?, ?, ?, ?, ?, ?)",
+    [
+      verdict.sha256,
+      verdict.mimeType,
+      verdict.width,
+      verdict.height,
+      verdict.sizeBytes,
+      bytes
+    ]
+  );
+  return true;
+}
+async function readMedia(db, sha2563) {
+  const [row5] = await db.query(
+    "SELECT mime_type, media_data FROM media_blobs WHERE sha256 = ?",
+    [sha2563]
+  );
+  return row5 ? { mimeType: row5.mime_type, data: row5.media_data } : null;
+}
+function matchesDigest(data, sha2563) {
+  return (0, import_node_crypto2.createHash)("sha256").update(data).digest("hex") === sha2563;
+}
+
+// src/routes/media.ts
+var mediaParams = external_exports.object({ sha256: external_exports.string().regex(SHA256_HEX) });
+var IMMUTABLE = "public, max-age=31536000, immutable";
+function registerMediaRoutes(app, deps) {
+  app.get("/v1/media/:sha256", async (request2, reply) => {
+    const params = mediaParams.safeParse(request2.params);
+    if (!params.success) {
+      return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid media digest"));
+    }
+    const { sha256: sha2563 } = params.data;
+    const media = await readMedia(deps.db, sha2563);
+    if (!media) {
+      return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Media not found"));
+    }
+    if (!matchesDigest(media.data, sha2563)) {
+      request2.log.error({ sha256: sha2563 }, "media blob does not match its digest");
+      return reply.code(500).type(PROBLEM_TYPE).send(problem(500, "Internal error"));
+    }
+    return reply.type(media.mimeType).header("cache-control", IMMUTABLE).header("cross-origin-resource-policy", "same-site").header("x-content-type-options", "nosniff").send(media.data);
+  });
+}
+
+// src/routes/orders.ts
+var import_node_crypto5 = require("node:crypto");
+
+// src/services/accountAddresses.ts
+var import_node_crypto4 = require("node:crypto");
+
+// src/services/checkoutCrypto.ts
+var import_node_crypto3 = require("node:crypto");
+var FORMAT_V1 = 1;
+var IV_BYTES = 12;
+var TAG_BYTES = 16;
+var KEY_BYTES = 32;
+var ORDER_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function parsePiiKey(base643) {
+  const key = Buffer.from(base643, "base64");
+  if (key.length !== KEY_BYTES || key.toString("base64") !== base643) {
+    throw new Error("CHECKOUT_PII_KEY must be 32 random bytes in base64");
+  }
+  return key;
+}
+function additionalData(subject, field) {
+  return Buffer.from(`${subject}|${field}`, "utf8");
+}
+function encryptPii(key, subject, field, value) {
+  const iv = (0, import_node_crypto3.randomBytes)(IV_BYTES);
+  const cipher = (0, import_node_crypto3.createCipheriv)("aes-256-gcm", key, iv, {
+    authTagLength: TAG_BYTES
+  });
+  cipher.setAAD(additionalData(subject, field));
+  const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return Buffer.concat([
+    Buffer.from([FORMAT_V1]),
+    iv,
+    body,
+    cipher.getAuthTag()
+  ]);
+}
+function decryptPii(key, subject, field, stored) {
+  if (stored.length < 1 + IV_BYTES + TAG_BYTES || stored[0] !== FORMAT_V1) {
+    throw new Error("Unreadable personal data");
+  }
+  const iv = stored.subarray(1, 1 + IV_BYTES);
+  const tag = stored.subarray(stored.length - TAG_BYTES);
+  const body = stored.subarray(1 + IV_BYTES, stored.length - TAG_BYTES);
+  const decipher = (0, import_node_crypto3.createDecipheriv)("aes-256-gcm", key, iv, {
+    authTagLength: TAG_BYTES
+  });
+  decipher.setAAD(additionalData(subject, field));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(body), decipher.final()]).toString(
+    "utf8"
+  );
+}
+function emailHmac(pepper, email3) {
+  return (0, import_node_crypto3.createHmac)("sha256", pepper).update(email3.trim().toLowerCase(), "utf8").digest();
+}
+function tokenHash(pepper, token) {
+  return (0, import_node_crypto3.createHmac)("sha256", pepper).update(token, "utf8").digest();
+}
+function newAccessToken() {
+  return (0, import_node_crypto3.randomBytes)(32).toString("base64url");
+}
+function newOrderNumber(now) {
+  let tail = "";
+  for (let i = 0; i < 8; i += 1)
+    tail += ORDER_ALPHABET[(0, import_node_crypto3.randomInt)(ORDER_ALPHABET.length)];
+  return `YEK-${now.getUTCFullYear()}-${tail}`;
+}
+
+// src/services/accountAddresses.ts
+var subjectOf = (userId, addressId) => `${userId}|${addressId}`;
+function sealed(key, userId, addressId, content) {
+  return encryptPii(
+    key,
+    subjectOf(userId, addressId),
+    "user_address",
+    JSON.stringify(content)
+  );
+}
+function opened(key, userId, row5) {
+  return addressContentSchema.parse(
+    JSON.parse(
+      decryptPii(
+        key,
+        subjectOf(userId, row5.id),
+        "user_address",
+        row5.address_enc
+      )
+    )
+  );
+}
+function viewOf(key, userId, row5, defaultId) {
+  const content = opened(key, userId, row5);
+  return {
+    id: row5.id,
+    isDefault: row5.id === defaultId,
+    isComplete: Number(row5.is_complete) === 1,
+    stateCode: row5.state_code,
+    postalCode: content.postalCode,
+    label: content.label ?? null,
+    name: content.name ?? null,
+    phone: content.phone ?? null,
+    street: content.street ?? null,
+    exteriorNumber: content.exteriorNumber ?? null,
+    interiorNumber: content.interiorNumber ?? null,
+    neighborhood: content.neighborhood ?? null,
+    municipality: content.municipality ?? null,
+    references: content.references ?? null
+  };
+}
+async function listAddresses(db, key, userId) {
+  const rows = await db.query(
+    "SELECT id, state_code, is_complete, address_enc FROM user_addresses WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+    [userId]
+  );
+  const [owner] = await db.query(
+    "SELECT default_address_id FROM users WHERE id = ?",
+    [userId]
+  );
+  return rows.map(
+    (row5) => viewOf(key, userId, row5, owner?.default_address_id ?? null)
+  );
+}
+async function accountDelivery(db, key, userId) {
+  const [row5] = await db.query(
+    "SELECT u.phone_enc, u.preferred_locale, a.id AS address_id, a.state_code, a.address_enc FROM users u LEFT JOIN user_addresses a ON a.id = u.default_address_id AND a.user_id = u.id WHERE u.id = ?",
+    [userId]
+  );
+  const preferredLocale = row5.preferred_locale;
+  if (key === null) {
+    return { phone: null, postalCode: null, stateCode: null, preferredLocale };
+  }
+  const address = row5.address_enc ? opened(key, userId, {
+    id: row5.address_id,
+    state_code: row5.state_code,
+    is_complete: 0,
+    address_enc: row5.address_enc
+  }) : null;
+  return {
+    phone: row5.phone_enc ? decryptPii(key, userId, "user_phone", row5.phone_enc) : null,
+    postalCode: address?.postalCode ?? null,
+    stateCode: address ? row5.state_code : null,
+    preferredLocale
+  };
+}
+async function updateProfile(tx, key, userId, profile) {
+  await tx.query(
+    "UPDATE users SET full_name = COALESCE(?, full_name), phone_enc = COALESCE(?, phone_enc), preferred_locale = COALESCE(?, preferred_locale) WHERE id = ?",
+    [
+      profile.fullName ?? null,
+      profile.phone === void 0 ? null : encryptPii(key, userId, "user_phone", profile.phone),
+      profile.preferredLocale ?? null,
+      userId
+    ]
+  );
+  const [row5] = await tx.query(
+    "SELECT full_name FROM users WHERE id = ?",
+    [userId]
+  );
+  return row5.full_name;
+}
+async function insertAddress(tx, key, userId, address) {
+  const id = (0, import_node_crypto4.randomUUID)();
+  await tx.query(
+    "INSERT INTO user_addresses (id, user_id, state_code, is_complete, address_enc) VALUES (?, ?, ?, ?, ?)",
+    [id, userId, address.stateCode, 1, sealed(key, userId, id, address.content)]
+  );
+  if (address.makeDefault) {
+    await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
+      id,
+      userId
+    ]);
+  }
+  return { id, isDefault: address.makeDefault, isComplete: true };
+}
+async function createAddress(tx, key, userId, input2, wantsDefault) {
+  await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
+  const [{ placed }] = await tx.query(
+    "SELECT COUNT(*) AS placed FROM user_addresses WHERE user_id = ?",
+    [userId]
+  );
+  if (Number(placed) >= MAX_USER_ADDRESSES) return "ADDRESS_LIMIT_REACHED";
+  return insertAddress(tx, key, userId, {
+    stateCode: input2.stateCode,
+    content: input2,
+    makeDefault: wantsDefault || Number(placed) === 0
+  });
+}
+async function ownedBy(tx, userId, addressId) {
+  const rows = await tx.query(
+    "SELECT id FROM user_addresses WHERE id = ? AND user_id = ? FOR UPDATE",
+    [addressId, userId]
+  );
+  return rows.length > 0;
+}
+async function updateAddress(tx, key, userId, addressId, change) {
+  if (!await ownedBy(tx, userId, addressId)) return "ADDRESS_NOT_FOUND";
+  const { isDefault, ...content } = change;
+  let isComplete = true;
+  if ("postalCode" in content) {
+    await tx.query(
+      "UPDATE user_addresses SET state_code = ?, is_complete = 1, address_enc = ? WHERE id = ? AND user_id = ?",
+      [
+        content.stateCode,
+        sealed(key, userId, addressId, content),
+        addressId,
+        userId
+      ]
+    );
+  } else {
+    const [row5] = await tx.query(
+      "SELECT is_complete FROM user_addresses WHERE id = ? AND user_id = ?",
+      [addressId, userId]
+    );
+    isComplete = Number(row5.is_complete) === 1;
+  }
+  if (isDefault) {
+    await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
+      addressId,
+      userId
+    ]);
+  }
+  const [owner] = await tx.query(
+    "SELECT default_address_id FROM users WHERE id = ?",
+    [userId]
+  );
+  return {
+    id: addressId,
+    isDefault: owner.default_address_id === addressId,
+    isComplete
+  };
+}
+async function deleteAddress(tx, userId, addressId) {
+  if (!await ownedBy(tx, userId, addressId)) return "ADDRESS_NOT_FOUND";
+  await tx.query("DELETE FROM user_addresses WHERE id = ? AND user_id = ?", [
+    addressId,
+    userId
+  ]);
+  const [owner] = await tx.query(
+    "SELECT default_address_id FROM users WHERE id = ?",
+    [userId]
+  );
+  if (owner.default_address_id === null) {
+    const [next] = await tx.query(
+      "SELECT id FROM user_addresses WHERE user_id = ? ORDER BY is_complete DESC, created_at DESC, id DESC LIMIT 1",
+      [userId]
+    );
+    if (next) {
+      await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
+        next.id,
+        userId
+      ]);
+    }
+  }
+  return null;
+}
+
+// src/services/outbox.ts
+async function enqueueMail(tx, event) {
+  const { type, ...payload } = event;
+  await tx.query(
+    "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
+    [type, JSON.stringify(payload)]
+  );
+}
+var CAMPAIGN_EMAIL = "CAMPAIGN_EMAIL";
+var CUSTOMER_DELETION = "STRIPE_CUSTOMER_DELETED";
+async function enqueueCustomerDeletion(tx, customerId) {
+  await tx.query(
+    "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
+    [CUSTOMER_DELETION, JSON.stringify({ customerId })]
+  );
+}
+
+// src/services/stripeCustomer.ts
+async function linkedCustomer(db, userId) {
+  const [row5] = await db.query(
+    "SELECT stripe_customer_id FROM user_stripe_customers WHERE user_id = ?",
+    [userId]
+  );
+  return row5?.stripe_customer_id ?? null;
+}
+async function ensureCustomer(db, cards, userId) {
+  const existing = await linkedCustomer(db, userId);
+  if (existing !== null) return existing;
+  const created = await cards.createCustomer(userId);
+  try {
+    await db.query(
+      "INSERT INTO user_stripe_customers (user_id, stripe_customer_id) VALUES (?, ?)",
+      [userId, created]
+    );
+  } catch (error63) {
+    const raced = await linkedCustomer(db, userId);
+    if (raced === null) throw error63;
+    return raced;
+  }
+  return created;
+}
+
+// src/services/checkout.ts
+var PROCESSOR_OF = {
+  CARD: "STRIPE",
+  OXXO: "STRIPE",
+  SPEI: "MERCADO_PAGO",
+  MERCADO_PAGO_BALANCE: "MERCADO_PAGO"
+};
+var refuse2 = (status2, code2) => ({ ok: false, status: status2, code: code2 });
+function affected(result) {
+  return result.affectedRows;
+}
+async function expireOverdueOrders(db, now) {
+  return db.transaction(async (tx) => {
+    const overdue = await tx.query(
+      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE",
+      [now, now]
+    );
+    if (overdue.length === 0) return 0;
+    const ids = overdue.map((row5) => row5.id);
+    await tx.query(
+      "UPDATE products p JOIN (SELECT product_id, SUM(quantity) AS units FROM order_items WHERE order_id IN (?) GROUP BY product_id) r ON r.product_id = p.id SET p.reserved_stock = p.reserved_stock - r.units",
+      [ids]
+    );
+    await tx.query(
+      "UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1",
+      [ids]
+    );
+    await releaseCoupons(tx, ids);
+    await Promise.all(
+      ids.map((orderId) => enqueueMail(tx, { type: "ORDER_EXPIRED", orderId }))
+    );
+    return ids.length;
+  });
+}
+var InsufficientStock = class extends Error {
+};
+var CouponRefused = class extends Error {
+  constructor(refusal2) {
+    super(refusal2);
+    this.refusal = refusal2;
+  }
+};
+async function reserveLines(tx, lines) {
+  const reserved = await Promise.all(
+    lines.map(async (line) => {
+      const result = await tx.query(
+        "UPDATE products SET reserved_stock = reserved_stock + ? WHERE sku = ? AND is_active = 1 AND stock - reserved_stock >= ?",
+        [line.quantity, line.sku, line.quantity]
+      );
+      if (affected(result) !== 1) return null;
+      const [row5] = await tx.query(
+        "SELECT id FROM products WHERE sku = ?",
+        [line.sku]
+      );
+      return [line.sku, row5.id];
+    })
+  );
+  if (reserved.includes(null)) throw new InsufficientStock();
+  return new Map(reserved);
+}
+async function cancelPendingOrder(tx, orderId) {
+  const result = await tx.query(
+    "UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1",
+    [orderId]
+  );
+  if (affected(result) !== 1) return false;
+  await tx.query(
+    "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
+    [orderId]
+  );
+  await releaseCoupons(tx, [orderId]);
+  await enqueueMail(tx, { type: "ORDER_CANCELLED", orderId });
+  return true;
+}
+async function cancelOrder(db, orderId) {
+  await db.transaction((tx) => cancelPendingOrder(tx, orderId));
+}
+function methodOf(body) {
+  const method = body?.method;
+  return PAYMENT_METHOD_CODES.find((code2) => code2 === method) ?? null;
+}
+function admit(deps, body) {
+  const method = methodOf(body);
+  if (method === null) return refuse2(400, "INVALID_REQUEST");
+  const processorCode = PROCESSOR_OF[method];
+  const processor = deps.processors[processorCode];
+  const secrets = deps.payments.checkout;
+  if (processor === void 0 || secrets === null) {
+    return refuse2(503, "SERVICE_UNAVAILABLE");
+  }
+  const parsed = checkoutRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    const buyerData = parsed.error.issues.some(
+      (issue3) => ["customer", "address"].includes(String(issue3.path[0]))
+    );
+    return refuse2(
+      400,
+      buyerData ? "INVALID_SHIPPING_ADDRESS" : "INVALID_REQUEST"
+    );
+  }
+  if (!parsed.data.privacyConsent) {
+    return refuse2(400, "PRIVACY_CONSENT_REQUIRED");
+  }
+  return { request: parsed.data, method, processorCode, processor, secrets };
+}
+async function price(deps, request2, lang) {
+  const quoted = await quoteCartToDestination(
+    deps.db,
+    request2.items,
+    await deps.rate(),
+    lang,
+    {
+      stateCode: request2.address.stateCode,
+      postalCode: request2.address.postalCode
+    },
+    deps.shipping,
+    request2.couponCode
+  );
+  if (!quoted.ok) {
+    return refuse2(
+      400,
+      quoted.code === "EMPTY_OR_UNAVAILABLE_CART" ? "EMPTY_OR_UNAVAILABLE_CART" : "INVALID_SHIPPING_ADDRESS"
+    );
+  }
+  const { shippingCode, totalMxnCents, coupon } = quoted.quote.summary;
+  if (shippingCode !== "STANDARD_RATE" && shippingCode !== "FREE_SHIPPING") {
+    return refuse2(400, "UNSERVICEABLE_DESTINATION");
+  }
+  if (coupon?.refusal) return refuse2(409, coupon.refusal);
+  if (totalMxnCents !== request2.expectedTotalMxnCents) {
+    return refuse2(409, "PRICE_CHANGED");
+  }
+  return quoted.quote;
+}
+async function lockedCoupon(tx, quote, emailHmacHex) {
+  const quoted = quote.summary.coupon;
+  if (quoted === void 0) return null;
+  const discount = quote.summary.discountMxnCents;
+  const locked = await lockCoupon(
+    tx,
+    quoted.code,
+    emailHmacHex
+  );
+  const judgment = judgeCoupon(
+    locked.row,
+    quote.summary.itemsTotalMxnCents + discount,
+    locked.customerUses
+  );
+  if (!judgment.ok) throw new CouponRefused(judgment.refusal);
+  if (judgment.discountMxnCents !== discount) {
+    throw new CouponRefused("PRICE_CHANGED");
+  }
+  return { couponId: judgment.couponId, code: judgment.code, discount };
+}
+async function persist(deps, admitted, quote, order2) {
+  const { request: request2, secrets } = admitted;
+  const { customer, address } = request2;
+  const summary2 = quote.summary;
+  const seal = (field, value) => encryptPii(secrets.piiKey, order2.orderNumber, field, value);
+  const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
+  try {
+    return await deps.db.transaction(async (tx) => {
+      if (summary2.coupon !== void 0) {
+        await tx.query(
+          "SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
+          [request2.items.map((line) => line.sku)]
+        );
+      }
+      const productIds = await reserveLines(tx, request2.items);
+      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString("hex"));
+      const inserted = await tx.query(
+        "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
+        [
+          order2.orderNumber,
+          order2.userId,
+          order2.methodId,
+          summary2.itemsBaseMxnCents,
+          summary2.itemsTaxMxnCents,
+          summary2.itemsTotalMxnCents,
+          summary2.shippingBaseMxnCents,
+          summary2.shippingTaxMxnCents,
+          summary2.shippingTotalMxnCents,
+          summary2.totalMxnCents,
+          seal("customer_name", customer.name),
+          seal("customer_email", customer.email),
+          seal("customer_phone", customer.phone),
+          seal("shipping_address", JSON.stringify(address)),
+          buyerHmac,
+          tokenHash(secrets.tokenPepper, order2.accessToken),
+          order2.now,
+          order2.expiresAt,
+          deps.payments.mode === "sandbox" ? 1 : 0,
+          order2.locale,
+          coupon?.couponId ?? null,
+          coupon?.code ?? null,
+          coupon?.discount ?? 0,
+          address.stateCode
+        ]
+      );
+      const id = inserted.insertId;
+      if (coupon !== null) {
+        await reserveCoupon(tx, {
+          couponId: coupon.couponId,
+          orderId: id,
+          emailHmacHex: buyerHmac.toString("hex"),
+          discountMxnCents: coupon.discount
+        });
+      }
+      if (order2.userId !== null && request2.saveAddress === true && stateOfPostalCode(address.postalCode) === address.stateCode) {
+        await createAddress(
+          tx,
+          secrets.piiKey,
+          order2.userId,
+          { ...address, name: customer.name, phone: customer.phone },
+          false
+        );
+      }
+      await tx.query(
+        "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES ?",
+        [
+          quote.items.map((item) => [
+            id,
+            productIds.get(item.sku),
+            item.sku,
+            item.quantity,
+            item.unitPriceMxnCents,
+            item.lineBaseMxnCents,
+            item.lineTaxMxnCents,
+            item.lineTotalMxnCents
+          ])
+        ]
+      );
+      await tx.query(
+        "UPDATE order_items i JOIN products p ON p.id = i.product_id SET i.allows_return = p.allows_return WHERE i.order_id = ?",
+        [id]
+      );
+      return id;
+    });
+  } catch (error63) {
+    if (error63 instanceof InsufficientStock) {
+      return refuse2(409, "INSUFFICIENT_STOCK");
+    }
+    if (error63 instanceof CouponRefused) {
+      return refuse2(409, error63.refusal);
+    }
+    throw error63;
+  }
+}
+async function customerForCard(deps, admitted, userId) {
+  const cards = deps.cards;
+  if (userId === null || admitted.method !== "CARD" || !cards) {
+    return void 0;
+  }
+  try {
+    return await ensureCustomer(deps.db, cards, userId);
+  } catch {
+    return void 0;
+  }
+}
+async function createCheckout(deps, body, lang, userId = null) {
+  const admitted = admit(deps, body);
+  if ("ok" in admitted) return admitted;
+  const now = deps.now();
+  await expireOverdueOrders(deps.db, now);
+  const quote = await price(deps, admitted.request, lang);
+  if ("ok" in quote) return quote;
+  const [methodRow] = await deps.db.query(
+    "SELECT id, hold_minutes FROM payment_methods WHERE code = ? AND is_active = 1",
+    [admitted.method]
+  );
+  if (methodRow === void 0) return refuse2(503, "SERVICE_UNAVAILABLE");
+  const order2 = {
+    orderNumber: newOrderNumber(now),
+    accessToken: newAccessToken(),
+    methodId: methodRow.id,
+    now,
+    expiresAt: new Date(
+      now.getTime() + Number(methodRow.hold_minutes) * 6e4
+    ),
+    userId,
+    locale: lang
+  };
+  const orderId = await persist(deps, admitted, quote, order2);
+  if (typeof orderId !== "number") return orderId;
+  const paths = CHECKOUT_RETURN_PATHS[lang];
+  const customerId = await customerForCard(deps, admitted, userId);
+  const webhook2 = admitted.processorCode === "STRIPE" ? "stripe" : "mercadopago";
+  const total = quote.summary.totalMxnCents;
+  try {
+    const session = await admitted.processor.createSession({
+      orderNumber: order2.orderNumber,
+      method: admitted.method,
+      totalMxnCents: total,
+      description: `Y\u0113kora \xB7 ${order2.orderNumber}`,
+      expiresAt: order2.expiresAt,
+      now,
+      successUrl: `${deps.payments.siteUrl}${paths.success}`,
+      cancelUrl: `${deps.payments.siteUrl}${paths.cancel}`,
+      notificationUrl: `${deps.payments.apiUrl}/v1/webhooks/${webhook2}`,
+      ...customerId !== void 0 && {
+        customerId,
+        saveCard: admitted.request.savePaymentMethod === true
+      }
+    });
+    await deps.db.query(
+      "UPDATE orders SET processor_reference = ? WHERE id = ?",
+      [session.reference, orderId]
+    );
+    return {
+      ok: true,
+      session: {
+        orderNumber: order2.orderNumber,
+        accessToken: order2.accessToken,
+        redirectUrl: session.redirectUrl,
+        expiresAt: order2.expiresAt.toISOString(),
+        totalMxnCents: total
+      }
+    };
+  } catch {
+    await cancelOrder(deps.db, orderId);
+    return refuse2(503, "SERVICE_UNAVAILABLE");
+  }
+}
+
+// src/lib/encryptedScan.ts
+var SCAN_CAP_ROWS = 2e3;
+var SCAN_BATCH = 200;
+function judgeScan(state) {
+  const missing = state.matched < state.limit && !state.eof;
+  if (!missing) return "RETURN_COMPLETE_PAGE";
+  return state.scanned < SCAN_CAP_ROWS ? "FETCH_NEXT_KEYSET_BATCH" : "RETURN_PARTIAL_TRUNCATED";
+}
+async function readBatch(source, state, limit, batch) {
+  const size = Math.min(batch, SCAN_CAP_ROWS - state.scanned);
+  const read2 = await source.read(state.after, size);
+  const next = { ...state, rows: [...state.rows] };
+  for (const row5 of read2) {
+    next.scanned += 1;
+    next.lastRead = row5;
+    next.after = source.keyOf(row5);
+    if (source.matches(row5)) next.rows.push(row5);
+    if (next.rows.length === limit) break;
+  }
+  next.eof = read2.length < size && next.rows.length < limit;
+  return next;
+}
+async function scanFrom(source, state, limit, batch) {
+  const step = judgeScan({
+    matched: state.rows.length,
+    limit,
+    eof: state.eof,
+    scanned: state.scanned
+  });
+  if (step !== "FETCH_NEXT_KEYSET_BATCH") return { state, step };
+  return scanFrom(
+    source,
+    await readBatch(source, state, limit, batch),
+    limit,
+    batch
+  );
+}
+async function scanPage(source, start2, limit, batch = SCAN_BATCH) {
+  const { state, step } = await scanFrom(
+    source,
+    { rows: [], after: start2, scanned: 0, eof: false, lastRead: null },
+    limit,
+    batch
+  );
+  if (step === "RETURN_PARTIAL_TRUNCATED") {
+    return {
+      rows: state.rows,
+      last: state.lastRead,
+      hasMore: true,
+      truncated: true
+    };
+  }
+  const full = state.rows.length === limit;
+  return {
+    rows: state.rows,
+    last: full ? state.rows.at(-1) : null,
+    hasMore: full,
+    truncated: false
+  };
 }
 
 // src/services/orderReads.ts
@@ -111756,7 +111844,7 @@ async function searchPanelOrders(db, scope, paging3, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
           [
             search.pattern,
             search.statuses,
@@ -111795,7 +111883,7 @@ async function listOrders(db, scope, paging3, search = null) {
   const id = paging3.cursor?.i ?? null;
   const pattern = search?.pattern ?? null;
   const rows = "userId" in scope ? await db.query(
-    String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\')) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+    String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\')) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
     [
       scope.userId,
       pattern,
@@ -114630,16 +114718,8 @@ async function recordManualMovement(tx, request2, actor) {
     stockAfter
   };
 }
-function inventorySearchOf(q, lang, labelsOf) {
-  const verdict = judgeSearch(q);
-  if (verdict.code !== "QUERY_FILTERED_KEYSET") return null;
-  return {
-    pattern: verdict.pattern,
-    codes: codesShowing(verdict.text, lang, labelsOf)
-  };
-}
 async function listStock(db, query) {
-  const found = inventorySearchOf(query.q, query.lang, (words) => ({
+  const found = labelledSearchOf(query.q, query.lang, (words) => ({
     RETIRED: words.account.inventory.summary.retired,
     OUT: words.account.inventory.summary.outOfStockBadge,
     LOW: words.account.inventory.summary.lowStockBadge,
@@ -114682,7 +114762,7 @@ async function listStock(db, query) {
   return { items, ...rest };
 }
 async function listMovements(db, query) {
-  const found = inventorySearchOf(
+  const found = labelledSearchOf(
     query.q,
     query.lang,
     (words) => words.account.inventory.types
@@ -114694,7 +114774,7 @@ async function listMovements(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR o.order_number LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
       like,
       like,
@@ -125163,6 +125243,8 @@ function registerAdminPricingRoutes(app, deps) {
     return listPromotions(deps.db, {
       productId: query.filters.productId,
       activeOnly: query.filters.activeOnly === "true",
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -125177,6 +125259,8 @@ function registerAdminPricingRoutes(app, deps) {
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     return listCoupons(deps.db, {
       activeOnly: query.filters.activeOnly === "true",
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -144459,7 +144543,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "81549514bfae511e91769c2884822b1a34fec186" : void 0;
+var sha = true ? "337e4f0a69befcd48d727b797e046469ea878bef" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
