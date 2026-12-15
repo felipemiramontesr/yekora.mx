@@ -90,8 +90,6 @@ export function ProductThumb({
   const slug = discipline ?? entry?.discipline ?? '';
   return (
     <span
-      role={alt === '' ? undefined : 'img'}
-      aria-label={alt === '' ? undefined : alt}
       className={`${box.box} inline-flex shrink-0 items-center justify-center rounded-md bg-petroleo text-marfil`}
     >
       {isDiscipline(slug) ? (
@@ -99,6 +97,7 @@ export function ProductThumb({
       ) : (
         <Mountain aria-hidden="true" size={box.icon} strokeWidth={1.5} />
       )}
+      {alt !== '' && <span className="sr-only">{alt}</span>}
     </span>
   );
 }

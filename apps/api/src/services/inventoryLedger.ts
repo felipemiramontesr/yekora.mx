@@ -251,7 +251,7 @@ export async function listStock(
     reserved_stock: number;
     is_active: number;
   }>(
-    "SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\\\' OR p.name_es LIKE ? ESCAPE '\\\\' OR p.name_en LIKE ? ESCAPE '\\\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       like,
       like,

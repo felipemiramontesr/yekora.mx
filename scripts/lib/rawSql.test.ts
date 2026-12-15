@@ -13,6 +13,7 @@ describe('findRawSql', () => {
         await conn.execute(\`SELECT p.sku
           FROM products p WHERE p.id = ?\`, [id]);
         await pool.query('SELECT 1');
+        await db.query(String.raw\`SELECT 1 FROM t WHERE a LIKE ?\`, [p]);
       `)
     ).toEqual([]);
   });
@@ -29,6 +30,8 @@ describe('findRawSql', () => {
     ['db.query(sql, [1])', 'sql'],
     ['db.execute(build())', 'build()'],
     ['db.query()', '(none)'],
+    ['db.query(String.raw`SELECT ${col}`)', 'String.raw`SELECT ${col}`'],
+    ['db.query(sql`SELECT 1`)', 'sql`SELECT 1`'],
   ])('rejects %s', (call, argument) => {
     expect(check(`async function f() { await ${call}; }`)).toEqual([
       { line: 1, argument },

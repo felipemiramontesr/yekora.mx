@@ -319,9 +319,7 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
     found || words === '' ? (
       <TableBody {...props} rows={rows} />
     ) : (
-      <p role="status" className="text-petroleo/80">
-        {search?.noMatches}
-      </p>
+      <output className="block text-petroleo/80">{search?.noMatches}</output>
     );
   if (search === undefined) return table;
   return (

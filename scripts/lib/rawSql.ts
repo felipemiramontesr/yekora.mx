@@ -2,7 +2,8 @@
  * SQL-injection guard rules (FC 008, OWASP A03, truth table T1.1 · SafeQuery ⟺ L ∧ P ∧ C).
  *
  * L: the first argument of every `.query(...)` / `.execute(...)` call is a static string
- * (a plain literal or a template without `${}`). Anything else is reported, whether it is a
+ * (a plain literal, or a template without `${}`, bare or tagged `String.raw` so a LIKE can say
+ * `ESCAPE '\\'` without doubling the backslash). Anything else is reported, whether it is a
  * variable, a concatenation or an interpolated template: values must travel in the parameter
  * array (P). The TypeScript compiler API parses the code, so comments and strings never confuse
  * it. Pure functions: scripts/checkNoRawSql.ts applies them to apps/api/src.
@@ -26,6 +27,26 @@ export interface RawSqlFinding {
 const QUERY_METHODS = new Set(['query', 'execute']);
 
 /**
+ * Tells whether a SQL argument is static text: a string literal, a template without `${}`, or
+ * that same template tagged `String.raw` (only the backslash handling changes, never the text's
+ * origin). Any other tag could build the text from anywhere, so it is not static.
+ *
+ * @param sql - The first argument of the query call, if any.
+ * @returns True when the SQL text is fixed in the source.
+ */
+function isStaticSql(sql: ts.Expression | undefined): boolean {
+  if (sql === undefined) return false;
+  if (ts.isStringLiteral(sql) || ts.isNoSubstitutionTemplateLiteral(sql)) {
+    return true;
+  }
+  return (
+    ts.isTaggedTemplateExpression(sql) &&
+    sql.tag.getText() === 'String.raw' &&
+    ts.isNoSubstitutionTemplateLiteral(sql.template)
+  );
+}
+
+/**
  * Finds query calls whose SQL text is not static.
  *
  * @param fileName - Used only to pick the parser flavour.
@@ -47,10 +68,7 @@ export function findRawSql(fileName: string, source: string): RawSqlFinding[] {
       QUERY_METHODS.has(node.expression.name.text)
     ) {
       const [sql] = node.arguments;
-      const isStatic =
-        sql !== undefined &&
-        (ts.isStringLiteral(sql) || ts.isNoSubstitutionTemplateLiteral(sql));
-      if (!isStatic) {
+      if (!isStaticSql(sql)) {
         const { line } = file.getLineAndCharacterOfPosition(node.getStart());
         findings.push({
           line: line + 1,

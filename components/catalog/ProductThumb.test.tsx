@@ -51,7 +51,7 @@ describe('ProductThumb · T1.2 (P, E)', () => {
     const box = container.firstElementChild as HTMLElement;
     expect(box.className).toContain('size-10');
     expect(box.className).toContain('bg-petroleo');
-    expect(box.getAttribute('role')).toBeNull();
+    expect(box.querySelector('.sr-only')).toBeNull();
     expect(box.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -89,7 +89,7 @@ describe('ProductThumb · T1.2 (P, E)', () => {
     );
     fireEvent.error(img() as HTMLImageElement);
     expect(img()).toBeNull();
-    expect(screen.getByRole('img', { name: 'Casa de campaña' })).toBeTruthy();
+    expect(screen.getByText('Casa de campaña').className).toBe('sr-only');
   });
 
   it('finds the photo of a SKU in the index of the site, asked once for every thumbnail', async () => {
