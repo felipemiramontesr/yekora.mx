@@ -15,7 +15,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
-import { DataTable } from '../../ui/DataTable';
+import { DataTable, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { textOf } from './formHelpers';
@@ -199,10 +199,12 @@ function BrandTable({
 }>) {
   const t = texts.brands;
   const base = useId();
+  const search = useLocalSearch(t.search);
   if (brands.length === 0) return <p>{t.empty}</p>;
   return (
     <DataTable
       caption={t.caption}
+      search={search}
       rowHeader
       columns={[t.name, t.slug, t.website, t.status, t.actions]}
       rows={brands.map((brand) =>

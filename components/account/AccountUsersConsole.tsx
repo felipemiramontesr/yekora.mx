@@ -13,7 +13,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useLocalSearch } from '../ui/DataTable';
 import { Account2faRecoveryPanel } from './Account2faRecoveryPanel';
 import { AccountMatrixPanel } from './AccountMatrixPanel';
 import { AccountRolesPanel } from './AccountRolesPanel';
@@ -416,6 +416,7 @@ function StaffTable({
   onResend: (account: AdminUser) => void;
 }>) {
   const [editing, setEditing] = useState<string | null>(null);
+  const search = useLocalSearch(texts.search);
 
   async function saveRoles(
     event: SubmitEvent<HTMLFormElement>,
@@ -431,6 +432,7 @@ function StaffTable({
     <DataTable
       stackBelow="lg"
       caption={texts.caption}
+      search={search}
       rowHeader
       columns={[
         texts.name,

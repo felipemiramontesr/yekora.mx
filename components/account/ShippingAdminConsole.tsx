@@ -14,7 +14,7 @@ import {
 } from '@/lib/api/shippingAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useLocalSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 
 /** `account.shipping` texts. */
@@ -79,6 +79,7 @@ export function ShippingAdminConsole({
   const [rates, setRates] = useState<Record<number, string>>({});
   const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const search = useLocalSearch(texts.search);
 
   /** Shows a view: its drafts replace what was typed. */
   const show = useCallback((next: ShippingAdminView) => {
@@ -258,37 +259,36 @@ export function ShippingAdminConsole({
       >
         <h2 className="text-lg font-semibold">{texts.ratesTitle}</h2>
         <p className="max-w-2xl text-sm">{texts.ratesIntro}</p>
-        <div className="max-w-xl">
-          <DataTable
-            caption={texts.caption}
-            rowHeader
-            columns={[texts.state, texts.rate]}
-            rows={view.zones.map((zone) => {
-              const name = locale === 'en' ? zone.nameEn : zone.nameEs;
-              return {
-                key: zone.id,
-                cells: [
-                  name,
-                  <input
-                    key="rate"
-                    name={`rate-${zone.code}`}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    aria-label={fill(texts.rateFor, { state: name })}
-                    value={rates[zone.id] ?? ''}
-                    onChange={(event) =>
-                      setRates((current) => ({
-                        ...current,
-                        [zone.id]: event.target.value,
-                      }))
-                    }
-                    className={`${FIELD} w-32`}
-                  />,
-                ],
-              };
-            })}
-          />
-        </div>
+        <DataTable
+          caption={texts.caption}
+          search={search}
+          rowHeader
+          columns={[texts.state, texts.rate]}
+          rows={view.zones.map((zone) => {
+            const name = locale === 'en' ? zone.nameEn : zone.nameEs;
+            return {
+              key: zone.id,
+              cells: [
+                name,
+                <input
+                  key="rate"
+                  name={`rate-${zone.code}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-label={fill(texts.rateFor, { state: name })}
+                  value={rates[zone.id] ?? ''}
+                  onChange={(event) =>
+                    setRates((current) => ({
+                      ...current,
+                      [zone.id]: event.target.value,
+                    }))
+                  }
+                  className={`${FIELD} w-32`}
+                />,
+              ],
+            };
+          })}
+        />
         <button
           type="submit"
           disabled={busy}

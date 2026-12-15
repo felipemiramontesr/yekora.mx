@@ -19,7 +19,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
-import { DataTable } from '../../ui/DataTable';
+import { DataTable, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
@@ -501,10 +501,12 @@ function ValuesTable({
   onSaveValue: (event: SubmitEvent<HTMLFormElement>, id: number) => void;
 }>) {
   const base = useId();
+  const search = useLocalSearch(texts.search);
   if (group.values.length === 0) return <p>{texts.noValues}</p>;
   return (
     <DataTable
       caption={`${texts.values}: ${group.nameEs}`}
+      search={search}
       columns={[
         texts.code,
         texts.valueEs,

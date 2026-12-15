@@ -9,7 +9,7 @@ import {
 } from '@/lib/api/staffClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useLocalSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import {
   FIELD,
@@ -85,6 +85,7 @@ export function AccountRolesPanel({
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
   const close = useCallback(() => setNotice(null), []);
+  const search = useLocalSearch(t.search);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   // The key of a creation that got no answer: a repeat of the same draft reuses it (T0.3).
   const [sent, setSent] = useState<{ draft: Draft; key: string } | null>(null);
@@ -163,6 +164,7 @@ export function AccountRolesPanel({
       <DataTable
         stackBelow="lg"
         caption={t.caption}
+        search={search}
         rowHeader
         columns={[
           t.name,

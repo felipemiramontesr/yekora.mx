@@ -32,7 +32,7 @@ import {
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useLocalSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
@@ -312,6 +312,7 @@ function HistoryTable({
 }>) {
   const t = texts.history;
   const base = useId();
+  const search = useLocalSearch(t.search);
   return (
     <section aria-labelledby={base} className="flex flex-col gap-3">
       <h3 id={base} className="text-lg font-semibold">
@@ -327,6 +328,7 @@ function HistoryTable({
           stackBelow="lg"
           caption={t.caption}
           captionVisible
+          search={search}
           columns={(
             [
               'createdAt',

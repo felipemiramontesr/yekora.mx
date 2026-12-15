@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useLocalSearch } from '../ui/DataTable';
 import type { RoleView } from '@/lib/account/staffTypes';
 import { updateStaffRole } from '@/lib/api/staffClient';
 import {
@@ -82,6 +82,7 @@ export function AccountMatrixPanel({
   const [note, setNote] = useState<Note>(null);
   const [confirming, setConfirming] = useState<Change[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const search = useLocalSearch(t.search);
 
   /** What a role holds in the matrix now: what the session set, or what the API says. */
   const heldBy = (role: RoleView) => edits[role.id] ?? role.permissions;
@@ -149,7 +150,7 @@ export function AccountMatrixPanel({
 
   if (confirming) {
     return (
-      <section className="flex max-w-2xl flex-col gap-4">
+      <section className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t.summaryTitle}</h2>
         <p className="text-sm">{t.summaryIntro}</p>
         {confirming.map((change) => (
@@ -211,6 +212,7 @@ export function AccountMatrixPanel({
         responsive="matrix"
         regionLabel={t.caption}
         caption={t.caption}
+        search={search}
         rowHeader
         columns={[t.permission, ...roles.map((role) => role.name)]}
         rows={areas.flatMap((area) => [

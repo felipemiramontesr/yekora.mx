@@ -2,6 +2,8 @@
  * FC 103 T2.3 · the static anti-drift audit of the tables. Every table of the store is a
  * {@link DataTable}; only the legal page keeps a `<table>` of its own, an editorial table that is
  * read as text. A new `<table` in any other component fails this suite until it uses DataTable.
+ * FC 105 F1 (T2.2, T2.3): every table fills its section, with no narrow frame around it, and each
+ * of the seven whole lists carries its local search box.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -12,6 +14,18 @@ const ALLOWED = new Set([
   'components/ui/DataTable.tsx',
   'components/views/LegalView.tsx',
 ]);
+
+/** Whether a line opens an element with a narrow width and leaves it open, so what follows sits inside it. */
+function opensNarrow(line: string): boolean {
+  const tag = line.trim();
+  return (
+    tag.startsWith('<') &&
+    tag.endsWith('>') &&
+    !tag.endsWith('/>') &&
+    !tag.includes('</') &&
+    tag.includes('max-w-')
+  );
+}
 
 /** Every production TSX under a folder (tests excluded). */
 function productionTsx(folder: string): string[] {
@@ -71,5 +85,47 @@ describe('DataTable anti-drift (FC 103 T2.3)', () => {
     );
     expect(text).toContain('responsive="matrix"');
     expect(text).toContain('regionLabel=');
+  });
+
+  it('the headings of every table are petroleo with marfil words', () => {
+    const text = readFileSync(
+      join(root, 'components/ui/DataTable.tsx'),
+      'utf8'
+    );
+    expect(text).toContain('bg-petroleo text-marfil');
+    expect(text).toContain("PIN_HEADER = 'sticky left-0 z-20 bg-petroleo'");
+  });
+
+  it('no table sits in a narrow frame: it fills its section (FC 105 F1)', () => {
+    const narrow = files.filter((file) => {
+      const lines = readFileSync(join(root, file), 'utf8').split('\n');
+      return lines.some(
+        (line, index) =>
+          line.includes('<DataTable') && opensNarrow(lines[index - 1] ?? '')
+      );
+    });
+    expect(narrow).toEqual([]);
+  });
+
+  it.each([
+    'components/account/AccountMatrixPanel.tsx',
+    'components/account/AccountOperationsConsole.tsx',
+    'components/account/AccountRolesPanel.tsx',
+    'components/account/AccountUsersConsole.tsx',
+    'components/account/ShippingAdminConsole.tsx',
+    'components/account/catalog/BrandsPanel.tsx',
+    'components/account/catalog/FacetsPanel.tsx',
+  ])('%s searches its whole list in the browser (FC 105 F1)', (file) => {
+    const text = readFileSync(join(root, file), 'utf8');
+    expect(text).toContain('useLocalSearch(');
+    expect(text).toContain('search={search}');
+  });
+
+  it.each([
+    ['        <div className="max-w-xl">', true],
+    ['        <p className="max-w-2xl text-sm">{texts.ratesIntro}</p>', false],
+    ['      <section className="flex flex-col gap-4">', false],
+  ])('tells a narrow frame from a line of text: %s', (line, narrow) => {
+    expect(opensNarrow(line)).toBe(narrow);
   });
 });

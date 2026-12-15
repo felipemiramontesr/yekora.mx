@@ -14,7 +14,7 @@ import {
 } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DataTable } from './DataTable';
+import { DataTable, useLocalSearch } from './DataTable';
 
 afterEach(() => {
   cleanup();
@@ -365,5 +365,53 @@ describe('DataTable · search (FC 105 T2.3)', () => {
     render(<Searchable rows={[]} />);
     expect(screen.getByText('Sin marcas')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('searches on Enter without sending the form it sits in', () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) =>
+      event.preventDefault()
+    );
+    render(
+      <form onSubmit={onSubmit}>
+        <Searchable />
+      </form>
+    );
+    type('gamesa');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    fireEvent.keyDown(box(), { key: 'a' });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(shownBrands()).toEqual(['Gamesa']);
+  });
+});
+
+describe('useLocalSearch (FC 105 F1)', () => {
+  function Brands() {
+    const search = useLocalSearch({
+      label: 'Buscar marcas',
+      placeholder: 'Nombre o estado',
+      clear: 'Borrar la búsqueda',
+      noMatches: 'No hay marcas con esas palabras.',
+    });
+    return (
+      <DataTable
+        caption="Marcas"
+        search={search}
+        columns={['Marca']}
+        rows={[
+          { key: 'a', cells: ['Sabritas'] },
+          { key: 'b', cells: ['Gamesa'] },
+        ]}
+      />
+    );
+  }
+
+  it('hands the table a local search with the words of its messages', () => {
+    render(<Brands />);
+    const field = screen.getByRole('searchbox', { name: 'Buscar marcas' });
+    expect(field.getAttribute('placeholder')).toBe('Nombre o estado');
+    fireEvent.change(field, { target: { value: 'nada' } });
+    expect(screen.getByText('No hay marcas con esas palabras.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar la búsqueda' }));
+    expect(screen.getAllByRole('row')).toHaveLength(3);
   });
 });

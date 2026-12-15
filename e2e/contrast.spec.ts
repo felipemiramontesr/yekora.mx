@@ -1,5 +1,6 @@
 import { inflateSync } from 'node:zlib';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { mockAccountApi, openAccountMenu } from './support/accountApi';
 import { test } from './support/test';
 
 /**
@@ -161,3 +162,62 @@ for (const viewport of VIEWPORTS) {
     }
   });
 }
+
+/** Contrast between the words of an element and its own opaque background, as the browser paints them. */
+async function ownContrast(cell: Locator): Promise<number> {
+  const [text, back] = await cell.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor];
+  });
+  const [tl, bl] = [text, back].map((color) => {
+    const [r, g, b] = (color.match(/[\d.]+/g) ?? []).map(Number);
+    return luminance(r, g, b);
+  });
+  return (Math.max(tl, bl) + 0.05) / (Math.min(tl, bl) + 0.05);
+}
+
+/** Opens a tab of the users console as the owner, on a screen wide enough for the headings. */
+async function ownerUsersTab(page: Page, tab: string) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await page.goto('/cuenta/');
+  await openAccountMenu(page);
+  await page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Administración' })
+    .click();
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^Usuarios, roles y permisos/ })
+    .click();
+  await page.getByRole('tab', { name: tab }).click();
+}
+
+test('the headings of a table are marfil on petroleo, at WCAG AA or above (FC 105 T2.2)', async ({
+  page,
+}) => {
+  await ownerUsersTab(page, 'Roles');
+  const heading = page
+    .getByRole('table', { name: 'Roles de la tienda' })
+    .getByRole('columnheader')
+    .first();
+  await expect(heading).toBeVisible();
+  // petroleo #213C41 under marfil #F8F5EE: the colors of the store, opaque.
+  await expect(heading).toHaveCSS('background-color', 'rgb(33, 60, 65)');
+  await expect(heading).toHaveCSS('color', 'rgb(248, 245, 238)');
+  expect(await ownContrast(heading)).toBeGreaterThanOrEqual(WCAG_AA);
+});
+
+test('the groups of the permissions matrix are petroleo on marfil, at WCAG AA or above (FC 105 T2.2)', async ({
+  page,
+}) => {
+  await ownerUsersTab(page, 'Permisos');
+  const group = page
+    .getByRole('region', { name: 'Matriz de permisos por rol' })
+    .getByRole('rowheader')
+    .and(page.locator('[scope="rowgroup"]'))
+    .first();
+  await expect(group).toBeVisible();
+  await expect(group).toHaveCSS('background-color', 'rgb(248, 245, 238)');
+  expect(await ownContrast(group)).toBeGreaterThanOrEqual(WCAG_AA);
+});

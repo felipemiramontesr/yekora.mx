@@ -1252,7 +1252,13 @@
         },
         "retiredDone": "Listo. La marca {name} quedó retirada.",
         "reactivatedDone": "Listo. La marca {name} volvió a estar activa.",
-        "savingNotice": "Guardando la marca {name}…"
+        "savingNotice": "Guardando la marca {name}…",
+        "search": {
+          "label": "Buscar marcas",
+          "placeholder": "Nombre, clave, sitio o estado",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay marcas con esas palabras."
+        }
       },
       "facets": {
         "caption": "Grupos de propiedades con sus valores",
@@ -1324,7 +1330,13 @@
         "groupRetired": "Listo. El grupo {name} quedó retirado.",
         "groupReactivated": "Listo. El grupo {name} volvió a estar activo.",
         "valueSaved": "Listo. El valor {name} quedó guardado.",
-        "savingNotice": "Guardando {name}…"
+        "savingNotice": "Guardando {name}…",
+        "search": {
+          "label": "Buscar valores",
+          "placeholder": "Código o valor en español o inglés",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay valores con esas palabras."
+        }
       },
       "products": {
         "caption": "Productos, activos y retirados",
@@ -1712,6 +1724,12 @@
             "name": "Contador",
             "description": "Consulta pedidos y la bitácora de auditoría."
           }
+        },
+        "search": {
+          "label": "Buscar roles",
+          "placeholder": "Nombre, clave, descripción o estado",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay roles con esas palabras."
         }
       },
       "matrixTab": {
@@ -1774,6 +1792,12 @@
           "sellers:manage": "Invitar y gestionar al personal",
           "shipping:manage": "Editar tarifas y envío gratis",
           "users:manage": "Administrar cuentas de usuarios"
+        },
+        "search": {
+          "label": "Buscar permisos",
+          "placeholder": "Permiso o área",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay permisos con esas palabras."
         }
       },
       "recovery": {
@@ -1810,6 +1834,12 @@
         },
         "success": "Listo. Desactivamos el segundo factor de {email} y cerramos todas sus sesiones.",
         "workingNotice": "Desactivando el segundo factor de {email}…"
+      },
+      "search": {
+        "label": "Buscar cuentas",
+        "placeholder": "Nombre, correo, rol o estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay cuentas con esas palabras."
       }
     },
     "exampleLabel": "Ejemplo",
@@ -1992,7 +2022,13 @@
       "savedRates": "Listo. Quedaron guardadas las tarifas de envío de los {count} estados.",
       "savingFree": "Guardando el envío gratis…",
       "savingRates": "Guardando las tarifas de {count} estados…",
-      "dismiss": "Cerrar aviso"
+      "dismiss": "Cerrar aviso",
+      "search": {
+        "label": "Buscar estados",
+        "placeholder": "Nombre del estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay estados con esas palabras."
+      }
     },
     "language": {
       "label": "Idioma de tus correos",
@@ -3722,7 +3758,13 @@
         },
         "activated": "Activado el {date}",
         "notActivated": "Sin activar",
-        "none": "—"
+        "none": "—",
+        "search": {
+          "label": "Buscar en el historial",
+          "placeholder": "Fecha, modo, estado, persona o motivo",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay movimientos con esas palabras."
+        }
       },
       "switch": {
         "title": "Cambiar el modo de pagos",

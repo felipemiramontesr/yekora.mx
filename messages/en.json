@@ -1252,7 +1252,13 @@
         },
         "retiredDone": "Done. Brand {name} was retired.",
         "reactivatedDone": "Done. Brand {name} is active again.",
-        "savingNotice": "Saving brand {name}…"
+        "savingNotice": "Saving brand {name}…",
+        "search": {
+          "label": "Search brands",
+          "placeholder": "Name, key, website or status",
+          "clear": "Clear the search",
+          "noMatches": "No brand holds those words."
+        }
       },
       "facets": {
         "caption": "Property groups with their values",
@@ -1324,7 +1330,13 @@
         "groupRetired": "Done. Group {name} was retired.",
         "groupReactivated": "Done. Group {name} is active again.",
         "valueSaved": "Done. Value {name} was saved.",
-        "savingNotice": "Saving {name}…"
+        "savingNotice": "Saving {name}…",
+        "search": {
+          "label": "Search values",
+          "placeholder": "Code or value in Spanish or English",
+          "clear": "Clear the search",
+          "noMatches": "No value holds those words."
+        }
       },
       "products": {
         "caption": "Products, active and retired",
@@ -1712,6 +1724,12 @@
             "name": "Accountant",
             "description": "Reads orders and the audit log."
           }
+        },
+        "search": {
+          "label": "Search roles",
+          "placeholder": "Name, key, description or status",
+          "clear": "Clear the search",
+          "noMatches": "No role holds those words."
         }
       },
       "matrixTab": {
@@ -1774,6 +1792,12 @@
           "sellers:manage": "Invite and manage the staff",
           "shipping:manage": "Edit rates and free shipping",
           "users:manage": "Administer user accounts"
+        },
+        "search": {
+          "label": "Search permissions",
+          "placeholder": "Permission or area",
+          "clear": "Clear the search",
+          "noMatches": "No permission holds those words."
         }
       },
       "recovery": {
@@ -1810,6 +1834,12 @@
         },
         "success": "Done. The second factor of {email} is off and all of its sessions were closed.",
         "workingNotice": "Turning off the second factor of {email}…"
+      },
+      "search": {
+        "label": "Search accounts",
+        "placeholder": "Name, email, role or status",
+        "clear": "Clear the search",
+        "noMatches": "No account holds those words."
       }
     },
     "exampleLabel": "Example",
@@ -1992,7 +2022,13 @@
       "savedRates": "Done. The shipping rates of the {count} states were saved.",
       "savingFree": "Saving free shipping…",
       "savingRates": "Saving the rates of {count} states…",
-      "dismiss": "Close notice"
+      "dismiss": "Close notice",
+      "search": {
+        "label": "Search states",
+        "placeholder": "State name",
+        "clear": "Clear the search",
+        "noMatches": "No state holds those words."
+      }
     },
     "language": {
       "label": "Language of your e-mails",
@@ -3722,7 +3758,13 @@
         },
         "activated": "Activated on {date}",
         "notActivated": "Not activated",
-        "none": "—"
+        "none": "—",
+        "search": {
+          "label": "Search the history",
+          "placeholder": "Date, mode, status, person or reason",
+          "clear": "Clear the search",
+          "noMatches": "No entry holds those words."
+        }
       },
       "switch": {
         "title": "Change the payments mode",

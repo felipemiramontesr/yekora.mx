@@ -113,6 +113,36 @@ test('the tables are cards on a phone with nothing scrolling sideways, and rows 
   expect(sideways).toBeLessThanOrEqual(0);
 });
 
+test('a table fills its section and its box finds any value it shows, without accents (FC 105 F1, T2.3)', async ({
+  page,
+}) => {
+  await signedInOwner(page);
+  await fromMenu(page, 'Administración');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^Usuarios, roles y permisos/ })
+    .click();
+  await page.getByRole('tab', { name: 'Roles' }).click();
+  const table = page.getByRole('table', { name: 'Roles de la tienda' });
+  await expect(table).toBeVisible();
+  const [tableWidth, sectionWidth] = await table.evaluate((node) => [
+    node.getBoundingClientRect().width,
+    (node.closest('section') as HTMLElement).getBoundingClientRect().width,
+  ]);
+  expect(Math.abs(tableWidth - sectionWidth)).toBeLessThanOrEqual(2);
+
+  const rows = table.locator('tbody tr');
+  const all = await rows.count();
+  const box = page.getByRole('searchbox', { name: 'Buscar roles' });
+  await box.fill('CATALOGO');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Staff · Catálogo');
+  await box.fill('zzz-nada');
+  await expect(page.getByText('No hay roles con esas palabras.')).toBeVisible();
+  await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(rows).toHaveCount(all);
+});
+
 test('the permissions matrix keeps its grid in a region the keyboard reaches, with no axe violation (T2.3)', async ({
   page,
   isMobile,

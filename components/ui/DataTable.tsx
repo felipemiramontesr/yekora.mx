@@ -7,6 +7,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import { Button } from './Button';
 
@@ -134,6 +135,38 @@ interface TableSearch {
   noMatches: string;
 }
 
+/** The words of a search box, as each table's messages carry them under `search`. */
+interface SearchTexts {
+  /** The visible name of the box. */
+  label: string;
+  /** What the box can find. */
+  placeholder: string;
+  /** The name of the button that empties the box. */
+  clear: string;
+  /** What the table says when nothing holds the words. */
+  noMatches: string;
+}
+
+/**
+ * The search of a table whose rows are whole in the browser (FC 105 F1, T2.3): it holds what the
+ * person types and hands {@link DataTable} a local {@link TableSearch} with the table's words.
+ *
+ * @param texts - The `search` messages of the table.
+ * @returns The `search` prop of the table.
+ */
+export function useLocalSearch(texts: SearchTexts): TableSearch {
+  const [value, setValue] = useState('');
+  return {
+    mode: 'local',
+    value,
+    onChange: setValue,
+    label: texts.label,
+    placeholder: texts.placeholder,
+    clearLabel: texts.clear,
+    noMatches: texts.noMatches,
+  };
+}
+
 /** Props of the layout of cards: each row becomes a card where its columns do not fit. */
 interface CardsProps extends DataTableProps {
   responsive?: 'cards';
@@ -224,6 +257,10 @@ function SearchBox({ search }: Readonly<{ search: TableSearch }>) {
             value={search.value}
             placeholder={search.placeholder}
             onChange={(event) => search.onChange(event.target.value)}
+            // A table may sit inside a form (the rates of shipping): Enter searches, never sends it.
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
             className="min-h-11 w-full rounded-lg border border-petroleo/30 bg-white pr-3 pl-10"
           />
         </div>
