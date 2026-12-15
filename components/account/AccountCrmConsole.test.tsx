@@ -191,16 +191,43 @@ describe('the directory (T2.1, T2.5)', () => {
     );
   });
 
-  it('applies the start of a name, a tag and the consent, and clears them', async () => {
+  it('searches on the server any word a row shows, and says when none hold them (FC 105 F2)', async () => {
     show();
     await screen.findByRole('table');
-    type(t.filters.searchLabel, '  ana ');
+    api.listCustomers.mockResolvedValue(page([]));
+    type(t.table.search.label, '  recurrente ');
+    await waitFor(() =>
+      expect(api.listCustomers).toHaveBeenLastCalledWith({
+        q: 'recurrente',
+        lang: 'es-MX',
+        tagSlug: undefined,
+        marketingOptIn: undefined,
+        cursor: undefined,
+      })
+    );
+    expect(await screen.findByText(t.table.search.noMatches)).toBeTruthy();
+    expect(screen.queryByText(t.table.empty)).toBeNull();
+    // Emptied, the box stays and the whole directory comes back.
+    type(t.table.search.label, '');
+    await waitFor(() =>
+      expect(api.listCustomers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: undefined })
+      )
+    );
+    expect(await screen.findByText(t.table.empty)).toBeTruthy();
+    expect(screen.getByLabelText(t.table.search.label)).toBeTruthy();
+  });
+
+  it('applies a tag and the consent, and clears them', async () => {
+    show();
+    await screen.findByRole('table');
     type(t.filters.tagLabel, 'b2b');
     fireEvent.click(screen.getByLabelText(t.filters.optInNo));
     press(t.filters.apply);
     await waitFor(() =>
       expect(api.listCustomers).toHaveBeenLastCalledWith({
-        search: 'ana',
+        q: undefined,
+        lang: 'es-MX',
         tagSlug: 'b2b',
         marketingOptIn: false,
         cursor: undefined,
@@ -217,15 +244,13 @@ describe('the directory (T2.1, T2.5)', () => {
     press(t.filters.clear);
     await waitFor(() =>
       expect(api.listCustomers).toHaveBeenLastCalledWith({
-        search: undefined,
+        q: undefined,
+        lang: 'es-MX',
         tagSlug: undefined,
         marketingOptIn: undefined,
         cursor: undefined,
       })
     );
-    expect(
-      (screen.getByLabelText(t.filters.searchLabel) as HTMLInputElement).value
-    ).toBe('');
   });
 
   it('goes back to the first page when a cursor is no longer valid', async () => {
@@ -547,6 +572,21 @@ describe('the tags (T1.1, T1.4)', () => {
     expect(screen.getByText('Clientes de mayoreo')).toBeTruthy();
     expect(screen.getByText(`B2B · b2b · ${t.tags.inactive}`)).toBeTruthy();
     expect(screen.getByRole('button', { name: t.tags.activate })).toBeTruthy();
+  });
+
+  it('searches the tags on the server, and says when none hold the words (FC 105 F2)', async () => {
+    await openTags();
+    api.listCrmTags.mockResolvedValue(page([]));
+    type(t.tags.search.label, 'inactiva');
+    await waitFor(() =>
+      expect(api.listCrmTags).toHaveBeenLastCalledWith({
+        q: 'inactiva',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    expect(await screen.findByText(t.tags.search.noMatches)).toBeTruthy();
+    expect(screen.queryByText(t.tags.empty)).toBeNull();
   });
 
   it('creates a tag only with a valid slug and name, its description when given', async () => {

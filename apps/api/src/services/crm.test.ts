@@ -181,12 +181,51 @@ describe('the directory (T2.1, T2.5)', () => {
       String.raw`50\%\_a\\b%`,
       String.raw`50\%\_a\\b%`,
       String.raw`50\%\_a\\b%`,
+      null,
+      null,
+      null,
+      [''],
+      null,
+      0,
+      1_000_000,
+      5,
+      [''],
       AT,
       AT,
       AT,
       LUIS,
       11,
     ]);
+  });
+
+  it('finds any word a row shows, and reads the segment only when the words name one (FC 105 F2)', async () => {
+    await listCustomers(db, {
+      limit: 10,
+      cursor: null,
+      q: ' prospecto ',
+      lang: 'es-MX',
+    });
+    await listCustomers(db, {
+      limit: 10,
+      cursor: null,
+      q: 'aceptado',
+      lang: 'es-MX',
+    });
+    const [segment, consent] = ran('SELECT u.id, u.email');
+    expect(segment.params.slice(7, 16)).toEqual([
+      '%prospecto%',
+      '%prospecto%',
+      '%prospecto%',
+      [''],
+      '%prospecto%',
+      1,
+      1_000_000,
+      5,
+      ['PROSPECT'],
+    ]);
+    // «Aceptado» and «No aceptado» both hold the word; no segment does, so none is computed.
+    expect(consent.params.slice(10, 13)).toEqual([['0', '1'], '%aceptado%', 0]);
+    expect(consent.params[15]).toEqual(['']);
   });
 
   it('continues each list from the last row it shows', async () => {
@@ -331,9 +370,48 @@ describe('the tags (T1.1, T1.4)', () => {
       isActive: true,
       createdAt: AT.toISOString(),
     });
-    expect(calls[0].params).toEqual([1, 'Ma', 'Ma', 'Ma', 2, 51]);
+    expect(calls[0].params).toEqual([
+      1,
+      null,
+      null,
+      null,
+      null,
+      [''],
+      'Ma',
+      'Ma',
+      'Ma',
+      2,
+      51,
+    ]);
     await listTags(db, { activeOnly: false, limit: 50, cursor: null });
-    expect(calls[1].params).toEqual([0, null, null, null, null, 51]);
+    expect(calls[1].params).toEqual([
+      0,
+      null,
+      null,
+      null,
+      null,
+      [''],
+      null,
+      null,
+      null,
+      null,
+      51,
+    ]);
+    // FC 105 F2: the name, the slug, the description and the state in words.
+    await listTags(db, {
+      activeOnly: false,
+      q: 'Inactive',
+      lang: 'en',
+      limit: 50,
+      cursor: null,
+    });
+    expect(calls[2].params.slice(1, 6)).toEqual([
+      '%Inactive%',
+      '%Inactive%',
+      '%Inactive%',
+      '%Inactive%',
+      ['0'],
+    ]);
   });
 
   it('creates a tag and audits its terms without its name', async () => {

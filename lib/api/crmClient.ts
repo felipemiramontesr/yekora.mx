@@ -54,8 +54,8 @@ const customerPath = (id: string) =>
 /**
  * One page of the customers, newest account first.
  *
- * @param filters - The tag, the consent, the start of the name or e-mail, and where the previous
- *   page ended.
+ * @param filters - The tag, the consent, the start of the name or e-mail, what was searched (FC
+ *   105 F2; the language goes only with words), and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
@@ -64,6 +64,8 @@ export function listCustomers(
     tagSlug?: string;
     marketingOptIn?: boolean;
     search?: string;
+    q?: string;
+    lang?: string;
     cursor?: string;
   },
   fetchImpl: typeof fetch = fetch
@@ -77,6 +79,8 @@ export function listCustomers(
           ? undefined
           : String(filters.marketingOptIn),
       search: filters.search,
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       cursor: filters.cursor,
     },
     crmCustomerPageSchema,
@@ -178,12 +182,19 @@ export function removeCustomerTag(
 /**
  * One page of the tags, by name.
  *
- * @param filters - Only the active ones, how many, and where the previous page ended.
+ * @param filters - Only the active ones, how many, what was searched (FC 105 F2; the language
+ *   goes only with words), and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listCrmTags(
-  filters: { activeOnly?: boolean; limit?: number; cursor?: string },
+  filters: {
+    activeOnly?: boolean;
+    limit?: number;
+    q?: string;
+    lang?: string;
+    cursor?: string;
+  },
   fetchImpl: typeof fetch = fetch
 ) {
   return list(
@@ -191,6 +202,8 @@ export function listCrmTags(
     {
       activeOnly: filters.activeOnly ? 'true' : undefined,
       limit: filters.limit === undefined ? undefined : String(filters.limit),
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       cursor: filters.cursor,
     },
     crmTagPageSchema,

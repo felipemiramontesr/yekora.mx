@@ -35,6 +35,13 @@ const READ: Pinned = {
   why: 'loading and failure of a read',
 };
 
+/** One «no matches» of a list of cards searched on the server (FC 105 F2): a read. */
+const SEARCHED: Pinned = {
+  output: 1,
+  alert: 0,
+  why: 'a search of a list that found nothing',
+};
+
 /** The 31+ mutating components of FC 100 (F0, F1 and F2), each with what it keeps outside. */
 const MUTATING: Record<string, Pinned> = {
   // F0
@@ -59,11 +66,7 @@ const MUTATING: Record<string, Pinned> = {
     alert: 1,
     why: 'the maintenance window of the counter, and the read of the shift',
   },
-  'components/account/AccountPricingConsole.tsx': {
-    output: 1,
-    alert: 0,
-    why: 'a search of a list that found nothing (FC 105 F2), a read',
-  },
+  'components/account/AccountPricingConsole.tsx': SEARCHED,
   'components/account/OrderCancelAction.tsx': NONE,
   'components/account/OrderFulfillment.tsx': NONE,
   'components/account/OrderInvoiceRequest.tsx': NONE,
@@ -83,7 +86,7 @@ const MUTATING: Record<string, Pinned> = {
   'components/account/catalog/FacetsPanel.tsx': LOADING,
   'components/account/catalog/PublishPanel.tsx': NONE,
   'components/account/crm/CrmCustomerCard.tsx': READ,
-  'components/account/crm/CrmTagsTab.tsx': NONE,
+  'components/account/crm/CrmTagsTab.tsx': SEARCHED,
   'components/account/campaigns/CampaignDraftForm.tsx': {
     output: 1,
     alert: 0,

@@ -14,7 +14,7 @@ import {
   FULFILLMENT_CODES,
   ORDER_STATUS_CODES,
 } from '../checkout/checkoutTypes';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 
 /** The four segments, from the most valuable down (T0.1). */
 export const CRM_SEGMENTS = ['VIP', 'REPEAT', 'NEW', 'PROSPECT'] as const;
@@ -23,10 +23,10 @@ export const CRM_SEGMENTS = ['VIP', 'REPEAT', 'NEW', 'PROSPECT'] as const;
 type CrmSegment = (typeof CRM_SEGMENTS)[number];
 
 /** A VIP has spent at least this, net of refunds: $10,000.00 MXN. */
-const VIP_LTV_MXN_CENTS = 1_000_000;
+export const VIP_LTV_MXN_CENTS = 1_000_000;
 
 /** A VIP has at least this many paid orders. */
-const VIP_ORDER_COUNT = 5;
+export const VIP_ORDER_COUNT = 5;
 
 /**
  * The segment of a customer, by the exact cut of T0.1: VIP from $10,000.00 or five orders, then
@@ -66,6 +66,7 @@ export const crmTagPageSchema = cursorPage(crmTagSchema);
 /** Query of `GET /v1/admin/crm/tags`. */
 export const crmTagQuerySchema = z.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   activeOnly: z.enum(['true', 'false']).optional(),
 });
 
@@ -148,6 +149,7 @@ export const crmCustomerQuerySchema = z.strictObject({
   marketingOptIn: z.enum(['true', 'false']).optional(),
   /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
   search: z.string().trim().min(1).max(100).optional(),
+  ...searchFields,
 });
 
 /** One note of the staff about a customer. */

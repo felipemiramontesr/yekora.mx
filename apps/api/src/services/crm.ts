@@ -25,9 +25,12 @@ import {
   type CrmTagCreate,
   type CrmTagPatch,
   segmentOf,
+  VIP_LTV_MXN_CENTS,
+  VIP_ORDER_COUNT,
 } from '../../../../lib/account/crmTypes';
 import { splitStatus } from '../../../../lib/checkout/checkoutTypes';
 import { pageOf } from '../lib/keyset';
+import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
 import { decryptPii } from './checkoutCrypto';
 import type { Db, TxQuery } from './db';
@@ -53,6 +56,9 @@ interface Cursor<Key> {
 }
 
 const iso = (value: Date) => new Date(value).toISOString();
+
+/** The language of a search. */
+type SearchLang = 'es-MX' | 'en';
 
 /** Escapes the wildcards of LIKE, so a search is only ever a prefix. */
 function likePrefix(text: string): string {
@@ -152,10 +158,12 @@ interface StoredCustomer {
 
 /**
  * One page of the directory, newest account first (T2.5: by cursor, no OFFSET), with the metrics
- * and tags of the page read at once (no N+1).
+ * and tags of the page read at once (no N+1). `search` keeps the start of an e-mail or a name
+ * (Q03); `q` finds any word a row shows: the name, the e-mail, a tag, the consent and the segment
+ * in words (FC 105 F2).
  *
  * @param db - Database port.
- * @param query - The filters, page size and where the previous page ended.
+ * @param query - The filters, the searches, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listCustomers(
@@ -164,6 +172,8 @@ export async function listCustomers(
     tagSlug?: string;
     marketingOptIn?: boolean;
     search?: string;
+    q?: string;
+    lang?: SearchLang;
   }
 ) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
@@ -172,8 +182,25 @@ export async function listCustomers(
   const optIn =
     query.marketingOptIn === undefined ? null : Number(query.marketingOptIn);
   const prefix = query.search === undefined ? null : likePrefix(query.search);
+  // FC 105 F2: `q` finds what a row shows, the consent and the segment by their words too. The
+  // segment is computed per account only when the words name one.
+  const consent = labelledSearchOf(query.q, query.lang, (words) => ({
+    '1': words.account.crm.optInStatus.yes,
+    '0': words.account.crm.optInStatus.no,
+  }));
+  const segmentSearch = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.crm.segments
+  );
+  const like = consent?.pattern ?? null;
+  const optIns = consent?.codes ?? [''];
+  const segments =
+    segmentSearch === null || segmentSearch.codes[0] === ''
+      ? null
+      : segmentSearch.codes;
   const rows = await db.query<StoredCustomer>(
-    `SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?))) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     [
       tag,
       tag,
@@ -182,6 +209,15 @@ export async function listCustomers(
       prefix,
       prefix,
       prefix,
+      like,
+      like,
+      like,
+      optIns,
+      like,
+      segments === null ? 0 : 1,
+      VIP_LTV_MXN_CENTS,
+      VIP_ORDER_COUNT,
+      segments ?? [''],
       at,
       at,
       at,
@@ -392,21 +428,43 @@ const termsOfTag = (tag: CrmTag) => ({
 });
 
 /**
- * One page of tags, by name (T2.5: by cursor, no OFFSET).
+ * One page of tags, by name (T2.5: by cursor, no OFFSET). `q` finds the name, the slug, the
+ * description and the state in words («Activa», «Inactiva») (FC 105 F2).
  *
  * @param db - Database port.
- * @param query - Only the active ones, page size and where the previous page ended.
+ * @param query - Only the active ones, the search, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listTags(
   db: Db,
-  query: Cursor<{ k: string; i: number }> & { activeOnly: boolean }
+  query: Cursor<{ k: string; i: number }> & {
+    activeOnly: boolean;
+    q?: string;
+    lang?: SearchLang;
+  }
 ) {
+  const found = labelledSearchOf(query.q, query.lang, (words) => ({
+    '1': words.account.crm.tags.active,
+    '0': words.account.crm.tags.inactive,
+  }));
+  const like = found?.pattern ?? null;
   const name = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query<StoredTag>(
-    'SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?',
-    [query.activeOnly ? 1 : 0, name, name, name, id, query.limit + 1]
+    String.raw`SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name LIKE ? ESCAPE '\\' OR CONVERT(slug USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?`,
+    [
+      query.activeOnly ? 1 : 0,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [''],
+      name,
+      name,
+      name,
+      id,
+      query.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     k: row.name,

@@ -2013,6 +2013,8 @@ function crmCardOf(crm: Crm, row: CrmCustomerRow) {
 /** The directory, filtered as the API filters it: by the start of the name or e-mail. */
 function crmDirectory(crm: Crm, query: URLSearchParams) {
   const search = query.get('search')?.toLowerCase();
+  // FC 105 F2: `q` finds a word anywhere in the name or the e-mail (the emulator stops there).
+  const words = query.get('q')?.toLowerCase();
   const tag = crm.tags.find((row) => row.slug === query.get('tagSlug'));
   const optIn = query.get('marketingOptIn');
   return crm.customers
@@ -2021,6 +2023,8 @@ function crmDirectory(crm: Crm, query: URLSearchParams) {
         (search === undefined ||
           row.email.startsWith(search) ||
           row.fullName.toLowerCase().startsWith(search)) &&
+        (words === undefined ||
+          `${row.fullName} ${row.email}`.toLowerCase().includes(words)) &&
         (query.get('tagSlug') === null ||
           (tag !== undefined && row.tagIds.includes(tag.id))) &&
         (optIn === null || String(row.marketingOptIn) === optIn)

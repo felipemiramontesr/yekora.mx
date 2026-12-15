@@ -3198,9 +3198,6 @@
         "tags": "Tags"
       },
       "filters": {
-        "searchLabel": "Search customer",
-        "searchDescription": "Filter by the start of the customer's name or e-mail address.",
-        "searchExample": "Ana or customer@example.com",
         "tagLabel": "Tag",
         "allTags": "All tags",
         "optInLabel": "Marketing consent",
@@ -3221,7 +3218,13 @@
         "tags": "Tags",
         "open": "View profile",
         "empty": "No customers match this filter.",
-        "loading": "Loading customers…"
+        "loading": "Loading customers…",
+        "search": {
+          "label": "Search customers",
+          "placeholder": "Name, e-mail, tag, segment or consent",
+          "clear": "Clear the search",
+          "noMatches": "No customers hold those words."
+        }
       },
       "segments": {
         "VIP": "VIP",
@@ -3285,7 +3288,13 @@
         "created": "Done. Tag {name} was created.",
         "deactivated": "Done. Tag {name} was deactivated.",
         "activated": "Done. Tag {name} is active.",
-        "savingNotice": "Saving tag {name}…"
+        "savingNotice": "Saving tag {name}…",
+        "search": {
+          "label": "Search tags",
+          "placeholder": "Name, slug, description or state",
+          "clear": "Clear the search",
+          "noMatches": "No tags hold those words."
+        }
       },
       "errors": {
         "CUSTOMER_NOT_FOUND": "We could not find that customer profile.",

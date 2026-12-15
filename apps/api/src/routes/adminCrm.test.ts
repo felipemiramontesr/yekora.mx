@@ -277,7 +277,29 @@ describe('the lists go by cursor (T2.5)', () => {
     const cursor = encodeCursor({ k: 'Ma', i: 2 });
     const res = await get(`${TAGS}?activeOnly=true&cursor=${cursor}`);
     expect(res.json().items[0]).toMatchObject({ id: 4, slug: 'mayoreo' });
-    expect(store.lastList).toEqual([1, 'Ma', 'Ma', 'Ma', 2, 51]);
+    expect(store.lastList).toEqual([
+      1,
+      null,
+      null,
+      null,
+      null,
+      [''],
+      'Ma',
+      'Ma',
+      'Ma',
+      2,
+      51,
+    ]);
+  });
+
+  it('hands the search and its language to both lists (FC 105 F2)', async () => {
+    await get(`${TAGS}?q=mayo&lang=es-MX`);
+    expect(store.lastList.slice(1, 3)).toEqual(['%mayo%', '%mayo%']);
+    await get(`${CUSTOMERS}?q=vip&lang=en`);
+    expect(store.lastList).toContainEqual(['VIP']);
+    const long = await get(`${CUSTOMERS}?q=${'a'.repeat(201)}`);
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('aaaa');
   });
 
   it.each([

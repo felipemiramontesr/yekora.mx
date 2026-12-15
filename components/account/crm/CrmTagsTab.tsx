@@ -18,6 +18,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
+import { SearchBox, useServerSearch } from '../../ui/DataTable';
 import { Field } from '../../ui/Field';
 import { ListState, useListPage, WriteNotice } from '../consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
@@ -193,14 +194,15 @@ export function CrmTagsTab({
   const { tags: texts, errors, table } = words.texts;
   const stack = useCursorStack();
   const [note, setNote] = useState<NoticeState>(null);
+  const { search, query } = useServerSearch(texts.search, stack.reset);
   const list = useListPage<CrmTag, CrmFailure>(
-    (cursor) => listCrmTags({ cursor }),
+    (cursor) => listCrmTags({ q: query, lang: words.locale, cursor }),
     stack,
     {
       describe: (reason) => failureText(words.texts, reason),
       invalidCursor: errors.unknown,
     },
-    'tags'
+    query
   );
   const done = (text: string) => {
     setNote({ tone: 'success', text });
@@ -223,13 +225,20 @@ export function CrmTagsTab({
           onSaved={(name) => done(fill(texts.created, { name }))}
         />
       )}
+      <SearchBox search={search} />
       <ListState
         loading={table.loading}
-        empty={texts.empty}
+        empty={query === '' ? texts.empty : undefined}
         error={list.error}
         page={list.page}
       />
-      <ul className="flex flex-col gap-3">
+      {query !== '' && list.page?.items.length === 0 && (
+        <output className="block text-petroleo/80">{search.noMatches}</output>
+      )}
+      <ul
+        aria-busy={list.busy}
+        className={`flex flex-col gap-3${list.busy ? ' opacity-60' : ''}`}
+      >
         {list.page?.items.map((tag) => (
           <li key={tag.id} className="border-t border-petroleo/20 pt-3">
             <p className="font-semibold break-words">
@@ -246,6 +255,7 @@ export function CrmTagsTab({
         texts={words.pager}
         stack={stack}
         nextCursor={list.page?.nextCursor ?? null}
+        truncated={list.page?.truncated === true}
       />
     </section>
   );

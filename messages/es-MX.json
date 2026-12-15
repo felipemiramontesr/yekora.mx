@@ -3198,9 +3198,6 @@
         "tags": "Etiquetas"
       },
       "filters": {
-        "searchLabel": "Buscar cliente",
-        "searchDescription": "Filtra por el inicio del nombre o correo electrónico del cliente.",
-        "searchExample": "Ana o cliente@ejemplo.mx",
         "tagLabel": "Etiqueta",
         "allTags": "Todas las etiquetas",
         "optInLabel": "Consentimiento de correo",
@@ -3221,7 +3218,13 @@
         "tags": "Etiquetas",
         "open": "Ver ficha",
         "empty": "No hay clientes que coincidan con el filtro.",
-        "loading": "Cargando clientes…"
+        "loading": "Cargando clientes…",
+        "search": {
+          "label": "Buscar clientes",
+          "placeholder": "Nombre, correo, etiqueta, segmento o consentimiento",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay clientes con esas palabras."
+        }
       },
       "segments": {
         "VIP": "VIP",
@@ -3285,7 +3288,13 @@
         "created": "Listo. La etiqueta {name} quedó creada.",
         "deactivated": "Listo. La etiqueta {name} quedó desactivada.",
         "activated": "Listo. La etiqueta {name} quedó activa.",
-        "savingNotice": "Guardando la etiqueta {name}…"
+        "savingNotice": "Guardando la etiqueta {name}…",
+        "search": {
+          "label": "Buscar etiquetas",
+          "placeholder": "Nombre, clave, descripción o estado",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay etiquetas con esas palabras."
+        }
       },
       "errors": {
         "CUSTOMER_NOT_FOUND": "No encontramos la ficha de ese cliente.",

@@ -4911,6 +4911,40 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
     ]);
   });
 
+  it('FC 105 F2 · finds a customer by any word its row shows: name, e-mail, tag, consent and segment, and a tag by its words', async () => {
+    const ours = async (q: string, lang?: 'es-MX' | 'en') =>
+      (await listCustomers(db, { limit: 100, cursor: null, q, lang })).items
+        .map((item) => item.id)
+        .filter((id) => id === BUYER || id === FLEETING)
+        .sort();
+    expect(await ours('crm-fleeting@')).toEqual([FLEETING]);
+    expect(await ours('crm real')).toEqual([BUYER, FLEETING].sort());
+    // Only the fleeting customer still carries the retired tag.
+    expect(await ours('itest crm')).toEqual([FLEETING]);
+    // The buyer has two paid orders (Recurrente); the fleeting one, none (Prospecto).
+    expect(await ours('recurrente', 'es-MX')).toEqual([BUYER]);
+    expect(await ours('Prospect', 'en')).toEqual([FLEETING]);
+    expect(await ours('vip', 'es-MX')).toEqual([]);
+    expect(await ours('no aceptado', 'es-MX')).toEqual(
+      [BUYER, FLEETING].sort()
+    );
+    expect(await ours('zzz-nadie')).toEqual([]);
+    const tags = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listTags(db, {
+          activeOnly: false,
+          q,
+          lang,
+          limit: 100,
+          cursor: null,
+        })
+      ).items.map((item) => item.slug);
+    expect(await tags('ITEST-CRM')).toContain('itest-crm');
+    expect(await tags('inactiva', 'es-MX')).toContain('itest-crm');
+    expect(await tags('activa', 'es-MX')).toContain('itest-crm');
+    expect(await tags('Active', 'en')).toContain('itest-crm');
+  });
+
   it('gives the notes in the copy and erases them with the account, the tag stays (ARCO)', async () => {
     const copy = await exportAccount(
       db,

@@ -101,6 +101,18 @@ describe('the reads', () => {
     const all = answering(200, empty);
     await listCrmTags({ cursor: 'c' }, all);
     expect(addressOf(all)).toBe('/v1/admin/crm/tags?cursor=c');
+    // FC 105 F2: the language goes only with words to look for.
+    const searchedTags = answering(200, empty);
+    await listCrmTags({ q: 'mayo', lang: 'es-MX' }, searchedTags);
+    expect(addressOf(searchedTags)).toBe(
+      '/v1/admin/crm/tags?q=mayo&lang=es-MX'
+    );
+    const searched = answering(200, empty);
+    await listCustomers({ q: 'vip', lang: 'en' }, searched);
+    expect(addressOf(searched)).toBe('/v1/admin/crm/customers?q=vip&lang=en');
+    const bare = answering(200, empty);
+    await listCustomers({ lang: 'en' }, bare);
+    expect(addressOf(bare)).toBe('/v1/admin/crm/customers');
   });
 
   it('names a refusal by its code, and the limit by itself', async () => {

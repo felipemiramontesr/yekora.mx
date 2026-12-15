@@ -46,11 +46,17 @@ test('the owner finds a customer, writes a note, and gives and takes off a tag (
     table.getByText('Luis Cliente · luis.cliente@example.test')
   ).toBeVisible();
 
-  await main.getByLabel('Buscar cliente').fill('ana');
-  await main.getByRole('button', { name: 'Filtrar' }).click();
+  // FC 105 F2: the box asks the server as the person types, with no button.
+  const box = main.getByRole('searchbox', { name: 'Buscar clientes' });
+  await box.fill('ana');
   await expect(table.getByText(/Luis Cliente/)).toHaveCount(0);
   await expect(table.getByText(/Ana Cliente/)).toBeVisible();
-  await main.getByRole('button', { name: 'Limpiar' }).click();
+  await box.fill('zzz-nadie');
+  await expect(
+    main.getByText('No hay clientes con esas palabras.')
+  ).toBeVisible();
+  await main.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(table.getByText(/Luis Cliente/)).toBeVisible();
   await main.getByLabel('Sin consentimiento').check();
   await main.getByRole('button', { name: 'Filtrar' }).click();
   await expect(table.getByText(/Ana Cliente/)).toHaveCount(0);

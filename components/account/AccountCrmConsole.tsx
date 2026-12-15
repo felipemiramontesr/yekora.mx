@@ -2,7 +2,7 @@
 
 /**
  * «Clientes (CRM)» of `/cuenta/clientes/` (FC 087 F2, T2.7): the customer directory by cursor,
- * filtered by the start of a name or e-mail, by a tag and by consent; the 360° card of one
+ * searched on the server by any word a row shows (FC 105 F2) and filtered by a tag and by consent; the 360° card of one
  * customer; and the tags. Writing a note and giving, taking off, creating or retiring a tag are
  * offered only with `crm:write`, as a convenience: the API decides.
  *
@@ -17,15 +17,13 @@ import {
 } from '@/lib/api/crmClient';
 import { formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
-import { Field } from '../ui/Field';
 import { ConsoleTabs, ListState, useListPage } from './consoleParts';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useServerSearch } from '../ui/DataTable';
 import { CrmCustomerCard } from './crm/CrmCustomerCard';
 import { type CrmWords, failureText } from './crm/crmShared';
 import { CrmTagPicker } from './crm/CrmTagPicker';
 import { CrmTagsTab } from './crm/CrmTagsTab';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
-import { FIELD } from './usersShared';
 
 /** The most tags a picker offers: one page of the active ones, by name. */
 const PICKER_TAGS = 100;
@@ -33,15 +31,14 @@ const PICKER_TAGS = 100;
 /** The consent filter: everybody, only who accepts campaign mail, or only who does not. */
 const OPT_IN = ['all', 'yes', 'no'] as const;
 
-/** The filters of the directory. */
+/** The filters of the directory; the words searched go apart, as the person types them. */
 interface Filters {
-  search: string;
   tagSlug: string;
   optIn: (typeof OPT_IN)[number];
 }
 
 /** No filter at all. */
-const NO_FILTERS: Filters = { search: '', tagSlug: '', optIn: 'all' };
+const NO_FILTERS: Filters = { tagSlug: '', optIn: 'all' };
 
 /** The active tags, read again whenever `round` changes. */
 function useActiveTags(round: number): CrmTag[] {
@@ -60,7 +57,7 @@ function useActiveTags(round: number): CrmTag[] {
   return tags;
 }
 
-/** The filters of the directory: the start of a name or e-mail, a tag and the consent. */
+/** The filters of the directory: a tag and the consent. */
 function FilterForm({
   words,
   tags,
@@ -77,7 +74,7 @@ function FilterForm({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    onApply({ ...draft, search: draft.search.trim() });
+    onApply(draft);
   }
 
   return (
@@ -87,23 +84,6 @@ function FilterForm({
       onSubmit={submit}
       className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end"
     >
-      <Field
-        id={`${base}-search`}
-        label={texts.searchLabel}
-        description={texts.searchDescription}
-        example={texts.searchExample}
-        exampleLabel={words.exampleLabel}
-      >
-        {(control) => (
-          <input
-            {...control}
-            value={draft.search}
-            maxLength={100}
-            onChange={(event) => set({ search: event.target.value })}
-            className={FIELD}
-          />
-        )}
-      </Field>
       <CrmTagPicker
         label={texts.tagLabel}
         none={texts.allTags}
@@ -154,9 +134,15 @@ function FilterForm({
   );
 }
 
-/** What the directory asks the API for the filters applied. */
-const queryOf = (filters: Filters, cursor: string | undefined) => ({
-  search: filters.search || undefined,
+/** What the directory asks the API for the filters applied and the words searched. */
+const queryOf = (
+  filters: Filters,
+  q: string,
+  lang: string,
+  cursor: string | undefined
+) => ({
+  q: q || undefined,
+  lang,
   tagSlug: filters.tagSlug || undefined,
   marketingOptIn: filters.optIn === 'all' ? undefined : filters.optIn === 'yes',
   cursor,
@@ -176,14 +162,15 @@ function CustomersTab({
   const { table } = texts;
   const stack = useCursorStack();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const { search, query } = useServerSearch(table.search, stack.reset);
   const list = useListPage<CrmCustomer, CrmFailure>(
-    (cursor) => listCustomers(queryOf(filters, cursor)),
+    (cursor) => listCustomers(queryOf(filters, query, locale, cursor)),
     stack,
     {
       describe: (reason) => failureText(texts, reason),
       invalidCursor: texts.errors.unknown,
     },
-    JSON.stringify(filters)
+    JSON.stringify([filters, query])
   );
   const money = (cents: number) => formatMoney(cents, 'MXN', locale);
 
@@ -197,16 +184,14 @@ function CustomersTab({
           setFilters(next);
         }}
       />
-      <ListState
-        loading={table.loading}
-        empty={table.empty}
-        error={list.error}
-        page={list.page}
-      />
-      {list.page && list.page.items.length > 0 && (
+      <ListState loading={table.loading} error={list.error} page={list.page} />
+      {list.page && (
         <DataTable
           stackBelow="lg"
           caption={table.caption}
+          search={search}
+          busy={list.busy}
+          empty={<p>{table.empty}</p>}
           columns={[
             table.customer,
             table.segment,
@@ -246,6 +231,7 @@ function CustomersTab({
         texts={words.pager}
         stack={stack}
         nextCursor={list.page?.nextCursor ?? null}
+        truncated={list.page?.truncated === true}
       />
     </section>
   );

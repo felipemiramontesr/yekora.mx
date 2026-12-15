@@ -154,12 +154,14 @@ export function registerAdminCrmRoutes(
       cursor: customerCursorSchema,
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
-    const { tagSlug, marketingOptIn, search } = query.filters;
+    const { tagSlug, marketingOptIn, search, q, lang } = query.filters;
     return listCustomers(deps.db, {
       tagSlug,
       marketingOptIn:
         marketingOptIn === undefined ? undefined : marketingOptIn === 'true',
       search,
+      q,
+      lang,
       limit: query.limit,
       cursor: query.cursor,
     });
@@ -217,6 +219,8 @@ export function registerAdminCrmRoutes(
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     return listTags(deps.db, {
       activeOnly: query.filters.activeOnly === 'true',
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor,
     });
