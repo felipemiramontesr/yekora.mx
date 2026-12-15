@@ -59,15 +59,25 @@ const { list, write } = consoleRequests(CODES, TIMEOUT_MS);
 /**
  * One page of the campaigns, newest first.
  *
- * @param cursor - Where the previous page ended, or none for the first.
+ * @param filters - What was searched (FC 105 F2; the language goes only with words) and where the
+ *   previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listCampaigns(
-  cursor?: string,
+  filters: { q?: string; lang?: string; cursor?: string } = {},
   fetchImpl: typeof fetch = fetch
 ) {
-  return list('/v1/admin/campaigns', { cursor }, campaignPageSchema, fetchImpl);
+  return list(
+    '/v1/admin/campaigns',
+    {
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
+      cursor: filters.cursor,
+    },
+    campaignPageSchema,
+    fetchImpl
+  );
 }
 
 /**

@@ -141,6 +141,8 @@ export function registerAdminCampaignRoutes(
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     return listCampaigns(deps.db, {
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor,
     });

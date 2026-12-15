@@ -157,6 +157,14 @@ describe('the list of campaigns (T2.5)', () => {
       null,
       null,
       null,
+      null,
+      null,
+      [''],
+      [''],
+      null,
+      null,
+      null,
+      null,
       2,
     ]);
     state.campaign = stored({ target_tag_id: 4, launched_at: NOW });
@@ -168,7 +176,29 @@ describe('the list of campaigns (T2.5)', () => {
       targetTagId: 4,
       launchedAt: NOW.toISOString(),
     });
-    expect(ran('SELECT id, name')[1].params.slice(3)).toEqual([9, 51]);
+    expect(ran('SELECT id, name')[1].params.slice(11)).toEqual([9, 51]);
+  });
+
+  it('finds a campaign by its texts, its segment and its status in words (FC 105 F2)', async () => {
+    await listCampaigns(db, {
+      q: ' recurrente ',
+      lang: 'es-MX',
+      limit: 50,
+      cursor: null,
+    });
+    await listCampaigns(db, { q: 'Cancelled', limit: 50, cursor: null });
+    const [segment, status] = ran('SELECT id, name');
+    expect(segment.params.slice(0, 8)).toEqual([
+      '%recurrente%',
+      '%recurrente%',
+      '%recurrente%',
+      '%recurrente%',
+      '%recurrente%',
+      '%recurrente%',
+      ['REPEAT'],
+      [''],
+    ]);
+    expect(status.params.slice(6, 8)).toEqual([[''], ['CANCELLED']]);
   });
 });
 

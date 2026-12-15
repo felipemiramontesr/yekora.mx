@@ -25,6 +25,7 @@ import {
   type CampaignTarget,
 } from '../../../../lib/account/campaignTypes';
 import { pageOf } from '../lib/keyset';
+import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
 import { metricsOf } from './crm';
 import type { Db, TxQuery } from './db';
@@ -113,21 +114,52 @@ async function readCampaign(
 }
 
 /**
- * One page of campaigns, newest first (T2.5: by cursor, no OFFSET).
+ * One page of campaigns, newest first (T2.5: by cursor, no OFFSET). `q` finds the name, a subject
+ * or a body in either language, and the segment and the status in words (FC 105 F2).
  *
  * @param db - Database port.
- * @param query - Page size and where the previous page ended.
+ * @param query - The search, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listCampaigns(
   db: Db,
-  query: { limit: number; cursor: { t: string; i: number } | null }
+  query: {
+    q?: string;
+    lang?: 'es-MX' | 'en';
+    limit: number;
+    cursor: { t: string; i: number } | null;
+  }
 ) {
+  const statuses = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.campaigns.statuses
+  );
+  const segments = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.crm.segments
+  );
+  const like = statuses?.pattern ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query<StoredCampaign>(
-    'SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?',
-    [at, at, at, id, query.limit + 1]
+    String.raw`SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR name LIKE ? ESCAPE '\\' OR subject_es LIKE ? ESCAPE '\\' OR subject_en LIKE ? ESCAPE '\\' OR body_es LIKE ? ESCAPE '\\' OR body_en LIKE ? ESCAPE '\\' OR target_segment IN (?) OR status IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [
+      like,
+      like,
+      like,
+      like,
+      like,
+      like,
+      segments?.codes ?? [''],
+      statuses?.codes ?? [''],
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     t: iso(row.created_at),

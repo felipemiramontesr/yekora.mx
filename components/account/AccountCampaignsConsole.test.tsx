@@ -261,7 +261,29 @@ describe('the campaigns (T2.5)', () => {
     await screen.findByRole('table');
     press(words.cursorPager.next);
     expect(await screen.findByText('Vieja')).toBeTruthy();
-    expect(api.listCampaigns).toHaveBeenLastCalledWith('next');
+    expect(api.listCampaigns).toHaveBeenLastCalledWith({
+      q: '',
+      lang: 'es-MX',
+      cursor: 'next',
+    });
+  });
+
+  it('searches the campaigns on the server, and says when none hold the words (FC 105 F2)', async () => {
+    show();
+    await screen.findByRole('table');
+    api.listCampaigns.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText(t.list.search.label), {
+      target: { value: ' borrador ' },
+    });
+    await waitFor(() =>
+      expect(api.listCampaigns).toHaveBeenLastCalledWith({
+        q: 'borrador',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    expect(await screen.findByText(t.list.search.noMatches)).toBeTruthy();
+    expect(screen.queryByText(t.list.empty)).toBeNull();
   });
 
   it('reads the English words on the English page', async () => {

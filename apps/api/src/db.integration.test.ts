@@ -5155,6 +5155,16 @@ describe('the campaigns on real SQL (migration 028, campaigns.ts, FC 088 F1)', (
     ).rejects.toThrow('uq_campaign_delivery_user');
     const page = await listCampaigns(db, { limit: 100, cursor: null });
     expect(page.items.map((item) => item.id)).toContain(first);
+    // FC 105 F2: found by a subject, a body in either language and its status in words.
+    const found = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listCampaigns(db, { q, lang, limit: 100, cursor: null })
+      ).items.map((item) => item.id);
+    expect(await found('nuevas mochilas')).toContain(first);
+    expect(await found('they are here')).toContain(first);
+    expect(await found('en envío', 'es-MX')).toContain(first);
+    expect(await found('Draft', 'en')).not.toContain(first);
+    expect(await found('zzz-nada')).toEqual([]);
   });
 
   it('sends what still has consent, skips who left in the queue and completes the campaign (T2.2)', async () => {

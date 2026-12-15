@@ -78,9 +78,26 @@ describe('the reads of the console', () => {
       hasMore: false,
       limit: 50,
     });
-    await listCampaigns('abc', next);
+    await listCampaigns({ cursor: 'abc' }, next);
     expect(addressOf(next)).toBe('/v1/admin/campaigns?cursor=abc');
     expect(initOf(next).credentials).toBe('include');
+    // FC 105 F2: the language goes only with words to look for.
+    const searched = answering(200, {
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
+    await listCampaigns({ q: 'verano', lang: 'es-MX' }, searched);
+    expect(addressOf(searched)).toBe('/v1/admin/campaigns?q=verano&lang=es-MX');
+    const bare = answering(200, {
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      limit: 50,
+    });
+    await listCampaigns({ lang: 'es-MX' }, bare);
+    expect(addressOf(bare)).toBe('/v1/admin/campaigns');
   });
 
   it('reads the health of the sending domain', async () => {

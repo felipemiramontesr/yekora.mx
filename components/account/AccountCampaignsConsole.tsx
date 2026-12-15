@@ -22,7 +22,7 @@ import { CampaignDraftForm } from './campaigns/CampaignDraftForm';
 import { DeliverabilityCard } from './campaigns/DeliverabilityCard';
 import { type CampaignWords, failureText } from './campaigns/campaignsShared';
 import { ListState, useListPage } from './consoleParts';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useServerSearch } from '../ui/DataTable';
 
 /** Props of {@link AccountCampaignsConsole}. */
 interface AccountCampaignsConsoleProps {
@@ -61,14 +61,15 @@ export function AccountCampaignsConsole({
   const { list: columns } = texts;
   const stack = useCursorStack();
   const [note, setNote] = useState<NoticeState>(null);
+  const { search, query } = useServerSearch(columns.search, stack.reset);
   const list = useListPage<Campaign, CampaignFailure>(
-    (cursor) => listCampaigns(cursor),
+    (cursor) => listCampaigns({ q: query, lang: locale, cursor }),
     stack,
     {
       describe: (reason) => failureText(texts, reason),
       invalidCursor: texts.errors.unknown,
     },
-    'campaigns'
+    query
   );
   const done = (text: string) => {
     setNote({ tone: 'success', text });
@@ -95,14 +96,16 @@ export function AccountCampaignsConsole({
       )}
       <ListState
         loading={columns.loading}
-        empty={columns.empty}
         error={list.error}
         page={list.page}
       />
-      {list.page && list.page.items.length > 0 && (
+      {list.page && (
         <DataTable
           stackBelow="lg"
           caption={columns.caption}
+          search={search}
+          busy={list.busy}
+          empty={<p>{columns.empty}</p>}
           columns={[
             columns.name,
             columns.status,
@@ -149,6 +152,7 @@ export function AccountCampaignsConsole({
         texts={pager}
         stack={stack}
         nextCursor={list.page?.nextCursor ?? null}
+        truncated={list.page?.truncated === true}
       />
     </section>
   );

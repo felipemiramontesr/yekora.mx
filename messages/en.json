@@ -3434,7 +3434,13 @@
         "working": "Working…",
         "launched": "Done. Campaign {name} is queued for sending (recipients: {count}).",
         "cancelled": "Done. Campaign {name} was cancelled.",
-        "actingNotice": "Processing campaign {name}…"
+        "actingNotice": "Processing campaign {name}…",
+        "search": {
+          "label": "Search campaigns",
+          "placeholder": "Name, subject, text, segment or status",
+          "clear": "Clear the search",
+          "noMatches": "No campaigns hold those words."
+        }
       },
       "form": {
         "title": "New campaign (draft)",

@@ -260,7 +260,16 @@ describe('the list goes by cursor (T2.5)', () => {
     const cursor = encodeCursor({ t: '2026-12-01T00:00:00.000Z', i: 3 });
     const res = await get(`${CAMPAIGNS}?limit=10&cursor=${cursor}`);
     expect(res.json().items[0]).toMatchObject({ id: 9, status: 'DRAFT' });
-    expect(store.lastList.slice(3)).toEqual([3, 11]);
+    expect(store.lastList.slice(11)).toEqual([3, 11]);
+  });
+
+  it('hands the search and its language to the list, and refuses a search too long (FC 105 F2)', async () => {
+    await get(`${CAMPAIGNS}?q=borrador&lang=es-MX`);
+    expect(store.lastList[0]).toBe('%borrador%');
+    expect(store.lastList[7]).toEqual(['DRAFT']);
+    const long = await get(`${CAMPAIGNS}?q=${'a'.repeat(201)}`);
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('aaaa');
   });
 
   it.each([

@@ -3434,7 +3434,13 @@
         "working": "Procesando…",
         "launched": "Listo. La campaña {name} quedó en cola de envío (destinatarios: {count}).",
         "cancelled": "Listo. La campaña {name} quedó cancelada.",
-        "actingNotice": "Procesando la campaña {name}…"
+        "actingNotice": "Procesando la campaña {name}…",
+        "search": {
+          "label": "Buscar campañas",
+          "placeholder": "Nombre, asunto, texto, segmento o estado",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay campañas con esas palabras."
+        }
       },
       "form": {
         "title": "Nueva campaña (borrador)",

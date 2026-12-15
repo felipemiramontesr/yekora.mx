@@ -12,7 +12,7 @@
  */
 import { z } from 'zod';
 import { CRM_SEGMENTS } from './crmTypes';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 
 /** The life of a campaign (T1.2, T1.4). */
 const CAMPAIGN_STATUSES = [
@@ -57,7 +57,10 @@ export type Campaign = z.infer<typeof campaignSchema>;
 export const campaignPageSchema = cursorPage(campaignSchema);
 
 /** Query of `GET /v1/admin/campaigns`. */
-export const campaignQuerySchema = z.strictObject(cursorFields(100));
+export const campaignQuerySchema = z.strictObject({
+  ...cursorFields(100),
+  ...searchFields,
+});
 
 /** Who a campaign is for: a tag of the CRM, a segment, both or neither. */
 const target = {
