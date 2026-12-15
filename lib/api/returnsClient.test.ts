@@ -77,6 +77,15 @@ describe('client of the returns screens (FC 073 F0)', () => {
     expect(fetchImpl.mock.calls[1][0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED&cursor=abc'
     );
+    // FC 105 F2: the language goes only with words to look for.
+    await listReturns({ q: 'ana ruiz', lang: 'es-MX' }, fetchImpl);
+    await listReturns({ q: '', lang: 'es-MX' }, fetchImpl);
+    await listReturns({ q: 'ana' }, fetchImpl);
+    expect(fetchImpl.mock.calls.slice(2).map((call) => call[0])).toEqual([
+      'https://apiv1.yekora.mx/v1/admin/returns?q=ana+ruiz&lang=es-MX',
+      'https://apiv1.yekora.mx/v1/admin/returns',
+      'https://apiv1.yekora.mx/v1/admin/returns?q=ana',
+    ]);
     const [, init] = fetchImpl.mock.calls[0];
     expect(keyOf(init)).toBeUndefined();
     expect(init?.body).toBeUndefined();

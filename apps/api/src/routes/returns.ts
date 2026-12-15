@@ -49,6 +49,13 @@ import {
 } from '../services/returnsService';
 import { refuse, runOnce } from './catalogMutation';
 import { ORDER_NUMBER } from './orders';
+import { orderSearchOf } from '../services/orderReads';
+
+/** The order's search with the language of the screen, or null without words. */
+const withLang = <Search extends object>(
+  search: Search | null,
+  lang: 'es-MX' | 'en' | undefined
+) => (search === null ? null : { ...search, lang });
 
 /** Dependencies of the returns routes. */
 interface ReturnsDeps {
@@ -58,6 +65,8 @@ interface ReturnsDeps {
   now: () => Date;
   /** The processors whose secrets are configured; a return is refunded through the one that took the payment. */
   processors: Partial<Record<ProcessorCode, PaymentProcessorPort>>;
+  /** The key and pepper of the buyers' data, so the board finds a buyer kept encrypted (FC 105 F2), or null. */
+  secrets: { piiKey: Buffer; emailPepper: string } | null;
 }
 
 /** A refusal of the services as the answer of a mutation. */
@@ -149,12 +158,19 @@ export function registerReturnRoutes(
     if (reading.refused !== null) {
       return refuse(reply, ...reading.refused);
     }
-    return listReturns(deps.db, {
-      status: query.filters.status ?? null,
-      includeBlocked: reading.include,
-      limit: query.limit,
-      cursor: query.cursor,
-    });
+    return listReturns(
+      deps.db,
+      {
+        status: query.filters.status ?? null,
+        includeBlocked: reading.include,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      withLang(
+        orderSearchOf(query.filters.q, query.filters.lang, deps.secrets),
+        query.filters.lang
+      )
+    );
   });
 
   app.post('/v1/admin/returns/:id/prepare', async (request, reply) => {

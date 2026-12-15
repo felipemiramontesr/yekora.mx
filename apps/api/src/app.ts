@@ -360,7 +360,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // FC 086 F1: settle a late payment in review, as paid or with a refund for four eyes.
   registerAdminOrderRoutes(app, { db: deps.db, now });
   // FC 071 F1: returns and refunds, with the board and four eyes (returns:*).
-  registerReturnRoutes(app, { db: deps.db, now, processors });
+  registerReturnRoutes(app, {
+    db: deps.db,
+    now,
+    processors,
+    secrets: deps.config.payments.checkout,
+  });
   // FC 077 F2: the requests for invoices, from the account and from the staff.
   registerInvoiceRequestRoutes(app, {
     db: deps.db,

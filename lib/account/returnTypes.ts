@@ -7,7 +7,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 import { blockedAccessFields } from './retentionTypes';
 
 /** Why the buyer returns what they bought. */
@@ -77,6 +77,7 @@ export const returnListQuery = z.strictObject({
   status: z.enum(RETURN_STATUSES).optional(),
   ...blockedAccessFields,
   ...cursorFields(100),
+  ...searchFields,
 });
 
 /** What an operator sets when preparing: the amount to refund and whether the units go back. */

@@ -28,7 +28,10 @@ import { problem } from '../lib/problem';
 import { recordAudit } from './audit';
 import type { ProcessorCode } from './checkout';
 import type { Db, Transactional, TxQuery } from './db';
-import { pageOf } from '../lib/keyset';
+import { scanPage } from '../lib/encryptedScan';
+import { pageOf, pageOfScan } from '../lib/keyset';
+import { codesShowing } from '../lib/searchLabels';
+import { buyerHolds, type orderSearchOf } from './orderReads';
 import { notifyStockAlertsAfterRestock } from './engagement';
 import { lockOrderProducts, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
@@ -300,23 +303,110 @@ export async function requestReturn(
   return viewOf(tx, insertId);
 }
 
+/** The filter of the board: one stage or all, blocked orders or not, and the page. */
+interface ReturnFilter {
+  status: ReturnView['status'] | null;
+  /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
+  includeBlocked: boolean;
+  limit: number;
+  cursor: { t: string; i: number } | null;
+}
+
+/** What the board searches: the order's search (words, pattern, e-mail hash, key) and the language. */
+type ReturnSearch = NonNullable<ReturnType<typeof orderSearchOf>> & {
+  lang: 'es-MX' | 'en' | undefined;
+};
+
+/** A request of the board's search: its row, whether SQL found it, and its order's buyer, encrypted. */
+interface ReturnSearchRow extends ReturnRow {
+  sql_hit: number;
+  customer_name_enc: Buffer;
+  customer_email_enc: Buffer;
+}
+
+/** The sort key of a request. */
+const returnKeyOf = (row: ReturnRow) => ({
+  t: new Date(row.created_at).toISOString(),
+  i: Number(row.id),
+});
+
 /**
- * The board: every request, newest first, optionally of one stage, one page at a time.
+ * One page of the board's requests that hold the words (FC 105 F2, T1.4): what SQL reads (the
+ * order's number, the stage and the reason in words, the comment, the SKU of a line, the account's
+ * e-mail and name, a whole e-mail by its hash) and, batch by batch under the cap, the buyer's name
+ * and e-mail its order keeps encrypted.
+ *
+ * @param db - Database port.
+ * @param filter - The stage, the blocked orders and the page.
+ * @param search - What to look for.
+ * @returns The requests found, the cursor that goes on, and whether the cap cut the search.
+ */
+async function searchReturns(
+  db: Db,
+  filter: ReturnFilter,
+  search: ReturnSearch
+) {
+  const stages = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.stages
+  );
+  const reasons = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.reasons
+  );
+  const scan = await scanPage<ReturnSearchRow, { t: string; i: number }>(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query<ReturnSearchRow>(
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            stages,
+            reasons,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.emailHmac,
+            filter.status,
+            filter.status,
+            filter.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size,
+          ]
+        );
+      },
+      keyOf: returnKeyOf,
+      matches: (row) => Number(row.sql_hit) === 1 || buyerHolds(row, search),
+    },
+    filter.cursor,
+    filter.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, filter.limit, returnKeyOf);
+  return { items: await withLines(db, rows), ...rest };
+}
+
+/**
+ * The board: every request, newest first, optionally of one stage, one page at a time; with words,
+ * only the requests that hold them (FC 105 F2).
  *
  * @param db - Database port.
  * @param filter - The stage (null for all), the page size and where the previous page ended.
+ * @param search - What to look for, or null for every request.
  * @returns The requests of the page and the cursor of the next one.
  */
 export async function listReturns(
   db: Db,
-  filter: {
-    status: ReturnView['status'] | null;
-    /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
-    includeBlocked: boolean;
-    limit: number;
-    cursor: { t: string; i: number } | null;
-  }
+  filter: ReturnFilter,
+  search: ReturnSearch | null = null
 ) {
+  if (search !== null) return searchReturns(db, filter, search);
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
@@ -332,10 +422,7 @@ export async function listReturns(
       filter.limit + 1,
     ]
   );
-  const { rows: page, ...rest } = pageOf(rows, filter.limit, (row) => ({
-    t: new Date(row.created_at).toISOString(),
-    i: Number(row.id),
-  }));
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
 }
 

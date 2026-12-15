@@ -55,7 +55,7 @@ import {
   purgeEligibleOrders,
   setOrderLegalHold,
 } from './services/orderRetention';
-import { encryptPii } from './services/checkoutCrypto';
+import { decryptPii, encryptPii } from './services/checkoutCrypto';
 import {
   codeHash,
   decryptTotpSecret,
@@ -3073,6 +3073,38 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     expect(boardOneByOne.map((row) => row.id)).toEqual(
       board.items.map((row) => row.id)
     );
+    // FC 105 F2: the board finds the request by its order in lowercase, its reason in words, the
+    // SKU of its line and its buyer, whose name the order keeps encrypted (T1.4).
+    const [kept] = await db.query<{ customer_name_enc: Buffer }>(
+      'SELECT customer_name_enc FROM orders WHERE id = ?',
+      [order.id]
+    );
+    const buyerName = decryptPii(
+      payments.checkout?.piiKey as Buffer,
+      order.order_number,
+      'customer_name',
+      kept.customer_name_enc
+    );
+    const searched = async (q: string, lang?: 'es-MX' | 'en') => {
+      const search = orderSearchOf(q, lang, payments.checkout);
+      return (
+        await listReturns(
+          db,
+          { status: null, includeBlocked: false, limit: 50, cursor: null },
+          search === null ? null : { ...search, lang }
+        )
+      ).items.map((row) => row.id);
+    };
+    expect(await searched(order.order_number.toLowerCase())).toContain(
+      asked.id
+    );
+    expect(await searched('defectuoso', 'es-MX')).toContain(asked.id);
+    expect(await searched(item.sku)).toContain(asked.id);
+    expect(await searched(buyerName.split(' ')[0].toUpperCase())).toContain(
+      asked.id
+    );
+    expect(await searched('solicitada', 'en')).not.toContain(asked.id);
+    expect(await searched('zzz-nadie')).toEqual([]);
     const prepared = await db.transaction((tx) =>
       prepareReturn(
         tx,

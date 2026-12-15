@@ -66,6 +66,8 @@ const store = {
   refunded: 0 as number | null,
   inserted: [] as unknown[][],
   audit: [] as unknown[][],
+  /** The parameters of the last read of the board. */
+  board: [] as readonly unknown[],
   keys: new Map<string, Record<string, unknown>>(),
 };
 
@@ -163,7 +165,14 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   ['SELECT ri.return_id', () => [{ return_id: 5, sku: 'TENT', quantity: 1 }]],
-  ['SELECT r.id, o.order_number, r.status', () => [VIEW()]],
+  [
+    'SELECT r.id, o.order_number, r.status',
+    (p) => {
+      store.board = p;
+      // The board's search marks what SQL found (FC 105 F2).
+      return [{ ...VIEW(), sql_hit: 1 }];
+    },
+  ],
   ['SELECT COALESCE(SUM', () => [{ n: 0 }]],
   [
     'SELECT r.order_id, r.status',
@@ -399,6 +408,26 @@ describe('GET /v1/admin/returns', () => {
       hasMore: false,
       limit: 50,
     });
+  });
+
+  it('searches the board with the words and their language, and refuses a search too long without echoing it (FC 105 F2)', async () => {
+    const found = await send(
+      'GET',
+      '/v1/admin/returns?q=defectuoso&lang=es-MX',
+      {
+        who: 's',
+      }
+    );
+    expect(found.json()).toMatchObject({
+      items: [{ id: 5, orderNumber: NUMBER }],
+      truncated: false,
+    });
+    expect(store.board.slice(0, 3)).toEqual(['%defectuoso%', [''], ['DEFECT']]);
+    const long = await send('GET', `/v1/admin/returns?q=${'a'.repeat(201)}`, {
+      who: 's',
+    });
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('aaaa');
   });
 
   it('lists every stage without a filter and refuses one that does not exist', async () => {

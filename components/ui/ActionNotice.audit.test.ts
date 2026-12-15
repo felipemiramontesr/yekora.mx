@@ -73,9 +73,9 @@ const MUTATING: Record<string, Pinned> = {
   'components/account/OrderReturnRequest.tsx': NONE,
   'components/account/OrderReviewResolution.tsx': NONE,
   'components/account/ReturnsConsole.tsx': {
-    output: 2,
+    output: 3,
     alert: 0,
-    why: 'the read of the queue and its failure',
+    why: 'the read of the queue, its failure, and a search that found nothing',
   },
   'components/account/ShippingAdminConsole.tsx': READ,
   // F2: catalog, CRM, campaigns, retention, moderation and the buyer's account

@@ -14,6 +14,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
+import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -30,7 +31,7 @@ const REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
 /** What loading the board gave. */
 type Load =
   | { kind: 'loading' }
-  | { kind: 'ready'; nextCursor: string | null }
+  | { kind: 'ready'; nextCursor: string | null; truncated: boolean }
   | { kind: 'failed'; reason: ReturnsFailure };
 
 /** An amount in pesos as typed: digits with up to two decimals. */
@@ -513,19 +514,29 @@ export function ReturnsConsole({
   const [items, setItems] = useState<ReturnView[]>([]);
   // A counter request just created asks the board to be read again.
   const [reload, setReload] = useState(0);
+  // A new page keeps the one shown, dimmed, until it arrives (FC 105 F2).
+  const [busy, setBusy] = useState(true);
+  const { search, query } = useServerSearch(texts.search, stack.reset);
   const { cursor } = stack;
 
   useEffect(() => {
     let current = true;
-    setLoad({ kind: 'loading' });
+    setBusy(true);
     void listReturns({
       status: stage === '' ? undefined : stage,
+      q: query,
+      lang: locale,
       cursor,
     }).then((result) => {
       if (!current) return;
+      setBusy(false);
       if (result.ok) {
         setItems(result.data.items);
-        setLoad({ kind: 'ready', nextCursor: result.data.nextCursor });
+        setLoad({
+          kind: 'ready',
+          nextCursor: result.data.nextCursor,
+          truncated: result.data.truncated === true,
+        });
       } else {
         setLoad({ kind: 'failed', reason: result.reason });
       }
@@ -533,7 +544,7 @@ export function ReturnsConsole({
     return () => {
       current = false;
     };
-  }, [stage, cursor, reload]);
+  }, [stage, query, locale, cursor, reload]);
 
   /** Shows a request as the API answered it after a step. */
   function replace(next: ReturnView) {
@@ -589,10 +600,19 @@ export function ReturnsConsole({
           {failureText(texts, load.reason)}
         </output>
       )}
-      {load.kind === 'ready' && items.length === 0 && <p>{texts.empty}</p>}
-      {load.kind === 'ready' && items.length > 0 && (
+      <SearchBox search={search} />
+      {load.kind === 'ready' && items.length === 0 && query === '' && (
+        <p>{texts.empty}</p>
+      )}
+      {load.kind === 'ready' && items.length === 0 && query !== '' && (
+        <output className="block text-petroleo/80">{search.noMatches}</output>
+      )}
+      {load.kind === 'ready' && (
         <>
-          <ul className="flex flex-col gap-4">
+          <ul
+            aria-busy={busy}
+            className={`flex flex-col gap-4${busy ? ' opacity-60' : ''}`}
+          >
             {items.map((item) => (
               <ReturnCard
                 key={item.id}
@@ -608,6 +628,7 @@ export function ReturnsConsole({
             texts={pager}
             stack={stack}
             nextCursor={load.nextCursor}
+            truncated={load.truncated}
           />
         </>
       )}

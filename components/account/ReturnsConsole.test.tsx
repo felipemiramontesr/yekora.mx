@@ -162,6 +162,8 @@ describe('board of returns (FC 073 F1)', () => {
     await open([request()]);
     expect(api.list).toHaveBeenLastCalledWith({
       status: undefined,
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
     api.list.mockResolvedValue(page([]));
@@ -171,6 +173,8 @@ describe('board of returns (FC 073 F1)', () => {
     await screen.findByText(t.empty);
     expect(api.list).toHaveBeenLastCalledWith({
       status: 'PREPARED',
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
     api.list.mockResolvedValue(page([request()]));
@@ -180,8 +184,39 @@ describe('board of returns (FC 073 F1)', () => {
     await screen.findByText('Pedido YEK-2026-AAAA0001');
     expect(api.list).toHaveBeenLastCalledWith({
       status: undefined,
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
+  });
+
+  it('searches the board on the server, says when nothing holds the words, and offers to keep searching past the cap (FC 105 F2, T2.3)', async () => {
+    await open([request()]);
+    api.list.mockResolvedValue({
+      ok: true as const,
+      data: {
+        items: [],
+        nextCursor: 'more',
+        hasMore: true,
+        limit: 50,
+        truncated: true,
+      },
+    });
+    fireEvent.change(screen.getByLabelText(t.search.label), {
+      target: { value: ' Ana Ruiz ' },
+    });
+    expect(await screen.findByText(t.search.noMatches)).toBeTruthy();
+    expect(api.list).toHaveBeenLastCalledWith({
+      status: undefined,
+      q: 'Ana Ruiz',
+      lang: 'es-MX',
+      cursor: undefined,
+    });
+    expect(screen.queryByText(t.empty)).toBeNull();
+    expect(screen.getByText(PAGER.partial)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: PAGER.keepSearching })
+    ).toBeTruthy();
   });
 
   it('offers a step only to whoever holds its permission, by stage (T1.2a, T1.2b)', async () => {
@@ -386,6 +421,8 @@ describe('board of returns (FC 073 F1)', () => {
     await screen.findByText(fill(PAGER.pageNumber, { page: 2 }));
     expect(api.list).toHaveBeenLastCalledWith({
       status: undefined,
+      q: '',
+      lang: 'es-MX',
       cursor: 'second',
     });
     expect(screen.queryByText(/Solicitudes en esta vista/)).toBeNull();
@@ -396,6 +433,8 @@ describe('board of returns (FC 073 F1)', () => {
     await screen.findByText(fill(PAGER.pageNumber, { page: 1 }));
     expect(api.list).toHaveBeenLastCalledWith({
       status: 'REQUESTED',
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
   });

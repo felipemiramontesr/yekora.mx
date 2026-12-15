@@ -2299,7 +2299,13 @@
       "preparing": "Preparing the refund of order {number}…",
       "confirming": "Confirming the refund of order {number}…",
       "counterCreating": "Creating the return request of order {number}…",
-      "dismiss": "Close notice"
+      "dismiss": "Close notice",
+      "search": {
+        "label": "Search returns",
+        "placeholder": "Order, SKU, reason, stage, buyer or e-mail",
+        "clear": "Clear the search",
+        "noMatches": "No returns hold those words."
+      }
     },
     "returnRequest": {
       "open": "Request a return",

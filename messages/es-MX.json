@@ -2299,7 +2299,13 @@
       "preparing": "Preparando el reembolso del pedido {number}…",
       "confirming": "Confirmando el reembolso del pedido {number}…",
       "counterCreating": "Creando la solicitud de devolución del pedido {number}…",
-      "dismiss": "Cerrar aviso"
+      "dismiss": "Cerrar aviso",
+      "search": {
+        "label": "Buscar devoluciones",
+        "placeholder": "Pedido, SKU, motivo, etapa, comprador o correo",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay devoluciones con esas palabras."
+      }
     },
     "returnRequest": {
       "open": "Solicitar devolución",

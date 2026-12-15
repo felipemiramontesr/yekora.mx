@@ -2624,6 +2624,8 @@ describe('returns in the area (FC 073)', () => {
     expect(listReturns).toHaveBeenCalledWith({
       status: undefined,
       cursor: undefined,
+      q: '',
+      lang: 'es-MX',
     });
   });
 

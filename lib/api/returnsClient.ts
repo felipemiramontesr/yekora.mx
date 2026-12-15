@@ -115,19 +115,26 @@ export function requestReturn(
 /**
  * The board: one page of requests, newest first, every stage or just one.
  *
- * @param filter - One stage to show (or none for all) and where the previous page ended.
+ * @param filter - One stage to show (or none for all), what was searched (FC 105 F2; the language
+ *   goes only with words) and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The requests and the cursor of the next page, or why there are none.
  */
 export function listReturns(
   filter: {
     status?: z.infer<typeof returnSchema>['status'];
+    q?: string;
+    lang?: string;
     cursor?: string;
   },
   fetchImpl: typeof fetch = fetch
 ) {
   const params = new URLSearchParams();
   if (filter.status !== undefined) params.set('status', filter.status);
+  if (filter.q) {
+    params.set('q', filter.q);
+    if (filter.lang !== undefined) params.set('lang', filter.lang);
+  }
   if (filter.cursor !== undefined) params.set('cursor', filter.cursor);
   const text = params.toString();
   const search = text === '' ? '' : `?${text}`;

@@ -135,13 +135,20 @@ const keyOf = (row: OrderRow) => ({
 
 /**
  * Whether the buyer an order names holds the words: its name or e-mail, decrypted in memory and
- * never kept (T1.4). A value that does not decrypt holds nothing.
+ * never kept (T1.4). A value that does not decrypt holds nothing. The returns board reads the
+ * buyer of a request's order the same way (FC 105 F2).
  *
- * @param row - The order, with its encrypted name and e-mail.
+ * @param row - The order's number and its encrypted name and e-mail.
  * @param search - The words and the key.
  * @returns True when the name or e-mail holds the words.
  */
-function buyerHolds(row: SearchRow, search: OrderSearch): boolean {
+export function buyerHolds(
+  row: Pick<
+    SearchRow,
+    'order_number' | 'customer_name_enc' | 'customer_email_enc'
+  >,
+  search: Pick<OrderSearch, 'text' | 'piiKey'>
+): boolean {
   const key = search.piiKey;
   if (key === null) return false;
   const wanted = fold(search.text);
