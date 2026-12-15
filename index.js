@@ -106127,6 +106127,22 @@ function permissionGuard(deps) {
 // src/routes/account.ts
 var import_node_crypto8 = require("node:crypto");
 
+// src/lib/likePattern.ts
+var SEARCH_MAX = 200;
+var searchParam = external_exports.string().max(SEARCH_MAX).optional();
+var LIKE_SPECIAL = /[\\%_]/g;
+function likeContains(text4) {
+  const escaped = text4.replaceAll(LIKE_SPECIAL, String.raw`\$&`);
+  return `%${escaped}%`;
+}
+function judgeSearch(raw) {
+  const parsed = searchParam.safeParse(raw);
+  if (!parsed.success) return { code: "REFUSE_INVALID_QUERY_PARAMS" };
+  const text4 = parsed.data?.trim() ?? "";
+  if (text4 === "") return { code: "QUERY_UNFILTERED_KEYSET" };
+  return { code: "QUERY_FILTERED_KEYSET", text: text4, pattern: likeContains(text4) };
+}
+
 // src/lib/engagementGates.ts
 var MAX_WISHLIST_ITEMS = 100;
 var MAX_STOCK_ALERTS = 50;
@@ -106384,15 +106400,16 @@ async function recordManualMovement(tx, request2, actor) {
     stockAfter
   };
 }
-var LIKE_SPECIAL = /[\\%_]/g;
-var ESCAPED = String.raw`\$&`;
-var contains = (text4) => text4 === void 0 ? null : `%${text4.replace(LIKE_SPECIAL, ESCAPED)}%`;
+function contains(text4) {
+  const verdict = judgeSearch(text4);
+  return verdict.code === "QUERY_FILTERED_KEYSET" ? verdict.pattern : null;
+}
 async function listStock(db, query) {
   const like = contains(query.q);
   const name2 = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? OR p.name_es LIKE ? OR p.name_en LIKE ?) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       like,
       like,
@@ -136144,7 +136161,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "87283ffd62c6a2b5e633f3f42375a5d155fdc206" : void 0;
+var sha = true ? "9ff3c8b7ef7c078b0efdb46b5f9fe6017ee157fd" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
