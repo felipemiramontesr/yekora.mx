@@ -100385,6 +100385,7 @@ var crmTagSchema = external_exports.object({
 var crmTagPageSchema = cursorPage(crmTagSchema);
 var crmTagQuerySchema = external_exports.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   activeOnly: external_exports.enum(["true", "false"]).optional()
 });
 var tagName = external_exports.string().trim().min(2).max(64);
@@ -100428,7 +100429,8 @@ var crmCustomerQuerySchema = external_exports.strictObject({
   tagSlug: external_exports.string().regex(CRM_TAG_SLUG_PATTERN).optional(),
   marketingOptIn: external_exports.enum(["true", "false"]).optional(),
   /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
-  search: external_exports.string().trim().min(1).max(100).optional()
+  search: external_exports.string().trim().min(1).max(100).optional(),
+  ...searchFields
 });
 var crmNoteSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -104682,9 +104684,6 @@ var en_default2 = {
         tags: "Tags"
       },
       filters: {
-        searchLabel: "Search customer",
-        searchDescription: "Filter by the start of the customer's name or e-mail address.",
-        searchExample: "Ana or customer@example.com",
         tagLabel: "Tag",
         allTags: "All tags",
         optInLabel: "Marketing consent",
@@ -104705,7 +104704,13 @@ var en_default2 = {
         tags: "Tags",
         open: "View profile",
         empty: "No customers match this filter.",
-        loading: "Loading customers\u2026"
+        loading: "Loading customers\u2026",
+        search: {
+          label: "Search customers",
+          placeholder: "Name, e-mail, tag, segment or consent",
+          clear: "Clear the search",
+          noMatches: "No customers hold those words."
+        }
       },
       segments: {
         VIP: "VIP",
@@ -104769,7 +104774,13 @@ var en_default2 = {
         created: "Done. Tag {name} was created.",
         deactivated: "Done. Tag {name} was deactivated.",
         activated: "Done. Tag {name} is active.",
-        savingNotice: "Saving tag {name}\u2026"
+        savingNotice: "Saving tag {name}\u2026",
+        search: {
+          label: "Search tags",
+          placeholder: "Name, slug, description or state",
+          clear: "Clear the search",
+          noMatches: "No tags hold those words."
+        }
       },
       errors: {
         CUSTOMER_NOT_FOUND: "We could not find that customer profile.",
@@ -108719,9 +108730,6 @@ var es_MX_default = {
         tags: "Etiquetas"
       },
       filters: {
-        searchLabel: "Buscar cliente",
-        searchDescription: "Filtra por el inicio del nombre o correo electr\xF3nico del cliente.",
-        searchExample: "Ana o cliente@ejemplo.mx",
         tagLabel: "Etiqueta",
         allTags: "Todas las etiquetas",
         optInLabel: "Consentimiento de correo",
@@ -108742,7 +108750,13 @@ var es_MX_default = {
         tags: "Etiquetas",
         open: "Ver ficha",
         empty: "No hay clientes que coincidan con el filtro.",
-        loading: "Cargando clientes\u2026"
+        loading: "Cargando clientes\u2026",
+        search: {
+          label: "Buscar clientes",
+          placeholder: "Nombre, correo, etiqueta, segmento o consentimiento",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay clientes con esas palabras."
+        }
       },
       segments: {
         VIP: "VIP",
@@ -108806,7 +108820,13 @@ var es_MX_default = {
         created: "Listo. La etiqueta {name} qued\xF3 creada.",
         deactivated: "Listo. La etiqueta {name} qued\xF3 desactivada.",
         activated: "Listo. La etiqueta {name} qued\xF3 activa.",
-        savingNotice: "Guardando la etiqueta {name}\u2026"
+        savingNotice: "Guardando la etiqueta {name}\u2026",
+        search: {
+          label: "Buscar etiquetas",
+          placeholder: "Nombre, clave, descripci\xF3n o estado",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay etiquetas con esas palabras."
+        }
       },
       errors: {
         CUSTOMER_NOT_FOUND: "No encontramos la ficha de ese cliente.",
@@ -124304,8 +124324,20 @@ async function listCustomers(db, query) {
   const tag = query.tagSlug ?? null;
   const optIn = query.marketingOptIn === void 0 ? null : Number(query.marketingOptIn);
   const prefix = query.search === void 0 ? null : likePrefix(query.search);
+  const consent = labelledSearchOf(query.q, query.lang, (words) => ({
+    "1": words.account.crm.optInStatus.yes,
+    "0": words.account.crm.optInStatus.no
+  }));
+  const segmentSearch = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.crm.segments
+  );
+  const like = consent?.pattern ?? null;
+  const optIns = consent?.codes ?? [""];
+  const segments = segmentSearch === null || segmentSearch.codes[0] === "" ? null : segmentSearch.codes;
   const rows = await db.query(
-    `SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?))) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     [
       tag,
       tag,
@@ -124314,6 +124346,15 @@ async function listCustomers(db, query) {
       prefix,
       prefix,
       prefix,
+      like,
+      like,
+      like,
+      optIns,
+      like,
+      segments === null ? 0 : 1,
+      VIP_LTV_MXN_CENTS,
+      VIP_ORDER_COUNT,
+      segments ?? [""],
       at,
       at,
       at,
@@ -124446,11 +124487,28 @@ var termsOfTag = (tag) => ({
   isActive: tag.isActive
 });
 async function listTags(db, query) {
+  const found = labelledSearchOf(query.q, query.lang, (words) => ({
+    "1": words.account.crm.tags.active,
+    "0": words.account.crm.tags.inactive
+  }));
+  const like = found?.pattern ?? null;
   const name2 = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?",
-    [query.activeOnly ? 1 : 0, name2, name2, name2, id, query.limit + 1]
+    String.raw`SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name LIKE ? ESCAPE '\\' OR CONVERT(slug USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?`,
+    [
+      query.activeOnly ? 1 : 0,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [""],
+      name2,
+      name2,
+      name2,
+      id,
+      query.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
     k: row5.name,
@@ -125082,11 +125140,13 @@ function registerAdminCrmRoutes(app, deps) {
       cursor: customerCursorSchema
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
-    const { tagSlug, marketingOptIn, search } = query.filters;
+    const { tagSlug, marketingOptIn, search, q, lang } = query.filters;
     return listCustomers(deps.db, {
       tagSlug,
       marketingOptIn: marketingOptIn === void 0 ? void 0 : marketingOptIn === "true",
       search,
+      q,
+      lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -125146,6 +125206,8 @@ function registerAdminCrmRoutes(app, deps) {
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     return listTags(deps.db, {
       activeOnly: query.filters.activeOnly === "true",
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -144543,7 +144605,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "337e4f0a69befcd48d727b797e046469ea878bef" : void 0;
+var sha = true ? "c4ab145407cf99755778b62f9594ba839124555d" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
