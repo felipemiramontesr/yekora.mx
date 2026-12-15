@@ -100503,7 +100503,10 @@ var campaignSchema = external_exports.object({
   launchedAt: external_exports.string().nullable()
 });
 var campaignPageSchema = cursorPage(campaignSchema);
-var campaignQuerySchema = external_exports.strictObject(cursorFields(100));
+var campaignQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  ...searchFields
+});
 var target = {
   targetTagId: external_exports.number().int().positive().nullable().optional(),
   targetSegment: external_exports.enum(CRM_SEGMENTS).nullable().optional()
@@ -104920,7 +104923,13 @@ var en_default2 = {
         working: "Working\u2026",
         launched: "Done. Campaign {name} is queued for sending (recipients: {count}).",
         cancelled: "Done. Campaign {name} was cancelled.",
-        actingNotice: "Processing campaign {name}\u2026"
+        actingNotice: "Processing campaign {name}\u2026",
+        search: {
+          label: "Search campaigns",
+          placeholder: "Name, subject, text, segment or status",
+          clear: "Clear the search",
+          noMatches: "No campaigns hold those words."
+        }
       },
       form: {
         title: "New campaign (draft)",
@@ -108966,7 +108975,13 @@ var es_MX_default = {
         working: "Procesando\u2026",
         launched: "Listo. La campa\xF1a {name} qued\xF3 en cola de env\xEDo (destinatarios: {count}).",
         cancelled: "Listo. La campa\xF1a {name} qued\xF3 cancelada.",
-        actingNotice: "Procesando la campa\xF1a {name}\u2026"
+        actingNotice: "Procesando la campa\xF1a {name}\u2026",
+        search: {
+          label: "Buscar campa\xF1as",
+          placeholder: "Nombre, asunto, texto, segmento o estado",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay campa\xF1as con esas palabras."
+        }
       },
       form: {
         title: "Nueva campa\xF1a (borrador)",
@@ -124645,11 +124660,36 @@ async function readCampaign(db, id) {
   return row5;
 }
 async function listCampaigns(db, query) {
+  const statuses = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.campaigns.statuses
+  );
+  const segments = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.crm.segments
+  );
+  const like = statuses?.pattern ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-    [at, at, at, id, query.limit + 1]
+    String.raw`SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR name LIKE ? ESCAPE '\\' OR subject_es LIKE ? ESCAPE '\\' OR subject_en LIKE ? ESCAPE '\\' OR body_es LIKE ? ESCAPE '\\' OR body_en LIKE ? ESCAPE '\\' OR target_segment IN (?) OR status IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [
+      like,
+      like,
+      like,
+      like,
+      like,
+      like,
+      segments?.codes ?? [""],
+      statuses?.codes ?? [""],
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
     t: iso8(row5.created_at),
@@ -125024,6 +125064,8 @@ function registerAdminCampaignRoutes(app, deps) {
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     return listCampaigns(deps.db, {
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -144605,7 +144647,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c4ab145407cf99755778b62f9594ba839124555d" : void 0;
+var sha = true ? "d0ba24f80bcc4394e817e67eef90076a979f43bf" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {

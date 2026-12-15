@@ -3,7 +3,7 @@
   "version": "0.8.6",
   "private": true,
   "type": "commonjs",
-  "description": "YEKORA API release c4ab145407cf99755778b62f9594ba839124555d, built by CI. Do not edit: the next deploy replaces it.",
+  "description": "YEKORA API release d0ba24f80bcc4394e817e67eef90076a979f43bf, built by CI. Do not edit: the next deploy replaces it.",
   "engines": {
     "node": ">=24.0.0"
   },
