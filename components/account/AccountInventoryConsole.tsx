@@ -26,7 +26,7 @@ import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { ListState, useListPage } from './consoleParts';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useServerSearch } from '../ui/DataTable';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
 
@@ -322,17 +322,17 @@ function StockTab({
   canWrite: boolean;
   onLedger: (sku: string) => void;
 }>) {
-  const { texts, locale, exampleLabel } = words;
-  const base = useId();
-  const [filters, setFilters] = useState({ q: '', lowStockOnly: false });
+  const { texts, locale } = words;
+  const [filters, setFilters] = useState({ lowStockOnly: false });
   const [chosen, setChosen] = useState<StockRow | null>(null);
   const [note, setNote] = useState<NoticeState>(null);
   const stack = useCursorStack();
+  const { search, query } = useServerSearch(texts.summary.search, stack.reset);
   const list = useListPage<StockRow, InventoryFailure>(
-    (cursor) => listStock({ ...filters, cursor }),
+    (cursor) => listStock({ ...filters, q: query, lang: locale, cursor }),
     stack,
     refusalsOf(texts),
-    JSON.stringify(filters)
+    JSON.stringify([filters, query])
   );
 
   function show(next: typeof filters) {
@@ -346,10 +346,7 @@ function StockTab({
   function apply(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    show({
-      q: (data.get('q') as string).trim(),
-      lowStockOnly: data.has('low'),
-    });
+    show({ lowStockOnly: data.has('low') });
   }
 
   if (chosen) {
@@ -378,24 +375,6 @@ function StockTab({
         />
       )}
       <form onSubmit={apply} className="flex max-w-md flex-col gap-3">
-        <Field
-          id={`${base}-q`}
-          label={texts.filters.searchLabel}
-          description={texts.filters.searchDescription}
-          example={texts.filters.searchExample}
-          exampleLabel={exampleLabel}
-        >
-          {(control) => (
-            <input
-              {...control}
-              name="q"
-              type="search"
-              defaultValue={filters.q}
-              maxLength={200}
-              className={FIELD}
-            />
-          )}
-        </Field>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -407,19 +386,17 @@ function StockTab({
         </label>
         <FilterButtons
           texts={texts}
-          onClear={() => show({ q: '', lowStockOnly: false })}
+          onClear={() => show({ lowStockOnly: false })}
         />
       </form>
-      <ListState
-        loading={words.loading}
-        empty={texts.summary.empty}
-        error={list.error}
-        page={list.page}
-      />
-      {list.page && list.page.items.length > 0 && (
+      <ListState loading={words.loading} error={list.error} page={list.page} />
+      {list.page && (
         <DataTable
           stackBelow="lg"
           caption={texts.summary.caption}
+          search={search}
+          busy={list.busy}
+          empty={<p>{texts.summary.empty}</p>}
           columns={(
             [
               'sku',
@@ -469,6 +446,7 @@ function StockTab({
         texts={words.pager}
         stack={stack}
         nextCursor={list.page?.nextCursor ?? null}
+        truncated={list.page?.truncated}
       />
     </section>
   );
@@ -502,16 +480,19 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
     type: '',
   });
   const stack = useCursorStack();
+  const { search, query } = useServerSearch(texts.kardex.search, stack.reset);
   const list = useListPage<MovementRow, InventoryFailure>(
     (cursor) =>
       listMovements({
         sku: filters.sku,
         movementType: (filters.type || undefined) as MovementType | undefined,
+        q: query,
+        lang: locale,
         cursor,
       }),
     stack,
     refusalsOf(texts),
-    JSON.stringify(filters)
+    JSON.stringify([filters, query])
   );
 
   function show(next: typeof filters) {
@@ -584,16 +565,14 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
           onClear={() => show({ sku: '', type: '' })}
         />
       </form>
-      <ListState
-        loading={words.loading}
-        empty={texts.kardex.empty}
-        error={list.error}
-        page={list.page}
-      />
-      {list.page && list.page.items.length > 0 && (
+      <ListState loading={words.loading} error={list.error} page={list.page} />
+      {list.page && (
         <DataTable
           stackBelow="lg"
           caption={texts.kardex.caption}
+          search={search}
+          busy={list.busy}
+          empty={<p>{texts.kardex.empty}</p>}
           columns={(
             [
               'date',
@@ -625,6 +604,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
         texts={words.pager}
         stack={stack}
         nextCursor={list.page?.nextCursor ?? null}
+        truncated={list.page?.truncated}
       />
     </section>
   );

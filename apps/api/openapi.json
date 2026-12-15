@@ -25134,6 +25134,15 @@
             }
           },
           {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["es-MX", "en"]
+            }
+          },
+          {
             "name": "lowStockOnly",
             "in": "query",
             "required": false,
@@ -25390,6 +25399,24 @@
                 "ORDER_REFUND_RESTOCK",
                 "RETURN_RESTOCK"
               ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["es-MX", "en"]
             }
           }
         ],
@@ -35436,6 +35463,24 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["es-MX", "en"]
             }
           }
         ],

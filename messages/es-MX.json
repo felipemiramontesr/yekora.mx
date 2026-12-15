@@ -1488,7 +1488,13 @@
         "savingNotice": "Guardando el producto {sku}…",
         "creatingNotice": "Creando el producto {sku}…",
         "retiredDone": "Listo. El producto {sku} quedó retirado; deja de verse al publicar.",
-        "reactivatedDone": "Listo. El producto {sku} quedó activo; se verá al publicar."
+        "reactivatedDone": "Listo. El producto {sku} quedó activo; se verá al publicar.",
+        "search": {
+          "label": "Buscar productos",
+          "placeholder": "SKU, nombre, disciplina o estado",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay productos con esas palabras."
+        }
       },
       "media": {
         "title": "Galería de {name}",
@@ -2981,9 +2987,6 @@
         "kardex": "Kardex"
       },
       "filters": {
-        "searchLabel": "Buscar producto o SKU",
-        "searchDescription": "Filtra por código SKU o nombre del producto.",
-        "searchExample": "YEK-MOCH-01",
         "lowStockOnly": "Solo stock bajo (menos de 5 disponibles)",
         "skuLabel": "Filtrar por SKU",
         "skuDescription": "Escribe el SKU exacto para ver solo su historial.",
@@ -3010,7 +3013,13 @@
         "okBadge": "Disponible",
         "retired": "Retirado",
         "viewKardex": "Ver Kardex",
-        "recordMovement": "Registrar movimiento"
+        "recordMovement": "Registrar movimiento",
+        "search": {
+          "label": "Buscar existencias",
+          "placeholder": "SKU, producto o estado (agotado, stock bajo…)",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay productos con esas palabras."
+        }
       },
       "kardex": {
         "caption": "Historial inmutable de movimientos de inventario",
@@ -3023,7 +3032,13 @@
         "reason": "Motivo",
         "reference": "Referencia",
         "openOrder": "Pedido {orderNumber}",
-        "returnRef": "Devolución #{id}"
+        "returnRef": "Devolución #{id}",
+        "search": {
+          "label": "Buscar movimientos",
+          "placeholder": "SKU, producto, tipo, motivo o pedido",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay movimientos con esas palabras."
+        }
       },
       "types": {
         "INITIAL_STOCK": "Inventario inicial",

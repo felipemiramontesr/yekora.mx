@@ -146,27 +146,53 @@ describe('«Existencias»', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('filters, clears, and says when nothing matches', async () => {
+  it('searches on the server, filters the low ones, clears, and says when nothing matches (FC 105 F2)', async () => {
     show();
     await screen.findByText('YEK-MOCH-01');
     api.listStock.mockResolvedValue(page([]));
-    type(t.filters.searchLabel, ' moch ');
-    fireEvent.click(screen.getByLabelText(t.filters.lowStockOnly));
-    press(t.filters.apply);
-    await screen.findByText(t.summary.empty);
-    expect(api.listStock).toHaveBeenLastCalledWith({
-      q: 'moch',
-      lowStockOnly: true,
-      cursor: undefined,
-    });
-    press(t.filters.clear);
+    type(t.summary.search.label, ' moch ');
     await waitFor(() =>
       expect(api.listStock).toHaveBeenLastCalledWith({
-        q: '',
         lowStockOnly: false,
+        q: 'moch',
+        lang: 'es-MX',
         cursor: undefined,
       })
     );
+    await screen.findByText(t.summary.search.noMatches);
+    fireEvent.click(screen.getByLabelText(t.filters.lowStockOnly));
+    press(t.filters.apply);
+    await waitFor(() =>
+      expect(api.listStock).toHaveBeenLastCalledWith({
+        lowStockOnly: true,
+        q: 'moch',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    press(t.filters.clear);
+    await waitFor(() =>
+      expect(api.listStock).toHaveBeenLastCalledWith({
+        lowStockOnly: false,
+        q: 'moch',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    press(t.summary.search.clear);
+    await waitFor(() =>
+      expect(api.listStock).toHaveBeenLastCalledWith({
+        lowStockOnly: false,
+        q: '',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    await screen.findByText(t.summary.empty);
+    // The box stays with an empty list, so the search can be typed again.
+    expect(
+      screen.getByRole('searchbox', { name: t.summary.search.label })
+    ).toBeTruthy();
   });
 
   it('walks forward and back by cursor, and returns to the first page when it expires', async () => {
@@ -216,6 +242,8 @@ describe('«Existencias»', () => {
     expect(api.listMovements).toHaveBeenCalledWith({
       sku: 'YEK-MOCH-01',
       movementType: undefined,
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
     expect(
@@ -288,6 +316,8 @@ describe('«Kardex»', () => {
     expect(api.listMovements).toHaveBeenLastCalledWith({
       sku: 'YEK-MOCH-01',
       movementType: 'POS_SALE',
+      q: '',
+      lang: 'es-MX',
       cursor: undefined,
     });
     press(t.filters.clear);
@@ -295,8 +325,24 @@ describe('«Kardex»', () => {
       expect(api.listMovements).toHaveBeenLastCalledWith({
         sku: '',
         movementType: undefined,
+        q: '',
+        lang: 'es-MX',
         cursor: undefined,
       })
+    );
+  });
+
+  it('searches the ledger on the server in the language of the screen (FC 105 F2)', async () => {
+    await openLedger();
+    type(t.kardex.search.label, 'merma');
+    await waitFor(() =>
+      expect(api.listMovements).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          q: 'merma',
+          lang: 'es-MX',
+          cursor: undefined,
+        })
+      )
     );
   });
 
@@ -444,7 +490,7 @@ describe('an answer that arrives late', () => {
       })
     );
     show();
-    type(t.filters.searchLabel, 'nueva');
+    fireEvent.click(screen.getByLabelText(t.filters.lowStockOnly));
     api.listStock.mockResolvedValue(page([row({ sku: 'NEW-1' })]));
     press(t.filters.apply);
     await screen.findByText('NEW-1');

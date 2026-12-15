@@ -391,21 +391,22 @@ function ScrollRegion({
 export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
   const { search, empty } = props;
   const words = search?.value.trim() ?? '';
-  // A list with nothing in it at all says so; there is nothing to search yet.
-  if (props.rows.length === 0 && words === '' && empty !== undefined) {
-    return <>{empty}</>;
-  }
+  // A list with nothing in it at all says so. A whole list has nothing to search yet; a list
+  // searched by the API keeps its box, so clearing a search never takes the box from under the
+  // person while the full list comes back.
+  const nothing =
+    props.rows.length === 0 && words === '' && empty !== undefined;
+  if (nothing && search?.mode !== 'server') return <>{empty}</>;
   const rows =
     search?.mode === 'local' && words !== ''
       ? matchingRows(props.rows, words)
       : props.rows;
   const found = rows.some((row) => !('group' in row));
-  const table =
-    found || words === '' ? (
-      <TableBody {...props} rows={rows} />
-    ) : (
-      <output className="block text-petroleo/80">{search?.noMatches}</output>
-    );
+  let table: ReactNode = (
+    <output className="block text-petroleo/80">{search?.noMatches}</output>
+  );
+  if (nothing) table = empty;
+  else if (found || words === '') table = <TableBody {...props} rows={rows} />;
   if (search === undefined) return table;
   return (
     <div className="flex w-full flex-col gap-3">

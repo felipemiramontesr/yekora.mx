@@ -80,6 +80,7 @@ export function registerAdminInventoryRoutes(
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     return listStock(deps.db, {
       q: query.filters.q,
+      lang: query.filters.lang,
       lowStockOnly: query.filters.lowStockOnly === 'true',
       limit: query.limit,
       cursor: query.cursor,
@@ -98,6 +99,8 @@ export function registerAdminInventoryRoutes(
       productId: query.filters.productId,
       sku: query.filters.sku,
       movementType: query.filters.movementType,
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor,
     });

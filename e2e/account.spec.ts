@@ -475,7 +475,9 @@ test('with a session, switching language never shows the sign-in form nor the vi
       .getByRole('link', { name: from })
       .click();
     await expect(page).toHaveURL(to);
-    await expect(page.getByText(greeting)).toBeVisible();
+    // Two chained 900 ms session reads plus a cold page under three parallel
+    // browsers can pass 5 s; the promise under test is the frames, not the clock.
+    await expect(page.getByText(greeting)).toBeVisible({ timeout: 15_000 });
     const watched = await page.evaluate(() => ({
       seen: JSON.parse(sessionStorage.getItem('__seen') ?? '[]') as string[],
       frames: Number(sessionStorage.getItem('__frames')),

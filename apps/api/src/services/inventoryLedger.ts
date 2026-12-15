@@ -22,6 +22,7 @@ import {
 } from '../../../../lib/account/inventoryTypes';
 import { pageOf } from '../lib/keyset';
 import { judgeSearch } from '../lib/likePattern';
+import { codesShowing } from '../lib/searchLabels';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
 import { notifyStockAlertsIfRestocked } from './engagement';
@@ -215,13 +216,30 @@ export async function recordManualMovement(
 }
 
 /**
- * The `LIKE` pattern of a search of the stock (FC 105 T1.1), or null when there is nothing to look
- * for: the shared gate of every paginated list, so a blank search reads the whole list.
+ * Reads the search of a list of the inventory (FC 105 T1.1): its pattern and the codes of the
+ * translated words a row shows (a state of the stock, a kind of movement) that hold it, or null
+ * when there is nothing to look for, so a blank search reads the whole list.
+ *
+ * @param q - `q` of the query.
+ * @param lang - `lang` of the query.
+ * @param labelsOf - The words of the codes the list shows, in one dictionary.
+ * @returns The pattern and the codes, or null.
  */
-function contains(text: string | undefined): string | null {
-  const verdict = judgeSearch(text);
-  return verdict.code === 'QUERY_FILTERED_KEYSET' ? verdict.pattern : null;
+function inventorySearchOf(
+  q: string | undefined,
+  lang: SearchLang | undefined,
+  labelsOf: Parameters<typeof codesShowing>[2]
+): { pattern: string; codes: string[] } | null {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== 'QUERY_FILTERED_KEYSET') return null;
+  return {
+    pattern: verdict.pattern,
+    codes: codesShowing(verdict.text, lang, labelsOf),
+  };
 }
+
+/** The language of a search. */
+type SearchLang = 'es-MX' | 'en';
 
 /**
  * One page of the stock of every product, active or retired, by Spanish name.
@@ -234,12 +252,20 @@ export async function listStock(
   db: Db,
   query: {
     q?: string;
+    lang?: SearchLang;
     lowStockOnly: boolean;
     limit: number;
     cursor: { k: string; i: number } | null;
   }
 ) {
-  const like = contains(query.q);
+  // FC 105 F2: the state each row shows (retired, out of stock, low, available) is searched too.
+  const found = inventorySearchOf(query.q, query.lang, (words) => ({
+    RETIRED: words.account.inventory.summary.retired,
+    OUT: words.account.inventory.summary.outOfStockBadge,
+    LOW: words.account.inventory.summary.lowStockBadge,
+    OK: words.account.inventory.summary.okBadge,
+  }));
+  const like = found?.pattern ?? null;
   const name = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query<{
@@ -251,12 +277,14 @@ export async function listStock(
     reserved_stock: number;
     is_active: number;
   }>(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) <= 0 THEN 'OUT' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       like,
       like,
       like,
       like,
+      LOW_STOCK_BELOW,
+      found?.codes ?? [''],
       query.lowStockOnly ? 1 : 0,
       LOW_STOCK_BELOW,
       name,
@@ -295,10 +323,18 @@ export async function listMovements(
     productId?: number;
     sku?: string;
     movementType?: MovementType;
+    q?: string;
+    lang?: SearchLang;
     limit: number;
     cursor: { t: string; i: number } | null;
   }
 ) {
+  const found = inventorySearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.inventory.types
+  );
+  const like = found?.pattern ?? null;
   const productId = query.productId ?? null;
   const sku = query.sku ?? null;
   const type = query.movementType ?? null;
@@ -319,8 +355,15 @@ export async function listMovements(
     order_number: string | null;
     reference_return_id: number | null;
   }>(
-    'SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?',
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR o.order_number LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
+      like,
+      like,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [''],
       productId,
       productId,
       sku,

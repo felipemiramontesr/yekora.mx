@@ -60,18 +60,25 @@ function list<T>(
 /**
  * One page of the stock of every product, by name.
  *
- * @param filters - Text to search, only the low ones, and where the previous page ended.
+ * @param filters - Text to search with the language of its words (FC 105 F2), only the low ones,
+ *   and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listStock(
-  filters: { q?: string; lowStockOnly?: boolean; cursor?: string },
+  filters: {
+    q?: string;
+    lang?: string;
+    lowStockOnly?: boolean;
+    cursor?: string;
+  },
   fetchImpl: typeof fetch = fetch
 ) {
   return list(
     '/v1/admin/inventory/summary',
     {
       q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       lowStockOnly: filters.lowStockOnly ? 'true' : undefined,
       cursor: filters.cursor,
     },
@@ -83,18 +90,27 @@ export function listStock(
 /**
  * One page of the ledger, newest first.
  *
- * @param filters - One SKU, one kind of movement, and where the previous page ended.
+ * @param filters - One SKU, one kind of movement, the search with the language of its words
+ *   (FC 105 F2), and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listMovements(
-  filters: { sku?: string; movementType?: MovementType; cursor?: string },
+  filters: {
+    sku?: string;
+    movementType?: MovementType;
+    q?: string;
+    lang?: string;
+    cursor?: string;
+  },
   fetchImpl: typeof fetch = fetch
 ) {
   return list(
     '/v1/admin/inventory/movements',
     {
       sku: filters.sku,
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       movementType: filters.movementType,
       cursor: filters.cursor,
     },

@@ -1488,7 +1488,13 @@
         "savingNotice": "Saving product {sku}…",
         "creatingNotice": "Creating product {sku}…",
         "retiredDone": "Done. Product {sku} was retired; it leaves the store once you publish.",
-        "reactivatedDone": "Done. Product {sku} is active; the store shows it once you publish."
+        "reactivatedDone": "Done. Product {sku} is active; the store shows it once you publish.",
+        "search": {
+          "label": "Search products",
+          "placeholder": "SKU, name, discipline or status",
+          "clear": "Clear the search",
+          "noMatches": "No product holds those words."
+        }
       },
       "media": {
         "title": "Gallery of {name}",
@@ -2981,9 +2987,6 @@
         "kardex": "Ledger"
       },
       "filters": {
-        "searchLabel": "Search product or SKU",
-        "searchDescription": "Filter by SKU code or product name.",
-        "searchExample": "YEK-PACK-01",
         "lowStockOnly": "Low stock only (fewer than 5 available)",
         "skuLabel": "Filter by SKU",
         "skuDescription": "Enter the exact SKU to view only its history.",
@@ -3010,7 +3013,13 @@
         "okBadge": "Available",
         "retired": "Retired",
         "viewKardex": "View ledger",
-        "recordMovement": "Record movement"
+        "recordMovement": "Record movement",
+        "search": {
+          "label": "Search stock",
+          "placeholder": "SKU, product or status (out of stock, low…)",
+          "clear": "Clear the search",
+          "noMatches": "No product holds those words."
+        }
       },
       "kardex": {
         "caption": "Immutable inventory movement ledger",
@@ -3023,7 +3032,13 @@
         "reason": "Reason",
         "reference": "Reference",
         "openOrder": "Order {orderNumber}",
-        "returnRef": "Return #{id}"
+        "returnRef": "Return #{id}",
+        "search": {
+          "label": "Search movements",
+          "placeholder": "SKU, product, kind, reason or order",
+          "clear": "Clear the search",
+          "noMatches": "No movement holds those words."
+        }
       },
       "types": {
         "INITIAL_STOCK": "Initial stock",

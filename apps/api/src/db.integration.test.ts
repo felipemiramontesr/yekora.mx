@@ -1782,6 +1782,16 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     expect(productsOneByOne.map((p) => p.id)).toEqual(
       page.items.map((p) => p.id)
     );
+    // FC 105 F2: the search finds a product by its SKU, without case, and by its state in words.
+    const retired = page.items.find((p) => p.id === id);
+    const searched = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listAdminProducts(db, { limit: 100, cursor: null }, { q, lang })
+      ).items.map((p) => p.id);
+    expect(await searched(String(retired?.sku).toLowerCase())).toEqual([id]);
+    expect(await searched('retirado', 'es-MX')).toContain(id);
+    expect(await searched('retired', 'es-MX')).not.toContain(id);
+    expect(await searched('zzz-nada')).toEqual([]);
     // The list carries the stored gallery and the property values of each product (FC 049 T2.2).
     expect(page.items.find((p) => p.id === id)).toMatchObject({
       isActive: false,
@@ -4134,6 +4144,34 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
       cursor: null,
     });
     expect(blank.items.length).toBeGreaterThanOrEqual(stock.items.length);
+    // FC 105 F2: the state a row shows (2 available, under 5: «Stock bajo») and the kind of a
+    // movement, in the words of the screen.
+    const stateOf = async (q: string) =>
+      (
+        await listStock(db, {
+          q,
+          lang: 'es-MX',
+          lowStockOnly: false,
+          limit: 100,
+          cursor: null,
+        })
+      ).items.map((row) => row.productId);
+    expect(await stateOf('stock bajo')).toContain(id);
+    expect(await stateOf('agotado')).not.toContain(id);
+    const ledgerOf = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listMovements(db, {
+          productId: id,
+          q,
+          lang,
+          limit: 50,
+          cursor: null,
+        })
+      ).items.map((row) => row.quantityDelta);
+    expect(await ledgerOf('merma', 'es-MX')).toEqual([-3]);
+    expect(await ledgerOf('shrinkage', 'en')).toEqual([-3]);
+    expect(await ledgerOf('itest-kardex')).toEqual([-3, 10]);
+    expect(await ledgerOf('zzz-nada')).toEqual([]);
   });
 
   it('squares a stock that moved without a row, once (migration 024, T2.9)', async () => {

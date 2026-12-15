@@ -7,7 +7,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from '../account/cursorPage';
+import { cursorFields, cursorPage, searchFields } from '../account/cursorPage';
 
 /** A SHA-256 digest as `media_blobs` stores it: 64 lowercase hex characters. */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -240,7 +240,10 @@ export const productPatch = z.strictObject({
 export const galleryPatch = z.strictObject({ images: galleryImages });
 
 /** Paging of the product list: 50 a page by default, 100 at most (the route sets the default). */
-export const productListQuery = z.strictObject(cursorFields(100));
+export const productListQuery = z.strictObject({
+  ...cursorFields(100),
+  ...searchFields,
+});
 
 /** A product as the backoffice answers it. */
 export const adminProductSchema = z.object({

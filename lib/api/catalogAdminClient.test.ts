@@ -47,6 +47,20 @@ describe('catalog console client (FC 029 F3)', () => {
     expect(init?.headers).not.toHaveProperty('Idempotency-Key');
   });
 
+  it('asks for the products that hold the words, in the language of the screen (FC 105 F2)', async () => {
+    const page = { items: [], nextCursor: null, hasMore: false, limit: 50 };
+    const searched = answering(200, page);
+    await listProducts({ q: 'mochila azul', lang: 'es-MX' }, searched);
+    expect(searched.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/catalog/products?q=mochila+azul&lang=es-MX'
+    );
+    const bare = answering(200, page);
+    await listProducts({ q: 'arnés' }, bare);
+    expect(bare.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/catalog/products?q=arn%C3%A9s'
+    );
+  });
+
   it('writes with a fresh Idempotency-Key each time (ADR 0014)', async () => {
     const fetchImpl = answering(201, BRAND);
     await createBrand({ slug: 'cumbre', name: 'Cumbre' }, fetchImpl);
@@ -254,13 +268,13 @@ describe('product console client (FC 029 F3c)', () => {
       limit: 50,
     };
     const fetchImpl = answering(200, page);
-    await expect(listProducts('a b', fetchImpl)).resolves.toEqual({
+    await expect(listProducts({ cursor: 'a b' }, fetchImpl)).resolves.toEqual({
       ok: true,
       data: page,
     });
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(
-      'https://apiv1.yekora.mx/v1/admin/catalog/products?cursor=a%20b'
+      'https://apiv1.yekora.mx/v1/admin/catalog/products?cursor=a+b'
     );
     expect(init?.credentials).toBe('include');
     expect(init?.headers).not.toHaveProperty('Idempotency-Key');

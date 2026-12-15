@@ -16,6 +16,8 @@ import type { CursorStack } from '../ui/CursorPager';
 export interface Page<Row> {
   items: Row[];
   nextCursor: string | null;
+  /** Its search stopped at the cap before the page filled (FC 105 T1.4). */
+  truncated?: boolean;
 }
 
 /** A page, or why there is none. */
@@ -37,7 +39,8 @@ interface ListRefusals<Reason> {
  * @param stack - The cursors walked so far.
  * @param refusals - How a refusal reads, and the notice of a stale cursor.
  * @param filtersKey - The filters, as one string: a change asks again from the first page.
- * @returns The page, the error and the ways to reload or clear it.
+ * @returns The page, whether a newer one is on its way (the shown page stays meanwhile, FC 105
+ *   F2), the error and the ways to reload or clear it.
  */
 export function useListPage<Row, Reason>(
   ask: (cursor: string | undefined) => Promise<Answer<Row, Reason>>,
@@ -48,14 +51,17 @@ export function useListPage<Row, Reason>(
   const [page, setPage] = useState<Page<Row> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(true);
   const latest = useRef(0);
   const { cursor } = stack;
 
   useEffect(() => {
     latest.current += 1;
     const mine = latest.current;
+    setBusy(true);
     void ask(cursor).then((result) => {
       if (mine !== latest.current) return;
+      setBusy(false);
       if (result.ok) {
         setPage(result.data);
         // The notice that sent the list back to its first page stays with that page.
@@ -71,6 +77,7 @@ export function useListPage<Row, Reason>(
 
   return {
     page,
+    busy,
     error,
     reload: () => setRound((value) => value + 1),
     clear: () => {
@@ -95,7 +102,8 @@ export function ListState({
   page,
 }: Readonly<{
   loading: string;
-  empty: string;
+  /** The words of an empty list; left out where the table says it itself (FC 105 F2). */
+  empty?: string;
   error: string | null;
   page: Page<unknown> | null;
 }>) {
@@ -107,7 +115,7 @@ export function ListState({
         </p>
       )}
       {page === null && !error && <output className="block">{loading}</output>}
-      {page?.items.length === 0 && <p>{empty}</p>}
+      {empty !== undefined && page?.items.length === 0 && <p>{empty}</p>}
     </>
   );
 }

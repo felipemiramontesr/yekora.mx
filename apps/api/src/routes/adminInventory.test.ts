@@ -393,11 +393,11 @@ describe('the two lists by cursor (T2.6)', () => {
     });
     // The wildcards and the backslash the person typed are searched as text.
     expect(store.lastList[0]).toBe('%100\\%\\_\\\\%');
-    expect(store.lastList[4]).toBe(1);
+    expect(store.lastList[6]).toBe(1);
     await get(
       `/v1/admin/inventory/summary?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(6)).toEqual([
+    expect(store.lastList.slice(8)).toEqual([
       'Mochila 1',
       'Mochila 1',
       'Mochila 1',
@@ -437,13 +437,16 @@ describe('the two lists by cursor (T2.6)', () => {
     await get(
       `/v1/admin/inventory/movements?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(6)).toEqual([
+    expect(store.lastList.slice(13)).toEqual([
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),
       7,
       51,
     ]);
+    // The kind of movement is searched by the words the ledger shows (FC 105 F2 T1.1).
+    await get('/v1/admin/inventory/movements?q=merma&lang=es-MX');
+    expect(store.lastList).toContainEqual(['SHRINKAGE']);
   });
 
   it.each([

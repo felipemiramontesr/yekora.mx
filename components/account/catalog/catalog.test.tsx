@@ -806,8 +806,8 @@ describe('products (FC 029 F3c)', () => {
 
   it('pages through the list by cursor (FC 084 T2.6)', async () => {
     const pager = getMessages('es-MX').account.cursorPager;
-    api.listProducts.mockImplementation(async (cursor) =>
-      pageOf([TRAIL], cursor === undefined ? 'second' : null)
+    api.listProducts.mockImplementation(async (query) =>
+      pageOf([TRAIL], query?.cursor === undefined ? 'second' : null)
     );
     api.listBrands.mockResolvedValue(ok([]));
     renderConsole();
@@ -822,14 +822,22 @@ describe('products (FC 029 F3c)', () => {
     ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: pager.next }));
     expect(await screen.findByText('Página 2')).toBeTruthy();
-    expect(api.listProducts).toHaveBeenLastCalledWith('second');
+    expect(api.listProducts).toHaveBeenLastCalledWith({
+      cursor: 'second',
+      q: '',
+      lang: 'es-MX',
+    });
     expect(
       (screen.getByRole('button', { name: pager.next }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: pager.previous }));
     expect(await screen.findByText('Página 1')).toBeTruthy();
-    expect(api.listProducts).toHaveBeenLastCalledWith(undefined);
+    expect(api.listProducts).toHaveBeenLastCalledWith({
+      cursor: undefined,
+      q: '',
+      lang: 'es-MX',
+    });
   });
 
   it('shows the stock of an existing product read-only, with the way to the inventory, and never sends it (FC 084 T2.8)', async () => {

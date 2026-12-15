@@ -50,6 +50,14 @@ test('the owner reads the stock and filters the products that run low (FC 084 T2
   await expect(rowOf(page, 'E2E-0002')).toBeVisible();
   await expect(rowOf(page, 'E2E-0003')).toBeVisible();
   await expect(main.getByText('E2E-0001')).toHaveCount(0);
+  // FC 105 F2: the box of the table asks the API, and the filter of the low ones stays.
+  const box = main.getByRole('searchbox', { name: 'Buscar existencias' });
+  await box.fill('e2e-0003');
+  await expect(main.getByText('E2E-0002')).toHaveCount(0);
+  await expect(rowOf(page, 'E2E-0003')).toBeVisible();
+  await main.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(rowOf(page, 'E2E-0002')).toBeVisible();
+  await expect(box).toBeVisible();
 });
 
 test('a movement is recorded from a row with its product fixed, under one key, and lands in the ledger (FC 084 T1.1, T2.8)', async ({

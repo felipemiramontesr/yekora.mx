@@ -258,14 +258,25 @@ export function updateFacetValue(
 }
 
 /**
- * One page of products, active or retired, by name.
+ * One page of products, active or retired, by name; with words, only those that hold them
+ * (FC 105 F2).
  *
- * @param cursor - Where the previous page ended; none for the first one.
+ * @param query - Where the previous page ended, and the search with the language of its words.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
-export function listProducts(cursor?: string, fetchImpl: typeof fetch = fetch) {
-  const search = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+export function listProducts(
+  query: { cursor?: string; q?: string; lang?: string } = {},
+  fetchImpl: typeof fetch = fetch
+) {
+  const params = new URLSearchParams();
+  if (query.cursor) params.set('cursor', query.cursor);
+  if (query.q) {
+    params.set('q', query.q);
+    if (query.lang) params.set('lang', query.lang);
+  }
+  const text = params.toString();
+  const search = text === '' ? '' : `?${text}`;
   return request(
     `/v1/admin/catalog/products${search}`,
     adminProductPageSchema,

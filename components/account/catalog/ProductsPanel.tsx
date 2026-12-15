@@ -11,7 +11,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
-import { DataTable } from '../../ui/DataTable';
+import { DataTable, useServerSearch } from '../../ui/DataTable';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { GalleryEditor } from './GalleryEditor';
 import { ProductForm } from './ProductForm';
@@ -49,16 +49,20 @@ export function ProductsPanel({
   const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
 
+  const { search, query } = useServerSearch(t.search, stack.reset);
+  const [loading, setLoading] = useState(true);
   const { cursor } = stack;
   const load = useCallback(async () => {
-    const result = await listProducts(cursor);
+    setLoading(true);
+    const result = await listProducts({ cursor, q: query, lang: locale });
+    setLoading(false);
     if (result.ok) setData(result.data);
     else
       setNote({
         tone: 'error',
         text: catalogFailureText(texts, result.reason),
       });
-  }, [cursor, texts]);
+  }, [cursor, query, locale, texts]);
 
   useEffect(() => {
     void load();
@@ -132,11 +136,13 @@ export function ProductsPanel({
         {t.new}
       </button>
       {data === null && <output className="block">{texts.loading}</output>}
-      {data?.items.length === 0 && <p>{t.empty}</p>}
-      {data && data.items.length > 0 && (
+      {data && (
         <DataTable
           stackBelow="lg"
           caption={t.caption}
+          search={search}
+          busy={loading}
+          empty={<p>{t.empty}</p>}
           rowHeader
           columns={[
             t.sku,
@@ -195,7 +201,12 @@ export function ProductsPanel({
         />
       )}
       {data && (
-        <CursorPager texts={pager} stack={stack} nextCursor={data.nextCursor} />
+        <CursorPager
+          texts={pager}
+          stack={stack}
+          nextCursor={data.nextCursor}
+          truncated={data.truncated}
+        />
       )}
     </section>
   );

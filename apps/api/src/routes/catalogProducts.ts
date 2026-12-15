@@ -51,10 +51,11 @@ export function registerCatalogProductRoutes(
         .type(PROBLEM_TYPE)
         .send(problem(400, 'Invalid query', query.code));
     }
-    return listAdminProducts(deps.db, {
-      limit: query.limit,
-      cursor: query.cursor,
-    });
+    return listAdminProducts(
+      deps.db,
+      { limit: query.limit, cursor: query.cursor },
+      query.filters
+    );
   });
 
   app.get('/v1/admin/catalog/products/:id', async (request, reply) => {

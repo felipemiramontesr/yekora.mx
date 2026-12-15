@@ -22,6 +22,8 @@
 import type { CatalogRefusal, Change } from './catalogAdmin';
 import type { Db, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
+import { judgeSearch } from '../lib/likePattern';
+import { codesShowing } from '../lib/searchLabels';
 import { recordInitialStock } from './inventoryLedger';
 
 /** Why a product write was refused, besides the generic catalog refusals. */
@@ -159,22 +161,64 @@ const productOf = (
 });
 
 /**
+ * Reads the search of the products (FC 105 F2): its pattern, the disciplines and the states
+ * (active, retired) whose words hold it in the language of the screen, or null without words.
+ *
+ * @param q - `q` of the query.
+ * @param lang - `lang` of the query.
+ * @returns The search, or null to list every product.
+ */
+function productSearchOf(
+  q: string | undefined,
+  lang: 'es-MX' | 'en' | undefined
+) {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== 'QUERY_FILTERED_KEYSET') return null;
+  return {
+    pattern: verdict.pattern,
+    disciplines: codesShowing(verdict.text, lang, (words) => words.disciplines),
+    states: codesShowing(verdict.text, lang, (words) => ({
+      '1': words.account.catalog.products.active,
+      '0': words.account.catalog.products.retired,
+    })),
+  };
+}
+
+/**
  * One page of products, active or not, by Spanish name and continued by cursor; facets and
- * gallery come with each product.
+ * gallery come with each product. With words, only the products whose SKU, names, slug,
+ * discipline or state hold them (FC 105 F2).
  *
  * @param db - Database port.
  * @param paging - The page size and where the previous page ended.
+ * @param search - `q` and `lang` of the query.
  * @returns The page and the cursor of the next one.
  */
 export async function listAdminProducts(
   db: Db,
-  paging: { limit: number; cursor: { k: string; i: number } | null }
+  paging: { limit: number; cursor: { k: string; i: number } | null },
+  search: { q?: string; lang?: 'es-MX' | 'en' } = {}
 ) {
   const name = paging.cursor?.k ?? null;
   const id = paging.cursor?.i ?? null;
+  const found = productSearchOf(search.q, search.lang);
+  const pattern = found?.pattern ?? null;
   const rows = await db.query<ProductRow>(
-    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?',
-    [name, name, name, id, paging.limit + 1]
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    [
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      found?.disciplines ?? [''],
+      found?.states ?? [''],
+      name,
+      name,
+      name,
+      id,
+      paging.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, paging.limit, (row) => ({
     k: row.name_es,

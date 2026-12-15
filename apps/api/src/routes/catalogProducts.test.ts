@@ -215,9 +215,10 @@ const HANDLERS: [string, Handler][] = [
     (p) => {
       if (p.length === 1)
         return model.products.filter((r) => r.id === p[0]).map(rowOut);
-      // A page of the list: the cursor (a name, twice more, an id) and the LIMIT. Every product
-      // here has the same name, so the id decides.
-      const [name, , , id, limit] = p as [
+      // A page of the list: its last parameters are the cursor (a name, twice more, an id) and the
+      // LIMIT. Every product here has the same name, so the id decides.
+      lastPage = p;
+      const [name, , , id, limit] = p.slice(-5) as [
         string | null,
         unknown,
         unknown,
@@ -348,6 +349,8 @@ const HANDLERS: [string, Handler][] = [
 
 /** The statements the fake database ran, in order. */
 const statements: string[] = [];
+/** The parameters of the last page of the list the fake database read. */
+let lastPage: unknown[] = [];
 
 const db: Db & Transactional = {
   async query<R>(text: string, params: readonly unknown[] = []) {
@@ -787,6 +790,14 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ detail: code });
     }
+  });
+
+  it('searches the words the panel shows: «Retirado» asks for the retired state (FC 105 F2 T1.1)', async () => {
+    await read('/v1/admin/catalog/products?q=retirado&lang=es-MX');
+    expect(lastPage).toContainEqual(['0']);
+    expect(lastPage).toContain('%retirado%');
+    await read('/v1/admin/catalog/products?q=Active&lang=en');
+    expect(lastPage).toContainEqual(['1']);
   });
 
   it('answers an empty list without asking for facets or galleries (FC 084 T2.6)', async () => {

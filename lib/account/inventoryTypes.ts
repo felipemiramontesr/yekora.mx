@@ -9,7 +9,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 
 /** The movements a person may record by hand. */
 export const MANUAL_MOVEMENT_TYPES = [
@@ -151,7 +151,7 @@ const paging = cursorFields(100);
 /** Query of `GET /v1/admin/inventory/summary`. */
 export const stockQuerySchema = z.strictObject({
   ...paging,
-  q: z.string().max(200).optional(),
+  ...searchFields,
   lowStockOnly: z.enum(['true', 'false']).optional(),
 });
 
@@ -161,4 +161,5 @@ export const movementQuerySchema = z.strictObject({
   productId: z.coerce.number().int().positive().optional(),
   sku: z.string().max(64).optional(),
   movementType: z.enum(MOVEMENT_TYPES).optional(),
+  ...searchFields,
 });

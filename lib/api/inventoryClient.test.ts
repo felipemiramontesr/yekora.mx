@@ -53,6 +53,12 @@ describe('the lists', () => {
     expect(addressOf(full)).toBe(
       '/v1/admin/inventory/movements?sku=YEK-1&movementType=POS_SALE&cursor=abc'
     );
+
+    const searched = answering(200, empty);
+    await listMovements({ q: 'merma', lang: 'es-MX' }, searched);
+    expect(addressOf(searched)).toBe(
+      '/v1/admin/inventory/movements?q=merma&lang=es-MX'
+    );
   });
 });
 
