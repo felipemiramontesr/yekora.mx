@@ -182,6 +182,8 @@ export function registerInvoiceRequestRoutes(
         status: query.filters.status,
         includeBlocked: reading.include,
         search: query.filters.search,
+        q: query.filters.q,
+        lang: query.filters.lang,
         limit: query.limit,
         cursor: query.cursor,
       })

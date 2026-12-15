@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/invoiceClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
+import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -445,21 +446,33 @@ export function AccountInvoicesConsole({
 >) {
   const base = useId();
   const stack = useCursorStack();
-  const [filter, setFilter] = useState({ status: 'PENDING', search: '' });
-  const [typed, setTyped] = useState('');
+  const [status, setStatus] = useState('PENDING');
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  // A new page keeps the one shown, dimmed, until it arrives (FC 105 F2).
+  const [busy, setBusy] = useState(true);
   const [note, setNote] = useState<Note>(null);
+  const { search, query } = useServerSearch(texts.searchBox, () => {
+    setNote(null);
+    stack.reset();
+  });
   const shared = { texts, fiscal, exampleLabel };
 
   const { cursor } = stack;
   const read = useCallback(async () => {
-    const result = await listInvoiceQueue({ ...filter, cursor });
+    setBusy(true);
+    const result = await listInvoiceQueue({
+      status,
+      q: query,
+      lang: locale,
+      cursor,
+    });
+    setBusy(false);
     setLoad(
       result.ok
         ? { kind: 'ready', data: result.data }
         : { kind: 'failed', reason: result.reason }
     );
-  }, [filter, cursor]);
+  }, [status, query, locale, cursor]);
 
   useEffect(() => {
     void read();
@@ -472,24 +485,12 @@ export function AccountInvoicesConsole({
   const fail = (reason: InvoiceFailure) =>
     setNote({ tone: 'error', text: invoiceFailureText(fiscal, reason) });
 
-  function search(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNote(null);
-    stack.reset();
-    setFilter({ ...filter, search: typed.trim() });
-  }
-
   return (
     <section aria-label={texts.title} className="flex flex-col gap-4">
       <h2 className="text-xl font-semibold">{texts.title}</h2>
       <p className="text-petroleo/80">{texts.intro}</p>
       {canRequest && <StaffRequest shared={shared} onDone={done} />}
-      <form
-        noValidate
-        onSubmit={search}
-        aria-label={texts.searchTitle}
-        className="flex max-w-xl flex-col gap-3"
-      >
+      <div className="flex max-w-xl flex-col gap-3">
         <Field
           id={`${base}-status`}
           {...texts.fields.status}
@@ -498,37 +499,24 @@ export function AccountInvoicesConsole({
           {(control) => (
             <select
               {...control}
-              value={filter.status}
+              value={status}
               onChange={(event) => {
                 stack.reset();
-                setFilter({ ...filter, status: event.target.value });
+                setStatus(event.target.value);
               }}
               className={CONTROL}
             >
               <option value="">{texts.allStatuses}</option>
-              {STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {texts.statuses[status]}
+              {STATUSES.map((one) => (
+                <option key={one} value={one}>
+                  {texts.statuses[one]}
                 </option>
               ))}
             </select>
           )}
         </Field>
-        <TextField
-          id={`${base}-search`}
-          {...texts.fields.search}
-          exampleLabel={exampleLabel}
-          input={{
-            autoComplete: 'off',
-            maxLength: 20,
-            value: typed,
-            onChange: (event) => setTyped(event.target.value),
-          }}
-        />
-        <button type="submit" className={QUIET}>
-          {texts.search}
-        </button>
-      </form>
+        <SearchBox search={search} />
+      </div>
       {/* The queue is read again after each step, and the item may leave the filtered list: the
           success stays until it is closed, with the folio to copy. */}
       <NoteLine
@@ -545,11 +533,19 @@ export function AccountInvoicesConsole({
           {invoiceFailureText(fiscal, load.reason)}
         </p>
       )}
-      {load.kind === 'ready' && load.data.items.length === 0 && (
-        <p>{texts.empty}</p>
-      )}
+      {load.kind === 'ready' &&
+        load.data.items.length === 0 &&
+        query === '' && <p>{texts.empty}</p>}
+      {load.kind === 'ready' &&
+        load.data.items.length === 0 &&
+        query !== '' && (
+          <output className="block text-petroleo/80">{search.noMatches}</output>
+        )}
       {load.kind === 'ready' && (
-        <ul className="flex flex-col gap-4">
+        <ul
+          aria-busy={busy}
+          className={`flex flex-col gap-4${busy ? ' opacity-60' : ''}`}
+        >
           {load.data.items.map((item) => (
             <QueueItem
               key={item.id}
@@ -568,6 +564,7 @@ export function AccountInvoicesConsole({
           texts={pager}
           stack={stack}
           nextCursor={load.data.nextCursor}
+          truncated={load.data.truncated === true}
         />
       )}
     </section>

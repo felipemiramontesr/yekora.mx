@@ -3769,6 +3769,30 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
       legalName: 'LA ROSA',
       email: 'ana@example.test',
     });
+    // FC 105 F2: the words find it by any field it shows, in SQL or decrypted in memory.
+    const searched = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listInvoiceRequests(db, fiscal.piiKey, {
+          includeBlocked: false,
+          limit: 100,
+          cursor: null,
+          q,
+          lang,
+        })
+      ).items.map((item) => item.id);
+    for (const [q, lang] of [
+      [sale.orderNumber.toLowerCase(), undefined],
+      ['xaxx0101', undefined],
+      ['en espera', 'es-MX'],
+      ['gastos en general', 'es-MX'],
+      ['la rosa', undefined],
+      ['98612', undefined],
+      ['ANA@EXAMPLE', undefined],
+    ] as const) {
+      expect(await searched(q, lang)).toContain(filed.id);
+    }
+    expect(await searched('en espera', 'en')).not.toContain(filed.id);
+    expect(await searched('zzz-nadie')).toEqual([]);
     expect(await orderInvoiceState(db, sale.orderNumber, cashier)).toBeNull();
 
     // FC 077 F3: the upload with both files, the download, the cancellation and a new request.

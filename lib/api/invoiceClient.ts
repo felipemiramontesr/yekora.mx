@@ -190,18 +190,21 @@ export function askForBuyer(
 /**
  * One page of the queue.
  *
- * @param filter - Status and order number or RFC (empty for any), and where the previous page
- *   ended.
+ * @param filter - Status (empty for any), what was searched (FC 105 F2; the language goes only
+ *   with words) and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why not.
  */
 export function listInvoiceQueue(
-  filter: { status: string; search: string; cursor?: string },
+  filter: { status: string; q?: string; lang?: string; cursor?: string },
   fetchImpl: typeof fetch = fetch
 ) {
   const query = new URLSearchParams();
   if (filter.status !== '') query.set('status', filter.status);
-  if (filter.search !== '') query.set('search', filter.search);
+  if (filter.q) {
+    query.set('q', filter.q);
+    if (filter.lang !== undefined) query.set('lang', filter.lang);
+  }
   if (filter.cursor !== undefined) query.set('cursor', filter.cursor);
   const text = query.toString();
   return request(

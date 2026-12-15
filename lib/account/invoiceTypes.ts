@@ -8,7 +8,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 import { blockedAccessFields } from './retentionTypes';
 import { customerSchema } from '../checkout/checkoutTypes';
 import { capitalsSchema, fiscalDataShape } from './fiscalTypes';
@@ -52,6 +52,8 @@ export const invoiceQueueQuery = z.strictObject({
   search: z.string().trim().toUpperCase().min(1).max(20).optional(),
   ...blockedAccessFields,
   ...cursorFields(100),
+  /** Words to look for in anything a request shows (FC 105 F2). */
+  ...searchFields,
 });
 
 /** What the staff reads of one request: what the external system needs to stamp it. */

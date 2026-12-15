@@ -85,7 +85,8 @@ describe('the invoicing client (FC 077 F4)', () => {
     ],
     [
       'lists every request',
-      (f: typeof fetch) => listInvoiceQueue({ status: '', search: '' }, f),
+      (f: typeof fetch) =>
+        listInvoiceQueue({ status: '', q: '', lang: 'es-MX' }, f),
       PAGE,
       '/v1/admin/invoices/requests',
       'GET',
@@ -94,11 +95,18 @@ describe('the invoicing client (FC 077 F4)', () => {
       'lists a filtered page',
       (f: typeof fetch) =>
         listInvoiceQueue(
-          { status: 'PENDING', search: NUMBER, cursor: 'abc' },
+          { status: 'PENDING', q: 'gómez', lang: 'es-MX', cursor: 'abc' },
           f
         ),
       PAGE,
-      `/v1/admin/invoices/requests?status=PENDING&search=${NUMBER}&cursor=abc`,
+      '/v1/admin/invoices/requests?status=PENDING&q=g%C3%B3mez&lang=es-MX&cursor=abc',
+      'GET',
+    ],
+    [
+      'searches in both languages when none is named',
+      (f: typeof fetch) => listInvoiceQueue({ status: '', q: 'abc' }, f),
+      PAGE,
+      '/v1/admin/invoices/requests?q=abc',
       'GET',
     ],
     [
@@ -148,7 +156,7 @@ describe('the invoicing client (FC 077 F4)', () => {
     await readInvoiceState(NUMBER);
     await askForInvoice(NUMBER, DATA);
     await askForBuyer({ ...DATA, orderNumber: NUMBER });
-    await listInvoiceQueue({ status: '', search: '' });
+    await listInvoiceQueue({ status: '' });
     await uploadInvoiceFiles(1, { xmlBase64: 'eA==', pdfBase64: 'eA==' });
     await closeRequest(1, 'cancel', 'Un motivo largo');
     expect(fetchImpl).toHaveBeenCalledTimes(8);

@@ -2910,8 +2910,6 @@
       "intro": "Las facturas se timbran en el sistema externo. Aquí se sube su PDF y XML y la tienda los entrega.",
       "askForBuyer": "Pedir factura por quien compró sin cuenta",
       "askForBuyerIntro": "Para compras como invitado o de mostrador.",
-      "searchTitle": "Buscar solicitudes",
-      "search": "Buscar",
       "allStatuses": "Todas",
       "empty": "No hay solicitudes con ese filtro.",
       "statuses": {
@@ -2957,11 +2955,6 @@
           "description": "Qué solicitudes ver.",
           "example": "En espera"
         },
-        "search": {
-          "label": "Pedido o RFC",
-          "description": "El número completo o el RFC completo.",
-          "example": "YEK-2026-AB12CD34"
-        },
         "orderNumber": {
           "label": "Número de pedido",
           "description": "Como viene en el comprobante.",
@@ -2983,7 +2976,13 @@
           "example": "El RFC no corresponde"
         }
       },
-      "uploading": "Subiendo la factura del pedido {number}…"
+      "uploading": "Subiendo la factura del pedido {number}…",
+      "searchBox": {
+        "label": "Buscar solicitudes",
+        "placeholder": "Pedido, RFC, razón social, régimen, uso, CP, correo o estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay solicitudes con esas palabras."
+      }
     },
     "inventory": {
       "title": "Inventario y Kardex",

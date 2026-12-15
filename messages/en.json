@@ -2910,8 +2910,6 @@
       "intro": "Invoices are stamped in the external system. Their PDF and XML are uploaded here and the store delivers them.",
       "askForBuyer": "Request an invoice for a buyer without an account",
       "askForBuyerIntro": "For guest or counter purchases.",
-      "searchTitle": "Find requests",
-      "search": "Search",
       "allStatuses": "All",
       "empty": "No requests match that filter.",
       "statuses": {
@@ -2957,11 +2955,6 @@
           "description": "Which requests to see.",
           "example": "Waiting"
         },
-        "search": {
-          "label": "Order or RFC",
-          "description": "The full number or the full RFC.",
-          "example": "YEK-2026-AB12CD34"
-        },
         "orderNumber": {
           "label": "Order number",
           "description": "As on the receipt.",
@@ -2983,7 +2976,13 @@
           "example": "The RFC does not match"
         }
       },
-      "uploading": "Uploading the invoice of order {number}…"
+      "uploading": "Uploading the invoice of order {number}…",
+      "searchBox": {
+        "label": "Search requests",
+        "placeholder": "Order, RFC, legal name, regime, use, postal code, e-mail or status",
+        "clear": "Clear the search",
+        "noMatches": "No requests hold those words."
+      }
     },
     "inventory": {
       "title": "Inventory & Ledger",

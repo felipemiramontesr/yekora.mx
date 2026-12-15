@@ -486,6 +486,35 @@ describe('the staff and the queue (FC 077 F2)', () => {
     ).toEqual({ t: NOW.toISOString(), i: 12 });
   });
 
+  it('searches the queue by any word a request shows, the fiscal data decrypted only in memory (FC 105 F2, T1.4)', async () => {
+    await ask();
+    const found = await send('GET', `${STAFF}?q=la%20rosa&lang=es-MX`, {
+      who: 's',
+    });
+    expect(found.statusCode).toBe(200);
+    expect(found.json()).toMatchObject({
+      items: [{ id: 12, legalName: DATA.legalName }],
+      truncated: false,
+    });
+    expect(store.queueParams.slice(0, 8)).toEqual([
+      '%la rosa%',
+      '%la rosa%',
+      [''],
+      '%la rosa%',
+      [''],
+      '%la rosa%',
+      [''],
+      '%la rosa%',
+    ]);
+    const none = await send('GET', `${STAFF}?q=zzz`, { who: 's' });
+    expect(none.json().items).toEqual([]);
+    const long = await send('GET', `${STAFF}?q=${'x'.repeat(201)}`, {
+      who: 's',
+    });
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('xxxx');
+  });
+
   it('answers 503 without the keys', async () => {
     const closed = await send('GET', STAFF, { who: 's', target: keyless });
     expect(closed.statusCode).toBe(503);

@@ -387,17 +387,29 @@ describe('the queue of the staff', () => {
     expect(screen.queryByRole('button', { name: t.askForBuyer })).toBeNull();
   });
 
-  it('filters, searches and turns pages by cursor, going back to the first when it filters', async () => {
+  it('filters, searches on the server and turns pages by cursor, going back to the first when it searches (FC 105 F2)', async () => {
     api.list.mockResolvedValue(page([]));
     show();
     expect(await screen.findByText(t.empty)).toBeTruthy();
-    type(t.fields.search.label, ` ${NUMBER} `);
-    submit(t.searchTitle);
+    api.list.mockResolvedValue(
+      ok({
+        items: [],
+        nextCursor: 'more',
+        hasMore: true,
+        limit: 50,
+        truncated: true,
+      }) as never
+    );
+    type(t.searchBox.label, ' la rosa ');
+    expect(await screen.findByText(t.searchBox.noMatches)).toBeTruthy();
+    expect(screen.queryByText(t.empty)).toBeNull();
+    expect(await screen.findByText(pager.partial)).toBeTruthy();
     type(t.fields.status.label, '');
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
         status: '',
-        search: NUMBER,
+        q: 'la rosa',
+        lang: 'es-MX',
         cursor: undefined,
       })
     );
@@ -419,8 +431,11 @@ describe('the queue of the staff', () => {
     // Going to the second page and searching again starts from the first one.
     fireEvent.click(await screen.findByRole('button', { name: pager.next }));
     await screen.findByText(fill(pager.pageNumber, { page: 2 }));
-    submit(t.searchTitle);
+    type(t.searchBox.label, 'XAXX');
     await screen.findByText(fill(pager.pageNumber, { page: 1 }));
+    expect(api.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: 'XAXX', cursor: undefined })
+    );
   });
 
   it('says why the queue cannot be read', async () => {

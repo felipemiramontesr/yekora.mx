@@ -19,7 +19,10 @@ import type {
 } from '../../../../lib/account/invoiceTypes';
 import { recordAudit } from './audit';
 import { decryptPii, emailHmac, encryptPii } from './checkoutCrypto';
-import { pageOf } from '../lib/keyset';
+import { scanPage } from '../lib/encryptedScan';
+import { pageOf, pageOfScan } from '../lib/keyset';
+import { fold, judgeSearch } from '../lib/likePattern';
+import { codesShowing } from '../lib/searchLabels';
 import type { Db, TxQuery } from './db';
 
 /** The statuses of an order that was paid and not cancelled or refunded: 2, 7, 8 and 9. */
@@ -221,28 +224,177 @@ interface QueueRow {
   requested_at: Date;
 }
 
+/** The filter of the queue: the status, an exact order number or RFC, blocked orders, the page. */
+interface QueueFilter {
+  status?: string;
+  /** An order number or an RFC, exactly. */
+  search?: string;
+  /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
+  includeBlocked: boolean;
+  limit: number;
+  cursor: { t: string; i: number } | null;
+  /** Words to look for in anything a request shows (FC 105 F2). */
+  q?: string;
+  /** The language the statuses, regimes and uses are read in; both when absent. */
+  lang?: 'es-MX' | 'en';
+}
+
+/** A request of the queue's search: its row and whether SQL found it. */
+interface QueueSearchRow extends QueueRow {
+  sql_hit: number;
+}
+
+/** What the queue searches: the words, their `LIKE` pattern and the language. */
+interface QueueSearch {
+  text: string;
+  pattern: string;
+  lang: 'es-MX' | 'en' | undefined;
+}
+
+/** The sort key of a request. */
+const requestKeyOf = (row: QueueRow) => ({
+  t: new Date(row.requested_at).toISOString(),
+  i: Number(row.id),
+});
+
 /**
- * One page of the queue of requests, newest first, opened for the staff and continued by cursor.
+ * What the staff reads of one request, its fiscal data decrypted in memory.
+ *
+ * @param piiKey - CHECKOUT_PII_KEY.
+ * @param row - The request as read.
+ * @returns The request as the queue shows it.
+ * @throws When a stored value does not authenticate.
+ */
+function queuedOf(piiKey: Buffer, row: QueueRow) {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    channel: row.channel,
+    totalMxnCents: row.total_mxn_cents,
+    invoicableMxnCents: row.total_mxn_cents - Number(row.returned),
+    status: row.status,
+    rfc: row.rfc,
+    legalName: decryptPii(
+      piiKey,
+      row.order_number,
+      'fiscal_legal_name',
+      row.legal_name_enc
+    ),
+    taxSystem: row.tax_system,
+    postalCode: decryptPii(
+      piiKey,
+      row.order_number,
+      'fiscal_postal_code',
+      row.postal_code_enc
+    ),
+    cfdiUse: row.cfdi_use,
+    email: decryptPii(
+      piiKey,
+      row.order_number,
+      'invoice_email',
+      row.email_for_invoice_enc
+    ),
+    reason: row.cancellation_reason ?? row.rejection_reason,
+    requestedAt: row.requested_at.toISOString(),
+  };
+}
+
+/**
+ * One page of the requests that hold the words (FC 105 F2, T1.4): what SQL reads (the order's
+ * number in any case, the RFC, the status, the regime and the use by code or by name, the reason)
+ * and, batch by batch under the cap, the legal name, the postal code and the e-mail kept encrypted,
+ * decrypted in memory as the queue already does to show them.
  *
  * @param db - Database port.
  * @param piiKey - CHECKOUT_PII_KEY.
- * @param filter - The status and the order number or RFC to look for, the page size and where the
- *   previous page ended.
+ * @param filter - The status, the exact search, the blocked orders and the page.
+ * @param search - What to look for.
+ * @returns The requests found, the cursor that goes on, and whether the cap cut the search.
+ * @throws When a stored value does not authenticate.
+ */
+async function searchInvoiceRequests(
+  db: Db,
+  piiKey: Buffer,
+  filter: QueueFilter,
+  search: QueueSearch
+): Promise<InvoiceQueue> {
+  const codes = (labelsOf: Parameters<typeof codesShowing>[2]): string[] =>
+    codesShowing(search.text, search.lang, labelsOf);
+  const statuses = codes((words) => words.account.invoicing.statuses);
+  const regimes = codes((words) => words.account.fiscal.taxSystems);
+  const uses = codes((words) => words.account.fiscal.cfdiUses);
+  const wanted = fold(search.text);
+  const status = filter.status ?? null;
+  const exact = filter.search ?? null;
+  const scan = await scanPage<QueueSearchRow, { t: string; i: number }>(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query<QueueSearchRow>(
+          String.raw`SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.rfc LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.tax_system LIKE ? ESCAPE '\\' OR r.tax_system IN (?) OR r.cfdi_use LIKE ? ESCAPE '\\' OR r.cfdi_use IN (?) OR COALESCE(r.cancellation_reason, r.rejection_reason) LIKE ? ESCAPE '\\') AS sql_hit FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            search.pattern,
+            statuses,
+            search.pattern,
+            regimes,
+            search.pattern,
+            uses,
+            search.pattern,
+            status,
+            status,
+            exact,
+            exact,
+            exact,
+            filter.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size,
+          ]
+        );
+      },
+      keyOf: requestKeyOf,
+      matches: (row) => {
+        if (Number(row.sql_hit) === 1) return true;
+        const shown = queuedOf(piiKey, row);
+        return [shown.legalName, shown.postalCode, shown.email].some((value) =>
+          fold(value).includes(wanted)
+        );
+      },
+    },
+    filter.cursor,
+    filter.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, filter.limit, requestKeyOf);
+  return { items: rows.map((row) => queuedOf(piiKey, row)), ...rest };
+}
+
+/**
+ * One page of the queue of requests, newest first, opened for the staff and continued by cursor;
+ * with words, only the requests that hold them (FC 105 F2).
+ *
+ * @param db - Database port.
+ * @param piiKey - CHECKOUT_PII_KEY.
+ * @param filter - The status and the order number or RFC to look for, the words and their
+ *   language, the page size and where the previous page ended.
  * @returns The page and the cursor of the next one.
  * @throws When a stored value does not authenticate.
  */
 export async function listInvoiceRequests(
   db: Db,
   piiKey: Buffer,
-  filter: {
-    status?: string;
-    search?: string;
-    /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
-    includeBlocked: boolean;
-    limit: number;
-    cursor: { t: string; i: number } | null;
-  }
+  filter: QueueFilter
 ): Promise<InvoiceQueue> {
+  const verdict = judgeSearch(filter.q);
+  if (verdict.code === 'QUERY_FILTERED_KEYSET') {
+    return searchInvoiceRequests(db, piiKey, filter, {
+      text: verdict.text,
+      pattern: verdict.pattern,
+      lang: filter.lang,
+    });
+  }
   const status = filter.status ?? null;
   const search = filter.search ?? null;
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
@@ -263,42 +415,6 @@ export async function listInvoiceRequests(
       filter.limit + 1,
     ]
   );
-  const { rows, ...rest } = pageOf(found, filter.limit, (row) => ({
-    t: new Date(row.requested_at).toISOString(),
-    i: Number(row.id),
-  }));
-  return {
-    items: rows.map((row) => ({
-      id: row.id,
-      orderNumber: row.order_number,
-      channel: row.channel,
-      totalMxnCents: row.total_mxn_cents,
-      invoicableMxnCents: row.total_mxn_cents - Number(row.returned),
-      status: row.status,
-      rfc: row.rfc,
-      legalName: decryptPii(
-        piiKey,
-        row.order_number,
-        'fiscal_legal_name',
-        row.legal_name_enc
-      ),
-      taxSystem: row.tax_system,
-      postalCode: decryptPii(
-        piiKey,
-        row.order_number,
-        'fiscal_postal_code',
-        row.postal_code_enc
-      ),
-      cfdiUse: row.cfdi_use,
-      email: decryptPii(
-        piiKey,
-        row.order_number,
-        'invoice_email',
-        row.email_for_invoice_enc
-      ),
-      reason: row.cancellation_reason ?? row.rejection_reason,
-      requestedAt: row.requested_at.toISOString(),
-    })),
-    ...rest,
-  };
+  const { rows, ...rest } = pageOf(found, filter.limit, requestKeyOf);
+  return { items: rows.map((row) => queuedOf(piiKey, row)), ...rest };
 }

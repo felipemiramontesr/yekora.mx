@@ -54,7 +54,11 @@ const MUTATING: Record<string, Pinned> = {
     alert: 0,
     why: 'the live preview of a movement before it is sent',
   },
-  'components/account/AccountInvoicesConsole.tsx': READ,
+  'components/account/AccountInvoicesConsole.tsx': {
+    output: 2,
+    alert: 1,
+    why: 'loading and failure of a read, and a search that found nothing',
+  },
   'components/account/AccountMaintenancePanel.tsx': READ,
   'components/account/AccountOperationsConsole.tsx': {
     output: 3,
