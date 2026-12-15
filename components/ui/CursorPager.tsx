@@ -41,23 +41,32 @@ interface PagerTexts {
   previous: string;
   /** «Siguiente». */
   next: string;
+  /** What the list says when its search stopped at the cap before filling the page (FC 105 T1.4). */
+  partial: string;
+  /** The name of «Siguiente» while a search is partial: it goes on searching. */
+  keepSearching: string;
 }
 
 /**
- * «Anterior», «Página n» and «Siguiente». Nothing is drawn for a list that fits in one page.
+ * «Anterior», «Página n» and «Siguiente». Nothing is drawn for a list that fits in one page. When
+ * a search stopped at its cap (FC 105 T1.4) the pager says so, and «Siguiente» reads «Seguir
+ * buscando»: it goes on from the last row read.
  *
  * @param texts - `account.cursorPager` texts.
  * @param stack - Where the list stands.
  * @param nextCursor - Where the next page starts, or null on the last one.
+ * @param truncated - The search of this page stopped at its cap.
  */
 export function CursorPager({
   texts,
   stack,
   nextCursor,
+  truncated = false,
 }: Readonly<{
   texts: PagerTexts;
   stack: CursorStack;
   nextCursor: string | null;
+  truncated?: boolean;
 }>) {
   if (stack.page === 1 && nextCursor === null) return null;
   const button =
@@ -65,6 +74,9 @@ export function CursorPager({
   const label = fill(texts.pageNumber, { page: stack.page });
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-3">
+      {truncated && (
+        <output className="basis-full text-petroleo/80">{texts.partial}</output>
+      )}
       <button
         type="button"
         disabled={stack.page === 1}
@@ -80,7 +92,7 @@ export function CursorPager({
         onClick={() => nextCursor !== null && stack.forward(nextCursor)}
         className={button}
       >
-        {texts.next}
+        {truncated ? texts.keepSearching : texts.next}
       </button>
     </nav>
   );

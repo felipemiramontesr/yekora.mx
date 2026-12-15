@@ -7,14 +7,20 @@
  * - CORS limited to the site's origins;
  * - a per-IP rate limit;
  * - RFC 7807 errors without stack traces or internal details (OWASP A05).
- * Logs are JSON, and the `authorization` and `cookie` headers are redacted.
+ * Logs are JSON, the `authorization` and `cookie` headers are redacted, and so is what someone
+ * searched (`q`, `search`, FC 105 A09).
  *
  * @module
  */
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, {
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyRequest,
+} from 'fastify';
+import { withoutSearch } from './lib/likePattern';
 import type { ApiConfig } from './config';
 import { ROUTE_CONTRACTS } from './contract';
 import { permissionGuard } from './lib/guard';
@@ -125,6 +131,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: deps.logger && {
       redact: ['req.headers.authorization', 'req.headers.cookie'],
+      // FC 105 A09: what someone searched (`q`, `search`) never reaches the log.
+      serializers: {
+        req: (request: FastifyRequest) => ({
+          method: request.method,
+          url: withoutSearch(request.url),
+          host: request.host,
+          remoteAddress: request.ip,
+        }),
+      },
     },
     trustProxy: true,
   });
@@ -311,6 +326,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     now,
     processors,
     mode: deps.config.payments.mode,
+    secrets: deps.config.payments.checkout,
   });
   // FC 076: the point of sale, the till (pos:shift) and the sale (pos:sell).
   registerPosRoutes(app, {

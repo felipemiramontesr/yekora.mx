@@ -14,7 +14,11 @@ import type {
   OrderDetail,
   OrderSummary,
 } from '../../../../lib/account/orderTypes';
-import { pageOf } from '../lib/keyset';
+import { scanPage } from '../lib/encryptedScan';
+import { pageOf, pageOfScan } from '../lib/keyset';
+import { fold, judgeSearch } from '../lib/likePattern';
+import { codesShowing, methodLabels } from '../lib/searchLabels';
+import { decryptPii, emailHmac } from './checkoutCrypto';
 import type { Db } from './db';
 
 /** Columns of an order row, as the summary reads them. */
@@ -63,21 +67,193 @@ function summary(row: OrderRow): OrderSummary {
 }
 
 /**
- * One page of orders, newest first, continued by cursor.
+ * What a list of orders searches (FC 105 F2, T2.3): the words, their `LIKE` pattern, the codes of
+ * the statuses and methods whose words hold them, and what finds the buyer of an order in the
+ * panel (the hash of a whole e-mail, and the key that reads the name and e-mail kept encrypted).
+ */
+interface OrderSearch {
+  /** The words, trimmed. */
+  text: string;
+  /** The words as a `LIKE` pattern. */
+  pattern: string;
+  /** The statuses that read as the words, or `['']`. */
+  statuses: readonly string[];
+  /** The payment methods that read as the words, or `['']`. */
+  methods: readonly string[];
+  /** The lookup hash of the words when they are a whole e-mail, else null. */
+  emailHmac: Buffer | null;
+  /** The key of the buyer's data, or null where the store takes no orders. */
+  piiKey: Buffer | null;
+}
+
+/** A whole e-mail, which the panel may find by its lookup hash without decrypting a row. */
+const WHOLE_EMAIL = /^[^\s@]+@[^\s@]+$/;
+
+/**
+ * Reads the search of a list of orders (FC 105 T1.1): nothing to filter by without words; with
+ * them, their pattern, the statuses and methods whose words hold them in the language of the
+ * screen (or both), and, for the panel, what finds the buyer.
+ *
+ * @param q - `q` of the query, already bounded by its schema.
+ * @param lang - `lang` of the query.
+ * @param secrets - The key and pepper of the buyer's data (the panel), or null (a buyer's own list).
+ * @returns The search, or null to list every order.
+ */
+export function orderSearchOf(
+  q: string | undefined,
+  lang: 'es-MX' | 'en' | undefined,
+  secrets: { piiKey: Buffer; emailPepper: string } | null
+): OrderSearch | null {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== 'QUERY_FILTERED_KEYSET') return null;
+  const { text, pattern } = verdict;
+  return {
+    text,
+    pattern,
+    statuses: codesShowing(text, lang, (words) => words.account.statuses),
+    methods: codesShowing(text, lang, methodLabels),
+    emailHmac:
+      secrets !== null && WHOLE_EMAIL.test(text)
+        ? emailHmac(secrets.emailPepper, text)
+        : null,
+    piiKey: secrets?.piiKey ?? null,
+  };
+}
+
+/** An order row of the panel's search: its summary, whether SQL found it, and what it keeps encrypted. */
+interface SearchRow extends OrderRow {
+  sql_hit: number;
+  customer_name_enc: Buffer;
+  customer_email_enc: Buffer;
+}
+
+/** The sort key of an order row. */
+const keyOf = (row: OrderRow) => ({
+  t: iso(row.created_at),
+  i: Number(row.id),
+});
+
+/**
+ * Whether the buyer an order names holds the words: its name or e-mail, decrypted in memory and
+ * never kept (T1.4). A value that does not decrypt holds nothing.
+ *
+ * @param row - The order, with its encrypted name and e-mail.
+ * @param search - The words and the key.
+ * @returns True when the name or e-mail holds the words.
+ */
+function buyerHolds(row: SearchRow, search: OrderSearch): boolean {
+  const key = search.piiKey;
+  if (key === null) return false;
+  const wanted = fold(search.text);
+  try {
+    return [
+      decryptPii(key, row.order_number, 'customer_name', row.customer_name_enc),
+      decryptPii(
+        key,
+        row.order_number,
+        'customer_email',
+        row.customer_email_enc
+      ),
+    ].some((value) => fold(value).includes(wanted));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One page of the panel's orders that hold the words (T1.4): what SQL reads (number, tracking,
+ * status, method, date, the SKU of a line, the account's e-mail and name, a whole e-mail by its
+ * hash) and, batch by batch under the cap, the buyer's name and e-mail it keeps encrypted.
+ *
+ * @param db - Database port.
+ * @param scope - The status asked and whether blocked orders show.
+ * @param paging - The page size and where the previous page ended.
+ * @param search - What to look for.
+ * @returns The orders found, the cursor that goes on, and whether the cap cut the search.
+ */
+async function searchPanelOrders(
+  db: Db,
+  scope: { status: string | null; includeBlocked: boolean },
+  paging: Paging,
+  search: OrderSearch
+) {
+  const scan = await scanPage<SearchRow, { t: string; i: number }>(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query<SearchRow>(
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            search.statuses,
+            search.methods,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.emailHmac,
+            scope.status,
+            scope.status,
+            scope.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size,
+          ]
+        );
+      },
+      keyOf,
+      matches: (row) => Number(row.sql_hit) === 1 || buyerHolds(row, search),
+    },
+    paging.cursor,
+    paging.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, paging.limit, keyOf);
+  return { items: rows.map(summary), ...rest };
+}
+
+/**
+ * One page of orders, newest first, continued by cursor; with words, only the orders that hold
+ * them (FC 105 F2).
  *
  * @param db - Database port.
  * @param scope - A buyer (filtered by `user_id`) or the panel (optionally one status).
  * @param paging - The page size and where the previous page ended.
+ * @param search - What to look for, or null for every order.
  * @returns The orders of the page and the cursor of the next one.
  */
-export async function listOrders(db: Db, scope: OrderScope, paging: Paging) {
+export async function listOrders(
+  db: Db,
+  scope: OrderScope,
+  paging: Paging,
+  search: OrderSearch | null = null
+) {
+  if (search !== null && !('userId' in scope)) {
+    return searchPanelOrders(db, scope, paging, search);
+  }
   const at = paging.cursor === null ? null : new Date(paging.cursor.t);
   const id = paging.cursor?.i ?? null;
+  const pattern = search?.pattern ?? null;
   const rows =
     'userId' in scope
       ? await db.query<OrderRow>(
-          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
-          [scope.userId, at, at, at, id, paging.limit + 1]
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\')) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          [
+            scope.userId,
+            pattern,
+            pattern,
+            search?.statuses ?? [''],
+            search?.methods ?? [''],
+            pattern,
+            pattern,
+            at,
+            at,
+            at,
+            id,
+            paging.limit + 1,
+          ]
         )
       : await db.query<OrderRow>(
           'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
@@ -92,10 +268,7 @@ export async function listOrders(db: Db, scope: OrderScope, paging: Paging) {
             paging.limit + 1,
           ]
         );
-  const { rows: page, ...rest } = pageOf(rows, paging.limit, (row) => ({
-    t: iso(row.created_at),
-    i: Number(row.id),
-  }));
+  const { rows: page, ...rest } = pageOf(rows, paging.limit, keyOf);
   return { items: page.map(summary), ...rest };
 }
 

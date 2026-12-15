@@ -1160,6 +1160,13 @@
         },
         "cancelling": "Cancelling order {number}…",
         "dismiss": "Close notice"
+      },
+      "search": {
+        "label": "Search orders",
+        "placeholder": "Number, SKU, date or status",
+        "clear": "Clear the search",
+        "noMatches": "No order holds those words.",
+        "placeholderPanel": "Number, SKU, buyer, email, tracking, date or status"
       }
     },
     "statuses": {
@@ -3334,7 +3341,9 @@
     "cursorPager": {
       "pageNumber": "Page {page}",
       "previous": "Previous",
-      "next": "Next"
+      "next": "Next",
+      "partial": "Partial search: 2,000 records read without filling the page.",
+      "keepSearching": "Keep searching"
     },
     "campaigns": {
       "title": "Email campaigns",

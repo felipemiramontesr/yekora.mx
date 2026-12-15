@@ -308,6 +308,24 @@ describe('account client (FC 028 F2)', () => {
     expect(sent(panel)[0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/orders?cursor=abc&status=PAID'
     );
+    // FC 105 F2: the words of the search, with the language of the screen; no language alone.
+    const searched = answer(200, page);
+    await listOrders(
+      'admin',
+      { q: 'ana flores', lang: 'es-MX' },
+      { fetchImpl: searched }
+    );
+    expect(sent(searched)[0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/orders?q=ana+flores&lang=es-MX'
+    );
+    const bare = answer(200, page);
+    await listOrders('account', { q: 'ana' }, { fetchImpl: bare });
+    expect(sent(bare)[0]).toBe(
+      'https://apiv1.yekora.mx/v1/account/orders?q=ana'
+    );
+    const noWords = answer(200, page);
+    await listOrders('account', { q: '', lang: 'en' }, { fetchImpl: noWords });
+    expect(sent(noWords)[0]).toBe('https://apiv1.yekora.mx/v1/account/orders');
     const detail = {
       ...summary,
       lines: [],

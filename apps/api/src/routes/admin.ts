@@ -28,7 +28,7 @@ import { problem, PROBLEM_TYPE } from '../lib/problem';
 import { judgeBlockedAccess } from '../services/blockedAccess';
 import { type CheckoutDeps, expireOverdueOrders } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
-import { listOrders } from '../services/orderReads';
+import { listOrders, orderSearchOf } from '../services/orderReads';
 import { noteProbeFailure } from '../services/paymentAlerts';
 import { readPaymentsHealth } from '../services/paymentsHealth';
 import { lookUpOrder } from './orders';
@@ -43,6 +43,8 @@ interface AdminDeps {
   processors: CheckoutDeps['processors'];
   /** `PAYMENTS_MODE` of this environment. */
   mode: PaymentsConfig['mode'];
+  /** The key and pepper of the buyer's data, for the search of orders (FC 105 T1.4); absent where the store takes no orders. */
+  secrets: { piiKey: Buffer; emailPepper: string } | null;
 }
 
 /**
@@ -88,7 +90,8 @@ export function registerAdminRoutes(
       await listOrders(
         deps.db,
         { status: query.filters.status ?? null, includeBlocked: wantsBlocked },
-        { limit: query.limit, cursor: query.cursor }
+        { limit: query.limit, cursor: query.cursor },
+        orderSearchOf(query.filters.q, query.filters.lang, deps.secrets)
       )
     );
   });

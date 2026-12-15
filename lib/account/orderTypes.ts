@@ -10,7 +10,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 import { blockedAccessFields } from './retentionTypes';
 import { ORDER_STATUS_CODES, orderViewSchema } from '../checkout/checkoutTypes';
 
@@ -74,7 +74,10 @@ export type OrderDetail = z.infer<typeof orderDetailSchema>;
 const paging = cursorFields(50);
 
 /** Query of `GET /v1/account/orders`. */
-export const accountOrdersQuery = z.strictObject(paging);
+export const accountOrdersQuery = z.strictObject({
+  ...paging,
+  ...searchFields,
+});
 
 /**
  * Query of `GET /v1/admin/orders`: paging, optionally one status, and, for the owner alone, the
@@ -82,6 +85,7 @@ export const accountOrdersQuery = z.strictObject(paging);
  */
 export const adminOrdersQuery = z.strictObject({
   ...paging,
+  ...searchFields,
   status: z.enum(ORDER_STATUS_CODES).optional(),
   ...blockedAccessFields,
 });

@@ -468,6 +468,22 @@ describe('errors', () => {
     expect(logged).toContain('"url":"/health"');
     expect(logged).not.toContain('s3cret');
   });
+
+  it('logs what someone searched as redacted, never the words (FC 105 A09)', async () => {
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true);
+    await (
+      await makeApp(catalogDb(), async () => FIX, true)
+    ).inject({ url: '/health?q=maria%40correo.mx&limit=5&search=Lopez' });
+    const logged = write.mock.calls.map(([chunk]) => String(chunk)).join('');
+    write.mockRestore();
+    expect(logged).toContain(
+      '"url":"/health?q=[REDACTED]&limit=5&search=[REDACTED]"'
+    );
+    expect(logged).not.toContain('maria');
+    expect(logged).not.toContain('Lopez');
+  });
 });
 
 describe('payment processors (FC 012 wiring)', () => {

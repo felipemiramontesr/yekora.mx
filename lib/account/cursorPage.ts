@@ -19,6 +19,11 @@ export const cursorPage = <T extends z.ZodType>(item: T) =>
     nextCursor: z.string().nullable(),
     hasMore: z.boolean(),
     limit: z.number().int().positive(),
+    /**
+     * The search stopped at its cap of rows read before the page filled (FC 105 T1.4): the page
+     * holds what it found and `nextCursor` goes on searching from the last row read.
+     */
+    truncated: z.boolean().optional(),
   });
 
 /**
@@ -31,3 +36,15 @@ export const cursorFields = (maxLimit: number) => ({
   limit: z.coerce.number().int().min(1).max(maxLimit).optional(),
   cursor: z.string().optional(),
 });
+
+/** The languages a search reads translated words in (FC 105 F2). */
+const SEARCH_LANGS = ['es-MX', 'en'] as const;
+
+/**
+ * The search of a list (FC 105 T1.1): `q`, any value the table shows, at most 200 characters;
+ * `lang`, the language its translated words (a status, a method) are read in, or both without it.
+ */
+export const searchFields = {
+  q: z.string().max(200).optional(),
+  lang: z.enum(SEARCH_LANGS).optional(),
+};

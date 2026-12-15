@@ -147,7 +147,7 @@ import {
   totpOf,
   useBackupCode,
 } from './services/identity';
-import { findOrder, listOrders } from './services/orderReads';
+import { findOrder, listOrders, orderSearchOf } from './services/orderReads';
 import { posProducts, sellAtCounter } from './services/posCheckout';
 import { posReceipt } from './services/posReceipt';
 import { closeShift, openShift } from './services/posShifts';
@@ -1001,6 +1001,55 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     expect(oneByOne.map((item) => item.orderNumber)).toEqual(
       all.items.map((item) => item.orderNumber)
     );
+  });
+
+  it('FC 105 F2 · searches orders on real SQL: number, SKU by EXISTS, date and words of a status or method, and the buyer kept encrypted', async () => {
+    const numbers = (page: Awaited<ReturnType<typeof listOrders>>) =>
+      page.items.map((item) => item.orderNumber);
+    const mine = async (q: string, lang?: 'es-MX' | 'en') =>
+      numbers(
+        await listOrders(
+          db,
+          { userId: owner },
+          { limit: 20, cursor: null },
+          orderSearchOf(q, lang, null)
+        )
+      );
+    const [{ created_at: createdAt }] = await db.query<{ created_at: Date }>(
+      'SELECT created_at FROM orders WHERE order_number = ?',
+      [paid]
+    );
+    // The store shows its dates in Mexico City, six hours behind UTC all year.
+    const local = new Date(new Date(createdAt).getTime() - 6 * 3_600_000);
+    const two = (value: number) => String(value).padStart(2, '0');
+    const day = local.getUTCDate();
+    const year = local.getUTCFullYear();
+    const month = local.getUTCMonth();
+    const SHORT_ES = 'ene feb mar abr may jun jul ago sep oct nov dic'.split(
+      ' '
+    );
+    expect(await mine(paid.slice(-6))).toEqual([paid]);
+    expect(await mine('itest-pack')).toEqual([paid]);
+    expect(await mine('ITEST_PACK')).toEqual([]);
+    expect(await mine(`${two(day)}/${two(month + 1)}/${year}`)).toEqual([paid]);
+    expect(await mine(`${day} ${SHORT_ES[month]} ${year}`)).toEqual([paid]);
+    expect(await mine('pagado', 'es-MX')).toEqual([paid]);
+    expect(await mine('pagado', 'en')).toEqual([]);
+    expect(await mine('tarjeta', 'es-MX')).toEqual([paid]);
+
+    const panel = async (q: string) =>
+      listOrders(
+        db,
+        { status: null, includeBlocked: false },
+        { limit: 50, cursor: null },
+        orderSearchOf(q, undefined, payments.checkout)
+      );
+    const flores = await panel('FLORES');
+    expect(numbers(flores)).toContain(paid);
+    expect(flores).toMatchObject({ truncated: false });
+    expect(numbers(await panel('ana@example.com'))).toContain(paid);
+    expect(numbers(await panel('Orders'))).toEqual([paid]);
+    expect((await panel('zzz-nadie')).items).toEqual([]);
   });
 
   it('writes the audit trail as valid JSON, and keeps it and the order when the user is gone (ON DELETE SET NULL)', async () => {

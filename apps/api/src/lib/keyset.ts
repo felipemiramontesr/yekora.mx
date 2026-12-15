@@ -131,3 +131,37 @@ export function pageOf<Row>(
     limit,
   };
 }
+
+/**
+ * The answer of a list that scanned for what SQL cannot read (FC 105 T1.4): the rows it found, the
+ * cursor that goes on from where it stopped, and whether its cap cut it.
+ *
+ * @param scan - What the scan found and where it stopped.
+ * @param limit - The page size.
+ * @param keyOf - The sort key of a row.
+ * @returns The page, as every list answers it, with `truncated`.
+ */
+export function pageOfScan<Row>(
+  scan: {
+    rows: readonly Row[];
+    last: Row | null;
+    hasMore: boolean;
+    truncated: boolean;
+  },
+  limit: number,
+  keyOf: (row: Row) => object
+): {
+  rows: readonly Row[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  limit: number;
+  truncated: boolean;
+} {
+  return {
+    rows: scan.rows,
+    nextCursor: scan.last === null ? null : encodeCursor(keyOf(scan.last)),
+    hasMore: scan.hasMore,
+    limit,
+    truncated: scan.truncated,
+  };
+}

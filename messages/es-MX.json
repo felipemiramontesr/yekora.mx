@@ -1160,6 +1160,13 @@
         },
         "cancelling": "Cancelando el pedido {number}…",
         "dismiss": "Cerrar aviso"
+      },
+      "search": {
+        "label": "Buscar pedidos",
+        "placeholder": "Número, SKU, fecha o estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay pedidos con esas palabras.",
+        "placeholderPanel": "Número, SKU, cliente, correo, guía, fecha o estado"
       }
     },
     "statuses": {
@@ -3334,7 +3341,9 @@
     "cursorPager": {
       "pageNumber": "Página {page}",
       "previous": "Anterior",
-      "next": "Siguiente"
+      "next": "Siguiente",
+      "partial": "Búsqueda parcial: revisé 2 000 registros sin llenar la página.",
+      "keepSearching": "Seguir buscando"
     },
     "campaigns": {
       "title": "Campañas de correo",

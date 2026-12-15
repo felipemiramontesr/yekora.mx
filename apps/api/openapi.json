@@ -8026,6 +8026,9 @@
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "truncated": {
+                      "type": "boolean"
+                    },
                     "summary": {
                       "type": "object",
                       "properties": {
@@ -8976,6 +8979,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -12190,6 +12196,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["es-MX", "en"]
+            }
           }
         ],
         "responses": {
@@ -12294,6 +12318,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -13289,6 +13316,24 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["es-MX", "en"]
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -13425,6 +13470,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -21574,6 +21622,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -22872,6 +22923,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -25152,6 +25206,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -25446,6 +25503,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -26176,6 +26236,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -26775,6 +26838,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -28155,6 +28221,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -28494,6 +28563,9 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "truncated": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -29439,6 +29511,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -30266,6 +30341,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],
@@ -35539,6 +35617,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["items", "nextCursor", "hasMore", "limit"],

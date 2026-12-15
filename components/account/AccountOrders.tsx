@@ -12,7 +12,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ORDER_STATUS_CODES } from '@/lib/checkout/checkoutTypes';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
-import { DataTable } from '../ui/DataTable';
+import { DataTable, useServerSearch } from '../ui/DataTable';
 import { FormAlert, failureText } from './AccountForms';
 import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
@@ -26,6 +26,13 @@ interface OrderTexts {
   account: Messages['account'];
   methods: Messages['checkout']['method']['options'];
 }
+
+/** A page of orders as the list shows it, with whether its search stopped at the cap. */
+type OrderPage = {
+  items: OrderSummary[];
+  nextCursor: string | null;
+  truncated?: boolean;
+};
 
 /** What loading an order view gave. */
 type Load<T> =
@@ -93,26 +100,41 @@ export function OrderList({
   const { account } = texts;
   const stack = useCursorStack();
   const [status, setStatus] = useState('');
-  const [load, setLoad] = useState<
-    Load<{ items: OrderSummary[]; nextCursor: string | null }>
-  >({ kind: 'loading' });
+  const { search, query } = useServerSearch(
+    {
+      ...account.orders.search,
+      placeholder:
+        scope === 'admin'
+          ? account.orders.search.placeholderPanel
+          : account.orders.search.placeholder,
+    },
+    stack.reset
+  );
+  const [load, setLoad] = useState<Load<OrderPage>>({ kind: 'loading' });
+  // The page on screen stays while the next one loads, so the search box keeps its focus.
+  const [shown, setShown] = useState<OrderPage | null>(null);
+  const [busy, setBusy] = useState(true);
   const { cursor } = stack;
 
   useEffect(() => {
     let live = true;
-    setLoad({ kind: 'loading' });
-    void listOrders(scope, { cursor, status }).then((result) => {
-      if (!live) return;
-      setLoad(
-        result.ok
-          ? { kind: 'ready', data: result.data }
-          : { kind: 'failed', reason: result.reason }
-      );
-    });
+    setBusy(true);
+    void listOrders(scope, { cursor, status, q: query, lang: locale }).then(
+      (result) => {
+        if (!live) return;
+        setBusy(false);
+        if (result.ok) setShown(result.data);
+        setLoad(
+          result.ok
+            ? { kind: 'ready', data: result.data }
+            : { kind: 'failed', reason: result.reason }
+        );
+      }
+    );
     return () => {
       live = false;
     };
-  }, [scope, cursor, status]);
+  }, [scope, cursor, status, query, locale]);
 
   return (
     <section className="flex flex-col gap-4">
@@ -139,28 +161,32 @@ export function OrderList({
           </select>
         </div>
       )}
-      {load.kind === 'loading' && (
+      {shown === null && load.kind === 'loading' && (
         <output className="block">{account.orders.loading}</output>
       )}
       {load.kind === 'failed' && (
         <FormAlert text={failureText(account, load.reason)} />
       )}
-      {load.kind === 'ready' && load.data.items.length === 0 && (
-        <p>
-          {scope === 'admin' ? account.orders.emptyPanel : account.orders.empty}
-        </p>
-      )}
-      {load.kind === 'ready' && load.data.items.length > 0 && (
+      {shown !== null && (
         <>
           <DataTable
             caption={account.orders.caption}
+            search={search}
+            busy={busy}
+            empty={
+              <p>
+                {scope === 'admin'
+                  ? account.orders.emptyPanel
+                  : account.orders.empty}
+              </p>
+            }
             columns={[
               account.orders.number,
               account.orders.date,
               account.orders.status,
               { label: account.orders.total, align: 'end' },
             ]}
-            rows={load.data.items.map((order) => ({
+            rows={shown.items.map((order) => ({
               key: order.orderNumber,
               cells: [
                 <>
@@ -189,7 +215,8 @@ export function OrderList({
           <CursorPager
             texts={account.cursorPager}
             stack={stack}
-            nextCursor={load.data.nextCursor}
+            nextCursor={shown.nextCursor}
+            truncated={shown.truncated}
           />
         </>
       )}

@@ -1248,6 +1248,8 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
       expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
         cursor: undefined,
         status: 'PAID',
+        q: '',
+        lang: 'es-MX',
       })
     );
     await screen.findByText('Página 1');
@@ -1256,6 +1258,8 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
       cursor: 'second',
       status: 'PAID',
+      q: '',
+      lang: 'es-MX',
     });
     press(account.cursorPager.previous);
     await screen.findByText('Página 1');
@@ -1309,7 +1313,67 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     expect(api.listOrders).toHaveBeenCalledWith('account', {
       cursor: undefined,
       status: '',
+      q: '',
+      lang: 'es-MX',
     });
+  });
+
+  it('FC 105 F2 · searches the panel on the server once the typing pauses, from page 1, and says when the search was partial', async () => {
+    api.me.mockResolvedValue(ok(STAFF));
+    api.listOrders.mockResolvedValue(
+      ok({ items: [SUMMARY], nextCursor: 'second', hasMore: true, limit: 20 })
+    );
+    renderApp();
+    await screen.findByText('Hola, Luis Staff');
+    globalThis.history.pushState(null, '', '/cuenta/panel/');
+    act(() => {
+      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByText('Página 1');
+    press(account.cursorPager.next);
+    await screen.findByText('Página 2');
+    api.listOrders.mockResolvedValue(
+      ok({
+        items: [SUMMARY],
+        nextCursor: 'more',
+        hasMore: true,
+        limit: 20,
+        truncated: true,
+      })
+    );
+    const box = screen.getByRole('searchbox', {
+      name: account.orders.search.label,
+    });
+    expect(box.getAttribute('placeholder')).toBe(
+      account.orders.search.placeholderPanel
+    );
+    fireEvent.change(box, { target: { value: ' ana flo' } });
+    fireEvent.change(box, { target: { value: ' ana flores ' } });
+    await waitFor(() =>
+      expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
+        cursor: undefined,
+        status: '',
+        q: 'ana flores',
+        lang: 'es-MX',
+      })
+    );
+    expect(
+      api.listOrders.mock.calls.filter(([, query]) => query.q === 'ana flo')
+    ).toEqual([]);
+    expect(await screen.findByText(account.cursorPager.partial)).toBeTruthy();
+    // The same box stays on screen while the page loads: what was typed and its focus stay.
+    expect(
+      screen.getByRole('searchbox', { name: account.orders.search.label })
+    ).toBe(box);
+    press(account.cursorPager.keepSearching);
+    await waitFor(() =>
+      expect(api.listOrders).toHaveBeenLastCalledWith('admin', {
+        cursor: 'more',
+        status: '',
+        q: 'ana flores',
+        lang: 'es-MX',
+      })
+    );
   });
 
   it('says why a list or an order could not be read', async () => {

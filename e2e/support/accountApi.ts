@@ -1457,8 +1457,15 @@ function answerOrders(
   const request = route.request();
   const path = new URL(request.url()).pathname;
   if (path.endsWith('/orders')) {
+    // FC 105 F2: the search finds the one order by a piece of its number, or nothing.
+    const words = new URL(request.url()).searchParams.get('q') ?? '';
+    const holds = SUMMARY.orderNumber
+      .toLowerCase()
+      .includes(words.toLowerCase());
     return json(route, 200, {
-      items: [{ ...SUMMARY, status: parcel.status, fulfillment: parcel.step }],
+      items: holds
+        ? [{ ...SUMMARY, status: parcel.status, fulfillment: parcel.step }]
+        : [],
       nextCursor: null,
       hasMore: false,
       limit: 20,

@@ -66,6 +66,34 @@ test('a buyer signs in with the mailed code and opens an order', async ({
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
 });
 
+test('a buyer searches their orders on the server, by a piece of the number, and clears the search (FC 105 F2)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'buyer' });
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/v1/account/orders')) asked.push(url.search);
+  });
+  await page.goto('/cuenta/');
+  const table = page.getByRole('table', {
+    name: 'Pedidos, del más reciente al más antiguo',
+  });
+  await expect(table).toBeVisible();
+  const box = page.getByRole('searchbox', { name: 'Buscar pedidos' });
+  await box.fill('e2e0');
+  await expect.poll(() => asked.at(-1)).toBe('?q=e2e0&lang=es-MX');
+  await expect(table.getByText(E2E_ORDER)).toBeVisible();
+  await box.fill('zzz');
+  await expect(
+    page.getByText('No hay pedidos con esas palabras.')
+  ).toBeVisible();
+  await expect(box).toBeFocused();
+  await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(table.getByText(E2E_ORDER)).toBeVisible();
+  await expect.poll(() => asked.at(-1)).toBe('');
+});
+
 test('a buyer remembers this device, signs in again without a code, then forgets it (Enmienda 1, E2)', async ({
   page,
 }) => {

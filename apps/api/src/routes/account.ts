@@ -73,7 +73,7 @@ import { expireOverdueOrders, type ProcessorCode } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
 import { closeSession, type SessionUser } from '../services/identity';
 import { checkIdempotencyKey } from '../services/idempotency';
-import { listOrders } from '../services/orderReads';
+import { listOrders, orderSearchOf } from '../services/orderReads';
 import {
   cancelBuyerOrder,
   closeBuyerPayment,
@@ -583,7 +583,8 @@ export function registerAccountRoutes(
       await listOrders(
         deps.db,
         { userId: (request.user as SessionUser).userId },
-        { limit: query.limit, cursor: query.cursor }
+        { limit: query.limit, cursor: query.cursor },
+        orderSearchOf(query.filters.q, query.filters.lang, null)
       )
     );
   });

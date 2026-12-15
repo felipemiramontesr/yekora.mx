@@ -2,25 +2,23 @@
  * The search box of a paginated list (FC 105 T1.1, `ServerTableSearchGate(V, N)`): the optional
  * `q` of every list that pages by cursor, judged in one place so each list reads it the same way.
  *
- * - V: `q` is absent or a string of at most {@link SEARCH_MAX} characters; otherwise the query is
+ * - V: `q` is absent or a string of at most 200 characters; otherwise the query is
  *   refused (`INVALID_QUERY_PARAMS`, 400). Each list's strict query schema holds
  *   {@link searchParam}, so `judgeListQuery` refuses it before anything is read.
  * - N: once trimmed, something is left to look for; otherwise the list reads as if no search
  *   were given.
  *
  * With both, the text becomes a `LIKE` pattern that finds it anywhere, with `\`, `%` and `_` taken
- * literally (`LIKE ? ESCAPE '\\'`, always a bound parameter). The first list that reads it is the
- * stock of the inventory (F0); the other paginated lists join in F2.
+ * literally (`LIKE ? ESCAPE '\\'`, always a bound parameter). What SQL cannot read (a translated
+ * word, a value kept encrypted) is compared in memory with {@link fold}, so both sides ignore case
+ * and accents alike.
  *
  * @module
  */
-import { z } from 'zod';
+import { searchFields } from '../../../../lib/account/cursorPage';
 
-/** The longest search a list accepts (T1.1, V). */
-const SEARCH_MAX = 200;
-
-/** The `q` of a list's query schema: optional, at most {@link SEARCH_MAX} characters. */
-const searchParam = z.string().max(SEARCH_MAX).optional();
+/** The `q` of a list's query schema: optional, at most 200 characters (T1.1, V). */
+const searchParam = searchFields.q;
 
 /** A character `LIKE` reads as a wildcard or as its escape. */
 const LIKE_SPECIAL = /[\\%_]/g;
@@ -61,4 +59,32 @@ export function judgeSearch(raw: unknown): SearchVerdict {
   const text = parsed.data?.trim() ?? '';
   if (text === '') return { code: 'QUERY_UNFILTERED_KEYSET' };
   return { code: 'QUERY_FILTERED_KEYSET', text, pattern: likeContains(text) };
+}
+
+/**
+ * A text without case and without accents, so «martinez» finds «Martínez» in memory as the
+ * collation of the database finds it in SQL.
+ *
+ * @param text - Any text.
+ * @returns The text folded.
+ */
+export function fold(text: string): string {
+  return text
+    .normalize('NFD')
+    .replaceAll(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('es-MX');
+}
+
+/** The parameters of a query string whose value is what someone searched (A09: never logged). */
+const SEARCH_PARAMS = /([?&](?:q|search)=)[^&#]*/g;
+
+/**
+ * A URL as the log may keep it (FC 105 A09): what someone searched is personal more often than
+ * not (a name, an e-mail), so the value of `q` and `search` is replaced before it is written.
+ *
+ * @param url - The URL of the request, path and query string.
+ * @returns The same URL with those values redacted.
+ */
+export function withoutSearch(url: string): string {
+  return url.replaceAll(SEARCH_PARAMS, '$1[REDACTED]');
 }

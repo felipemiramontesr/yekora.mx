@@ -5,6 +5,7 @@ import {
   isValidElement,
   type ReactNode,
   useId,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -164,6 +165,53 @@ export function useLocalSearch(texts: SearchTexts): TableSearch {
     placeholder: texts.placeholder,
     clearLabel: texts.clear,
     noMatches: texts.noMatches,
+  };
+}
+
+/** How long the box waits after the last key before it asks the API (FC 105 F2). */
+const SEARCH_PAUSE_MS = 300;
+
+/**
+ * The search of a table that pages by cursor (FC 105 F2, T2.3): the box shows what the person
+ * types at once, and `query` takes it, trimmed, once they pause, so the API is asked once per
+ * search rather than once per key. `onSearch` runs when `query` changes, e.g. to go back to the
+ * first page.
+ *
+ * @param texts - The `search` messages of the table.
+ * @param onSearch - What the console does when the search it asks for changes.
+ * @returns The `search` prop of the table and the words to send as `q`.
+ */
+export function useServerSearch(
+  texts: SearchTexts,
+  onSearch: () => void
+): { search: TableSearch; query: string } {
+  const [value, setValue] = useState('');
+  const [query, setQuery] = useState('');
+  // The newest `onSearch`, read when the pause ends (Next's React has no useEffectEvent yet).
+  const searched = useRef(onSearch);
+  useEffect(() => {
+    searched.current = onSearch;
+  });
+  useEffect(() => {
+    const words = value.trim();
+    if (words === query) return;
+    const timer = setTimeout(() => {
+      setQuery(words);
+      searched.current();
+    }, SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [value, query]);
+  return {
+    search: {
+      mode: 'server',
+      value,
+      onChange: setValue,
+      label: texts.label,
+      placeholder: texts.placeholder,
+      clearLabel: texts.clear,
+      noMatches: texts.noMatches,
+    },
+    query,
   };
 }
 

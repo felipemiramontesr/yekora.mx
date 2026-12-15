@@ -343,7 +343,20 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
       text.startsWith('SELECT o.id, o.order_number')
     );
     expect(list?.text).toContain('WHERE o.user_id = ?');
-    expect(list?.params).toEqual([BUYER.id, null, null, null, null, 21]);
+    expect(list?.params).toEqual([
+      BUYER.id,
+      null,
+      null,
+      [''],
+      [''],
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      21,
+    ]);
   });
 
   it.each([
@@ -363,6 +376,47 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
       expect(response.json()).toMatchObject({ detail: code });
     }
   );
+
+  it('FC 105 · searches the own orders by number, SKU, date and the words of a status, still by the session user', async () => {
+    const response = await app.inject({
+      url: '/v1/account/orders?q=%20Enviado_%20&lang=es-MX',
+      headers: cookie('b'),
+    });
+    expect(response.statusCode).toBe(200);
+    const list = seen.sql.find(({ text }) =>
+      text.startsWith('SELECT o.id, o.order_number')
+    );
+    expect(list?.text).toContain('WHERE o.user_id = ?');
+    expect(list?.text).toContain(
+      'EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ?'
+    );
+    expect(list?.params.slice(0, 7)).toEqual([
+      BUYER.id,
+      String.raw`%Enviado\_%`,
+      String.raw`%Enviado\_%`,
+      [''],
+      [''],
+      String.raw`%Enviado\_%`,
+      String.raw`%Enviado\_%`,
+    ]);
+    const shipped = await app.inject({
+      url: '/v1/account/orders?q=shipped&lang=en',
+      headers: cookie('b'),
+    });
+    expect(shipped.statusCode).toBe(200);
+    expect(seen.sql.at(-1)?.params.slice(3, 5)).toEqual([['SHIPPED'], ['']]);
+  });
+
+  it('FC 105 T1.1 · refuses a search longer than 200 characters, or a language it does not know', async () => {
+    for (const query of [`q=${'a'.repeat(201)}`, 'q=x&lang=fr']) {
+      const response = await app.inject({
+        url: `/v1/account/orders?${query}`,
+        headers: cookie('b'),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ detail: 'INVALID_QUERY_PARAMS' });
+    }
+  });
 
   it('OWASP-A01 · shows the own order with its lines and payment events', async () => {
     const response = await app.inject({
@@ -486,6 +540,19 @@ describe('T1.2 the panel needs orders:read, and staff their authenticator (T2.1a
       [null, null, 0, null, null, null, null, 21],
       ['PAID', 'PAID', 0, null, null, null, null, 6],
     ]);
+  });
+
+  it('FC 105 T1.4 · searches the panel by scanning in keyset order, and says whether its cap cut it', async () => {
+    const response = await app.inject({
+      url: '/v1/admin/orders?q=YEK-2026-GUEST',
+      headers: cookie('s'),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ truncated: false });
+    const scan = seen.sql.find(({ text }) => text.includes('AS sql_hit'));
+    expect(scan?.text).toContain('LEFT JOIN users u ON u.id = o.user_id');
+    expect(scan?.text).toContain('(? = 1 OR o.blocked_at IS NULL)');
+    expect(scan?.params.at(-1)).toBe(200);
   });
 
   it('OWASP-A01 · walks the panel by cursor, newest first, with no gap and no repeat (FC 084 T2.6)', async () => {

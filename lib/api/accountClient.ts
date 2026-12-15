@@ -353,21 +353,26 @@ export function forgetDevice(options: ClientOptions = {}) {
 export type OrderScope = 'account' | 'admin';
 
 /**
- * One page of orders, newest first.
+ * One page of orders, newest first; with words, only the orders that hold them (FC 105 F2).
  *
  * @param scope - The buyer's own orders, or the panel's.
- * @param query - Where the previous page ended, and for the panel an optional status.
+ * @param query - Where the previous page ended, for the panel an optional status, and the search
+ * with the language its translated words are read in.
  * @param options - Injectable fetch.
  * @returns The page, or why not.
  */
 export function listOrders(
   scope: OrderScope,
-  query: { cursor?: string; status?: string },
+  query: { cursor?: string; status?: string; q?: string; lang?: string },
   options: ClientOptions = {}
 ) {
   const params = new URLSearchParams();
   if (query.cursor) params.set('cursor', query.cursor);
   if (query.status) params.set('status', query.status);
+  if (query.q) {
+    params.set('q', query.q);
+    if (query.lang) params.set('lang', query.lang);
+  }
   const text = params.toString();
   const search = text === '' ? '' : `?${text}`;
   return request(`/v1/${scope}/orders${search}`, orderPageSchema, {}, options);
