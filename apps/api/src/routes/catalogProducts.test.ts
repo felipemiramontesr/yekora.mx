@@ -350,7 +350,7 @@ const HANDLERS: [string, Handler][] = [
 /** The statements the fake database ran, in order. */
 const statements: string[] = [];
 /** The parameters of the last page of the list the fake database read. */
-let lastPage: unknown[] = [];
+let lastPage: readonly unknown[] = [];
 
 const db: Db & Transactional = {
   async query<R>(text: string, params: readonly unknown[] = []) {
