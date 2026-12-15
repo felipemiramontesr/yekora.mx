@@ -99303,12 +99303,44 @@ var cursorPage = (item) => external_exports.object({
   items: external_exports.array(item),
   nextCursor: external_exports.string().nullable(),
   hasMore: external_exports.boolean(),
-  limit: external_exports.number().int().positive()
+  limit: external_exports.number().int().positive(),
+  /**
+   * The search stopped at its cap of rows read before the page filled (FC 105 T1.4): the page
+   * holds what it found and `nextCursor` goes on searching from the last row read.
+   */
+  truncated: external_exports.boolean().optional()
 });
 var cursorFields = (maxLimit) => ({
   limit: external_exports.coerce.number().int().min(1).max(maxLimit).optional(),
   cursor: external_exports.string().optional()
 });
+var SEARCH_LANGS = ["es-MX", "en"];
+var searchFields = {
+  q: external_exports.string().max(200).optional(),
+  lang: external_exports.enum(SEARCH_LANGS).optional()
+};
+
+// src/lib/likePattern.ts
+var searchParam = searchFields.q;
+var LIKE_SPECIAL = /[\\%_]/g;
+function likeContains(text4) {
+  const escaped = text4.replaceAll(LIKE_SPECIAL, String.raw`\$&`);
+  return `%${escaped}%`;
+}
+function judgeSearch(raw) {
+  const parsed = searchParam.safeParse(raw);
+  if (!parsed.success) return { code: "REFUSE_INVALID_QUERY_PARAMS" };
+  const text4 = parsed.data?.trim() ?? "";
+  if (text4 === "") return { code: "QUERY_UNFILTERED_KEYSET" };
+  return { code: "QUERY_FILTERED_KEYSET", text: text4, pattern: likeContains(text4) };
+}
+function fold(text4) {
+  return text4.normalize("NFD").replaceAll(new RegExp("\\p{Diacritic}", "gu"), "").toLocaleLowerCase("es-MX");
+}
+var SEARCH_PARAMS = /([?&](?:q|search)=)[^&#]*/g;
+function withoutSearch(url2) {
+  return url2.replaceAll(SEARCH_PARAMS, "$1[REDACTED]");
+}
 
 // ../../lib/catalog/adminTypes.ts
 var SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -101058,9 +101090,13 @@ var orderDetailSchema = orderSummarySchema.extend({
   deliveredAt: external_exports.string().nullable()
 });
 var paging2 = cursorFields(50);
-var accountOrdersQuery = external_exports.strictObject(paging2);
+var accountOrdersQuery = external_exports.strictObject({
+  ...paging2,
+  ...searchFields
+});
 var adminOrdersQuery = external_exports.strictObject({
   ...paging2,
+  ...searchFields,
   status: external_exports.enum(ORDER_STATUS_CODES).optional(),
   ...blockedAccessFields
 });
@@ -101419,14 +101455,23 @@ function judgeListQuery(raw, rules) {
   }
   return { ok: true, filters: parsed.data, limit, cursor };
 }
-function pageOf(rows, limit, keyOf6) {
+function pageOf(rows, limit, keyOf7) {
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
     rows: page,
-    nextCursor: hasMore ? encodeCursor(keyOf6(page.at(-1))) : null,
+    nextCursor: hasMore ? encodeCursor(keyOf7(page.at(-1))) : null,
     hasMore,
     limit
+  };
+}
+function pageOfScan(scan, limit, keyOf7) {
+  return {
+    rows: scan.rows,
+    nextCursor: scan.last === null ? null : encodeCursor(keyOf7(scan.last)),
+    hasMore: scan.hasMore,
+    limit,
+    truncated: scan.truncated
   };
 }
 
@@ -103539,6 +103584,8086 @@ async function createCheckout(deps, body, lang, userId = null) {
   }
 }
 
+// src/lib/encryptedScan.ts
+var SCAN_CAP_ROWS = 2e3;
+var SCAN_BATCH = 200;
+function judgeScan(state) {
+  const missing = state.matched < state.limit && !state.eof;
+  if (!missing) return "RETURN_COMPLETE_PAGE";
+  return state.scanned < SCAN_CAP_ROWS ? "FETCH_NEXT_KEYSET_BATCH" : "RETURN_PARTIAL_TRUNCATED";
+}
+async function readBatch(source, state, limit, batch) {
+  const size = Math.min(batch, SCAN_CAP_ROWS - state.scanned);
+  const read2 = await source.read(state.after, size);
+  const next = { ...state, rows: [...state.rows] };
+  for (const row5 of read2) {
+    next.scanned += 1;
+    next.lastRead = row5;
+    next.after = source.keyOf(row5);
+    if (source.matches(row5)) next.rows.push(row5);
+    if (next.rows.length === limit) break;
+  }
+  next.eof = read2.length < size && next.rows.length < limit;
+  return next;
+}
+async function scanFrom(source, state, limit, batch) {
+  const step = judgeScan({
+    matched: state.rows.length,
+    limit,
+    eof: state.eof,
+    scanned: state.scanned
+  });
+  if (step !== "FETCH_NEXT_KEYSET_BATCH") return { state, step };
+  return scanFrom(
+    source,
+    await readBatch(source, state, limit, batch),
+    limit,
+    batch
+  );
+}
+async function scanPage(source, start2, limit, batch = SCAN_BATCH) {
+  const { state, step } = await scanFrom(
+    source,
+    { rows: [], after: start2, scanned: 0, eof: false, lastRead: null },
+    limit,
+    batch
+  );
+  if (step === "RETURN_PARTIAL_TRUNCATED") {
+    return {
+      rows: state.rows,
+      last: state.lastRead,
+      hasMore: true,
+      truncated: true
+    };
+  }
+  const full = state.rows.length === limit;
+  return {
+    rows: state.rows,
+    last: full ? state.rows.at(-1) : null,
+    hasMore: full,
+    truncated: false
+  };
+}
+
+// ../../messages/en.json
+var en_default2 = {
+  meta: {
+    title: "Y\u0112KORA | Outdoor Store",
+    description: "Gear, clothing and accessories for hiking, mountaineering, climbing, canyoning and adventure. Mexican and international brands for different experiences, needs and budgets."
+  },
+  home: {
+    hero: {
+      eyebrow: "A Mexican outdoor store",
+      title: "The right gear. Clear information. Options for every stage of your adventure.",
+      lede: "From your first hike to a technical expedition, we help you choose the gear you actually need.",
+      primaryCta: "Find your route",
+      secondaryCta: "Meet Y\u0112KORA"
+    },
+    disciplines: {
+      title: "Disciplines",
+      lede: "Each activity calls for different gear. Start with yours."
+    },
+    mexicanTalent: {
+      title: "Mexican talent and craftsmanship",
+      lede: "We make room for Mexican brands and makers who design gear for adventure, alongside trusted international brands.",
+      note: "Soon you will meet the brands we work with here."
+    },
+    featured: {
+      title: "Featured by discipline",
+      lede: "Selected products available by activity, with up-to-date pricing and stock.",
+      cta: "View all in {discipline}"
+    }
+  },
+  about: {
+    metaTitle: "About us | Y\u0112KORA",
+    title: "About us",
+    lede: "Y\u0112KORA is a Mexican store specializing in gear, clothing and accessories for outdoor activities.",
+    sections: [
+      {
+        title: "Who we are",
+        paragraphs: [
+          "We started with a clear idea: bring the outdoors closer to more people, with functional products, trusted brands and options for different needs and budgets.",
+          "We believe enjoying nature should not depend on owning the most expensive gear, but we also know quality, function and safety matter. That is why we bring together Mexican and international brands, with a special focus on supporting Mexican makers.",
+          "From a first hike to a technical expedition, we want everyone to find the right gear for their path."
+        ]
+      },
+      {
+        title: "Our purpose",
+        paragraphs: [
+          "Help more people live outdoor experiences with the right gear, the information they need and the confidence to start or continue their own route. We don't just want to sell products: we want to make experiences possible."
+        ]
+      },
+      {
+        title: "Mission",
+        paragraphs: [
+          "Offer a reliable and accessible selection of outdoor gear, combining quality, function and advice so everyone can choose according to their activity, experience and budget.",
+          "Support Mexican brands and bring specialized products both to beginners and to people building their skills in the mountains and other natural settings."
+        ]
+      },
+      {
+        title: "Vision",
+        paragraphs: [
+          "Become a Mexican outdoor store known for trust, variety and knowledge of the gear it sells, with physical and online stores that bring Mexican and international brands to a growing community that enjoys hiking, mountaineering, climbing, canyoning, trail running and other outdoor activities.",
+          "Grow responsibly, keeping our identity, our closeness to customers and our commitment to a respectful relationship with nature."
+        ]
+      }
+    ],
+    valuesTitle: "Our values",
+    values: [
+      {
+        title: "Accessibility",
+        text: "There are many ways to start an adventure. We offer options for different budgets without losing sight of quality and function."
+      },
+      {
+        title: "Trust",
+        text: "We want you to know what you are buying, what each product is for and what its limits are."
+      },
+      {
+        title: "Love for nature",
+        text: "The outdoors inspires us. We promote a mindful and respectful practice of outdoor activities."
+      },
+      {
+        title: "Supporting Mexican talent",
+        text: "We value Mexican talent, design and manufacturing, and make room for Mexican brands that deserve more visibility."
+      },
+      {
+        title: "Learning and community",
+        text: "There is always something new to learn. We listen to people of every experience level and share useful knowledge."
+      }
+    ],
+    promiseTitle: "Our promise",
+    promise: "The right gear. Clear information. Options for every stage of your adventure. We don't claim the most expensive product is always the best choice: we help you find what you really need.",
+    personalityTitle: "Who we are like",
+    personality: [
+      "Approachable: we speak plainly, without elitism or unnecessary jargon.",
+      "Reliable: we explain what a product really does rather than overstate its benefits.",
+      "Adventurous: we love discovering new places, disciplines and experiences.",
+      "Practical: good gear has to meet a real need.",
+      "Authentic: our identity comes from the Mexican outdoors."
+    ],
+    closing: "Y\u0112KORA doesn't want everyone to buy more gear. It wants to help everyone buy better."
+  },
+  legal: {
+    updatedLabel: "Last updated",
+    updated: "December 8, 2026",
+    privacy: {
+      metaTitle: "Privacy notice | Y\u0112KORA",
+      title: "Privacy notice and personal data handling",
+      sections: [
+        {
+          title: "Data controller",
+          paragraphs: [
+            "The controller of your personal data is Ana Karen Flores Baca, located at Av. Barones 209, Las Am\xE9ricas, 98612 Guadalupe, Zacatecas, Mexico (phone +52 492 942 1780, email contacto@yekora.mx), under Mexico's Federal Law on Protection of Personal Data Held by Private Parties published in the Official Gazette on March 20, 2025."
+          ]
+        },
+        {
+          title: "Personal data we handle",
+          paragraphs: [
+            "If you buy on the site, we ask for your full name, email, phone and delivery address, and for your express consent with a checkbox before paying. We do not ask for sensitive data. You enter your card or account details directly on the Stripe or Mercado Pago page, and they never reach Y\u0112KORA.",
+            "When you browse, your browser sends technical data (such as your IP address and browser type) that the hosting server logs for security. We also use first-party technical cookies (for browser preferences and, if you sign in, for account session and security), described in the Cookie policy.",
+            "If you have an account and choose to save a card, Stripe, Inc. keeps it in your name through tokenization; Y\u0112KORA stores only an opaque identifier of your customer at Stripe and asks it for the brand, the last four digits and the expiry solely to show them to you. Y\u0112KORA does not receive, process or keep your full card number or its security code.",
+            "If you publish a review for a product you purchased, we display only your first name and last initial alongside your rating and commentary; if you cancel your account, your reviews are anonymized as \u201CVerified buyer\u201D."
+          ]
+        },
+        {
+          title: "Purposes",
+          paragraphs: [
+            "Primary purposes, needed for our relationship with you: process, charge and deliver your order; contact you about it; handle exchanges, returns and warranties; meet legal and tax obligations; show you the content in the language of the page you visit; remember that you read the cookie notice; keep the products you add to your pack in your browser, and protect the site against misuse.",
+            "If you save products to your wishlist or request a back-in-stock alert, we use that information solely to display your list and send you a single e-mail notice when the product is back in stock; you may remove your alerts at any time from your account or through the link included in the e-mail itself.",
+            "Secondary purposes: sending commercial communications, promotions and news about our products, entirely optional and subject to your express opt-in consent, which you can grant or withdraw at any time in My account \u203A Privacy (where it remains disabled by default) or by sending a request to contacto@yekora.mx. It does not condition your purchases or the provision of our services. We do not use your data for commercial profiling or analytics."
+          ]
+        },
+        {
+          title: "Transfers",
+          paragraphs: [
+            "To charge your order we use the payment processor you choose: Stripe for cards and cash at OXXO, and Mercado Pago for SPEI transfers and Mercado Pago balance. We only send them the order number and the amount; what you enter on their page is handled under their own privacy notices.",
+            "To deliver your order we share only your name, phone and delivery address with the courier company. The site's hosting provider acts as a processor and handles data on behalf of the controller. Beyond these cases we do not transfer your personal data to third parties.",
+            "If you save a card, Stripe, Inc. handles it as the controller of payment processing, which includes keeping it and transferring it outside Mexico under its own privacy notice. We only send Stripe the identifier of your customer account and what is needed to charge. You can remove the card at any time in My account \u203A Payment methods."
+          ]
+        },
+        {
+          title: "Security and retention",
+          paragraphs: [
+            "We store your name, email, phone and address encrypted (AES-256-GCM) in our database, with keys used only for that purpose. To find your orders we use a cryptographic fingerprint of your email, not the readable email.",
+            "We keep the receipts, books and records of each transaction for a minimum of 10 years from the date of your order, under Articles 38, 46 and 49 of Mexico\u2019s Commercial Code. It is also the period after which ordinary commercial claims lapse (Article 1047). Tax documents have their own, shorter periods in Article 30 of the Federal Tax Code, so the 10-year period governs.",
+            "If you cancel your account, your orders and invoices are not deleted at that moment: they are blocked. While blocked we use them for nothing else and they can only be consulted, with a reason that is logged, to meet legal and tax obligations, warranties, clarifications and requests from authorities (Articles 2, section III, and 24 of the Federal Law on Protection of Personal Data Held by Private Parties). When the period ends we delete them permanently, unless a review, return or dispute is open; in that case they are kept until it ends. Copies in encrypted backups expire automatically within 25 days at most. When you cancel your account we send you an e-mail saying what is blocked and until when."
+          ]
+        },
+        {
+          title: "ARCO rights and withdrawal of consent",
+          paragraphs: [
+            "You may exercise your rights of Access, Rectification, Cancellation, and Opposition (ARCO), limit the use or disclosure of your data, or withdraw your consent directly from your account or by email request.",
+            "From your account: in the section My account \u203A Privacy you can download a structured copy of your primary data in JSON format (Access, subject to a technical limit of up to 5 downloads per hour), toggle promotional communications (Opposition), access guided links to update your contact and billing details (Rectification), or request the permanent and irreversible cancellation of your account and erasure of data (Cancellation), provided there are no active in-progress orders, open returns, or pending invoices. Account cancellation does not apply to staff or administrative accounts with operational records in the system.",
+            "By email: you can submit a formal request to contacto@yekora.mx providing your full name, reply contact details, proof of identity or legal representation, and a clear description of the right you wish to exercise. In compliance with the law, we will respond within a maximum of twenty days from receiving your request and, if it is granted, carry it out within the fifteen days following our answer; both periods may be extended once, by an equal period, if the circumstances justify it (Article 31).",
+            "If you receive no answer or disagree with it, you may file a data protection request with the Secretar\xEDa Anticorrupci\xF3n y Buen Gobierno (Ministry of Anti-Corruption and Good Governance) within fifteen days after our answer or, if there was none, from the day our deadline expires (Article 40).",
+            "Saved card and transaction records: you can unlink your saved card at any time in My account \u203A Payment methods; furthermore, cancelling your account automatically deletes your customer record at Stripe in the background. Previous order and invoice records are kept encrypted and without an account for the mandatory statutory retention period."
+          ]
+        },
+        {
+          title: "Cookies",
+          paragraphs: [
+            "The site only uses first-party technical cookies. We use no third-party, advertising or analytics cookies. Details are in the Cookie policy.",
+            "We also keep a technical copy of the site files in your browser (Cache Storage) so it works offline. It holds no personal data.",
+            "If you add products to your pack, we keep in your browser (local storage, \xAByekora_cart_v1\xBB) only the code of each product and its quantity. It is not a cookie, holds no personal data and is never sent to third parties; the details are in the Cookie policy. If you choose your state to calculate shipping, we also keep (\xAByekora_shipping_state_v1\xBB) only the code of that state; never your postal code or your address.",
+            "When you start a payment, we keep in that browser tab (session storage, \xAByekora_order_access_v1\xBB) the order number, an access key to its status and the link to the payment page, so we can show you how your order is doing when you come back. It holds none of your contact or payment details and is erased when you close the tab."
+          ]
+        },
+        {
+          title: "Your location and the delivery postal code",
+          paragraphs: [
+            "With your consent, which you give in the cookie notice by choosing \u201CI accept\u201D, and with the permission your browser asks for, we use your approximate location only to show the delivery postal code in the header or, if there is none, your state. It is not needed to buy and the site works the same without it.",
+            "To turn your coordinates into a postal code or a state, your browser sends them directly to BigDataCloud (api-bdc.io) and, as a fallback, to OpenStreetMap\u2019s Nominatim (nominatim.openstreetmap.org), reverse-geocoding providers that receive those coordinates and your IP address. The coordinates do not pass through Y\u0112KORA\u2019s servers and are not stored in our database or our logs.",
+            "We keep the resulting postal code or state only in your tab\u2019s session storage, until you close it. You can withdraw your consent at any time by deleting the cookies and site data, or by refusing the permission in your browser. If your account already has a delivery address, we show its code and do not use your location.",
+            "You may also type a postal code in the header yourself, whether or not you allow the use of your location. It is kept only in that tab\u2019s session storage, until you close it; it is not sent to the location services or stored in our database. To quote shipping in your bag we remember only the state code."
+          ]
+        },
+        {
+          title: "Saved card, Stripe Link and digital wallets",
+          paragraphs: [
+            "Y\u0112KORA lets you save at most one card per account to speed up your future purchases: adding a new one replaces the previous one. The store does not store your card details or have access to the full number or the security code: Stripe, Inc. captures and keeps them, and Y\u0112KORA only keeps the opaque identifier of your customer at Stripe.",
+            "Stripe Link and digital wallets (Apple Pay and Google Pay) are services operated independently by Stripe, Inc. and by device manufacturers. Removing or replacing your card at Y\u0112KORA does not modify or delete the payment methods saved in your Link profile or on your device, which you must manage directly in Link (\u201CEdit wallet\u201D) or in your device\u2019s settings."
+          ]
+        },
+        {
+          title: "Changes to this notice",
+          paragraphs: [
+            "When this notice changes, we will publish the new version on this page with its update date."
+          ]
+        }
+      ]
+    },
+    cookies: {
+      metaTitle: "Cookie policy | Y\u0112KORA",
+      title: "Cookie policy",
+      sections: [
+        {
+          title: "What cookies are",
+          paragraphs: [
+            "Cookies are small files a website stores in your browser to remember information between visits."
+          ]
+        },
+        {
+          title: "Cookies we use",
+          paragraphs: [
+            "We only use first-party technical cookies, needed for the site to work as you expect: three for your browser preferences (cookie notice, location permission and chosen language) and, if you sign in to your account, two secure cookies for your session and trusted device. We use no analytics, advertising or third-party cookies."
+          ]
+        },
+        {
+          title: "Your pack (cart)",
+          paragraphs: [
+            "If you add products to your pack, the site keeps in your browser, in local storage under the name \xAByekora_cart_v1\xBB, only the code of each product and the quantity you chose, so it is still there on your next visit.",
+            "It is not a cookie, holds no personal data, is not used to track you and is never sent to third parties. Prices and stock are always checked on our server. It is erased when you empty your pack, or from the site data in your browser.",
+            "If you choose your delivery state to calculate shipping, the site also keeps, under the name \xAByekora_shipping_state_v1\xBB, only the code of that state (for example, ZAC), to remember it between visits. It never keeps your postal code or your address. It is deleted when you clear the state in your pack or from the site data in your browser."
+          ]
+        },
+        {
+          title: "Your order",
+          paragraphs: [
+            "When you start a payment, the site keeps in that browser tab, in session storage under the name \xAByekora_order_access_v1\xBB, your order number, an access key to its status and the link to the payment page, so it can show you how your order is doing when you come back from the processor.",
+            "It is not a cookie, holds none of your contact or payment details and is never sent to third parties: the key only travels to our server to check your order. It is erased when you close the tab."
+          ]
+        },
+        {
+          title: "Your location and the delivery postal code",
+          paragraphs: [
+            "If you choose \u201CI accept\u201D in the cookie notice, the site asks your browser for your approximate location to show the delivery postal code in the header or, if no service knows one in your area, your state abbreviated (for example, \u201CZac.\u201D), as other online stores do. Your browser also asks for its own permission before sharing it, and you can refuse: the site works the same and simply does not show your location.",
+            "Your coordinates travel from your browser to the BigDataCloud service (api-bdc.io) or, if it does not answer, to OpenStreetMap\u2019s Nominatim (nominatim.openstreetmap.org), which turn them into a postal code or a state. They never pass through Y\u0112KORA\u2019s servers and we do not store them.",
+            "The resulting postal code or state is kept only in that tab\u2019s session storage, under the name \u201Cyekora_delivery_place_v1\u201D, and is deleted when you close it. Your permission is remembered with the \u201Cyekora_location_consent\u201D cookie; you can withdraw it by deleting the cookies or the site data in your browser. A postal code you type in the header yourself is kept in that same entry, with or without that permission."
+          ]
+        },
+        {
+          title: "Local storage for offline use",
+          paragraphs: [
+            "Besides the technical cookies, the site keeps a copy of its files in your browser (Cache Storage, through a service worker) so it loads faster and shows the pages you already visited when you are offline.",
+            "That copy holds no personal data, is not used to track you, and is renewed automatically with each version of the site. You can delete it from your browser settings, under site data."
+          ]
+        },
+        {
+          title: "How to turn them off",
+          paragraphs: [
+            "You can delete or block cookies in your browser settings. The site will keep working, but it will show the cookie notice again."
+          ]
+        },
+        {
+          title: "Changes to this policy",
+          paragraphs: [
+            "If we use other cookies in the future, we will update this policy and ask for your consent where the law requires it, before turning them on."
+          ]
+        }
+      ],
+      table: {
+        caption: "Y\u0112KORA technical cookies",
+        name: "Name",
+        purpose: "What it is for",
+        duration: "Duration",
+        rows: [
+          {
+            name: "yekora_cookie_consent",
+            purpose: "Remember that you read the cookie notice.",
+            duration: "1 year"
+          },
+          {
+            name: "yekora_location_consent",
+            purpose: "Remember that you allowed the use of your browser\u2019s location to show your delivery postal code or state.",
+            duration: "1 year"
+          },
+          {
+            name: "yekora_locale",
+            purpose: "Remember the language you chose on the site (Spanish or English).",
+            duration: "1 year"
+          },
+          {
+            name: "__Host-yekora_session",
+            purpose: "Keep you signed in to your account (only when you sign in; inaccessible to scripts).",
+            duration: "8 hours (2 hours staff)"
+          },
+          {
+            name: "__Host-yekora_device",
+            purpose: "Remember your trusted device so you do not have to enter a second-factor code on every sign-in (only if you allow it; inaccessible to scripts).",
+            duration: "30 days"
+          }
+        ]
+      }
+    },
+    terms: {
+      metaTitle: "Terms and conditions | Y\u0112KORA",
+      title: "Terms and conditions of use",
+      sections: [
+        {
+          title: "Purpose",
+          paragraphs: [
+            "These terms govern the use of yekora.mx, operated by Ana Karen Flores Baca. By using the site you accept these terms."
+          ]
+        },
+        {
+          title: "Site use policy",
+          paragraphs: [
+            "You may browse the content for personal and informational purposes. You may not use the site for unlawful activities, try to access its systems without authorization, disrupt how it works or copy its content for commercial purposes without permission."
+          ]
+        },
+        {
+          title: "Trademarks and intellectual property",
+          paragraphs: [
+            "The Y\u0112KORA brand, its logo, its isotype and the site's content are protected under Mexican law. Third-party brands shown belong to their owners."
+          ]
+        },
+        {
+          title: "Product information and prices",
+          paragraphs: [
+            "We describe products with clear information about their uses and limits. Under Mexico's Federal Consumer Protection Law, prices are stated in Mexican pesos (MXN) and include the total amount to pay. In the English version, the US dollar price will only be a reference and the peso price will remain visible."
+          ]
+        },
+        {
+          title: "Online purchases",
+          paragraphs: [
+            "You can buy as a guest, without creating an account. Before paying you see each product's price with VAT included, the shipping cost to your state and the total in Mexican pesos (MXN). The total is calculated on our server and is the amount you pay.",
+            "Payment methods: credit or debit card and cash at OXXO, processed by Stripe; SPEI bank transfer and Mercado Pago balance, processed by Mercado Pago. You pay on the processor's secure page; Y\u0112KORA never receives or stores your card details.",
+            "When you start the payment we hold your items according to the method: 60 minutes with a card or Mercado Pago balance, 24 hours with SPEI and 72 hours with OXXO. Your order is confirmed when the processor confirms the payment; if the time runs out without payment, the order expires and the items are released without any charge.",
+            "If a payment arrives after the order expired, we review it and contact you to either deliver the order or refund you. Shipping, exchange, return and warranty terms are on the Shipping and returns page, in line with chapter VIII Bis of the Federal Consumer Protection Law and standard NMX-COE-001-SCFI-2018.",
+            "Saved cards: if you have an account, you can ask Stripe to keep your card for future purchases by ticking a box when you pay or by adding it in My account \u203A Payment methods. It is saved only with your consent and you can remove it whenever you like. Y\u0112KORA does not receive or keep the number or the security code, and does not charge a saved card unless you confirm the purchase."
+          ]
+        },
+        {
+          title: "Consumer rights",
+          paragraphs: [
+            "Your consumer rights are protected by Mexico's Federal Consumer Protection Law. You can contact the Federal Consumer Protection Agency (PROFECO) with any complaint."
+          ]
+        },
+        {
+          title: "Location and delivery postal code",
+          paragraphs: [
+            "The postal code, or the abbreviated state, shown in the header is a reference: it may come from your account\u2019s default address or, if you allowed it in the cookie notice, from your browser\u2019s approximate location. To get it, your browser sends your coordinates to BigDataCloud and to OpenStreetMap Nominatim, as the Privacy notice explains. It does not set shipping or its cost; both are calculated from the address you enter at checkout."
+          ]
+        },
+        {
+          title: "Saved card, Stripe Link and digital wallets",
+          paragraphs: [
+            "Y\u0112KORA lets you save at most one card per account to speed up your future purchases: adding a new one replaces the previous one. The store does not store your card details or have access to the full number or the security code: Stripe, Inc. captures and keeps them, and Y\u0112KORA only keeps the opaque identifier of your customer at Stripe.",
+            "Stripe Link and digital wallets (Apple Pay and Google Pay) are services operated independently by Stripe, Inc. and by device manufacturers. Removing or replacing your card at Y\u0112KORA does not modify or delete the payment methods saved in your Link profile or on your device, which you must manage directly in Link (\u201CEdit wallet\u201D) or in your device\u2019s settings."
+          ]
+        },
+        {
+          title: "Verified purchase review policy",
+          anchor: "review-policy",
+          paragraphs: [
+            "At Y\u0112KORA, only customers who purchased and received a product in a delivered, non-refunded order may submit a review (one review per account and product; if you purchase it again, you may edit your existing review). Every published review carries the \u201CVerified purchase\u201D badge and displays only your first name and last initial.",
+            "All reviews go through pre-publication moderation regardless of rating: we never reject a review for a low star rating. We only reject or hide content that contains insults, discriminatory language, personal data of third parties, external links, spam or comments unrelated to the product.",
+            "You may edit your review within 30 days of submission; edited reviews return to moderation before being published again. If you cancel your account, your reviews are anonymized as \u201CVerified buyer\u201D, keeping only the rating and product commentary."
+          ]
+        },
+        {
+          title: "Governing law",
+          paragraphs: [
+            "These terms are governed by the federal laws of the United Mexican States. For their interpretation and enforcement, the parties submit to the competent courts of Guadalupe, Zacatecas, Mexico."
+          ]
+        }
+      ]
+    },
+    shipping: {
+      metaTitle: "Shipping and returns | Y\u0112KORA",
+      title: "Shipping and returns",
+      sections: [
+        {
+          title: "Coverage and delivery times",
+          paragraphs: [
+            "We ship anywhere in Mexico through national courier services.",
+            "The shipping cost and estimated delivery time are calculated and shown to you before you confirm your purchase."
+          ]
+        },
+        {
+          title: "Return window",
+          paragraphs: [
+            "You have 60 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
+            "For health, hygiene, and safety reasons, final sale items not eligible for voluntary return or exchange include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty if the item has a manufacturing defect.",
+            "To exercise a 60-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
+          ]
+        },
+        {
+          title: "Return shipping cost",
+          paragraphs: [
+            "If the product arrived damaged, defective, faulty, does not match your order, or is processed under warranty, Y\u0112KORA fully covers transportation and provides a shipping label at no cost.",
+            "If you return it under the 5-day statutory cancellation or due to voluntary change of mind, preference, or size, return shipping is at your expense."
+          ]
+        },
+        {
+          title: "Refunds",
+          paragraphs: [
+            "We refund you within 10 business days after we receive the return, to the same payment method you used."
+          ]
+        },
+        {
+          title: "Warranties",
+          paragraphs: [
+            "All products carry a statutory warranty of no less than 90 calendar days from physical delivery. If the manufacturer's official policy provides a longer term, that extended period is honored.",
+            "As a responsible outdoor equipment distributor, Y\u0112KORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 60 days; from day 61 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
+          ]
+        },
+        {
+          title: "How to start a return or a claim",
+          paragraphs: [
+            "Write to contacto@yekora.mx or call +52 492 942 1780 with your order number and the reason. We will reply with the next steps.",
+            "Your rights as a consumer are protected by the Mexican Federal Consumer Protection Law. You can turn to PROFECO, the Federal Consumer Protection Agency, for any claim."
+          ]
+        }
+      ]
+    }
+  },
+  brand: {
+    name: "Y\u0112KORA",
+    descriptor: "TIENDA OUTDOOR",
+    logoAlt: "Y\u0112KORA \u2014 Tienda Outdoor",
+    homeLink: "Y\u0112KORA, go to home"
+  },
+  header: {
+    about: "About",
+    account: "My account",
+    signOut: "Sign out",
+    disciplinesLabel: "Disciplines",
+    search: {
+      label: "Search the store",
+      placeholder: "Search products",
+      submit: "Search",
+      suggestions: "Product suggestions",
+      count: "{count} suggestions",
+      none: "No suggestions for \u201C{query}\u201D. Press Enter to search the whole store.",
+      loadFailed: "We could not load the suggestions. Press Enter to search."
+    },
+    delivery: {
+      label: "Deliver to",
+      toName: "Deliver to {name}",
+      enter: "Enter postal code",
+      title: "Where do we deliver?",
+      close: "Close",
+      saved: "Your addresses",
+      current: "Default",
+      manage: "Manage my addresses",
+      codeTitle: "Postal code",
+      codeHint: "The 5 digits of where you want to receive. Kept in this tab only.",
+      codeExample: "98612",
+      useCode: "Use this code",
+      invalidCode: "That postal code does not exist. Check the 5 digits.",
+      loading: "Loading\u2026",
+      failedLoad: "We could not read your addresses. Check your connection.",
+      failedSave: "We could not change the delivery to {address}. Try again.",
+      retry: "Retry",
+      dismiss: "Close notice",
+      savingNotice: "Changing your delivery to {address}\u2026"
+    },
+    accountMenu: {
+      enter: "Sign in",
+      createAccount: "Create account",
+      greeting: "Hello, {name}",
+      language: "Language",
+      deviceFailed: "We could not forget this device. Try again."
+    }
+  },
+  disciplines: {
+    senderismo: "Hiking",
+    montana: "Mountaineering",
+    escalada: "Climbing",
+    canonismo: "Canyoning",
+    "trail-running": "Trail running",
+    campismo: "Camping",
+    preparacionismo: "Prepping"
+  },
+  activities: {
+    items: {
+      senderismo: {
+        description: "Footwear, packs and layers to walk at your own pace, from your first trail to long treks."
+      },
+      montana: {
+        description: "Gear for cold, altitude and changing weather, chosen for what it really does and its limits."
+      },
+      escalada: {
+        description: "Protection and progression gear. We tell you what each piece is for, and what it is not for."
+      },
+      canonismo: {
+        description: "Wetsuits, ropes and accessories to descend canyons safely and with good judgment."
+      },
+      "trail-running": {
+        description: "Light footwear and gear for mountain running, matched to your terrain and distance."
+      },
+      campismo: {
+        description: "Tents, sleeping bags, camp stoves and what you need to spend the night outdoors, as comfortable as your trip asks for."
+      },
+      preparacionismo: {
+        description: "Gear to be ready for the unexpected: water, light, first aid, communication and shelter, for you and yours."
+      }
+    }
+  },
+  brandBanner: {
+    title: "Buy better, not more",
+    lede: "We don't want you to buy more gear. We want you to find the gear you actually need.",
+    pillars: {
+      seleccion: {
+        title: "Selection",
+        text: "Products chosen with care, not an endless catalog."
+      },
+      confianza: {
+        title: "Trust",
+        text: "Clear information: what each product is for and where its limits are."
+      },
+      accesibilidad: {
+        title: "Accessibility",
+        text: "Options for different budgets, without giving up quality or function."
+      }
+    }
+  },
+  footer: {
+    tagline: "The right gear. Clear information. Options for every stage of your adventure.",
+    disciplinesTitle: "Disciplines",
+    companyTitle: "Y\u0112KORA",
+    legalTitle: "Legal",
+    mexicanTalent: "We support Mexican outdoor gear brands and manufacturers.",
+    privacy: "Privacy notice",
+    cookies: "Cookie policy",
+    terms: "Terms and conditions",
+    rights: "All rights reserved.",
+    shipping: "Shipping and returns"
+  },
+  cookieBanner: {
+    label: "Cookie notice",
+    text: "We use our own technical cookies, with no analytics or third-party cookies. With \u201CAccept\u201D we also use your browser\u2019s location to show your delivery postal code or state; if you decline we do not use your location and only store the cookie of this notice. If you type a postal code in the header, it is kept in that tab only.",
+    privacy: "Privacy notice",
+    policy: "Cookie policy",
+    agree: "I accept",
+    disagree: "I do not accept"
+  },
+  languageSwitcher: {
+    label: "Language",
+    names: {
+      "es-MX": "Espa\xF1ol",
+      en: "English"
+    },
+    codes: {
+      "es-MX": "ES",
+      en: "EN"
+    }
+  },
+  notFound: {
+    metaTitle: "Page not found | Y\u0112KORA",
+    eyebrow: "Error 404",
+    title: "Trail not found",
+    lede: "You have left the trail. The page you are looking for does not exist or has moved.",
+    back: "Back to the home trail"
+  },
+  offline: {
+    metaTitle: "Offline | Y\u0112KORA",
+    eyebrow: "Offline",
+    title: "You are out of coverage",
+    lede: "We could not load this page because your device has no internet connection. The pages you already visited are still available.",
+    retry: "Try again"
+  },
+  maintenance: {
+    label: "The store is under maintenance.",
+    back: "We expect to be back around {time}, Mexico City time."
+  },
+  catalog: {
+    metaTitle: "Catalog | Y\u0112KORA",
+    title: "Catalog",
+    lede: "Outdoor gear chosen for what it really does, for every discipline.",
+    comingSoon: {
+      badge: "Coming soon",
+      title: "We are preparing the catalog",
+      text: "We are choosing the gear piece by piece, with the same care we put into choosing a route. In the meantime, explore the disciplines we support.",
+      cta: "See the disciplines"
+    },
+    filters: {
+      label: "Filter and sort",
+      discipline: "Discipline",
+      allDisciplines: "All disciplines",
+      sort: "Sort by",
+      sortName: "Name",
+      sortPriceAsc: "Price: low to high",
+      sortPriceDesc: "Price: high to low",
+      results: {
+        one: "1 product",
+        other: "{count} products"
+      },
+      empty: "No product matches these filters.",
+      reset: "Clear filters",
+      searching: "Results for \u201C{query}\u201D",
+      clearSearch: "Clear the search",
+      any: "Any",
+      emptyDiscipline: "There are no {discipline} products yet. We are preparing the selection: come back soon or browse the rest of the catalog.",
+      seeAll: "See the whole catalog"
+    },
+    product: {
+      back: "Back to the catalog",
+      discipline: "Discipline",
+      inStock: "In stock",
+      outOfStock: "Out of stock",
+      addToCart: "Add to pack",
+      saveWish: "Save to wishlist",
+      removeWish: "Remove from wishlist",
+      alertAsk: "Notify me when back in stock",
+      alertActive: "Alert active (remove)",
+      alertConfirmed: "We will e-mail you as soon as this product is back in stock.",
+      engagementError: "We could not save it right now. Please try again in a moment.",
+      wishFull: "Your wishlist is full (100 products). Remove one to save another.",
+      alertFull: "You already have 50 active alerts. Remove one to ask for another.",
+      returnable: "Accepts returns within 60 calendar days of delivery.",
+      finalSale: "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
+      sku: "SKU",
+      brand: "Brand"
+    },
+    price: {
+      vatIncluded: "VAT included",
+      currencyNote: "Prices in Mexican pesos (MXN).",
+      usdReference: "\u2248 {usd}",
+      fxNote: "US dollar reference at Banxico's FIX exchange rate of {date} ({rate} MXN per USD). You pay in Mexican pesos."
+    },
+    offer: {
+      badge: "Sale",
+      regularPrice: "Regular price {price}"
+    },
+    reviews: {
+      title: "Customer reviews",
+      empty: "This product has no reviews yet. Only customers who bought and received it can write one.",
+      average: "{rating} out of 5",
+      countOne: "1 review",
+      countMany: "{count} reviews",
+      stars: "{n} out of 5 stars",
+      verified: "Verified purchase",
+      filterLabel: "Filter by rating",
+      filterAll: "All",
+      filterOne: "1 star",
+      filterMany: "{n} stars",
+      showMore: "Show more reviews",
+      loading: "Loading reviews\u2026",
+      error: "We could not load the reviews. Please try again.",
+      retry: "Try again",
+      noneForFilter: "There are no reviews with that rating.",
+      policyLink: "Read our review policy"
+    }
+  },
+  cart: {
+    metaTitle: "Your pack | Y\u0112KORA",
+    title: "Your pack",
+    open: "Open your pack",
+    count: {
+      one: "1 product",
+      other: "{count} products"
+    },
+    close: "Close",
+    viewFull: "View full pack",
+    toCheckout: "Continue to payment",
+    maintenance: "The store is under maintenance. You can keep packing your backpack; payment opens as soon as we are done.",
+    added: "Added to your pack",
+    empty: {
+      title: "Your pack is empty",
+      text: "When you add gear, it shows up here with its price, stock and the VAT breakdown.",
+      cta: "Browse the catalog"
+    },
+    line: {
+      quantity: "Quantity of {name}",
+      decrease: "Remove one {name}",
+      increase: "Add one {name}",
+      remove: "Remove {name} from your pack",
+      each: "{price} each",
+      unavailable: "This product is no longer available.",
+      outOfStock: "Out of stock for now.",
+      insufficient: {
+        one: "Only 1 left.",
+        other: "Only {count} left."
+      },
+      adjust: "Adjust to {count}"
+    },
+    summary: {
+      title: "Summary",
+      subtotal: "Subtotal before VAT",
+      tax: "VAT (16 %)",
+      total: "Total with VAT",
+      items: {
+        one: "1 item",
+        other: "{count} items"
+      },
+      usdReference: "\u2248 {usd}",
+      updating: "Updating prices and stock\u2026",
+      offline: "Offline: prices and stock will update when you reconnect.",
+      failed: "We could not update the prices right now. The last confirmed ones are shown."
+    },
+    shipping: {
+      stateLabel: "Delivery state",
+      choose: "Choose your state",
+      items: "Products (VAT included)",
+      row: "Shipping",
+      pending: "Shipping is calculated once you enter your delivery address.",
+      free: "Free",
+      unserviceable: "We don't ship to {state} at the moment.",
+      cartUnavailable: "Adjust your pack to calculate shipping.",
+      invalidState: "Choose your state to calculate shipping.",
+      freeProgress: "{amount} more for free shipping.",
+      freeGranted: "Your shipping is free."
+    },
+    coupon: {
+      label: "Coupon code (optional)",
+      description: "Apply an active coupon to the items in your order.",
+      example: "WELCOME10",
+      apply: "Apply",
+      remove: "Remove",
+      applied: "Coupon {code} applied (-{discount})",
+      discountLine: "Discount ({code})",
+      clippedNote: "Adjusted to keep the $10.00 MXN minimum charge.",
+      errors: {
+        COUPON_NOT_FOUND: "That coupon code does not exist.",
+        COUPON_INACTIVE: "That coupon is no longer active.",
+        COUPON_EXPIRED_OR_NOT_STARTED: "That coupon is outside its valid dates.",
+        COUPON_MIN_SUBTOTAL_NOT_MET: "Your order does not meet the minimum amount for this coupon.",
+        COUPON_USAGE_LIMIT_REACHED: "This coupon has reached its usage limit.",
+        COUPON_CUSTOMER_LIMIT_REACHED: "You have already reached the usage limit for this coupon.",
+        COUPON_MIN_CHARGE_REJECT: "The coupon cannot reduce items below $10.00 MXN.",
+        GENERIC: "Could not validate the coupon. Please try again."
+      }
+    }
+  },
+  checkout: {
+    metaTitle: "Checkout | Y\u0112KORA",
+    title: "Checkout",
+    intro: "Check out as a guest: no account needed.",
+    backToCart: "Back to your pack",
+    empty: {
+      title: "Your pack is empty",
+      text: "Add gear to your pack to continue with your purchase.",
+      cta: "Browse the catalog"
+    },
+    contact: {
+      legend: "Contact details",
+      name: "Full name",
+      email: "Email",
+      phone: "Phone"
+    },
+    address: {
+      legend: "Delivery address",
+      street: "Street",
+      exteriorNumber: "Street number",
+      interiorNumber: "Apartment or unit (optional)",
+      neighborhood: "Neighborhood (colonia)",
+      municipality: "Municipality",
+      state: "State",
+      postalCode: "Postal code",
+      references: "Delivery notes (optional)"
+    },
+    method: {
+      legend: "Payment method",
+      hold: "We hold your items while you complete the payment.",
+      options: {
+        CARD: {
+          label: "Credit or debit card",
+          detail: "Pay right away on the secure Stripe page."
+        },
+        OXXO: {
+          label: "Cash at OXXO",
+          detail: "Get a Stripe payment slip and pay at any OXXO store by the next day."
+        },
+        SPEI: {
+          label: "SPEI bank transfer",
+          detail: "Mercado Pago gives you the details to transfer from your bank within 24 hours."
+        },
+        MERCADO_PAGO_BALANCE: {
+          label: "Mercado Pago balance",
+          detail: "Pay with your Mercado Pago account."
+        },
+        POS_CASH: {
+          label: "Cash at the counter",
+          detail: "Cash at the counter"
+        },
+        POS_CARD_MANUAL: {
+          label: "Card at the Banorte terminal",
+          detail: "Card at the Banorte terminal"
+        }
+      }
+    },
+    privacyNotice: {
+      before: "Ana Karen Flores Baca (Y\u0112KORA), located at Av. Barones 209, col. Las Am\xE9ricas, C.P. 98612, Guadalupe, Zacatecas, will process your contact, delivery, and tax data to process, charge, and fulfill your order and, upon request, issue your tax invoice. We do not collect payment card data; payments are processed directly via secure gateways (Stripe / Mercado Pago). You may exercise your ARCO rights at My account \u203A Privacy or by emailing contacto@yekora.mx. Read our ",
+      link: "Privacy Notice",
+      after: "."
+    },
+    consent: {
+      before: "I have read and accept the ",
+      privacy: "Privacy notice",
+      and: " and the ",
+      terms: "Terms and conditions",
+      after: "."
+    },
+    errors: {
+      summary: "Please check the highlighted fields.",
+      name: "Enter your full name.",
+      email: "Enter a valid email, for example name@mail.com.",
+      phone: "Enter your 10-digit phone number.",
+      required: "Fill in this field.",
+      state: "Choose your state.",
+      postalCode: "Enter a 5-digit postal code.",
+      method: "Choose how you want to pay.",
+      consent: "To continue, accept the Privacy notice and the Terms and conditions."
+    },
+    pay: "Pay {total}",
+    submitting: "Preparing your secure payment of {total}\u2026",
+    unavailable: {
+      title: "Your products are no longer available",
+      text: "None of the products in your bag is in stock right now, so there is nothing to pay. Check your bag or keep browsing the catalog.",
+      cart: "View my bag",
+      catalog: "View catalog"
+    },
+    notReady: {
+      quote: "Calculating the total of your pack\u2026",
+      shipping: "Choose a state we ship to so we can calculate the total.",
+      stock: "Adjust your pack: some items are short on stock.",
+      failed: "We could not calculate the total. Check your connection."
+    },
+    secure: "You pay on the secure Stripe or Mercado Pago page. Y\u0112KORA never receives or stores your card details.",
+    outcome: {
+      SERVICE_UNAVAILABLE: "Payments are not available right now. Please try again in a few minutes.",
+      INVALID_REQUEST: "We could not process your request. Reload the page and try again.",
+      INVALID_SHIPPING_ADDRESS: "Please check your delivery address.",
+      PRIVACY_CONSENT_REQUIRED: "To continue, accept the Privacy notice and the Terms and conditions.",
+      EMPTY_OR_UNAVAILABLE_CART: "Some items in your pack are no longer available. Review it before paying.",
+      UNSERVICEABLE_DESTINATION: "We do not ship to that state yet.",
+      PRICE_CHANGED: "Prices or shipping changed. Review the new total before paying.",
+      INSUFFICIENT_STOCK: "Someone just took one of your items. Review your pack.",
+      STORE_MAINTENANCE: "The store is under maintenance and cannot open payments right now. Your backpack stays saved; please try again in a few minutes.",
+      offline: "You are offline. Check your connection and try again.",
+      timeout: "The server took too long to answer. Please try again.",
+      server: "We could not start your payment. Please try again.",
+      invalid: "We could not start your payment. Please try again."
+    },
+    return: {
+      success: {
+        metaTitle: "Your order | Y\u0112KORA",
+        title: "Your order"
+      },
+      cancel: {
+        metaTitle: "Payment not completed | Y\u0112KORA",
+        title: "Payment not completed"
+      },
+      loading: "Checking your order\u2026",
+      order: "Order {number}",
+      method: "Payment method",
+      items: "Items (VAT included)",
+      shipping: "Shipping",
+      total: "Total",
+      status: {
+        PENDING_PAYMENT: "We are waiting for your payment to be confirmed.",
+        PAID: "Payment confirmed! We are getting your order ready to ship.",
+        EXPIRED: "The time to pay for this order ran out and the items were released. Nothing was charged.",
+        CANCELLED: "This order was cancelled. Nothing was charged.",
+        REFUNDED: "This order was refunded.",
+        NEEDS_REVIEW: "We received a payment we are reviewing. We will get in touch with you.",
+        PREPARING: "We are preparing your order. We will let you know as soon as it ships.",
+        SHIPPED: "Your order is on its way. Use the tracking number to follow it.",
+        DELIVERED: "Your order was delivered. Thank you for your purchase!"
+      },
+      confirming: "This page updates itself as soon as the processor confirms the payment.",
+      payBefore: "Complete your payment before {date}. Your items stay on hold until then.",
+      resume: "Back to the payment page",
+      missing: "We could not find a recent order in this browser tab.",
+      failed: "We could not check your order right now.",
+      retry: "Check again",
+      toCatalog: "Keep exploring",
+      toCart: "Back to your pack"
+    },
+    fields: {
+      exampleLabel: "Example",
+      name: {
+        description: "Who will receive the order: first and last name.",
+        example: "Ana P\xE9rez L\xF3pez"
+      },
+      email: {
+        description: "We use it only to contact you about this order.",
+        example: "ana@example.com"
+      },
+      phone: {
+        description: "10 digits, no spaces or hyphens.",
+        example: "9981234567"
+      },
+      street: {
+        description: "The name of the delivery street, without the number.",
+        example: "Avenida Reforma"
+      },
+      exteriorNumber: {
+        description: "The number of the door or the building.",
+        example: "123"
+      },
+      interiorNumber: {
+        description: "Optional. Apartment, floor or unit, if there is one.",
+        example: "4B"
+      },
+      neighborhood: {
+        description: "The neighborhood or the housing development.",
+        example: "Centro"
+      },
+      municipality: {
+        description: "The municipality or borough where the address is.",
+        example: "Benito Ju\xE1rez"
+      },
+      postalCode: {
+        description: "The 5 digits of the delivery postal code.",
+        example: "98000"
+      },
+      stateCode: {
+        description: "The state where the delivery address is.",
+        example: "Zacatecas"
+      },
+      references: {
+        description: "Optional. Something that helps find the place: the color of the house, between which streets.",
+        example: "Black gate, between Hidalgo and Ju\xE1rez"
+      }
+    },
+    saved: {
+      legend: "Your saved addresses",
+      other: "Use another address",
+      default: "Default",
+      save: "Save this address to my account",
+      loading: "Loading your addresses\u2026",
+      manage: "Manage my addresses",
+      profile: "We use the name and phone of your account; you can change them here for this order only.",
+      saveCard: "Save this card to my account for future purchases",
+      saveCardHint: "Stripe keeps it, not Y\u0112KORA. You can remove it any time in My account \u203A Payment methods.",
+      quickPay: "If you already saved a card, it will appear on Stripe's secure page for one-click payment; you can also use another."
+    },
+    dismiss: "Close notice"
+  },
+  account: {
+    metaTitle: "My account | Y\u0112KORA",
+    title: "My account",
+    signIn: {
+      title: "Sign in",
+      intro: "Sign in with your e-mail and password. We will ask for a code to confirm it is you.",
+      email: "E-mail",
+      password: "Password",
+      submit: "Continue",
+      submitting: "Checking\u2026 this can take a few seconds",
+      toRegister: "No account yet? Create one",
+      forgot: "Forgot your password?",
+      workingNotice: "Checking the details of {email}\u2026"
+    },
+    register: {
+      title: "Create an account",
+      intro: "With your account you can follow your orders.",
+      fullName: "Full name",
+      email: "E-mail",
+      password: "Password",
+      confirm: "Repeat password",
+      submit: "Create account",
+      submitting: "Creating your account\u2026 this can take a few seconds",
+      toSignIn: "Already have an account? Sign in",
+      accepted: "Done. If {email} had no account, it has one now: sign in with that e-mail and your password.",
+      privacyNotice: {
+        before: "Ana Karen Flores Baca (Y\u0112KORA), located at Av. Barones 209, Las Am\xE9ricas, 98612 Guadalupe, Zacatecas, processes your name and email to create your account, manage your orders, and provide support (primary purposes). You may optionally enable promotions in your account (secondary purpose). You can limit data usage and exercise your ARCO rights in My account \u203A Privacy or by sending a request to contacto@yekora.mx. Read our ",
+        link: "Privacy policy",
+        after: "."
+      },
+      workingNotice: "Creating the account of {email}\u2026"
+    },
+    password: {
+      show: "Show password",
+      hide: "Hide password",
+      showRepeat: "Show the repeated password",
+      hideRepeat: "Hide the repeated password",
+      rulesTitle: "Your password needs:",
+      met: "Met:",
+      missing: "Missing:",
+      rules: {
+        length: "12 to 128 characters",
+        uppercase: "An upper-case letter",
+        lowercase: "A lower-case letter",
+        digit: "A digit",
+        symbol: "A symbol (for example # $ % or a space)",
+        personal: "Not to contain your e-mail or name",
+        common: "Not to be a common password (like Password123!)"
+      },
+      match: "Both passwords match",
+      fields: {
+        current: {
+          description: "The password of your account. Use the eye to see what you type.",
+          example: "Cumbre-Azul-2026"
+        },
+        new: {
+          description: "Choose one that meets everything in the list below.",
+          example: "Cumbre-Azul-2026"
+        },
+        repeat: {
+          description: "Type it again, identical to the one above.",
+          example: "Cumbre-Azul-2026"
+        }
+      }
+    },
+    forgot: {
+      title: "Reset your password",
+      intro: "Type the e-mail of your account and we will send you a link to choose a new password. The link expires in 15 minutes.",
+      email: "E-mail",
+      submit: "Send link",
+      submitting: "Sending\u2026 this can take a few seconds",
+      sent: "Done. If {email} has an account, we sent it a link. Check the spam folder too.",
+      back: "Back to sign in",
+      workingNotice: "Sending the link to {email}\u2026"
+    },
+    reset: {
+      title: "Choose your new password",
+      intro: "Saving it closes every open session of your account.",
+      password: "New password",
+      confirm: "Repeat new password",
+      submit: "Save new password",
+      submitting: "Saving\u2026 this can take a few seconds",
+      done: "Done: the password of {email} changed and its open sessions were closed. Sign in with the new one.",
+      again: "Ask for another link",
+      checking: "Checking your link\u2026",
+      account: "Changing the password of {email}",
+      missingLink: "That link to change your password is incomplete or no longer works. Enter your e-mail and we will send you a new one.",
+      welcomeTitle: "Welcome to Y\u0112KORA: choose your password",
+      welcomeIntro: "With your password and two-step verification you will sign in to the staff panel.",
+      welcomeExpired: "This invitation expired or was already used. Ask the person who invited you to resend it from the panel.",
+      workingNotice: "Saving the new password of {email}\u2026"
+    },
+    code: {
+      titleEmail: "Check your e-mail",
+      titleAuthenticator: "Open your authenticator app",
+      hintEmail: "We sent a 6-digit code to {email}. It expires in 5 minutes. If it does not arrive within 2 minutes, check Spam or Promotions.",
+      hintAuthenticator: "Type the 6-digit code your app shows, or one of your 8-digit backup codes.",
+      label: "Code",
+      submit: "Confirm",
+      submitting: "Confirming\u2026 this can take a few seconds",
+      restart: "Start over",
+      remember: "Remember this device for 30 days",
+      rememberHint: "Only on a device of your own: here we will not ask for the code for 30 days. Do not tick it on a shared computer.",
+      workingNotice: "Confirming the code of {email}\u2026"
+    },
+    enroll: {
+      title: "Turn on two-step verification",
+      intro: "Your account can open the panel, so it needs an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or another).",
+      scan: "Scan this code with your app:",
+      qrAlt: "QR code for your authenticator app",
+      manual: "If you cannot scan it, type this key into your app:",
+      openApp: "Open in my app (on this device)",
+      label: "Code your app shows",
+      submit: "Turn on",
+      submitting: "Turning on\u2026 this can take a few seconds",
+      loading: "Preparing your key\u2026",
+      workingNotice: "Turning on the two-step verification of your account\u2026"
+    },
+    backup: {
+      title: "Save your backup codes",
+      intro: "If you lose your phone, each of these codes lets you in once. You will only see them now.",
+      listLabel: "Backup codes",
+      continue: "I saved them"
+    },
+    wishlist: {
+      title: "Wishlist",
+      intro: "The products you saved and the back-in-stock alerts you wait for. The price and availability shown here are the ones in force today.",
+      loading: "Loading your list\u2026",
+      savedTitle: "Saved products",
+      alertsTitle: "Active back-in-stock alerts",
+      emptySaved: "You have not saved any products yet. Tap the heart on any product in the catalog to see it here.",
+      emptyAlerts: "You have no active alerts. On a product that is out of stock, ask us to tell you when it is back.",
+      inStock: "In stock",
+      outOfStock: "Out of stock",
+      unavailable: "No longer for sale",
+      vatIncluded: "VAT included",
+      addToBag: "Add to pack",
+      addedToBag: "Added to your pack.",
+      remove: "Remove",
+      removeAlert: "Remove alert",
+      error: "We could not load your list. Please try again in a moment.",
+      retry: "Try again",
+      actionError: "We could not make that change. Please try again."
+    },
+    dashboard: {
+      greeting: "Hello, {name}",
+      signingOut: "Signing out\u2026",
+      orders: "My orders",
+      panel: "Panel: orders",
+      forgetDevice: "Forget this device",
+      forgettingDevice: "Forgetting\u2026",
+      deviceForgotten: "Done. Next time you sign in from here we will ask for the code.",
+      catalog: "Catalog",
+      users: "Users, roles and permissions",
+      shipping: "Shipping",
+      returns: "Returns",
+      pos: "Point of sale",
+      ownerBadge: "Owner",
+      breadcrumb: "Where you are in your account",
+      profile: "My information",
+      wishlist: "Wishlist",
+      reviews: "My reviews",
+      admin: "Administration",
+      security: "Security",
+      privacy: "Privacy",
+      "payment-methods": "Payment methods",
+      inventory: "Inventory",
+      pricing: "Promotions"
+    },
+    orders: {
+      reorder: {
+        button: "Buy again",
+        working: "Preparing your pack\u2026",
+        added: "Added {added} item(s) to your pack at current pricing.",
+        capped: "{capped} item(s) were added in a smaller quantity because there is no more stock.",
+        skipped: "{skipped} item(s) could not be added because they are out of stock or no longer available.",
+        none: "None of the products of this order is available right now, so nothing was added.",
+        error: "We could not prepare your pack right now. Please try again in a moment.",
+        goToBag: "View my pack"
+      },
+      loading: "Loading orders\u2026",
+      empty: "You have no orders with this account yet. Purchases made while signed in will show up here.",
+      emptyPanel: "No orders match this filter.",
+      caption: "Orders, newest first",
+      number: "Order",
+      date: "Date",
+      status: "Status",
+      total: "Total",
+      open: "See the details of order {number}",
+      filter: "Status",
+      allStatuses: "All",
+      back: "Back to the list",
+      test: "Test",
+      detailTitle: "Order {number}",
+      method: "Payment method",
+      placed: "Order date",
+      paidAt: "Paid on",
+      carrier: "Carrier",
+      tracking: "Tracking number",
+      trackLink: "Track the shipment",
+      shippedAt: "Shipped on",
+      deliveredAt: "Delivered on",
+      expiresAt: "Pay by",
+      itemsTotal: "Products (VAT included)",
+      shipping: "Shipping",
+      lines: "Products",
+      sku: "SKU",
+      quantity: "Quantity",
+      unitPrice: "Unit price",
+      lineTotal: "Amount",
+      payments: "Payment events",
+      noPayments: "No payment events yet.",
+      processor: "Processor",
+      event: "Event",
+      amount: "Amount",
+      result: "Result",
+      received: "Received",
+      alert: "Needs review",
+      noChange: "No change",
+      cancel: {
+        title: "Cancel this order",
+        intro: "While payment is still pending, you can cancel this order. If you used a coupon, it will become available again.",
+        button: "Cancel order",
+        confirmPrompt: "Are you sure you want to cancel order {number}? This action cannot be undone.",
+        confirm: "Yes, cancel order",
+        keep: "Keep order",
+        working: "Cancelling\u2026",
+        done: "Done. Order {number} is cancelled and we sent you a confirmation e-mail.",
+        errors: {
+          ORDER_STATUS_CONFLICT: "This order can no longer be cancelled because its status changed. Reload the page.",
+          ORDER_NOT_FOUND: "We could not find that order.",
+          DATA_DOMAIN_FORBIDDEN: "We could not find that order.",
+          ORDER_PAYLOAD_INVALID: "The order number is not valid.",
+          SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+          ORDER_PAYMENT_ALREADY_SETTLED: "Your payment was already received by the processor, so this order can no longer be cancelled. Reload the page in a few seconds.",
+          ORDER_PROCESSOR_CANCEL_REFUSED: "The payment processor did not allow cancelling the charge right now. Try again or contact us.",
+          PROCESSOR_UNAVAILABLE: "We could not reach the payment processor to close the charge. Your order is still pending; try again in a few minutes.",
+          rate_limited: "Too many attempts in a row. Wait a few minutes.",
+          offline: "You seem to be offline.",
+          timeout: "The server took too long. Try again.",
+          invalid: "The server answer could not be read. Try again.",
+          unknown: "We could not cancel the order. Try again."
+        },
+        cancelling: "Cancelling order {number}\u2026",
+        dismiss: "Close notice"
+      },
+      search: {
+        label: "Search orders",
+        placeholder: "Number, SKU, date or status",
+        clear: "Clear the search",
+        noMatches: "No order holds those words.",
+        placeholderPanel: "Number, SKU, buyer, email, tracking, date or status"
+      }
+    },
+    statuses: {
+      PENDING_PAYMENT: "Awaiting payment",
+      PAID: "Paid",
+      EXPIRED: "Expired",
+      CANCELLED: "Cancelled",
+      REFUNDED: "Refunded",
+      NEEDS_REVIEW: "Under review",
+      PREPARING: "Preparing",
+      SHIPPED: "Shipped",
+      DELIVERED: "Delivered"
+    },
+    errors: {
+      AUTH_UNAVAILABLE: "Accounts are not available right now. Try again later.",
+      MAIL_UNAVAILABLE: "We cannot e-mail your code right now. Try again later.",
+      INVALID_REQUEST: "Check your details: a field does not have the right format.",
+      INVALID_CREDENTIALS: "The e-mail or the password is not correct.",
+      INVALID_CHALLENGE: "The code expired or was tried too many times. Start over.",
+      INVALID_CODE: "The code is not correct. Check it and try again.",
+      TOTP_ALREADY_ENABLED: "Your authenticator app is already on. Start over.",
+      TOTP_NOT_ENROLLED: "Turn on your authenticator app first.",
+      SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+      SECOND_FACTOR_REQUIRED: "Your account needs two-step verification. Sign in again to turn it on.",
+      PERMISSION_DENIED: "Your account cannot open this section.",
+      DATA_DOMAIN_FORBIDDEN: "That order does not belong to your account.",
+      not_found: "We could not find that order.",
+      rate_limited: "Too many attempts. Wait a minute and try again.",
+      offline: "You are offline. Check your connection and try again.",
+      timeout: "The server took too long to answer. Try again.",
+      server: "Something went wrong. Try again.",
+      invalid: "Something went wrong. Try again.",
+      codeFormat: "Type the 6 digits (or the 8 of a backup code).",
+      required: "Fill in every field.",
+      BOT_CHALLENGE_REQUIRED: "We could not confirm you are a person. Reload the page and try again.",
+      BOT_CHALLENGE_FAILED: "The security check expired. Try again.",
+      PASSWORD_LENGTH: "The password needs 12 to 128 characters.",
+      PASSWORD_UPPERCASE: "The password needs an upper-case letter.",
+      PASSWORD_LOWERCASE: "The password needs a lower-case letter.",
+      PASSWORD_DIGIT: "The password needs a digit.",
+      PASSWORD_SYMBOL: "The password needs a symbol.",
+      PASSWORD_PERSONAL: "The password cannot contain your e-mail or name.",
+      PASSWORD_COMMON: "That password is too common. Choose another.",
+      PASSWORD_BREACHED: "That password appears in known data breaches. Choose another.",
+      RESET_TOKEN_INVALID: "The link expired or was already used. Ask for another."
+    },
+    catalog: {
+      sectionsLabel: "Catalog sections",
+      sections: {
+        brands: "Brands",
+        facets: "Product properties",
+        products: "Products",
+        publish: "Publish"
+      },
+      loading: "Loading\u2026",
+      brands: {
+        caption: "Brands, active and retired",
+        name: "Name",
+        slug: "Identifier",
+        website: "Website",
+        status: "Status",
+        actions: "Actions",
+        active: "Active",
+        retired: "Retired",
+        empty: "No brands yet.",
+        new: "New brand",
+        create: "Create brand",
+        creating: "Creating\u2026",
+        created: "Done. Brand {name} was created.",
+        edit: "Edit",
+        save: "Save",
+        saving: "Saving\u2026",
+        saved: "Done. Brand {name} was saved.",
+        cancel: "Cancel",
+        retire: "Retire",
+        reactivate: "Reactivate",
+        fields: {
+          name: {
+            description: "The brand's name, as your customers will see it.",
+            example: "Cumbre"
+          },
+          slug: {
+            description: "The last part of the brand's address. Lowercase letters, numbers and hyphens only. It never changes.",
+            example: "cumbre-mx"
+          },
+          website: {
+            description: "Optional. It must start with https://",
+            example: "https://cumbre.example"
+          }
+        },
+        retiredDone: "Done. Brand {name} was retired.",
+        reactivatedDone: "Done. Brand {name} is active again.",
+        savingNotice: "Saving brand {name}\u2026",
+        search: {
+          label: "Search brands",
+          placeholder: "Name, key, website or status",
+          clear: "Clear the search",
+          noMatches: "No brand holds those words."
+        }
+      },
+      facets: {
+        caption: "Property groups with their values",
+        empty: "There are no property groups yet.",
+        retired: "Retired",
+        flags: {
+          required: "Required",
+          ordered: "Ordered",
+          filterable: "Filterable",
+          landing: "On the landing page"
+        },
+        code: "Identifier",
+        nameEs: "Name in Spanish",
+        nameEn: "Name in English",
+        order: "Order",
+        newGroup: "New group",
+        createGroup: "Create group",
+        creating: "Creating\u2026",
+        groupCreated: "Done. Group {name} was created.",
+        edit: "Edit",
+        save: "Save",
+        saving: "Saving\u2026",
+        cancel: "Cancel",
+        retire: "Retire",
+        reactivate: "Reactivate",
+        values: "Values",
+        noValues: "This group has no values yet.",
+        valueEs: "Value in Spanish",
+        valueEn: "Value in English",
+        newValue: "New value",
+        addValue: "Add value",
+        adding: "Adding\u2026",
+        valueAdded: "Done. Value {name} was added to {group}.",
+        fields: {
+          code: {
+            description: "The group's identifier: lowercase letters, numbers and hyphens. It never changes.",
+            example: "size"
+          },
+          nameEs: {
+            description: "The group's name in Spanish, as the customer sees it.",
+            example: "Material"
+          },
+          nameEn: {
+            description: "The group's name in English, as the customer sees it.",
+            example: "Material"
+          },
+          order: {
+            description: "A number that orders the groups: the lowest goes first.",
+            example: "0"
+          },
+          valueCode: {
+            description: "The value's identifier: lowercase letters, numbers and hyphens. It never changes.",
+            example: "nylon"
+          },
+          valueEs: {
+            description: "The value in Spanish, as the customer sees it.",
+            example: "Nailon"
+          },
+          valueEn: {
+            description: "The value in English, as the customer sees it.",
+            example: "Nylon"
+          },
+          valueOrder: {
+            description: "A number that orders the group's values: the lowest goes first.",
+            example: "0"
+          }
+        },
+        groupSaved: "Done. Group {name} was saved.",
+        groupRetired: "Done. Group {name} was retired.",
+        groupReactivated: "Done. Group {name} is active again.",
+        valueSaved: "Done. Value {name} was saved.",
+        savingNotice: "Saving {name}\u2026",
+        search: {
+          label: "Search values",
+          placeholder: "Code or value in Spanish or English",
+          clear: "Clear the search",
+          noMatches: "No value holds those words."
+        }
+      },
+      products: {
+        caption: "Products, active and retired",
+        empty: "There are no products yet.",
+        new: "New product",
+        sku: "SKU",
+        name: "Name",
+        price: "Price",
+        stock: "Stock",
+        status: "Status",
+        actions: "Actions",
+        active: "Active",
+        retired: "Retired",
+        test: "Test",
+        reserved: "{n} reserved",
+        edit: "Edit",
+        retire: "Retire",
+        reactivate: "Reactivate",
+        saved: "Done. Product {sku} was saved; the store shows it once you publish.",
+        created: "Done. Product {sku} was created; the store shows it once you publish.",
+        titleNew: "New product",
+        titleEdit: "Edit product",
+        back: "Back to the list",
+        slug: "Page identifier",
+        nameEs: "Name in Spanish",
+        nameEn: "Name in English",
+        descriptionEs: "Description in Spanish",
+        descriptionEn: "Description in English",
+        priceMxn: "Price with VAT (MXN)",
+        vatCalc: {
+          breakdown: "Tax breakdown (16% VAT included): Base {base} + VAT {tax} = {total}",
+          grossLabel: "Calculate from pre-VAT price (optional)",
+          grossDescription: "Enter the price before VAT in MXN to compute the net price with 16% VAT.",
+          grossExample: "1000",
+          applyGross: "Apply net price ({net})"
+        },
+        stockField: "Stock",
+        reservedNote: "Reserved by pending orders: {n}. Stock cannot drop below it.",
+        discipline: "Discipline",
+        brand: "Brand",
+        noBrand: "No brand",
+        shippingClass: "Shipping class",
+        weight: "Weight (g)",
+        length: "Length (mm)",
+        width: "Width (mm)",
+        height: "Height (mm)",
+        allowsReturn: "Accepts returns?",
+        facets: "Properties",
+        save: "Save",
+        saving: "Saving\u2026",
+        create: "Create product",
+        creating: "Creating\u2026",
+        cancel: "Cancel",
+        gallery: "Gallery",
+        fields: {
+          sku: {
+            description: "Unique code of the product; orders use it to name it. Capital letters, numbers and hyphens only. It cannot be changed later.",
+            example: "TENIS-01"
+          },
+          slug: {
+            description: "Last part of the product\u2019s web address. Lower-case letters, numbers and hyphens only. It cannot be changed later.",
+            example: "tenis-trail"
+          },
+          nameEs: {
+            description: "The name the product shows in the Spanish store.",
+            example: "Tenis para trail"
+          },
+          nameEn: {
+            description: "The name the product shows in the English store.",
+            example: "Trail running shoes"
+          },
+          descriptionEs: {
+            description: "A short paragraph saying what it is and what it is for, in Spanish. You can leave it empty.",
+            example: "Ligeros y con buen agarre para correr en monta\xF1a."
+          },
+          descriptionEn: {
+            description: "A short paragraph saying what it is and what it is for, in English. You can leave it empty.",
+            example: "Light shoes with good grip for mountain running."
+          },
+          priceMxn: {
+            description: "What the person pays, VAT included, in Mexican pesos. Use a dot for the cents.",
+            example: "4850.00"
+          },
+          stockField: {
+            description: "How many pieces are available to sell now.",
+            example: "10"
+          },
+          discipline: {
+            description: "The activity the product belongs to. Choose it from the list.",
+            example: "Hiking"
+          },
+          brand: {
+            description: "The product\u2019s brand. If it has none, leave \u201CNo brand\u201D.",
+            example: "Cumbre"
+          },
+          shippingClass: {
+            description: "How it ships. \u201CStandard\u201D is for regular parcels; \u201CBulky\u201D, for large or heavy ones. Choose it from the list.",
+            example: "Standard"
+          },
+          weight: {
+            description: "Weight of the packed product, in grams (1 kg is 1000 g).",
+            example: "800"
+          },
+          length: {
+            description: "The longest side of the parcel, in millimetres (1 cm is 10 mm).",
+            example: "300"
+          },
+          width: {
+            description: "The width of the parcel, in millimetres.",
+            example: "200"
+          },
+          height: {
+            description: "The height of the parcel, in millimetres.",
+            example: "120"
+          },
+          allowsReturn: {
+            description: "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, or customization.",
+            example: "Ticked"
+          }
+        },
+        chooseDiscipline: "Choose a discipline",
+        chooseShippingClass: "Choose a shipping class",
+        disciplineNames: {
+          senderismo: "Hiking",
+          montana: "Mountaineering",
+          escalada: "Climbing",
+          canonismo: "Canyoning",
+          "trail-running": "Trail running",
+          campismo: "Camping",
+          preparacionismo: "Prepping"
+        },
+        shippingClassNames: {
+          estandar: "Standard: regular parcels",
+          voluminoso: "Bulky: large or heavy parcels"
+        },
+        photos: {
+          title: "Photos (1 to 5)",
+          help: "Every product has from 1 to 5 square photos. The first one is the primary. Crop it, upload it and give it its alt text."
+        },
+        stockReadOnlyNote: "Stock for an existing product is updated through Inventory & Ledger movements to preserve its audit trail.",
+        openInventory: "Go to Inventory & Ledger",
+        savingNotice: "Saving product {sku}\u2026",
+        creatingNotice: "Creating product {sku}\u2026",
+        retiredDone: "Done. Product {sku} was retired; it leaves the store once you publish.",
+        reactivatedDone: "Done. Product {sku} is active; the store shows it once you publish."
+      },
+      media: {
+        title: "Gallery of {name}",
+        back: "Back to the list",
+        empty: "This product has no photos yet.",
+        primary: "Primary",
+        moveUp: "Move up",
+        moveDown: "Move down",
+        remove: "Remove",
+        altEs: "Alt text in Spanish",
+        altEn: "Alt text in English",
+        addPhoto: "Add photo",
+        full: "The gallery already has 5 photos.",
+        duplicate: "That photo is already in the gallery.",
+        save: "Save gallery",
+        saving: "Saving\u2026",
+        saved: "Done. The gallery of {sku} was saved (photos: {count}).",
+        cropTitle: "New photo",
+        choose: "Choose a photo (JPG, PNG or WebP)",
+        invalid: "That image could not be read. Use a JPG, PNG or WebP photo.",
+        prepare: "The photo could not be prepared. Try another one.",
+        zoom: "Zoom",
+        horizontal: "Horizontal position",
+        vertical: "Vertical position",
+        size: "Photo size",
+        sizes: {
+          "300": "Thumbnail (300 px)",
+          "600": "Catalog (600 px)",
+          "1200": "Large (1200 px)"
+        },
+        preview: "Preview of the square crop",
+        upload: "Use this photo",
+        uploading: "Uploading\u2026",
+        cancel: "Cancel",
+        fields: {
+          altEn: {
+            description: "Describe the photo, in English, for those who cannot see it.",
+            example: "Blue backpack, front view"
+          },
+          altEs: {
+            description: "Describe the photo, in Spanish, for those who cannot see it.",
+            example: "Mochila azul vista de frente"
+          },
+          choose: {
+            description: "An image from your device; in the next step you crop it to a square.",
+            example: "backpack.jpg"
+          },
+          size: {
+            description: "Larger looks sharper but weighs more. 600 px is enough for the catalog.",
+            example: "Catalog (600 px)"
+          }
+        },
+        savingNotice: "Saving the gallery of {sku}\u2026"
+      },
+      publish: {
+        title: "Publish changes",
+        explain: "Catalog changes are saved right away, but the store shows them only after you publish. Publishing checks everything and rebuilds the store; it takes 15 to 20 minutes.",
+        button: "Publish changes",
+        publishing: "Sending\u2026",
+        requested: "Done. We requested the publication at {time}. The store will update in 15 to 20 minutes.",
+        publishingNotice: "Asking for the catalog to be published\u2026"
+      },
+      errors: {
+        CAT_VALIDATION_ERROR: "Check the data: a field is empty or has an invalid format.",
+        CAT_CONFLICT: "That identifier already exists. Choose another.",
+        CAT_NOT_FOUND: "That record no longer exists. Reload the page.",
+        CAT_FORBIDDEN: "Your account has no permission for the catalog.",
+        CAT_PUBLISH_UNAVAILABLE: "Publishing is not configured on the server yet.",
+        CAT_PUBLISH_FAILED: "GitHub did not accept the publication. Try again in a few minutes.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        unknown: "Something went wrong. Try again.",
+        CAT_REFERENCE_INVALID: "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
+        MEDIA_UNSAFE_TYPE: "That image type is not accepted. Use a JPG, PNG or WebP photo.",
+        MEDIA_SIZE_EXCEEDED: "The photo is over 2 MB. Choose a smaller size.",
+        MEDIA_DIMENSIONS_INVALID: "The photo dimensions are not valid."
+      },
+      exampleLabel: "Example",
+      center: {
+        brands: {
+          name: "Brands",
+          description: "The brands of your products: name and website.",
+          crumb: "Brands"
+        },
+        facets: {
+          name: "Product properties",
+          description: "Groups and values to filter by: size, color and more.",
+          crumb: "Properties"
+        },
+        products: {
+          name: "Product catalog",
+          description: "Create and edit products: photos, stock and price.",
+          crumb: "Catalog"
+        },
+        publish: {
+          name: "Publish changes",
+          description: "Update the store with what you saved.",
+          crumb: "Publish"
+        }
+      },
+      bilingual: {
+        name: "Name",
+        description: "Description",
+        englishRequired: "English (required)",
+        englishOptional: "English (optional)"
+      },
+      dismiss: "Close notice"
+    },
+    users: {
+      tabs: {
+        label: "Sections of users and roles",
+        staff: "Staff",
+        roles: "Roles",
+        matrix: "Permissions"
+      },
+      loading: "Loading\u2026",
+      caption: "Staff of the store",
+      name: "Name",
+      email: "E-mail",
+      roles: "Roles",
+      status: "Status",
+      twoStep: "Two-step verification",
+      actions: "Actions",
+      active: "Active",
+      inactive: "Switched off",
+      twoStepOn: "On",
+      twoStepOff: "Not set up",
+      protected: "Protected: nobody can change it",
+      deactivate: "Switch off",
+      activate: "Switch on",
+      changeRoles: "Change roles",
+      saveRoles: "Save roles",
+      cancel: "Cancel",
+      rolesLegend: "Roles of {name}",
+      new: "Invite a person to the staff",
+      explain: "We will send an invitation that lasts 24 hours so they can choose a password and turn on two-step verification. If it expires, use \u201CResend invitation\u201D in their row. If they already have a customer account, they keep their orders.",
+      rolesField: "Roles",
+      noRoles: "Choose at least one role.",
+      invite: "Send invitation",
+      inviting: "Sending\u2026",
+      invited: "Done. We invited {name} ({email}) with the roles: {roles}. The link lasts 24 hours.",
+      invitingTo: "Sending the invitation to {email}\u2026",
+      saving: "Saving the changes for {name}\u2026",
+      activated: "Done. We activated {name}'s account.",
+      deactivated: "Done. We deactivated {name}'s account; they can no longer sign in to the panel.",
+      rolesSaved: "Done. {name} now has the roles: {roles}.",
+      resend: "Resend invitation",
+      resending: "Resending the invitation to {name} ({email})\u2026",
+      resent: "Done. We sent a new invitation to {name} ({email}). It lasts 24 hours and the earlier link no longer works.",
+      dismiss: "Close notice",
+      errors: {
+        ACTOR_UNAUTHORIZED: "Only the owner and the administrators can manage the staff.",
+        TARGET_ROLE_FORBIDDEN: "That role cannot be given from here.",
+        ADMIN_CANNOT_ELEVATE_ADMIN: "An administrator cannot create or change other administrators.",
+        OWNER_IMMUTABLE: "The owner account cannot be changed.",
+        VALIDATION_OR_2FA_FAILED: "Check the data and that your two-step verification is on.",
+        USER_NOT_FOUND: "That account is no longer part of the staff. Reload the page.",
+        ROLE_NOT_FOUND: "That role no longer exists or is switched off. Reload the page.",
+        STAFF_ALREADY_EXISTS: "That person is already part of the staff. If the invitation did not arrive or expired, use \u201CResend invitation\u201D in their row.",
+        STAFF_NOT_ELIGIBLE: "That account is not part of the staff; the invitation cannot be resent.",
+        STAFF_INACTIVE: "That account is deactivated. Activate it before resending the invitation.",
+        STAFF_ALREADY_ONBOARDED: "That person already finished joining and has two-step verification on. If they forgot their password, they can use \u201CForgot your password?\u201D when signing in.",
+        INVALID_REQUEST: "Check the name, the e-mail and the roles.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        unknown: "Something went wrong. Try again.",
+        OWNER_ONLY_FORBIDDEN: "Only the owner creates and edits roles.",
+        SYSTEM_ROLE_PROTECTED: "The roles of the system (owner and customer) cannot be edited.",
+        ADMIN_SCOPE_FORBIDDEN: "As an administrator you can only manage assignable support roles; you cannot touch Owner, Administrator or restricted roles.",
+        PERMISSION_ESCALATION_FORBIDDEN: "You cannot grant permissions your account does not hold or user/role management permissions.",
+        ROLE_ALREADY_EXISTS: "A role with that identifier already exists.",
+        ROLE_ID_RESERVED: "That identifier belongs to the system; choose another.",
+        MATRIX_INVARIANT_VIOLATED: "The matrix breaks a rule of the permissions: check the changes.",
+        ROLE_INVARIANT_VIOLATED: "The administrator role cannot be changed that way."
+      },
+      exampleLabel: "Example",
+      fields: {
+        name: {
+          description: "How you want to see the person in the staff list.",
+          example: "Ana Lopez"
+        },
+        email: {
+          description: "The e-mail address that will receive the invitation to choose a password.",
+          example: "ana@example.com"
+        }
+      },
+      rolesTab: {
+        caption: "Roles of the store",
+        name: "Name",
+        slug: "Identifier",
+        description: "What it is for",
+        state: "Status",
+        givenBy: "Who gives it",
+        permissions: "Permissions",
+        actions: "Actions",
+        active: "Active",
+        inactive: "Switched off",
+        system: "Of the system: not edited",
+        ownerOnly: "The owner only",
+        adminToo: "The owner and the administrators",
+        deactivate: "Switch off",
+        activate: "Switch on",
+        allowAdmin: "Allow the administrators",
+        denyAdmin: "The owner only",
+        saving: "Saving the role {name}\u2026",
+        saved: "Done. We saved the role {name}.",
+        created: "Done. We created the role {name}.",
+        new: "Create a role of support",
+        explain: "A role groups permissions. Start from a template, or choose the permissions in the Permissions tab after creating it.",
+        templates: "Quick templates",
+        fieldSlug: "Identifier",
+        slugHelp: "Lower case, numbers and underscore; 3 to 31 characters; starts with a letter.",
+        slugExample: "warehouse",
+        fieldName: "Name",
+        nameHelp: "How you want to see the role in the lists.",
+        nameExample: "Warehouse",
+        fieldDescription: "What it is for",
+        descriptionHelp: "A sentence about what the people who hold the role do. It is optional.",
+        descriptionExample: "Prepares orders in the warehouse.",
+        assignable: "Administrators may give it",
+        create: "Create role",
+        creating: "Creating\u2026",
+        readOnly: "Only the owner creates and edits roles. Here you can read them.",
+        adminIntro: "As an administrator you can create and edit support roles using only permissions your own account holds (without touching Owner, Administrator, or user/role management permissions).",
+        assignableFixed: "Always assignable by administrators",
+        templateList: {
+          customer_care: {
+            name: "Customer care",
+            description: "Reads orders and prepares returns."
+          },
+          warehouse: {
+            name: "Warehouse",
+            description: "Prepares, ships and delivers orders."
+          },
+          accountant: {
+            name: "Accountant",
+            description: "Reads orders and the audit log."
+          }
+        },
+        search: {
+          label: "Search roles",
+          placeholder: "Name, key, description or status",
+          clear: "Clear the search",
+          noMatches: "No role holds those words."
+        }
+      },
+      matrixTab: {
+        caption: "Matrix of permissions by role",
+        permission: "Permission",
+        readOnly: "Only the owner edits the matrix. Here you can read it.",
+        adminScopeNote: "You can only edit assignable support role columns whose permissions are within the permissions your own account holds.",
+        save: "Save changes",
+        saving: "Saving\u2026",
+        reset: "Discard changes",
+        noChanges: "There are no changes to save.",
+        summaryTitle: "Confirm the changes",
+        summaryIntro: "These changes apply at once to everyone who holds each role.",
+        added: "Added",
+        removed: "Removed",
+        confirm: "Confirm and save",
+        back: "Go back",
+        saved: "Matrix saved.",
+        modules: {
+          account: "Account",
+          audit: "Audit",
+          campaigns: "Email campaigns",
+          catalog: "Catalog",
+          crm: "Customers (CRM)",
+          inventory: "Inventory",
+          invoices: "Invoicing",
+          orders: "Orders",
+          pos: "Point of sale",
+          pricing: "Pricing & promotions",
+          returns: "Returns",
+          roles: "Roles",
+          sellers: "Staff",
+          shipping: "Shipping",
+          users: "Users"
+        },
+        names: {
+          "account:self": "See and edit their own account",
+          "audit:read": "Read the audit log",
+          "campaigns:read": "View email campaigns and SPF/DKIM/DMARC status",
+          "campaigns:write": "Create, launch and cancel email campaigns",
+          "catalog:write": "Create and edit products and the catalog",
+          "crm:read": "View customers, value metrics, notes and tags",
+          "crm:write": "Add notes and manage customer tags",
+          "inventory:read": "View stock and inventory history",
+          "inventory:write": "Record inventory movements",
+          "invoices:read": "View invoice requests and download them",
+          "invoices:request": "Request an invoice for a buyer without an account",
+          "invoices:upload": "Upload, reject and cancel invoices",
+          "orders:manage": "Prepare, ship and deliver orders",
+          "orders:read": "Read orders",
+          "pos:sell": "Sell at the counter",
+          "pos:shift": "Open, move cash in and close their shift",
+          "pos:supervisor": "Supervise the till: other shifts and differences",
+          "pricing:read": "View scheduled offers and coupons",
+          "pricing:write": "Create, edit and retire offers and coupons",
+          "returns:confirm": "Confirm and execute refunds",
+          "returns:prepare": "Prepare the refund of a return",
+          "returns:view": "See the board of returns",
+          "roles:manage": "Create and edit roles and the matrix",
+          "sellers:manage": "Invite and manage the staff",
+          "shipping:manage": "Edit rates and free shipping",
+          "users:manage": "Administer user accounts"
+        },
+        search: {
+          label: "Search permissions",
+          placeholder: "Permission or area",
+          clear: "Clear the search",
+          noMatches: "No permission holds those words."
+        }
+      },
+      recovery: {
+        tab: "Recover 2FA",
+        title: "Customer second factor recovery",
+        description: "Only the Owner can disable the second factor of a customer who lost access to their authenticator and backup codes. This action will terminate all active sessions.",
+        fields: {
+          email: "Customer email",
+          reason: "Reason for recovery",
+          reasonHelp: "Minimum 10 characters. Do not include emails, phone numbers, or card numbers.",
+          ownerCode: "Your authenticator code (Owner)",
+          emailHelp: "The e-mail the customer signs in with, written in full.",
+          emailExample: "customer@example.com",
+          reasonExample: "Lost the phone and the backup codes",
+          ownerCodeHelp: "The 6 digits your authenticator app shows right now.",
+          ownerCodeExample: "123456"
+        },
+        submit: "Disable customer 2FA",
+        submitting: "Disabling second factor...",
+        confirm: {
+          title: "Disable second factor for this account?",
+          message: "This action is irreversible: the customer's second factor will be removed, all active sessions on any device will be revoked, and an email notice will be sent.",
+          accept: "Yes, disable 2FA",
+          cancel: "Cancel"
+        },
+        errors: {
+          INVALID_OWNER_STEPUP_OR_REASON: "Your authenticator code or the reason is not valid.",
+          USER_NOT_FOUND: "No account found with that email.",
+          STAFF_2FA_CANNOT_BE_RECOVERED: "Staff account second factors cannot be recovered via this route.",
+          TOTP_NOT_ENABLED: "This account does not have a second factor enabled.",
+          rateLimit: "Too many attempts. Please wait a moment before trying again.",
+          network: "Network error processing the request. Check your connection or verify if the action was already applied.",
+          generic: "An error occurred processing the recovery. Check your inputs or your session."
+        },
+        success: "Done. The second factor of {email} is off and all of its sessions were closed.",
+        workingNotice: "Turning off the second factor of {email}\u2026"
+      },
+      search: {
+        label: "Search accounts",
+        placeholder: "Name, email, role or status",
+        clear: "Clear the search",
+        noMatches: "No account holds those words."
+      }
+    },
+    exampleLabel: "Example",
+    fields: {
+      email: {
+        description: "The e-mail of your account. We send your codes and order updates there.",
+        example: "ana@example.com"
+      },
+      fullName: {
+        description: "Your first and last name, as you want them on your orders.",
+        example: "Ana P\xE9rez L\xF3pez"
+      },
+      code: {
+        description: "The 6-digit code you received. With your authenticator app, one of your 8-digit backup codes works too.",
+        example: "123456"
+      }
+    },
+    data: {
+      loading: "Loading your details\u2026",
+      profile: {
+        title: "Your details",
+        intro: "We use them to contact you and ship your orders. Without a name and a phone we cannot dispatch.",
+        email: "E-mail",
+        emailNote: "It is the identifier of your account and cannot be changed.",
+        fullName: "Full name",
+        phone: "Phone",
+        save: "Save details",
+        saving: "Saving\u2026",
+        saved: "Done. The details of {name} are saved.",
+        incomplete: "Your phone is missing: we need it to deliver your orders.",
+        savingNotice: "Saving the details of {name}\u2026"
+      },
+      addresses: {
+        title: "Delivery addresses",
+        intro: "Keep up to {max} addresses. The default one is the postal code you see above, next to the search box.",
+        count: "{count} of {max} addresses",
+        empty: "You have no saved addresses yet.",
+        limit: "You already have {max} addresses. Delete one to add another.",
+        new: "Add address",
+        edit: "Edit",
+        complete: "Complete",
+        remove: "Delete",
+        makeDefault: "Make default",
+        default: "Default",
+        incomplete: "This address is missing details before you can use it for your orders.",
+        unlabeled: "Address",
+        saved: "Done. The address {label} is saved.",
+        madeDefault: "Done. {label} is now your default address.",
+        removed: "Done. The address {label} is removed.",
+        confirm: {
+          title: "Delete this address?",
+          text: "It is removed from your account. Your past orders do not change.",
+          yes: "Yes, delete",
+          no: "Keep it"
+        },
+        savingNotice: "Saving the address {label}\u2026",
+        makingDefaultNotice: "Making {label} your default address\u2026",
+        removingNotice: "Removing the address {label}\u2026"
+      },
+      form: {
+        titleNew: "New address",
+        titleEdit: "Edit address",
+        label: "Name of the address",
+        name: "Who receives",
+        phone: "Phone of who receives",
+        street: "Street",
+        exteriorNumber: "Exterior number",
+        interiorNumber: "Interior number (optional)",
+        neighborhood: "Neighborhood",
+        municipality: "Municipality or borough",
+        postalCode: "Postal code",
+        references: "Delivery references (optional)",
+        state: "State",
+        stateUnknown: "Filled in from your postal code",
+        isDefault: "Use as my default address",
+        save: "Save address",
+        saving: "Saving\u2026",
+        cancel: "Cancel"
+      },
+      fields: {
+        label: {
+          description: "Optional. What you want to call this address.",
+          example: "Home"
+        },
+        name: {
+          description: "Who will receive the order: first and last name.",
+          example: "Ana P\xE9rez L\xF3pez"
+        },
+        phone: {
+          description: "10 digits, no spaces or hyphens.",
+          example: "9981234567"
+        },
+        street: {
+          description: "The name of the delivery street, without the number.",
+          example: "Avenida Reforma"
+        },
+        exteriorNumber: {
+          description: "The number of the door or the building.",
+          example: "123"
+        },
+        interiorNumber: {
+          description: "Optional. Apartment, floor or unit, if there is one.",
+          example: "4B"
+        },
+        neighborhood: {
+          description: "The neighborhood or the housing development.",
+          example: "Centro"
+        },
+        municipality: {
+          description: "The municipality or borough where the address is.",
+          example: "Benito Ju\xE1rez"
+        },
+        postalCode: {
+          description: "The 5 digits of the postal code. We take the state from it.",
+          example: "98000"
+        },
+        references: {
+          description: "Optional. Something that helps find the place: the color of the house, between which streets.",
+          example: "Black gate, between Hidalgo and Ju\xE1rez"
+        }
+      },
+      errors: {
+        fullName: "Enter your full name.",
+        name: "Enter the full name of who receives.",
+        phone: "Enter the phone with 10 digits.",
+        required: "Complete this field.",
+        postalCode: "Enter a 5-digit postal code from Mexico.",
+        INVALID_REQUEST: "Check your details and try again.",
+        INVALID_ADDRESS: "Check the address: every required field and a postal code from Mexico.",
+        ADDRESS_NOT_FOUND: "That address no longer exists.",
+        ADDRESS_LIMIT_REACHED: "You already have 5 addresses. Delete one to add another.",
+        SERVICE_UNAVAILABLE: "We cannot save your details right now. Try again later.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts. Wait a moment.",
+        offline: "No connection. Check your internet and try again.",
+        timeout: "The request took too long. Try again.",
+        server: "We could not complete the request. Try again.",
+        invalid: "We could not complete the request. Try again.",
+        unknown: "We could not complete the request. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    shipping: {
+      loading: "Loading shipping\u2026",
+      intro: "Here you set what shipping costs to each state of Mexico and from which amount it is free. Changes apply at once in the cart and at checkout.",
+      strategyTitle: "How shipping is charged",
+      strategyActive: "Active strategy: {name}.",
+      strategyNote: "This screen manages the rate by state. The other strategies are not edited here yet.",
+      freeTitle: "Free shipping",
+      freeToggle: "Offer free shipping from a purchase amount",
+      freeThreshold: "Minimum purchase amount (MXN)",
+      freeDescription: "From this amount, VAT included, shipping is not charged. If you do not want free shipping, leave the box unchecked.",
+      freeExample: "1500",
+      saveFree: "Save free shipping",
+      ratesTitle: "Rate by state",
+      ratesIntro: "Every amount is in Mexican pesos with VAT included and is charged once per purchase. Enter 0 for a state that always ships free.",
+      caption: "Shipping rate of each state",
+      state: "State",
+      rate: "Rate (MXN)",
+      rateFor: "Shipping rate to {state}",
+      saveRates: "Save rates",
+      saving: "Saving\u2026",
+      invalidAmount: "Check the amounts: use numbers from 0 to 100,000 with up to two decimals.",
+      errors: {
+        SHIPPING_STRATEGY_UNAVAILABLE: "That strategy has no active rates.",
+        SHIPPING_ZONE_UNKNOWN: "A state no longer exists. Reload the page.",
+        PERMISSION_DENIED: "Your account cannot manage shipping.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to manage shipping.",
+        INVALID_REQUEST: "Check the amounts.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server answer could not be read. Try again.",
+        unknown: "Something failed. Try again."
+      },
+      exampleLabel: "Example",
+      savedFreeOn: "Done. Free shipping is now on for purchases from {amount}.",
+      savedFreeOff: "Done. Free shipping is now off; each state's rate is charged.",
+      savedRates: "Done. The shipping rates of the {count} states were saved.",
+      savingFree: "Saving free shipping\u2026",
+      savingRates: "Saving the rates of {count} states\u2026",
+      dismiss: "Close notice",
+      search: {
+        label: "Search states",
+        placeholder: "State name",
+        clear: "Clear the search",
+        noMatches: "No state holds those words."
+      }
+    },
+    language: {
+      label: "Language of your e-mails",
+      description: "The language we write to you in: sign-in codes, notices and the confirmations of your orders. You can change it later in \xABMy information\xBB.",
+      example: "English",
+      options: {
+        "es-MX": "Espa\xF1ol",
+        en: "English"
+      }
+    },
+    fulfillment: {
+      title: "Order fulfillment",
+      intro: "Record how the order is going. When you start preparing it or ship it, the buyer gets an e-mail.",
+      prepare: "Start preparing",
+      ship: "Record the shipment",
+      deliver: "Mark as delivered",
+      working: "Saving\u2026",
+      done: "Done. Order {number} is now \u201C{status}\u201D.",
+      noActions: "This order allows no more actions.",
+      shipTitle: "Shipment details",
+      carrier: "Carrier",
+      trackingNumber: "Tracking number",
+      trackingUrl: "Tracking link (optional)",
+      exampleLabel: "Example",
+      fields: {
+        carrier: {
+          description: "The carrier that takes the order.",
+          example: "DHL"
+        },
+        trackingNumber: {
+          description: "The tracking number the carrier gave you, as it appears on the label.",
+          example: "1234567890"
+        },
+        trackingUrl: {
+          description: "The address where the carrier lets you follow the shipment. It must start with https://. Leave it empty if you do not have it.",
+          example: "https://www.dhl.com/mx-en/home/tracking.html"
+        }
+      },
+      errors: {
+        ORDER_STATUS_CONFLICT: "The order is no longer in a status that allows that action. Reload the page.",
+        ORDER_NOT_FOUND: "We could not find that order.",
+        ORDER_PAYLOAD_INVALID: "Check the carrier, the tracking number and the link: the carrier and the tracking number are required and the link must start with https://.",
+        PERMISSION_DENIED: "Your account cannot manage orders.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to manage orders.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server answer could not be read. Try again.",
+        unknown: "Something failed. Try again.",
+        INSUFFICIENT_STOCK: "There is not enough available stock to approve this order as paid. Check inventory or use the \u201CPrepare refund\u201D button.",
+        REVIEW_REFUND_ALREADY_PREPARED: "This order already has a prepared refund waiting for confirmation in Returns."
+      },
+      review: {
+        title: "Resolve review",
+        intro: "This order received a late payment or an alert and requires a manual decision. You can approve it as paid (deducts inventory and notifies the buyer) or prepare a refund so a second operator confirms it under four-eyes control.",
+        noteLabel: "Operational note",
+        noteField: {
+          description: "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data).",
+          example: "Payment confirmed in Stripe and warehouse stock verified"
+        },
+        approvePaid: "Approve as paid",
+        prepareRefund: "Prepare refund",
+        donePaid: "Done. Order {number} is now \u201CPaid\u201D, the stock was taken out and the buyer was told.",
+        doneRefundPrepared: "Done. The refund of order {number} is prepared in Returns (#{id}) for a second operator to confirm and carry out.",
+        saving: "Saving the decision on order {number}\u2026"
+      },
+      saving: "Saving order {number}\u2026",
+      dismiss: "Close notice"
+    },
+    adminHub: {
+      title: "Administration",
+      intro: "You run the store from here. You only see what your account can open.",
+      open: "Open",
+      cards: {
+        orders: {
+          name: "Orders",
+          description: "Review every order of the store: its status and its payment."
+        },
+        products: {
+          name: "Products",
+          description: "Products, brands, properties and publishing of the catalog."
+        },
+        shipping: {
+          name: "Shipping",
+          description: "What shipping costs to each state and from which amount it is free."
+        },
+        users: {
+          name: "Users, roles and permissions",
+          description: "Invite the staff, give them roles and switch accounts on or off. The owner also edits the roles."
+        },
+        returns: {
+          name: "Returns",
+          description: "The return requests: prepare the refund and have someone else confirm it."
+        },
+        pos: {
+          name: "Point of sale",
+          description: "Open the till, sell at the counter and close it."
+        },
+        invoices: {
+          name: "Invoicing",
+          description: "Invoice requests: upload PDF and XML, reject or void."
+        },
+        inventory: {
+          name: "Inventory & Ledger",
+          description: "Stock per product, stock-ins, shrinkage, adjustments, and immutable movement ledger."
+        },
+        pricing: {
+          name: "Pricing & promotions",
+          description: "Scheduled product offers and discount coupons."
+        },
+        crm: {
+          name: "Customers (CRM)",
+          description: "View 360\xB0 profiles, purchase metrics, staff notes and segmentation tags."
+        },
+        campaigns: {
+          name: "Email campaigns",
+          description: "Create and send campaigns to opted-in customers and check SPF/DKIM/DMARC."
+        },
+        reviews: {
+          name: "Reviews",
+          description: "Moderate verified-purchase reviews: approve, reject with a reason, hide or restore."
+        },
+        retention: {
+          name: "Order retention",
+          description: "Owner only: orders that finished their legal term, legal hold and permanent purge."
+        },
+        mailTemplates: {
+          name: "Store e-mails",
+          description: "A preview of every e-mail the store sends, in Spanish and English, and which ones can be edited."
+        },
+        operations: {
+          name: "Store operations",
+          description: "Owner and administrators: the payments mode, its change, its history and the maintenance mode."
+        }
+      }
+    },
+    returns: {
+      refundMethod: "How it is paid back",
+      refundMethodChoose: "Choose an option",
+      refundCash: "In cash, from the open drawer",
+      refundTerminal: "On the Banorte terminal",
+      counterTitle: "Counter return",
+      counterOrder: "Order number on the receipt",
+      counterSku: "Product SKU",
+      counterUnits: "Pieces returned",
+      counterSubmit: "Create request",
+      counterDone: "Done. The return request of order {number} was created; now prepare it and have someone else confirm it.",
+      counterInvalid: "Check the pieces and choose the reason.",
+      title: "Return requests",
+      loading: "Loading the returns\u2026",
+      intro: "Here you see the return requests of the people who bought. One person prepares the refund (the amount and whether the pieces go back to the inventory) and a different one confirms it, so two people review every refund.",
+      filterLabel: "Show",
+      filterAll: "Every stage",
+      stages: {
+        REQUESTED: "Requested",
+        PREPARED: "Prepared",
+        REFUNDING: "Refunding",
+        REFUNDED: "Refunded"
+      },
+      empty: "There are no requests with this filter.",
+      order: "Order {number}",
+      requestedAt: "Requested on {date}",
+      reasonLabel: "Reason",
+      reasons: {
+        DEFECT: "The product arrived defective",
+        NOT_AS_DESCRIBED: "It is not as described",
+        CHANGED_MIND: "Changed their mind",
+        LATE_PAYMENT: "Late payment under review"
+      },
+      commentLabel: "Comment from the buyer",
+      linesLabel: "Lines",
+      line: "{sku} \xD7 {quantity}",
+      refundLine: "Refund prepared: {amount}",
+      suggestedNetLine: "Suggested net paid (with prorated discount): {amount}",
+      restockYes: "The pieces go back to the inventory.",
+      restockNo: "The pieces do not go back to the inventory.",
+      prepare: "Prepare refund",
+      confirm: "Confirm refund",
+      retry: "Retry refund",
+      cancel: "Cancel",
+      working: "Saving\u2026",
+      prepareTitle: "Prepare the refund of order {number}",
+      confirmTitle: "Confirm the refund of order {number}",
+      confirmSummary: "{amount} will be refunded. This moves money and cannot be undone.",
+      retryNote: "Last time the processor did not confirm the refund. Retrying uses the same reference, so the money is not refunded twice.",
+      amount: "Amount to refund (MXN)",
+      restock: "Put the pieces back in the inventory",
+      manualReference: "Reference of the refund made at Mercado Pago",
+      manualNote: "If the order was paid with Mercado Pago, the refund is made by hand there and you write its reference here. With Stripe leave it empty.",
+      fields: {
+        refundMethod: {
+          description: "Cash comes out of the drawer; on the terminal you reverse it and copy the folio.",
+          example: "In cash"
+        },
+        counterOrder: {
+          description: "As printed on the receipt.",
+          example: "YEK-2026-7F3K9QX2"
+        },
+        counterSku: {
+          description: "The SKU on the receipt.",
+          example: "PACK-30"
+        },
+        counterUnits: {
+          description: "How many pieces are returned.",
+          example: "1"
+        },
+        counterReason: {
+          description: "What the person returning says.",
+          example: "The product arrived defective"
+        },
+        filter: {
+          description: "Choose a stage to see only those requests, or all of them.",
+          example: "Prepared"
+        },
+        amount: {
+          description: "Pesos with up to two decimals. It cannot exceed what was paid minus what was already refunded.",
+          example: "485.00"
+        },
+        manualReference: {
+          description: "The number Mercado Pago gave you when you returned the money. With Stripe leave it empty.",
+          example: "MP-123456789"
+        }
+      },
+      exampleLabel: "Example",
+      invalidAmount: "Write an amount in pesos greater than 0, with up to two decimals.",
+      preparedDone: "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
+      confirmedDone: "Done. Order {number} was refunded {amount}.",
+      errors: {
+        REFUND_METHOD_REQUIRED: "Choose how this counter sale is paid back.",
+        POS_SHIFT_CLOSED_REJECT: "Open a till shift before giving cash.",
+        INSUFFICIENT_DRAWER_CASH_REJECT: "The drawer does not hold that much cash.",
+        DUAL_CONTROL_VIOLATION_REJECT: "Someone else must confirm what you prepared.",
+        UNAUTHORIZED_CONFIRMER_REJECT: "Your account cannot confirm refunds.",
+        PERMISSION_DENIED: "Your account cannot do this action.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to manage returns.",
+        RETURN_NOT_FOUND: "That request no longer exists. Reload the page.",
+        RETURN_STATUS_CONFLICT: "The request is no longer at the stage that allows that action. Reload the page.",
+        RETURN_NOT_PREPARED_REJECT: "The refund has to be prepared first. Reload the page.",
+        RETURN_PAYLOAD_INVALID: "Check the data you wrote.",
+        INVALID_REFUND_AMOUNT_REJECT: "The amount exceeds what was paid minus what was already refunded. Write a smaller one.",
+        MANUAL_REFERENCE_REQUIRED: "This order was paid with Mercado Pago: write the reference of the refund you made there.",
+        REFUND_PROCESSOR_UNAVAILABLE: "The payment processor is not available. Tell whoever runs the system.",
+        REFUND_PROCESSOR_ERROR: "The payment processor did not answer or did not accept the refund. You can retry in a few minutes.",
+        IDEMP_KEY_MISSING: "Something failed while sending the action. Try again.",
+        IDEMP_KEY_INVALID: "Something failed while sending the action. Try again.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server's answer could not be read. Try again.",
+        STORE_MAINTENANCE: "The store is under maintenance: a counter return cannot be recorded for now. Try again when it ends.",
+        unknown: "Something failed. Try again."
+      },
+      preparing: "Preparing the refund of order {number}\u2026",
+      confirming: "Confirming the refund of order {number}\u2026",
+      counterCreating: "Creating the return request of order {number}\u2026",
+      dismiss: "Close notice"
+    },
+    returnRequest: {
+      open: "Request a return",
+      title: "Request a return",
+      intro: "Choose the pieces you want to return, how many of each and why. We review your request and, if it applies, we refund your money.",
+      window: "You have 60 calendar days from delivery to ask for it; for this order, until {date}.",
+      unitsFor: "Pieces of {sku} you return (up to {max})",
+      reasonLabel: "Reason",
+      reasonPlaceholder: "Choose a reason",
+      reasons: {
+        DEFECT: "The product arrived defective",
+        NOT_AS_DESCRIBED: "It is not as described",
+        CHANGED_MIND: "I changed my mind"
+      },
+      commentLabel: "Comment (optional)",
+      fields: {
+        units: {
+          description: "Write how many pieces you return, from 0 to {max}. Leave 0 for what you keep.",
+          example: "1"
+        },
+        reason: {
+          description: "Choose the main reason for the return.",
+          example: "The product arrived defective"
+        },
+        comment: {
+          description: "Tell us what happened, in 500 characters at most.",
+          example: "The zipper arrived broken."
+        }
+      },
+      submit: "Send request",
+      sending: "Sending\u2026",
+      cancel: "Cancel",
+      sent: "Done. We received your return request for order {number}. We will write to you by e-mail when the refund is made.",
+      chooseOne: "Choose at least one piece to return.",
+      chooseReason: "Choose the reason for the return.",
+      invalidQuantity: "Check the pieces: use whole numbers from 0 up to what you bought and have not returned yet.",
+      errors: {
+        ORDER_NOT_DELIVERED_REJECT: "This order has not been delivered yet, so it cannot be returned.",
+        WINDOW_EXPIRED_REJECT: "The 60 calendar days to return this order are over.",
+        PRODUCT_NON_RETURNABLE_REJECT: "One of these products is a final sale and does not accept returns.",
+        INVALID_QUANTITY_REJECT: "You asked for more pieces than are left to return.",
+        RETURN_PAYLOAD_INVALID: "Check the data of the request.",
+        ORDER_NOT_FOUND: "We could not find this order.",
+        DATA_DOMAIN_FORBIDDEN: "We could not find this order.",
+        IDEMP_KEY_MISSING: "Something failed while sending the request. Try again.",
+        IDEMP_KEY_INVALID: "Something failed while sending the request. Try again.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The answer of the server could not be read. Try again.",
+        unknown: "Something failed. Try again."
+      },
+      sendingNotice: "Sending your return request for order {number}\u2026",
+      dismiss: "Close notice"
+    },
+    pos: {
+      title: "Point of sale",
+      loading: "Loading the till\u2026",
+      maintenanceNotice: "The store is under maintenance until {time}. Meanwhile the counter cannot sell nor take returns; the shift, the cash movements and the close keep working.",
+      exampleLabel: "Example",
+      openTitle: "Open the till",
+      openingCash: "Opening cash (MXN)",
+      open: "Open shift",
+      shiftOpen: "Shift open with {amount} in the drawer.",
+      invalidAmount: "Write an amount in pesos with up to two decimals.",
+      invalidMovement: "Write an amount greater than 0 and the reason.",
+      movementsTitle: "Cash in and out",
+      movementType: "Type",
+      movementOut: "Withdrawal",
+      movementIn: "Cash in",
+      movementAmount: "Amount (MXN)",
+      movementReason: "Reason",
+      recordMovement: "Record movement",
+      moved: "Done. The \u201C{type}\u201D movement of {amount} was recorded: {reason}.",
+      closeTitle: "Close the shift",
+      closeIntro: "Count the cash in the drawer and write the total: the system compares afterwards. A difference needs a note of at least 10 letters, and above $100 a supervisor closes it.",
+      counted: "Cash counted (MXN)",
+      notes: "Note about the difference (if any)",
+      close: "Close shift",
+      closed: "Done. The shift is closed. {expected} was expected; difference: {difference}.",
+      saleTitle: "New sale",
+      searchTitle: "Find a product",
+      search: "SKU or name",
+      searchButton: "Search",
+      available: "available: {n}",
+      add: "Add",
+      remove: "Remove",
+      chargeTitle: "Charge",
+      total: "Total",
+      method: "Payment method",
+      cash: "Cash",
+      card: "Card (Banorte terminal)",
+      tendered: "Received (MXN)",
+      change: "Change",
+      chargeOnTerminal: "Charge {total} on the Banorte terminal and copy the voucher data. Never write the whole card number.",
+      authCode: "Authorization code",
+      lastFour: "Last 4 digits",
+      brand: "Card brand",
+      folio: "Voucher folio",
+      email: "E-mail for the receipt (optional)",
+      charge: "Record sale",
+      charging: "Recording\u2026",
+      sold: "Done. Sale {number} was recorded for {total}. Change: {change}.",
+      showReceipt: "See receipt",
+      print: "Print",
+      fields: {
+        openingCash: {
+          description: "The cash the drawer starts with.",
+          example: "500.00"
+        },
+        movementType: {
+          description: "A withdrawal takes cash out; cash in adds it.",
+          example: "Withdrawal"
+        },
+        movementAmount: {
+          description: "Pesos with up to two decimals. Above $2,000 a supervisor authorizes it.",
+          example: "200.00"
+        },
+        movementReason: {
+          description: "Why the cash moves.",
+          example: "Courier payment"
+        },
+        counted: {
+          description: "The total you counted in the drawer.",
+          example: "1850.00"
+        },
+        notes: {
+          description: "Explain the difference if the count does not match.",
+          example: "Change of one sale missing"
+        },
+        search: {
+          description: "Part of the SKU or name. Empty shows all.",
+          example: "backpack"
+        },
+        method: {
+          description: "How the person pays.",
+          example: "Cash"
+        },
+        tendered: {
+          description: "What the person hands you.",
+          example: "500.00"
+        },
+        authCode: {
+          description: "The code on the voucher.",
+          example: "A1B2C3"
+        },
+        lastFour: {
+          description: "Only the last four digits.",
+          example: "4242"
+        },
+        brand: {
+          description: "As the voucher says.",
+          example: "Visa"
+        },
+        folio: {
+          description: "The voucher folio.",
+          example: "000123"
+        },
+        email: {
+          description: "Only if they want their receipt.",
+          example: "ana@mail.com"
+        }
+      },
+      errors: {
+        POS_SHIFT_ALREADY_OPEN: "A shift is already open. Reload the page.",
+        PERMISSION_DENIED: "Your account cannot do this action.",
+        SHIFT_NOT_OPEN_REJECT: "The shift is no longer open. Reload the page.",
+        MISSING_DIFF_JUSTIFICATION_REJECT: "There is a difference: write a note of at least 10 letters.",
+        SUPERVISOR_REQUIRED_FOR_LARGE_DIFF: "The difference is above $100: a supervisor must close it.",
+        INSUFFICIENT_DRAWER_CASH_REJECT: "The drawer does not hold that much cash.",
+        SUPERVISOR_PERMISSION_REQUIRED: "A withdrawal above $2,000 is made by a supervisor.",
+        POS_PRODUCT_UNKNOWN: "A product is no longer available. Search it again.",
+        INSUFFICIENT_STOCK_REJECT: "There are not enough pieces.",
+        STOCK_RESERVED_ONLINE_REJECT: "Those pieces are held by online orders.",
+        POS_SHIFT_CLOSED_REJECT: "Open a shift before selling.",
+        INVALID_POS_METHOD_REJECT: "That is not a counter payment method.",
+        INSUFFICIENT_TENDERED_REJECT: "The cash received does not cover the total.",
+        TERMINAL_AMOUNT_MISMATCH_REJECT: "The amount charged on the terminal does not match the total.",
+        INVALID_VOUCHER_DATA_REJECT: "Check the voucher data (4 digits, authorization, brand and folio). Never the whole number.",
+        INVALID_REQUEST: "Check what you wrote.",
+        SERVICE_UNAVAILABLE: "Sales are not available right now. Tell whoever runs the system.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to use the till.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Check the sale before repeating it.",
+        invalid: "The answer of the server could not be read.",
+        STORE_MAINTENANCE: "The store is under maintenance: the counter cannot sell for now. The shift and the till keep working.",
+        unknown: "Something failed. Try again."
+      },
+      dismiss: "Close notice",
+      opening: "Opening the shift with {amount} in the drawer\u2026",
+      opened: "Done. The shift is open with {amount} in the drawer.",
+      moving: "Recording the movement of {amount}\u2026",
+      closing: "Closing the shift\u2026",
+      chargingNotice: "Charging {total}\u2026"
+    },
+    security: {
+      title: "Security",
+      loading: "Loading\u2026",
+      working: "One moment\u2026",
+      cancel: "Cancel",
+      unknownDevice: "Unnamed device",
+      since: "Since {date}",
+      password: {
+        title: "Password",
+        intro: "Changing it closes the sessions open elsewhere and forgets the remembered devices.",
+        current: "Current password",
+        showCurrent: "Show the current password",
+        hideCurrent: "Hide the current password",
+        new: "New password",
+        repeat: "Repeat the new password",
+        submit: "Change password",
+        done: "Done. The password of {email} changed; your other sessions were closed and your remembered devices forgotten.",
+        workingNotice: "Changing the password of {email}\u2026"
+      },
+      sessions: {
+        title: "Open sessions",
+        intro: "The places where your account is open. If you do not recognize one, close it and change your password.",
+        current: "Current session",
+        close: "Close session",
+        closed: "Done. The session of {device} is closed.",
+        closeOthers: "Close all the others",
+        closedOthers: "Done. All your other sessions are closed; only this one stays open.",
+        closingNotice: "Closing the session of {device}\u2026",
+        closingOthersNotice: "Closing your other sessions\u2026"
+      },
+      devices: {
+        title: "Remembered devices",
+        intro: "On these devices we do not ask for the code when you sign in.",
+        empty: "There are no remembered devices.",
+        until: "Remembered until {date}",
+        forget: "Forget",
+        forgotten: "Done. {device} is forgotten: it will ask for the code at sign-in.",
+        forgetAll: "Forget all",
+        forgottenAll: "Done. All your remembered devices are forgotten.",
+        forgettingNotice: "Forgetting {device}\u2026",
+        forgettingAllNotice: "Forgetting all your remembered devices\u2026"
+      },
+      twoFactor: {
+        title: "Two-step verification",
+        on: "It is on.",
+        off: "It is off.",
+        mandatory: "Your account has access to the panel: two-step verification is mandatory.",
+        remembered: "On a device you remembered we will not ask for the code for 30 days.",
+        lost: "If you lost your authenticator device and your backup codes, write to contacto@yekora.mx to recover your account.",
+        enable: "Turn on",
+        enableTitle: "Turn on two-step verification",
+        disable: {
+          open: "Turn off",
+          title: "Turn off two-step verification",
+          text: "Your account will be protected by the password only.",
+          code: "Code of your app or backup code",
+          submit: "Yes, turn off",
+          done: "Done. The two-step verification of {email} is off.",
+          workingNotice: "Turning off the two-step verification of {email}\u2026"
+        },
+        codes: {
+          open: "Create new backup codes",
+          title: "New backup codes",
+          text: "The codes you have now will stop working.",
+          submit: "Create new codes",
+          workingNotice: "Creating new backup codes for {email}\u2026",
+          done: "Done. New backup codes were created for {email}; the old ones no longer work."
+        },
+        preparingNotice: "Preparing the key for your authenticator app\u2026",
+        enablingNotice: "Turning on the two-step verification of {email}\u2026",
+        enabled: "Done. The two-step verification of {email} is on."
+      },
+      fields: {
+        code: {
+          description: "The 6 digits your authenticator app shows.",
+          example: "123456"
+        },
+        secondFactor: {
+          description: "The 6 digits of your app, or one of your 8-digit backup codes.",
+          example: "123456"
+        }
+      },
+      errors: {
+        PASSWORD_LENGTH: "The password needs 12 to 128 characters.",
+        PASSWORD_UPPERCASE: "The password needs an upper-case letter.",
+        PASSWORD_LOWERCASE: "The password needs a lower-case letter.",
+        PASSWORD_DIGIT: "The password needs a digit.",
+        PASSWORD_SYMBOL: "The password needs a symbol.",
+        PASSWORD_PERSONAL: "The password cannot contain your e-mail or name.",
+        PASSWORD_COMMON: "That password is too common. Choose another.",
+        PASSWORD_BREACHED: "That password appears in known data breaches. Choose another.",
+        INVALID_CURRENT_PASSWORD: "The current password is not correct.",
+        PASSWORD_CONFIRMATION_MISMATCH: "The two new passwords do not match.",
+        PASSWORD_IDENTICAL_TO_CURRENT: "The new password must differ from the current one.",
+        SESSION_NOT_FOUND: "That session was already closed.",
+        SESSION_FORBIDDEN: "That session is not of your account.",
+        CANNOT_REVOKE_CURRENT_SESSION: "To close this session use \u201CSign out\u201D in the menu.",
+        DEVICE_NOT_FOUND: "That device was no longer remembered.",
+        DEVICE_FORBIDDEN: "That device is not of your account.",
+        TOTP_ALREADY_ENABLED: "Two-step verification is already on.",
+        TOTP_NOT_ENROLLED: "Start the setup again.",
+        TOTP_NOT_ENABLED: "Two-step verification is not on.",
+        INVALID_TOTP_CODE: "The code is not correct. Check it and try again.",
+        INVALID_2FA_CODE: "The code is not correct or was already used.",
+        STAFF_TOTP_MANDATORY_REJECT: "Your account cannot turn off two-step verification.",
+        INVALID_REQUEST: "Check your details: a field does not have the right format.",
+        AUTH_UNAVAILABLE: "Accounts are not available right now. Try again later.",
+        SECOND_FACTOR_REQUIRED: "Your account needs two-step verification. Sign in again to turn it on.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts. Wait a minute and try again.",
+        offline: "You are offline. Check your connection and try again.",
+        timeout: "The server took too long to answer. Try again.",
+        server: "Something went wrong. Try again.",
+        invalid: "Something went wrong. Try again.",
+        unknown: "Something went wrong. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    privacy: {
+      title: "Privacy",
+      loading: "Loading\u2026",
+      working: "One moment\u2026",
+      copy: {
+        title: "Your data",
+        intro: "Download a file with what we keep about you: profile, addresses, preferences, tax data, orders, returns and invoices. It holds no passwords or codes.",
+        button: "Download my personal data",
+        preparing: "Preparing the file with your personal data\u2026",
+        done: "Done. Your personal data was downloaded to {file}.",
+        fileName: "yekora-personal-data.json"
+      },
+      consent: {
+        title: "Promotional e-mail",
+        intro: "Notices about your orders and your security always arrive. Promotions and news only if you turn them on.",
+        label: "Receive promotions and news",
+        on: "You agreed to receive them.",
+        off: "You do not receive them.",
+        since: "Answered on {date}.",
+        workingNotice: "Saving your answer about promotional mail\u2026",
+        turnedOn: "Done. We will send you promotions and news by mail.",
+        turnedOff: "Done. We will no longer send you promotions or news."
+      },
+      correction: {
+        title: "Correct your data",
+        intro: "You can correct your data at any time. The e-mail of the account does not change.",
+        profile: "My details and addresses",
+        fiscal: "Invoice data"
+      },
+      cancel: {
+        title: "Cancel my account",
+        intro: "Deletes your account for good. You can download your data first.",
+        deleted: "Your sign-in, your addresses, your preferences, your saved card and your saved tax data are deleted. This cannot be undone.",
+        kept: "Your orders and invoices are blocked and retained for the minimum 10-year period required by law, and are permanently deleted once that period ends.",
+        staff: "Accounts of the store staff are not cancelled here.",
+        open: "Cancel my account",
+        dialogTitle: "Cancel your account for good?",
+        password: "Current password",
+        showPassword: "Show the current password",
+        hidePassword: "Hide the current password",
+        code: "Code of your app or backup code",
+        phrase: "Type ELIMINAR MI CUENTA",
+        confirm: "Yes, cancel my account",
+        keep: "Keep my account",
+        doneTitle: "Account cancelled",
+        done: "Done. Your account is cancelled and we sent you a confirmation e-mail.",
+        home: "Go to the home page",
+        fields: {
+          code: {
+            description: "The 6 digits of your app, or one of your 8-digit backup codes.",
+            example: "123456"
+          },
+          phrase: {
+            description: "In capital letters, to confirm you want to cancel it.",
+            example: "ELIMINAR MI CUENTA"
+          }
+        },
+        workingNotice: "Cancelling your account\u2026"
+      },
+      stillOpen: {
+        intro: "It cannot be cancelled yet: you have {list}. When they are done, try again or write to contacto@yekora.mx.",
+        orders: "orders not delivered yet",
+        returns: "an open return",
+        invoices: "a pending invoice"
+      },
+      errors: {
+        INACTIVE_ACCOUNT: "Your account is not active.",
+        EXPORT_RATE_LIMIT_EXCEEDED: "You downloaded your data 5 times in the last hour. Try later.",
+        EXPORT_ASSEMBLY_FAILED: "We could not prepare your file. Try later.",
+        INVALID_PREFERENCE_PAYLOAD: "Check your details: a field does not have the right format.",
+        PREFERENCE_PERSISTENCE_FAILED: "We could not store your answer. Try again.",
+        STAFF_ACCOUNT_CANCELLATION_FORBIDDEN: "Accounts of the store staff are not cancelled here.",
+        INVALID_CURRENT_PASSWORD: "The current password is not correct.",
+        INVALID_2FA_CODE: "The code is not correct or was already used.",
+        INVALID_CONFIRMATION_PHRASE: "Type ELIMINAR MI CUENTA exactly as shown.",
+        INVALID_REQUEST: "Check your details: a field does not have the right format.",
+        AUTH_UNAVAILABLE: "Accounts are not available right now. Try again later.",
+        SECOND_FACTOR_REQUIRED: "Your account needs two-step verification. Sign in again to turn it on.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts. Wait a minute and try again.",
+        offline: "You are offline. Check your connection and try again.",
+        timeout: "The server took too long to answer. Try again.",
+        server: "Something went wrong. Try again.",
+        invalid: "Something went wrong. Try again.",
+        unknown: "Something went wrong. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    sessionLoading: "Confirming your session\u2026",
+    sessionExpired: {
+      notice: "Your session ended. Sign in again and repeat your last change if you were editing.",
+      dismiss: "Close notice"
+    },
+    paymentMethods: {
+      title: "Your saved cards",
+      intro: "You can save one card to pay faster; if you add another, it replaces the previous one. Stripe captures and keeps your card details; Y\u0112KORA never receives them. Here we only show the brand, the last 4 digits and the expiry.",
+      loading: "Loading your cards\u2026",
+      empty: "You have no saved cards yet.",
+      cardName: "{brand} ending in {last4}",
+      expires: "Expires {month}/{year}",
+      add: "Add a card",
+      adding: "Opening Stripe\u2019s secure page\u2026",
+      addHint: "We take you to Stripe\u2019s secure page to enter your card. When you finish you come back here.",
+      remove: "Remove card",
+      removed: "We removed the card from your account.",
+      confirm: {
+        title: "Remove this card?",
+        text: "It will no longer be saved in your account. Your previous orders do not change.",
+        yes: "Yes, remove",
+        no: "Keep"
+      },
+      mercadoPago: {
+        title: "Mercado Pago",
+        text: "Your Mercado Pago payment methods and balance are managed directly inside Mercado Pago. We keep nothing from that account here."
+      },
+      brands: {
+        visa: "Visa",
+        mastercard: "Mastercard",
+        amex: "American Express",
+        discover: "Discover",
+        diners: "Diners Club",
+        jcb: "JCB",
+        unionpay: "UnionPay",
+        other: "Card"
+      },
+      errors: {
+        PAYMENT_METHOD_NOT_FOUND: "That card is no longer in your account.",
+        SERVICE_UNAVAILABLE: "We cannot read your cards right now. Try again later.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts. Wait a moment.",
+        offline: "No connection. Check your internet and try again.",
+        timeout: "The request took too long. Try again.",
+        server: "We could not complete the request. Try again.",
+        invalid: "We could not complete the request. Try again.",
+        unknown: "We could not complete the request. Try again.",
+        CARD_ATTACH_FAILED: "We did not find a new card. Try adding it again.",
+        GATEWAY_DETACH_FAILED: "We saved your new card, but could not remove the previous one. Try again in a moment."
+      },
+      replace: "Replace card",
+      saved: "We saved your card.",
+      replaced: "Your new card replaced the previous one.",
+      wallets: {
+        title: "Stripe Link and digital wallets",
+        text: "Stripe Link and digital wallets (Apple Pay and Google Pay) are independent services of Stripe, Inc. and of your device\u2019s manufacturer. Removing or replacing your card at Y\u0112KORA does not delete the cards you saved in Link or on your device: manage them from Link (\u201CEdit wallet\u201D) or from your device\u2019s settings."
+      }
+    },
+    fiscal: {
+      title: "Invoice data",
+      intro: "Save your tax data and invoice requests will start filled in. Copy it as your Mexican tax status certificate shows it.",
+      loading: "Loading\u2026",
+      save: "Save tax data",
+      saved: "Done. Your tax data was saved for your next invoices.",
+      orderTitle: "Invoice",
+      ask: "Request invoice",
+      askIntro: "You have 30 days from payment. We issue it and send it to the e-mail you give.",
+      send: "Send request",
+      requested: "Done. The invoice request of order {number} was recorded; the invoice will go to {email}.",
+      invalidEmail: "Enter a valid e-mail.",
+      reasonLine: "Reason: {reason}",
+      downloadPdf: "Download PDF",
+      downloadXml: "Download XML",
+      states: {
+        PENDING: "Your invoice is being prepared. It will arrive by e-mail.",
+        COMPLETED: "Your invoice is ready.",
+        REJECTED: "We could not issue the invoice. Fix the data and request it again within 7 days.",
+        CANCELLED: "The previous invoice was cancelled. You may request it again within 7 days."
+      },
+      fields: {
+        rfc: {
+          label: "RFC (tax ID)",
+          description: "With its check digits, no dashes or spaces.",
+          example: "XAXX010101000"
+        },
+        legalName: {
+          label: "Name or legal name",
+          description: "Without the capital regime (no S.A. de C.V.).",
+          example: "LA ROSA"
+        },
+        taxSystem: {
+          label: "Tax regime",
+          description: "The one on your certificate.",
+          example: "612"
+        },
+        postalCode: {
+          label: "Tax postal code",
+          description: "The 5 digits of your tax address.",
+          example: "98612"
+        },
+        cfdiUse: {
+          label: "Invoice use (CFDI)",
+          description: "What you will use it for.",
+          example: "G03"
+        },
+        email: {
+          label: "E-mail for the invoice",
+          description: "The PDF and XML arrive there.",
+          example: "name@mail.com"
+        }
+      },
+      taxSystems: {
+        "601": "General regime for companies",
+        "603": "Non-profit companies",
+        "605": "Wages and salaries",
+        "606": "Leasing",
+        "607": "Sale or acquisition of goods",
+        "608": "Other income",
+        "610": "Residents abroad",
+        "611": "Dividend income",
+        "612": "Individuals with business and professional activities",
+        "614": "Interest income",
+        "615": "Prize income",
+        "616": "No tax obligations",
+        "620": "Production cooperatives",
+        "621": "Tax incorporation",
+        "622": "Farming, livestock, forestry and fishing",
+        "623": "Groups of companies (optional)",
+        "624": "Coordinated groups",
+        "625": "Technology platforms",
+        "626": "Simplified trust regime"
+      },
+      cfdiUses: {
+        G01: "Purchase of goods",
+        G02: "Returns, discounts or rebates",
+        G03: "General expenses",
+        I01: "Buildings",
+        I02: "Office furniture and equipment",
+        I03: "Transport equipment",
+        I04: "Computer equipment",
+        I05: "Dies, moulds and tooling",
+        I06: "Telephone communications",
+        I07: "Satellite communications",
+        I08: "Other machinery and equipment",
+        D01: "Medical fees and hospital expenses",
+        D02: "Disability medical expenses",
+        D03: "Funeral expenses",
+        D04: "Donations",
+        D05: "Mortgage interest",
+        D06: "Voluntary retirement contributions",
+        D07: "Medical insurance premiums",
+        D08: "School transport",
+        D09: "Savings and pension deposits",
+        D10: "Tuition",
+        S01: "No tax effects",
+        CP01: "Payments",
+        CN01: "Payroll"
+      },
+      errors: {
+        INVALID_RFC_REJECT: "The RFC is not valid.",
+        INVALID_LEGAL_NAME_REJECT: "Check the name: no quotes and no capital regime.",
+        INVALID_TAX_SYSTEM_REJECT: "Choose the tax regime.",
+        INVALID_POSTAL_CODE_REJECT: "The postal code is 5 digits.",
+        INVALID_CFDI_USE_REJECT: "Choose the invoice use.",
+        FISCAL_PROFILE_NOT_FOUND: "No tax data saved yet.",
+        ORDER_NOT_FOUND: "We could not find that order.",
+        ORDER_BELONGS_TO_ACCOUNT_REJECT: "That order has an account: the buyer requests the invoice there.",
+        ORDER_NOT_ELIGIBLE_REJECT: "That order cannot be invoiced: it is not paid or was refunded.",
+        FISCAL_DEADLINE_EXPIRED_REJECT: "The time to request the invoice has passed.",
+        INVOICE_ALREADY_EXISTS_REJECT: "That order already has a request or an invoice.",
+        INVOICE_REQUEST_NOT_FOUND: "We could not find the request.",
+        INVOICE_REQUEST_NOT_PENDING: "The request is no longer pending. Refresh the list.",
+        INVOICE_REQUEST_NOT_COMPLETED: "The request has no invoice to cancel.",
+        INVALID_PDF_FILE_REJECT: "The PDF is not valid or is over 2 MB.",
+        INVALID_XML_FILE_REJECT: "The XML is not a valid CFDI 4.0.",
+        FISCAL_CONFIGURATION_ERROR: "The store RFC is not configured. Tell the system administrator.",
+        INVALID_ISSUER_RFC_REJECT: "The store did not issue that invoice: check the file.",
+        METADATA_MISMATCH_REJECT: "The receiver RFC or the total of the XML does not match the request.",
+        INVALID_OR_DUPLICATE_UUID_REJECT: "The fiscal folio is missing or already registered.",
+        INVALID_REQUEST: "Check the data.",
+        SERVICE_UNAVAILABLE: "The service is not available. Try later.",
+        PERMISSION_DENIED: "Your account cannot do this.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts. Wait a moment.",
+        offline: "No connection.",
+        timeout: "The store took too long. Check before repeating.",
+        server: "Something failed in the store.",
+        invalid: "The answer could not be read.",
+        unknown: "It could not be completed."
+      },
+      dismiss: "Close notice",
+      saving: "Saving your tax data\u2026",
+      sending: "Sending the invoice request of order {number}\u2026"
+    },
+    invoicing: {
+      title: "Invoicing",
+      intro: "Invoices are stamped in the external system. Their PDF and XML are uploaded here and the store delivers them.",
+      askForBuyer: "Request an invoice for a buyer without an account",
+      askForBuyerIntro: "For guest or counter purchases.",
+      searchTitle: "Find requests",
+      search: "Search",
+      allStatuses: "All",
+      empty: "No requests match that filter.",
+      statuses: {
+        PENDING: "Waiting",
+        COMPLETED: "Delivered",
+        REJECTED: "Rejected",
+        CANCELLED: "Cancelled"
+      },
+      facts: {
+        rfc: "RFC",
+        legalName: "Legal name",
+        taxSystem: "Regime",
+        postalCode: "Postal code",
+        cfdiUse: "CFDI use",
+        email: "E-mail",
+        total: "Order total",
+        invoicable: "Amount to invoice",
+        requestedAt: "Requested"
+      },
+      upload: "Upload invoice",
+      uploadFor: "Upload the invoice of order {number}",
+      uploaded: "Done. The invoice of order {number} was recorded and sent. Tax folio {uuid}.",
+      chooseBoth: "Choose the PDF and the XML.",
+      tooLarge: "The PDF may weigh up to 2 MB and the XML up to 512 KB.",
+      shortReason: "Write a reason of at least 10 letters.",
+      close: {
+        reject: {
+          button: "Reject request",
+          formFor: "Reject the request of order {number}",
+          done: "Done. The invoice request of order {number} was rejected.",
+          working: "Rejecting the request of order {number}\u2026"
+        },
+        cancel: {
+          button: "Void invoice",
+          formFor: "Void the invoice of order {number}",
+          done: "Done. The invoice of order {number} was voided; it may be requested again.",
+          working: "Voiding the invoice of order {number}\u2026"
+        }
+      },
+      fields: {
+        status: {
+          label: "Status",
+          description: "Which requests to see.",
+          example: "Waiting"
+        },
+        search: {
+          label: "Order or RFC",
+          description: "The full number or the full RFC.",
+          example: "YEK-2026-AB12CD34"
+        },
+        orderNumber: {
+          label: "Order number",
+          description: "As on the receipt.",
+          example: "YEK-2026-AB12CD34"
+        },
+        pdf: {
+          label: "Invoice PDF",
+          description: "Up to 2 MB.",
+          example: "invoice.pdf"
+        },
+        xml: {
+          label: "Invoice XML",
+          description: "The stamped CFDI 4.0, up to 512 KB.",
+          example: "invoice.xml"
+        },
+        reason: {
+          label: "Reason",
+          description: "The buyer will read it. At least 10 letters.",
+          example: "The RFC does not match"
+        }
+      },
+      uploading: "Uploading the invoice of order {number}\u2026"
+    },
+    inventory: {
+      title: "Inventory & Ledger",
+      intro: "Check physical, reserved, and available stock per product, and record stock-ins, shrinkage, or adjustments in the immutable ledger.",
+      tabs: {
+        summary: "Stock",
+        kardex: "Ledger"
+      },
+      filters: {
+        searchLabel: "Search product or SKU",
+        searchDescription: "Filter by SKU code or product name.",
+        searchExample: "YEK-PACK-01",
+        lowStockOnly: "Low stock only (fewer than 5 available)",
+        skuLabel: "Filter by SKU",
+        skuDescription: "Enter the exact SKU to view only its history.",
+        skuExample: "YEK-PACK-01",
+        typeLabel: "Movement type",
+        typeDescription: "Show all movements or a single type.",
+        typeExample: "Stock-in",
+        allTypes: "All types",
+        apply: "Filter",
+        clear: "Clear"
+      },
+      summary: {
+        caption: "Stock per product",
+        empty: "No products match this filter.",
+        sku: "SKU",
+        product: "Product",
+        physical: "Physical",
+        reserved: "Reserved",
+        available: "Available",
+        status: "Status",
+        actions: "Actions",
+        lowStockBadge: "Low stock",
+        outOfStockBadge: "Out of stock",
+        okBadge: "Available",
+        retired: "Retired",
+        viewKardex: "View ledger",
+        recordMovement: "Record movement"
+      },
+      kardex: {
+        caption: "Immutable inventory movement ledger",
+        empty: "No movements recorded for these criteria.",
+        date: "Date",
+        product: "Product",
+        type: "Type",
+        delta: "Change",
+        balance: "Before \u2192 After",
+        reason: "Reason",
+        reference: "Reference",
+        openOrder: "Order {orderNumber}",
+        returnRef: "Return #{id}"
+      },
+      types: {
+        INITIAL_STOCK: "Initial stock",
+        STOCK_IN: "Stock-in",
+        SHRINKAGE: "Shrinkage",
+        MANUAL_ADJUSTMENT: "Inventory adjustment",
+        ONLINE_SALE: "Online sale",
+        POS_SALE: "Counter sale",
+        ORDER_REFUND_RESTOCK: "Refund restock",
+        RETURN_RESTOCK: "Return restock"
+      },
+      form: {
+        title: "Record inventory movement",
+        back: "Back to stock",
+        productLabel: "Selected product",
+        currentStock: "Current stock: {stock} physical \xB7 {reserved} reserved \xB7 {available} available",
+        typeLabel: "Movement type",
+        typeDescription: "Choose stock-in, shrinkage, or physical count adjustment.",
+        typeExample: "Stock-in",
+        quantityLabelIn: "Units received",
+        quantityDescriptionIn: "Positive whole number of units entering the warehouse.",
+        quantityExampleIn: "10",
+        quantityLabelOut: "Shrinkage units",
+        quantityDescriptionOut: "Positive whole number of damaged or lost units leaving the warehouse.",
+        quantityExampleOut: "2",
+        quantityLabelAdj: "Unit adjustment (+ or -)",
+        quantityDescriptionAdj: "Non-zero whole number: positive adds stock, negative subtracts stock.",
+        quantityExampleAdj: "-3",
+        reasonLabel: "Movement reason",
+        reasonDescription: "Describe the operational justification (5 to 255 characters). Do not include emails or phone numbers.",
+        reasonExample: "Supplier shipment received invoice F-104",
+        preview: "Projected balance: {before} \u2192 {after} units (reserved: {reserved})",
+        submit: "Record movement",
+        submitting: "Recording\u2026",
+        success: "Done. The movement of {sku} was recorded. New physical balance: {after} units.",
+        recording: "Recording the movement of {sku}\u2026"
+      },
+      errors: {
+        INV_FORBIDDEN: "You do not have permission to perform this inventory action.",
+        INV_PRODUCT_NOT_FOUND: "The selected product does not exist.",
+        INV_STOCK_NEGATIVE_REJECT: "This movement would drop stock below zero.",
+        INV_STOCK_BELOW_RESERVED: "The new balance cannot drop below units reserved by pending orders.",
+        INV_STOCK_CAP_EXCEEDED: "The resulting balance exceeds the maximum allowed of 1,000,000 units.",
+        INV_REASON_INVALID: "The reason must be between 5 and 255 characters and must not contain emails or 7-digit sequences.",
+        INV_VALIDATION_ERROR: "Check the movement type and quantity entered.",
+        INVALID_CURSOR: "The pagination cursor is invalid. Returned to the first page.",
+        RATE_LIMITED: "Too many requests in one minute. Wait a moment and try again.",
+        NETWORK: "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
+        GENERIC: "Could not complete the inventory operation. Please try again."
+      },
+      dismiss: "Close notice"
+    },
+    pricing: {
+      title: "Pricing & promotions",
+      intro: "Manage scheduled product offers and discount coupons.",
+      tabs: {
+        promotions: "Scheduled offers",
+        coupons: "Coupons"
+      },
+      activeOnly: "Active only",
+      newPromo: "New offer",
+      newCoupon: "New coupon",
+      retire: "Retire",
+      reactivate: "Reactivate",
+      edit: "Edit",
+      save: "Save",
+      saving: "Saving\u2026",
+      cancel: "Cancel",
+      emptyPromos: "There are no offers yet.",
+      emptyCoupons: "There are no coupons yet.",
+      skuLabel: "Product SKU",
+      skuDescription: "Exact SKU code of the product on offer.",
+      skuExample: "YEK-MOCH-01",
+      promoPriceLabel: "Offer price (MXN with VAT)",
+      promoPriceDescription: "Must be lower than the product's regular price.",
+      promoPriceExample: "1490",
+      regularPrice: "Regular price {price}",
+      startsAtLabel: "Start date & time (Mexico City time)",
+      startsAtDescription: "Start date and time in Mexico City time (stored in UTC).",
+      startsAtExample: "2026-12-05T00:00",
+      endsAtLabel: "End date & time (Mexico City time)",
+      endsAtDescription: "Must be later than the start time (Mexico City time).",
+      endsAtExample: "2026-12-31T23:59",
+      codeLabel: "Coupon code",
+      codeDescription: "Capital letters, digits, dash or underscore (3 to 32 characters).",
+      codeExample: "WELCOME10",
+      typeLabel: "Discount type",
+      typeDescription: "Choose a percentage (1\u201390%) or a fixed amount in pesos.",
+      typeExample: "Percentage",
+      typePercent: "Percentage (%)",
+      typeFixed: "Fixed amount (MXN)",
+      valueLabel: "Discount value",
+      valueDescription: "Whole percentage (1\u201390) or MXN pesos, by type.",
+      valueExample: "10",
+      minSubtotalLabel: "Minimum item purchase (MXN)",
+      minSubtotalDescription: "0 if no minimum is required.",
+      minSubtotalExample: "500",
+      maxDiscountLabel: "Discount cap in MXN (optional)",
+      maxDiscountDescription: "Leave empty for no cap.",
+      maxDiscountExample: "300",
+      maxUsesLabel: "Total usage limit (optional)",
+      maxUsesDescription: "Leave empty for unlimited uses.",
+      maxUsesExample: "100",
+      maxUsesPerCustomerLabel: "Uses per customer (optional)",
+      maxUsesPerCustomerDescription: "Leave empty to not limit per buyer.",
+      maxUsesPerCustomerExample: "1",
+      errors: {
+        PRICING_FORBIDDEN: "You do not have permission to change pricing and promotions.",
+        PROMO_PRICE_NOT_LOWER: "The offer price must be lower than the product's regular price.",
+        PROMO_OVERLAP_REJECT: "Another active offer for this product overlaps those dates.",
+        INVALID_WINDOW: "The end must be later than the start.",
+        COUPON_CODE_EXISTS: "A coupon with that code already exists.",
+        PRODUCT_NOT_FOUND: "No product has that SKU.",
+        INVALID_CURSOR: "The pagination cursor is invalid. Returned to the first page.",
+        NETWORK: "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
+        GENERIC: "The change could not be saved. Check the fields and try again."
+      },
+      dismiss: "Close notice",
+      promoSaving: "Saving the offer of {sku}\u2026",
+      promoSaved: "Done. The offer of {sku} at {price} was saved.",
+      promoRetired: "Done. The offer of {sku} was retired.",
+      promoReactivated: "Done. The offer of {sku} is active again.",
+      couponSaving: "Saving coupon {code}\u2026",
+      couponSaved: "Done. Coupon {code} was saved.",
+      couponRetired: "Done. Coupon {code} was retired.",
+      couponReactivated: "Done. Coupon {code} is active again.",
+      toggling: "Saving the change\u2026"
+    },
+    crm: {
+      title: "Customers (CRM)",
+      intro: "Review purchase history, value metrics, internal staff notes and segmentation tags.",
+      tabs: {
+        customers: "Customer directory",
+        tags: "Tags"
+      },
+      filters: {
+        searchLabel: "Search customer",
+        searchDescription: "Filter by the start of the customer's name or e-mail address.",
+        searchExample: "Ana or customer@example.com",
+        tagLabel: "Tag",
+        allTags: "All tags",
+        optInLabel: "Marketing consent",
+        optInAll: "All",
+        optInYes: "Opted in",
+        optInNo: "Not opted in",
+        apply: "Filter",
+        clear: "Clear"
+      },
+      table: {
+        caption: "Customer list",
+        customer: "Customer",
+        segment: "Segment",
+        orders: "Orders",
+        ltv: "Lifetime value (LTV)",
+        avgTicket: "Average ticket",
+        optIn: "Marketing mail",
+        tags: "Tags",
+        open: "View profile",
+        empty: "No customers match this filter.",
+        loading: "Loading customers\u2026"
+      },
+      segments: {
+        VIP: "VIP",
+        REPEAT: "Repeat",
+        NEW: "New",
+        PROSPECT: "Prospect"
+      },
+      optInStatus: {
+        yes: "Opted in",
+        no: "Not opted in"
+      },
+      detail: {
+        back: "Back to directory",
+        title: "{name}'s profile",
+        email: "E-mail",
+        phone: "Phone",
+        phoneEmpty: "No phone on file",
+        joinedAt: "Joined",
+        lastOrderAt: "Last purchase",
+        neverOrdered: "No paid purchases",
+        marketingOptIn: "Campaign consent",
+        metricsTitle: "Value metrics",
+        tagsTitle: "Assigned tags",
+        noTags: "No tags assigned.",
+        assignTagLabel: "Add tag",
+        assignTagButton: "Assign",
+        removeTag: "Remove {name}",
+        notesTitle: "Internal staff notes",
+        noNotes: "No notes recorded for this customer yet.",
+        noteLabel: "New note",
+        noteDescription: "Record an internal operational follow-up (3 to 1000 characters, no payment credentials or passwords).",
+        noteExample: "Prefers DHL delivery to work address",
+        addNote: "Save note",
+        ordersTitle: "Recent orders",
+        noOrders: "This customer has no orders yet.",
+        working: "Saving\u2026",
+        noteSaved: "Done. The note was saved on {name}'s card.",
+        tagAssigned: "Done. {name} now has the tag {tag}.",
+        tagRemoved: "Done. The tag {tag} was taken off {name}.",
+        savingNotice: "Saving on {name}'s card\u2026"
+      },
+      tags: {
+        title: "Segmentation tags",
+        intro: "Create tags to group customers. Tags are never deleted; deactivate them when no longer needed.",
+        newTitle: "New tag",
+        slugLabel: "Identifier (slug)",
+        slugDescription: "Lowercase letters, numbers and hyphens only (2 to 48 characters). Cannot be changed later.",
+        slugExample: "frequent-hiker",
+        nameLabel: "Display name",
+        nameDescription: "Short name shown to staff on the customer profile (2 to 64 characters).",
+        nameExample: "Frequent hiker",
+        descriptionLabel: "Description (optional)",
+        descriptionHelp: "Briefly explain when to apply this tag (up to 240 characters).",
+        descriptionExample: "Customers with 2 or more hiking gear purchases",
+        create: "Create tag",
+        deactivate: "Deactivate",
+        activate: "Activate",
+        active: "Active",
+        inactive: "Inactive",
+        empty: "No tags created yet.",
+        created: "Done. Tag {name} was created.",
+        deactivated: "Done. Tag {name} was deactivated.",
+        activated: "Done. Tag {name} is active.",
+        savingNotice: "Saving tag {name}\u2026"
+      },
+      errors: {
+        CUSTOMER_NOT_FOUND: "We could not find that customer profile.",
+        CRM_TAG_NOT_FOUND: "That tag does not exist or is inactive.",
+        CRM_TAG_SLUG_EXISTS: "A tag with that identifier already exists.",
+        CRM_TAG_ALREADY_ASSIGNED: "This customer already has that tag assigned.",
+        CUSTOMER_TAG_LINK_NOT_FOUND: "That tag was no longer assigned to the customer.",
+        CRM_PAYLOAD_INVALID: "Check the entered fields before saving.",
+        PERMISSION_DENIED: "Your account cannot perform this CRM action.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to open the customers module.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server answer could not be read. Try again.",
+        unknown: "Something failed. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    nav: {
+      crm: "Customers",
+      campaigns: "Campaigns",
+      retention: "Retention",
+      operations: "Operations"
+    },
+    retention: {
+      title: "Order retention & purge",
+      intro: "Only the owner decides which orders have finished their legal retention term, of at least 10 years, and permanently deletes them. Orders of cancelled accounts are blocked and do not appear in the orders panel.",
+      preview: {
+        title: "Orders past their term",
+        button: "Preview eligible",
+        loading: "Working out the preview\u2026",
+        error: "We could not work out the preview.",
+        retry: "Try again",
+        empty: "No order is past its term: none has reached it yet, or they are held, still in progress or have an open return or invoice.",
+        count: "Total",
+        oldest: "The oldest",
+        newest: "The newest",
+        cutoff: "Term finished for orders created before",
+        caption: "Order numbers past their term (up to 100 per run)",
+        orderNumber: "Order number"
+      },
+      hold: {
+        title: "Legal hold",
+        intro: "An order under legal hold is never deleted, whatever its age. Use it for an open review, return or dispute.",
+        fields: {
+          order: {
+            label: "Order number",
+            description: "The number on the receipt: YEK, the year and 8 characters.",
+            example: "YEK-2015-ABCD1234"
+          },
+          reason: {
+            label: "Reason",
+            description: "Why it is held, in a few words. Required to set it.",
+            example: "Open dispute"
+          }
+        },
+        set: "Set legal hold",
+        clear: "Clear legal hold",
+        applying: "Applying\u2026",
+        held: "Done. Order {order} is under legal hold; it will not be erased.",
+        cleared: "Done. The legal hold of order {order} was lifted.",
+        orderInvalid: "Enter a valid order number, like YEK-2015-ABCD1234.",
+        workingNotice: "Saving the hold of order {order}\u2026"
+      },
+      purge: {
+        title: "Permanent purge",
+        warning: "Permanently and irreversibly deletes the orders past their term, with their lines, returns and invoices, in batches of up to 100 orders. It cannot be undone. Copies in encrypted backups expire on their own within a maximum of 25 days.",
+        backup: "I confirm a recent, readable backup of the database exists",
+        button: "Run permanent purge",
+        applying: "Deleting\u2026",
+        done: "Done. The data of the expired orders was erased (orders: {count}).",
+        none: "Done. There were no expired orders to erase in this batch.",
+        workingNotice: "Erasing a batch of expired orders\u2026"
+      },
+      errors: {
+        RETENTION_BACKUP_NOT_CONFIRMED: "Confirm first that a recent, readable backup exists.",
+        LEGAL_HOLD_REASON_REQUIRED: "Write the reason for the legal hold.",
+        ORDER_NOT_FOUND: "We could not find that order.",
+        PERMISSION_DENIED: "Your account cannot manage order retention.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to open order retention.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server answer could not be read. Try again.",
+        unknown: "Something failed. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    cursorPager: {
+      pageNumber: "Page {page}",
+      previous: "Previous",
+      next: "Next",
+      partial: "Partial search: 2,000 records read without filling the page.",
+      keepSearching: "Keep searching"
+    },
+    campaigns: {
+      title: "Email campaigns",
+      intro: "Send updates only to customers who opted in to marketing e-mails. Messages go out in throttled batches with a one-click unsubscribe link.",
+      deliverability: {
+        title: "Sending health (SPF, DKIM and DMARC)",
+        ready: "Domain is ready to send campaigns ({domain}).",
+        notReady: "Authentication DNS records are missing on {domain}. Check SPF, DKIM or DMARC before sending.",
+        spf: "SPF",
+        dkim: "DKIM",
+        dmarc: "DMARC",
+        ok: "OK",
+        missing: "Missing",
+        loading: "Checking DNS records\u2026",
+        error: "DNS lookup error",
+        dmarcNoneNote: "DMARC is in monitoring mode (p=none); consider tightening it in DNS after validation."
+      },
+      statuses: {
+        DRAFT: "Draft",
+        QUEUED: "Sending",
+        COMPLETED: "Completed",
+        CANCELLED: "Cancelled"
+      },
+      list: {
+        caption: "Email campaigns",
+        name: "Campaign",
+        status: "Status",
+        audience: "Recipients",
+        progress: "Sent / skipped / failed",
+        createdAt: "Created",
+        actions: "Actions",
+        empty: "No campaigns created yet.",
+        loading: "Loading campaigns\u2026",
+        launch: "Launch campaign",
+        launchConfirm: "Launch \xAB{name}\xBB now to eligible opted-in customers?",
+        launchConfirmYes: "Yes, launch now",
+        cancel: "Cancel",
+        cancelConfirm: "Cancel campaign \xAB{name}\xBB?",
+        cancelConfirmYes: "Yes, cancel",
+        keep: "Back",
+        working: "Working\u2026",
+        launched: "Done. Campaign {name} is queued for sending (recipients: {count}).",
+        cancelled: "Done. Campaign {name} was cancelled.",
+        actingNotice: "Processing campaign {name}\u2026"
+      },
+      form: {
+        title: "New campaign (draft)",
+        nameLabel: "Internal name",
+        nameDescription: "Short name to identify this campaign in the panel (3 to 80 characters).",
+        nameExample: "December mountain season",
+        tagLabel: "CRM tag (optional)",
+        allTags: "All tags",
+        segmentLabel: "Segment (optional)",
+        allSegments: "All segments",
+        subjectEsLabel: "Subject (Spanish)",
+        subjectEsDescription: "Subject line for Spanish-speaking customers (3 to 140 characters).",
+        subjectEsExample: "Nuevas mochilas de senderismo en Y\u0113kora",
+        bodyEsLabel: "Message (Spanish)",
+        bodyEsDescription: "Email copy in Spanish (10 to 4000 characters). Separate paragraphs with a blank line.",
+        bodyEsExample: "Ya lleg\xF3 la nueva colecci\xF3n de mochilas ligeras para rutas de un d\xEDa.",
+        subjectEnLabel: "Subject (English)",
+        subjectEnDescription: "Subject line for English-speaking customers (3 to 140 characters).",
+        subjectEnExample: "New hiking backpacks at Y\u0113kora",
+        bodyEnLabel: "Message (English)",
+        bodyEnDescription: "Email copy in English (10 to 4000 characters). Separate paragraphs with a blank line.",
+        bodyEnExample: "Our new lightweight daypack collection is now available.",
+        ctaUrlLabel: "Button link (optional)",
+        ctaUrlDescription: "URL under https://yekora.mx/ that the button opens. Leave empty for no button.",
+        ctaUrlExample: "https://yekora.mx/en/catalog/",
+        ctaLabelEsLabel: "Button text (Spanish, optional)",
+        ctaLabelEsDescription: "Required when a link is set (up to 60 characters).",
+        ctaLabelEsExample: "Ver cat\xE1logo",
+        ctaLabelEnLabel: "Button text (English, optional)",
+        ctaLabelEnDescription: "Required when a link is set (up to 60 characters).",
+        ctaLabelEnExample: "Browse catalog",
+        previewAudience: "Estimate audience",
+        audienceResult: "Current eligible audience: {count} opted-in customers.",
+        saveDraft: "Save draft",
+        saved: "Done. Draft {name} was saved.",
+        savingNotice: "Saving draft {name}\u2026"
+      },
+      errors: {
+        CAMPAIGN_NOT_FOUND: "We could not find that campaign.",
+        CAMPAIGN_STATUS_CONFLICT: "The campaign is no longer in a status that allows that action.",
+        CAMPAIGN_AUDIENCE_OUT_OF_RANGE: "Eligible audience must have between 1 and 500 opted-in customers.",
+        CAMPAIGN_DAILY_QUOTA: "This campaign exceeds the available daily SMTP quota (1000 sends per 24 h, with 300 reserved for order e-mails). Wait or target a smaller audience.",
+        CRM_TAG_NOT_FOUND: "The selected tag does not exist or is inactive.",
+        CAMPAIGN_PAYLOAD_INVALID: "Check required fields and make sure the link starts with https://yekora.mx/.",
+        MAIL_UNAVAILABLE: "The SMTP mail server is not configured in this environment.",
+        PERMISSION_DENIED: "Your account cannot manage email campaigns.",
+        SECOND_FACTOR_REQUIRED: "Turn on two-step verification to open campaigns.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again.",
+        invalid: "The server answer could not be read. Try again.",
+        unknown: "Something failed. Try again."
+      },
+      dismiss: "Close notice"
+    },
+    reviews: {
+      title: "My reviews",
+      intro: "You can only review products you bought and already received: one review per product. All of them are checked before they are published, whatever rating you give.",
+      loading: "Loading your reviews\u2026",
+      error: "We could not load your reviews. Please try again in a moment.",
+      retry: "Try again",
+      toReviewTitle: "To review",
+      toReviewEmpty: "You have no received purchases waiting for a review.",
+      order: "Order {order}",
+      write: "Write a review",
+      yoursTitle: "Your reviews",
+      yoursEmpty: "You have not written any reviews yet.",
+      edit: "Edit",
+      editableUntil: "You can edit it until {date}.",
+      editClosed: "It can no longer be edited.",
+      statuses: {
+        PENDING: "Under review",
+        PUBLISHED: "Published",
+        REJECTED: "Rejected",
+        HIDDEN: "Hidden"
+      },
+      reasons: {
+        SPAM: "Advertising or spam",
+        OFFENSIVE: "Insults or discriminatory content",
+        PERSONAL_DATA: "Personal data of third parties",
+        OFF_TOPIC: "Comments unrelated to the product",
+        OTHER: "Other reason"
+      },
+      reasonLead: "Reason:",
+      form: {
+        ratingLabel: "Rating",
+        ratingOption: "{n} out of 5",
+        ratingPlaceholder: "Choose",
+        titleLabel: "Title",
+        bodyLabel: "Your opinion",
+        counter: "{used} of {max}",
+        submit: "Send review",
+        saving: "Sending\u2026",
+        cancel: "Cancel",
+        savedNew: "Thank you. Your review of {product} is under review and goes live once we approve it.",
+        savedEdit: "Done. Your review of {product} went back to review and goes live once we approve it.",
+        policyLink: "Read our review policy",
+        plainHint: "Write plain text only: no links, web addresses or e-mails.",
+        errors: {
+          REVIEW_TEXT_LENGTH: "The title must be 3 to 120 characters and your opinion 10 to 2000.",
+          REVIEW_TEXT_NOT_PLAIN: "The text cannot contain links, web addresses, e-mails or tags.",
+          REVIEW_PRODUCT_ALREADY_REVIEWED: "You already reviewed this product. You can edit your review.",
+          REVIEW_ORDER_NOT_DELIVERED: "That order has not been delivered yet.",
+          REVIEW_LINE_REFUNDED: "That item was refunded and can no longer be reviewed.",
+          REVIEW_ORDER_NOT_OWNED: "We could not find that item in your orders.",
+          REVIEW_EDIT_WINDOW_CLOSED: "The 30 days to edit this review have passed.",
+          REVIEW_EDIT_NOT_ALLOWED: "This review can no longer be edited.",
+          BOT_CHALLENGE_FAILED: "We could not check that you are a person. Please try again.",
+          rate_limited: "Too many attempts. Please wait a moment.",
+          unknown: "We could not save your review. Please try again."
+        },
+        fields: {
+          rating: {
+            description: "Choose from 1 to 5 stars.",
+            example: "4 out of 5"
+          },
+          title: {
+            description: "Sum up your opinion in a few words, 3 to 120 characters.",
+            example: "Light and sturdy"
+          },
+          body: {
+            description: "Tell us how the product worked for you, 10 to 2000 characters.",
+            example: "I used it on a three-day trek and it held up very well."
+          }
+        },
+        ratingRequired: "Choose a rating from 1 to 5 stars.",
+        savingNotice: "Sending your review of {product}\u2026"
+      },
+      moderation: {
+        title: "Review moderation",
+        intro: "Check reviews in order of arrival. Approve every verified-purchase review that follows the policy, whatever its rating.",
+        filterLabel: "Status",
+        filterAll: "All",
+        empty: "There are no reviews with that status.",
+        loading: "Loading reviews\u2026",
+        error: "We could not load the queue. Please try again.",
+        retry: "Try again",
+        more: "Show more",
+        author: "Author",
+        product: "Product",
+        approve: "Approve",
+        reject: "Reject",
+        hide: "Hide",
+        restore: "Restore",
+        reasonLabel: "Reason for rejection",
+        reasonPlaceholder: "Choose a reason",
+        noteLabel: "Explain the reason",
+        confirmReject: "Confirm rejection",
+        cancel: "Cancel",
+        applying: "Applying\u2026",
+        errors: {
+          REVIEW_INVALID_TRANSITION: "The review already changed state. Reload the queue.",
+          REVIEW_REASON_REQUIRED: "Choose a reason; with \u201COther reason\u201D write the explanation.",
+          REVIEW_NOT_FOUND: "We could not find the review.",
+          REVIEW_MODERATION_FORBIDDEN: "Your account cannot moderate reviews.",
+          PERMISSION_DENIED: "Your account cannot moderate reviews.",
+          rate_limited: "Too many attempts. Please wait a moment.",
+          unknown: "We could not apply the change. Please try again."
+        },
+        fields: {
+          reason: {
+            description: "Choose the reason of the policy that applies.",
+            example: "Advertising or spam"
+          },
+          note: {
+            description: "Only with \u201COther reason\u201D: explain in one sentence why.",
+            example: "It names a private person"
+          },
+          status: {
+            description: "Choose which reviews you want to see.",
+            example: "Under review"
+          }
+        },
+        dismiss: "Close notice",
+        applyingNotice: "Applying the change to the review \u201C{title}\u201D by {author}\u2026",
+        approved: "Done. The review \u201C{title}\u201D by {author} is published.",
+        rejected: "Done. The review \u201C{title}\u201D by {author} was rejected.",
+        hidden: "Done. The review \u201C{title}\u201D by {author} is hidden.",
+        restored: "Done. The review \u201C{title}\u201D by {author} was restored."
+      },
+      dismiss: "Close notice"
+    },
+    sandboxBadge: {
+      label: "Sandbox mode",
+      hint: "Payments are test payments: no real money is charged."
+    },
+    mailTemplates: {
+      title: "Store e-mails",
+      intro: "This is how each e-mail the store sends arrives, with sample data. Those about orders, invoices, alerts and invitations are edited here; those about security, the law, operations and campaigns can only be viewed.",
+      loading: "Loading the e-mails\u2026",
+      error: "We could not load the e-mails.",
+      retry: "Try again",
+      filters: {
+        label: "Filter e-mails",
+        category: "Type",
+        categoryHelp: "Groups the e-mails by who receives them.",
+        categoryExample: "Buyer",
+        locale: "Language"
+      },
+      categories: {
+        all: "All",
+        buyer: "Buyer",
+        operations: "Operations and payments",
+        staff: "Staff"
+      },
+      locales: {
+        "es-MX": "Spanish",
+        en: "English"
+      },
+      list: "E-mails",
+      editable: "Editable",
+      locked: "Locked",
+      lockedNote: "This e-mail is not edited here: it protects the accounts, complies with the law or is written in another screen.",
+      fields: "What can be edited",
+      fieldNames: {
+        subject: "Subject",
+        heading: "Heading",
+        paragraphs: "Paragraphs",
+        "paragraphs[0]": "First paragraph"
+      },
+      tokens: "Data that can be inserted",
+      required: "required",
+      source: {
+        default: "The store\u2019s original text",
+        custom: "Edited by {name} on {date} \xB7 version {version}"
+      },
+      unknownEditor: "an account that no longer exists",
+      subject: "Subject",
+      preview: "Preview of \u201C{name}\u201D",
+      plainText: "Plain-text version",
+      kinds: {
+        SIGN_IN_CODE: "Sign-in code",
+        PASSWORD_RESET: "Password reset",
+        PASSWORD_CHANGED: "Password changed",
+        TOTP_ENABLED: "Two-step verification turned on",
+        TOTP_RECOVERED: "Two-step verification reset",
+        TOTP_DISABLED: "Two-step verification turned off",
+        TOTP_BACKUP_CODES_REGENERATED: "New backup codes",
+        STAFF_INVITED: "Staff invitation",
+        ORDER_CONFIRMED: "Order confirmed",
+        ORDER_PREPARED: "Order being prepared",
+        ORDER_SHIPPED: "Order shipped",
+        ORDER_CANCELLED: "Order cancelled",
+        ORDER_EXPIRED: "Order expired",
+        ORDER_REFUNDED: "Order refunded",
+        RETURN_REFUNDED: "Return refunded",
+        INVOICE_DELIVERED: "Invoice delivered",
+        ACCOUNT_CANCELLED: "Account cancelled",
+        STOCK_BACK_IN_STOCK: "Back in stock",
+        POS_RECEIPT_EMAIL: "In-store receipt",
+        CAMPAIGN_EMAIL: "E-mail campaign",
+        PAYMENTS_MODE_APPROVED: "Payments mode approved",
+        MAINTENANCE_ENABLED: "Maintenance turned on",
+        MAINTENANCE_DISABLED: "Maintenance turned off",
+        PAYMENTS_PROBE_FAILED: "A payment processor did not answer",
+        WEBHOOK_SIGNATURE_ANOMALY: "Payment notices with a bad signature"
+      },
+      editor: {
+        title: "Edit this mail",
+        intro: "Write in plain text. To add an order detail, tap its button and it goes where you were typing. Links, e-mail addresses and the signs < and > are not allowed: for the store's address use the contact detail.",
+        subject: {
+          label: "Subject",
+          description: "The first thing read in the inbox; up to 160 characters.",
+          example: "Your order {order} is on its way"
+        },
+        heading: {
+          label: "Heading",
+          description: "The large title inside the mail; up to 160 characters.",
+          example: "Your order is on its way"
+        },
+        paragraph: {
+          label: "Paragraph {number}",
+          description: "Up to 600 characters, on a single line.",
+          example: "Hello, {name}: your order {order} has shipped."
+        },
+        welcome: {
+          label: "Welcome message",
+          description: "The only part of the invitation that is edited: the store writes the subject, the link, its expiry and the two-step verification.",
+          example: "Welcome to the team with the role of {roles}."
+        },
+        addParagraph: "Add a paragraph",
+        removeParagraph: "Remove paragraph {number}",
+        insertToken: "Insert {token}",
+        tokenNames: {
+          name: "Buyer's name",
+          order: "Order number",
+          amount: "Amount refunded",
+          carrier: "Carrier",
+          tracking: "Tracking number",
+          product: "Product",
+          roles: "Staff role",
+          support: "Store's contact e-mail"
+        },
+        draftPreview: "Preview of your draft",
+        previewing: "Updating the preview\u2026",
+        save: "Save changes",
+        saving: "Saving \u201C{name}\u201D\u2026",
+        saved: "We saved \u201C{name}\u201D in {language}: it will be sent like this from now on.",
+        reset: "Restore original",
+        resetting: "Restoring \u201C{name}\u201D\u2026",
+        resetDone: "We restored the original words of \u201C{name}\u201D in {language}.",
+        dismiss: "Close notice",
+        errors: {
+          TEMPLATE_CONTENT_INVALID: "Plain text only, with no links, no e-mail addresses (use the contact detail) and no < or >. Also check that no field is empty or too long.",
+          TEMPLATE_TOKENS_INVALID: "Use only the details of this mail, written with their buttons, and include every required one.",
+          TEMPLATE_LOCKED: "This mail cannot be edited.",
+          generic: "We could not finish. Check your connection and try again."
+        }
+      },
+      testSend: {
+        button: "Send me a test",
+        hint: "It goes only to your own e-mail, with \u201C[TEST]\u201D in the subject, the saved words and sample details. Up to 5 tests an hour.",
+        sending: "Sending the test of \u201C{name}\u201D in {language}\u2026",
+        sent: "The test of \u201C{name}\u201D in {language} is on its way to your e-mail; it may take a few minutes.",
+        limited: "You already sent 5 tests in the last hour. Wait a while and try again."
+      }
+    },
+    operations: {
+      title: "Store operations",
+      intro: "Which mode the store charges in, whether Stripe and Mercado Pago answer, the change of mode and the maintenance mode for changes and deploys.",
+      tabs: {
+        label: "Sections of the operation",
+        payments: "Payments",
+        maintenance: "Maintenance"
+      },
+      health: {
+        title: "Payments",
+        check: "Check again",
+        loading: "Checking\u2026",
+        error: "We could not read the state of the payments.",
+        retry: "Try again",
+        mode: "Mode",
+        modes: {
+          sandbox: "Sandbox",
+          live: "Live"
+        },
+        modeHint: {
+          sandbox: "Charges are test charges: no real money moves.",
+          live: "Charges are real."
+        },
+        processors: {
+          stripe: "Stripe",
+          mercadoPago: "Mercado Pago"
+        },
+        states: {
+          ok: "Answers",
+          unreachable: "Not answering",
+          unconfigured: "Not configured"
+        },
+        checkedAt: "Checked at {time}",
+        degraded: "A configured processor did not answer. Check again in a few minutes; if it stays the same, review its keys."
+      },
+      pending: {
+        title: "Approved, redeploy pending",
+        body: "The change to {mode} was approved. To take effect, change PAYMENTS_MODE and the keys in Hostinger and redeploy the API before {deadline}. The steps are in docs/runbooks/payments-credentials.md."
+      },
+      history: {
+        title: "History of mode changes",
+        loading: "Loading the history\u2026",
+        error: "We could not read the history.",
+        empty: "No change of mode has been asked yet.",
+        caption: "The latest 10 changes asked, newest first",
+        columns: {
+          createdAt: "Asked",
+          targetMode: "Change to",
+          status: "Status",
+          requestedBy: "Asked by",
+          confirmedBy: "Confirmed by",
+          reason: "Reason"
+        },
+        statuses: {
+          PENDING: "Waiting for confirmation",
+          CONSUMED: "Approved",
+          EXPIRED: "Expired",
+          FAILED: "Refused after 3 attempts"
+        },
+        activated: "Activated on {date}",
+        notActivated: "Not activated",
+        none: "\u2014",
+        search: {
+          label: "Search the history",
+          placeholder: "Date, mode, status, person or reason",
+          clear: "Clear the search",
+          noMatches: "No entry holds those words."
+        }
+      },
+      switch: {
+        title: "Change the payments mode",
+        notHot: "The change is not immediate: here it is only approved. Then PAYMENTS_MODE and the keys must be changed in Hostinger and the API redeployed within 24 hours; otherwise the approval expires.",
+        target: "The change asked will be to: {mode}",
+        reason: {
+          label: "Reason",
+          description: "Why it changes, in a few words. It stays in the history.",
+          example: "Store opening",
+          required: "Write the reason."
+        },
+        prepare: "Ask for the change",
+        preparing: "Asking\u2026",
+        ticket: "Ticket created. It expires at {time}: there are 10 minutes and 3 attempts to confirm it.",
+        ticketShare: "If you are not the owner, share this code so the owner confirms from this screen.",
+        ownerOnly: "Only the owner confirms the change.",
+        confirmTitle: "Confirm the change",
+        ticketField: {
+          label: "Ticket code",
+          description: "The 64 characters \xABAsk for the change\xBB gave.",
+          example: "3f9a0c\u2026",
+          invalid: "The code has 64 characters: digits and letters from a to f."
+        },
+        phrase: {
+          label: "Confirmation phrase",
+          description: "Type it exactly: {phrase}",
+          example: "CONFIRMAR_CAMBIO_A_LIVE"
+        },
+        code: {
+          label: "Authenticator code",
+          description: "The 6 digits your app shows right now.",
+          example: "123456",
+          invalid: "Type the 6 digits."
+        },
+        confirm: "Confirm the change",
+        confirming: "Confirming\u2026",
+        approved: "Done. The change to {mode} is approved. Redeploy the API before {deadline}.",
+        preparingNotice: "Asking for the change to {mode}\u2026",
+        confirmingNotice: "Confirming the change to {mode}\u2026",
+        dismiss: "Close notice"
+      },
+      purge: {
+        title: "Rehearsal clean-up",
+        intro: "When the tests end, the test orders are erased with the GitHub button, never from here: the lock stays your local runner and the production-db approval.",
+        step1: "Turn on the runner in C:\\actions-runner-yekora\\.",
+        step2: "In GitHub \u203A Actions \u203A \xAB\u{1F9EA} Sandbox Purge (PROD)\xBB, run it with \xABdry-run\xBB and the order numbers, and approve production-db.",
+        step3: "Copy the fingerprint the summary shows.",
+        step4: "Run it again with \xABexecute\xBB and that fingerprint.",
+        link: "Open the clean-up button in GitHub"
+      },
+      maintenance: {
+        title: "Maintenance mode",
+        intro: "While it is on, nobody can buy in the online store nor sell or return at the counter. The panel, the shifts and the till, sign-in and the payments already on their way keep working. It turns itself off when the time you choose runs out.",
+        loading: "Reading the state\u2026",
+        error: "The state of the maintenance could not be read.",
+        retry: "Try again",
+        stateTitle: "Current state",
+        off: "The store is open: no maintenance is on.",
+        on: "The store is under maintenance until {time}.",
+        remaining: "{minutes} min left.",
+        sources: {
+          panel: "{name} turned it on from the panel.",
+          deploy: "A deploy opened it: it closes by itself when it ends, in 15 minutes at most."
+        },
+        someone: "someone on the team",
+        reasonShown: "Reason: {reason}",
+        messagesShown: "Buyers read: \u201C{es}\u201D / \u201C{en}\u201D",
+        enableTitle: "Turn on maintenance",
+        reason: {
+          label: "Reason (only the team sees it)",
+          description: "What the pause is for. It stays in the audit log.",
+          example: "Seasonal price change",
+          required: "Write the reason."
+        },
+        messageEs: {
+          label: "Message for buyers, in Spanish",
+          description: "What they will see in the store while it lasts.",
+          example: "Estamos actualizando la tienda. Vuelve en 30 minutos.",
+          required: "Write the message in Spanish."
+        },
+        messageEn: {
+          label: "Message for buyers, in English",
+          description: "The same, for the store in English.",
+          example: "We are updating the store. Please come back in 30 minutes.",
+          required: "Write the message in English."
+        },
+        duration: {
+          label: "Duration in minutes",
+          description: "From 5 to 240. When it ends, the store opens by itself.",
+          example: "30",
+          invalid: "Write a number from 5 to 240."
+        },
+        code: {
+          label: "Authenticator code",
+          description: "The 6 digits your app shows right now.",
+          example: "123456",
+          invalid: "Write the 6 digits."
+        },
+        enable: "Turn on maintenance",
+        enabling: "Turning on\u2026",
+        enabled: "Done. The store is in maintenance until {time}. We told the Owner and the administrators by e-mail.",
+        disableTitle: "Turn off maintenance",
+        disableHint: "The store sells again as soon as you turn it off.",
+        disable: "Turn off maintenance",
+        disabling: "Turning off\u2026",
+        disabled: "Done: the store is open again. We e-mailed the owner and the administrators.",
+        enablingNotice: "Turning maintenance on for {minutes} min\u2026",
+        disablingNotice: "Turning maintenance off; the store sells again\u2026",
+        dismiss: "Close notice"
+      },
+      errors: {
+        SWITCH_TARGET_UNCHANGED: "The API already runs that mode.",
+        SWITCH_CHALLENGE_INVALID: "The ticket does not exist, was used, expired or ran out of its 3 attempts. Ask for a new one.",
+        SWITCH_PHRASE_MISMATCH: "The phrase does not match. Check the capitals and the underscores.",
+        SWITCH_TOTP_FAILED: "The authenticator code is not valid.",
+        SWITCH_OWNER_REQUIRED: "Only the owner may confirm the change.",
+        INVALID_REQUEST: "Check the data and try again.",
+        PERMISSION_DENIED: "Your account is not allowed to do this.",
+        SECOND_FACTOR_REQUIRED: "Turn on your authenticator to use this screen.",
+        SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
+        MAINT_TOTP_FAILED: "The authenticator code is not valid.",
+        MAINT_WINDOW_INVALID: "Check the reason, both messages and that the duration is between 5 and 240 minutes.",
+        IDEMP_PAYLOAD_MISMATCH: "That request was already sent with other data. Reload the page and try again.",
+        unknown: "Something went wrong. Try again."
+      }
+    },
+    dismiss: "Close notice"
+  },
+  breadcrumbs: {
+    label: "You are here",
+    home: "Home",
+    catalog: "Catalog",
+    cart: "Bag",
+    checkout: "Payment",
+    about: "About"
+  },
+  unsubscribe: {
+    title: "Unsubscribe from marketing e-mails",
+    intro: "Once confirmed, we will stop sending Y\u0113kora campaigns and promotions to your e-mail. You will still receive essential order and account security messages.",
+    confirm: "Confirm marketing e-mail opt-out",
+    working: "Updating preference\u2026",
+    done: "Done. You will no longer receive marketing e-mails from Y\u0113kora.",
+    missingToken: "This unsubscribe link is incomplete. You can change your preference anytime under My account \u203A Privacy.",
+    invalidToken: "This unsubscribe link is invalid or has expired. You can change your preference under My account \u203A Privacy.",
+    unavailable: "We could not update your preference right now. Please try again in a few minutes.",
+    alerts: {
+      title: "Stop receiving back-in-stock alerts",
+      intro: "Once confirmed, we will remove all your \u201Cnotify me when back in stock\u201D alerts. Your orders and the essential e-mails of your account are not affected.",
+      confirm: "Confirm back-in-stock alerts opt-out",
+      working: "Removing your alerts\u2026",
+      done: "Done. You will no longer receive back-in-stock alerts from Y\u0113kora.",
+      missingToken: "This unsubscribe link is incomplete. You can remove your alerts under My account \u203A Wishlist.",
+      invalidToken: "This unsubscribe link is invalid or has expired. You can remove your alerts under My account \u203A Wishlist.",
+      privacyLink: "Go to My account \u203A Wishlist"
+    },
+    backHome: "Back to the store",
+    privacyLink: "Go to My account \u203A Privacy"
+  },
+  seo: {
+    descriptions: {
+      home: "Outdoor gear, clothing and accessories for hiking, mountaineering, climbing, canyoning, trail and camping in Mexico. Mexican and international brands.",
+      about: "Meet Y\u0112KORA, a Mexican outdoor store bringing together functional gear and national and international brands for every stage of your adventure.",
+      catalog: "Explore the Y\u0112KORA outdoor catalog: gear, clothing and accessories for mountaineering, climbing, hiking, canyoning, trail running and camping in Mexico.",
+      privacy: "Y\u0112KORA privacy notice under Mexican law (LFPDPPP): how we protect your personal data, purposes of use and how to exercise your ARCO rights.",
+      cookies: "Y\u0112KORA cookie policy: we only use our own technical cookies, with no analytics or advertising, and explain how to manage them in your browser.",
+      terms: "Y\u0112KORA terms and conditions of purchase: Mexican peso pricing with VAT included, secure payments, nationwide shipping and applicable warranties.",
+      shipping: "Y\u0112KORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 60-day returns on eligible outdoor products."
+    },
+    productSuffix: "{name} for {discipline} at Y\u0112KORA, shipped across Mexico."
+  },
+  disciplinePage: {
+    items: {
+      senderismo: {
+        metaTitle: "Hiking | Y\u0112KORA",
+        metaDescription: "Hiking gear, footwear, backpacks and accessories at Y\u0112KORA. Reliable options for day hikes and multi-day treks across Mexico.",
+        intro: "Hiking calls for lightweight, comfortable and durable gear that supports every kilometer without unnecessary bulk. Explore backpacks, footwear, trekking poles and accessories suited for day hikes and multi-day treks across Mexico."
+      },
+      montana: {
+        metaTitle: "Mountaineering | Y\u0112KORA",
+        metaDescription: "Technical mountaineering gear at Y\u0112KORA: insulation, protection and accessories designed for demanding alpine and mountain routes in Mexico.",
+        intro: "In mid- and high-altitude terrain, weather shifts in minutes and every layer matters. Browse technical insulation, protection and progression gear built for demanding mountain ascents."
+      },
+      escalada: {
+        metaTitle: "Climbing | Y\u0112KORA",
+        metaDescription: "Sport, trad and bouldering climbing gear at Y\u0112KORA: harnesses, carabiners, helmets and certified accessories for rock and gym climbing.",
+        intro: "Climbing demands complete trust in every piece of protection. Discover harnesses, helmets, belay devices, carabiners and accessories for sport, trad and bouldering indoors and on rock."
+      },
+      canonismo: {
+        metaTitle: "Canyoning | Y\u0112KORA",
+        metaDescription: "Specialized canyoning gear at Y\u0112KORA: harnesses, descenders, dry bags and abrasion-resistant equipment built for wet canyon environments.",
+        intro: "Canyoning combines water, rock and rappelling in environments that test gear durability. Find harnesses, descenders, dry bags and accessories built to withstand constant water exposure and abrasion."
+      },
+      "trail-running": {
+        metaTitle: "Trail running | Y\u0112KORA",
+        metaDescription: "Lightweight trail running gear at Y\u0112KORA: hydration vests, poles, headlamps and accessories built for mountain trails and long distances.",
+        intro: "Mountain running demands low weight, accessible hydration and stability on technical trails. Explore hydration vests, foldable poles, headlamps and accessories built for training and long-distance races."
+      },
+      campismo: {
+        metaTitle: "Camping | Y\u0112KORA",
+        metaDescription: "Camping gear at Y\u0112KORA: tents, sleeping bags, pads, stoves and outdoor accessories built for comfortable nights under the open sky.",
+        intro: "Restful nights make all the difference on any outdoor trip. Explore tents, sleeping bags, insulated pads and camp kitchen gear designed for comfort and practicality in the outdoors."
+      },
+      preparacionismo: {
+        metaTitle: "Prepping | Y\u0112KORA",
+        metaDescription: "Prepping and self-reliance gear at Y\u0112KORA: lighting, water filtration, multi-tools and emergency kits for outdoor resilience and preparedness.",
+        intro: "Being prepared means relying on simple, dependable tools when basic services are unavailable. Browse lighting, water filtration, multi-tools and accessories built for outdoor autonomy and emergency readiness."
+      }
+    },
+    fallback: {
+      metaDescription: "{discipline} gear and accessories at Y\u0112KORA, chosen to head outdoors with confidence and shipped across Mexico.",
+      intro: "Explore the {discipline} gear available at Y\u0112KORA, chosen to support you with confidence on every outdoor trip."
+    },
+    empty: "Products for {discipline} are coming soon. In the meantime, explore the full catalog."
+  },
+  localeSuggestion: {
+    label: "Remembered language",
+    text: "Your preferred language is Spanish.",
+    link: "View in Espa\xF1ol",
+    dismiss: "Stay in English"
+  }
+};
+
+// ../../messages/es-MX.json
+var es_MX_default = {
+  meta: {
+    title: "Y\u0112KORA | Tienda Outdoor",
+    description: "Equipamiento, ropa y accesorios para senderismo, monta\xF1a, escalada, ca\xF1onismo y aventura. Marcas mexicanas e internacionales para diferentes experiencias, necesidades y presupuestos."
+  },
+  home: {
+    hero: {
+      eyebrow: "Tienda outdoor mexicana",
+      title: "Equipo adecuado. Informaci\xF3n clara. Opciones para cada etapa de tu aventura.",
+      lede: "Desde una primera caminata hasta una expedici\xF3n t\xE9cnica, te ayudamos a elegir el equipo que de verdad necesitas.",
+      primaryCta: "Encuentra tu ruta",
+      secondaryCta: "Conoce Y\u0112KORA"
+    },
+    disciplines: {
+      title: "Disciplinas",
+      lede: "Cada actividad pide equipo distinto. Empieza por la tuya."
+    },
+    mexicanTalent: {
+      title: "Talento y fabricaci\xF3n mexicana",
+      lede: "Abrimos espacio a marcas y fabricantes nacionales que dise\xF1an equipo para la aventura, junto a marcas internacionales de confianza.",
+      note: "Pronto conocer\xE1s aqu\xED a las marcas con las que trabajamos."
+    },
+    featured: {
+      title: "Destacados por disciplina",
+      lede: "Selecci\xF3n de productos disponibles por actividad, con precios y existencias actualizados.",
+      cta: "Ver todo en {discipline}"
+    }
+  },
+  about: {
+    metaTitle: "Nosotros | Y\u0112KORA",
+    title: "Nosotros",
+    lede: "Y\u0112KORA es una tienda mexicana especializada en equipamiento, ropa y accesorios para actividades al aire libre.",
+    sections: [
+      {
+        title: "Qui\xE9nes somos",
+        paragraphs: [
+          "Nacemos con una idea clara: acercar el mundo outdoor a m\xE1s personas, con productos funcionales, marcas confiables y alternativas para distintas necesidades y presupuestos.",
+          "Creemos que disfrutar de la naturaleza no deber\xEDa depender de tener el equipo m\xE1s costoso, pero tambi\xE9n sabemos que la calidad, la funcionalidad y la seguridad importan. Por eso reunimos marcas mexicanas e internacionales, con especial inter\xE9s en impulsar a los fabricantes nacionales.",
+          "Desde una primera caminata hasta una expedici\xF3n t\xE9cnica, queremos que cada persona encuentre el equipo adecuado para su camino."
+        ]
+      },
+      {
+        title: "Nuestro prop\xF3sito",
+        paragraphs: [
+          "Hacer que m\xE1s personas puedan vivir experiencias al aire libre con el equipo adecuado, la informaci\xF3n necesaria y la confianza para comenzar o continuar su propia ruta. No queremos vender solamente productos: queremos facilitar experiencias."
+        ]
+      },
+      {
+        title: "Misi\xF3n",
+        paragraphs: [
+          "Ofrecer una selecci\xF3n confiable y accesible de equipamiento outdoor, combinando calidad, funcionalidad y asesor\xEDa para que cada persona elija de acuerdo con su actividad, experiencia y presupuesto.",
+          "Impulsar el talento de marcas mexicanas y acercar productos especializados tanto a quienes comienzan como a quienes buscan desarrollar sus capacidades en la monta\xF1a y otros entornos naturales."
+        ]
+      },
+      {
+        title: "Visi\xF3n",
+        paragraphs: [
+          "Ser una tienda outdoor mexicana reconocida por su confianza, variedad y conocimiento del equipo que comercializa, con una plataforma de venta f\xEDsica y digital que acerque marcas nacionales e internacionales a una comunidad creciente que disfruta el senderismo, el monta\xF1ismo, la escalada, el ca\xF1onismo, el trail running y otras actividades al aire libre.",
+          "Crecer de manera responsable, manteniendo nuestra identidad, la cercan\xEDa con nuestros clientes y el compromiso con una relaci\xF3n respetuosa con la naturaleza."
+        ]
+      }
+    ],
+    valuesTitle: "Nuestros valores",
+    values: [
+      {
+        title: "Accesibilidad",
+        text: "Existen diferentes formas de comenzar una aventura. Ofrecemos alternativas para distintos presupuestos sin perder de vista la calidad y la funcionalidad."
+      },
+      {
+        title: "Confianza",
+        text: "Queremos que sepas qu\xE9 est\xE1s comprando, para qu\xE9 sirve cada producto y cu\xE1les son sus limitaciones."
+      },
+      {
+        title: "Pasi\xF3n por la naturaleza",
+        text: "Nos inspira el mundo exterior. Promovemos una pr\xE1ctica consciente y respetuosa de las actividades outdoor."
+      },
+      {
+        title: "Impulso a lo mexicano",
+        text: "Valoramos el talento, el dise\xF1o y la fabricaci\xF3n nacional, y abrimos espacio a marcas mexicanas que merecen m\xE1s visibilidad."
+      },
+      {
+        title: "Aprendizaje y comunidad",
+        text: "Siempre hay algo nuevo por aprender. Escuchamos a personas de todos los niveles de experiencia y compartimos conocimiento \xFAtil."
+      }
+    ],
+    promiseTitle: "Nuestra promesa",
+    promise: "Equipo adecuado. Informaci\xF3n clara. Opciones para cada etapa de tu aventura. No pretendemos que el producto m\xE1s caro sea siempre la mejor elecci\xF3n: buscamos que encuentres lo que realmente necesitas.",
+    personalityTitle: "C\xF3mo somos",
+    personality: [
+      "Cercana: hablamos de manera directa, sin elitismo ni tecnicismos innecesarios.",
+      "Confiable: explicamos las caracter\xEDsticas reales de un producto antes que exagerar sus beneficios.",
+      "Aventurera: nos entusiasma descubrir nuevos lugares, disciplinas y experiencias.",
+      "Pr\xE1ctica: un buen equipo debe responder a una necesidad real.",
+      "Aut\xE9ntica: construimos nuestra identidad desde el entorno outdoor mexicano."
+    ],
+    closing: "Y\u0112KORA no busca que todos compren m\xE1s equipo. Busca ayudar a que cada persona compre mejor."
+  },
+  legal: {
+    updatedLabel: "\xDAltima actualizaci\xF3n",
+    updated: "8 de diciembre de 2026",
+    privacy: {
+      metaTitle: "Aviso de privacidad | Y\u0112KORA",
+      title: "Aviso de privacidad y manejo de datos personales",
+      sections: [
+        {
+          title: "Responsable del tratamiento",
+          paragraphs: [
+            "El responsable del tratamiento de tus datos personales es Ana Karen Flores Baca, con domicilio en Av. Barones 209, colonia Las Am\xE9ricas, C.P. 98612, Guadalupe, Zacatecas, M\xE9xico (tel\xE9fono 492 942 1780, correo contacto@yekora.mx), conforme a la Ley Federal de Protecci\xF3n de Datos Personales en Posesi\xF3n de los Particulares publicada en el Diario Oficial de la Federaci\xF3n el 20 de marzo de 2025."
+          ]
+        },
+        {
+          title: "Datos personales que tratamos",
+          paragraphs: [
+            "Si compras en el sitio, te pedimos tu nombre completo, correo electr\xF3nico, tel\xE9fono y direcci\xF3n de entrega, y tu consentimiento expreso con una casilla antes de pagar. No te pedimos datos sensibles. Los datos de tu tarjeta o de tu cuenta los capturas directamente en la p\xE1gina de Stripe o de Mercado Pago y nunca llegan a Y\u0112KORA.",
+            "Al navegar, tu navegador env\xEDa datos t\xE9cnicos (como la direcci\xF3n IP y el tipo de navegador) que el servidor de alojamiento registra por seguridad. Adem\xE1s usamos cookies t\xE9cnicas propias (de preferencias del navegador y, si inicias sesi\xF3n, de sesi\xF3n y seguridad de cuenta), descritas en la Pol\xEDtica de cookies.",
+            "Si tienes una cuenta y decides guardar una tarjeta, Stripe, Inc. la conserva a tu nombre mediante tokenizaci\xF3n; Y\u0112KORA guarda solo un identificador opaco de tu cliente en Stripe y le consulta la marca, los \xFAltimos cuatro d\xEDgitos y el vencimiento \xFAnicamente para mostr\xE1rtelos. Y\u0112KORA no recibe, procesa ni conserva el n\xFAmero completo de tu tarjeta ni su c\xF3digo de seguridad.",
+            "Si publicas una rese\xF1a sobre un producto que compraste, mostramos \xFAnicamente tu nombre de pila e inicial de tu apellido junto con tu calificaci\xF3n y comentario; al cancelar tu cuenta, tus rese\xF1as se anonimizan como \xABCliente verificado\xBB."
+          ]
+        },
+        {
+          title: "Finalidades",
+          paragraphs: [
+            "Finalidades primarias, necesarias para la relaci\xF3n contigo: procesar, cobrar y entregar tu pedido; contactarte sobre \xE9l; atender cambios, devoluciones y garant\xEDas; cumplir obligaciones legales y fiscales; mostrarte el contenido en el idioma de la p\xE1gina que visitas; recordar que ya le\xEDste el aviso de cookies; conservar en tu navegador los productos que agregas a tu mochila, y proteger el sitio frente a usos indebidos.",
+            "Si guardas productos en tu lista de deseos o solicitas un aviso de disponibilidad, usamos esa informaci\xF3n \xFAnicamente para mostrarte tu lista y enviarte un aviso por correo electr\xF3nico cuando el producto vuelva a tener existencias; puedes eliminar tus alertas en cualquier momento desde tu cuenta o desde el enlace incluido en el propio correo.",
+            "Finalidades secundarias: env\xEDo de comunicaciones comerciales, promociones y novedades sobre nuestros productos, enteramente voluntario y sujeto a tu consentimiento expreso (opt-in), el cual puedes otorgar o revocar en cualquier momento desde Mi cuenta \u203A Privacidad (donde permanece desactivado por defecto) o enviando una solicitud a contacto@yekora.mx. No condiciona tus compras ni la prestaci\xF3n del servicio. No usamos tus datos para perfiles comerciales ni anal\xEDtica."
+          ]
+        },
+        {
+          title: "Transferencias",
+          paragraphs: [
+            "Para cobrar tu pedido usamos el procesador de pago que elijas: Stripe para tarjeta y efectivo en OXXO, y Mercado Pago para transferencia SPEI y saldo de Mercado Pago. Solo les enviamos el n\xFAmero de pedido y el monto; lo que captures en su p\xE1gina lo tratan conforme a sus propios avisos de privacidad.",
+            "Para entregar tu pedido compartimos con la empresa de mensajer\xEDa solo tu nombre, tel\xE9fono y direcci\xF3n de entrega. El proveedor de alojamiento del sitio act\xFAa como encargado y trata los datos por cuenta del responsable. Fuera de estos casos no transferimos tus datos personales a terceros.",
+            "Si guardas una tarjeta, Stripe, Inc. la trata como responsable del procesamiento de pagos, lo que incluye conservarla y transferirla fuera de M\xE9xico conforme a su propio aviso de privacidad. A Stripe solo le enviamos el identificador de tu cuenta de cliente y lo necesario para cobrar. Puedes eliminar la tarjeta en cualquier momento en Mi cuenta \u203A M\xE9todos de pago."
+          ]
+        },
+        {
+          title: "Seguridad y conservaci\xF3n",
+          paragraphs: [
+            "Guardamos tu nombre, correo, tel\xE9fono y direcci\xF3n cifrados (AES-256-GCM) en nuestra base de datos, con llaves exclusivas para ese fin. Para localizar tus pedidos usamos una huella criptogr\xE1fica de tu correo, no el correo legible.",
+            "Conservamos los comprobantes, libros y registros de cada operaci\xF3n durante un plazo m\xEDnimo de 10 a\xF1os contados desde la fecha de tu pedido, conforme a los art\xEDculos 38, 46 y 49 del C\xF3digo de Comercio. Es tambi\xE9n el plazo en que prescriben las acciones mercantiles ordinarias (art\xEDculo 1047). La documentaci\xF3n fiscal tiene plazos propios, m\xE1s cortos, en el art\xEDculo 30 del C\xF3digo Fiscal de la Federaci\xF3n; por eso rige el de 10 a\xF1os.",
+            "Si cancelas tu cuenta, tus pedidos y facturas no se borran en ese momento: se bloquean. Mientras dura el bloqueo no los usamos para nada m\xE1s y solo pueden consultarse, con un motivo que queda registrado, para atender obligaciones legales y fiscales, garant\xEDas, aclaraciones y requerimientos de autoridad (art\xEDculos 2, fracci\xF3n III, y 24 de la Ley Federal de Protecci\xF3n de Datos Personales en Posesi\xF3n de los Particulares). Al terminar el plazo los suprimimos de forma definitiva, salvo que exista una revisi\xF3n, devoluci\xF3n o litigio abierto; en ese caso se conservan hasta que termine. Las copias en respaldos cifrados caducan autom\xE1ticamente en un m\xE1ximo de 25 d\xEDas. Al cancelar tu cuenta te enviamos un correo que dice qu\xE9 se bloquea y hasta cu\xE1ndo."
+          ]
+        },
+        {
+          title: "Derechos ARCO y revocaci\xF3n del consentimiento",
+          paragraphs: [
+            "Puedes ejercer tus derechos de Acceso, Rectificaci\xF3n, Cancelaci\xF3n y Oposici\xF3n (ARCO), limitar el uso o divulgaci\xF3n de tus datos o revocar tu consentimiento directamente desde tu cuenta o mediante solicitud por correo electr\xF3nico.",
+            "Desde tu cuenta: en la secci\xF3n Mi cuenta \u203A Privacidad puedes descargar en formato JSON una copia estructurada de tus datos principales (Acceso, con un l\xEDmite t\xE9cnico de hasta 5 descargas por hora), activar o revocar las promociones (Oposici\xF3n), acceder a los enlaces guiados para corregir tu informaci\xF3n de contacto y fiscal (Rectificaci\xF3n), o solicitar la cancelaci\xF3n definitiva e irreversible de tu cuenta y supresi\xF3n de datos (Cancelaci\xF3n), siempre que no mantengas pedidos en curso, devoluciones abiertas ni facturas pendientes. La cancelaci\xF3n de cuenta no aplica al personal administrativo u operativo con historial en el sistema.",
+            "Por correo electr\xF3nico: puedes enviar una solicitud formal a contacto@yekora.mx indicando tu nombre completo, medio de contacto para responderte, documento que acredite tu identidad o representaci\xF3n legal, y la descripci\xF3n clara del derecho que deseas ejercer. Conforme a la ley, responderemos en un plazo m\xE1ximo de veinte d\xEDas contados desde que recibamos tu solicitud y, si procede, la haremos efectiva dentro de los quince d\xEDas siguientes a nuestra respuesta; ambos plazos pueden ampliarse una sola vez por un periodo igual si las circunstancias lo justifican (art\xEDculo 31).",
+            "Si no recibes respuesta o no est\xE1s de acuerdo con ella, puedes presentar una solicitud de protecci\xF3n de datos ante la Secretar\xEDa Anticorrupci\xF3n y Buen Gobierno, dentro de los quince d\xEDas siguientes a la respuesta o, si no hubo respuesta, desde que venza nuestro plazo (art\xEDculo 40).",
+            "Tarjeta guardada y comprobantes de operaciones: puedes desvincular tu tarjeta guardada en cualquier momento en Mi cuenta \u203A M\xE9todos de pago; adem\xE1s, cancelar tu cuenta elimina autom\xE1ticamente tu registro de cliente en Stripe en segundo plano. Los registros de pedidos y facturas anteriores se conservan cifrados y sin cuenta durante el plazo legal obligatorio."
+          ]
+        },
+        {
+          title: "Cookies",
+          paragraphs: [
+            "El sitio solo usa cookies t\xE9cnicas propias. No usamos cookies de terceros, de publicidad ni de anal\xEDtica. El detalle est\xE1 en la Pol\xEDtica de cookies.",
+            "Tambi\xE9n guardamos en tu navegador una copia t\xE9cnica de los archivos del sitio (Cache Storage) para que funcione sin conexi\xF3n. No contiene datos personales.",
+            "Si agregas productos a tu mochila, guardamos en tu navegador (almacenamiento local, \xAByekora_cart_v1\xBB) solo el c\xF3digo de cada producto y su cantidad. No es una cookie, no contiene datos personales y no se env\xEDa a terceros; el detalle est\xE1 en la Pol\xEDtica de cookies. Si eliges tu estado para calcular el env\xEDo, guardamos tambi\xE9n (\xAByekora_shipping_state_v1\xBB) solo la clave de ese estado; nunca tu c\xF3digo postal ni tu direcci\xF3n.",
+            "Al iniciar un pago guardamos en esa pesta\xF1a de tu navegador (almacenamiento de sesi\xF3n, \xAByekora_order_access_v1\xBB) el n\xFAmero de pedido, una clave de acceso a su estado y el enlace a la p\xE1gina de pago, para mostrarte c\xF3mo va tu pedido al volver. No contiene tus datos de contacto ni de pago y se borra al cerrar la pesta\xF1a."
+          ]
+        },
+        {
+          title: "Tu ubicaci\xF3n y el c\xF3digo postal de entrega",
+          paragraphs: [
+            "Con tu consentimiento, que das en el aviso de cookies al elegir \xABAcepto\xBB, y con el permiso que tu navegador te pide, usamos tu ubicaci\xF3n aproximada solo para mostrar en el encabezado el c\xF3digo postal de entrega o, si no hay, tu estado. No es necesaria para comprar y el sitio funciona igual sin ella.",
+            "Para convertir tus coordenadas en un c\xF3digo postal o un estado, tu navegador las env\xEDa directamente a BigDataCloud (api-bdc.io) y, como respaldo, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), proveedores de geocodificaci\xF3n inversa que reciben esas coordenadas y tu direcci\xF3n IP. Las coordenadas no pasan por los servidores de Y\u0112KORA ni se guardan en nuestra base de datos ni en nuestros registros.",
+            "Conservamos el c\xF3digo postal o el estado resultante solo en el almacenamiento de sesi\xF3n de tu pesta\xF1a, hasta que la cierres. Puedes retirar tu consentimiento en cualquier momento borrando las cookies y los datos del sitio, o negando el permiso en tu navegador. Si ya tienes un domicilio de entrega en tu cuenta, mostramos el suyo y no usamos tu ubicaci\xF3n.",
+            "Tambi\xE9n puedes escribir t\xFA un c\xF3digo postal en el encabezado, aceptes o no el uso de tu ubicaci\xF3n. Lo conservamos solo en el almacenamiento de sesi\xF3n de esa pesta\xF1a, hasta que la cierres; no se env\xEDa a los servicios de ubicaci\xF3n ni se guarda en nuestra base de datos. Para calcular el env\xEDo en tu mochila recordamos \xFAnicamente la clave del estado."
+          ]
+        },
+        {
+          title: "Tarjeta guardada, Stripe Link y carteras digitales",
+          paragraphs: [
+            "Y\u0112KORA permite guardar como m\xE1ximo una tarjeta por cuenta para agilizar tus compras futuras: al agregar una nueva, reemplaza a la anterior. La tienda no almacena datos de tu tarjeta ni tiene acceso al n\xFAmero completo ni al c\xF3digo de seguridad: los captura y conserva Stripe, Inc. y Y\u0112KORA solo guarda el identificador opaco de tu cliente en Stripe.",
+            "Stripe Link y las carteras digitales (Apple Pay y Google Pay) son servicios operados de forma independiente por Stripe, Inc. y por los fabricantes de los dispositivos. Eliminar o reemplazar tu tarjeta en Y\u0112KORA no modifica ni elimina los m\xE9todos de pago guardados en tu perfil de Link ni en tu dispositivo, que debes administrar directamente en Link (\xABEdit wallet\xBB) o en los ajustes de tu dispositivo."
+          ]
+        },
+        {
+          title: "Cambios a este aviso",
+          paragraphs: [
+            "Cuando cambie este aviso publicaremos la nueva versi\xF3n en esta p\xE1gina con su fecha de actualizaci\xF3n."
+          ]
+        }
+      ]
+    },
+    cookies: {
+      metaTitle: "Pol\xEDtica de cookies | Y\u0112KORA",
+      title: "Pol\xEDtica de cookies",
+      sections: [
+        {
+          title: "Qu\xE9 son las cookies",
+          paragraphs: [
+            "Las cookies son peque\xF1os archivos que un sitio guarda en tu navegador para recordar informaci\xF3n entre visitas."
+          ]
+        },
+        {
+          title: "Cookies que usamos",
+          paragraphs: [
+            "Solo usamos cookies t\xE9cnicas propias, necesarias para que el sitio funcione como esperas: tres de preferencias en tu navegador (aviso de cookies, permiso de ubicaci\xF3n e idioma elegido) y, si inicias sesi\xF3n en tu cuenta, dos cookies seguras de sesi\xF3n y dispositivo de confianza. No usamos cookies de anal\xEDtica, de publicidad ni de terceros."
+          ]
+        },
+        {
+          title: "Tu mochila (carrito)",
+          paragraphs: [
+            "Si agregas productos a tu mochila, el sitio guarda en tu navegador, con almacenamiento local bajo el nombre \xAByekora_cart_v1\xBB, solo el c\xF3digo de cada producto y la cantidad que elegiste, para conservarla entre visitas.",
+            "No es una cookie, no contiene datos personales, no sirve para rastrearte y no se env\xEDa a terceros. Los precios y las existencias se consultan siempre en nuestro servidor. Se borra al vaciar tu mochila o desde los datos del sitio en tu navegador.",
+            "Si eliges tu estado de entrega para calcular el env\xEDo, el sitio guarda adem\xE1s, bajo el nombre \xAByekora_shipping_state_v1\xBB, solo la clave de ese estado (por ejemplo, ZAC), para recordarlo entre visitas. Nunca guarda tu c\xF3digo postal ni tu direcci\xF3n. Se borra al quitar el estado en tu mochila o desde los datos del sitio en tu navegador."
+          ]
+        },
+        {
+          title: "Tu pedido",
+          paragraphs: [
+            "Al iniciar un pago, el sitio guarda en esa pesta\xF1a de tu navegador, con almacenamiento de sesi\xF3n bajo el nombre \xAByekora_order_access_v1\xBB, el n\xFAmero de tu pedido, una clave de acceso a su estado y el enlace a la p\xE1gina de pago, para mostrarte c\xF3mo va tu pedido cuando vuelves del procesador.",
+            "No es una cookie, no contiene tus datos de contacto ni de pago y no se env\xEDa a terceros: la clave solo viaja a nuestro servidor para consultar tu pedido. Se borra sola al cerrar la pesta\xF1a."
+          ]
+        },
+        {
+          title: "Tu ubicaci\xF3n y el c\xF3digo postal de entrega",
+          paragraphs: [
+            "Si eliges \xABAcepto\xBB en el aviso de cookies, el sitio le pide a tu navegador tu ubicaci\xF3n aproximada para mostrar, en el encabezado, el c\xF3digo postal de entrega o, si en tu zona ning\xFAn servicio lo conoce, tu estado abreviado (por ejemplo, \xABZac.\xBB), como lo hacen otras tiendas en l\xEDnea. Tu navegador te pide adem\xE1s su propio permiso antes de compartirla, y puedes negarlo: el sitio funciona igual y simplemente no muestra tu ubicaci\xF3n.",
+            "Tus coordenadas viajan desde tu navegador al servicio BigDataCloud (api-bdc.io) o, si este no responde, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), que las convierten en un c\xF3digo postal o en un estado. Nunca pasan por los servidores de Y\u0112KORA y no las guardamos.",
+            "El c\xF3digo postal o el estado resultante se conserva solo en el almacenamiento de sesi\xF3n de esa pesta\xF1a, bajo el nombre \xAByekora_delivery_place_v1\xBB, y se borra al cerrarla. Tu permiso se recuerda con la cookie \xAByekora_location_consent\xBB; puedes retirarlo borrando las cookies o los datos del sitio en tu navegador. El c\xF3digo postal que escribas t\xFA en el encabezado se guarda en esa misma entrada, con o sin ese permiso."
+          ]
+        },
+        {
+          title: "Almacenamiento local para uso sin conexi\xF3n",
+          paragraphs: [
+            "Adem\xE1s de las cookies t\xE9cnicas, el sitio guarda en tu navegador una copia de sus archivos (Cache Storage, mediante un service worker) para cargar m\xE1s r\xE1pido y mostrarte las p\xE1ginas que ya visitaste cuando no tienes conexi\xF3n.",
+            "Esa copia no contiene datos personales ni sirve para rastrearte, y se renueva autom\xE1ticamente con cada versi\xF3n del sitio. Puedes borrarla desde la configuraci\xF3n de tu navegador, en los datos del sitio."
+          ]
+        },
+        {
+          title: "C\xF3mo desactivarlas",
+          paragraphs: [
+            "Puedes borrar o bloquear las cookies desde la configuraci\xF3n de tu navegador. Si lo haces, el sitio seguir\xE1 funcionando, pero volver\xE1 a mostrarte el aviso de cookies."
+          ]
+        },
+        {
+          title: "Cambios a esta pol\xEDtica",
+          paragraphs: [
+            "Si en el futuro usamos otras cookies, actualizaremos esta pol\xEDtica y te pediremos tu consentimiento cuando la ley lo requiera, antes de activarlas."
+          ]
+        }
+      ],
+      table: {
+        caption: "Cookies t\xE9cnicas de Y\u0112KORA",
+        name: "Nombre",
+        purpose: "Para qu\xE9 sirve",
+        duration: "Duraci\xF3n",
+        rows: [
+          {
+            name: "yekora_cookie_consent",
+            purpose: "Recordar que ya le\xEDste el aviso de cookies.",
+            duration: "1 a\xF1o"
+          },
+          {
+            name: "yekora_location_consent",
+            purpose: "Recordar que permitiste usar la ubicaci\xF3n de tu navegador para mostrar tu c\xF3digo postal o tu estado de entrega.",
+            duration: "1 a\xF1o"
+          },
+          {
+            name: "yekora_locale",
+            purpose: "Recordar el idioma que elegiste en el sitio (espa\xF1ol o ingl\xE9s).",
+            duration: "1 a\xF1o"
+          },
+          {
+            name: "__Host-yekora_session",
+            purpose: "Mantener tu sesi\xF3n iniciada en tu cuenta (solo cuando inicias sesi\xF3n; inaccesible para scripts).",
+            duration: "8 horas (2 horas personal)"
+          },
+          {
+            name: "__Host-yekora_device",
+            purpose: "Recordar tu dispositivo de confianza para no repetir el c\xF3digo de segundo factor en cada acceso (solo si lo autorizas; inaccesible para scripts).",
+            duration: "30 d\xEDas"
+          }
+        ]
+      }
+    },
+    terms: {
+      metaTitle: "T\xE9rminos y condiciones | Y\u0112KORA",
+      title: "T\xE9rminos y condiciones de uso",
+      sections: [
+        {
+          title: "Objeto",
+          paragraphs: [
+            "Estos t\xE9rminos regulan el uso del sitio yekora.mx, operado por Ana Karen Flores Baca. Al usar el sitio aceptas estos t\xE9rminos."
+          ]
+        },
+        {
+          title: "Pol\xEDtica de uso del sitio",
+          paragraphs: [
+            "Puedes consultar el contenido para fines personales e informativos. No est\xE1 permitido usar el sitio para actividades il\xEDcitas, intentar acceder sin autorizaci\xF3n a sus sistemas, alterar su funcionamiento ni copiar su contenido con fines comerciales sin autorizaci\xF3n."
+          ]
+        },
+        {
+          title: "Propiedad industrial e intelectual",
+          paragraphs: [
+            "La marca Y\u0112KORA, su logotipo, su isotipo y los contenidos del sitio est\xE1n protegidos por la legislaci\xF3n mexicana. Las marcas de terceros que aparezcan pertenecen a sus titulares."
+          ]
+        },
+        {
+          title: "Informaci\xF3n de productos y precios",
+          paragraphs: [
+            "Describimos los productos con informaci\xF3n clara sobre sus usos y limitaciones. Conforme a la Ley Federal de Protecci\xF3n al Consumidor, los precios se expresan en moneda nacional (MXN) e incluyen el monto total a pagar. En la versi\xF3n en ingl\xE9s, el precio en d\xF3lares ser\xE1 solo una referencia y el precio en pesos seguir\xE1 visible."
+          ]
+        },
+        {
+          title: "Compras en l\xEDnea",
+          paragraphs: [
+            "Puedes comprar como invitado, sin crear una cuenta. Antes de pagar ves el precio de cada producto con IVA incluido, el costo de env\xEDo a tu estado y el total en pesos mexicanos (MXN). El total se calcula en nuestro servidor y es el monto que pagas.",
+            "Formas de pago: tarjeta de cr\xE9dito o d\xE9bito y efectivo en OXXO, procesados por Stripe; transferencia SPEI y saldo de Mercado Pago, procesados por Mercado Pago. Pagas en la p\xE1gina segura del procesador; Y\u0112KORA no recibe ni guarda los datos de tu tarjeta.",
+            "Al iniciar el pago apartamos tus productos seg\xFAn el m\xE9todo: 60 minutos con tarjeta o saldo de Mercado Pago, 24 horas con SPEI y 72 horas con OXXO. Tu pedido queda confirmado cuando el procesador confirma el pago; si el plazo termina sin pago, el pedido vence y liberamos los productos sin ning\xFAn cargo.",
+            "Si un pago llega despu\xE9s de que el pedido venci\xF3, lo revisamos y te contactamos para entregarte el pedido o reembolsarte. Las condiciones de env\xEDo, cambios, devoluciones y garant\xEDas est\xE1n en la p\xE1gina Env\xEDos y devoluciones, conforme al cap\xEDtulo VIII Bis de la Ley Federal de Protecci\xF3n al Consumidor y a la norma NMX-COE-001-SCFI-2018.",
+            "Tarjetas guardadas: si tienes una cuenta, puedes pedir que Stripe guarde tu tarjeta para pr\xF3ximas compras marcando una casilla al pagar o agreg\xE1ndola en Mi cuenta \u203A M\xE9todos de pago. Solo se guarda con tu consentimiento y puedes eliminarla cuando quieras. Y\u0112KORA no recibe ni guarda el n\xFAmero ni el c\xF3digo de seguridad, y no hace cargos con una tarjeta guardada sin que t\xFA confirmes la compra."
+          ]
+        },
+        {
+          title: "Derechos del consumidor",
+          paragraphs: [
+            "Tus derechos como consumidor est\xE1n protegidos por la Ley Federal de Protecci\xF3n al Consumidor. Puedes acudir a la Procuradur\xEDa Federal del Consumidor (PROFECO) para cualquier reclamaci\xF3n."
+          ]
+        },
+        {
+          title: "Ubicaci\xF3n y c\xF3digo postal de entrega",
+          paragraphs: [
+            "El c\xF3digo postal, o el estado abreviado, que se muestra en el encabezado es una referencia: puede provenir del domicilio predeterminado de tu cuenta o, si lo permitiste en el aviso de cookies, de la ubicaci\xF3n aproximada de tu navegador. Para obtenerlo, tu navegador env\xEDa tus coordenadas a BigDataCloud y a OpenStreetMap Nominatim, como explica el Aviso de privacidad. No fija el env\xEDo ni el costo; ambos se calculan con el domicilio que captures al pagar."
+          ]
+        },
+        {
+          title: "Tarjeta guardada, Stripe Link y carteras digitales",
+          paragraphs: [
+            "Y\u0112KORA permite guardar como m\xE1ximo una tarjeta por cuenta para agilizar tus compras futuras: al agregar una nueva, reemplaza a la anterior. La tienda no almacena datos de tu tarjeta ni tiene acceso al n\xFAmero completo ni al c\xF3digo de seguridad: los captura y conserva Stripe, Inc. y Y\u0112KORA solo guarda el identificador opaco de tu cliente en Stripe.",
+            "Stripe Link y las carteras digitales (Apple Pay y Google Pay) son servicios operados de forma independiente por Stripe, Inc. y por los fabricantes de los dispositivos. Eliminar o reemplazar tu tarjeta en Y\u0112KORA no modifica ni elimina los m\xE9todos de pago guardados en tu perfil de Link ni en tu dispositivo, que debes administrar directamente en Link (\xABEdit wallet\xBB) o en los ajustes de tu dispositivo."
+          ]
+        },
+        {
+          title: "Pol\xEDtica de rese\xF1as de compra verificada",
+          anchor: "politica-de-resenas",
+          paragraphs: [
+            "En Y\u0112KORA solo pueden publicar rese\xF1as quienes hayan comprado y recibido el producto en un pedido entregado sin reembolso (una rese\xF1a por cuenta y producto; si lo compras nuevamente, puedes editar tu rese\xF1a existente). Cada rese\xF1a publicada lleva la etiqueta \xABCompra verificada\xBB y muestra \xFAnicamente tu nombre de pila e inicial de tu apellido.",
+            "Todas las rese\xF1as pasan por revisi\xF3n previa antes de publicarse, sin importar si la calificaci\xF3n es alta o baja: nunca rechazamos una rese\xF1a por una calificaci\xF3n negativa. Solo rechazamos u ocultamos textos que contengan insultos, contenido discriminatorio, datos personales de terceros, enlaces externos, publicidad o comentarios ajenos al producto.",
+            "Puedes editar tu rese\xF1a dentro de los 30 d\xEDas siguientes a su env\xEDo; al editarla volver\xE1 a revisi\xF3n antes de publicarse nuevamente. Si cancelas tu cuenta, tus rese\xF1as se anonimizan como \xABCliente verificado\xBB conservando \xFAnicamente la calificaci\xF3n y el texto sobre el producto."
+          ]
+        },
+        {
+          title: "Legislaci\xF3n aplicable",
+          paragraphs: [
+            "Estos t\xE9rminos se rigen por las leyes federales de los Estados Unidos Mexicanos. Para su interpretaci\xF3n y cumplimiento, las partes se someten a los tribunales competentes de Guadalupe, Zacatecas, M\xE9xico."
+          ]
+        }
+      ]
+    },
+    shipping: {
+      metaTitle: "Env\xEDos y devoluciones | Y\u0112KORA",
+      title: "Env\xEDos y devoluciones",
+      sections: [
+        {
+          title: "Cobertura y tiempos de env\xEDo",
+          paragraphs: [
+            "Enviamos a toda la Rep\xFAblica Mexicana por paqueter\xEDa nacional.",
+            "El costo y el tiempo estimado de entrega se calculan y se te informan antes de que confirmes tu compra."
+          ]
+        },
+        {
+          title: "Plazo para devolver",
+          paragraphs: [
+            "Tienes 60 d\xEDas naturales a partir de la entrega para devolver un producto. En compras por internet, cuentas adem\xE1s con el derecho de revocar tu compra dentro de los 5 d\xEDas h\xE1biles siguientes a la entrega f\xEDsica, sin responsabilidad ni penalizaci\xF3n alguna (corriendo a tu cargo los gastos de flete de retorno), salvo en los art\xEDculos de venta final.",
+            "Por razones de salubridad, higiene y seguridad, constituyen venta final y no admiten devoluci\xF3n ni cambio voluntario: art\xEDculos de cuidado personal, prendas de uso \xEDntimo o primera capa t\xE9rmica de contacto directo, productos de limpieza y mantenimiento t\xE9cnico, ni art\xEDculos personalizados o hechos a medida, siempre que se informe antes de comprar. Esta exclusi\xF3n no anula tu garant\xEDa si el producto presenta alg\xFAn defecto de fabricaci\xF3n.",
+            "Para ejercer una devoluci\xF3n voluntaria de 60 d\xEDas, el producto debe enviarse en las mismas condiciones en que lo recibiste, con sus accesorios y su empaque original. Los gastos de flete y seguro de la devoluci\xF3n voluntaria corren por tu cuenta."
+          ]
+        },
+        {
+          title: "Costo del env\xEDo de devoluci\xF3n",
+          paragraphs: [
+            "Si el producto lleg\xF3 da\xF1ado, defectuoso, con fallas, no corresponde a lo pedido o se tramita bajo garant\xEDa, Y\u0112KORA cubre \xEDntegramente el transporte y te enviamos la gu\xEDa sin costo.",
+            "Si lo devuelves por revocaci\xF3n legal de 5 d\xEDas o por cambio voluntario de opini\xF3n, preferencia o talla, el env\xEDo de devoluci\xF3n corre por tu cuenta."
+          ]
+        },
+        {
+          title: "Reembolsos",
+          paragraphs: [
+            "Te reembolsamos en un plazo de hasta 10 d\xEDas h\xE1biles a partir de que recibimos la devoluci\xF3n, por el mismo medio de pago que usaste."
+          ]
+        },
+        {
+          title: "Garant\xEDas",
+          paragraphs: [
+            "Todos los productos cuentan con una garant\xEDa legal no menor a 90 d\xEDas naturales a partir de la entrega f\xEDsica. Si la p\xF3liza oficial del fabricante otorga un plazo mayor, se respeta dicho plazo extendido.",
+            "Como distribuidor responsable de equipo outdoor, Y\u0112KORA atiende directamente las reclamaciones de garant\xEDa y cubre los costos de transporte necesarios. La solicitud en l\xEDnea desde Mi cuenta est\xE1 disponible durante los primeros 60 d\xEDas; a partir del d\xEDa 61 y hasta el t\xE9rmino de la garant\xEDa, o para art\xEDculos de venta final con defecto de f\xE1brica, el tr\xE1mite se realiza directamente v\xEDa contacto@yekora.mx o al 492 942 1780 sin costo adicional."
+          ]
+        },
+        {
+          title: "C\xF3mo iniciar una devoluci\xF3n o una reclamaci\xF3n",
+          paragraphs: [
+            "Escr\xEDbenos a contacto@yekora.mx o ll\xE1manos al 492 942 1780 con tu n\xFAmero de pedido y el motivo. Te respondemos con los pasos a seguir.",
+            "Tus derechos como consumidor est\xE1n protegidos por la Ley Federal de Protecci\xF3n al Consumidor. Puedes acudir a la Procuradur\xEDa Federal del Consumidor (PROFECO) para cualquier reclamaci\xF3n."
+          ]
+        }
+      ]
+    }
+  },
+  brand: {
+    name: "Y\u0112KORA",
+    descriptor: "TIENDA OUTDOOR",
+    logoAlt: "Y\u0112KORA \u2014 Tienda Outdoor",
+    homeLink: "Y\u0112KORA, ir al inicio"
+  },
+  header: {
+    about: "Nosotros",
+    account: "Mi cuenta",
+    signOut: "Salir",
+    disciplinesLabel: "Disciplinas",
+    search: {
+      label: "Buscar en la tienda",
+      placeholder: "Buscar productos",
+      submit: "Buscar",
+      suggestions: "Sugerencias de productos",
+      count: "{count} sugerencias",
+      none: "Sin sugerencias para \xAB{query}\xBB. Presiona Enter para buscar en toda la tienda.",
+      loadFailed: "No pudimos cargar las sugerencias. Presiona Enter para buscar."
+    },
+    delivery: {
+      label: "Enviar a",
+      toName: "Enviar a {name}",
+      enter: "Ingresa tu C.P.",
+      title: "\xBFA d\xF3nde enviamos?",
+      close: "Cerrar",
+      saved: "Tus direcciones",
+      current: "Predeterminada",
+      manage: "Administrar mis direcciones",
+      codeTitle: "C\xF3digo postal",
+      codeHint: "Los 5 d\xEDgitos de donde quieres recibir. Solo se guarda en esta pesta\xF1a.",
+      codeExample: "98612",
+      useCode: "Usar este c\xF3digo",
+      invalidCode: "Ese c\xF3digo postal no existe. Revisa los 5 d\xEDgitos.",
+      loading: "Cargando\u2026",
+      failedLoad: "No pudimos leer tus direcciones. Revisa tu conexi\xF3n.",
+      failedSave: "No pudimos cambiar la entrega a {address}. Intenta de nuevo.",
+      retry: "Reintentar",
+      dismiss: "Cerrar aviso",
+      savingNotice: "Cambiando tu entrega a {address}\u2026"
+    },
+    accountMenu: {
+      enter: "Entrar",
+      createAccount: "Crear cuenta",
+      greeting: "Hola, {name}",
+      language: "Idioma",
+      deviceFailed: "No pudimos olvidar este dispositivo. Intenta de nuevo."
+    }
+  },
+  disciplines: {
+    senderismo: "Senderismo",
+    montana: "Monta\xF1a",
+    escalada: "Escalada",
+    canonismo: "Ca\xF1onismo",
+    "trail-running": "Trail running",
+    campismo: "Campismo",
+    preparacionismo: "Preparacionismo"
+  },
+  activities: {
+    items: {
+      senderismo: {
+        description: "Calzado, mochilas y capas para caminar a tu ritmo, desde la primera ruta hasta las traves\xEDas largas."
+      },
+      montana: {
+        description: "Equipo para fr\xEDo, altura y cambios de clima, elegido por su funci\xF3n real y sus l\xEDmites."
+      },
+      escalada: {
+        description: "Equipo de protecci\xF3n y progresi\xF3n. Te decimos para qu\xE9 sirve cada pieza y para qu\xE9 no."
+      },
+      canonismo: {
+        description: "Neoprenos, cuerdas y accesorios para descender ca\xF1ones con seguridad y criterio."
+      },
+      "trail-running": {
+        description: "Calzado y equipo ligero para correr en monta\xF1a seg\xFAn tu terreno y tu distancia."
+      },
+      campismo: {
+        description: "Tiendas, sacos de dormir, cocinas de campo y lo necesario para pasar la noche al aire libre con la comodidad que tu salida pide."
+      },
+      preparacionismo: {
+        description: "Equipo para estar listo ante imprevistos: agua, luz, primeros auxilios, comunicaci\xF3n y refugio, para ti y los tuyos."
+      }
+    }
+  },
+  brandBanner: {
+    title: "Compra mejor, no m\xE1s",
+    lede: "No buscamos que compres m\xE1s equipo, sino que encuentres el que de verdad necesitas.",
+    pillars: {
+      seleccion: {
+        title: "Selecci\xF3n",
+        text: "Productos elegidos con criterio, no un cat\xE1logo infinito."
+      },
+      confianza: {
+        title: "Confianza",
+        text: "Informaci\xF3n clara: para qu\xE9 sirve cada producto y cu\xE1les son sus l\xEDmites."
+      },
+      accesibilidad: {
+        title: "Accesibilidad",
+        text: "Opciones para distintos presupuestos, sin perder calidad ni funcionalidad."
+      }
+    }
+  },
+  footer: {
+    tagline: "Equipo adecuado. Informaci\xF3n clara. Opciones para cada etapa de tu aventura.",
+    disciplinesTitle: "Disciplinas",
+    companyTitle: "Y\u0112KORA",
+    legalTitle: "Legal",
+    mexicanTalent: "Impulsamos a marcas y fabricantes mexicanos de equipo outdoor.",
+    privacy: "Aviso de privacidad",
+    cookies: "Pol\xEDtica de cookies",
+    terms: "T\xE9rminos y condiciones",
+    rights: "Todos los derechos reservados.",
+    shipping: "Env\xEDos y devoluciones"
+  },
+  cookieBanner: {
+    label: "Aviso de cookies",
+    text: "Usamos cookies t\xE9cnicas propias, sin anal\xEDtica ni cookies de terceros. Con \xABAcepto\xBB usamos adem\xE1s la ubicaci\xF3n de tu navegador para mostrar tu c\xF3digo postal o estado de entrega; con \xABNo acepto\xBB no usamos tu ubicaci\xF3n y solo guardamos la cookie de este aviso. Si t\xFA escribes un c\xF3digo postal en el encabezado, se conserva solo en esa pesta\xF1a.",
+    privacy: "Aviso de privacidad",
+    policy: "Pol\xEDtica de cookies",
+    agree: "Acepto",
+    disagree: "No acepto"
+  },
+  languageSwitcher: {
+    label: "Idioma",
+    names: {
+      "es-MX": "Espa\xF1ol",
+      en: "English"
+    },
+    codes: {
+      "es-MX": "ES",
+      en: "EN"
+    }
+  },
+  notFound: {
+    metaTitle: "P\xE1gina no encontrada | Y\u0112KORA",
+    eyebrow: "Error 404",
+    title: "Ruta no encontrada",
+    lede: "Has salido del sendero. La p\xE1gina que buscas no existe o cambi\xF3 de lugar.",
+    back: "Volver al sendero principal"
+  },
+  offline: {
+    metaTitle: "Sin conexi\xF3n | Y\u0112KORA",
+    eyebrow: "Sin conexi\xF3n",
+    title: "Est\xE1s fuera de cobertura",
+    lede: "No pudimos cargar esta p\xE1gina porque tu dispositivo no tiene conexi\xF3n a internet. Las p\xE1ginas que ya visitaste siguen disponibles.",
+    retry: "Reintentar"
+  },
+  maintenance: {
+    label: "Tienda en mantenimiento.",
+    back: "Volvemos hacia las {time}, hora del centro de M\xE9xico."
+  },
+  catalog: {
+    metaTitle: "Cat\xE1logo | Y\u0112KORA",
+    title: "Cat\xE1logo",
+    lede: "Equipo outdoor elegido por su funci\xF3n real, para cada disciplina.",
+    comingSoon: {
+      badge: "Pr\xF3ximamente",
+      title: "Estamos preparando el cat\xE1logo",
+      text: "Estamos seleccionando el equipo pieza por pieza, con la misma exigencia con la que elegimos una ruta. Mientras tanto, conoce las disciplinas que acompa\xF1amos.",
+      cta: "Ver disciplinas"
+    },
+    filters: {
+      label: "Filtrar y ordenar",
+      discipline: "Disciplina",
+      allDisciplines: "Todas las disciplinas",
+      sort: "Ordenar por",
+      sortName: "Nombre",
+      sortPriceAsc: "Precio: menor a mayor",
+      sortPriceDesc: "Precio: mayor a menor",
+      results: {
+        one: "1 producto",
+        other: "{count} productos"
+      },
+      empty: "Ning\xFAn producto coincide con estos filtros.",
+      reset: "Quitar filtros",
+      searching: "Resultados para \xAB{query}\xBB",
+      clearSearch: "Quitar la b\xFAsqueda",
+      any: "Cualquiera",
+      emptyDiscipline: "Todav\xEDa no hay productos de {discipline}. Estamos preparando la selecci\xF3n: vuelve pronto o mira el resto del cat\xE1logo.",
+      seeAll: "Ver todo el cat\xE1logo"
+    },
+    product: {
+      back: "Volver al cat\xE1logo",
+      discipline: "Disciplina",
+      inStock: "Disponible",
+      outOfStock: "Agotado",
+      addToCart: "Agregar a la mochila",
+      saveWish: "Guardar en lista de deseos",
+      removeWish: "Quitar de lista de deseos",
+      alertAsk: "Av\xEDsame cuando vuelva",
+      alertActive: "Aviso activado (quitar)",
+      alertConfirmed: "Te avisaremos por correo en cuanto vuelva a haber existencias.",
+      engagementError: "No pudimos guardarlo ahora. Int\xE9ntalo de nuevo en un momento.",
+      wishFull: "Tu lista de deseos est\xE1 llena (100 productos). Quita alguno para guardar otro.",
+      alertFull: "Ya tienes 50 avisos activos. Quita alguno para pedir otro.",
+      returnable: "Acepta devoluci\xF3n dentro de 60 d\xEDas naturales desde la entrega.",
+      finalSale: "Venta final: no admite cambio ni devoluci\xF3n voluntaria (tu garant\xEDa por defecto de f\xE1brica se conserva).",
+      sku: "SKU",
+      brand: "Marca"
+    },
+    price: {
+      vatIncluded: "IVA incluido",
+      currencyNote: "Precios en pesos mexicanos (MXN).",
+      usdReference: "\u2248 {usd}",
+      fxNote: "Referencia en d\xF3lares con el tipo de cambio FIX de Banxico del {date} ({rate} MXN por USD). El cobro se hace en pesos mexicanos."
+    },
+    offer: {
+      badge: "Oferta",
+      regularPrice: "Precio regular {price}"
+    },
+    reviews: {
+      title: "Rese\xF1as de clientes",
+      empty: "Este producto a\xFAn no tiene rese\xF1as. Solo quienes lo compraron y lo recibieron pueden escribir una.",
+      average: "{rating} de 5",
+      countOne: "1 rese\xF1a",
+      countMany: "{count} rese\xF1as",
+      stars: "{n} de 5 estrellas",
+      verified: "Compra verificada",
+      filterLabel: "Filtrar por calificaci\xF3n",
+      filterAll: "Todas",
+      filterOne: "1 estrella",
+      filterMany: "{n} estrellas",
+      showMore: "Ver m\xE1s rese\xF1as",
+      loading: "Cargando rese\xF1as\u2026",
+      error: "No pudimos cargar las rese\xF1as. Int\xE9ntalo de nuevo.",
+      retry: "Reintentar",
+      noneForFilter: "No hay rese\xF1as con esa calificaci\xF3n.",
+      policyLink: "Consulta nuestra pol\xEDtica de rese\xF1as"
+    }
+  },
+  cart: {
+    metaTitle: "Tu mochila | Y\u0112KORA",
+    title: "Tu mochila",
+    open: "Abrir tu mochila",
+    count: {
+      one: "1 producto",
+      other: "{count} productos"
+    },
+    close: "Cerrar",
+    viewFull: "Ver mochila completa",
+    toCheckout: "Continuar al pago",
+    maintenance: "La tienda est\xE1 en mantenimiento. Puedes seguir armando tu mochila; el pago se abre en cuanto terminemos.",
+    added: "Agregado a tu mochila",
+    empty: {
+      title: "Tu mochila est\xE1 vac\xEDa",
+      text: "Cuando agregues equipo, aparecer\xE1 aqu\xED con su precio, existencias y el desglose de IVA.",
+      cta: "Ver cat\xE1logo"
+    },
+    line: {
+      quantity: "Cantidad de {name}",
+      decrease: "Quitar una unidad de {name}",
+      increase: "Agregar una unidad de {name}",
+      remove: "Quitar {name} de la mochila",
+      each: "{price} c/u",
+      unavailable: "Este producto ya no est\xE1 disponible.",
+      outOfStock: "Agotado por ahora.",
+      insufficient: {
+        one: "Solo queda 1 pieza.",
+        other: "Solo quedan {count} piezas."
+      },
+      adjust: "Ajustar a {count}"
+    },
+    summary: {
+      title: "Resumen",
+      subtotal: "Subtotal sin IVA",
+      tax: "IVA (16 %)",
+      total: "Total con IVA",
+      items: {
+        one: "1 pieza",
+        other: "{count} piezas"
+      },
+      usdReference: "\u2248 {usd}",
+      updating: "Actualizando precios y existencias\u2026",
+      offline: "Sin conexi\xF3n: los precios y existencias se actualizar\xE1n al reconectar.",
+      failed: "No pudimos actualizar los precios ahora. Se muestran los \xFAltimos confirmados."
+    },
+    shipping: {
+      stateLabel: "Estado de entrega",
+      choose: "Elige tu estado",
+      items: "Productos (IVA incluido)",
+      row: "Env\xEDo",
+      pending: "El costo de env\xEDo se calcula al ingresar tu direcci\xF3n de entrega.",
+      free: "Gratis",
+      unserviceable: "Por el momento no enviamos a {state}.",
+      cartUnavailable: "Ajusta tu mochila para calcular el env\xEDo.",
+      invalidState: "Elige tu estado para calcular el env\xEDo.",
+      freeProgress: "Te faltan {amount} para el env\xEDo gratis.",
+      freeGranted: "Tu env\xEDo es gratis."
+    },
+    coupon: {
+      label: "C\xF3digo de cup\xF3n (opcional)",
+      description: "Aplica un cup\xF3n vigente sobre los art\xEDculos de tu pedido.",
+      example: "BIENVENIDA10",
+      apply: "Aplicar",
+      remove: "Quitar",
+      applied: "Cup\xF3n {code} aplicado (-{discount})",
+      discountLine: "Descuento ({code})",
+      clippedNote: "Ajustado para respetar el cobro m\xEDnimo de $10.00 MXN.",
+      errors: {
+        COUPON_NOT_FOUND: "Ese c\xF3digo de cup\xF3n no existe.",
+        COUPON_INACTIVE: "Ese cup\xF3n ya no est\xE1 activo.",
+        COUPON_EXPIRED_OR_NOT_STARTED: "Ese cup\xF3n est\xE1 fuera de vigencia.",
+        COUPON_MIN_SUBTOTAL_NOT_MET: "Tu pedido no alcanza el monto m\xEDnimo para este cup\xF3n.",
+        COUPON_USAGE_LIMIT_REACHED: "Este cup\xF3n alcanz\xF3 su l\xEDmite de usos.",
+        COUPON_CUSTOMER_LIMIT_REACHED: "Ya alcanzaste el l\xEDmite de usos de este cup\xF3n.",
+        COUPON_MIN_CHARGE_REJECT: "El cup\xF3n no puede reducir los art\xEDculos por debajo de $10.00 MXN.",
+        GENERIC: "No se pudo validar el cup\xF3n. Int\xE9ntalo de nuevo."
+      }
+    }
+  },
+  checkout: {
+    metaTitle: "Finalizar compra | Y\u0112KORA",
+    title: "Finalizar compra",
+    intro: "Compra como invitado: no necesitas crear una cuenta.",
+    backToCart: "Volver a tu mochila",
+    empty: {
+      title: "Tu mochila est\xE1 vac\xEDa",
+      text: "Agrega equipo a tu mochila para continuar con tu compra.",
+      cta: "Ver cat\xE1logo"
+    },
+    contact: {
+      legend: "Datos de contacto",
+      name: "Nombre completo",
+      email: "Correo electr\xF3nico",
+      phone: "Tel\xE9fono"
+    },
+    address: {
+      legend: "Direcci\xF3n de entrega",
+      street: "Calle",
+      exteriorNumber: "N\xFAmero exterior",
+      interiorNumber: "N\xFAmero interior (opcional)",
+      neighborhood: "Colonia",
+      municipality: "Municipio o alcald\xEDa",
+      state: "Estado",
+      postalCode: "C\xF3digo postal",
+      references: "Referencias para la entrega (opcional)"
+    },
+    method: {
+      legend: "M\xE9todo de pago",
+      hold: "Apartamos tus productos mientras completas el pago.",
+      options: {
+        CARD: {
+          label: "Tarjeta de cr\xE9dito o d\xE9bito",
+          detail: "Pagas al momento en la p\xE1gina segura de Stripe."
+        },
+        OXXO: {
+          label: "Efectivo en OXXO",
+          detail: "Recibes una ficha de pago de Stripe y pagas en cualquier OXXO a m\xE1s tardar el d\xEDa siguiente."
+        },
+        SPEI: {
+          label: "Transferencia SPEI",
+          detail: "Mercado Pago te da los datos para transferir desde tu banco en las siguientes 24 horas."
+        },
+        MERCADO_PAGO_BALANCE: {
+          label: "Saldo de Mercado Pago",
+          detail: "Pagas con tu cuenta de Mercado Pago."
+        },
+        POS_CASH: {
+          label: "Efectivo en mostrador",
+          detail: "Efectivo en mostrador"
+        },
+        POS_CARD_MANUAL: {
+          label: "Tarjeta en terminal Banorte",
+          detail: "Tarjeta en terminal Banorte"
+        }
+      }
+    },
+    privacyNotice: {
+      before: "Ana Karen Flores Baca (Y\u0112KORA), con domicilio en Av. Barones 209, col. Las Am\xE9ricas, C.P. 98612, Guadalupe, Zacatecas, tratar\xE1 tus datos de contacto, entrega y facturaci\xF3n para procesar tu pedido, cobrarlo, despacharlo y, si la solicitas, emitir tu factura fiscal. No recabamos datos de tarjetas bancarias; el cobro se realiza directamente a trav\xE9s de pasarelas seguras (Stripe / Mercado Pago). Puedes ejercer tus derechos ARCO en Mi cuenta \u203A Privacidad o en contacto@yekora.mx. Consulta el ",
+      link: "Aviso de Privacidad",
+      after: "."
+    },
+    consent: {
+      before: "He le\xEDdo y acepto el ",
+      privacy: "Aviso de privacidad",
+      and: " y los ",
+      terms: "T\xE9rminos y condiciones",
+      after: "."
+    },
+    errors: {
+      summary: "Revisa los campos marcados.",
+      name: "Escribe tu nombre completo.",
+      email: "Escribe un correo v\xE1lido, por ejemplo nombre@correo.com.",
+      phone: "Escribe tu tel\xE9fono a 10 d\xEDgitos.",
+      required: "Completa este campo.",
+      state: "Elige tu estado.",
+      postalCode: "Escribe un c\xF3digo postal de 5 d\xEDgitos.",
+      method: "Elige c\xF3mo quieres pagar.",
+      consent: "Para continuar, acepta el Aviso de privacidad y los T\xE9rminos y condiciones."
+    },
+    pay: "Ir a pagar {total}",
+    submitting: "Preparando tu pago seguro de {total}\u2026",
+    unavailable: {
+      title: "Tus productos ya no est\xE1n disponibles",
+      text: "Ninguno de los productos de tu mochila tiene existencias en este momento, as\xED que no hay nada que pagar. Revisa tu mochila o sigue viendo el cat\xE1logo.",
+      cart: "Ver mi mochila",
+      catalog: "Ver cat\xE1logo"
+    },
+    notReady: {
+      quote: "Calculando el total de tu mochila\u2026",
+      shipping: "Elige un estado al que enviemos para calcular el total.",
+      stock: "Ajusta tu mochila: hay productos sin existencias suficientes.",
+      failed: "No pudimos calcular el total. Revisa tu conexi\xF3n."
+    },
+    secure: "Pagas en la p\xE1gina segura de Stripe o de Mercado Pago. Y\u0112KORA nunca recibe ni guarda los datos de tu tarjeta.",
+    outcome: {
+      SERVICE_UNAVAILABLE: "Los pagos no est\xE1n disponibles en este momento. Intenta de nuevo en unos minutos.",
+      INVALID_REQUEST: "No pudimos procesar tu solicitud. Recarga la p\xE1gina e intenta de nuevo.",
+      INVALID_SHIPPING_ADDRESS: "Revisa tu direcci\xF3n de entrega.",
+      PRIVACY_CONSENT_REQUIRED: "Para continuar, acepta el Aviso de privacidad y los T\xE9rminos y condiciones.",
+      EMPTY_OR_UNAVAILABLE_CART: "Tu mochila tiene productos que ya no est\xE1n disponibles. Rev\xEDsala antes de pagar.",
+      UNSERVICEABLE_DESTINATION: "Por el momento no enviamos a ese estado.",
+      PRICE_CHANGED: "Los precios o el env\xEDo cambiaron. Revisa el nuevo total antes de pagar.",
+      INSUFFICIENT_STOCK: "Alguien acaba de llevarse una de tus piezas. Revisa tu mochila.",
+      STORE_MAINTENANCE: "La tienda est\xE1 en mantenimiento y por ahora no puede abrir pagos. Tu mochila se queda guardada; intenta de nuevo en unos minutos.",
+      offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+      timeout: "El servidor tard\xF3 demasiado en responder. Intenta de nuevo.",
+      server: "No pudimos iniciar tu pago. Intenta de nuevo.",
+      invalid: "No pudimos iniciar tu pago. Intenta de nuevo."
+    },
+    return: {
+      success: {
+        metaTitle: "Tu pedido | Y\u0112KORA",
+        title: "Tu pedido"
+      },
+      cancel: {
+        metaTitle: "Pago no completado | Y\u0112KORA",
+        title: "No se complet\xF3 el pago"
+      },
+      loading: "Consultando tu pedido\u2026",
+      order: "Pedido {number}",
+      method: "M\xE9todo de pago",
+      items: "Productos (IVA incluido)",
+      shipping: "Env\xEDo",
+      total: "Total",
+      status: {
+        PENDING_PAYMENT: "Estamos esperando la confirmaci\xF3n de tu pago.",
+        PAID: "\xA1Pago confirmado! Ya estamos preparando tu pedido para enviarlo.",
+        EXPIRED: "El plazo para pagar este pedido termin\xF3 y liberamos los productos. No se hizo ning\xFAn cargo.",
+        CANCELLED: "Este pedido se cancel\xF3. No se hizo ning\xFAn cargo.",
+        REFUNDED: "Este pedido fue reembolsado.",
+        NEEDS_REVIEW: "Recibimos un pago que estamos revisando. Nos pondremos en contacto contigo.",
+        PREPARING: "Estamos preparando tu pedido. Te avisaremos en cuanto salga.",
+        SHIPPED: "Tu pedido va en camino. Usa la gu\xEDa de rastreo para seguirlo.",
+        DELIVERED: "Tu pedido fue entregado. \xA1Gracias por tu compra!"
+      },
+      confirming: "Esta p\xE1gina se actualiza sola en cuanto el procesador confirme el pago.",
+      payBefore: "Completa tu pago antes del {date}. Mientras tanto, tus productos siguen apartados.",
+      resume: "Volver a la p\xE1gina de pago",
+      missing: "No encontramos un pedido reciente en esta pesta\xF1a del navegador.",
+      failed: "No pudimos consultar tu pedido en este momento.",
+      retry: "Consultar de nuevo",
+      toCatalog: "Seguir explorando",
+      toCart: "Volver a tu mochila"
+    },
+    fields: {
+      exampleLabel: "Ejemplo",
+      name: {
+        description: "Quien recibir\xE1 el pedido: nombre y apellidos.",
+        example: "Ana P\xE9rez L\xF3pez"
+      },
+      email: {
+        description: "Lo usamos solo para contactarte sobre este pedido.",
+        example: "ana@correo.com"
+      },
+      phone: {
+        description: "10 d\xEDgitos, sin espacios ni guiones.",
+        example: "9981234567"
+      },
+      street: {
+        description: "El nombre de la calle de entrega, sin el n\xFAmero.",
+        example: "Avenida Reforma"
+      },
+      exteriorNumber: {
+        description: "El n\xFAmero de la puerta o del edificio.",
+        example: "123"
+      },
+      interiorNumber: {
+        description: "Opcional. Departamento, piso o local, si lo hay.",
+        example: "4B"
+      },
+      neighborhood: {
+        description: "La colonia o el fraccionamiento.",
+        example: "Centro"
+      },
+      municipality: {
+        description: "El municipio o la alcald\xEDa donde est\xE1 la direcci\xF3n.",
+        example: "Benito Ju\xE1rez"
+      },
+      postalCode: {
+        description: "Los 5 d\xEDgitos del c\xF3digo postal de la entrega.",
+        example: "98000"
+      },
+      stateCode: {
+        description: "El estado donde est\xE1 la direcci\xF3n de entrega.",
+        example: "Zacatecas"
+      },
+      references: {
+        description: "Opcional. Algo que ayude a encontrar el lugar: el color de la casa, entre qu\xE9 calles.",
+        example: "Port\xF3n negro, entre Hidalgo y Ju\xE1rez"
+      }
+    },
+    saved: {
+      legend: "Tus domicilios guardados",
+      other: "Usar otro domicilio",
+      default: "Predeterminado",
+      save: "Guardar este domicilio en mi cuenta",
+      loading: "Cargando tus domicilios\u2026",
+      manage: "Administrar mis domicilios",
+      profile: "Usamos tu nombre y tu tel\xE9fono de tu cuenta; puedes cambiarlos aqu\xED solo para este pedido.",
+      saveCard: "Guardar esta tarjeta en mi cuenta para pr\xF3ximas compras",
+      saveCardHint: "La guarda Stripe, no Y\u0112KORA. Puedes eliminarla cuando quieras en Mi cuenta \u203A M\xE9todos de pago.",
+      quickPay: "Si ya guardaste una tarjeta, aparecer\xE1 en la p\xE1gina segura de Stripe para pagar con un clic; tambi\xE9n puedes usar otra."
+    },
+    dismiss: "Cerrar aviso"
+  },
+  account: {
+    metaTitle: "Mi cuenta | Y\u0112KORA",
+    title: "Mi cuenta",
+    signIn: {
+      title: "Entrar",
+      intro: "Entra con tu correo y tu contrase\xF1a. Te pediremos un c\xF3digo para confirmar que eres t\xFA.",
+      email: "Correo electr\xF3nico",
+      password: "Contrase\xF1a",
+      submit: "Continuar",
+      submitting: "Revisando\u2026 puede tardar unos segundos",
+      toRegister: "\xBFNo tienes cuenta? Crea una",
+      forgot: "\xBFOlvidaste tu contrase\xF1a?",
+      workingNotice: "Revisando los datos de {email}\u2026"
+    },
+    register: {
+      title: "Crear cuenta",
+      intro: "Con tu cuenta ves el estado de tus pedidos.",
+      fullName: "Nombre completo",
+      email: "Correo electr\xF3nico",
+      password: "Contrase\xF1a",
+      confirm: "Repetir contrase\xF1a",
+      submit: "Crear cuenta",
+      submitting: "Creando tu cuenta\u2026 puede tardar unos segundos",
+      toSignIn: "\xBFYa tienes cuenta? Entra",
+      accepted: "Listo. Si {email} no ten\xEDa cuenta, ya la tiene: entra con ese correo y tu contrase\xF1a.",
+      privacyNotice: {
+        before: "Ana Karen Flores Baca (Y\u0112KORA), con domicilio en Av. Barones 209, col. Las Am\xE9ricas, C.P. 98612, Guadalupe, Zacatecas, trata tu nombre y correo para crear tu cuenta, gestionar tus compras y darte soporte (finalidades primarias). Opcionalmente puedes autorizar promociones en tu cuenta (finalidad secundaria). Puedes limitar el uso de tus datos y ejercer tus derechos ARCO en Mi cuenta \u203A Privacidad o enviando una solicitud a contacto@yekora.mx. Consulta el ",
+        link: "Aviso de privacidad",
+        after: "."
+      },
+      workingNotice: "Creando la cuenta de {email}\u2026"
+    },
+    password: {
+      show: "Mostrar contrase\xF1a",
+      hide: "Ocultar contrase\xF1a",
+      showRepeat: "Mostrar la contrase\xF1a repetida",
+      hideRepeat: "Ocultar la contrase\xF1a repetida",
+      rulesTitle: "Tu contrase\xF1a necesita:",
+      met: "Cumple:",
+      missing: "Falta:",
+      rules: {
+        length: "Entre 12 y 128 caracteres",
+        uppercase: "Una letra may\xFAscula",
+        lowercase: "Una letra min\xFAscula",
+        digit: "Un n\xFAmero",
+        symbol: "Un s\xEDmbolo (por ejemplo # $ % o un espacio)",
+        personal: "No incluir tu correo ni tu nombre",
+        common: "No ser una contrase\xF1a com\xFAn (como Password123!)"
+      },
+      match: "Las dos contrase\xF1as coinciden",
+      fields: {
+        current: {
+          description: "La contrase\xF1a de tu cuenta. Con el ojo puedes ver lo que escribes.",
+          example: "Cumbre-Azul-2026"
+        },
+        new: {
+          description: "Elige una que cumpla todo lo de la lista de abajo.",
+          example: "Cumbre-Azul-2026"
+        },
+        repeat: {
+          description: "Escr\xEDbela otra vez, id\xE9ntica a la anterior.",
+          example: "Cumbre-Azul-2026"
+        }
+      }
+    },
+    forgot: {
+      title: "Restablecer tu contrase\xF1a",
+      intro: "Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una contrase\xF1a nueva. El enlace vence en 15 minutos.",
+      email: "Correo electr\xF3nico",
+      submit: "Enviar enlace",
+      submitting: "Enviando\u2026 puede tardar unos segundos",
+      sent: "Listo. Si {email} tiene cuenta, le enviamos un enlace. Revisa tambi\xE9n la carpeta de spam.",
+      back: "Volver a entrar",
+      workingNotice: "Enviando el enlace a {email}\u2026"
+    },
+    reset: {
+      title: "Elige tu contrase\xF1a nueva",
+      intro: "Al guardarla cerraremos todas tus sesiones abiertas.",
+      password: "Contrase\xF1a nueva",
+      confirm: "Repetir contrase\xF1a nueva",
+      submit: "Guardar contrase\xF1a nueva",
+      submitting: "Guardando\u2026 puede tardar unos segundos",
+      done: "Listo: la contrase\xF1a de {email} cambi\xF3 y cerramos sus sesiones abiertas. Entra con la nueva.",
+      again: "Pedir otro enlace",
+      checking: "Revisando tu enlace\u2026",
+      account: "Cambiando la contrase\xF1a de {email}",
+      missingLink: "Ese enlace para cambiar tu contrase\xF1a est\xE1 incompleto o ya no sirve. Escribe tu correo y te enviamos uno nuevo.",
+      welcomeTitle: "Bienvenida a Y\u0112KORA: elige tu contrase\xF1a",
+      welcomeIntro: "Con tu contrase\xF1a y tu verificaci\xF3n en dos pasos entrar\xE1s al panel del personal.",
+      welcomeExpired: "Esta invitaci\xF3n caduc\xF3 o ya se us\xF3. Pide a quien te invit\xF3 que te la reenv\xEDe desde el panel.",
+      workingNotice: "Guardando la contrase\xF1a nueva de {email}\u2026"
+    },
+    code: {
+      titleEmail: "Revisa tu correo",
+      titleAuthenticator: "Abre tu app de autenticaci\xF3n",
+      hintEmail: "Te enviamos un c\xF3digo de 6 d\xEDgitos a {email}. Vence en 5 minutos. Si no llega en 2 minutos, revisa Spam o Promociones.",
+      hintAuthenticator: "Escribe el c\xF3digo de 6 d\xEDgitos que muestra tu app, o uno de tus c\xF3digos de respaldo de 8 d\xEDgitos.",
+      label: "C\xF3digo",
+      submit: "Confirmar",
+      submitting: "Confirmando\u2026 puede tardar unos segundos",
+      restart: "Volver a empezar",
+      remember: "Recordar este dispositivo 30 d\xEDas",
+      rememberHint: "Solo en un dispositivo tuyo: aqu\xED no te pediremos el c\xF3digo durante 30 d\xEDas. No lo marques en una computadora compartida.",
+      workingNotice: "Confirmando el c\xF3digo de {email}\u2026"
+    },
+    enroll: {
+      title: "Activa la verificaci\xF3n en dos pasos",
+      intro: "Tu cuenta tiene acceso al panel, as\xED que necesita una app de autenticaci\xF3n (Google Authenticator, Microsoft Authenticator, 1Password u otra).",
+      scan: "Escanea este c\xF3digo con tu app:",
+      qrAlt: "C\xF3digo QR para tu app de autenticaci\xF3n",
+      manual: "Si no puedes escanearlo, escribe esta clave en tu app:",
+      openApp: "Abrir en mi app (en este dispositivo)",
+      label: "C\xF3digo que muestra tu app",
+      submit: "Activar",
+      submitting: "Activando\u2026 puede tardar unos segundos",
+      loading: "Preparando tu clave\u2026",
+      workingNotice: "Activando la verificaci\xF3n en dos pasos de tu cuenta\u2026"
+    },
+    backup: {
+      title: "Guarda tus c\xF3digos de respaldo",
+      intro: "Si pierdes tu tel\xE9fono, cada uno de estos c\xF3digos te deja entrar una vez. Solo los ver\xE1s ahora.",
+      listLabel: "C\xF3digos de respaldo",
+      continue: "Ya los guard\xE9"
+    },
+    wishlist: {
+      title: "Lista de deseos",
+      intro: "Los productos que guardaste y los avisos de disponibilidad que esperas. El precio y la disponibilidad que ves aqu\xED son los vigentes hoy.",
+      loading: "Cargando tu lista\u2026",
+      savedTitle: "Productos guardados",
+      alertsTitle: "Avisos de disponibilidad activos",
+      emptySaved: "A\xFAn no guardas productos. Toca el coraz\xF3n en cualquier producto del cat\xE1logo para verlo aqu\xED.",
+      emptyAlerts: "No tienes avisos activos. En un producto agotado, pide que te avisemos cuando vuelva.",
+      inStock: "Disponible",
+      outOfStock: "Agotado",
+      unavailable: "Ya no est\xE1 a la venta",
+      vatIncluded: "IVA incluido",
+      addToBag: "Agregar a la mochila",
+      addedToBag: "Agregado a tu mochila.",
+      remove: "Quitar",
+      removeAlert: "Quitar aviso",
+      error: "No pudimos cargar tu lista. Int\xE9ntalo de nuevo en un momento.",
+      retry: "Reintentar",
+      actionError: "No pudimos hacer el cambio. Int\xE9ntalo de nuevo."
+    },
+    dashboard: {
+      greeting: "Hola, {name}",
+      signingOut: "Saliendo\u2026",
+      orders: "Mis pedidos",
+      panel: "Panel: pedidos",
+      forgetDevice: "Olvidar este dispositivo",
+      forgettingDevice: "Olvidando\u2026",
+      deviceForgotten: "Listo. La pr\xF3xima vez que entres desde aqu\xED te pediremos el c\xF3digo.",
+      catalog: "Cat\xE1logo",
+      users: "Usuarios, roles y permisos",
+      shipping: "Env\xEDos",
+      returns: "Devoluciones",
+      pos: "Punto de venta",
+      ownerBadge: "Owner",
+      breadcrumb: "D\xF3nde est\xE1s en tu cuenta",
+      profile: "Mi informaci\xF3n",
+      wishlist: "Lista de deseos",
+      reviews: "Mis rese\xF1as",
+      admin: "Administraci\xF3n",
+      security: "Seguridad",
+      privacy: "Privacidad",
+      "payment-methods": "M\xE9todos de pago",
+      inventory: "Inventario",
+      pricing: "Promociones"
+    },
+    orders: {
+      reorder: {
+        button: "Volver a comprar",
+        working: "Preparando tu mochila\u2026",
+        added: "Agregamos {added} producto(s) a tu mochila al precio vigente.",
+        capped: "{capped} producto(s) se agregaron en menor cantidad porque no hay m\xE1s existencias.",
+        skipped: "{skipped} producto(s) no se agregaron por estar agotados o retirados.",
+        none: "Ninguno de los productos de este pedido est\xE1 disponible ahora, as\xED que no agregamos nada.",
+        error: "No pudimos preparar tu mochila ahora. Int\xE9ntalo de nuevo en un momento.",
+        goToBag: "Ver mi mochila"
+      },
+      loading: "Cargando pedidos\u2026",
+      empty: "A\xFAn no tienes pedidos con esta cuenta. Las compras que hagas con tu sesi\xF3n iniciada aparecer\xE1n aqu\xED.",
+      emptyPanel: "No hay pedidos con este filtro.",
+      caption: "Pedidos, del m\xE1s reciente al m\xE1s antiguo",
+      number: "Pedido",
+      date: "Fecha",
+      status: "Estado",
+      total: "Total",
+      open: "Ver detalle del pedido {number}",
+      filter: "Estado",
+      allStatuses: "Todos",
+      back: "Volver a la lista",
+      test: "Prueba",
+      detailTitle: "Pedido {number}",
+      method: "M\xE9todo de pago",
+      placed: "Fecha del pedido",
+      paidAt: "Pagado el",
+      carrier: "Transportista",
+      tracking: "Gu\xEDa de rastreo",
+      trackLink: "Rastrear el env\xEDo",
+      shippedAt: "Enviado el",
+      deliveredAt: "Entregado el",
+      expiresAt: "Fecha l\xEDmite de pago",
+      itemsTotal: "Productos (IVA incluido)",
+      shipping: "Env\xEDo",
+      lines: "Productos",
+      sku: "Clave",
+      quantity: "Cantidad",
+      unitPrice: "Precio unitario",
+      lineTotal: "Importe",
+      payments: "Eventos de pago",
+      noPayments: "Todav\xEDa no hay eventos de pago.",
+      processor: "Procesador",
+      event: "Evento",
+      amount: "Monto",
+      result: "Resultado",
+      received: "Recibido",
+      alert: "Requiere revisi\xF3n",
+      noChange: "Sin cambio",
+      cancel: {
+        title: "Cancelar este pedido",
+        intro: "Mientras el pago siga pendiente puedes cancelar el pedido. Si usaste un cup\xF3n, volver\xE1 a quedar disponible.",
+        button: "Cancelar pedido",
+        confirmPrompt: "\xBFSeguro que deseas cancelar el pedido {number}? Esta acci\xF3n no se puede deshacer.",
+        confirm: "S\xED, cancelar pedido",
+        keep: "Mantener pedido",
+        working: "Cancelando\u2026",
+        done: "Listo. El pedido {number} qued\xF3 cancelado y te enviamos un correo de confirmaci\xF3n.",
+        errors: {
+          ORDER_STATUS_CONFLICT: "Este pedido ya no puede cancelarse porque cambi\xF3 de estado. Recarga la p\xE1gina.",
+          ORDER_NOT_FOUND: "No encontramos ese pedido.",
+          DATA_DOMAIN_FORBIDDEN: "No encontramos ese pedido.",
+          ORDER_PAYLOAD_INVALID: "El n\xFAmero de pedido no es v\xE1lido.",
+          SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+          ORDER_PAYMENT_ALREADY_SETTLED: "Tu pago ya fue recibido por el procesador, as\xED que este pedido ya no puede cancelarse. Recarga la p\xE1gina en unos segundos.",
+          ORDER_PROCESSOR_CANCEL_REFUSED: "El procesador de pagos no permiti\xF3 anular el cobro en este momento. Int\xE9ntalo de nuevo o cont\xE1ctanos.",
+          PROCESSOR_UNAVAILABLE: "No pudimos comunicarnos con el procesador de pagos para cerrar el cobro. Tu pedido sigue pendiente; int\xE9ntalo de nuevo en unos minutos.",
+          rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+          offline: "Parece que no tienes conexi\xF3n.",
+          timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+          invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+          unknown: "No pudimos cancelar el pedido. Int\xE9ntalo de nuevo."
+        },
+        cancelling: "Cancelando el pedido {number}\u2026",
+        dismiss: "Cerrar aviso"
+      },
+      search: {
+        label: "Buscar pedidos",
+        placeholder: "N\xFAmero, SKU, fecha o estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay pedidos con esas palabras.",
+        placeholderPanel: "N\xFAmero, SKU, cliente, correo, gu\xEDa, fecha o estado"
+      }
+    },
+    statuses: {
+      PENDING_PAYMENT: "Esperando pago",
+      PAID: "Pagado",
+      EXPIRED: "Vencido",
+      CANCELLED: "Cancelado",
+      REFUNDED: "Reembolsado",
+      NEEDS_REVIEW: "En revisi\xF3n",
+      PREPARING: "En preparaci\xF3n",
+      SHIPPED: "Enviado",
+      DELIVERED: "Entregado"
+    },
+    errors: {
+      AUTH_UNAVAILABLE: "Las cuentas no est\xE1n disponibles en este momento. Intenta m\xE1s tarde.",
+      MAIL_UNAVAILABLE: "No podemos enviar tu c\xF3digo por correo en este momento. Intenta m\xE1s tarde.",
+      INVALID_REQUEST: "Revisa los datos: alg\xFAn campo no tiene el formato correcto.",
+      INVALID_CREDENTIALS: "El correo o la contrase\xF1a no son correctos.",
+      INVALID_CHALLENGE: "El c\xF3digo venci\xF3 o se us\xF3 demasiadas veces. Vuelve a empezar.",
+      INVALID_CODE: "El c\xF3digo no es correcto. Rev\xEDsalo e intenta de nuevo.",
+      TOTP_ALREADY_ENABLED: "Tu app de autenticaci\xF3n ya est\xE1 activa. Vuelve a empezar.",
+      TOTP_NOT_ENROLLED: "Primero activa tu app de autenticaci\xF3n.",
+      SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+      SECOND_FACTOR_REQUIRED: "Tu cuenta necesita la verificaci\xF3n en dos pasos. Entra de nuevo para activarla.",
+      PERMISSION_DENIED: "Tu cuenta no tiene acceso a esta secci\xF3n.",
+      DATA_DOMAIN_FORBIDDEN: "Ese pedido no pertenece a tu cuenta.",
+      not_found: "No encontramos ese pedido.",
+      rate_limited: "Demasiados intentos. Espera un minuto e intenta de nuevo.",
+      offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+      timeout: "El servidor tard\xF3 demasiado en responder. Intenta de nuevo.",
+      server: "Algo sali\xF3 mal. Intenta de nuevo.",
+      invalid: "Algo sali\xF3 mal. Intenta de nuevo.",
+      codeFormat: "Escribe los 6 d\xEDgitos (u 8 de un c\xF3digo de respaldo).",
+      required: "Completa todos los campos.",
+      BOT_CHALLENGE_REQUIRED: "No pudimos confirmar que eres una persona. Recarga la p\xE1gina e intenta de nuevo.",
+      BOT_CHALLENGE_FAILED: "La verificaci\xF3n de seguridad venci\xF3. Intenta de nuevo.",
+      PASSWORD_LENGTH: "La contrase\xF1a necesita entre 12 y 128 caracteres.",
+      PASSWORD_UPPERCASE: "La contrase\xF1a necesita una letra may\xFAscula.",
+      PASSWORD_LOWERCASE: "La contrase\xF1a necesita una letra min\xFAscula.",
+      PASSWORD_DIGIT: "La contrase\xF1a necesita un n\xFAmero.",
+      PASSWORD_SYMBOL: "La contrase\xF1a necesita un s\xEDmbolo.",
+      PASSWORD_PERSONAL: "La contrase\xF1a no puede incluir tu correo ni tu nombre.",
+      PASSWORD_COMMON: "Esa contrase\xF1a es demasiado com\xFAn. Elige otra.",
+      PASSWORD_BREACHED: "Esa contrase\xF1a aparece en filtraciones de datos conocidas. Elige otra.",
+      RESET_TOKEN_INVALID: "El enlace venci\xF3 o ya se us\xF3. Pide otro."
+    },
+    catalog: {
+      sectionsLabel: "Secciones del cat\xE1logo",
+      sections: {
+        brands: "Marcas",
+        facets: "Propiedades de producto",
+        products: "Productos",
+        publish: "Publicar"
+      },
+      loading: "Cargando\u2026",
+      brands: {
+        caption: "Marcas, activas y retiradas",
+        name: "Nombre",
+        slug: "Identificador",
+        website: "Sitio web",
+        status: "Estado",
+        actions: "Acciones",
+        active: "Activa",
+        retired: "Retirada",
+        empty: "A\xFAn no hay marcas.",
+        new: "Nueva marca",
+        create: "Crear marca",
+        creating: "Creando\u2026",
+        created: "Listo. La marca {name} qued\xF3 creada.",
+        edit: "Editar",
+        save: "Guardar",
+        saving: "Guardando\u2026",
+        saved: "Listo. La marca {name} qued\xF3 guardada.",
+        cancel: "Cancelar",
+        retire: "Retirar",
+        reactivate: "Reactivar",
+        fields: {
+          name: {
+            description: "El nombre de la marca, como lo ver\xE1n tus clientes.",
+            example: "Cumbre"
+          },
+          slug: {
+            description: "Parte final de la direcci\xF3n de la marca. Solo min\xFAsculas, n\xFAmeros y guiones. No cambia despu\xE9s.",
+            example: "cumbre-mx"
+          },
+          website: {
+            description: "Opcional. Debe empezar con https://",
+            example: "https://cumbre.example"
+          }
+        },
+        retiredDone: "Listo. La marca {name} qued\xF3 retirada.",
+        reactivatedDone: "Listo. La marca {name} volvi\xF3 a estar activa.",
+        savingNotice: "Guardando la marca {name}\u2026",
+        search: {
+          label: "Buscar marcas",
+          placeholder: "Nombre, clave, sitio o estado",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay marcas con esas palabras."
+        }
+      },
+      facets: {
+        caption: "Grupos de propiedades con sus valores",
+        empty: "A\xFAn no hay grupos de propiedades.",
+        retired: "Retirado",
+        flags: {
+          required: "Obligatorio",
+          ordered: "Ordenado",
+          filterable: "Filtrable",
+          landing: "En la portada"
+        },
+        code: "Identificador",
+        nameEs: "Nombre en espa\xF1ol",
+        nameEn: "Nombre en ingl\xE9s",
+        order: "Orden",
+        newGroup: "Nuevo grupo",
+        createGroup: "Crear grupo",
+        creating: "Creando\u2026",
+        groupCreated: "Listo. El grupo {name} qued\xF3 creado.",
+        edit: "Editar",
+        save: "Guardar",
+        saving: "Guardando\u2026",
+        cancel: "Cancelar",
+        retire: "Retirar",
+        reactivate: "Reactivar",
+        values: "Valores",
+        noValues: "Este grupo a\xFAn no tiene valores.",
+        valueEs: "Valor en espa\xF1ol",
+        valueEn: "Valor en ingl\xE9s",
+        newValue: "Nuevo valor",
+        addValue: "Agregar valor",
+        adding: "Agregando\u2026",
+        valueAdded: "Listo. El valor {name} qued\xF3 agregado a {group}.",
+        fields: {
+          code: {
+            description: "Identificador del grupo: min\xFAsculas, n\xFAmeros y guiones. No cambia despu\xE9s.",
+            example: "talla"
+          },
+          nameEs: {
+            description: "El nombre del grupo en espa\xF1ol, como lo ve el cliente.",
+            example: "Material"
+          },
+          nameEn: {
+            description: "El nombre del grupo en ingl\xE9s, como lo ve el cliente.",
+            example: "Material"
+          },
+          order: {
+            description: "Un n\xFAmero que ordena los grupos: el menor va primero.",
+            example: "0"
+          },
+          valueCode: {
+            description: "Identificador del valor: min\xFAsculas, n\xFAmeros y guiones. No cambia despu\xE9s.",
+            example: "nailon"
+          },
+          valueEs: {
+            description: "El valor en espa\xF1ol, como lo ve el cliente.",
+            example: "Nailon"
+          },
+          valueEn: {
+            description: "El valor en ingl\xE9s, como lo ve el cliente.",
+            example: "Nylon"
+          },
+          valueOrder: {
+            description: "Un n\xFAmero que ordena los valores del grupo: el menor va primero.",
+            example: "0"
+          }
+        },
+        groupSaved: "Listo. El grupo {name} qued\xF3 guardado.",
+        groupRetired: "Listo. El grupo {name} qued\xF3 retirado.",
+        groupReactivated: "Listo. El grupo {name} volvi\xF3 a estar activo.",
+        valueSaved: "Listo. El valor {name} qued\xF3 guardado.",
+        savingNotice: "Guardando {name}\u2026",
+        search: {
+          label: "Buscar valores",
+          placeholder: "C\xF3digo o valor en espa\xF1ol o ingl\xE9s",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay valores con esas palabras."
+        }
+      },
+      products: {
+        caption: "Productos, activos y retirados",
+        empty: "A\xFAn no hay productos.",
+        new: "Nuevo producto",
+        sku: "SKU",
+        name: "Nombre",
+        price: "Precio",
+        stock: "Existencias",
+        status: "Estado",
+        actions: "Acciones",
+        active: "Activo",
+        retired: "Retirado",
+        test: "De prueba",
+        reserved: "{n} apartadas",
+        edit: "Editar",
+        retire: "Retirar",
+        reactivate: "Reactivar",
+        saved: "Listo. El producto {sku} qued\xF3 guardado; se ver\xE1 en la tienda al publicar.",
+        created: "Listo. El producto {sku} qued\xF3 creado; se ver\xE1 en la tienda al publicar.",
+        titleNew: "Nuevo producto",
+        titleEdit: "Editar producto",
+        back: "Volver a la lista",
+        slug: "Identificador de la p\xE1gina",
+        nameEs: "Nombre en espa\xF1ol",
+        nameEn: "Nombre en ingl\xE9s",
+        descriptionEs: "Descripci\xF3n en espa\xF1ol",
+        descriptionEn: "Descripci\xF3n en ingl\xE9s",
+        priceMxn: "Precio con IVA (MXN)",
+        vatCalc: {
+          breakdown: "Desglose fiscal (IVA 16% incluido): Base {base} + IVA {tax} = {total}",
+          grossLabel: "Calcular desde precio sin IVA (opcional)",
+          grossDescription: "Escribe el precio antes de IVA en pesos para calcular el precio neto con 16%.",
+          grossExample: "1000",
+          applyGross: "Aplicar precio neto ({net})"
+        },
+        stockField: "Existencias",
+        reservedNote: "Apartadas por pedidos pendientes: {n}. Las existencias no pueden quedar por debajo.",
+        discipline: "Disciplina",
+        brand: "Marca",
+        noBrand: "Sin marca",
+        shippingClass: "Clase de env\xEDo",
+        weight: "Peso (g)",
+        length: "Largo (mm)",
+        width: "Ancho (mm)",
+        height: "Alto (mm)",
+        allowsReturn: "\xBFAcepta devoluci\xF3n?",
+        facets: "Propiedades",
+        save: "Guardar",
+        saving: "Guardando\u2026",
+        create: "Crear producto",
+        creating: "Creando\u2026",
+        cancel: "Cancelar",
+        gallery: "Galer\xEDa",
+        fields: {
+          sku: {
+            description: "C\xF3digo \xFAnico del producto; los pedidos lo usan para nombrarlo. Solo may\xFAsculas, n\xFAmeros y guiones. No se puede cambiar despu\xE9s.",
+            example: "TENIS-01"
+          },
+          slug: {
+            description: "Parte final de la direcci\xF3n web del producto. Solo min\xFAsculas, n\xFAmeros y guiones. No se puede cambiar despu\xE9s.",
+            example: "tenis-trail"
+          },
+          nameEs: {
+            description: "El nombre con el que el producto aparece en la tienda en espa\xF1ol.",
+            example: "Tenis para trail"
+          },
+          nameEn: {
+            description: "El nombre con el que el producto aparece en la tienda en ingl\xE9s.",
+            example: "Trail running shoes"
+          },
+          descriptionEs: {
+            description: "Un p\xE1rrafo breve que explica qu\xE9 es y para qu\xE9 sirve, en espa\xF1ol. Puedes dejarlo vac\xEDo.",
+            example: "Ligeros y con buen agarre para correr en monta\xF1a."
+          },
+          descriptionEn: {
+            description: "Un p\xE1rrafo breve que explica qu\xE9 es y para qu\xE9 sirve, en ingl\xE9s. Puedes dejarlo vac\xEDo.",
+            example: "Light shoes with good grip for mountain running."
+          },
+          priceMxn: {
+            description: "Lo que paga la persona, con IVA incluido, en pesos mexicanos. Usa punto para los centavos.",
+            example: "4850.00"
+          },
+          stockField: {
+            description: "Cu\xE1ntas piezas hay ahora para vender.",
+            example: "10"
+          },
+          discipline: {
+            description: "La actividad a la que pertenece el producto. El\xEDgela de la lista.",
+            example: "Senderismo"
+          },
+          brand: {
+            description: "La marca del producto. Si no tiene marca, deja \xABSin marca\xBB.",
+            example: "Cumbre"
+          },
+          shippingClass: {
+            description: "C\xF3mo se env\xEDa. \xABEst\xE1ndar\xBB es para paquetes normales; \xABVoluminoso\xBB, para los grandes o pesados. El\xEDgela de la lista.",
+            example: "Est\xE1ndar"
+          },
+          weight: {
+            description: "Peso del producto ya empacado, en gramos (1 kg son 1000 g).",
+            example: "800"
+          },
+          length: {
+            description: "El lado m\xE1s largo del paquete, en mil\xEDmetros (1 cm son 10 mm).",
+            example: "300"
+          },
+          width: {
+            description: "El ancho del paquete, en mil\xEDmetros.",
+            example: "200"
+          },
+          height: {
+            description: "El alto del paquete, en mil\xEDmetros.",
+            example: "120"
+          },
+          allowsReturn: {
+            description: "Qu\xEDtala solo en productos de venta final por motivos de higiene, uso \xEDntimo, primera capa t\xE9rmica, limpieza o personalizaci\xF3n.",
+            example: "Marcada"
+          }
+        },
+        chooseDiscipline: "Elige una disciplina",
+        chooseShippingClass: "Elige una clase de env\xEDo",
+        disciplineNames: {
+          senderismo: "Senderismo",
+          montana: "Monta\xF1a",
+          escalada: "Escalada",
+          canonismo: "Ca\xF1onismo",
+          "trail-running": "Trail running",
+          campismo: "Campismo",
+          preparacionismo: "Preparacionismo"
+        },
+        shippingClassNames: {
+          estandar: "Est\xE1ndar: paquetes normales",
+          voluminoso: "Voluminoso: paquetes grandes o pesados"
+        },
+        photos: {
+          title: "Fotos (de 1 a 5)",
+          help: "Todo producto lleva de 1 a 5 fotos cuadradas. La primera es la principal. Rec\xF3rtala, s\xFAbela y ponle su texto alternativo."
+        },
+        stockReadOnlyNote: "Las existencias de un producto ya creado se modifican mediante movimientos en Inventario y Kardex para conservar el historial.",
+        openInventory: "Ir a Inventario y Kardex",
+        savingNotice: "Guardando el producto {sku}\u2026",
+        creatingNotice: "Creando el producto {sku}\u2026",
+        retiredDone: "Listo. El producto {sku} qued\xF3 retirado; deja de verse al publicar.",
+        reactivatedDone: "Listo. El producto {sku} qued\xF3 activo; se ver\xE1 al publicar."
+      },
+      media: {
+        title: "Galer\xEDa de {name}",
+        back: "Volver a la lista",
+        empty: "Este producto a\xFAn no tiene fotos.",
+        primary: "Principal",
+        moveUp: "Subir",
+        moveDown: "Bajar",
+        remove: "Quitar",
+        altEs: "Texto alternativo en espa\xF1ol",
+        altEn: "Texto alternativo en ingl\xE9s",
+        addPhoto: "Agregar foto",
+        full: "La galer\xEDa ya tiene 5 fotos.",
+        duplicate: "Esa foto ya est\xE1 en la galer\xEDa.",
+        save: "Guardar galer\xEDa",
+        saving: "Guardando\u2026",
+        saved: "Listo. La galer\xEDa de {sku} qued\xF3 guardada (fotos: {count}).",
+        cropTitle: "Nueva foto",
+        choose: "Elige una foto (JPG, PNG o WebP)",
+        invalid: "No se pudo leer esa imagen. Usa una foto JPG, PNG o WebP.",
+        prepare: "No se pudo preparar la foto. Prueba con otra.",
+        zoom: "Acercamiento",
+        horizontal: "Posici\xF3n horizontal",
+        vertical: "Posici\xF3n vertical",
+        size: "Tama\xF1o de la foto",
+        sizes: {
+          "300": "Miniatura (300 px)",
+          "600": "Cat\xE1logo (600 px)",
+          "1200": "Grande (1200 px)"
+        },
+        preview: "Vista previa del recorte cuadrado",
+        upload: "Usar esta foto",
+        uploading: "Subiendo\u2026",
+        cancel: "Cancelar",
+        fields: {
+          altEs: {
+            description: "Describe la foto, en espa\xF1ol, para quien no puede verla.",
+            example: "Mochila azul vista de frente"
+          },
+          altEn: {
+            description: "Describe la foto, en ingl\xE9s, para quien no puede verla.",
+            example: "Blue backpack, front view"
+          },
+          choose: {
+            description: "Una imagen de tu equipo; en el paso siguiente la recortas en cuadrado.",
+            example: "mochila.jpg"
+          },
+          size: {
+            description: "M\xE1s grande se ve m\xE1s n\xEDtida, pero pesa m\xE1s. Para el cat\xE1logo basta con 600 px.",
+            example: "Cat\xE1logo (600 px)"
+          }
+        },
+        savingNotice: "Guardando la galer\xEDa de {sku}\u2026"
+      },
+      publish: {
+        title: "Publicar cambios",
+        explain: "Los cambios del cat\xE1logo se guardan al momento, pero la tienda los muestra hasta que publicas. Al publicar, el sistema revisa todo y vuelve a armar la tienda; tarda de 15 a 20 minutos.",
+        button: "Publicar cambios",
+        publishing: "Enviando\u2026",
+        requested: "Listo. Pedimos la publicaci\xF3n a las {time}. La tienda se actualizar\xE1 en 15 a 20 minutos.",
+        publishingNotice: "Pidiendo la publicaci\xF3n del cat\xE1logo\u2026"
+      },
+      errors: {
+        CAT_VALIDATION_ERROR: "Revisa los datos: hay un campo vac\xEDo o con un formato no v\xE1lido.",
+        CAT_CONFLICT: "Ese identificador ya existe. Elige otro.",
+        CAT_NOT_FOUND: "Ese registro ya no existe. Recarga la p\xE1gina.",
+        CAT_FORBIDDEN: "Tu cuenta no tiene permiso para el cat\xE1logo.",
+        CAT_PUBLISH_UNAVAILABLE: "La publicaci\xF3n todav\xEDa no est\xE1 configurada en el servidor.",
+        CAT_PUBLISH_FAILED: "GitHub no acept\xF3 la publicaci\xF3n. Int\xE9ntalo de nuevo en unos minutos.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo.",
+        CAT_REFERENCE_INVALID: "La disciplina, la clase de env\xEDo, la marca, una propiedad o una foto no existen o est\xE1n retiradas.",
+        MEDIA_UNSAFE_TYPE: "Ese tipo de imagen no se acepta. Usa una foto JPG, PNG o WebP.",
+        MEDIA_SIZE_EXCEEDED: "La foto pesa m\xE1s de 2 MB. Elige un tama\xF1o menor.",
+        MEDIA_DIMENSIONS_INVALID: "Las dimensiones de la foto no son v\xE1lidas."
+      },
+      exampleLabel: "Ejemplo",
+      center: {
+        brands: {
+          name: "Marcas",
+          description: "Las marcas de tus productos: nombre y sitio web.",
+          crumb: "Marcas"
+        },
+        facets: {
+          name: "Propiedades de producto",
+          description: "Grupos y valores para filtrar: talla, color y m\xE1s.",
+          crumb: "Propiedades"
+        },
+        products: {
+          name: "Cat\xE1logo de productos",
+          description: "Crea y edita productos: fotos, inventario y precio.",
+          crumb: "Cat\xE1logo"
+        },
+        publish: {
+          name: "Publicar cambios",
+          description: "Actualiza la tienda con lo que guardaste.",
+          crumb: "Publicar"
+        }
+      },
+      bilingual: {
+        name: "Nombre",
+        description: "Descripci\xF3n",
+        englishRequired: "Ingl\xE9s (obligatorio)",
+        englishOptional: "Ingl\xE9s (opcional)"
+      },
+      dismiss: "Cerrar aviso"
+    },
+    users: {
+      tabs: {
+        label: "Secciones de usuarios y roles",
+        staff: "Personal",
+        roles: "Roles",
+        matrix: "Permisos"
+      },
+      loading: "Cargando\u2026",
+      caption: "Personal de la tienda",
+      name: "Nombre",
+      email: "Correo",
+      roles: "Roles",
+      status: "Estado",
+      twoStep: "Verificaci\xF3n en dos pasos",
+      actions: "Acciones",
+      active: "Activa",
+      inactive: "Desactivada",
+      twoStepOn: "Activada",
+      twoStepOff: "Sin activar",
+      protected: "Protegida: nadie puede cambiarla",
+      deactivate: "Desactivar",
+      activate: "Activar",
+      changeRoles: "Cambiar roles",
+      saveRoles: "Guardar roles",
+      cancel: "Cancelar",
+      rolesLegend: "Roles de {name}",
+      new: "Invitar a una persona al personal",
+      explain: "Le enviaremos una invitaci\xF3n que dura 24 horas para que elija su contrase\xF1a y active su verificaci\xF3n en dos pasos. Si caduca, usa \xABReenviar invitaci\xF3n\xBB en su fila. Si ya tiene cuenta de cliente, conserva sus pedidos.",
+      rolesField: "Roles",
+      noRoles: "Elige al menos un rol.",
+      invite: "Enviar invitaci\xF3n",
+      inviting: "Enviando\u2026",
+      invited: "Listo. Invitamos a {name} ({email}) con los roles: {roles}. El enlace dura 24 horas.",
+      invitingTo: "Enviando la invitaci\xF3n a {email}\u2026",
+      saving: "Guardando los cambios de {name}\u2026",
+      activated: "Listo. Activamos la cuenta de {name}.",
+      deactivated: "Listo. Desactivamos la cuenta de {name}; ya no puede entrar al panel.",
+      rolesSaved: "Listo. {name} ahora tiene los roles: {roles}.",
+      resend: "Reenviar invitaci\xF3n",
+      resending: "Reenviando la invitaci\xF3n a {name} ({email})\u2026",
+      resent: "Listo. Enviamos una invitaci\xF3n nueva a {name} ({email}). Dura 24 horas y el enlace anterior ya no sirve.",
+      dismiss: "Cerrar aviso",
+      errors: {
+        ACTOR_UNAUTHORIZED: "Solo el due\xF1o y los administradores pueden gestionar al personal.",
+        TARGET_ROLE_FORBIDDEN: "Ese rol no se puede asignar desde aqu\xED.",
+        ADMIN_CANNOT_ELEVATE_ADMIN: "Un administrador no puede crear ni cambiar a otros administradores.",
+        OWNER_IMMUTABLE: "La cuenta del due\xF1o no se puede cambiar.",
+        VALIDATION_OR_2FA_FAILED: "Revisa los datos y que tu verificaci\xF3n en dos pasos est\xE9 activa.",
+        USER_NOT_FOUND: "Esa cuenta ya no es del personal. Recarga la p\xE1gina.",
+        ROLE_NOT_FOUND: "Ese rol ya no existe o est\xE1 desactivado. Recarga la p\xE1gina.",
+        STAFF_ALREADY_EXISTS: "Esa persona ya es parte del personal. Si no le lleg\xF3 la invitaci\xF3n o caduc\xF3, usa \xABReenviar invitaci\xF3n\xBB en su fila.",
+        STAFF_NOT_ELIGIBLE: "Esa cuenta no es del personal; no se le puede reenviar la invitaci\xF3n.",
+        STAFF_INACTIVE: "Esa cuenta est\xE1 desactivada. Act\xEDvala antes de reenviar la invitaci\xF3n.",
+        STAFF_ALREADY_ONBOARDED: "Esa persona ya termin\xF3 de unirse y tiene su verificaci\xF3n en dos pasos activa. Si olvid\xF3 su contrase\xF1a, puede usar \xAB\xBFOlvidaste tu contrase\xF1a?\xBB al entrar.",
+        INVALID_REQUEST: "Revisa el nombre, el correo y los roles.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo.",
+        OWNER_ONLY_FORBIDDEN: "Solo el due\xF1o puede crear y editar roles.",
+        SYSTEM_ROLE_PROTECTED: "Los roles del sistema (due\xF1o y cliente) no se pueden editar.",
+        ADMIN_SCOPE_FORBIDDEN: "Como administrador solo puedes gestionar roles de apoyo asignables; no puedes tocar el rol de Due\xF1o, Administrador ni roles reservados.",
+        PERMISSION_ESCALATION_FORBIDDEN: "No puedes otorgar permisos que tu cuenta no posee ni permisos de administraci\xF3n de usuarios o roles.",
+        ROLE_ALREADY_EXISTS: "Ya existe un rol con ese identificador.",
+        ROLE_ID_RESERVED: "Ese identificador pertenece al sistema; elige otro.",
+        MATRIX_INVARIANT_VIOLATED: "La matriz rompe una regla de los permisos: revisa los cambios.",
+        ROLE_INVARIANT_VIOLATED: "El rol de administrador no se puede cambiar de esa manera."
+      },
+      exampleLabel: "Ejemplo",
+      fields: {
+        name: {
+          description: "C\xF3mo quieres ver a la persona en la lista del personal.",
+          example: "Ana L\xF3pez"
+        },
+        email: {
+          description: "El correo al que llegar\xE1 la invitaci\xF3n para que elija su contrase\xF1a.",
+          example: "ana@ejemplo.com"
+        }
+      },
+      rolesTab: {
+        caption: "Roles de la tienda",
+        name: "Nombre",
+        slug: "Identificador",
+        description: "Para qu\xE9 sirve",
+        state: "Estado",
+        givenBy: "Qui\xE9n lo asigna",
+        permissions: "Permisos",
+        actions: "Acciones",
+        active: "Activo",
+        inactive: "Desactivado",
+        system: "Del sistema: no se edita",
+        ownerOnly: "Solo el due\xF1o",
+        adminToo: "El due\xF1o y los administradores",
+        deactivate: "Desactivar",
+        activate: "Activar",
+        allowAdmin: "Permitir a los administradores",
+        denyAdmin: "Solo el due\xF1o",
+        saving: "Guardando el rol {name}\u2026",
+        saved: "Listo. Guardamos el rol {name}.",
+        created: "Listo. Creamos el rol {name}.",
+        new: "Crear un rol de apoyo",
+        explain: "Un rol agrupa permisos. Parte de una plantilla o elige los permisos en la pesta\xF1a Permisos despu\xE9s de crearlo.",
+        templates: "Plantillas r\xE1pidas",
+        fieldSlug: "Identificador",
+        slugHelp: "Min\xFAsculas, n\xFAmeros y guion bajo; de 3 a 31 caracteres; empieza con letra.",
+        slugExample: "bodeguero",
+        fieldName: "Nombre",
+        nameHelp: "C\xF3mo quieres ver el rol en las listas.",
+        nameExample: "Bodeguero",
+        fieldDescription: "Para qu\xE9 sirve",
+        descriptionHelp: "Una frase sobre lo que hace quien tiene el rol. Es opcional.",
+        descriptionExample: "Prepara pedidos en la bodega.",
+        assignable: "Los administradores pueden asignarlo",
+        create: "Crear rol",
+        creating: "Creando\u2026",
+        readOnly: "Solo el due\xF1o crea y edita roles. Aqu\xED puedes consultarlos.",
+        adminIntro: "Como administrador puedes crear y editar roles de apoyo usando \xFAnicamente permisos que tu propia cuenta posee (sin tocar Due\xF1o, Administrador ni permisos de gesti\xF3n de usuarios o roles).",
+        assignableFixed: "Siempre asignable por administradores",
+        templateList: {
+          customer_care: {
+            name: "Atenci\xF3n al cliente",
+            description: "Consulta pedidos y prepara devoluciones."
+          },
+          warehouse: {
+            name: "Bodeguero",
+            description: "Prepara, env\xEDa y entrega pedidos."
+          },
+          accountant: {
+            name: "Contador",
+            description: "Consulta pedidos y la bit\xE1cora de auditor\xEDa."
+          }
+        },
+        search: {
+          label: "Buscar roles",
+          placeholder: "Nombre, clave, descripci\xF3n o estado",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay roles con esas palabras."
+        }
+      },
+      matrixTab: {
+        caption: "Matriz de permisos por rol",
+        permission: "Permiso",
+        readOnly: "Solo el due\xF1o edita la matriz. Aqu\xED puedes consultarla.",
+        adminScopeNote: "Solo puedes editar columnas de roles de apoyo asignables cuyos permisos est\xE9n dentro de los que tu cuenta posee.",
+        save: "Guardar cambios",
+        saving: "Guardando\u2026",
+        reset: "Descartar cambios",
+        noChanges: "No hay cambios que guardar.",
+        summaryTitle: "Confirma los cambios",
+        summaryIntro: "Estos cambios se aplican al momento a todas las personas con cada rol.",
+        added: "Se agrega",
+        removed: "Se quita",
+        confirm: "Confirmar y guardar",
+        back: "Volver",
+        saved: "Matriz guardada.",
+        modules: {
+          account: "Cuenta",
+          audit: "Auditor\xEDa",
+          campaigns: "Campa\xF1as de correo",
+          catalog: "Cat\xE1logo",
+          crm: "Clientes (CRM)",
+          inventory: "Inventario",
+          invoices: "Facturaci\xF3n",
+          orders: "Pedidos",
+          pos: "Punto de venta",
+          pricing: "Precios y promociones",
+          returns: "Devoluciones",
+          roles: "Roles",
+          sellers: "Personal",
+          shipping: "Env\xEDos",
+          users: "Usuarios"
+        },
+        names: {
+          "account:self": "Ver y editar su propia cuenta",
+          "audit:read": "Consultar la bit\xE1cora de auditor\xEDa",
+          "campaigns:read": "Consultar campa\xF1as de correo y estado SPF/DKIM/DMARC",
+          "campaigns:write": "Crear, lanzar y cancelar campa\xF1as de correo",
+          "catalog:write": "Crear y editar productos y cat\xE1logo",
+          "crm:read": "Consultar clientes, m\xE9tricas, notas y etiquetas",
+          "crm:write": "Agregar notas y administrar etiquetas de clientes",
+          "inventory:read": "Consultar existencias e historial de inventario",
+          "inventory:write": "Registrar movimientos de inventario",
+          "invoices:read": "Consultar solicitudes de factura y descargarlas",
+          "invoices:request": "Pedir factura por quien compr\xF3 sin cuenta",
+          "invoices:upload": "Cargar, rechazar y anular facturas",
+          "orders:manage": "Preparar, enviar y entregar pedidos",
+          "orders:read": "Consultar pedidos",
+          "pos:sell": "Cobrar en el mostrador",
+          "pos:shift": "Abrir, mover y cerrar su turno de caja",
+          "pos:supervisor": "Supervisar caja: turnos ajenos y descuadres",
+          "pricing:read": "Consultar ofertas con vigencia y cupones",
+          "pricing:write": "Crear, editar y retirar ofertas y cupones",
+          "returns:confirm": "Confirmar y ejecutar reembolsos",
+          "returns:prepare": "Preparar el reembolso de una devoluci\xF3n",
+          "returns:view": "Ver el tablero de devoluciones",
+          "roles:manage": "Crear y editar roles y la matriz",
+          "sellers:manage": "Invitar y gestionar al personal",
+          "shipping:manage": "Editar tarifas y env\xEDo gratis",
+          "users:manage": "Administrar cuentas de usuarios"
+        },
+        search: {
+          label: "Buscar permisos",
+          placeholder: "Permiso o \xE1rea",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay permisos con esas palabras."
+        }
+      },
+      recovery: {
+        tab: "Recuperar 2FA",
+        title: "Recuperaci\xF3n de segundo factor de cliente",
+        description: "Solo el Due\xF1o puede desactivar el segundo factor de un cliente que haya perdido el acceso a su autenticador y a sus c\xF3digos de respaldo. Esta acci\xF3n cerrar\xE1 todas sus sesiones activas.",
+        fields: {
+          email: "Correo electr\xF3nico del cliente",
+          reason: "Motivo de la recuperaci\xF3n",
+          reasonHelp: "M\xEDnimo 10 caracteres. No incluyas correos, tel\xE9fonos ni datos de tarjetas.",
+          ownerCode: "C\xF3digo de tu autenticador (Due\xF1o)",
+          emailHelp: "El correo con el que el cliente entra a su cuenta, escrito completo.",
+          emailExample: "cliente@ejemplo.com",
+          reasonExample: "Perdi\xF3 el tel\xE9fono y sus c\xF3digos de respaldo",
+          ownerCodeHelp: "Los 6 d\xEDgitos que muestra ahora tu aplicaci\xF3n de autenticaci\xF3n.",
+          ownerCodeExample: "123456"
+        },
+        submit: "Desactivar 2FA del cliente",
+        submitting: "Desactivando segundo factor...",
+        confirm: {
+          title: "\xBFDesactivar el segundo factor de esta cuenta?",
+          message: "Esta acci\xF3n es irreversible: se eliminar\xE1 el segundo factor del cliente, se cerrar\xE1n todas sus sesiones abiertas en cualquier dispositivo y se le notificar\xE1 por correo.",
+          accept: "S\xED, desactivar 2FA",
+          cancel: "Cancelar"
+        },
+        errors: {
+          INVALID_OWNER_STEPUP_OR_REASON: "El c\xF3digo de tu autenticador o el motivo no es v\xE1lido.",
+          USER_NOT_FOUND: "No existe una cuenta registrada con ese correo.",
+          STAFF_2FA_CANNOT_BE_RECOVERED: "El segundo factor de cuentas del personal no puede recuperarse por esta v\xEDa.",
+          TOTP_NOT_ENABLED: "Esta cuenta no tiene segundo factor activado.",
+          rateLimit: "Demasiados intentos. Espera un momento antes de volver a intentar.",
+          network: "Error de conexi\xF3n al procesar la solicitud. Comprueba tu conexi\xF3n o verifica si la acci\xF3n ya se aplic\xF3.",
+          generic: "Ocurri\xF3 un error al procesar la recuperaci\xF3n. Revisa los datos o tu sesi\xF3n."
+        },
+        success: "Listo. Desactivamos el segundo factor de {email} y cerramos todas sus sesiones.",
+        workingNotice: "Desactivando el segundo factor de {email}\u2026"
+      },
+      search: {
+        label: "Buscar cuentas",
+        placeholder: "Nombre, correo, rol o estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay cuentas con esas palabras."
+      }
+    },
+    exampleLabel: "Ejemplo",
+    fields: {
+      email: {
+        description: "El correo de tu cuenta. Ah\xED te enviamos los c\xF3digos y los avisos de tus pedidos.",
+        example: "ana@correo.com"
+      },
+      fullName: {
+        description: "Tu nombre y apellidos, como quieres que aparezcan en tus pedidos.",
+        example: "Ana P\xE9rez L\xF3pez"
+      },
+      code: {
+        description: "El c\xF3digo de 6 d\xEDgitos que recibiste. Con tu app de autenticaci\xF3n tambi\xE9n sirve uno de tus c\xF3digos de respaldo de 8 d\xEDgitos.",
+        example: "123456"
+      }
+    },
+    data: {
+      loading: "Cargando tus datos\u2026",
+      profile: {
+        title: "Tus datos",
+        intro: "Con estos datos te contactamos y enviamos tus pedidos. Sin nombre y tel\xE9fono no podemos despachar.",
+        email: "Correo electr\xF3nico",
+        emailNote: "Es el identificador de tu cuenta y no se puede cambiar.",
+        fullName: "Nombre completo",
+        phone: "Tel\xE9fono",
+        save: "Guardar datos",
+        saving: "Guardando\u2026",
+        saved: "Listo. Guardamos los datos de {name}.",
+        incomplete: "Falta tu tel\xE9fono: lo necesitamos para entregar tus pedidos.",
+        savingNotice: "Guardando los datos de {name}\u2026"
+      },
+      addresses: {
+        title: "Domicilios de entrega",
+        intro: "Guarda hasta {max} domicilios. El predeterminado es el c\xF3digo postal que ves arriba, junto al buscador.",
+        count: "{count} de {max} domicilios",
+        empty: "A\xFAn no tienes domicilios guardados.",
+        limit: "Ya tienes {max} domicilios. Elimina uno para agregar otro.",
+        new: "Agregar domicilio",
+        edit: "Editar",
+        complete: "Completar",
+        remove: "Eliminar",
+        makeDefault: "Hacer predeterminado",
+        default: "Predeterminado",
+        incomplete: "Falta completar este domicilio para usarlo en tus pedidos.",
+        unlabeled: "Domicilio",
+        saved: "Listo. El domicilio {label} qued\xF3 guardado.",
+        madeDefault: "Listo. {label} es ahora tu domicilio predeterminado.",
+        removed: "Listo. Eliminamos el domicilio {label}.",
+        confirm: {
+          title: "\xBFEliminar este domicilio?",
+          text: "Se borra de tu cuenta. Tus pedidos anteriores no cambian.",
+          yes: "S\xED, eliminar",
+          no: "Conservar"
+        },
+        savingNotice: "Guardando el domicilio {label}\u2026",
+        makingDefaultNotice: "Haciendo de {label} tu domicilio predeterminado\u2026",
+        removingNotice: "Eliminando el domicilio {label}\u2026"
+      },
+      form: {
+        titleNew: "Nuevo domicilio",
+        titleEdit: "Editar domicilio",
+        label: "Nombre del domicilio",
+        name: "Qui\xE9n recibe",
+        phone: "Tel\xE9fono de quien recibe",
+        street: "Calle",
+        exteriorNumber: "N\xFAmero exterior",
+        interiorNumber: "N\xFAmero interior (opcional)",
+        neighborhood: "Colonia",
+        municipality: "Municipio o alcald\xEDa",
+        postalCode: "C\xF3digo postal",
+        references: "Referencias para la entrega (opcional)",
+        state: "Estado",
+        stateUnknown: "Se llena con tu c\xF3digo postal",
+        isDefault: "Usar como mi domicilio predeterminado",
+        save: "Guardar domicilio",
+        saving: "Guardando\u2026",
+        cancel: "Cancelar"
+      },
+      fields: {
+        label: {
+          description: "Opcional. C\xF3mo quieres llamar a este domicilio.",
+          example: "Casa"
+        },
+        name: {
+          description: "Quien recibir\xE1 el pedido: nombre y apellidos.",
+          example: "Ana P\xE9rez L\xF3pez"
+        },
+        phone: {
+          description: "10 d\xEDgitos, sin espacios ni guiones.",
+          example: "9981234567"
+        },
+        street: {
+          description: "El nombre de la calle de entrega, sin el n\xFAmero.",
+          example: "Avenida Reforma"
+        },
+        exteriorNumber: {
+          description: "El n\xFAmero de la puerta o del edificio.",
+          example: "123"
+        },
+        interiorNumber: {
+          description: "Opcional. Departamento, piso o local, si lo hay.",
+          example: "4B"
+        },
+        neighborhood: {
+          description: "La colonia o el fraccionamiento.",
+          example: "Centro"
+        },
+        municipality: {
+          description: "El municipio o la alcald\xEDa donde est\xE1 la direcci\xF3n.",
+          example: "Benito Ju\xE1rez"
+        },
+        postalCode: {
+          description: "Los 5 d\xEDgitos del c\xF3digo postal. De \xE9l tomamos el estado.",
+          example: "98000"
+        },
+        references: {
+          description: "Opcional. Algo que ayude a encontrar el lugar: el color de la casa, entre qu\xE9 calles.",
+          example: "Port\xF3n negro, entre Hidalgo y Ju\xE1rez"
+        }
+      },
+      errors: {
+        fullName: "Escribe tu nombre completo.",
+        name: "Escribe el nombre completo de quien recibe.",
+        phone: "Escribe el tel\xE9fono a 10 d\xEDgitos.",
+        required: "Completa este campo.",
+        postalCode: "Escribe un c\xF3digo postal de 5 d\xEDgitos de M\xE9xico.",
+        INVALID_REQUEST: "Revisa tus datos e intenta de nuevo.",
+        INVALID_ADDRESS: "Revisa el domicilio: todos los campos obligatorios y un c\xF3digo postal de M\xE9xico.",
+        ADDRESS_NOT_FOUND: "Ese domicilio ya no existe.",
+        ADDRESS_LIMIT_REACHED: "Ya tienes 5 domicilios. Elimina uno para agregar otro.",
+        SERVICE_UNAVAILABLE: "No podemos guardar tus datos en este momento. Intenta m\xE1s tarde.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+        rate_limited: "Demasiados intentos. Espera un momento.",
+        offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+        timeout: "La solicitud tard\xF3 demasiado. Intenta de nuevo.",
+        server: "No pudimos completar la solicitud. Intenta de nuevo.",
+        invalid: "No pudimos completar la solicitud. Intenta de nuevo.",
+        unknown: "No pudimos completar la solicitud. Intenta de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    shipping: {
+      loading: "Cargando los env\xEDos\u2026",
+      intro: "Aqu\xED defines cu\xE1nto cuesta el env\xEDo a cada estado de M\xE9xico y desde qu\xE9 monto es gratis. Los cambios se aplican al instante en el carrito y en el pago.",
+      strategyTitle: "C\xF3mo se cobra el env\xEDo",
+      strategyActive: "Estrategia activa: {name}.",
+      strategyNote: "Esta pantalla administra la tarifa por estado. Las otras estrategias todav\xEDa no se editan aqu\xED.",
+      freeTitle: "Env\xEDo gratis",
+      freeToggle: "Ofrecer env\xEDo gratis desde un monto de compra",
+      freeThreshold: "Monto m\xEDnimo de compra (MXN)",
+      freeDescription: "Desde este monto, con IVA incluido, el env\xEDo no se cobra. Si no quieres env\xEDo gratis, deja la casilla sin marcar.",
+      freeExample: "1500",
+      saveFree: "Guardar env\xEDo gratis",
+      ratesTitle: "Tarifa por estado",
+      ratesIntro: "Cada importe est\xE1 en pesos mexicanos con IVA incluido y se cobra una vez por compra. Pon 0 para que un estado tenga env\xEDo gratis siempre.",
+      caption: "Tarifa de env\xEDo de cada estado",
+      state: "Estado",
+      rate: "Tarifa (MXN)",
+      rateFor: "Tarifa de env\xEDo a {state}",
+      saveRates: "Guardar tarifas",
+      saving: "Guardando\u2026",
+      invalidAmount: "Revisa los importes: usa n\xFAmeros de 0 a 100,000 con hasta dos decimales.",
+      errors: {
+        SHIPPING_STRATEGY_UNAVAILABLE: "Esa estrategia no tiene tarifas activas.",
+        SHIPPING_ZONE_UNKNOWN: "Hay un estado que ya no existe. Recarga la p\xE1gina.",
+        PERMISSION_DENIED: "Tu cuenta no puede administrar los env\xEDos.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para administrar los env\xEDos.",
+        INVALID_REQUEST: "Revisa los importes.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      exampleLabel: "Ejemplo",
+      savedFreeOn: "Listo. El env\xEDo gratis qued\xF3 activo para compras desde {amount}.",
+      savedFreeOff: "Listo. El env\xEDo gratis qued\xF3 apagado; se cobra la tarifa de cada estado.",
+      savedRates: "Listo. Quedaron guardadas las tarifas de env\xEDo de los {count} estados.",
+      savingFree: "Guardando el env\xEDo gratis\u2026",
+      savingRates: "Guardando las tarifas de {count} estados\u2026",
+      dismiss: "Cerrar aviso",
+      search: {
+        label: "Buscar estados",
+        placeholder: "Nombre del estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay estados con esas palabras."
+      }
+    },
+    language: {
+      label: "Idioma de tus correos",
+      description: "El idioma en que te escribimos: c\xF3digos de acceso, avisos y las confirmaciones de tus pedidos. Lo puedes cambiar despu\xE9s en \xABMi informaci\xF3n\xBB.",
+      example: "Espa\xF1ol",
+      options: {
+        "es-MX": "Espa\xF1ol",
+        en: "English"
+      }
+    },
+    fulfillment: {
+      title: "Cumplimiento del pedido",
+      intro: "Registra c\xF3mo va el pedido. Al empezar a prepararlo o al enviarlo, la persona que compr\xF3 recibe un correo.",
+      prepare: "Empezar a preparar",
+      ship: "Registrar el env\xEDo",
+      deliver: "Marcar como entregado",
+      working: "Guardando\u2026",
+      done: "Listo. El pedido {number} qued\xF3 \xAB{status}\xBB.",
+      noActions: "Este pedido no admite m\xE1s acciones.",
+      shipTitle: "Datos del env\xEDo",
+      carrier: "Transportista",
+      trackingNumber: "Gu\xEDa de rastreo",
+      trackingUrl: "Enlace de rastreo (opcional)",
+      exampleLabel: "Ejemplo",
+      fields: {
+        carrier: {
+          description: "La paqueter\xEDa que lleva el pedido.",
+          example: "DHL"
+        },
+        trackingNumber: {
+          description: "El n\xFAmero de gu\xEDa que te dio la paqueter\xEDa, tal como aparece en la etiqueta.",
+          example: "1234567890"
+        },
+        trackingUrl: {
+          description: "La direcci\xF3n donde la paqueter\xEDa deja seguir el env\xEDo. Debe empezar con https://. Si no la tienes, d\xE9jala vac\xEDa.",
+          example: "https://www.dhl.com/mx-es/home/rastreo.html"
+        }
+      },
+      errors: {
+        ORDER_STATUS_CONFLICT: "El pedido ya no est\xE1 en un estado que permita esa acci\xF3n. Recarga la p\xE1gina.",
+        ORDER_NOT_FOUND: "No encontramos ese pedido.",
+        ORDER_PAYLOAD_INVALID: "Revisa el transportista, la gu\xEDa y el enlace: el transportista y la gu\xEDa son obligatorios y el enlace debe empezar con https://.",
+        PERMISSION_DENIED: "Tu cuenta no puede operar pedidos.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para operar pedidos.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo.",
+        INSUFFICIENT_STOCK: "No hay existencia disponible suficiente para aprobar este pedido como pagado. Revisa el inventario o usa el bot\xF3n \xABPreparar reembolso\xBB.",
+        REVIEW_REFUND_ALREADY_PREPARED: "Este pedido ya tiene un reembolso preparado pendiente de confirmaci\xF3n en Devoluciones."
+      },
+      review: {
+        title: "Resolver revisi\xF3n",
+        intro: "Este pedido recibi\xF3 un pago tard\xEDo o una alerta y requiere decisi\xF3n manual. Puedes aprobarlo como pagado (descuenta inventario y confirma al comprador) o preparar su reembolso para que un segundo operador lo confirme con doble firma.",
+        noteLabel: "Nota operativa",
+        noteField: {
+          description: "Explica brevemente el motivo de la decisi\xF3n para la bit\xE1cora (entre 5 y 300 caracteres, sin datos personales).",
+          example: "Pago confirmado en Stripe y existencia verificada en bodega"
+        },
+        approvePaid: "Aprobar como pagado",
+        prepareRefund: "Preparar reembolso",
+        donePaid: "Listo. El pedido {number} qued\xF3 \xABPagado\xBB, se descont\xF3 el inventario y se avis\xF3 al comprador.",
+        doneRefundPrepared: "Listo. El reembolso del pedido {number} qued\xF3 preparado en Devoluciones (#{id}) para que un segundo operador lo confirme y ejecute.",
+        saving: "Guardando la decisi\xF3n sobre el pedido {number}\u2026"
+      },
+      saving: "Guardando el pedido {number}\u2026",
+      dismiss: "Cerrar aviso"
+    },
+    adminHub: {
+      title: "Administraci\xF3n",
+      intro: "Desde aqu\xED administras la tienda. Ves solo lo que tu cuenta puede abrir.",
+      open: "Abrir",
+      cards: {
+        orders: {
+          name: "Pedidos",
+          description: "Revisa todos los pedidos de la tienda: su estado y su pago."
+        },
+        products: {
+          name: "Productos",
+          description: "Productos, marcas, propiedades y publicaci\xF3n del cat\xE1logo."
+        },
+        shipping: {
+          name: "Env\xEDos",
+          description: "Cu\xE1nto cuesta el env\xEDo a cada estado y desde qu\xE9 monto es gratis."
+        },
+        users: {
+          name: "Usuarios, roles y permisos",
+          description: "Invita al personal, asigna sus roles y activa o desactiva cuentas. El due\xF1o tambi\xE9n edita los roles."
+        },
+        returns: {
+          name: "Devoluciones",
+          description: "Las solicitudes de devoluci\xF3n: prepara el reembolso y que otra persona lo confirme."
+        },
+        pos: {
+          name: "Punto de venta",
+          description: "Abre la caja, cobra en el mostrador y ci\xE9rrala."
+        },
+        invoices: {
+          name: "Facturaci\xF3n",
+          description: "Solicitudes de factura: subir PDF y XML, rechazar o anular."
+        },
+        inventory: {
+          name: "Inventario y Kardex",
+          description: "Existencias por producto, entradas, mermas, ajustes e historial inmutable de movimientos."
+        },
+        pricing: {
+          name: "Precios y promociones",
+          description: "Ofertas con vigencia por producto y cupones de descuento."
+        },
+        crm: {
+          name: "Clientes (CRM)",
+          description: "Consulta la ficha 360\xB0, m\xE9tricas de compra, notas de equipo y etiquetas de segmentaci\xF3n."
+        },
+        campaigns: {
+          name: "Campa\xF1as de correo",
+          description: "Crea y env\xEDa campa\xF1as a clientes con consentimiento vigente y revisa SPF/DKIM/DMARC."
+        },
+        reviews: {
+          name: "Rese\xF1as",
+          description: "Modera las rese\xF1as de compra verificada: aprueba, rechaza con motivo, oculta o restaura."
+        },
+        retention: {
+          name: "Retenci\xF3n de pedidos",
+          description: "Solo el Due\xF1o: pedidos que cumplieron su plazo legal, retenci\xF3n legal y supresi\xF3n definitiva."
+        },
+        mailTemplates: {
+          name: "Correos de la tienda",
+          description: "Vista previa de cada correo que env\xEDa la tienda, en espa\xF1ol e ingl\xE9s, y cu\xE1les se pueden editar."
+        },
+        operations: {
+          name: "Operaci\xF3n de la tienda",
+          description: "Due\xF1o y administradores: el modo de pagos, su cambio, su historial y el modo mantenimiento."
+        }
+      }
+    },
+    returns: {
+      refundMethod: "C\xF3mo se reembolsa",
+      refundMethodChoose: "Elige una opci\xF3n",
+      refundCash: "En efectivo, de la caja abierta",
+      refundTerminal: "En la terminal Banorte",
+      counterTitle: "Devoluci\xF3n de mostrador",
+      counterOrder: "N\xFAmero de pedido del comprobante",
+      counterSku: "Clave del producto",
+      counterUnits: "Piezas que devuelve",
+      counterSubmit: "Crear solicitud",
+      counterDone: "Listo. Qued\xF3 creada la solicitud de devoluci\xF3n del pedido {number}; ahora prep\xE1rala y que otra persona la confirme.",
+      counterInvalid: "Revisa las piezas y elige el motivo.",
+      title: "Solicitudes de devoluci\xF3n",
+      loading: "Cargando las devoluciones\u2026",
+      intro: "Aqu\xED ves las solicitudes de devoluci\xF3n de quienes compraron. Una persona prepara el reembolso (el monto y si las piezas vuelven al inventario) y otra distinta lo confirma: as\xED dos personas revisan cada reembolso.",
+      filterLabel: "Mostrar",
+      filterAll: "Todas las etapas",
+      stages: {
+        REQUESTED: "Solicitada",
+        PREPARED: "Preparada",
+        REFUNDING: "Reembolsando",
+        REFUNDED: "Reembolsada"
+      },
+      empty: "No hay solicitudes con este filtro.",
+      order: "Pedido {number}",
+      requestedAt: "Solicitada el {date}",
+      reasonLabel: "Motivo",
+      reasons: {
+        DEFECT: "El producto lleg\xF3 defectuoso",
+        NOT_AS_DESCRIBED: "No es como se describ\xEDa",
+        CHANGED_MIND: "Cambi\xF3 de opini\xF3n",
+        LATE_PAYMENT: "Pago tard\xEDo en revisi\xF3n"
+      },
+      commentLabel: "Comentario de quien compr\xF3",
+      linesLabel: "Partidas",
+      line: "{sku} \xD7 {quantity}",
+      refundLine: "Reembolso preparado: {amount}",
+      suggestedNetLine: "Neto pagado sugerido (con descuento prorrateado): {amount}",
+      restockYes: "Las piezas vuelven al inventario.",
+      restockNo: "Las piezas no vuelven al inventario.",
+      prepare: "Preparar reembolso",
+      confirm: "Confirmar reembolso",
+      retry: "Reintentar reembolso",
+      cancel: "Cancelar",
+      working: "Guardando\u2026",
+      prepareTitle: "Preparar el reembolso del pedido {number}",
+      confirmTitle: "Confirmar el reembolso del pedido {number}",
+      confirmSummary: "Se reembolsar\xE1n {amount}. Esta acci\xF3n mueve dinero y no se puede deshacer.",
+      retryNote: "La \xFAltima vez el procesador no confirm\xF3 el reembolso. Al reintentar se usa la misma referencia, as\xED que el dinero no se devuelve dos veces.",
+      amount: "Monto a reembolsar (MXN)",
+      restock: "Devolver las piezas al inventario",
+      manualReference: "Referencia del reembolso hecho en Mercado Pago",
+      manualNote: "Si el pedido se pag\xF3 con Mercado Pago, el reembolso se hace a mano all\xE1 y aqu\xED escribes su referencia. Con Stripe d\xE9jala vac\xEDa.",
+      fields: {
+        refundMethod: {
+          description: "En efectivo sale de la caja; en la terminal se hace la reversa y se copia el folio.",
+          example: "En efectivo"
+        },
+        counterOrder: {
+          description: "Como aparece en el comprobante.",
+          example: "YEK-2026-7F3K9QX2"
+        },
+        counterSku: {
+          description: "La clave que aparece en el comprobante.",
+          example: "PACK-30"
+        },
+        counterUnits: {
+          description: "Cu\xE1ntas piezas devuelve.",
+          example: "1"
+        },
+        counterReason: {
+          description: "Lo que dice la persona que devuelve.",
+          example: "El producto lleg\xF3 defectuoso"
+        },
+        filter: {
+          description: "Elige una etapa para ver solo esas solicitudes, o todas.",
+          example: "Preparada"
+        },
+        amount: {
+          description: "Pesos con hasta dos decimales. No puede pasar de lo pagado menos lo ya reembolsado.",
+          example: "485.00"
+        },
+        manualReference: {
+          description: "El folio que te dio Mercado Pago al devolver el dinero. Con Stripe se deja vac\xEDo.",
+          example: "MP-123456789"
+        }
+      },
+      exampleLabel: "Ejemplo",
+      invalidAmount: "Escribe un monto en pesos mayor que 0, con hasta dos decimales.",
+      preparedDone: "Listo. El reembolso de {amount} del pedido {number} qued\xF3 preparado; otra persona debe confirmarlo.",
+      confirmedDone: "Listo. El pedido {number} qued\xF3 reembolsado por {amount}.",
+      errors: {
+        REFUND_METHOD_REQUIRED: "Elige c\xF3mo se reembolsa esta venta de mostrador.",
+        POS_SHIFT_CLOSED_REJECT: "Abre un turno de caja antes de dar efectivo.",
+        INSUFFICIENT_DRAWER_CASH_REJECT: "La caja no tiene tanto efectivo.",
+        DUAL_CONTROL_VIOLATION_REJECT: "Otra persona debe confirmar lo que t\xFA preparaste.",
+        UNAUTHORIZED_CONFIRMER_REJECT: "Tu cuenta no puede confirmar reembolsos.",
+        PERMISSION_DENIED: "Tu cuenta no puede hacer esta acci\xF3n.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para administrar las devoluciones.",
+        RETURN_NOT_FOUND: "Esa solicitud ya no existe. Recarga la p\xE1gina.",
+        RETURN_STATUS_CONFLICT: "La solicitud ya no est\xE1 en la etapa que permite esa acci\xF3n. Recarga la p\xE1gina.",
+        RETURN_NOT_PREPARED_REJECT: "Primero hay que preparar el reembolso. Recarga la p\xE1gina.",
+        RETURN_PAYLOAD_INVALID: "Revisa los datos que escribiste.",
+        INVALID_REFUND_AMOUNT_REJECT: "El monto pasa de lo pagado menos lo ya reembolsado. Escribe uno menor.",
+        MANUAL_REFERENCE_REQUIRED: "Este pedido se pag\xF3 con Mercado Pago: escribe la referencia del reembolso que hiciste all\xE1.",
+        REFUND_PROCESSOR_UNAVAILABLE: "El procesador de pagos no est\xE1 disponible. Avisa a quien administra el sistema.",
+        REFUND_PROCESSOR_ERROR: "El procesador de pagos no respondi\xF3 o no acept\xF3 el reembolso. Puedes reintentar en unos minutos.",
+        IDEMP_KEY_MISSING: "Algo fall\xF3 al enviar la acci\xF3n. Int\xE9ntalo de nuevo.",
+        IDEMP_KEY_INVALID: "Algo fall\xF3 al enviar la acci\xF3n. Int\xE9ntalo de nuevo.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        STORE_MAINTENANCE: "La tienda est\xE1 en mantenimiento: por ahora no se puede registrar una devoluci\xF3n de mostrador. Int\xE9ntalo cuando termine.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      preparing: "Preparando el reembolso del pedido {number}\u2026",
+      confirming: "Confirmando el reembolso del pedido {number}\u2026",
+      counterCreating: "Creando la solicitud de devoluci\xF3n del pedido {number}\u2026",
+      dismiss: "Cerrar aviso"
+    },
+    returnRequest: {
+      open: "Solicitar devoluci\xF3n",
+      title: "Solicitar una devoluci\xF3n",
+      intro: "Elige las piezas que quieres devolver, cu\xE1ntas de cada una y por qu\xE9. Revisamos tu solicitud y, si procede, te devolvemos el dinero.",
+      window: "Tienes 60 d\xEDas naturales desde la entrega para pedirla; en este pedido, hasta el {date}.",
+      unitsFor: "Piezas de {sku} que devuelves (hasta {max})",
+      reasonLabel: "Motivo",
+      reasonPlaceholder: "Elige un motivo",
+      reasons: {
+        DEFECT: "El producto lleg\xF3 defectuoso",
+        NOT_AS_DESCRIBED: "No es como se describ\xEDa",
+        CHANGED_MIND: "Cambi\xE9 de opini\xF3n"
+      },
+      commentLabel: "Comentario (opcional)",
+      fields: {
+        units: {
+          description: "Escribe cu\xE1ntas piezas devuelves, de 0 a {max}. Deja 0 en lo que te quedas.",
+          example: "1"
+        },
+        reason: {
+          description: "Elige la raz\xF3n principal de la devoluci\xF3n.",
+          example: "El producto lleg\xF3 defectuoso"
+        },
+        comment: {
+          description: "Cu\xE9ntanos qu\xE9 pas\xF3, en m\xE1ximo 500 caracteres.",
+          example: "La cremallera lleg\xF3 rota."
+        }
+      },
+      submit: "Enviar solicitud",
+      sending: "Enviando\u2026",
+      cancel: "Cancelar",
+      sent: "Listo. Recibimos tu solicitud de devoluci\xF3n del pedido {number}. Te escribiremos por correo cuando el reembolso est\xE9 hecho.",
+      chooseOne: "Elige al menos una pieza para devolver.",
+      chooseReason: "Elige el motivo de la devoluci\xF3n.",
+      invalidQuantity: "Revisa las piezas: usa n\xFAmeros enteros de 0 hasta lo que compraste y a\xFAn no has devuelto.",
+      errors: {
+        ORDER_NOT_DELIVERED_REJECT: "Este pedido todav\xEDa no est\xE1 entregado, as\xED que a\xFAn no se puede devolver.",
+        WINDOW_EXPIRED_REJECT: "Ya pasaron los 60 d\xEDas naturales para devolver este pedido.",
+        PRODUCT_NON_RETURNABLE_REJECT: "Alguno de estos productos es de venta final y no admite devoluci\xF3n.",
+        INVALID_QUANTITY_REJECT: "Pediste m\xE1s piezas de las que quedan por devolver.",
+        RETURN_PAYLOAD_INVALID: "Revisa los datos de la solicitud.",
+        ORDER_NOT_FOUND: "No encontramos este pedido.",
+        DATA_DOMAIN_FORBIDDEN: "No encontramos este pedido.",
+        IDEMP_KEY_MISSING: "Algo fall\xF3 al enviar la solicitud. Int\xE9ntalo de nuevo.",
+        IDEMP_KEY_INVALID: "Algo fall\xF3 al enviar la solicitud. Int\xE9ntalo de nuevo.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      sendingNotice: "Enviando tu solicitud de devoluci\xF3n del pedido {number}\u2026",
+      dismiss: "Cerrar aviso"
+    },
+    pos: {
+      title: "Punto de venta",
+      loading: "Cargando la caja\u2026",
+      maintenanceNotice: "La tienda est\xE1 en mantenimiento hasta las {time}. Mientras tanto no se puede vender ni devolver en mostrador; el turno, los movimientos de caja y el cierre siguen funcionando.",
+      exampleLabel: "Ejemplo",
+      openTitle: "Abrir la caja",
+      openingCash: "Fondo inicial (MXN)",
+      open: "Abrir turno",
+      shiftOpen: "Turno abierto con un fondo de {amount}.",
+      invalidAmount: "Escribe un monto en pesos con hasta dos decimales.",
+      invalidMovement: "Escribe un monto mayor que 0 y el motivo.",
+      movementsTitle: "Entradas y retiros de efectivo",
+      movementType: "Tipo",
+      movementOut: "Retiro",
+      movementIn: "Entrada",
+      movementAmount: "Monto (MXN)",
+      movementReason: "Motivo",
+      recordMovement: "Registrar movimiento",
+      moved: "Listo. Qued\xF3 registrado el movimiento \xAB{type}\xBB de {amount}: {reason}.",
+      closeTitle: "Cerrar el turno",
+      closeIntro: "Cuenta el efectivo de la caja y escribe el total: el sistema compara despu\xE9s. Una diferencia pide una nota de al menos 10 letras, y si pasa de $100 la cierra un supervisor.",
+      counted: "Efectivo contado (MXN)",
+      notes: "Nota de la diferencia (si la hay)",
+      close: "Cerrar turno",
+      closed: "Listo. El turno qued\xF3 cerrado. Se esperaban {expected}; diferencia: {difference}.",
+      saleTitle: "Nueva venta",
+      searchTitle: "Buscar producto",
+      search: "Clave o nombre",
+      searchButton: "Buscar",
+      available: "disponibles: {n}",
+      add: "Agregar",
+      remove: "Quitar",
+      chargeTitle: "Cobrar",
+      total: "Total",
+      method: "Forma de pago",
+      cash: "Efectivo",
+      card: "Tarjeta (terminal Banorte)",
+      tendered: "Recibido (MXN)",
+      change: "Cambio",
+      chargeOnTerminal: "Cobra {total} en la terminal Banorte y copia los datos del voucher. Nunca escribas el n\xFAmero completo de la tarjeta.",
+      authCode: "C\xF3digo de autorizaci\xF3n",
+      lastFour: "\xDAltimos 4 d\xEDgitos",
+      brand: "Marca de la tarjeta",
+      folio: "Folio del voucher",
+      email: "Correo para el comprobante (opcional)",
+      charge: "Registrar venta",
+      charging: "Registrando\u2026",
+      sold: "Listo. La venta {number} qued\xF3 registrada por {total}. Cambio: {change}.",
+      showReceipt: "Ver comprobante",
+      print: "Imprimir",
+      fields: {
+        openingCash: {
+          description: "El efectivo con el que empieza la caja.",
+          example: "500.00"
+        },
+        movementType: {
+          description: "Retiro saca efectivo de la caja; entrada lo agrega.",
+          example: "Retiro"
+        },
+        movementAmount: {
+          description: "Pesos con hasta dos decimales. Un retiro mayor de $2,000 lo autoriza un supervisor.",
+          example: "200.00"
+        },
+        movementReason: {
+          description: "Para qu\xE9 se mueve el efectivo.",
+          example: "Pago de paqueter\xEDa"
+        },
+        counted: {
+          description: "El total que contaste en la caja.",
+          example: "1850.00"
+        },
+        notes: {
+          description: "Explica la diferencia si lo contado no coincide.",
+          example: "Falt\xF3 cambio de una venta"
+        },
+        search: {
+          description: "Parte de la clave o del nombre. Vac\xEDo muestra todo.",
+          example: "mochila"
+        },
+        method: {
+          description: "C\xF3mo paga la persona.",
+          example: "Efectivo"
+        },
+        tendered: {
+          description: "Lo que te entrega la persona.",
+          example: "500.00"
+        },
+        authCode: {
+          description: "El c\xF3digo del voucher.",
+          example: "A1B2C3"
+        },
+        lastFour: {
+          description: "Solo los \xFAltimos cuatro d\xEDgitos.",
+          example: "4242"
+        },
+        brand: {
+          description: "Como dice el voucher.",
+          example: "Visa"
+        },
+        folio: {
+          description: "El folio del voucher.",
+          example: "000123"
+        },
+        email: {
+          description: "Solo si quiere recibir su comprobante.",
+          example: "ana@correo.com"
+        }
+      },
+      errors: {
+        POS_SHIFT_ALREADY_OPEN: "Ya hay un turno abierto. Recarga la p\xE1gina.",
+        PERMISSION_DENIED: "Tu cuenta no puede hacer esta acci\xF3n.",
+        SHIFT_NOT_OPEN_REJECT: "El turno ya no est\xE1 abierto. Recarga la p\xE1gina.",
+        MISSING_DIFF_JUSTIFICATION_REJECT: "Hay una diferencia: escribe una nota de al menos 10 letras.",
+        SUPERVISOR_REQUIRED_FOR_LARGE_DIFF: "La diferencia pasa de $100: debe cerrar un supervisor.",
+        INSUFFICIENT_DRAWER_CASH_REJECT: "La caja no tiene tanto efectivo.",
+        SUPERVISOR_PERMISSION_REQUIRED: "Un retiro mayor de $2,000 lo hace un supervisor.",
+        POS_PRODUCT_UNKNOWN: "Un producto ya no est\xE1 disponible. B\xFAscalo de nuevo.",
+        INSUFFICIENT_STOCK_REJECT: "No hay suficientes piezas.",
+        STOCK_RESERVED_ONLINE_REJECT: "Esas piezas est\xE1n apartadas por pedidos en l\xEDnea.",
+        POS_SHIFT_CLOSED_REJECT: "Abre un turno antes de vender.",
+        INVALID_POS_METHOD_REJECT: "Esa forma de pago no es del mostrador.",
+        INSUFFICIENT_TENDERED_REJECT: "El efectivo recibido no cubre el total.",
+        TERMINAL_AMOUNT_MISMATCH_REJECT: "El importe cobrado en la terminal no coincide con el total.",
+        INVALID_VOUCHER_DATA_REJECT: "Revisa los datos del voucher (4 d\xEDgitos, autorizaci\xF3n, marca y folio). Nunca el n\xFAmero completo.",
+        INVALID_REQUEST: "Revisa los datos que escribiste.",
+        SERVICE_UNAVAILABLE: "La venta no est\xE1 disponible ahora. Avisa a quien administra el sistema.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para usar la caja.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Revisa la venta antes de repetirla.",
+        invalid: "La respuesta del servidor no se pudo leer.",
+        STORE_MAINTENANCE: "La tienda est\xE1 en mantenimiento: por ahora no se puede vender en mostrador. El turno y la caja siguen funcionando.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso",
+      opening: "Abriendo el turno con {amount} en caja\u2026",
+      opened: "Listo. El turno qued\xF3 abierto con {amount} en caja.",
+      moving: "Registrando el movimiento de {amount}\u2026",
+      closing: "Cerrando el turno\u2026",
+      chargingNotice: "Cobrando {total}\u2026"
+    },
+    security: {
+      title: "Seguridad",
+      loading: "Cargando\u2026",
+      working: "Un momento\u2026",
+      cancel: "Cancelar",
+      unknownDevice: "Dispositivo sin nombre",
+      since: "Desde el {date}",
+      password: {
+        title: "Contrase\xF1a",
+        intro: "Al cambiarla cerraremos tus sesiones abiertas en otros lugares y olvidaremos los dispositivos recordados.",
+        current: "Contrase\xF1a actual",
+        showCurrent: "Mostrar la contrase\xF1a actual",
+        hideCurrent: "Ocultar la contrase\xF1a actual",
+        new: "Contrase\xF1a nueva",
+        repeat: "Repetir contrase\xF1a nueva",
+        submit: "Cambiar contrase\xF1a",
+        done: "Listo. La contrase\xF1a de {email} cambi\xF3; cerramos tus otras sesiones y olvidamos tus dispositivos recordados.",
+        workingNotice: "Cambiando la contrase\xF1a de {email}\u2026"
+      },
+      sessions: {
+        title: "Sesiones abiertas",
+        intro: "Los lugares donde tu cuenta est\xE1 abierta. Si no reconoces alguno, ci\xE9rralo y cambia tu contrase\xF1a.",
+        current: "Sesi\xF3n actual",
+        close: "Cerrar sesi\xF3n",
+        closed: "Listo. Cerramos la sesi\xF3n de {device}.",
+        closeOthers: "Cerrar todas las dem\xE1s",
+        closedOthers: "Listo. Cerramos todas tus otras sesiones; solo queda abierta esta.",
+        closingNotice: "Cerrando la sesi\xF3n de {device}\u2026",
+        closingOthersNotice: "Cerrando tus otras sesiones\u2026"
+      },
+      devices: {
+        title: "Dispositivos recordados",
+        intro: "En estos dispositivos no te pedimos el c\xF3digo al entrar.",
+        empty: "No hay dispositivos recordados.",
+        until: "Recordado hasta el {date}",
+        forget: "Olvidar",
+        forgotten: "Listo. Olvidamos {device}: ah\xED te pediremos el c\xF3digo al entrar.",
+        forgetAll: "Olvidar todos",
+        forgottenAll: "Listo. Olvidamos todos tus dispositivos recordados.",
+        forgettingNotice: "Olvidando {device}\u2026",
+        forgettingAllNotice: "Olvidando todos tus dispositivos recordados\u2026"
+      },
+      twoFactor: {
+        title: "Verificaci\xF3n en dos pasos",
+        on: "Est\xE1 activada.",
+        off: "Est\xE1 desactivada.",
+        mandatory: "Tu cuenta tiene acceso al panel: la verificaci\xF3n en dos pasos es obligatoria.",
+        remembered: "En un dispositivo que recordaste no te pediremos el c\xF3digo durante 30 d\xEDas.",
+        lost: "Si perdiste tu dispositivo autenticador y tus c\xF3digos de respaldo, cont\xE1ctanos a contacto@yekora.mx para recuperar tu cuenta.",
+        enable: "Activar",
+        enableTitle: "Activa la verificaci\xF3n en dos pasos",
+        disable: {
+          open: "Desactivar",
+          title: "Desactivar la verificaci\xF3n en dos pasos",
+          text: "Tu cuenta quedar\xE1 protegida solo con la contrase\xF1a.",
+          code: "C\xF3digo de tu app o c\xF3digo de respaldo",
+          submit: "S\xED, desactivar",
+          done: "Listo. Desactivamos la verificaci\xF3n en dos pasos de {email}.",
+          workingNotice: "Desactivando la verificaci\xF3n en dos pasos de {email}\u2026"
+        },
+        codes: {
+          open: "Generar c\xF3digos de respaldo nuevos",
+          title: "C\xF3digos de respaldo nuevos",
+          text: "Los c\xF3digos que tienes ahora dejar\xE1n de servir.",
+          submit: "Generar c\xF3digos nuevos",
+          workingNotice: "Generando c\xF3digos de respaldo nuevos para {email}\u2026",
+          done: "Listo. Generamos c\xF3digos de respaldo nuevos para {email}; los anteriores ya no sirven."
+        },
+        preparingNotice: "Preparando la clave para tu app de autenticaci\xF3n\u2026",
+        enablingNotice: "Activando la verificaci\xF3n en dos pasos de {email}\u2026",
+        enabled: "Listo. La verificaci\xF3n en dos pasos de {email} est\xE1 activada."
+      },
+      fields: {
+        code: {
+          description: "Los 6 d\xEDgitos que muestra tu app de autenticaci\xF3n.",
+          example: "123456"
+        },
+        secondFactor: {
+          description: "Los 6 d\xEDgitos de tu app, o uno de tus c\xF3digos de respaldo de 8 d\xEDgitos.",
+          example: "123456"
+        }
+      },
+      errors: {
+        PASSWORD_LENGTH: "La contrase\xF1a necesita entre 12 y 128 caracteres.",
+        PASSWORD_UPPERCASE: "La contrase\xF1a necesita una letra may\xFAscula.",
+        PASSWORD_LOWERCASE: "La contrase\xF1a necesita una letra min\xFAscula.",
+        PASSWORD_DIGIT: "La contrase\xF1a necesita un n\xFAmero.",
+        PASSWORD_SYMBOL: "La contrase\xF1a necesita un s\xEDmbolo.",
+        PASSWORD_PERSONAL: "La contrase\xF1a no puede incluir tu correo ni tu nombre.",
+        PASSWORD_COMMON: "Esa contrase\xF1a es demasiado com\xFAn. Elige otra.",
+        PASSWORD_BREACHED: "Esa contrase\xF1a aparece en filtraciones de datos conocidas. Elige otra.",
+        INVALID_CURRENT_PASSWORD: "La contrase\xF1a actual no es correcta.",
+        PASSWORD_CONFIRMATION_MISMATCH: "Las dos contrase\xF1as nuevas no coinciden.",
+        PASSWORD_IDENTICAL_TO_CURRENT: "La contrase\xF1a nueva debe ser distinta de la actual.",
+        SESSION_NOT_FOUND: "Esa sesi\xF3n ya estaba cerrada.",
+        SESSION_FORBIDDEN: "Esa sesi\xF3n no es de tu cuenta.",
+        CANNOT_REVOKE_CURRENT_SESSION: "Para cerrar esta sesi\xF3n usa \xABCerrar sesi\xF3n\xBB del men\xFA.",
+        DEVICE_NOT_FOUND: "Ese dispositivo ya no estaba recordado.",
+        DEVICE_FORBIDDEN: "Ese dispositivo no es de tu cuenta.",
+        TOTP_ALREADY_ENABLED: "La verificaci\xF3n en dos pasos ya est\xE1 activada.",
+        TOTP_NOT_ENROLLED: "Vuelve a empezar la activaci\xF3n.",
+        TOTP_NOT_ENABLED: "La verificaci\xF3n en dos pasos no est\xE1 activada.",
+        INVALID_TOTP_CODE: "El c\xF3digo no es correcto. Rev\xEDsalo e intenta de nuevo.",
+        INVALID_2FA_CODE: "El c\xF3digo no es correcto o ya se us\xF3.",
+        STAFF_TOTP_MANDATORY_REJECT: "Tu cuenta no puede desactivar la verificaci\xF3n en dos pasos.",
+        INVALID_REQUEST: "Revisa los datos: alg\xFAn campo no tiene el formato correcto.",
+        AUTH_UNAVAILABLE: "Las cuentas no est\xE1n disponibles en este momento. Intenta m\xE1s tarde.",
+        SECOND_FACTOR_REQUIRED: "Tu cuenta necesita la verificaci\xF3n en dos pasos. Entra de nuevo para activarla.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+        rate_limited: "Demasiados intentos. Espera un minuto e intenta de nuevo.",
+        offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+        timeout: "El servidor tard\xF3 demasiado en responder. Intenta de nuevo.",
+        server: "Algo sali\xF3 mal. Intenta de nuevo.",
+        invalid: "Algo sali\xF3 mal. Intenta de nuevo.",
+        unknown: "Algo sali\xF3 mal. Intenta de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    privacy: {
+      title: "Privacidad",
+      loading: "Cargando\u2026",
+      working: "Un momento\u2026",
+      copy: {
+        title: "Tus datos",
+        intro: "Descarga un archivo con lo que guardamos de ti: perfil, domicilios, preferencias, datos fiscales, pedidos, devoluciones y facturas. No incluye contrase\xF1as ni c\xF3digos.",
+        button: "Descargar mis datos personales",
+        preparing: "Preparando el archivo con tus datos personales\u2026",
+        done: "Listo. Tus datos personales se descargaron en {file}.",
+        fileName: "yekora-datos-personales.json"
+      },
+      consent: {
+        title: "Correos de promoci\xF3n",
+        intro: "Los avisos de tus pedidos y de tu seguridad llegan siempre. Las promociones y novedades, solo si las activas.",
+        label: "Recibir promociones y novedades",
+        on: "Aceptaste recibirlas.",
+        off: "No las recibes.",
+        since: "Respuesta del {date}.",
+        workingNotice: "Guardando tu respuesta sobre los correos de promoci\xF3n\u2026",
+        turnedOn: "Listo. Te enviaremos promociones y novedades por correo.",
+        turnedOff: "Listo. Ya no te enviaremos promociones ni novedades."
+      },
+      correction: {
+        title: "Corregir tus datos",
+        intro: "Puedes corregir tus datos cuando quieras. El correo de la cuenta no se cambia.",
+        profile: "Mi informaci\xF3n y domicilios",
+        fiscal: "Datos para factura"
+      },
+      cancel: {
+        title: "Cancelar mi cuenta",
+        intro: "Borra tu cuenta de forma definitiva. Antes puedes descargar tus datos.",
+        deleted: "Se borran tu acceso, tus domicilios, tus preferencias, tu tarjeta guardada y tus datos fiscales guardados. No se puede deshacer.",
+        kept: "Tus pedidos y facturas se bloquean y conservan durante el plazo m\xEDnimo de 10 a\xF1os que exige la ley, y se eliminan de forma definitiva al vencer ese plazo.",
+        staff: "Las cuentas del personal de la tienda no se cancelan aqu\xED.",
+        open: "Cancelar mi cuenta",
+        dialogTitle: "\xBFCancelar tu cuenta para siempre?",
+        password: "Contrase\xF1a actual",
+        showPassword: "Mostrar la contrase\xF1a actual",
+        hidePassword: "Ocultar la contrase\xF1a actual",
+        code: "C\xF3digo de tu app o c\xF3digo de respaldo",
+        phrase: "Escribe ELIMINAR MI CUENTA",
+        confirm: "S\xED, cancelar mi cuenta",
+        keep: "Conservar mi cuenta",
+        doneTitle: "Cuenta cancelada",
+        done: "Listo. Cancelamos tu cuenta y te enviamos un correo de confirmaci\xF3n.",
+        home: "Ir al inicio",
+        fields: {
+          code: {
+            description: "Los 6 d\xEDgitos de tu app, o uno de tus c\xF3digos de respaldo de 8 d\xEDgitos.",
+            example: "123456"
+          },
+          phrase: {
+            description: "En may\xFAsculas, para confirmar que quieres cancelarla.",
+            example: "ELIMINAR MI CUENTA"
+          }
+        },
+        workingNotice: "Cancelando tu cuenta\u2026"
+      },
+      stillOpen: {
+        intro: "Todav\xEDa no se puede cancelar: tienes {list}. Cuando terminen, vuelve a intentarlo o escr\xEDbenos a contacto@yekora.mx.",
+        orders: "pedidos sin entregar",
+        returns: "una devoluci\xF3n abierta",
+        invoices: "una factura pendiente"
+      },
+      errors: {
+        INACTIVE_ACCOUNT: "Tu cuenta no est\xE1 activa.",
+        EXPORT_RATE_LIMIT_EXCEEDED: "Ya descargaste tus datos 5 veces en la \xFAltima hora. Intenta m\xE1s tarde.",
+        EXPORT_ASSEMBLY_FAILED: "No pudimos preparar tu archivo. Intenta m\xE1s tarde.",
+        INVALID_PREFERENCE_PAYLOAD: "Revisa los datos: alg\xFAn campo no tiene el formato correcto.",
+        PREFERENCE_PERSISTENCE_FAILED: "No pudimos guardar tu respuesta. Intenta de nuevo.",
+        STAFF_ACCOUNT_CANCELLATION_FORBIDDEN: "Las cuentas del personal de la tienda no se cancelan aqu\xED.",
+        INVALID_CURRENT_PASSWORD: "La contrase\xF1a actual no es correcta.",
+        INVALID_2FA_CODE: "El c\xF3digo no es correcto o ya se us\xF3.",
+        INVALID_CONFIRMATION_PHRASE: "Escribe ELIMINAR MI CUENTA tal como aparece.",
+        INVALID_REQUEST: "Revisa los datos: alg\xFAn campo no tiene el formato correcto.",
+        AUTH_UNAVAILABLE: "Las cuentas no est\xE1n disponibles en este momento. Intenta m\xE1s tarde.",
+        SECOND_FACTOR_REQUIRED: "Tu cuenta necesita la verificaci\xF3n en dos pasos. Entra de nuevo para activarla.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+        rate_limited: "Demasiados intentos. Espera un minuto e intenta de nuevo.",
+        offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+        timeout: "El servidor tard\xF3 demasiado en responder. Intenta de nuevo.",
+        server: "Algo sali\xF3 mal. Intenta de nuevo.",
+        invalid: "Algo sali\xF3 mal. Intenta de nuevo.",
+        unknown: "Algo sali\xF3 mal. Intenta de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    sessionLoading: "Confirmando tu sesi\xF3n\u2026",
+    sessionExpired: {
+      notice: "Tu sesi\xF3n termin\xF3. Vuelve a entrar y repite el \xFAltimo cambio si estabas editando.",
+      dismiss: "Cerrar aviso"
+    },
+    paymentMethods: {
+      title: "Tus tarjetas guardadas",
+      intro: "Puedes guardar una tarjeta para pagar m\xE1s r\xE1pido; si agregas otra, reemplaza a la anterior. Tus datos de tarjeta los captura y conserva Stripe; Y\u0112KORA nunca los recibe. Aqu\xED solo mostramos la marca, los \xFAltimos 4 d\xEDgitos y el vencimiento.",
+      loading: "Cargando tus tarjetas\u2026",
+      empty: "Todav\xEDa no tienes tarjetas guardadas.",
+      cardName: "{brand} terminada en {last4}",
+      expires: "Vence {month}/{year}",
+      add: "Agregar tarjeta",
+      adding: "Abriendo la p\xE1gina segura de Stripe\u2026",
+      addHint: "Te llevamos a la p\xE1gina segura de Stripe para escribir tu tarjeta. Al terminar regresas aqu\xED.",
+      remove: "Eliminar tarjeta",
+      removed: "Eliminamos la tarjeta de tu cuenta.",
+      confirm: {
+        title: "\xBFEliminar esta tarjeta?",
+        text: "Dejar\xE1 de estar guardada en tu cuenta. Tus pedidos anteriores no cambian.",
+        yes: "S\xED, eliminar",
+        no: "Conservar"
+      },
+      mercadoPago: {
+        title: "Mercado Pago",
+        text: "Tus medios de pago y tu saldo de Mercado Pago se administran directamente dentro de Mercado Pago. Aqu\xED no guardamos nada de esa cuenta."
+      },
+      brands: {
+        visa: "Visa",
+        mastercard: "Mastercard",
+        amex: "American Express",
+        discover: "Discover",
+        diners: "Diners Club",
+        jcb: "JCB",
+        unionpay: "UnionPay",
+        other: "Tarjeta"
+      },
+      errors: {
+        PAYMENT_METHOD_NOT_FOUND: "Esa tarjeta ya no est\xE1 en tu cuenta.",
+        SERVICE_UNAVAILABLE: "No podemos consultar tus tarjetas en este momento. Intenta m\xE1s tarde.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+        rate_limited: "Demasiados intentos. Espera un momento.",
+        offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
+        timeout: "La solicitud tard\xF3 demasiado. Intenta de nuevo.",
+        server: "No pudimos completar la solicitud. Intenta de nuevo.",
+        invalid: "No pudimos completar la solicitud. Intenta de nuevo.",
+        unknown: "No pudimos completar la solicitud. Intenta de nuevo.",
+        CARD_ATTACH_FAILED: "No encontramos una tarjeta nueva. Intenta agregarla de nuevo.",
+        GATEWAY_DETACH_FAILED: "Guardamos tu tarjeta nueva, pero no pudimos quitar la anterior. Intenta de nuevo en un momento."
+      },
+      replace: "Reemplazar tarjeta",
+      saved: "Guardamos tu tarjeta.",
+      replaced: "Tu tarjeta nueva reemplaz\xF3 a la anterior.",
+      wallets: {
+        title: "Stripe Link y carteras digitales",
+        text: "Stripe Link y las carteras digitales (Apple Pay y Google Pay) son servicios independientes de Stripe, Inc. y de los fabricantes de tu dispositivo. Eliminar o reemplazar tu tarjeta en Y\u0112KORA no borra las tarjetas que hayas guardado en Link o en tu dispositivo: admin\xEDstralas desde Link (\xABEdit wallet\xBB) o desde los ajustes de tu dispositivo."
+      }
+    },
+    fiscal: {
+      title: "Datos para factura",
+      intro: "Guarda tus datos fiscales y al pedir una factura ya vendr\xE1n escritos. C\xF3pialos como aparecen en tu Constancia de Situaci\xF3n Fiscal.",
+      loading: "Cargando\u2026",
+      save: "Guardar datos fiscales",
+      saved: "Listo. Tus datos fiscales quedaron guardados para tus pr\xF3ximas facturas.",
+      orderTitle: "Factura",
+      ask: "Pedir factura",
+      askIntro: "Tienes 30 d\xEDas desde el pago. La emitimos y te la enviamos al correo que indiques.",
+      send: "Enviar solicitud",
+      requested: "Listo. La solicitud de factura del pedido {number} qued\xF3 registrada; la factura llegar\xE1 a {email}.",
+      invalidEmail: "Escribe un correo v\xE1lido.",
+      reasonLine: "Motivo: {reason}",
+      downloadPdf: "Descargar PDF",
+      downloadXml: "Descargar XML",
+      states: {
+        PENDING: "Tu factura est\xE1 en preparaci\xF3n. Te llegar\xE1 por correo.",
+        COMPLETED: "Tu factura est\xE1 lista.",
+        REJECTED: "No pudimos emitir la factura. Corrige los datos y p\xEDdela de nuevo en los siguientes 7 d\xEDas.",
+        CANCELLED: "La factura anterior se cancel\xF3. Puedes pedirla de nuevo en los siguientes 7 d\xEDas."
+      },
+      fields: {
+        rfc: {
+          label: "RFC",
+          description: "Con homoclave, sin guiones ni espacios.",
+          example: "XAXX010101000"
+        },
+        legalName: {
+          label: "Nombre o raz\xF3n social",
+          description: "Sin el r\xE9gimen de capital (sin S.A. de C.V.).",
+          example: "LA ROSA"
+        },
+        taxSystem: {
+          label: "R\xE9gimen fiscal",
+          description: "El que dice tu constancia.",
+          example: "612"
+        },
+        postalCode: {
+          label: "C\xF3digo postal fiscal",
+          description: "Los 5 d\xEDgitos de tu domicilio fiscal.",
+          example: "98612"
+        },
+        cfdiUse: {
+          label: "Uso de la factura (CFDI)",
+          description: "Para qu\xE9 la usar\xE1s.",
+          example: "G03"
+        },
+        email: {
+          label: "Correo para la factura",
+          description: "Ah\xED llegan el PDF y el XML.",
+          example: "nombre@correo.mx"
+        }
+      },
+      taxSystems: {
+        "601": "General de Ley Personas Morales",
+        "603": "Personas Morales con Fines no Lucrativos",
+        "605": "Sueldos y Salarios",
+        "606": "Arrendamiento",
+        "607": "Enajenaci\xF3n o Adquisici\xF3n de Bienes",
+        "608": "Dem\xE1s ingresos",
+        "610": "Residentes en el Extranjero",
+        "611": "Ingresos por Dividendos",
+        "612": "Personas F\xEDsicas con Actividades Empresariales y Profesionales",
+        "614": "Ingresos por intereses",
+        "615": "Ingresos por obtenci\xF3n de premios",
+        "616": "Sin obligaciones fiscales",
+        "620": "Sociedades Cooperativas de Producci\xF3n",
+        "621": "Incorporaci\xF3n Fiscal",
+        "622": "Actividades Agr\xEDcolas, Ganaderas, Silv\xEDcolas y Pesqueras",
+        "623": "Grupos de Sociedades (opcional)",
+        "624": "Coordinados",
+        "625": "Plataformas Tecnol\xF3gicas",
+        "626": "R\xE9gimen Simplificado de Confianza"
+      },
+      cfdiUses: {
+        G01: "Adquisici\xF3n de mercanc\xEDas",
+        G02: "Devoluciones, descuentos o bonificaciones",
+        G03: "Gastos en general",
+        I01: "Construcciones",
+        I02: "Mobiliario y equipo de oficina",
+        I03: "Equipo de transporte",
+        I04: "Equipo de c\xF3mputo",
+        I05: "Dados, troqueles, moldes y herramental",
+        I06: "Comunicaciones telef\xF3nicas",
+        I07: "Comunicaciones satelitales",
+        I08: "Otra maquinaria y equipo",
+        D01: "Honorarios m\xE9dicos y gastos hospitalarios",
+        D02: "Gastos m\xE9dicos por incapacidad",
+        D03: "Gastos funerales",
+        D04: "Donativos",
+        D05: "Intereses de cr\xE9ditos hipotecarios",
+        D06: "Aportaciones voluntarias al SAR",
+        D07: "Primas de seguros de gastos m\xE9dicos",
+        D08: "Transportaci\xF3n escolar",
+        D09: "Dep\xF3sitos para el ahorro y pensiones",
+        D10: "Colegiaturas",
+        S01: "Sin efectos fiscales",
+        CP01: "Pagos",
+        CN01: "N\xF3mina"
+      },
+      errors: {
+        INVALID_RFC_REJECT: "El RFC no es v\xE1lido.",
+        INVALID_LEGAL_NAME_REJECT: "Revisa el nombre o raz\xF3n social: sin comillas ni r\xE9gimen de capital.",
+        INVALID_TAX_SYSTEM_REJECT: "Elige el r\xE9gimen fiscal.",
+        INVALID_POSTAL_CODE_REJECT: "El c\xF3digo postal son 5 d\xEDgitos.",
+        INVALID_CFDI_USE_REJECT: "Elige el uso de la factura.",
+        FISCAL_PROFILE_NOT_FOUND: "A\xFAn no hay datos fiscales guardados.",
+        ORDER_NOT_FOUND: "No encontramos ese pedido.",
+        ORDER_BELONGS_TO_ACCOUNT_REJECT: "Ese pedido tiene cuenta: la persona pide su factura desde ella.",
+        ORDER_NOT_ELIGIBLE_REJECT: "Ese pedido no se puede facturar: no est\xE1 pagado o ya fue reembolsado.",
+        FISCAL_DEADLINE_EXPIRED_REJECT: "Ya pas\xF3 el plazo para pedir la factura.",
+        INVOICE_ALREADY_EXISTS_REJECT: "Ese pedido ya tiene una solicitud o una factura.",
+        INVOICE_REQUEST_NOT_FOUND: "No encontramos la solicitud.",
+        INVOICE_REQUEST_NOT_PENDING: "La solicitud ya no est\xE1 pendiente. Actualiza la lista.",
+        INVOICE_REQUEST_NOT_COMPLETED: "La solicitud no tiene una factura que cancelar.",
+        INVALID_PDF_FILE_REJECT: "El PDF no es v\xE1lido o pesa m\xE1s de 2 MB.",
+        INVALID_XML_FILE_REJECT: "El XML no es un CFDI 4.0 v\xE1lido.",
+        FISCAL_CONFIGURATION_ERROR: "Falta configurar el RFC de la tienda. Avisa a quien administra el sistema.",
+        INVALID_ISSUER_RFC_REJECT: "Esa factura no la emiti\xF3 la tienda: revisa el archivo.",
+        METADATA_MISMATCH_REJECT: "El RFC del receptor o el total del XML no coincide con la solicitud.",
+        INVALID_OR_DUPLICATE_UUID_REJECT: "El folio fiscal falta o ya est\xE1 registrado.",
+        INVALID_REQUEST: "Revisa los datos.",
+        SERVICE_UNAVAILABLE: "El servicio no est\xE1 disponible. Intenta m\xE1s tarde.",
+        PERMISSION_DENIED: "Tu cuenta no puede hacer esta acci\xF3n.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Entra de nuevo.",
+        rate_limited: "Demasiados intentos. Espera un momento.",
+        offline: "No hay conexi\xF3n.",
+        timeout: "La tienda tard\xF3 demasiado. Revisa antes de repetir.",
+        server: "Algo fall\xF3 en la tienda.",
+        invalid: "La respuesta no se entendi\xF3.",
+        unknown: "No se pudo completar."
+      },
+      dismiss: "Cerrar aviso",
+      saving: "Guardando tus datos fiscales\u2026",
+      sending: "Enviando la solicitud de factura del pedido {number}\u2026"
+    },
+    invoicing: {
+      title: "Facturaci\xF3n",
+      intro: "Las facturas se timbran en el sistema externo. Aqu\xED se sube su PDF y XML y la tienda los entrega.",
+      askForBuyer: "Pedir factura por quien compr\xF3 sin cuenta",
+      askForBuyerIntro: "Para compras como invitado o de mostrador.",
+      searchTitle: "Buscar solicitudes",
+      search: "Buscar",
+      allStatuses: "Todas",
+      empty: "No hay solicitudes con ese filtro.",
+      statuses: {
+        PENDING: "En espera",
+        COMPLETED: "Entregada",
+        REJECTED: "Rechazada",
+        CANCELLED: "Cancelada"
+      },
+      facts: {
+        rfc: "RFC",
+        legalName: "Raz\xF3n social",
+        taxSystem: "R\xE9gimen",
+        postalCode: "C\xF3digo postal",
+        cfdiUse: "Uso CFDI",
+        email: "Correo",
+        total: "Total del pedido",
+        invoicable: "Total a facturar",
+        requestedAt: "Solicitada"
+      },
+      upload: "Subir factura",
+      uploadFor: "Subir factura del pedido {number}",
+      uploaded: "Listo. La factura del pedido {number} qued\xF3 registrada y enviada. Folio fiscal {uuid}.",
+      chooseBoth: "Elige el PDF y el XML.",
+      tooLarge: "El PDF puede pesar hasta 2 MB y el XML hasta 512 KB.",
+      shortReason: "Escribe un motivo de al menos 10 letras.",
+      close: {
+        reject: {
+          button: "Rechazar solicitud",
+          formFor: "Rechazar la solicitud del pedido {number}",
+          done: "Listo. La solicitud de factura del pedido {number} qued\xF3 rechazada.",
+          working: "Rechazando la solicitud del pedido {number}\u2026"
+        },
+        cancel: {
+          button: "Anular factura",
+          formFor: "Anular la factura del pedido {number}",
+          done: "Listo. La factura del pedido {number} qued\xF3 anulada; puede pedirse de nuevo.",
+          working: "Anulando la factura del pedido {number}\u2026"
+        }
+      },
+      fields: {
+        status: {
+          label: "Estado",
+          description: "Qu\xE9 solicitudes ver.",
+          example: "En espera"
+        },
+        search: {
+          label: "Pedido o RFC",
+          description: "El n\xFAmero completo o el RFC completo.",
+          example: "YEK-2026-AB12CD34"
+        },
+        orderNumber: {
+          label: "N\xFAmero de pedido",
+          description: "Como viene en el comprobante.",
+          example: "YEK-2026-AB12CD34"
+        },
+        pdf: {
+          label: "PDF de la factura",
+          description: "Hasta 2 MB.",
+          example: "factura.pdf"
+        },
+        xml: {
+          label: "XML de la factura",
+          description: "El CFDI 4.0 timbrado, hasta 512 KB.",
+          example: "factura.xml"
+        },
+        reason: {
+          label: "Motivo",
+          description: "La persona lo leer\xE1. Al menos 10 letras.",
+          example: "El RFC no corresponde"
+        }
+      },
+      uploading: "Subiendo la factura del pedido {number}\u2026"
+    },
+    inventory: {
+      title: "Inventario y Kardex",
+      intro: "Consulta las existencias f\xEDsicas, reservadas y disponibles de cada producto, y registra entradas, mermas o ajustes con historial inmutable.",
+      tabs: {
+        summary: "Existencias",
+        kardex: "Kardex"
+      },
+      filters: {
+        searchLabel: "Buscar producto o SKU",
+        searchDescription: "Filtra por c\xF3digo SKU o nombre del producto.",
+        searchExample: "YEK-MOCH-01",
+        lowStockOnly: "Solo stock bajo (menos de 5 disponibles)",
+        skuLabel: "Filtrar por SKU",
+        skuDescription: "Escribe el SKU exacto para ver solo su historial.",
+        skuExample: "YEK-MOCH-01",
+        typeLabel: "Tipo de movimiento",
+        typeDescription: "Muestra todos los movimientos o un tipo espec\xEDfico.",
+        typeExample: "Entrada de mercanc\xEDa",
+        allTypes: "Todos los tipos",
+        apply: "Filtrar",
+        clear: "Limpiar"
+      },
+      summary: {
+        caption: "Existencias por producto",
+        empty: "No hay productos que coincidan con el filtro.",
+        sku: "SKU",
+        product: "Producto",
+        physical: "F\xEDsico",
+        reserved: "Reservado",
+        available: "Disponible",
+        status: "Estado",
+        actions: "Acciones",
+        lowStockBadge: "Stock bajo",
+        outOfStockBadge: "Agotado",
+        okBadge: "Disponible",
+        retired: "Retirado",
+        viewKardex: "Ver Kardex",
+        recordMovement: "Registrar movimiento"
+      },
+      kardex: {
+        caption: "Historial inmutable de movimientos de inventario",
+        empty: "No hay movimientos registrados para este criterio.",
+        date: "Fecha",
+        product: "Producto",
+        type: "Tipo",
+        delta: "Cambio",
+        balance: "Antes \u2192 Despu\xE9s",
+        reason: "Motivo",
+        reference: "Referencia",
+        openOrder: "Pedido {orderNumber}",
+        returnRef: "Devoluci\xF3n #{id}"
+      },
+      types: {
+        INITIAL_STOCK: "Inventario inicial",
+        STOCK_IN: "Entrada de mercanc\xEDa",
+        SHRINKAGE: "Merma",
+        MANUAL_ADJUSTMENT: "Ajuste de inventario",
+        ONLINE_SALE: "Venta en l\xEDnea",
+        POS_SALE: "Venta en mostrador",
+        ORDER_REFUND_RESTOCK: "Reintegro por reembolso",
+        RETURN_RESTOCK: "Reintegro por devoluci\xF3n"
+      },
+      form: {
+        title: "Registrar movimiento de inventario",
+        back: "Volver a existencias",
+        productLabel: "Producto seleccionado",
+        currentStock: "Existencias actuales: {stock} f\xEDsicas \xB7 {reserved} reservadas \xB7 {available} disponibles",
+        typeLabel: "Tipo de movimiento",
+        typeDescription: "Elige si es entrada de mercanc\xEDa, merma o ajuste por conteo f\xEDsico.",
+        typeExample: "Entrada de mercanc\xEDa",
+        quantityLabelIn: "Unidades que entran",
+        quantityDescriptionIn: "N\xFAmero entero positivo de piezas que ingresan al almac\xE9n.",
+        quantityExampleIn: "10",
+        quantityLabelOut: "Unidades de merma",
+        quantityDescriptionOut: "N\xFAmero entero positivo de piezas da\xF1adas o extraviadas que salen del almac\xE9n.",
+        quantityExampleOut: "2",
+        quantityLabelAdj: "Ajuste de unidades (+ o -)",
+        quantityDescriptionAdj: "N\xFAmero entero distinto de cero: positivo suma existencias, negativo las resta.",
+        quantityExampleAdj: "-3",
+        reasonLabel: "Motivo del movimiento",
+        reasonDescription: "Describe el soporte operativo (5 a 255 caracteres). No incluyas correos ni n\xFAmeros telef\xF3nicos.",
+        reasonExample: "Recepci\xF3n de pedido de proveedor factura F-104",
+        preview: "Saldo proyectado: {before} \u2192 {after} piezas (reservadas: {reserved})",
+        submit: "Registrar movimiento",
+        submitting: "Registrando\u2026",
+        success: "Listo. Qued\xF3 registrado el movimiento de {sku}. Nuevo saldo f\xEDsico: {after} piezas.",
+        recording: "Registrando el movimiento de {sku}\u2026"
+      },
+      errors: {
+        INV_FORBIDDEN: "No tienes permiso para realizar esta acci\xF3n en inventario.",
+        INV_PRODUCT_NOT_FOUND: "El producto seleccionado no existe.",
+        INV_STOCK_NEGATIVE_REJECT: "El movimiento dejar\xEDa las existencias por debajo de cero.",
+        INV_STOCK_BELOW_RESERVED: "El nuevo saldo no puede quedar por debajo de las unidades reservadas en pedidos pendientes.",
+        INV_STOCK_CAP_EXCEEDED: "El saldo resultante supera el m\xE1ximo permitido de 1,000,000 unidades.",
+        INV_REASON_INVALID: "El motivo debe tener entre 5 y 255 caracteres y no incluir correos ni secuencias de 7 d\xEDgitos.",
+        INV_VALIDATION_ERROR: "Revisa el tipo de movimiento y la cantidad ingresada.",
+        INVALID_CURSOR: "El cursor de paginaci\xF3n no es v\xE1lido. Volvimos al inicio de la lista.",
+        RATE_LIMITED: "Demasiadas solicitudes en un minuto. Espera un momento e int\xE9ntalo de nuevo.",
+        NETWORK: "No se pudo confirmar la conexi\xF3n. Reintenta sin cambiar los datos para evitar duplicados.",
+        GENERIC: "No fue posible completar la operaci\xF3n de inventario. Int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    pricing: {
+      title: "Precios y promociones",
+      intro: "Administra ofertas con vigencia por producto y cupones de descuento.",
+      tabs: {
+        promotions: "Ofertas con vigencia",
+        coupons: "Cupones"
+      },
+      activeOnly: "Solo activas",
+      newPromo: "Nueva oferta",
+      newCoupon: "Nuevo cup\xF3n",
+      retire: "Retirar",
+      reactivate: "Reactivar",
+      edit: "Editar",
+      save: "Guardar",
+      saving: "Guardando\u2026",
+      cancel: "Cancelar",
+      emptyPromos: "No hay ofertas registradas.",
+      emptyCoupons: "No hay cupones registrados.",
+      skuLabel: "SKU del producto",
+      skuDescription: "C\xF3digo SKU exacto del producto en oferta.",
+      skuExample: "YEK-MOCH-01",
+      promoPriceLabel: "Precio de oferta (MXN con IVA)",
+      promoPriceDescription: "Debe ser menor al precio regular del producto.",
+      promoPriceExample: "1490",
+      regularPrice: "Precio regular {price}",
+      startsAtLabel: "Inicio de vigencia (hora de M\xE9xico)",
+      startsAtDescription: "Fecha y hora de inicio en hora de Ciudad de M\xE9xico (se guarda en UTC).",
+      startsAtExample: "2026-12-05T00:00",
+      endsAtLabel: "Fin de vigencia (hora de M\xE9xico)",
+      endsAtDescription: "Debe ser posterior al inicio (hora de Ciudad de M\xE9xico).",
+      endsAtExample: "2026-12-31T23:59",
+      codeLabel: "C\xF3digo del cup\xF3n",
+      codeDescription: "May\xFAsculas, n\xFAmeros, guion o guion bajo (3 a 32 caracteres).",
+      codeExample: "BIENVENIDA10",
+      typeLabel: "Tipo de descuento",
+      typeDescription: "Elige porcentaje (1\u201390%) o monto fijo en pesos.",
+      typeExample: "Porcentaje",
+      typePercent: "Porcentaje (%)",
+      typeFixed: "Monto fijo (MXN)",
+      valueLabel: "Valor del descuento",
+      valueDescription: "Porcentaje entero (1\u201390) o pesos MXN seg\xFAn el tipo.",
+      valueExample: "10",
+      minSubtotalLabel: "Compra m\xEDnima en art\xEDculos (MXN)",
+      minSubtotalDescription: "0 si no requiere monto m\xEDnimo.",
+      minSubtotalExample: "500",
+      maxDiscountLabel: "Tope de descuento en MXN (opcional)",
+      maxDiscountDescription: "D\xE9jalo vac\xEDo si no tiene tope.",
+      maxDiscountExample: "300",
+      maxUsesLabel: "L\xEDmite total de usos (opcional)",
+      maxUsesDescription: "D\xE9jalo vac\xEDo para usos ilimitados.",
+      maxUsesExample: "100",
+      maxUsesPerCustomerLabel: "Usos por cliente (opcional)",
+      maxUsesPerCustomerDescription: "D\xE9jalo vac\xEDo si no limita por comprador.",
+      maxUsesPerCustomerExample: "1",
+      errors: {
+        PRICING_FORBIDDEN: "No tienes permiso para cambiar precios y promociones.",
+        PROMO_PRICE_NOT_LOWER: "El precio de oferta debe ser menor al precio regular del producto.",
+        PROMO_OVERLAP_REJECT: "Ya hay otra oferta activa de este producto en esas fechas.",
+        INVALID_WINDOW: "El fin de la vigencia debe ser posterior a su inicio.",
+        COUPON_CODE_EXISTS: "Ya existe un cup\xF3n con ese c\xF3digo.",
+        PRODUCT_NOT_FOUND: "No hay un producto con ese SKU.",
+        INVALID_CURSOR: "El cursor de paginaci\xF3n no es v\xE1lido. Volvimos al inicio de la lista.",
+        NETWORK: "No se pudo confirmar la conexi\xF3n. Reintenta sin cambiar los datos para evitar duplicados.",
+        GENERIC: "No fue posible guardar el cambio. Revisa los datos e int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso",
+      promoSaving: "Guardando la oferta de {sku}\u2026",
+      promoSaved: "Listo. La oferta de {sku} a {price} qued\xF3 guardada.",
+      promoRetired: "Listo. La oferta de {sku} qued\xF3 retirada.",
+      promoReactivated: "Listo. La oferta de {sku} volvi\xF3 a estar activa.",
+      couponSaving: "Guardando el cup\xF3n {code}\u2026",
+      couponSaved: "Listo. El cup\xF3n {code} qued\xF3 guardado.",
+      couponRetired: "Listo. El cup\xF3n {code} qued\xF3 retirado.",
+      couponReactivated: "Listo. El cup\xF3n {code} volvi\xF3 a estar activo.",
+      toggling: "Guardando el cambio\u2026"
+    },
+    crm: {
+      title: "Clientes (CRM)",
+      intro: "Consulta el historial de compra, m\xE9tricas de valor, notas internas del equipo y etiquetas de segmentaci\xF3n.",
+      tabs: {
+        customers: "Directorio de clientes",
+        tags: "Etiquetas"
+      },
+      filters: {
+        searchLabel: "Buscar cliente",
+        searchDescription: "Filtra por el inicio del nombre o correo electr\xF3nico del cliente.",
+        searchExample: "Ana o cliente@ejemplo.mx",
+        tagLabel: "Etiqueta",
+        allTags: "Todas las etiquetas",
+        optInLabel: "Consentimiento de correo",
+        optInAll: "Todos",
+        optInYes: "Con consentimiento",
+        optInNo: "Sin consentimiento",
+        apply: "Filtrar",
+        clear: "Limpiar"
+      },
+      table: {
+        caption: "Listado de clientes",
+        customer: "Cliente",
+        segment: "Segmento",
+        orders: "Pedidos",
+        ltv: "Valor acumulado (LTV)",
+        avgTicket: "Ticket promedio",
+        optIn: "Correo comercial",
+        tags: "Etiquetas",
+        open: "Ver ficha",
+        empty: "No hay clientes que coincidan con el filtro.",
+        loading: "Cargando clientes\u2026"
+      },
+      segments: {
+        VIP: "VIP",
+        REPEAT: "Recurrente",
+        NEW: "Nuevo",
+        PROSPECT: "Prospecto"
+      },
+      optInStatus: {
+        yes: "Aceptado",
+        no: "No aceptado"
+      },
+      detail: {
+        back: "Volver al directorio",
+        title: "Ficha de {name}",
+        email: "Correo electr\xF3nico",
+        phone: "Tel\xE9fono",
+        phoneEmpty: "Sin tel\xE9fono registrado",
+        joinedAt: "Registro",
+        lastOrderAt: "\xDAltima compra",
+        neverOrdered: "Sin compras pagadas",
+        marketingOptIn: "Consentimiento de campa\xF1as",
+        metricsTitle: "M\xE9tricas de valor",
+        tagsTitle: "Etiquetas asignadas",
+        noTags: "Sin etiquetas asignadas.",
+        assignTagLabel: "Agregar etiqueta",
+        assignTagButton: "Asignar",
+        removeTag: "Quitar {name}",
+        notesTitle: "Notas internas del equipo",
+        noNotes: "Todav\xEDa no hay notas registradas para este cliente.",
+        noteLabel: "Nueva nota",
+        noteDescription: "Anota un seguimiento operativo interno (entre 3 y 1000 caracteres, sin datos bancarios ni contrase\xF1as).",
+        noteExample: "Prefiere env\xEDo por DHL a domicilio laboral",
+        addNote: "Guardar nota",
+        ordersTitle: "Pedidos recientes",
+        noOrders: "Este cliente a\xFAn no tiene pedidos.",
+        working: "Guardando\u2026",
+        noteSaved: "Listo. La nota qued\xF3 guardada en la ficha de {name}.",
+        tagAssigned: "Listo. {name} ahora tiene la etiqueta {tag}.",
+        tagRemoved: "Listo. Quitamos la etiqueta {tag} a {name}.",
+        savingNotice: "Guardando en la ficha de {name}\u2026"
+      },
+      tags: {
+        title: "Etiquetas de segmentaci\xF3n",
+        intro: "Crea etiquetas para agrupar clientes. Las etiquetas no se borran; puedes desactivarlas cuando dejen de usarse.",
+        newTitle: "Nueva etiqueta",
+        slugLabel: "Identificador (slug)",
+        slugDescription: "Solo min\xFAsculas, n\xFAmeros y guiones (2 a 48 caracteres). No se puede cambiar despu\xE9s.",
+        slugExample: "senderismo-frecuente",
+        nameLabel: "Nombre visible",
+        nameDescription: "Nombre corto que ver\xE1 el equipo en la ficha del cliente (2 a 64 caracteres).",
+        nameExample: "Senderismo frecuente",
+        descriptionLabel: "Descripci\xF3n (opcional)",
+        descriptionHelp: "Explica brevemente cu\xE1ndo usar esta etiqueta (hasta 240 caracteres).",
+        descriptionExample: "Clientes con 2 o m\xE1s compras de equipo de senderismo",
+        create: "Crear etiqueta",
+        deactivate: "Desactivar",
+        activate: "Activar",
+        active: "Activa",
+        inactive: "Inactiva",
+        empty: "Todav\xEDa no hay etiquetas creadas.",
+        created: "Listo. La etiqueta {name} qued\xF3 creada.",
+        deactivated: "Listo. La etiqueta {name} qued\xF3 desactivada.",
+        activated: "Listo. La etiqueta {name} qued\xF3 activa.",
+        savingNotice: "Guardando la etiqueta {name}\u2026"
+      },
+      errors: {
+        CUSTOMER_NOT_FOUND: "No encontramos la ficha de ese cliente.",
+        CRM_TAG_NOT_FOUND: "Esa etiqueta no existe o est\xE1 inactiva.",
+        CRM_TAG_SLUG_EXISTS: "Ya existe una etiqueta con ese identificador.",
+        CRM_TAG_ALREADY_ASSIGNED: "El cliente ya tiene asignada esa etiqueta.",
+        CUSTOMER_TAG_LINK_NOT_FOUND: "Esa etiqueta ya no estaba asignada al cliente.",
+        CRM_PAYLOAD_INVALID: "Revisa los datos capturados antes de guardar.",
+        PERMISSION_DENIED: "Tu cuenta no tiene permiso para esta acci\xF3n de CRM.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para abrir el m\xF3dulo de clientes.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    nav: {
+      crm: "Clientes",
+      campaigns: "Campa\xF1as",
+      retention: "Retenci\xF3n",
+      operations: "Operaci\xF3n"
+    },
+    retention: {
+      title: "Retenci\xF3n y supresi\xF3n de pedidos",
+      intro: "Solo el Due\xF1o decide qu\xE9 pedidos ya cumplieron su plazo legal de conservaci\xF3n, de al menos 10 a\xF1os, y los suprime de forma definitiva. Los pedidos de cuentas canceladas est\xE1n bloqueados y no aparecen en el panel de pedidos.",
+      preview: {
+        title: "Pedidos vencidos",
+        button: "Vista previa de vencidos",
+        loading: "Calculando la vista previa\u2026",
+        error: "No pudimos calcular la vista previa.",
+        retry: "Reintentar",
+        empty: "No hay pedidos vencidos: ninguno ha cumplido a\xFAn su plazo, o est\xE1n retenidos, siguen en curso o tienen una devoluci\xF3n o factura abierta.",
+        count: "Total",
+        oldest: "El m\xE1s antiguo",
+        newest: "El m\xE1s reciente",
+        cutoff: "Plazo cumplido para los pedidos creados antes del",
+        caption: "N\xFAmeros de pedido vencidos (hasta 100 por corrida)",
+        orderNumber: "N\xFAmero de pedido"
+      },
+      hold: {
+        title: "Retenci\xF3n legal",
+        intro: "Un pedido con retenci\xF3n legal nunca se suprime, sin importar su antig\xFCedad. \xDAsala ante una revisi\xF3n, una devoluci\xF3n o un litigio abierto.",
+        fields: {
+          order: {
+            label: "N\xFAmero de pedido",
+            description: "El n\xFAmero del comprobante: YEK, el a\xF1o y 8 caracteres.",
+            example: "YEK-2015-ABCD1234"
+          },
+          reason: {
+            label: "Motivo",
+            description: "Por qu\xE9 se retiene, en pocas palabras. Es obligatorio para activarla.",
+            example: "Litigio abierto"
+          }
+        },
+        set: "Activar retenci\xF3n legal",
+        clear: "Quitar retenci\xF3n legal",
+        applying: "Aplicando\u2026",
+        held: "Listo. El pedido {order} qued\xF3 con retenci\xF3n legal; no se suprimir\xE1.",
+        cleared: "Listo. Quitamos la retenci\xF3n legal del pedido {order}.",
+        orderInvalid: "Escribe un n\xFAmero de pedido v\xE1lido, como YEK-2015-ABCD1234.",
+        workingNotice: "Guardando la retenci\xF3n del pedido {order}\u2026"
+      },
+      purge: {
+        title: "Supresi\xF3n definitiva",
+        warning: "Suprime de forma definitiva e irreversible los pedidos vencidos, con sus l\xEDneas, devoluciones y facturas, por lotes de hasta 100 pedidos. No se puede deshacer. Las copias en respaldos cifrados caducan solas en un m\xE1ximo de 25 d\xEDas.",
+        backup: "Confirmo que existe un respaldo reciente y legible de la base de datos",
+        button: "Ejecutar supresi\xF3n definitiva",
+        applying: "Suprimiendo\u2026",
+        done: "Listo. Se suprimieron los datos de los pedidos vencidos (pedidos: {count}).",
+        none: "Listo. No hab\xEDa pedidos vencidos por suprimir en este lote.",
+        workingNotice: "Suprimiendo un lote de pedidos vencidos\u2026"
+      },
+      errors: {
+        RETENTION_BACKUP_NOT_CONFIRMED: "Confirma antes que existe un respaldo reciente y legible.",
+        LEGAL_HOLD_REASON_REQUIRED: "Escribe el motivo de la retenci\xF3n legal.",
+        ORDER_NOT_FOUND: "No encontramos ese pedido.",
+        PERMISSION_DENIED: "Tu cuenta no tiene permiso para operar la retenci\xF3n de pedidos.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para abrir la retenci\xF3n de pedidos.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    cursorPager: {
+      pageNumber: "P\xE1gina {page}",
+      previous: "Anterior",
+      next: "Siguiente",
+      partial: "B\xFAsqueda parcial: revis\xE9 2 000 registros sin llenar la p\xE1gina.",
+      keepSearching: "Seguir buscando"
+    },
+    campaigns: {
+      title: "Campa\xF1as de correo",
+      intro: "Env\xEDa novedades solo a clientes que aceptaron recibir correos comerciales. Cada env\xEDo sale por lotes con cadencia controlada y enlace de baja en un clic.",
+      deliverability: {
+        title: "Salud de env\xEDo (SPF, DKIM y DMARC)",
+        ready: "Dominio listo para enviar campa\xF1as ({domain}).",
+        notReady: "Faltan registros DNS de autenticaci\xF3n en {domain}. Revisa SPF, DKIM o DMARC antes de enviar.",
+        spf: "SPF",
+        dkim: "DKIM",
+        dmarc: "DMARC",
+        ok: "Correcto",
+        missing: "Falta",
+        loading: "Verificando registros DNS\u2026",
+        error: "Error al consultar DNS",
+        dmarcNoneNote: "DMARC est\xE1 en modo observaci\xF3n (p=none); recomendable endurecerlo en el DNS cuando termine la validaci\xF3n."
+      },
+      statuses: {
+        DRAFT: "Borrador",
+        QUEUED: "En env\xEDo",
+        COMPLETED: "Completada",
+        CANCELLED: "Cancelada"
+      },
+      list: {
+        caption: "Campa\xF1as de correo",
+        name: "Campa\xF1a",
+        status: "Estado",
+        audience: "Destinatarios",
+        progress: "Enviados / omitidos / fallidos",
+        createdAt: "Creada",
+        actions: "Acciones",
+        empty: "Todav\xEDa no hay campa\xF1as creadas.",
+        loading: "Cargando campa\xF1as\u2026",
+        launch: "Lanzar campa\xF1a",
+        launchConfirm: "\xBFLanzar \xAB{name}\xBB ahora a los clientes elegibles con consentimiento?",
+        launchConfirmYes: "S\xED, lanzar ahora",
+        cancel: "Cancelar",
+        cancelConfirm: "\xBFCancelar la campa\xF1a \xAB{name}\xBB?",
+        cancelConfirmYes: "S\xED, cancelar",
+        keep: "Volver",
+        working: "Procesando\u2026",
+        launched: "Listo. La campa\xF1a {name} qued\xF3 en cola de env\xEDo (destinatarios: {count}).",
+        cancelled: "Listo. La campa\xF1a {name} qued\xF3 cancelada.",
+        actingNotice: "Procesando la campa\xF1a {name}\u2026"
+      },
+      form: {
+        title: "Nueva campa\xF1a (borrador)",
+        nameLabel: "Nombre interno",
+        nameDescription: "Nombre corto para identificar la campa\xF1a en el panel (3 a 80 caracteres).",
+        nameExample: "Temporada de monta\xF1a diciembre",
+        tagLabel: "Etiqueta CRM (opcional)",
+        allTags: "Todas las etiquetas",
+        segmentLabel: "Segmento (opcional)",
+        allSegments: "Todos los segmentos",
+        subjectEsLabel: "Asunto (espa\xF1ol)",
+        subjectEsDescription: "L\xEDnea de asunto para clientes en espa\xF1ol (3 a 140 caracteres).",
+        subjectEsExample: "Nuevas mochilas de senderismo en Y\u0113kora",
+        bodyEsLabel: "Mensaje (espa\xF1ol)",
+        bodyEsDescription: "Texto del correo en espa\xF1ol (10 a 4000 caracteres). Separa p\xE1rrafos con una l\xEDnea en blanco.",
+        bodyEsExample: "Ya lleg\xF3 la nueva colecci\xF3n de mochilas ligeras para rutas de un d\xEDa.",
+        subjectEnLabel: "Asunto (ingl\xE9s)",
+        subjectEnDescription: "L\xEDnea de asunto para clientes en ingl\xE9s (3 a 140 caracteres).",
+        subjectEnExample: "New hiking backpacks at Y\u0113kora",
+        bodyEnLabel: "Mensaje (ingl\xE9s)",
+        bodyEnDescription: "Texto del correo en ingl\xE9s (10 a 4000 caracteres). Separa p\xE1rrafos con una l\xEDnea en blanco.",
+        bodyEnExample: "Our new lightweight daypack collection is now available.",
+        ctaUrlLabel: "Enlace del bot\xF3n (opcional)",
+        ctaUrlDescription: "Direcci\xF3n dentro de https://yekora.mx/ a la que lleva el bot\xF3n. D\xE9jalo vac\xEDo si no lleva bot\xF3n.",
+        ctaUrlExample: "https://yekora.mx/catalogo/",
+        ctaLabelEsLabel: "Texto del bot\xF3n (espa\xF1ol, opcional)",
+        ctaLabelEsDescription: "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
+        ctaLabelEsExample: "Ver cat\xE1logo",
+        ctaLabelEnLabel: "Texto del bot\xF3n (ingl\xE9s, opcional)",
+        ctaLabelEnDescription: "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
+        ctaLabelEnExample: "Browse catalog",
+        previewAudience: "Calcular audiencia",
+        audienceResult: "Audiencia elegible actual: {count} clientes con consentimiento.",
+        saveDraft: "Guardar borrador",
+        saved: "Listo. El borrador {name} qued\xF3 guardado.",
+        savingNotice: "Guardando el borrador {name}\u2026"
+      },
+      errors: {
+        CAMPAIGN_NOT_FOUND: "No encontramos esa campa\xF1a.",
+        CAMPAIGN_STATUS_CONFLICT: "La campa\xF1a ya no est\xE1 en un estado que permita esa acci\xF3n.",
+        CAMPAIGN_AUDIENCE_OUT_OF_RANGE: "La audiencia elegible debe tener entre 1 y 500 clientes con consentimiento vigente.",
+        CAMPAIGN_DAILY_QUOTA: "La campa\xF1a excede el cupo diario disponible del buz\xF3n SMTP (1000 env\xEDos en 24 h, con 300 reservados para correos de pedidos). Espera o segmenta una audiencia menor.",
+        CRM_TAG_NOT_FOUND: "La etiqueta seleccionada no existe o est\xE1 inactiva.",
+        CAMPAIGN_PAYLOAD_INVALID: "Revisa los campos obligatorios y que el enlace pertenezca a https://yekora.mx/.",
+        MAIL_UNAVAILABLE: "El servidor de correo SMTP no est\xE1 configurado en este entorno.",
+        PERMISSION_DENIED: "Tu cuenta no tiene permiso para operar campa\xF1as de correo.",
+        SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para abrir campa\xF1as.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
+        invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    reviews: {
+      title: "Mis rese\xF1as",
+      intro: "Solo puedes rese\xF1ar productos que compraste y ya recibiste: una rese\xF1a por producto. Todas pasan por revisi\xF3n antes de publicarse, con la calificaci\xF3n que les des.",
+      loading: "Cargando tus rese\xF1as\u2026",
+      error: "No pudimos cargar tus rese\xF1as. Int\xE9ntalo de nuevo en un momento.",
+      retry: "Reintentar",
+      toReviewTitle: "Para rese\xF1ar",
+      toReviewEmpty: "No tienes compras recibidas pendientes de rese\xF1ar.",
+      order: "Pedido {order}",
+      write: "Escribir rese\xF1a",
+      yoursTitle: "Tus rese\xF1as",
+      yoursEmpty: "A\xFAn no has escrito rese\xF1as.",
+      edit: "Editar",
+      editableUntil: "Puedes editarla hasta el {date}.",
+      editClosed: "Ya no puede editarse.",
+      statuses: {
+        PENDING: "En revisi\xF3n",
+        PUBLISHED: "Publicada",
+        REJECTED: "Rechazada",
+        HIDDEN: "Oculta"
+      },
+      reasons: {
+        SPAM: "Publicidad o spam",
+        OFFENSIVE: "Insultos o contenido discriminatorio",
+        PERSONAL_DATA: "Datos personales de terceros",
+        OFF_TOPIC: "Comentarios ajenos al producto",
+        OTHER: "Otro motivo"
+      },
+      reasonLead: "Motivo:",
+      form: {
+        ratingLabel: "Calificaci\xF3n",
+        ratingOption: "{n} de 5",
+        ratingPlaceholder: "Elige",
+        titleLabel: "T\xEDtulo",
+        bodyLabel: "Tu opini\xF3n",
+        counter: "{used} de {max}",
+        submit: "Enviar rese\xF1a",
+        saving: "Enviando\u2026",
+        cancel: "Cancelar",
+        savedNew: "Gracias. Tu rese\xF1a de {product} qued\xF3 en revisi\xF3n y se publica en cuanto la aprobemos.",
+        savedEdit: "Listo. Tu rese\xF1a de {product} volvi\xF3 a revisi\xF3n y se publica en cuanto la aprobemos.",
+        policyLink: "Consulta nuestra pol\xEDtica de rese\xF1as",
+        plainHint: "Escribe solo texto: sin enlaces, direcciones web ni correos.",
+        errors: {
+          REVIEW_TEXT_LENGTH: "El t\xEDtulo debe tener de 3 a 120 caracteres y tu opini\xF3n de 10 a 2000.",
+          REVIEW_TEXT_NOT_PLAIN: "El texto no puede llevar enlaces, direcciones web, correos ni etiquetas.",
+          REVIEW_PRODUCT_ALREADY_REVIEWED: "Ya rese\xF1aste este producto. Puedes editar tu rese\xF1a.",
+          REVIEW_ORDER_NOT_DELIVERED: "Ese pedido a\xFAn no se entrega.",
+          REVIEW_LINE_REFUNDED: "Ese art\xEDculo se reembols\xF3 y ya no se puede rese\xF1ar.",
+          REVIEW_ORDER_NOT_OWNED: "No encontramos ese art\xEDculo en tus pedidos.",
+          REVIEW_EDIT_WINDOW_CLOSED: "Ya pasaron los 30 d\xEDas para editar esta rese\xF1a.",
+          REVIEW_EDIT_NOT_ALLOWED: "Esta rese\xF1a ya no se puede editar.",
+          BOT_CHALLENGE_FAILED: "No pudimos comprobar que eres una persona. Int\xE9ntalo de nuevo.",
+          rate_limited: "Demasiados intentos. Espera un momento.",
+          unknown: "No pudimos guardar tu rese\xF1a. Int\xE9ntalo de nuevo."
+        },
+        fields: {
+          rating: {
+            description: "Elige de 1 a 5 estrellas.",
+            example: "4 de 5"
+          },
+          title: {
+            description: "Resume tu opini\xF3n en pocas palabras, de 3 a 120 caracteres.",
+            example: "Ligera y resistente"
+          },
+          body: {
+            description: "Cuenta c\xF3mo te fue con el producto, de 10 a 2000 caracteres.",
+            example: "La us\xE9 en un trekking de tres d\xEDas y aguant\xF3 muy bien."
+          }
+        },
+        ratingRequired: "Elige una calificaci\xF3n de 1 a 5 estrellas.",
+        savingNotice: "Enviando tu rese\xF1a de {product}\u2026"
+      },
+      moderation: {
+        title: "Moderaci\xF3n de rese\xF1as",
+        intro: "Revisa las rese\xF1as por orden de llegada. Aprueba toda rese\xF1a de compra verificada que cumpla la pol\xEDtica, sin importar su calificaci\xF3n.",
+        filterLabel: "Estado",
+        filterAll: "Todas",
+        empty: "No hay rese\xF1as con ese estado.",
+        loading: "Cargando rese\xF1as\u2026",
+        error: "No pudimos cargar la cola. Int\xE9ntalo de nuevo.",
+        retry: "Reintentar",
+        more: "Ver m\xE1s",
+        author: "Autor",
+        product: "Producto",
+        approve: "Aprobar",
+        reject: "Rechazar",
+        hide: "Ocultar",
+        restore: "Restaurar",
+        reasonLabel: "Motivo del rechazo",
+        reasonPlaceholder: "Elige un motivo",
+        noteLabel: "Explica el motivo",
+        confirmReject: "Confirmar rechazo",
+        cancel: "Cancelar",
+        applying: "Aplicando\u2026",
+        errors: {
+          REVIEW_INVALID_TRANSITION: "La rese\xF1a ya cambi\xF3 de estado. Recarga la cola.",
+          REVIEW_REASON_REQUIRED: "Elige un motivo; con \xABOtro motivo\xBB escribe la explicaci\xF3n.",
+          REVIEW_NOT_FOUND: "No encontramos la rese\xF1a.",
+          REVIEW_MODERATION_FORBIDDEN: "Tu cuenta no puede moderar rese\xF1as.",
+          PERMISSION_DENIED: "Tu cuenta no puede moderar rese\xF1as.",
+          rate_limited: "Demasiados intentos. Espera un momento.",
+          unknown: "No pudimos aplicar el cambio. Int\xE9ntalo de nuevo."
+        },
+        fields: {
+          reason: {
+            description: "Elige el motivo de la pol\xEDtica que aplica.",
+            example: "Publicidad o spam"
+          },
+          note: {
+            description: "Solo con \xABOtro motivo\xBB: explica en una frase por qu\xE9.",
+            example: "Menciona a una persona por su nombre"
+          },
+          status: {
+            description: "Elige qu\xE9 rese\xF1as quieres ver.",
+            example: "En revisi\xF3n"
+          }
+        },
+        dismiss: "Cerrar aviso",
+        applyingNotice: "Aplicando el cambio a la rese\xF1a \xAB{title}\xBB de {author}\u2026",
+        approved: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 publicada.",
+        rejected: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 rechazada.",
+        hidden: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 oculta.",
+        restored: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 restaurada."
+      },
+      dismiss: "Cerrar aviso"
+    },
+    sandboxBadge: {
+      label: "Modo de pruebas",
+      hint: "Los pagos son de prueba: no se cobra dinero real."
+    },
+    mailTemplates: {
+      title: "Correos de la tienda",
+      intro: "As\xED llega cada correo que env\xEDa la tienda, con datos de ejemplo. Los de pedidos, facturas, avisos e invitaciones se editan aqu\xED; los de seguridad, ley, operaci\xF3n y campa\xF1as solo se ven.",
+      loading: "Cargando los correos\u2026",
+      error: "No pudimos cargar los correos.",
+      retry: "Reintentar",
+      filters: {
+        label: "Filtrar correos",
+        category: "Tipo",
+        categoryHelp: "Agrupa los correos seg\xFAn qui\xE9n los recibe.",
+        categoryExample: "Compradora",
+        locale: "Idioma"
+      },
+      categories: {
+        all: "Todos",
+        buyer: "Compradora",
+        operations: "Operaci\xF3n y pagos",
+        staff: "Personal"
+      },
+      locales: {
+        "es-MX": "Espa\xF1ol",
+        en: "Ingl\xE9s"
+      },
+      list: "Correos",
+      editable: "Editable",
+      locked: "Bloqueado",
+      lockedNote: "Este correo no se edita aqu\xED: protege la seguridad de las cuentas, cumple la ley o lo escribe otra pantalla.",
+      fields: "Qu\xE9 se puede editar",
+      fieldNames: {
+        subject: "Asunto",
+        heading: "T\xEDtulo",
+        paragraphs: "P\xE1rrafos",
+        "paragraphs[0]": "Primer p\xE1rrafo"
+      },
+      tokens: "Datos que se pueden insertar",
+      required: "obligatorio",
+      source: {
+        default: "Texto original de la tienda",
+        custom: "Editado por {name} el {date} \xB7 versi\xF3n {version}"
+      },
+      unknownEditor: "una cuenta que ya no existe",
+      subject: "Asunto",
+      preview: "Vista previa de \xAB{name}\xBB",
+      plainText: "Versi\xF3n de texto plano",
+      kinds: {
+        SIGN_IN_CODE: "C\xF3digo de acceso",
+        PASSWORD_RESET: "Recuperar la contrase\xF1a",
+        PASSWORD_CHANGED: "Contrase\xF1a cambiada",
+        TOTP_ENABLED: "Verificaci\xF3n en dos pasos activada",
+        TOTP_RECOVERED: "Verificaci\xF3n en dos pasos restablecida",
+        TOTP_DISABLED: "Verificaci\xF3n en dos pasos desactivada",
+        TOTP_BACKUP_CODES_REGENERATED: "C\xF3digos de respaldo nuevos",
+        STAFF_INVITED: "Invitaci\xF3n al personal",
+        ORDER_CONFIRMED: "Pedido confirmado",
+        ORDER_PREPARED: "Pedido en preparaci\xF3n",
+        ORDER_SHIPPED: "Pedido enviado",
+        ORDER_CANCELLED: "Pedido cancelado",
+        ORDER_EXPIRED: "Pedido vencido",
+        ORDER_REFUNDED: "Pedido reembolsado",
+        RETURN_REFUNDED: "Devoluci\xF3n reembolsada",
+        INVOICE_DELIVERED: "Factura entregada",
+        ACCOUNT_CANCELLED: "Cuenta cancelada",
+        STOCK_BACK_IN_STOCK: "Producto disponible de nuevo",
+        POS_RECEIPT_EMAIL: "Comprobante de compra en tienda",
+        CAMPAIGN_EMAIL: "Campa\xF1a de correo",
+        PAYMENTS_MODE_APPROVED: "Modo de pagos aprobado",
+        MAINTENANCE_ENABLED: "Mantenimiento activado",
+        MAINTENANCE_DISABLED: "Mantenimiento desactivado",
+        PAYMENTS_PROBE_FAILED: "Un procesador de pagos no respondi\xF3",
+        WEBHOOK_SIGNATURE_ANOMALY: "Avisos de pago con firma inv\xE1lida"
+      },
+      editor: {
+        title: "Editar este correo",
+        intro: "Escribe en texto simple. Para poner un dato del pedido, toca su bot\xF3n y se agrega donde estabas escribiendo. No se permiten enlaces, direcciones de correo ni los signos < y >: para la direcci\xF3n de la tienda usa el dato de contacto.",
+        subject: {
+          label: "Asunto",
+          description: "Lo primero que se lee en la bandeja de entrada; hasta 160 caracteres.",
+          example: "Tu pedido {order} va en camino"
+        },
+        heading: {
+          label: "T\xEDtulo",
+          description: "El t\xEDtulo grande dentro del correo; hasta 160 caracteres.",
+          example: "Tu pedido va en camino"
+        },
+        paragraph: {
+          label: "P\xE1rrafo {number}",
+          description: "Hasta 600 caracteres, en una sola l\xEDnea.",
+          example: "Hola, {name}: tu pedido {order} ya sali\xF3."
+        },
+        welcome: {
+          label: "Mensaje de bienvenida",
+          description: "Lo \xFAnico de la invitaci\xF3n que se edita: el asunto, el enlace, su vigencia y la verificaci\xF3n en dos pasos los pone la tienda.",
+          example: "Te damos la bienvenida al equipo con el rol de {roles}."
+        },
+        addParagraph: "Agregar un p\xE1rrafo",
+        removeParagraph: "Quitar el p\xE1rrafo {number}",
+        insertToken: "Insertar {token}",
+        tokenNames: {
+          name: "Nombre de quien compra",
+          order: "N\xFAmero de pedido",
+          amount: "Monto reembolsado",
+          carrier: "Paqueter\xEDa",
+          tracking: "Gu\xEDa de rastreo",
+          product: "Producto",
+          roles: "Rol en el personal",
+          support: "Correo de contacto de la tienda"
+        },
+        draftPreview: "Vista previa de tu borrador",
+        previewing: "Actualizando la vista previa\u2026",
+        save: "Guardar cambios",
+        saving: "Guardando \xAB{name}\xBB\u2026",
+        saved: "Guardamos \xAB{name}\xBB en {language}: as\xED se enviar\xE1 desde ahora.",
+        reset: "Restaurar original",
+        resetting: "Restaurando \xAB{name}\xBB\u2026",
+        resetDone: "Restauramos el texto original de \xAB{name}\xBB en {language}.",
+        dismiss: "Cerrar aviso",
+        errors: {
+          TEMPLATE_CONTENT_INVALID: "Solo texto simple, sin enlaces, sin direcciones de correo (usa el dato de contacto) y sin < ni >. Revisa tambi\xE9n que ning\xFAn campo quede vac\xEDo o sea muy largo.",
+          TEMPLATE_TOKENS_INVALID: "Usa solo los datos de este correo, escritos con sus botones, e incluye todos los obligatorios.",
+          TEMPLATE_LOCKED: "Este correo no se puede editar.",
+          generic: "No pudimos completar la acci\xF3n. Revisa tu conexi\xF3n e intenta de nuevo."
+        }
+      },
+      testSend: {
+        button: "Enviarme una prueba",
+        hint: "Llega solo a tu correo, con \xAB[PRUEBA]\xBB en el asunto, el texto guardado y datos de ejemplo. Hasta 5 pruebas por hora.",
+        sending: "Enviando la prueba de \xAB{name}\xBB en {language}\u2026",
+        sent: "La prueba de \xAB{name}\xBB en {language} va en camino a tu correo; puede tardar unos minutos.",
+        limited: "Ya enviaste 5 pruebas en la \xFAltima hora. Espera un poco e intenta de nuevo."
+      }
+    },
+    operations: {
+      title: "Operaci\xF3n de la tienda",
+      intro: "En qu\xE9 modo cobra la tienda, si Stripe y Mercado Pago responden, el cambio de modo y el modo mantenimiento para cuando hay cambios o despliegues.",
+      tabs: {
+        label: "Secciones de la operaci\xF3n",
+        payments: "Pagos",
+        maintenance: "Mantenimiento"
+      },
+      health: {
+        title: "Pagos",
+        check: "Volver a comprobar",
+        loading: "Comprobando\u2026",
+        error: "No pudimos leer el estado de los pagos.",
+        retry: "Reintentar",
+        mode: "Modo",
+        modes: {
+          sandbox: "Pruebas",
+          live: "Real"
+        },
+        modeHint: {
+          sandbox: "Los cobros son de prueba: no se mueve dinero real.",
+          live: "Los cobros son reales."
+        },
+        processors: {
+          stripe: "Stripe",
+          mercadoPago: "Mercado Pago"
+        },
+        states: {
+          ok: "Responde",
+          unreachable: "No responde",
+          unconfigured: "Sin configurar"
+        },
+        checkedAt: "Comprobado a las {time}",
+        degraded: "Un procesador configurado no respondi\xF3. Vuelve a comprobar en unos minutos; si sigue igual, revisa sus llaves."
+      },
+      pending: {
+        title: "Aprobado, falta redesplegar",
+        body: "El cambio a {mode} qued\xF3 aprobado. Para que tome efecto, cambia PAYMENTS_MODE y las llaves en Hostinger y vuelve a desplegar la API antes del {deadline}. Los pasos est\xE1n en docs/runbooks/payments-credentials.md."
+      },
+      history: {
+        title: "Historial de cambios de modo",
+        loading: "Cargando el historial\u2026",
+        error: "No pudimos leer el historial.",
+        empty: "Todav\xEDa no se ha pedido ning\xFAn cambio de modo.",
+        caption: "Los \xFAltimos 10 cambios pedidos, del m\xE1s reciente al m\xE1s antiguo",
+        columns: {
+          createdAt: "Pedido",
+          targetMode: "Cambio a",
+          status: "Estado",
+          requestedBy: "Pidi\xF3",
+          confirmedBy: "Confirm\xF3",
+          reason: "Motivo"
+        },
+        statuses: {
+          PENDING: "Esperando confirmaci\xF3n",
+          CONSUMED: "Aprobado",
+          EXPIRED: "Venci\xF3",
+          FAILED: "Rechazado tras 3 intentos"
+        },
+        activated: "Activado el {date}",
+        notActivated: "Sin activar",
+        none: "\u2014",
+        search: {
+          label: "Buscar en el historial",
+          placeholder: "Fecha, modo, estado, persona o motivo",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay movimientos con esas palabras."
+        }
+      },
+      switch: {
+        title: "Cambiar el modo de pagos",
+        notHot: "El cambio no es inmediato: aqu\xED solo se aprueba. Despu\xE9s hay que cambiar PAYMENTS_MODE y las llaves en Hostinger y redesplegar la API dentro de 24 horas; si no, la aprobaci\xF3n vence.",
+        target: "Se pedir\xE1 el cambio a: {mode}",
+        reason: {
+          label: "Motivo",
+          description: "Por qu\xE9 se cambia, en pocas palabras. Queda en el historial.",
+          example: "Apertura de la tienda",
+          required: "Escribe el motivo."
+        },
+        prepare: "Pedir el cambio",
+        preparing: "Pidiendo\u2026",
+        ticket: "Boleto creado. Vence a las {time}: hay 10 minutos y 3 intentos para confirmarlo.",
+        ticketShare: "Si no eres el Due\xF1o, comp\xE1rtele este c\xF3digo para que confirme desde esta pantalla.",
+        ownerOnly: "Solo el Due\xF1o confirma el cambio.",
+        confirmTitle: "Confirmar el cambio",
+        ticketField: {
+          label: "C\xF3digo del boleto",
+          description: "Los 64 caracteres que dio \xABPedir el cambio\xBB.",
+          example: "3f9a0c\u2026",
+          invalid: "El c\xF3digo tiene 64 caracteres: n\xFAmeros y letras de la a a la f."
+        },
+        phrase: {
+          label: "Frase de confirmaci\xF3n",
+          description: "Escr\xEDbela tal cual: {phrase}",
+          example: "CONFIRMAR_CAMBIO_A_LIVE"
+        },
+        code: {
+          label: "C\xF3digo del autenticador",
+          description: "Los 6 d\xEDgitos que muestra tu app en este momento.",
+          example: "123456",
+          invalid: "Escribe los 6 d\xEDgitos."
+        },
+        confirm: "Confirmar el cambio",
+        confirming: "Confirmando\u2026",
+        approved: "Listo. El cambio a {mode} qued\xF3 aprobado. Redespliega la API antes del {deadline}.",
+        preparingNotice: "Pidiendo el cambio a {mode}\u2026",
+        confirmingNotice: "Confirmando el cambio a {mode}\u2026",
+        dismiss: "Cerrar aviso"
+      },
+      purge: {
+        title: "Limpieza del ensayo",
+        intro: "Al terminar las pruebas, los pedidos de prueba se borran con el bot\xF3n de GitHub, nunca desde aqu\xED: el candado sigue siendo tu runner local y la aprobaci\xF3n de production-db.",
+        step1: "Enciende el runner de C:\\actions-runner-yekora\\.",
+        step2: "En GitHub \u203A Actions \u203A \xAB\u{1F9EA} Sandbox Purge (PROD)\xBB, c\xF3rrelo con \xABdry-run\xBB y los n\xFAmeros de pedido, y aprueba production-db.",
+        step3: "Copia la huella que muestra el resumen.",
+        step4: "Vuelve a correrlo con \xABexecute\xBB y esa huella.",
+        link: "Abrir el bot\xF3n de limpieza en GitHub"
+      },
+      maintenance: {
+        title: "Modo mantenimiento",
+        intro: "Mientras est\xE1 activo, nadie puede comprar en la tienda en l\xEDnea ni vender o devolver en mostrador. Siguen funcionando el panel, los turnos y la caja, el acceso a las cuentas y los pagos que ya estaban en camino. Se apaga solo al terminar el tiempo que elijas.",
+        loading: "Leyendo el estado\u2026",
+        error: "No se pudo leer el estado del mantenimiento.",
+        retry: "Volver a intentar",
+        stateTitle: "Estado actual",
+        off: "La tienda est\xE1 abierta: no hay mantenimiento activo.",
+        on: "La tienda est\xE1 en mantenimiento hasta las {time}.",
+        remaining: "Faltan {minutes} min.",
+        sources: {
+          panel: "Lo activ\xF3 {name} desde el panel.",
+          deploy: "Lo abri\xF3 un despliegue: se cierra solo al terminar, en 15 minutos como m\xE1ximo."
+        },
+        someone: "alguien del equipo",
+        reasonShown: "Motivo: {reason}",
+        messagesShown: "Los compradores leen: \xAB{es}\xBB / \xAB{en}\xBB",
+        enableTitle: "Activar mantenimiento",
+        reason: {
+          label: "Motivo (solo lo ve el equipo)",
+          description: "Para qu\xE9 es la pausa. Queda en la bit\xE1cora.",
+          example: "Cambio de precios de temporada",
+          required: "Escribe el motivo."
+        },
+        messageEs: {
+          label: "Mensaje para los compradores, en espa\xF1ol",
+          description: "Lo que ver\xE1n en la tienda mientras dure.",
+          example: "Estamos actualizando la tienda. Vuelve en 30 minutos.",
+          required: "Escribe el mensaje en espa\xF1ol."
+        },
+        messageEn: {
+          label: "Mensaje para los compradores, en ingl\xE9s",
+          description: "Lo mismo, para la tienda en ingl\xE9s.",
+          example: "We are updating the store. Please come back in 30 minutes.",
+          required: "Escribe el mensaje en ingl\xE9s."
+        },
+        duration: {
+          label: "Duraci\xF3n en minutos",
+          description: "De 5 a 240. Al terminar, la tienda se abre sola.",
+          example: "30",
+          invalid: "Escribe un n\xFAmero de 5 a 240."
+        },
+        code: {
+          label: "C\xF3digo del autenticador",
+          description: "Los 6 d\xEDgitos que muestra tu app en este momento.",
+          example: "123456",
+          invalid: "Escribe los 6 d\xEDgitos."
+        },
+        enable: "Activar mantenimiento",
+        enabling: "Activando\u2026",
+        enabled: "Listo. La tienda qued\xF3 en mantenimiento hasta las {time}. Avisamos por correo al Due\xF1o y a los administradores.",
+        disableTitle: "Desactivar mantenimiento",
+        disableHint: "La tienda vuelve a vender en cuanto lo desactives.",
+        disable: "Desactivar mantenimiento",
+        disabling: "Desactivando\u2026",
+        disabled: "Listo: la tienda volvi\xF3 a abrir. Avisamos por correo al Due\xF1o y a los administradores.",
+        enablingNotice: "Activando el mantenimiento por {minutes} min\u2026",
+        disablingNotice: "Desactivando el mantenimiento; la tienda vuelve a vender\u2026",
+        dismiss: "Cerrar aviso"
+      },
+      errors: {
+        SWITCH_TARGET_UNCHANGED: "La API ya est\xE1 en ese modo.",
+        SWITCH_CHALLENGE_INVALID: "El boleto no existe, ya se us\xF3, venci\xF3 o agot\xF3 sus 3 intentos. Pide uno nuevo.",
+        SWITCH_PHRASE_MISMATCH: "La frase no coincide. Revisa las may\xFAsculas y los guiones bajos.",
+        SWITCH_TOTP_FAILED: "El c\xF3digo del autenticador no es v\xE1lido.",
+        SWITCH_OWNER_REQUIRED: "Solo el Due\xF1o puede confirmar el cambio.",
+        INVALID_REQUEST: "Revisa los datos e int\xE9ntalo otra vez.",
+        PERMISSION_DENIED: "Tu cuenta no tiene permiso para esto.",
+        SECOND_FACTOR_REQUIRED: "Activa tu autenticador para usar esta pantalla.",
+        SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
+        MAINT_TOTP_FAILED: "El c\xF3digo del autenticador no es v\xE1lido.",
+        MAINT_WINDOW_INVALID: "Revisa el motivo, los dos mensajes y que la duraci\xF3n est\xE9 entre 5 y 240 minutos.",
+        IDEMP_PAYLOAD_MISMATCH: "Esa petici\xF3n ya se envi\xF3 con otros datos. Recarga la p\xE1gina e int\xE9ntalo otra vez.",
+        unknown: "Algo sali\xF3 mal. Int\xE9ntalo otra vez."
+      }
+    },
+    dismiss: "Cerrar aviso"
+  },
+  breadcrumbs: {
+    label: "Est\xE1s en",
+    home: "Inicio",
+    catalog: "Cat\xE1logo",
+    cart: "Mochila",
+    checkout: "Pago",
+    about: "Nosotros"
+  },
+  unsubscribe: {
+    title: "Dejar de recibir correos comerciales",
+    intro: "Al confirmar, desactivaremos el env\xEDo de campa\xF1as y promociones de Y\u0113kora a tu correo. Seguir\xE1s recibiendo los correos esenciales de tus pedidos y seguridad de cuenta.",
+    confirm: "Confirmar baja de correos comerciales",
+    working: "Actualizando preferencia\u2026",
+    done: "Listo. Ya no recibir\xE1s correos comerciales de Y\u0113kora.",
+    missingToken: "Este enlace de baja est\xE1 incompleto. Puedes cambiar tu preferencia en cualquier momento desde Mi cuenta \u203A Privacidad.",
+    invalidToken: "Este enlace de baja no es v\xE1lido o ya venci\xF3. Puedes cambiar tu preferencia desde Mi cuenta \u203A Privacidad.",
+    unavailable: "No pudimos actualizar tu preferencia en este momento. Int\xE9ntalo de nuevo en unos minutos.",
+    alerts: {
+      title: "Dejar de recibir avisos de disponibilidad",
+      intro: "Al confirmar, quitaremos todos tus avisos de \xABav\xEDsame cuando vuelva\xBB. No afecta tus pedidos ni los correos esenciales de tu cuenta.",
+      confirm: "Confirmar baja de avisos de disponibilidad",
+      working: "Quitando tus avisos\u2026",
+      done: "Listo. Ya no recibir\xE1s avisos de disponibilidad de Y\u0113kora.",
+      missingToken: "Este enlace de baja est\xE1 incompleto. Puedes quitar tus avisos desde Mi cuenta \u203A Lista de deseos.",
+      invalidToken: "Este enlace de baja no es v\xE1lido o ya venci\xF3. Puedes quitar tus avisos desde Mi cuenta \u203A Lista de deseos.",
+      privacyLink: "Ir a Mi cuenta \u203A Lista de deseos"
+    },
+    backHome: "Volver a la tienda",
+    privacyLink: "Ir a Mi cuenta \u203A Privacidad"
+  },
+  seo: {
+    descriptions: {
+      home: "Equipamiento, ropa y accesorios para senderismo, monta\xF1a, escalada, ca\xF1onismo, trail y campismo en M\xE9xico. Marcas nacionales e internacionales.",
+      about: "Conoce Y\u0112KORA, tienda outdoor mexicana que re\xFAne equipamiento funcional y marcas nacionales e internacionales para cada etapa de tu aventura.",
+      catalog: "Explora el cat\xE1logo outdoor de Y\u0112KORA: equipo, ropa y accesorios para monta\xF1a, escalada, senderismo, ca\xF1onismo, trail running y campismo en M\xE9xico.",
+      privacy: "Aviso de privacidad de Y\u0112KORA conforme a la LFPDPPP: c\xF3mo protegemos tus datos personales, finalidades de uso y ejercicio de derechos ARCO.",
+      cookies: "Pol\xEDtica de cookies de Y\u0112KORA: solo usamos cookies t\xE9cnicas propias, sin anal\xEDtica ni publicidad, y te decimos c\xF3mo administrarlas en tu navegador.",
+      terms: "T\xE9rminos y condiciones de compra en Y\u0112KORA: precios en pesos mexicanos con IVA incluido, pagos seguros, env\xEDos nacionales y garant\xEDas vigentes.",
+      shipping: "Pol\xEDtica de env\xEDos a todo M\xE9xico y devoluciones en Y\u0112KORA: plazos de entrega, cobertura nacional y devoluciones de 60 d\xEDas en productos elegibles."
+    },
+    productSuffix: "{name} para {discipline} en Y\u0112KORA, con env\xEDo a todo M\xE9xico."
+  },
+  disciplinePage: {
+    items: {
+      senderismo: {
+        metaTitle: "Senderismo | Y\u0112KORA",
+        metaDescription: "Equipo, calzado, mochilas y accesorios de senderismo en Y\u0112KORA. Opciones confiables para caminatas de un d\xEDa o traves\xEDas de varios d\xEDas en M\xE9xico.",
+        intro: "El senderismo pide equipo ligero, c\xF3modo y resistente que acompa\xF1e cada kil\xF3metro sin sumar peso innecesario. Aqu\xED reunimos mochilas, calzado, bastones y accesorios pensados para rutas cortas de fin de semana y traves\xEDas de varios d\xEDas en M\xE9xico."
+      },
+      montana: {
+        metaTitle: "Monta\xF1a | Y\u0112KORA",
+        metaDescription: "Equipamiento t\xE9cnico para alta monta\xF1a y media monta\xF1a en Y\u0112KORA: abrigo, protecci\xF3n y accesorios para rutas exigentes en M\xE9xico.",
+        intro: "En media y alta monta\xF1a el clima cambia en minutos y cada capa cuenta. Seleccionamos equipamiento t\xE9cnico de abrigo, protecci\xF3n y progresi\xF3n para acompa\xF1arte con seguridad en ascensos exigentes."
+      },
+      escalada: {
+        metaTitle: "Escalada | Y\u0112KORA",
+        metaDescription: "Equipo de escalada deportiva, tradicional y boulder en Y\u0112KORA: arneses, mosquetones, cascos y accesorios certificados para roca y muro.",
+        intro: "La escalada exige confianza absoluta en cada pieza de protecci\xF3n. Encuentra arneses, cascos, aseguradores, mosquetones y accesorios para escalada deportiva, tradicional y boulder tanto en muro como en roca."
+      },
+      canonismo: {
+        metaTitle: "Ca\xF1onismo | Y\u0112KORA",
+        metaDescription: "Equipo especializado para ca\xF1onismo en Y\u0112KORA: arneses, descensores, bolsas estancas y accesorios resistentes al agua y la abrasi\xF3n.",
+        intro: "El ca\xF1onismo combina agua, roca y rapel en un entorno que pone a prueba el desgaste del equipo. Aqu\xED agrupamos arneses, descensores, bolsas estancas y accesorios dise\xF1ados para resistir humedad constante y abrasi\xF3n."
+      },
+      "trail-running": {
+        metaTitle: "Trail running | Y\u0112KORA",
+        metaDescription: "Equipo ligero de trail running en Y\u0112KORA: chalecos de hidrataci\xF3n, bastones, l\xE1mparas y accesorios para correr en senderos y monta\xF1a.",
+        intro: "Correr en monta\xF1a exige ligereza, hidrataci\xF3n accesible y estabilidad en terreno t\xE9cnico. Explora chalecos, bastones plegables, l\xE1mparas frontales y accesorios dise\xF1ados para entrenamientos y carreras de larga distancia."
+      },
+      campismo: {
+        metaTitle: "Campismo | Y\u0112KORA",
+        metaDescription: "Equipo de campismo en Y\u0112KORA: casas de campa\xF1a, bolsas de dormir, colchonetas, estufas y accesorios para dormir c\xF3modo al aire libre.",
+        intro: "Un buen descanso marca la diferencia en cualquier salida al aire libre. Re\xFAne casas de campa\xF1a, bolsas de dormir, colchonetas aislantes y equipo de cocina pensados para acampar con comodidad y practicidad."
+      },
+      preparacionismo: {
+        metaTitle: "Preparacionismo | Y\u0112KORA",
+        metaDescription: "Equipo de preparacionismo y autonom\xEDa en Y\u0112KORA: iluminaci\xF3n, filtraci\xF3n de agua, herramientas y botiquines para emergencias y exteriores.",
+        intro: "Estar preparado significa contar con soluciones simples y confiables cuando faltan los servicios b\xE1sicos. Encuentra iluminaci\xF3n, filtraci\xF3n de agua, herramientas multifunci\xF3n y accesorios para autonom\xEDa en exteriores y emergencias."
+      }
+    },
+    fallback: {
+      metaDescription: "Equipo y accesorios de {discipline} en Y\u0112KORA, seleccionados para salir al aire libre con confianza y con env\xEDo a todo M\xE9xico.",
+      intro: "Reunimos el equipo de {discipline} disponible en Y\u0112KORA, elegido para acompa\xF1arte con confianza en cada salida al aire libre."
+    },
+    empty: "Pronto sumaremos productos de {discipline}. Mientras tanto, explora el cat\xE1logo completo."
+  },
+  localeSuggestion: {
+    label: "Idioma recordado",
+    text: "Tu idioma preferido es ingl\xE9s.",
+    link: "Ver en English",
+    dismiss: "Seguir en espa\xF1ol"
+  }
+};
+
+// src/lib/searchLabels.ts
+var DICTIONARIES = { "es-MX": es_MX_default, en: en_default2 };
+function codesShowing(text4, lang, labelsOf) {
+  const wanted = fold(text4);
+  const langs = lang === void 0 ? ["es-MX", "en"] : [lang];
+  const codes = new Set(
+    langs.flatMap(
+      (one) => Object.entries(labelsOf(DICTIONARIES[one])).filter(([, label2]) => fold(label2).includes(wanted)).map(([code2]) => code2)
+    )
+  );
+  return codes.size === 0 ? [""] : [...codes];
+}
+function methodLabels(dictionary) {
+  return Object.fromEntries(
+    Object.entries(dictionary.checkout.method.options).map(([code2, option]) => [
+      code2,
+      option.label
+    ])
+  );
+}
+
 // src/services/orderReads.ts
 var iso3 = (date5) => new Date(date5).toISOString();
 function summary(row5) {
@@ -103555,12 +111680,102 @@ function summary(row5) {
     isTest: Number(row5.is_test) === 1
   };
 }
-async function listOrders(db, scope, paging3) {
+var WHOLE_EMAIL = /^[^\s@]+@[^\s@]+$/;
+function orderSearchOf(q, lang, secrets) {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== "QUERY_FILTERED_KEYSET") return null;
+  const { text: text4, pattern } = verdict;
+  return {
+    text: text4,
+    pattern,
+    statuses: codesShowing(text4, lang, (words) => words.account.statuses),
+    methods: codesShowing(text4, lang, methodLabels),
+    emailHmac: secrets !== null && WHOLE_EMAIL.test(text4) ? emailHmac(secrets.emailPepper, text4) : null,
+    piiKey: secrets?.piiKey ?? null
+  };
+}
+var keyOf = (row5) => ({
+  t: iso3(row5.created_at),
+  i: Number(row5.id)
+});
+function buyerHolds(row5, search) {
+  const key = search.piiKey;
+  if (key === null) return false;
+  const wanted = fold(search.text);
+  try {
+    return [
+      decryptPii(key, row5.order_number, "customer_name", row5.customer_name_enc),
+      decryptPii(
+        key,
+        row5.order_number,
+        "customer_email",
+        row5.customer_email_enc
+      )
+    ].some((value) => fold(value).includes(wanted));
+  } catch {
+    return false;
+  }
+}
+async function searchPanelOrders(db, scope, paging3, search) {
+  const scan = await scanPage(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query(
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            search.statuses,
+            search.methods,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.emailHmac,
+            scope.status,
+            scope.status,
+            scope.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size
+          ]
+        );
+      },
+      keyOf,
+      matches: (row5) => Number(row5.sql_hit) === 1 || buyerHolds(row5, search)
+    },
+    paging3.cursor,
+    paging3.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, paging3.limit, keyOf);
+  return { items: rows.map(summary), ...rest };
+}
+async function listOrders(db, scope, paging3, search = null) {
+  if (search !== null && !("userId" in scope)) {
+    return searchPanelOrders(db, scope, paging3, search);
+  }
   const at = paging3.cursor === null ? null : new Date(paging3.cursor.t);
   const id = paging3.cursor?.i ?? null;
+  const pattern = search?.pattern ?? null;
   const rows = "userId" in scope ? await db.query(
-    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
-    [scope.userId, at, at, at, id, paging3.limit + 1]
+    String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR o.order_number LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\')) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+    [
+      scope.userId,
+      pattern,
+      pattern,
+      search?.statuses ?? [""],
+      search?.methods ?? [""],
+      pattern,
+      pattern,
+      at,
+      at,
+      at,
+      id,
+      paging3.limit + 1
+    ]
   ) : await db.query(
     "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
     [
@@ -103574,10 +111789,7 @@ async function listOrders(db, scope, paging3) {
       paging3.limit + 1
     ]
   );
-  const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
-    t: iso3(row5.created_at),
-    i: Number(row5.id)
-  }));
+  const { rows: page, ...rest } = pageOf(rows, paging3.limit, keyOf);
   return { items: page.map(summary), ...rest };
 }
 async function findOrder(db, orderNumber) {
@@ -106127,22 +114339,6 @@ function permissionGuard(deps) {
 // src/routes/account.ts
 var import_node_crypto8 = require("node:crypto");
 
-// src/lib/likePattern.ts
-var SEARCH_MAX = 200;
-var searchParam = external_exports.string().max(SEARCH_MAX).optional();
-var LIKE_SPECIAL = /[\\%_]/g;
-function likeContains(text4) {
-  const escaped = text4.replaceAll(LIKE_SPECIAL, String.raw`\$&`);
-  return `%${escaped}%`;
-}
-function judgeSearch(raw) {
-  const parsed = searchParam.safeParse(raw);
-  if (!parsed.success) return { code: "REFUSE_INVALID_QUERY_PARAMS" };
-  const text4 = parsed.data?.trim() ?? "";
-  if (text4 === "") return { code: "QUERY_UNFILTERED_KEYSET" };
-  return { code: "QUERY_FILTERED_KEYSET", text: text4, pattern: likeContains(text4) };
-}
-
 // src/lib/engagementGates.ts
 var MAX_WISHLIST_ITEMS = 100;
 var MAX_STOCK_ALERTS = 50;
@@ -107150,7 +115346,8 @@ function registerAccountRoutes(app, deps) {
       await listOrders(
         deps.db,
         { userId: request2.user.userId },
-        { limit: query.limit, cursor: query.cursor }
+        { limit: query.limit, cursor: query.cursor },
+        orderSearchOf(query.filters.q, query.filters.lang, null)
       )
     );
   });
@@ -108025,18 +116222,18 @@ var LEET = {
 };
 var COMMON_SLACK = 3;
 var MIN_DISTINCT = 5;
-function fold(text4) {
+function fold2(text4) {
   return text4.normalize("NFD").replaceAll(new RegExp("\\p{M}", "gu"), "").toLowerCase();
 }
 function containsPersonal(password2, context) {
-  const folded = fold(password2);
-  const email3 = fold(context.email.trim());
+  const folded = fold2(password2);
+  const email3 = fold2(context.email.trim());
   const local = email3.split("@")[0];
-  const parts = [email3, local, ...fold(context.fullName).split(/\s+/)];
+  const parts = [email3, local, ...fold2(context.fullName).split(/\s+/)];
   return parts.some((part) => part.length >= 3 && folded.includes(part));
 }
 function isCommon(password2) {
-  const folded = fold(password2);
+  const folded = fold2(password2);
   if (new Set(folded).size < MIN_DISTINCT) return true;
   const plain2 = [...folded].map((char) => LEET[char] ?? char).join("");
   return COMMON_WORDS.some((word) => {
@@ -113407,7 +121604,8 @@ function registerAdminRoutes(app, deps) {
       await listOrders(
         deps.db,
         { status: query.filters.status ?? null, includeBlocked: wantsBlocked },
-        { limit: query.limit, cursor: query.cursor }
+        { limit: query.limit, cursor: query.cursor },
+        orderSearchOf(query.filters.q, query.filters.lang, deps.secrets)
       )
     );
   });
@@ -118635,7 +126833,7 @@ var RESOURCES = [
     remove: removeStockAlert
   }
 ];
-function keyOf(request2, reply) {
+function keyOf2(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -118653,7 +126851,7 @@ function registerEngagementRoutes(app, deps) {
       })
     );
     app.put(`${resource.path}/:slug`, async (request2, reply) => {
-      const key = keyOf(request2, reply);
+      const key = keyOf2(request2, reply);
       if (key === null) return reply;
       const params = engagementParams.safeParse(request2.params);
       if (!params.success) {
@@ -118672,7 +126870,7 @@ function registerEngagementRoutes(app, deps) {
       });
     });
     app.delete(`${resource.path}/:slug`, async (request2, reply) => {
-      const key = keyOf(request2, reply);
+      const key = keyOf2(request2, reply);
       if (key === null) return reply;
       const params = engagementParams.safeParse(request2.params);
       if (!params.success) {
@@ -118820,7 +127018,7 @@ async function purgeEligibleOrders(tx, now, limit, actor) {
 
 // src/routes/adminRetention.ts
 var DEFAULT_BATCH = 100;
-function keyOf2(request2, reply) {
+function keyOf3(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -118847,7 +127045,7 @@ function registerRetentionRoutes(app, deps) {
   app.patch(
     "/v1/admin/retention/orders/:order_number/legal-hold",
     async (request2, reply) => {
-      const key = keyOf2(request2, reply);
+      const key = keyOf3(request2, reply);
       if (key === null) return reply;
       const params = legalHoldParams.safeParse(request2.params);
       const body = legalHoldRequestSchema.safeParse(request2.body);
@@ -118885,7 +127083,7 @@ function registerRetentionRoutes(app, deps) {
     }
   );
   app.post("/v1/admin/retention/purge", async (request2, reply) => {
-    const key = keyOf2(request2, reply);
+    const key = keyOf3(request2, reply);
     if (key === null) return reply;
     const body = retentionPurgeRequestSchema.safeParse(request2.body);
     if (!body.success) {
@@ -120563,13 +128761,13 @@ async function listMailTemplates(db) {
     )
   );
 }
-function keyOf3(eventType, locale) {
+function keyOf4(eventType, locale) {
   const kind = MAIL_KINDS.find((one) => one === eventType);
   const language = MAIL_LOCALES.find((one) => one === locale);
   return kind && language ? { kind, locale: language } : null;
 }
 function editableKeyOf(eventType, locale) {
-  const key = keyOf3(eventType, locale);
+  const key = keyOf4(eventType, locale);
   if (key === null) return "TEMPLATE_NOT_FOUND";
   if (!isEditableKind(key.kind)) return "TEMPLATE_LOCKED";
   return { kind: key.kind, locale: key.locale };
@@ -120670,7 +128868,7 @@ async function resetMailTemplate(tx, eventType, locale, actor) {
 }
 var TEST_MAIL_PER_HOUR = 5;
 async function testSendMailTemplate(tx, eventType, locale, userId) {
-  const key = keyOf3(eventType, locale);
+  const key = keyOf4(eventType, locale);
   if (key === null) return "TEMPLATE_NOT_FOUND";
   await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
   const [row5] = await tx.query(
@@ -120710,7 +128908,7 @@ function pairOf(request2) {
   const params = mailTemplateParams.safeParse(request2.params);
   return params.success ? { eventType: params.data.event_type, locale: params.data.locale } : { eventType: "", locale: "" };
 }
-function keyOf4(request2, reply) {
+function keyOf5(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -120753,7 +128951,7 @@ function registerMailTemplateRoutes(app, deps) {
   app.put(
     "/v1/admin/mail/templates/:event_type/:locale",
     async (request2, reply) => {
-      const key = keyOf4(request2, reply);
+      const key = keyOf5(request2, reply);
       if (key === null) return reply;
       const { eventType, locale } = pairOf(request2);
       return runOnce(
@@ -120773,7 +128971,7 @@ function registerMailTemplateRoutes(app, deps) {
   app.post(
     "/v1/admin/mail/templates/:event_type/:locale/reset",
     async (request2, reply) => {
-      const key = keyOf4(request2, reply);
+      const key = keyOf5(request2, reply);
       if (key === null) return reply;
       const { eventType, locale } = pairOf(request2);
       return runOnce(
@@ -120793,7 +128991,7 @@ function registerMailTemplateRoutes(app, deps) {
   app.post(
     "/v1/admin/mail/templates/:event_type/:locale/test-send",
     async (request2, reply) => {
-      const key = keyOf4(request2, reply);
+      const key = keyOf5(request2, reply);
       if (key === null) return reply;
       const { eventType, locale } = pairOf(request2);
       return runOnce(deps, request2, reply, key, async (tx, userId) => {
@@ -120839,7 +129037,7 @@ var refusal = (code2) => {
   const [status2, title] = REFUSALS15[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
-function keyOf5(request2, reply) {
+function keyOf6(request2, reply) {
   const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
   if (key.code === "IDEMP_KEY_ACCEPTED") return key.key;
   refuse(reply, 400, "Idempotency-Key required", key.code);
@@ -120879,7 +129077,7 @@ function registerReviewRoutes(app, deps) {
     )
   );
   app.post("/v1/account/reviews", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf5(request2, reply);
+    const key = keyOf6(request2, reply);
     if (key === null) return reply;
     const body = reviewCreateSchema.safeParse(request2.body);
     if (!body.success) {
@@ -120904,7 +129102,7 @@ function registerReviewRoutes(app, deps) {
     });
   });
   app.patch("/v1/account/reviews/:id", WRITE_LIMIT, async (request2, reply) => {
-    const key = keyOf5(request2, reply);
+    const key = keyOf6(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = reviewEditSchema.safeParse(request2.body);
@@ -120938,7 +129136,7 @@ function registerReviewRoutes(app, deps) {
     );
   });
   app.patch("/v1/admin/reviews/:id/moderate", async (request2, reply) => {
-    const key = keyOf5(request2, reply);
+    const key = keyOf6(request2, reply);
     if (key === null) return reply;
     const params = reviewIdParams.safeParse(request2.params);
     const body = moderateReviewSchema.safeParse(request2.body);
@@ -135584,7 +143782,16 @@ function configuredProcessors(config2) {
 async function buildApp(deps) {
   const app = (0, import_fastify.default)({
     logger: deps.logger && {
-      redact: ["req.headers.authorization", "req.headers.cookie"]
+      redact: ["req.headers.authorization", "req.headers.cookie"],
+      // FC 105 A09: what someone searched (`q`, `search`) never reaches the log.
+      serializers: {
+        req: (request2) => ({
+          method: request2.method,
+          url: withoutSearch(request2.url),
+          host: request2.host,
+          remoteAddress: request2.ip
+        })
+      }
     },
     trustProxy: true
   });
@@ -135738,7 +143945,8 @@ async function buildApp(deps) {
     db: deps.db,
     now,
     processors,
-    mode: deps.config.payments.mode
+    mode: deps.config.payments.mode,
+    secrets: deps.config.payments.checkout
   });
   registerPosRoutes(app, {
     db: deps.db,
@@ -136161,7 +144369,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "63fa6502c557fac72f9b449c5fdd7f7f0db7e59d" : void 0;
+var sha = true ? "57fdddd37ab31bc2bddb0a23dd82bd91b58817e5" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
