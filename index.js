@@ -100574,7 +100574,9 @@ var invoiceQueueQuery = external_exports.strictObject({
   /** An order number or an RFC, exactly. */
   search: external_exports.string().trim().toUpperCase().min(1).max(20).optional(),
   ...blockedAccessFields,
-  ...cursorFields(100)
+  ...cursorFields(100),
+  /** Words to look for in anything a request shows (FC 105 F2). */
+  ...searchFields
 });
 var queuedSchema = external_exports.object({
   id: external_exports.number().int(),
@@ -104400,8 +104402,6 @@ var en_default2 = {
       intro: "Invoices are stamped in the external system. Their PDF and XML are uploaded here and the store delivers them.",
       askForBuyer: "Request an invoice for a buyer without an account",
       askForBuyerIntro: "For guest or counter purchases.",
-      searchTitle: "Find requests",
-      search: "Search",
       allStatuses: "All",
       empty: "No requests match that filter.",
       statuses: {
@@ -104447,11 +104447,6 @@ var en_default2 = {
           description: "Which requests to see.",
           example: "Waiting"
         },
-        search: {
-          label: "Order or RFC",
-          description: "The full number or the full RFC.",
-          example: "YEK-2026-AB12CD34"
-        },
         orderNumber: {
           label: "Order number",
           description: "As on the receipt.",
@@ -104473,7 +104468,13 @@ var en_default2 = {
           example: "The RFC does not match"
         }
       },
-      uploading: "Uploading the invoice of order {number}\u2026"
+      uploading: "Uploading the invoice of order {number}\u2026",
+      searchBox: {
+        label: "Search requests",
+        placeholder: "Order, RFC, legal name, regime, use, postal code, e-mail or status",
+        clear: "Clear the search",
+        noMatches: "No requests hold those words."
+      }
     },
     inventory: {
       title: "Inventory & Ledger",
@@ -108458,8 +108459,6 @@ var es_MX_default = {
       intro: "Las facturas se timbran en el sistema externo. Aqu\xED se sube su PDF y XML y la tienda los entrega.",
       askForBuyer: "Pedir factura por quien compr\xF3 sin cuenta",
       askForBuyerIntro: "Para compras como invitado o de mostrador.",
-      searchTitle: "Buscar solicitudes",
-      search: "Buscar",
       allStatuses: "Todas",
       empty: "No hay solicitudes con ese filtro.",
       statuses: {
@@ -108505,11 +108504,6 @@ var es_MX_default = {
           description: "Qu\xE9 solicitudes ver.",
           example: "En espera"
         },
-        search: {
-          label: "Pedido o RFC",
-          description: "El n\xFAmero completo o el RFC completo.",
-          example: "YEK-2026-AB12CD34"
-        },
         orderNumber: {
           label: "N\xFAmero de pedido",
           description: "Como viene en el comprobante.",
@@ -108531,7 +108525,13 @@ var es_MX_default = {
           example: "El RFC no corresponde"
         }
       },
-      uploading: "Subiendo la factura del pedido {number}\u2026"
+      uploading: "Subiendo la factura del pedido {number}\u2026",
+      searchBox: {
+        label: "Buscar solicitudes",
+        placeholder: "Pedido, RFC, raz\xF3n social, r\xE9gimen, uso, CP, correo o estado",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay solicitudes con esas palabras."
+      }
     },
     inventory: {
       title: "Inventario y Kardex",
@@ -116981,7 +116981,104 @@ async function orderInvoiceState(db, orderNumber, ownerId) {
     reason: row5.cancellation_reason ?? row5.rejection_reason
   };
 }
+var requestKeyOf = (row5) => ({
+  t: new Date(row5.requested_at).toISOString(),
+  i: Number(row5.id)
+});
+function queuedOf(piiKey, row5) {
+  return {
+    id: row5.id,
+    orderNumber: row5.order_number,
+    channel: row5.channel,
+    totalMxnCents: row5.total_mxn_cents,
+    invoicableMxnCents: row5.total_mxn_cents - Number(row5.returned),
+    status: row5.status,
+    rfc: row5.rfc,
+    legalName: decryptPii(
+      piiKey,
+      row5.order_number,
+      "fiscal_legal_name",
+      row5.legal_name_enc
+    ),
+    taxSystem: row5.tax_system,
+    postalCode: decryptPii(
+      piiKey,
+      row5.order_number,
+      "fiscal_postal_code",
+      row5.postal_code_enc
+    ),
+    cfdiUse: row5.cfdi_use,
+    email: decryptPii(
+      piiKey,
+      row5.order_number,
+      "invoice_email",
+      row5.email_for_invoice_enc
+    ),
+    reason: row5.cancellation_reason ?? row5.rejection_reason,
+    requestedAt: row5.requested_at.toISOString()
+  };
+}
+async function searchInvoiceRequests(db, piiKey, filter, search) {
+  const codes = (labelsOf) => codesShowing(search.text, search.lang, labelsOf);
+  const statuses = codes((words) => words.account.invoicing.statuses);
+  const regimes = codes((words) => words.account.fiscal.taxSystems);
+  const uses = codes((words) => words.account.fiscal.cfdiUses);
+  const wanted = fold(search.text);
+  const status2 = filter.status ?? null;
+  const exact = filter.search ?? null;
+  const scan = await scanPage(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query(
+          String.raw`SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.rfc LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.tax_system LIKE ? ESCAPE '\\' OR r.tax_system IN (?) OR r.cfdi_use LIKE ? ESCAPE '\\' OR r.cfdi_use IN (?) OR COALESCE(r.cancellation_reason, r.rejection_reason) LIKE ? ESCAPE '\\') AS sql_hit FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            search.pattern,
+            statuses,
+            search.pattern,
+            regimes,
+            search.pattern,
+            uses,
+            search.pattern,
+            status2,
+            status2,
+            exact,
+            exact,
+            exact,
+            filter.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size
+          ]
+        );
+      },
+      keyOf: requestKeyOf,
+      matches: (row5) => {
+        if (Number(row5.sql_hit) === 1) return true;
+        const shown = queuedOf(piiKey, row5);
+        return [shown.legalName, shown.postalCode, shown.email].some(
+          (value) => fold(value).includes(wanted)
+        );
+      }
+    },
+    filter.cursor,
+    filter.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, filter.limit, requestKeyOf);
+  return { items: rows.map((row5) => queuedOf(piiKey, row5)), ...rest };
+}
 async function listInvoiceRequests(db, piiKey, filter) {
+  const verdict = judgeSearch(filter.q);
+  if (verdict.code === "QUERY_FILTERED_KEYSET") {
+    return searchInvoiceRequests(db, piiKey, filter, {
+      text: verdict.text,
+      pattern: verdict.pattern,
+      lang: filter.lang
+    });
+  }
   const status2 = filter.status ?? null;
   const search = filter.search ?? null;
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
@@ -117002,44 +117099,8 @@ async function listInvoiceRequests(db, piiKey, filter) {
       filter.limit + 1
     ]
   );
-  const { rows, ...rest } = pageOf(found, filter.limit, (row5) => ({
-    t: new Date(row5.requested_at).toISOString(),
-    i: Number(row5.id)
-  }));
-  return {
-    items: rows.map((row5) => ({
-      id: row5.id,
-      orderNumber: row5.order_number,
-      channel: row5.channel,
-      totalMxnCents: row5.total_mxn_cents,
-      invoicableMxnCents: row5.total_mxn_cents - Number(row5.returned),
-      status: row5.status,
-      rfc: row5.rfc,
-      legalName: decryptPii(
-        piiKey,
-        row5.order_number,
-        "fiscal_legal_name",
-        row5.legal_name_enc
-      ),
-      taxSystem: row5.tax_system,
-      postalCode: decryptPii(
-        piiKey,
-        row5.order_number,
-        "fiscal_postal_code",
-        row5.postal_code_enc
-      ),
-      cfdiUse: row5.cfdi_use,
-      email: decryptPii(
-        piiKey,
-        row5.order_number,
-        "invoice_email",
-        row5.email_for_invoice_enc
-      ),
-      reason: row5.cancellation_reason ?? row5.rejection_reason,
-      requestedAt: row5.requested_at.toISOString()
-    })),
-    ...rest
-  };
+  const { rows, ...rest } = pageOf(found, filter.limit, requestKeyOf);
+  return { items: rows.map((row5) => queuedOf(piiKey, row5)), ...rest };
 }
 
 // src/routes/invoiceRequests.ts
@@ -117136,6 +117197,8 @@ function registerInvoiceRequestRoutes(app, deps) {
         status: query.filters.status,
         includeBlocked: reading.include,
         search: query.filters.search,
+        q: query.filters.q,
+        lang: query.filters.lang,
         limit: query.limit,
         cursor: query.cursor
       })
@@ -144721,7 +144784,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "f6e00c01b59e5b41fa87509d2e3db9d25fc436d2" : void 0;
+var sha = true ? "9fbc4d2f682cc8814b5ad0b98383835e6a2e960e" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
