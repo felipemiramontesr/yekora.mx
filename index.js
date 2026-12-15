@@ -101322,7 +101322,8 @@ var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
   status: external_exports.enum(RETURN_STATUSES).optional(),
   ...blockedAccessFields,
-  ...cursorFields(100)
+  ...cursorFields(100),
+  ...searchFields
 });
 var returnPrepareRequestSchema = external_exports.strictObject({
   refundMxnCents: external_exports.number().int().min(1).max(1e8),
@@ -103788,7 +103789,13 @@ var en_default2 = {
       preparing: "Preparing the refund of order {number}\u2026",
       confirming: "Confirming the refund of order {number}\u2026",
       counterCreating: "Creating the return request of order {number}\u2026",
-      dismiss: "Close notice"
+      dismiss: "Close notice",
+      search: {
+        label: "Search returns",
+        placeholder: "Order, SKU, reason, stage, buyer or e-mail",
+        clear: "Clear the search",
+        noMatches: "No returns hold those words."
+      }
     },
     returnRequest: {
       open: "Request a return",
@@ -107840,7 +107847,13 @@ var es_MX_default = {
       preparing: "Preparando el reembolso del pedido {number}\u2026",
       confirming: "Confirmando el reembolso del pedido {number}\u2026",
       counterCreating: "Creando la solicitud de devoluci\xF3n del pedido {number}\u2026",
-      dismiss: "Cerrar aviso"
+      dismiss: "Cerrar aviso",
+      search: {
+        label: "Buscar devoluciones",
+        placeholder: "Pedido, SKU, motivo, etapa, comprador o correo",
+        clear: "Borrar la b\xFAsqueda",
+        noMatches: "No hay devoluciones con esas palabras."
+      }
     },
     returnRequest: {
       open: "Solicitar devoluci\xF3n",
@@ -123111,7 +123124,58 @@ async function requestReturn(tx, input2, actor) {
   });
   return viewOf2(tx, insertId);
 }
-async function listReturns(db, filter) {
+var returnKeyOf = (row5) => ({
+  t: new Date(row5.created_at).toISOString(),
+  i: Number(row5.id)
+});
+async function searchReturns(db, filter, search) {
+  const stages = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.stages
+  );
+  const reasons = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.reasons
+  );
+  const scan = await scanPage(
+    {
+      read: (after, size) => {
+        const at = after === null ? null : new Date(after.t);
+        return db.query(
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          [
+            search.pattern,
+            stages,
+            reasons,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.pattern,
+            search.emailHmac,
+            filter.status,
+            filter.status,
+            filter.includeBlocked ? 1 : 0,
+            at,
+            at,
+            at,
+            after?.i ?? null,
+            size
+          ]
+        );
+      },
+      keyOf: returnKeyOf,
+      matches: (row5) => Number(row5.sql_hit) === 1 || buyerHolds(row5, search)
+    },
+    filter.cursor,
+    filter.limit
+  );
+  const { rows, ...rest } = pageOfScan(scan, filter.limit, returnKeyOf);
+  return { items: await withLines(db, rows), ...rest };
+}
+async function listReturns(db, filter, search = null) {
+  if (search !== null) return searchReturns(db, filter, search);
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
@@ -123127,10 +123191,7 @@ async function listReturns(db, filter) {
       filter.limit + 1
     ]
   );
-  const { rows: page, ...rest } = pageOf(rows, filter.limit, (row5) => ({
-    t: new Date(row5.created_at).toISOString(),
-    i: Number(row5.id)
-  }));
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
 }
 async function committedCents(tx, orderId, id) {
@@ -123422,6 +123483,7 @@ async function isReturnRefund(db, orderId, refundIds) {
 }
 
 // src/routes/returns.ts
+var withLang = (search, lang) => search === null ? null : { ...search, lang };
 function refusalOf7(code2) {
   const [status2, title] = RETURN_REFUSALS[code2];
   return { status: status2, body: problem(status2, title, code2) };
@@ -123491,12 +123553,19 @@ function registerReturnRoutes(app, deps) {
     if (reading.refused !== null) {
       return refuse(reply, ...reading.refused);
     }
-    return listReturns(deps.db, {
-      status: query.filters.status ?? null,
-      includeBlocked: reading.include,
-      limit: query.limit,
-      cursor: query.cursor
-    });
+    return listReturns(
+      deps.db,
+      {
+        status: query.filters.status ?? null,
+        includeBlocked: reading.include,
+        limit: query.limit,
+        cursor: query.cursor
+      },
+      withLang(
+        orderSearchOf(query.filters.q, query.filters.lang, deps.secrets),
+        query.filters.lang
+      )
+    );
   });
   app.post("/v1/admin/returns/:id/prepare", async (request2, reply) => {
     const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
@@ -144249,7 +144318,12 @@ async function buildApp(deps) {
   registerStaffUserRoutes(app, { db: deps.db, auth: deps.config.auth, now });
   registerAdminRoleRoutes(app, { db: deps.db, now });
   registerAdminOrderRoutes(app, { db: deps.db, now });
-  registerReturnRoutes(app, { db: deps.db, now, processors });
+  registerReturnRoutes(app, {
+    db: deps.db,
+    now,
+    processors,
+    secrets: deps.config.payments.checkout
+  });
   registerInvoiceRequestRoutes(app, {
     db: deps.db,
     now,
@@ -144647,7 +144721,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "d0ba24f80bcc4394e817e67eef90076a979f43bf" : void 0;
+var sha = true ? "f6e00c01b59e5b41fa87509d2e3db9d25fc436d2" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
