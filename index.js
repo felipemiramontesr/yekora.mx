@@ -99622,7 +99622,9 @@ var reviewSavedSchema = external_exports.object({
 });
 var adminReviewsQuery = external_exports.strictObject({
   status: external_exports.enum(REVIEW_STATUSES).optional(),
-  ...cursorFields(REVIEWS_PAGE_MAX)
+  ...cursorFields(REVIEWS_PAGE_MAX),
+  /** Words to look for in anything a review of the queue shows (FC 105 F2). */
+  ...searchFields
 });
 var adminReviewSchema = publicReviewSchema.omit({ verified: true }).extend({
   slug: external_exports.string(),
@@ -105117,7 +105119,13 @@ var en_default2 = {
         approved: "Done. The review \u201C{title}\u201D by {author} is published.",
         rejected: "Done. The review \u201C{title}\u201D by {author} was rejected.",
         hidden: "Done. The review \u201C{title}\u201D by {author} is hidden.",
-        restored: "Done. The review \u201C{title}\u201D by {author} was restored."
+        restored: "Done. The review \u201C{title}\u201D by {author} was restored.",
+        search: {
+          label: "Search reviews",
+          placeholder: "Product, title, text, author, state or reason",
+          clear: "Clear the search",
+          noMatches: "No reviews hold those words."
+        }
       },
       dismiss: "Close notice"
     },
@@ -109174,7 +109182,13 @@ var es_MX_default = {
         approved: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 publicada.",
         rejected: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 rechazada.",
         hidden: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 oculta.",
-        restored: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 restaurada."
+        restored: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 restaurada.",
+        search: {
+          label: "Buscar rese\xF1as",
+          placeholder: "Producto, t\xEDtulo, texto, autor, estado o motivo",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay rese\xF1as con esas palabras."
+        }
       },
       dismiss: "Cerrar aviso"
     },
@@ -110662,9 +110676,33 @@ async function productReviewBlock(db, slug3) {
 async function reviewQueue(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
+  const verdict = judgeSearch(query.q);
+  const searched = verdict.code === "QUERY_FILTERED_KEYSET";
+  const pattern = searched ? verdict.pattern : null;
+  const words = searched ? verdict.text : "";
   const rows = await db.query(
-    "SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?",
-    [query.status, query.status, at, at, at, id, query.limit + 1]
+    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
+    [
+      query.status,
+      query.status,
+      pattern,
+      ...Array.from({ length: 8 }, () => pattern),
+      codesShowing(
+        words,
+        query.lang,
+        (dictionary) => dictionary.account.reviews.statuses
+      ),
+      codesShowing(
+        words,
+        query.lang,
+        (dictionary) => dictionary.account.reviews.reasons
+      ),
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
     t: iso2(row5.created_at),
@@ -129541,7 +129579,9 @@ function registerReviewRoutes(app, deps) {
       await reviewQueue(deps.db, {
         limit: query.limit,
         cursor: query.cursor,
-        status: query.filters.status ?? null
+        status: query.filters.status ?? null,
+        q: query.filters.q,
+        lang: query.filters.lang
       })
     );
   });
@@ -144784,7 +144824,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9fbc4d2f682cc8814b5ad0b98383835e6a2e960e" : void 0;
+var sha = true ? "f076ae58f51530711d57f3e8cfbdf6efc445dd5c" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
