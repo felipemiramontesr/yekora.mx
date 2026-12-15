@@ -99491,7 +99491,10 @@ var productPatch = external_exports.strictObject({
   facetValueIds: facetIds.optional()
 });
 var galleryPatch = external_exports.strictObject({ images: galleryImages });
-var productListQuery = external_exports.strictObject(cursorFields(100));
+var productListQuery = external_exports.strictObject({
+  ...cursorFields(100),
+  ...searchFields
+});
 var adminProductSchema = external_exports.object({
   id: external_exports.number().int().positive(),
   sku: external_exports.string(),
@@ -100034,14 +100037,15 @@ var movementPageSchema = cursorPage(movementRowSchema);
 var paging = cursorFields(100);
 var stockQuerySchema = external_exports.strictObject({
   ...paging,
-  q: external_exports.string().max(200).optional(),
+  ...searchFields,
   lowStockOnly: external_exports.enum(["true", "false"]).optional()
 });
 var movementQuerySchema = external_exports.strictObject({
   ...paging,
   productId: external_exports.coerce.number().int().positive().optional(),
   sku: external_exports.string().max(64).optional(),
-  movementType: external_exports.enum(MOVEMENT_TYPES).optional()
+  movementType: external_exports.enum(MOVEMENT_TYPES).optional(),
+  ...searchFields
 });
 
 // ../../lib/account/pricingTypes.ts
@@ -105136,7 +105140,13 @@ var en_default2 = {
         savingNotice: "Saving product {sku}\u2026",
         creatingNotice: "Creating product {sku}\u2026",
         retiredDone: "Done. Product {sku} was retired; it leaves the store once you publish.",
-        reactivatedDone: "Done. Product {sku} is active; the store shows it once you publish."
+        reactivatedDone: "Done. Product {sku} is active; the store shows it once you publish.",
+        search: {
+          label: "Search products",
+          placeholder: "SKU, name, discipline or status",
+          clear: "Clear the search",
+          noMatches: "No product holds those words."
+        }
       },
       media: {
         title: "Gallery of {name}",
@@ -106629,9 +106639,6 @@ var en_default2 = {
         kardex: "Ledger"
       },
       filters: {
-        searchLabel: "Search product or SKU",
-        searchDescription: "Filter by SKU code or product name.",
-        searchExample: "YEK-PACK-01",
         lowStockOnly: "Low stock only (fewer than 5 available)",
         skuLabel: "Filter by SKU",
         skuDescription: "Enter the exact SKU to view only its history.",
@@ -106658,7 +106665,13 @@ var en_default2 = {
         okBadge: "Available",
         retired: "Retired",
         viewKardex: "View ledger",
-        recordMovement: "Record movement"
+        recordMovement: "Record movement",
+        search: {
+          label: "Search stock",
+          placeholder: "SKU, product or status (out of stock, low\u2026)",
+          clear: "Clear the search",
+          noMatches: "No product holds those words."
+        }
       },
       kardex: {
         caption: "Immutable inventory movement ledger",
@@ -106671,7 +106684,13 @@ var en_default2 = {
         reason: "Reason",
         reference: "Reference",
         openOrder: "Order {orderNumber}",
-        returnRef: "Return #{id}"
+        returnRef: "Return #{id}",
+        search: {
+          label: "Search movements",
+          placeholder: "SKU, product, kind, reason or order",
+          clear: "Clear the search",
+          noMatches: "No movement holds those words."
+        }
       },
       types: {
         INITIAL_STOCK: "Initial stock",
@@ -109135,7 +109154,13 @@ var es_MX_default = {
         savingNotice: "Guardando el producto {sku}\u2026",
         creatingNotice: "Creando el producto {sku}\u2026",
         retiredDone: "Listo. El producto {sku} qued\xF3 retirado; deja de verse al publicar.",
-        reactivatedDone: "Listo. El producto {sku} qued\xF3 activo; se ver\xE1 al publicar."
+        reactivatedDone: "Listo. El producto {sku} qued\xF3 activo; se ver\xE1 al publicar.",
+        search: {
+          label: "Buscar productos",
+          placeholder: "SKU, nombre, disciplina o estado",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay productos con esas palabras."
+        }
       },
       media: {
         title: "Galer\xEDa de {name}",
@@ -110628,9 +110653,6 @@ var es_MX_default = {
         kardex: "Kardex"
       },
       filters: {
-        searchLabel: "Buscar producto o SKU",
-        searchDescription: "Filtra por c\xF3digo SKU o nombre del producto.",
-        searchExample: "YEK-MOCH-01",
         lowStockOnly: "Solo stock bajo (menos de 5 disponibles)",
         skuLabel: "Filtrar por SKU",
         skuDescription: "Escribe el SKU exacto para ver solo su historial.",
@@ -110657,7 +110679,13 @@ var es_MX_default = {
         okBadge: "Disponible",
         retired: "Retirado",
         viewKardex: "Ver Kardex",
-        recordMovement: "Registrar movimiento"
+        recordMovement: "Registrar movimiento",
+        search: {
+          label: "Buscar existencias",
+          placeholder: "SKU, producto o estado (agotado, stock bajo\u2026)",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay productos con esas palabras."
+        }
       },
       kardex: {
         caption: "Historial inmutable de movimientos de inventario",
@@ -110670,7 +110698,13 @@ var es_MX_default = {
         reason: "Motivo",
         reference: "Referencia",
         openOrder: "Pedido {orderNumber}",
-        returnRef: "Devoluci\xF3n #{id}"
+        returnRef: "Devoluci\xF3n #{id}",
+        search: {
+          label: "Buscar movimientos",
+          placeholder: "SKU, producto, tipo, motivo o pedido",
+          clear: "Borrar la b\xFAsqueda",
+          noMatches: "No hay movimientos con esas palabras."
+        }
       },
       types: {
         INITIAL_STOCK: "Inventario inicial",
@@ -114596,21 +114630,33 @@ async function recordManualMovement(tx, request2, actor) {
     stockAfter
   };
 }
-function contains(text4) {
-  const verdict = judgeSearch(text4);
-  return verdict.code === "QUERY_FILTERED_KEYSET" ? verdict.pattern : null;
+function inventorySearchOf(q, lang, labelsOf) {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== "QUERY_FILTERED_KEYSET") return null;
+  return {
+    pattern: verdict.pattern,
+    codes: codesShowing(verdict.text, lang, labelsOf)
+  };
 }
 async function listStock(db, query) {
-  const like = contains(query.q);
+  const found = inventorySearchOf(query.q, query.lang, (words) => ({
+    RETIRED: words.account.inventory.summary.retired,
+    OUT: words.account.inventory.summary.outOfStockBadge,
+    LOW: words.account.inventory.summary.lowStockBadge,
+    OK: words.account.inventory.summary.okBadge
+  }));
+  const like = found?.pattern ?? null;
   const name2 = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\') AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) <= 0 THEN 'OUT' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       like,
       like,
       like,
       like,
+      LOW_STOCK_BELOW,
+      found?.codes ?? [""],
       query.lowStockOnly ? 1 : 0,
       LOW_STOCK_BELOW,
       name2,
@@ -114636,14 +114682,27 @@ async function listStock(db, query) {
   return { items, ...rest };
 }
 async function listMovements(db, query) {
+  const found = inventorySearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.inventory.types
+  );
+  const like = found?.pattern ?? null;
   const productId = query.productId ?? null;
   const sku = query.sku ?? null;
   const type = query.movementType ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR o.order_number LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
+      like,
+      like,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [""],
       productId,
       productId,
       sku,
@@ -124041,6 +124100,7 @@ function registerAdminInventoryRoutes(app, deps) {
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     return listStock(deps.db, {
       q: query.filters.q,
+      lang: query.filters.lang,
       lowStockOnly: query.filters.lowStockOnly === "true",
       limit: query.limit,
       cursor: query.cursor
@@ -124058,6 +124118,8 @@ function registerAdminInventoryRoutes(app, deps) {
       productId: query.filters.productId,
       sku: query.filters.sku,
       movementType: query.filters.movementType,
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor
     });
@@ -125815,12 +125877,39 @@ var productOf = (row5, facetValueIds = [], gallery = []) => ({
   facetValueIds,
   gallery
 });
-async function listAdminProducts(db, paging3) {
+function productSearchOf(q, lang) {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== "QUERY_FILTERED_KEYSET") return null;
+  return {
+    pattern: verdict.pattern,
+    disciplines: codesShowing(verdict.text, lang, (words) => words.disciplines),
+    states: codesShowing(verdict.text, lang, (words) => ({
+      "1": words.account.catalog.products.active,
+      "0": words.account.catalog.products.retired
+    }))
+  };
+}
+async function listAdminProducts(db, paging3, search = {}) {
   const name2 = paging3.cursor?.k ?? null;
   const id = paging3.cursor?.i ?? null;
+  const found = productSearchOf(search.q, search.lang);
+  const pattern = found?.pattern ?? null;
   const rows = await db.query(
-    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?",
-    [name2, name2, name2, id, paging3.limit + 1]
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    [
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+      found?.disciplines ?? [""],
+      found?.states ?? [""],
+      name2,
+      name2,
+      name2,
+      id,
+      paging3.limit + 1
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, paging3.limit, (row5) => ({
     k: row5.name_es,
@@ -126069,10 +126158,11 @@ function registerCatalogProductRoutes(app, deps) {
     if (!query.ok) {
       return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
-    return listAdminProducts(deps.db, {
-      limit: query.limit,
-      cursor: query.cursor
-    });
+    return listAdminProducts(
+      deps.db,
+      { limit: query.limit, cursor: query.cursor },
+      query.filters
+    );
   });
   app.get("/v1/admin/catalog/products/:id", async (request2, reply) => {
     const params = idParams.safeParse(request2.params);
@@ -144369,7 +144459,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "57fdddd37ab31bc2bddb0a23dd82bd91b58817e5" : void 0;
+var sha = true ? "81549514bfae511e91769c2884822b1a34fec186" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
