@@ -3099,6 +3099,29 @@
         "coupons": "Coupons"
       },
       "activeOnly": "Active only",
+      "stateLabel": "State",
+      "states": {
+        "promotion": {
+          "1": "Active",
+          "0": "Retired"
+        },
+        "coupon": {
+          "1": "Active",
+          "0": "Retired"
+        }
+      },
+      "searchPromotions": {
+        "label": "Search offers",
+        "placeholder": "SKU, product or state",
+        "clear": "Clear the search",
+        "noMatches": "No offers hold those words."
+      },
+      "searchCoupons": {
+        "label": "Search coupons",
+        "placeholder": "Code, type of discount or state",
+        "clear": "Clear the search",
+        "noMatches": "No coupons hold those words."
+      },
       "newPromo": "New offer",
       "newCoupon": "New coupon",
       "retire": "Retire",

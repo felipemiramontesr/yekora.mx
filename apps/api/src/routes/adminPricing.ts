@@ -156,6 +156,8 @@ export function registerAdminPricingRoutes(
     return listPromotions(deps.db, {
       productId: query.filters.productId,
       activeOnly: query.filters.activeOnly === 'true',
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor,
     });
@@ -171,6 +173,8 @@ export function registerAdminPricingRoutes(
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     return listCoupons(deps.db, {
       activeOnly: query.filters.activeOnly === 'true',
+      q: query.filters.q,
+      lang: query.filters.lang,
       limit: query.limit,
       cursor: query.cursor,
     });

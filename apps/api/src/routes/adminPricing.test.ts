@@ -276,10 +276,22 @@ describe('the lists go by cursor (T2.5)', () => {
       `/v1/admin/pricing/coupons?activeOnly=true&cursor=${cursor}`
     );
     expect(coupons.json().items[0]).toMatchObject({ code: 'VERANO10' });
-    expect(store.lastList.slice(0, 2)).toEqual([
-      1,
-      new Date('2026-12-03T00:00:00.000Z'),
+    expect(store.lastList[0]).toBe(1);
+    expect(store.lastList[5]).toEqual(new Date('2026-12-03T00:00:00.000Z'));
+  });
+
+  it('hands the search and its language to both lists, and refuses a search too long (FC 105 F2)', async () => {
+    await get('/v1/admin/pricing/promotions?q=moch&lang=es-MX');
+    expect(store.lastList[3]).toBe('%moch%');
+    await get('/v1/admin/pricing/coupons?q=Fixed&lang=en');
+    expect(store.lastList.slice(1, 4)).toEqual([
+      '%Fixed%',
+      '%Fixed%',
+      ['FIXED_MXN'],
     ]);
+    const long = await get(`/v1/admin/pricing/coupons?q=${'a'.repeat(201)}`);
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('aaaa');
   });
 
   it('refuses the paging of before and a cursor that is not one', async () => {

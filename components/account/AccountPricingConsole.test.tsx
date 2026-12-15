@@ -130,9 +130,31 @@ describe('the offers (T2.7)', () => {
     await waitFor(() =>
       expect(api.listPromotions).toHaveBeenLastCalledWith({
         activeOnly: true,
+        q: '',
+        lang: 'es-MX',
         cursor: undefined,
       })
     );
+  });
+
+  it('searches the offers on the server, says when none hold the words, and shows each state (FC 105 F2)', async () => {
+    show();
+    await screen.findByText(/YEK-MOCH-01/);
+    expect(screen.getByText(t.states.promotion['1'])).toBeTruthy();
+    api.listPromotions.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText(t.searchPromotions.label), {
+      target: { value: ' retirada ' },
+    });
+    await waitFor(() =>
+      expect(api.listPromotions).toHaveBeenLastCalledWith({
+        activeOnly: false,
+        q: 'retirada',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    expect(await screen.findByText(t.searchPromotions.noMatches)).toBeTruthy();
+    expect(screen.queryByText(t.emptyPromos)).toBeNull();
   });
 
   it('creates an offer for the product of an exact SKU, its window sent in UTC (T2.11)', async () => {

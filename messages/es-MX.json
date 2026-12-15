@@ -3099,6 +3099,29 @@
         "coupons": "Cupones"
       },
       "activeOnly": "Solo activas",
+      "stateLabel": "Estado",
+      "states": {
+        "promotion": {
+          "1": "Activa",
+          "0": "Retirada"
+        },
+        "coupon": {
+          "1": "Activo",
+          "0": "Retirado"
+        }
+      },
+      "searchPromotions": {
+        "label": "Buscar ofertas",
+        "placeholder": "SKU, producto o estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay ofertas con esas palabras."
+      },
+      "searchCoupons": {
+        "label": "Buscar cupones",
+        "placeholder": "Código, tipo de descuento o estado",
+        "clear": "Borrar la búsqueda",
+        "noMatches": "No hay cupones con esas palabras."
+      },
       "newPromo": "Nueva oferta",
       "newCoupon": "Nuevo cupón",
       "retire": "Retirar",

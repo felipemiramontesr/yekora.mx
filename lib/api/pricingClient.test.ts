@@ -74,6 +74,20 @@ describe('the lists', () => {
     const none = answering(200, empty);
     await listCoupons({ activeOnly: false }, none);
     expect(addressOf(none)).toBe('/v1/admin/pricing/coupons');
+    // The language goes only with words to look for (FC 105 F2).
+    const searched = answering(200, empty);
+    await listPromotions({ q: 'moch', lang: 'es-MX' }, searched);
+    expect(addressOf(searched)).toBe(
+      '/v1/admin/pricing/promotions?q=moch&lang=es-MX'
+    );
+    const blank = answering(200, empty);
+    await listCoupons({ q: '', lang: 'es-MX' }, blank);
+    expect(addressOf(blank)).toBe('/v1/admin/pricing/coupons');
+    const coupons = answering(200, empty);
+    await listCoupons({ q: 'verano', lang: 'en' }, coupons);
+    expect(addressOf(coupons)).toBe(
+      '/v1/admin/pricing/coupons?q=verano&lang=en'
+    );
   });
 
   it('names a refusal by its code, and the limit by itself', async () => {

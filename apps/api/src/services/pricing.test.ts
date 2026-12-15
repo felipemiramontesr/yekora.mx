@@ -317,6 +317,11 @@ describe('the lists of the console go by cursor (T2.5)', () => {
       7,
       7,
       1,
+      null,
+      null,
+      null,
+      null,
+      [''],
       new Date('2026-12-03T00:00:00.000Z'),
       new Date('2026-12-03T00:00:00.000Z'),
       new Date('2026-12-03T00:00:00.000Z'),
@@ -329,8 +334,76 @@ describe('the lists of the console go by cursor (T2.5)', () => {
     const { tx, sql } = scripted([]);
     await listPromotions(tx, { activeOnly: false, limit: 50, cursor: null });
     await listCoupons(tx, { activeOnly: false, limit: 50, cursor: null });
-    expect(sql[0].params).toEqual([null, null, 0, null, null, null, null, 51]);
-    expect(sql[1].params).toEqual([0, null, null, null, null, 51]);
+    expect(sql[0].params).toEqual([
+      null,
+      null,
+      0,
+      null,
+      null,
+      null,
+      null,
+      [''],
+      null,
+      null,
+      null,
+      null,
+      51,
+    ]);
+    expect(sql[1].params).toEqual([
+      0,
+      null,
+      null,
+      [''],
+      [''],
+      null,
+      null,
+      null,
+      null,
+      51,
+    ]);
+  });
+
+  it('searches an offer by its SKU, its names and the state its card shows (FC 105 F2)', async () => {
+    const { tx, sql } = scripted([]);
+    await listPromotions(tx, {
+      activeOnly: false,
+      q: ' retirada ',
+      lang: 'es-MX',
+      limit: 50,
+      cursor: null,
+    });
+    expect(sql[0].text).toMatch(/p\.sku LIKE \? ESCAPE/);
+    expect(sql[0].params.slice(3, 8)).toEqual([
+      '%retirada%',
+      '%retirada%',
+      '%retirada%',
+      '%retirada%',
+      ['0'],
+    ]);
+  });
+
+  it('searches a coupon by its code, its type and its state, in the language asked or in both (FC 105 F2)', async () => {
+    const { tx, sql } = scripted([]);
+    await listCoupons(tx, {
+      activeOnly: false,
+      q: 'porcentaje',
+      lang: 'es-MX',
+      limit: 50,
+      cursor: null,
+    });
+    await listCoupons(tx, {
+      activeOnly: false,
+      q: 'Retired',
+      limit: 50,
+      cursor: null,
+    });
+    expect(sql[0].params.slice(1, 5)).toEqual([
+      '%porcentaje%',
+      '%porcentaje%',
+      ['PERCENT'],
+      [''],
+    ]);
+    expect(sql[1].params.slice(3, 5)).toEqual([[''], ['0']]);
   });
 });
 

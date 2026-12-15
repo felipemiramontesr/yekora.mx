@@ -47,20 +47,37 @@ export type PricingFailure =
 const { list, write } = consoleRequests(CODES, TIMEOUT_MS);
 
 /**
+ * The filters of a list of the console: only the active ones, what was searched (FC 105 F2; the
+ * language goes only with words) and where the previous page ended.
+ */
+interface SearchedFilters {
+  /** Only the active ones. */
+  activeOnly?: boolean;
+  /** What the person searched. */
+  q?: string;
+  /** The language of the screen, so a state is found as it reads. */
+  lang?: string;
+  /** Where the previous page ended. */
+  cursor?: string;
+}
+
+/**
  * One page of offers, newest first.
  *
- * @param filters - Only the active ones, and where the previous page ended.
+ * @param filters - See {@link SearchedFilters}.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listPromotions(
-  filters: { activeOnly?: boolean; cursor?: string },
+  filters: SearchedFilters,
   fetchImpl: typeof fetch = fetch
 ) {
   return list(
     '/v1/admin/pricing/promotions',
     {
       activeOnly: filters.activeOnly ? 'true' : undefined,
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       cursor: filters.cursor,
     },
     promotionPageSchema,
@@ -71,18 +88,20 @@ export function listPromotions(
 /**
  * One page of coupons, newest first.
  *
- * @param filters - Only the active ones, and where the previous page ended.
+ * @param filters - See {@link SearchedFilters}.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listCoupons(
-  filters: { activeOnly?: boolean; cursor?: string },
+  filters: SearchedFilters,
   fetchImpl: typeof fetch = fetch
 ) {
   return list(
     '/v1/admin/pricing/coupons',
     {
       activeOnly: filters.activeOnly ? 'true' : undefined,
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
       cursor: filters.cursor,
     },
     couponPageSchema,

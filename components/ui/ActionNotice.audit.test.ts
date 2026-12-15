@@ -59,7 +59,11 @@ const MUTATING: Record<string, Pinned> = {
     alert: 1,
     why: 'the maintenance window of the counter, and the read of the shift',
   },
-  'components/account/AccountPricingConsole.tsx': NONE,
+  'components/account/AccountPricingConsole.tsx': {
+    output: 1,
+    alert: 0,
+    why: 'a search of a list that found nothing (FC 105 F2), a read',
+  },
   'components/account/OrderCancelAction.tsx': NONE,
   'components/account/OrderFulfillment.tsx': NONE,
   'components/account/OrderInvoiceRequest.tsx': NONE,

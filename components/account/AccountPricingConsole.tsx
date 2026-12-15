@@ -34,6 +34,7 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
+import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import {
   ConsoleTabs,
@@ -522,13 +523,16 @@ function ActiveToggle({
 type Editing<Row> = { row: Row | null } | null;
 
 /**
- * The state of one tab: its filter, its open page by cursor, the form being filled and the note
- * of the last change, which reloads the list.
+ * The state of one tab: its filter, its search on the server (FC 105 F2), its open page by cursor,
+ * the form being filled and the note of the last change, which reloads the list.
  */
 function useTab<Row>(
-  texts: PricingTexts,
+  words: Words,
+  searchTexts: PricingTexts['searchPromotions'],
   ask: (filters: {
     activeOnly: boolean;
+    q: string;
+    lang: Locale;
     cursor: string | undefined;
   }) => ReturnType<typeof listPromotions | typeof listCoupons>
 ) {
@@ -536,18 +540,28 @@ function useTab<Row>(
   const [editing, setEditing] = useState<Editing<Row>>(null);
   const [note, setNote] = useState<NoticeState>(null);
   const stack = useCursorStack();
+  const { search, query } = useServerSearch(searchTexts, stack.reset);
   const list = useListPage<Row, PricingFailure>(
     (cursor) =>
-      ask({ activeOnly, cursor }) as Promise<
-        | { ok: true; data: { items: Row[]; nextCursor: string | null } }
+      ask({ activeOnly, q: query, lang: words.locale, cursor }) as Promise<
+        | {
+            ok: true;
+            data: {
+              items: Row[];
+              nextCursor: string | null;
+              truncated?: boolean;
+            };
+          }
         | { ok: false; reason: PricingFailure }
       >,
     stack,
-    refusalsOf(texts),
-    String(activeOnly)
+    refusalsOf(words.texts),
+    JSON.stringify([activeOnly, query])
   );
   return {
     activeOnly,
+    search,
+    query,
     stack,
     list,
     editing,
@@ -663,13 +677,22 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
           </button>
         )}
       </div>
+      <SearchBox search={tab.search} />
       <ListState
         loading={words.loading}
-        empty={empty}
+        empty={tab.query === '' ? empty : undefined}
         error={tab.list.error}
         page={tab.list.page}
       />
-      <ul className="flex flex-col gap-4">
+      {tab.query !== '' && tab.list.page?.items.length === 0 && (
+        <output className="block text-petroleo/80">
+          {tab.search.noMatches}
+        </output>
+      )}
+      <ul
+        aria-busy={tab.list.busy}
+        className={`flex flex-col gap-4${tab.list.busy ? ' opacity-60' : ''}`}
+      >
         {tab.list.page?.items.map((row) => (
           <li key={row.id} className="border-t border-petroleo/20 pt-3">
             <Facts words={words} row={row} />
@@ -690,6 +713,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
         texts={words.pager}
         stack={tab.stack}
         nextCursor={tab.list.page?.nextCursor ?? null}
+        truncated={tab.list.page?.truncated === true}
       />
     </section>
   );
@@ -722,6 +746,10 @@ function PromotionFacts({
       </p>
       <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
       <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+      <Fact
+        name={texts.stateLabel}
+        value={texts.states.promotion[row.isActive ? '1' : '0']}
+      />
     </>
   );
 }
@@ -759,6 +787,10 @@ function CouponFacts({ words, row }: Readonly<{ words: Words; row: Coupon }>) {
       />
       <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
       <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
+      <Fact
+        name={texts.stateLabel}
+        value={texts.states.coupon[row.isActive ? '1' : '0']}
+      />
     </>
   );
 }
@@ -769,7 +801,7 @@ function PromotionsTab({
   canWrite,
 }: Readonly<{ words: Words; canWrite: boolean }>) {
   const { texts } = words;
-  const tab = useTab<Promotion>(texts, listPromotions);
+  const tab = useTab<Promotion>(words, texts.searchPromotions, listPromotions);
 
   if (tab.editing !== null) {
     return (
@@ -807,7 +839,7 @@ function CouponsTab({
   canWrite,
 }: Readonly<{ words: Words; canWrite: boolean }>) {
   const { texts } = words;
-  const tab = useTab<Coupon>(texts, listCoupons);
+  const tab = useTab<Coupon>(words, texts.searchCoupons, listCoupons);
 
   if (tab.editing !== null) {
     return (

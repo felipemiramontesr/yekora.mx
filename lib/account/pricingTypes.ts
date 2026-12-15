@@ -9,7 +9,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 
 /** The smallest charge the processor takes, so a coupon never lowers the items below it. */
 export const MIN_CHARGE_MXN_CENTS = 1000;
@@ -102,6 +102,7 @@ export const promotionPageSchema = cursorPage(promotionSchema);
 /** Query of `GET /v1/admin/pricing/promotions`. */
 export const promotionQuerySchema = z.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   productId: z.coerce.number().int().positive().optional(),
   activeOnly: z.enum(['true', 'false']).optional(),
 });
@@ -193,6 +194,7 @@ export const couponPageSchema = cursorPage(couponSchema);
 /** Query of `GET /v1/admin/pricing/coupons`. */
 export const couponQuerySchema = z.strictObject({
   ...cursorFields(100),
+  ...searchFields,
   activeOnly: z.enum(['true', 'false']).optional(),
 });
 

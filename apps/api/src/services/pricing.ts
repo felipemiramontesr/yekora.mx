@@ -26,6 +26,7 @@ import {
   type PromotionPatch,
 } from '../../../../lib/account/pricingTypes';
 import { pageOf } from '../lib/keyset';
+import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
 
@@ -343,11 +344,16 @@ function promotionOf(row: PromotionRow): Promotion {
   };
 }
 
+/** The language of a search. */
+type SearchLang = 'es-MX' | 'en';
+
 /**
- * One page of offers, newest first (T2.5: by cursor, no OFFSET).
+ * One page of offers, newest first (T2.5: by cursor, no OFFSET). `q` finds the SKU, either name
+ * and the state the card shows («Activa», «Retirada») (FC 105 F2).
  *
  * @param db - Database port.
- * @param query - Product, only the active ones, page size and where the previous page ended.
+ * @param query - Product, only the active ones, the search, page size and where the previous page
+ *   ended.
  * @returns The page.
  */
 export async function listPromotions(
@@ -355,19 +361,32 @@ export async function listPromotions(
   query: {
     productId?: number;
     activeOnly: boolean;
+    q?: string;
+    lang?: SearchLang;
     limit: number;
     cursor: { t: string; i: number } | null;
   }
 ) {
+  const found = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.pricing.states.promotion
+  );
+  const like = found?.pattern ?? null;
   const productId = query.productId ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query<PromotionRow>(
-    'SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?',
+    String.raw`SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR CAST(pp.is_active AS CHAR) IN (?)) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?`,
     [
       productId,
       productId,
       query.activeOnly ? 1 : 0,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [''],
       at,
       at,
       at,
@@ -582,25 +601,49 @@ function couponOf(row: StoredCoupon): Coupon {
 }
 
 /**
- * One page of coupons, newest first (T2.5: by cursor, no OFFSET).
+ * One page of coupons, newest first (T2.5: by cursor, no OFFSET). `q` finds the code, the type of
+ * discount and the state the card shows («Porcentaje», «Retirado») (FC 105 F2).
  *
  * @param db - Database port.
- * @param query - Only the active ones, page size and where the previous page ended.
+ * @param query - Only the active ones, the search, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listCoupons(
   db: Db,
   query: {
     activeOnly: boolean;
+    q?: string;
+    lang?: SearchLang;
     limit: number;
     cursor: { t: string; i: number } | null;
   }
 ) {
+  const types = labelledSearchOf(query.q, query.lang, (words) => ({
+    PERCENT: words.account.pricing.typePercent,
+    FIXED_MXN: words.account.pricing.typeFixed,
+  }));
+  const states = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.pricing.states.coupon
+  );
+  const like = types?.pattern ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query<StoredCoupon>(
-    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?',
-    [query.activeOnly ? 1 : 0, at, at, at, id, query.limit + 1]
+    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [
+      query.activeOnly ? 1 : 0,
+      like,
+      like,
+      types?.codes ?? [''],
+      states?.codes ?? [''],
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     t: iso(row.created_at),

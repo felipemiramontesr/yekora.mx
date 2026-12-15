@@ -281,11 +281,12 @@ function matchingRows(rows: readonly DataRow[], words: string): DataRow[] {
 
 /**
  * The search box of a table: a named search region with its field and, while it holds words, a
- * button that empties it.
+ * button that empties it. A console whose list is drawn as cards, not as a table, shows it on its
+ * own with the `search` of {@link useServerSearch} (FC 105 F2).
  *
  * @param search - See {@link TableSearch}.
  */
-function SearchBox({ search }: Readonly<{ search: TableSearch }>) {
+export function SearchBox({ search }: Readonly<{ search: TableSearch }>) {
   const id = useId();
   return (
     <search className="flex w-full items-end gap-2">

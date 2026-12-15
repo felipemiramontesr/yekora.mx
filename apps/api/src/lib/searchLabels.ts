@@ -10,7 +10,7 @@
  */
 import en from '../../../../messages/en.json';
 import esMX from '../../../../messages/es-MX.json';
-import { fold } from './likePattern';
+import { fold, judgeSearch } from './likePattern';
 
 /** The dictionary of a language, as the store ships it. */
 type Dictionary = typeof esMX;
@@ -44,6 +44,29 @@ export function codesShowing(
     )
   );
   return codes.size === 0 ? [''] : [...codes];
+}
+
+/**
+ * Reads the search of a list (FC 105 T1.1): its `LIKE` pattern and the codes of the translated
+ * words a row shows (a state, a kind) that hold it, or null when there is nothing to look for, so a
+ * blank search reads the whole list.
+ *
+ * @param q - `q` of the query.
+ * @param lang - `lang` of the query.
+ * @param labelsOf - The words of the codes the list shows, in one dictionary.
+ * @returns The pattern and the codes, or null.
+ */
+export function labelledSearchOf(
+  q: string | undefined,
+  lang: SearchLang | undefined,
+  labelsOf: Parameters<typeof codesShowing>[2]
+): { pattern: string; codes: string[] } | null {
+  const verdict = judgeSearch(q);
+  if (verdict.code !== 'QUERY_FILTERED_KEYSET') return null;
+  return {
+    pattern: verdict.pattern,
+    codes: codesShowing(verdict.text, lang, labelsOf),
+  };
 }
 
 /**

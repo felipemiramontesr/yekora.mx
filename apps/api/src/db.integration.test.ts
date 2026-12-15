@@ -190,6 +190,8 @@ import {
   commitCoupon,
   createCoupon,
   createPromotion,
+  listCoupons,
+  listPromotions,
   patchPromotion,
 } from './services/pricing';
 import { crmCustomerDetailSchema } from '../../../lib/account/crmTypes';
@@ -1029,6 +1031,8 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
       ' '
     );
     expect(await mine(paid.slice(-6))).toEqual([paid]);
+    // The number is kept in ascii_bin; the search still finds it typed in lowercase.
+    expect(await mine(paid.toLowerCase())).toEqual([paid]);
     expect(await mine('itest-pack')).toEqual([paid]);
     expect(await mine('ITEST_PACK')).toEqual([]);
     expect(await mine(`${two(day)}/${two(month + 1)}/${year}`)).toEqual([paid]);
@@ -1049,6 +1053,7 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     expect(flores).toMatchObject({ truncated: false });
     expect(numbers(await panel('ana@example.com'))).toContain(paid);
     expect(numbers(await panel('Orders'))).toEqual([paid]);
+    expect(numbers(await panel(paid.toLowerCase()))).toEqual([paid]);
     expect((await panel('zzz-nadie')).items).toEqual([]);
   });
 
@@ -4295,6 +4300,47 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
     expect(
       Number((await findProduct(db, 'itest-price'))?.effective_price_mxn_cents)
     ).toBe(185000);
+    // FC 105 F2: the retired offer is found by its SKU and by the state its card shows.
+    const offers = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listPromotions(db, {
+          activeOnly: false,
+          q,
+          lang,
+          limit: 100,
+          cursor: null,
+        })
+      ).items.map((item) => item.id);
+    const id = (offer as { id: number }).id;
+    expect(await offers('itest-price')).toContain(id);
+    expect(await offers('retirada', 'es-MX')).toContain(id);
+    expect(await offers('Retired', 'en')).toContain(id);
+    expect(await offers('100%_')).not.toContain(id);
+  });
+
+  it('finds a coupon by its code, its type of discount and its state (FC 105 F2)', async () => {
+    const made = await db.transaction((tx) =>
+      createCoupon(tx, coupon('ITESTBUSCA', null), {
+        userId: actor,
+        ip: null,
+      })
+    );
+    const id = (made as { id: number }).id;
+    const coupons = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await listCoupons(db, {
+          activeOnly: false,
+          q,
+          lang,
+          limit: 100,
+          cursor: null,
+        })
+      ).items.map((item) => item.id);
+    expect(await coupons('testbus')).toContain(id);
+    expect(await coupons('porcentaje', 'es-MX')).toContain(id);
+    expect(await coupons('Fixed', 'en')).not.toContain(id);
+    expect(await coupons('activo', 'es-MX')).toContain(id);
+    expect(await coupons('retirado', 'es-MX')).not.toContain(id);
   });
 
   it('reserves a use with the order, refuses the use past the limit and gives it back on expiry (T2.3)', async () => {
