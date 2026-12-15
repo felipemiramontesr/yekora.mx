@@ -495,16 +495,16 @@ describe('the moderation queue (reviews:moderate, FC 094 F1)', () => {
       cookie: MODERATOR,
     });
     expect(res.statusCode).toBe(200);
-    expect(store.queue.slice(0, 11)).toEqual([
+    expect(store.queue.slice(0, 12)).toEqual([
       null,
       null,
-      ...Array.from({ length: 9 }, () => '%Spam%'),
+      ...Array.from({ length: 10 }, () => '%Spam%'),
     ]);
-    expect(store.queue.slice(11, 13)).toEqual([[''], ['SPAM']]);
+    expect(store.queue.slice(12, 14)).toEqual([[''], ['SPAM']]);
     await call('GET', '/v1/admin/reviews?q=hidden&lang=en', {
       cookie: MODERATOR,
     });
-    expect(store.queue.slice(11, 13)).toEqual([['HIDDEN'], ['']]);
+    expect(store.queue.slice(12, 14)).toEqual([['HIDDEN'], ['']]);
     await call('GET', '/v1/admin/reviews', { cookie: MODERATOR });
     expect(store.queue[2]).toBeNull();
     const long = await call('GET', `/v1/admin/reviews?q=${'x'.repeat(201)}`, {

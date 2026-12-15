@@ -5658,6 +5658,7 @@ describe('the reviews services on real SQL (FC 094 F1)', () => {
     for (const [q, lang] of [
       ['beatriz', undefined],
       ['itest-094b', undefined],
+      ['yek-2026-rev00002', undefined],
       ['en revisión', 'es-MX'],
       ['under review', 'en'],
     ] as const) {

@@ -2305,6 +2305,36 @@ function answerRetention(route: Route, retention: Retention) {
 }
 
 /**
+ * The board's page (FC 073): one stage or all. FC 105 F2: `q` finds a word in the number, the
+ * comment or a SKU (the emulator stops there). A first search that finds nothing stands for the
+ * API reaching its cap (T1.4): it answers `truncated` with a cursor, and going on from it finds
+ * nothing more.
+ */
+function answerReturnBoard(route: Route, returns: Returns) {
+  const query = new URL(route.request().url()).searchParams;
+  const status = query.get('status');
+  const words = query.get('q')?.toLowerCase();
+  const holds = (row: ReturnView) =>
+    words === undefined ||
+    [row.orderNumber, row.comment ?? '', ...row.items.map((item) => item.sku)]
+      .join(' ')
+      .toLowerCase()
+      .includes(words);
+  const items = returns.rows.filter(
+    (row) => (status === null || row.status === status) && holds(row)
+  );
+  const capped =
+    words !== undefined && items.length === 0 && !query.has('cursor');
+  return json(route, 200, {
+    items,
+    nextCursor: capped ? 'scan-more' : null,
+    hasMore: capped,
+    limit: 50,
+    ...(words === undefined ? {} : { truncated: capped }),
+  });
+}
+
+/**
  * Answers the board `/v1/admin/returns` (FC 073): the list, the preparation and the confirmation
  * in the stages the API admits them, and the refusal of the same person confirming what they
  * prepared (T2.1).
@@ -2312,18 +2342,7 @@ function answerRetention(route: Route, retention: Retention) {
 function answerReturns(route: Route, returns: Returns, who: Persona) {
   const request = route.request();
   const path = new URL(request.url()).pathname;
-  if (request.method() === 'GET') {
-    const status = new URL(request.url()).searchParams.get('status');
-    const items = returns.rows.filter(
-      (row) => status === null || row.status === status
-    );
-    return json(route, 200, {
-      items,
-      nextCursor: null,
-      hasMore: false,
-      limit: 50,
-    });
-  }
+  if (request.method() === 'GET') return answerReturnBoard(route, returns);
   const step = /\/returns\/(\d+)\/(prepare|confirm)$/.exec(path);
   const row = returns.rows.find((entry) => entry.id === Number(step?.[1]));
   if (step === null || row === undefined) {

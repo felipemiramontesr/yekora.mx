@@ -143,6 +143,52 @@ test('a table fills its section and its box finds any value it shows, without ac
   await expect(rows).toHaveCount(all);
 });
 
+test('a list paged by cursor asks the API for any word it shows, and says when the search was partial (FC 105 F2, T2.3)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
+  await page.goto('/cuenta/');
+  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
+  await page.evaluate(() =>
+    globalThis.history.pushState(null, '', '/cuenta/devoluciones/')
+  );
+  await page.evaluate(() =>
+    globalThis.dispatchEvent(new PopStateEvent('popstate'))
+  );
+  const first = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Pedido YEK-2026-E2E00001' });
+  const second = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Pedido YEK-2026-E2E00002' });
+  await expect(second).toBeVisible();
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/v1/admin/returns') {
+      asked.push(request.url());
+    }
+  });
+  const box = page.getByRole('searchbox', { name: 'Buscar devoluciones' });
+  await box.fill('ROTO');
+  await expect(first).toBeVisible();
+  await expect(second).toHaveCount(0);
+  expect(asked.at(-1)).toContain('q=ROTO');
+  expect(asked.at(-1)).toContain('lang=es-MX');
+
+  await box.fill('zzz-nadie');
+  await expect(
+    page.getByText('No hay devoluciones con esas palabras.')
+  ).toBeVisible();
+  await expect(page.getByText(/^Búsqueda parcial/)).toBeVisible();
+  await page.getByRole('button', { name: /^Seguir buscando/ }).click();
+  await expect.poll(() => asked.at(-1)).toContain('cursor=scan-more');
+  await expect(page.getByText(/^Búsqueda parcial/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(second).toBeVisible();
+  await expect.poll(() => asked.at(-1)).not.toContain('q=');
+});
+
 test('the permissions matrix keeps its grid in a region the keyboard reaches, with no axe violation (T2.3)', async ({
   page,
   isMobile,

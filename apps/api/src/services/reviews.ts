@@ -377,7 +377,8 @@ interface QueueRow extends PublishedRow {
 /**
  * One page of the moderation queue, oldest first so nothing waits forever, by cursor (Q02); with
  * words, only the reviews that hold them (FC 105 F2): the product's slug, SKU or name, the title,
- * the text, the author, the state and the reason of a rejection in words, or its note.
+ * the text, the author, the number of the order it comes from in any case, the state and the
+ * reason of a rejection in words, or its note.
  *
  * @param db - Database port.
  * @param query - The state to show (all when null), the words and their language, the page size
@@ -401,12 +402,12 @@ export async function reviewQueue(
   const pattern = searched ? verdict.pattern : null;
   const words = searched ? verdict.text : '';
   const rows = await db.query<QueueRow>(
-    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
+    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = r.order_item_id AND CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\') OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
     [
       query.status,
       query.status,
       pattern,
-      ...Array.from({ length: 8 }, () => pattern),
+      ...Array.from({ length: 9 }, () => pattern),
       codesShowing(
         words,
         query.lang,
