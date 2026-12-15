@@ -110681,12 +110681,12 @@ async function reviewQueue(db, query) {
   const pattern = searched ? verdict.pattern : null;
   const words = searched ? verdict.text : "";
   const rows = await db.query(
-    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
+    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = r.order_item_id AND CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\') OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
     [
       query.status,
       query.status,
       pattern,
-      ...Array.from({ length: 8 }, () => pattern),
+      ...Array.from({ length: 9 }, () => pattern),
       codesShowing(
         words,
         query.lang,
@@ -144824,7 +144824,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "f076ae58f51530711d57f3e8cfbdf6efc445dd5c" : void 0;
+var sha = true ? "06350c2e87ce84e13ed7447ca998343b732ed6b8" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
