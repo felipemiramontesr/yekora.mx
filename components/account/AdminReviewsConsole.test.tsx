@@ -55,13 +55,22 @@ const page = (
   data: { items, nextCursor, hasMore: nextCursor !== null, limit: 10 },
 });
 
+/** What every read sends when nothing was searched. */
+const WORDLESS = { q: '', lang: 'es-MX' };
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
 const show = () =>
-  render(<AdminReviewsConsole texts={t} exampleLabel={account.exampleLabel} />);
+  render(
+    <AdminReviewsConsole
+      texts={t}
+      exampleLabel={account.exampleLabel}
+      locale="es-MX"
+    />
+  );
 const card = (title: string) =>
   screen.getByText(title).closest('li') as HTMLElement;
 
@@ -81,7 +90,10 @@ describe('the queue', () => {
     );
     show();
     await screen.findByText('Opinión 1');
-    expect(api.listReviewQueue).toHaveBeenCalledWith({ status: 'PENDING' });
+    expect(api.listReviewQueue).toHaveBeenCalledWith({
+      status: 'PENDING',
+      ...WORDLESS,
+    });
     // A one-star review is judged like any other: the stars decide nothing here.
     const labels = (title: string) =>
       within(card(title))
@@ -103,13 +115,47 @@ describe('the queue', () => {
       target: { value: '' },
     });
     await screen.findByText('Opinión 1');
-    expect(api.listReviewQueue).toHaveBeenLastCalledWith({});
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith(WORDLESS);
     api.listReviewQueue.mockResolvedValueOnce(page([row(2, 'PENDING')]));
     fireEvent.click(screen.getByRole('button', { name: m.more }));
     await screen.findByText('Opinión 2');
-    expect(api.listReviewQueue).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith({
+      ...WORDLESS,
+      cursor: 'c1',
+    });
     expect(screen.getByText('Opinión 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: m.more })).toBeNull();
+  });
+
+  it('searches on the server, says when nothing holds the words, and loads more of the search (FC 105 F2)', async () => {
+    api.listReviewQueue.mockResolvedValue(page([row(1, 'PENDING')]));
+    show();
+    await screen.findByText('Opinión 1');
+    api.listReviewQueue.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText(m.search.label), {
+      target: { value: ' spam ' },
+    });
+    expect(await screen.findByText(m.search.noMatches)).toBeTruthy();
+    expect(screen.queryByText(m.empty)).toBeNull();
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith({
+      status: 'PENDING',
+      q: 'spam',
+      lang: 'es-MX',
+    });
+    api.listReviewQueue.mockResolvedValueOnce(page([row(3, 'PENDING')], 'c3'));
+    fireEvent.change(screen.getByLabelText(m.search.label), {
+      target: { value: 'tienda' },
+    });
+    await screen.findByText('Opinión 3');
+    api.listReviewQueue.mockResolvedValueOnce(page([row(4, 'PENDING')]));
+    fireEvent.click(screen.getByRole('button', { name: m.more }));
+    await screen.findByText('Opinión 4');
+    expect(api.listReviewQueue).toHaveBeenLastCalledWith({
+      status: 'PENDING',
+      q: 'tienda',
+      lang: 'es-MX',
+      cursor: 'c3',
+    });
   });
 
   it('says it could not load and retries', async () => {
@@ -165,7 +211,7 @@ describe('deciding', () => {
       target: { value: '' },
     });
     await waitFor(() =>
-      expect(api.listReviewQueue).toHaveBeenLastCalledWith({})
+      expect(api.listReviewQueue).toHaveBeenLastCalledWith(WORDLESS)
     );
     fireEvent.click(
       within(card('Opinión 2')).getByRole('button', { name: m.hide })

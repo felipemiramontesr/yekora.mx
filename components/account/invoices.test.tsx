@@ -433,8 +433,10 @@ describe('the queue of the staff', () => {
     await screen.findByText(fill(pager.pageNumber, { page: 2 }));
     type(t.searchBox.label, 'XAXX');
     await screen.findByText(fill(pager.pageNumber, { page: 1 }));
-    expect(api.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ q: 'XAXX', cursor: undefined })
+    await waitFor(() =>
+      expect(api.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'XAXX', cursor: undefined })
+      )
     );
   });
 

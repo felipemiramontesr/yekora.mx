@@ -253,7 +253,11 @@ export function AccountReviews({
         )}
       </section>
       {canModerate && (
-        <AdminReviewsConsole texts={texts} exampleLabel={exampleLabel} />
+        <AdminReviewsConsole
+          texts={texts}
+          exampleLabel={exampleLabel}
+          locale={locale}
+        />
       )}
     </div>
   );

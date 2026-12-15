@@ -153,6 +153,15 @@ describe('the moderation', () => {
     expect(fetchImpl.mock.calls[1][0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/reviews'
     );
+    // FC 105 F2: the language goes only with words.
+    await listReviewQueue({ q: 'oculta', lang: 'es-MX' }, fetchImpl);
+    expect(fetchImpl.mock.calls[2][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/reviews?q=oculta&lang=es-MX'
+    );
+    await listReviewQueue({ q: '', lang: 'es-MX' }, fetchImpl);
+    expect(fetchImpl.mock.calls[3][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/reviews'
+    );
   });
 
   it('decides with a PATCH, a key and the decision as the body', async () => {

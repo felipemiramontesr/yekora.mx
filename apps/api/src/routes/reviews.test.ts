@@ -44,6 +44,8 @@ const store = {
     unknown
   > | null,
   writes: [] as { text: string; params: readonly unknown[] }[],
+  /** What the moderation queue was last read with. */
+  queue: [] as unknown[],
 };
 
 const PUBLISHED = {
@@ -148,17 +150,20 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
   ],
   [
     'SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name',
-    () => [
-      {
-        ...PUBLISHED,
-        slug: 'tent',
-        locale: 'es-MX',
-        status: 'PENDING',
-        rejection_code: null,
-        rejection_reason: null,
-        moderated_at: null,
-      },
-    ],
+    (params) => {
+      store.queue = [...params];
+      return [
+        {
+          ...PUBLISHED,
+          slug: 'tent',
+          locale: 'es-MX',
+          status: 'PENDING',
+          rejection_code: null,
+          rejection_reason: null,
+          moderated_at: null,
+        },
+      ];
+    },
   ],
   ['SELECT id FROM products', () => (store.product ? [{ id: 7 }] : [])],
   ['SELECT id, rating, title', () => [PUBLISHED]],
@@ -483,6 +488,30 @@ describe('the moderation queue (reviews:moderate, FC 094 F1)', () => {
           .statusCode
       ).toBe(400);
     }
+  });
+
+  it('searches the queue by any word a review shows, the state and the reason read in words (FC 105 F2)', async () => {
+    const res = await call('GET', '/v1/admin/reviews?q=Spam&lang=es-MX', {
+      cookie: MODERATOR,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(store.queue.slice(0, 11)).toEqual([
+      null,
+      null,
+      ...Array.from({ length: 9 }, () => '%Spam%'),
+    ]);
+    expect(store.queue.slice(11, 13)).toEqual([[''], ['SPAM']]);
+    await call('GET', '/v1/admin/reviews?q=hidden&lang=en', {
+      cookie: MODERATOR,
+    });
+    expect(store.queue.slice(11, 13)).toEqual([['HIDDEN'], ['']]);
+    await call('GET', '/v1/admin/reviews', { cookie: MODERATOR });
+    expect(store.queue[2]).toBeNull();
+    const long = await call('GET', `/v1/admin/reviews?q=${'x'.repeat(201)}`, {
+      cookie: MODERATOR,
+    });
+    expect(long.statusCode).toBe(400);
+    expect(long.body).not.toContain('xxxx');
   });
 
   it('applies a moderation once per key and says where the review stands', async () => {

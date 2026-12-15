@@ -99,7 +99,11 @@ const MUTATING: Record<string, Pinned> = {
   'components/account/campaigns/CampaignActions.tsx': NONE,
   'components/account/AccountCampaignsConsole.tsx': NONE,
   'components/account/AdminRetentionConsole.tsx': READ,
-  'components/account/AdminReviewsConsole.tsx': READ,
+  'components/account/AdminReviewsConsole.tsx': {
+    output: 2,
+    alert: 1,
+    why: 'loading and failure of a read, and a search that found nothing',
+  },
   'components/account/Account2faRecoveryPanel.tsx': NONE,
   'components/account/AccountForms.tsx': {
     output: 2,

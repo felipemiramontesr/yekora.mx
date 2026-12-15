@@ -7,7 +7,7 @@ import {
   useId,
   useState,
 } from 'react';
-import type { Messages } from '@/app/i18n';
+import type { Locale, Messages } from '@/app/i18n';
 import { REJECTION_CODES } from '@/lib/account/reviewTypes';
 import {
   type AdminReview,
@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
+import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 
 /** `account.reviews.moderation` texts. */
@@ -93,6 +94,8 @@ interface AdminReviewsConsoleProps {
   texts: Messages['account']['reviews'];
   /** The word that introduces the example of a field. */
   exampleLabel: string;
+  /** Language of the page: the states and reasons are searched in it (FC 105 F2). */
+  locale: Locale;
 }
 
 /**
@@ -100,10 +103,12 @@ interface AdminReviewsConsoleProps {
  * where each review is approved, rejected with a reason of the closed catalog (a note only with
  * «Otro motivo»), hidden or restored. The stars never decide anything here: the policy is the
  * same for a one-star and a five-star review. The API judges each change and its refusal counts.
+ * The search asks the API for the reviews that hold the words (FC 105 F2).
  */
 export function AdminReviewsConsole({
   texts,
   exampleLabel,
+  locale,
 }: Readonly<AdminReviewsConsoleProps>) {
   const base = useId();
   const t = texts.moderation;
@@ -116,26 +121,32 @@ export function AdminReviewsConsole({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<NoticeState>(null);
+  const { search, query } = useServerSearch(t.search, () => setMessage(null));
 
-  const load = useCallback(async (state: string, after: string | null) => {
-    setPhase('loading');
-    const answer = await listReviewQueue({
-      ...(state === '' ? {} : { status: state }),
-      ...(after === null ? {} : { cursor: after }),
-    });
-    if (!answer.ok) {
-      setPhase('failed');
-      return;
-    }
-    const { items: page, nextCursor, hasMore } = answer.data;
-    setItems((current) => (after === null ? page : [...current, ...page]));
-    setCursor(hasMore ? nextCursor : null);
-    setPhase('ready');
-  }, []);
+  const load = useCallback(
+    async (state: string, words: string, after: string | null) => {
+      setPhase('loading');
+      const answer = await listReviewQueue({
+        ...(state === '' ? {} : { status: state }),
+        q: words,
+        lang: locale,
+        ...(after === null ? {} : { cursor: after }),
+      });
+      if (!answer.ok) {
+        setPhase('failed');
+        return;
+      }
+      const { items: page, nextCursor, hasMore } = answer.data;
+      setItems((current) => (after === null ? page : [...current, ...page]));
+      setCursor(hasMore ? nextCursor : null);
+      setPhase('ready');
+    },
+    [locale]
+  );
 
   useEffect(() => {
-    void load(status, null);
-  }, [load, status]);
+    void load(status, query, null);
+  }, [load, status, query]);
 
   /** Applies one decision; the row leaves a filtered list once it no longer belongs to it. */
   async function decide(review: AdminReview, decision: ModerationDecision) {
@@ -205,6 +216,7 @@ export function AdminReviewsConsole({
           )}
         </Field>
       </div>
+      <SearchBox search={search} />
       <NoticeSlot
         notice={message}
         dismissLabel={t.dismiss}
@@ -216,14 +228,19 @@ export function AdminReviewsConsole({
           {t.error}{' '}
           <button
             type="button"
-            onClick={() => void load(status, null)}
+            onClick={() => void load(status, query, null)}
             className="underline underline-offset-4"
           >
             {t.retry}
           </button>
         </p>
       )}
-      {phase === 'ready' && items.length === 0 && <p>{t.empty}</p>}
+      {phase === 'ready' && items.length === 0 && query === '' && (
+        <p>{t.empty}</p>
+      )}
+      {phase === 'ready' && items.length === 0 && query !== '' && (
+        <output className="block text-petroleo/80">{search.noMatches}</output>
+      )}
       <ul className="flex flex-col gap-4">
         {items.map((review) => (
           <li
@@ -330,7 +347,7 @@ export function AdminReviewsConsole({
       {cursor !== null && phase === 'ready' && (
         <button
           type="button"
-          onClick={() => void load(status, cursor)}
+          onClick={() => void load(status, query, cursor)}
           className={`${ACTION} self-start`}
         >
           {t.more}

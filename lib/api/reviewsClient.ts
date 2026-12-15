@@ -181,15 +181,26 @@ export function editReview(
 /**
  * One page of the moderation queue, oldest first.
  *
- * @param filters - One state, or all, and where the previous page ended.
+ * @param filters - One state, or all, what was searched (FC 105 F2; the language goes only with
+ *   words) and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listReviewQueue(
-  filters: { status?: string; cursor?: string } = {},
+  filters: { status?: string; q?: string; lang?: string; cursor?: string } = {},
   fetchImpl: typeof fetch = fetch
 ) {
-  return list('/v1/admin/reviews', filters, adminReviewsPageSchema, fetchImpl);
+  return list(
+    '/v1/admin/reviews',
+    {
+      status: filters.status,
+      q: filters.q,
+      lang: filters.q ? filters.lang : undefined,
+      cursor: filters.cursor,
+    },
+    adminReviewsPageSchema,
+    fetchImpl
+  );
 }
 
 /**

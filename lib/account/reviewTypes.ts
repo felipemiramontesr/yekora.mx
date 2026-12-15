@@ -10,7 +10,7 @@
  * @module
  */
 import { z } from 'zod';
-import { cursorFields, cursorPage } from './cursorPage';
+import { cursorFields, cursorPage, searchFields } from './cursorPage';
 
 /** The four states of a review. */
 export const REVIEW_STATUSES = [
@@ -142,6 +142,8 @@ export const reviewSavedSchema = z.object({
 export const adminReviewsQuery = z.strictObject({
   status: z.enum(REVIEW_STATUSES).optional(),
   ...cursorFields(REVIEWS_PAGE_MAX),
+  /** Words to look for in anything a review of the queue shows (FC 105 F2). */
+  ...searchFields,
 });
 
 /** One review as the moderator reads it. */

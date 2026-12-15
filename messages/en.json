@@ -3625,7 +3625,13 @@
         "approved": "Done. The review “{title}” by {author} is published.",
         "rejected": "Done. The review “{title}” by {author} was rejected.",
         "hidden": "Done. The review “{title}” by {author} is hidden.",
-        "restored": "Done. The review “{title}” by {author} was restored."
+        "restored": "Done. The review “{title}” by {author} was restored.",
+        "search": {
+          "label": "Search reviews",
+          "placeholder": "Product, title, text, author, state or reason",
+          "clear": "Clear the search",
+          "noMatches": "No reviews hold those words."
+        }
       },
       "dismiss": "Close notice"
     },

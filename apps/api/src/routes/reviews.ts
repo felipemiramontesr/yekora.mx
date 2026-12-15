@@ -197,6 +197,8 @@ export function registerReviewRoutes(
         limit: query.limit,
         cursor: query.cursor,
         status: query.filters.status ?? null,
+        q: query.filters.q,
+        lang: query.filters.lang,
       })
     );
   });

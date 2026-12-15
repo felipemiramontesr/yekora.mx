@@ -23,6 +23,8 @@ import {
   validateReviewText,
 } from '../lib/reviewGates';
 import { pageOf } from '../lib/keyset';
+import { codesShowing } from '../lib/searchLabels';
+import { judgeSearch } from '../lib/likePattern';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
 
@@ -373,10 +375,13 @@ interface QueueRow extends PublishedRow {
 }
 
 /**
- * One page of the moderation queue, oldest first so nothing waits forever, by cursor (Q02).
+ * One page of the moderation queue, oldest first so nothing waits forever, by cursor (Q02); with
+ * words, only the reviews that hold them (FC 105 F2): the product's slug, SKU or name, the title,
+ * the text, the author, the state and the reason of a rejection in words, or its note.
  *
  * @param db - Database port.
- * @param query - The state to show (all when null), the page size and where the last page ended.
+ * @param query - The state to show (all when null), the words and their language, the page size
+ *   and where the last page ended.
  * @returns The page.
  */
 export async function reviewQueue(
@@ -385,13 +390,39 @@ export async function reviewQueue(
     limit: number;
     cursor: { t: string; i: number } | null;
     status: ReviewStatus | null;
+    q?: string;
+    lang?: 'es-MX' | 'en';
   }
 ) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
+  const verdict = judgeSearch(query.q);
+  const searched = verdict.code === 'QUERY_FILTERED_KEYSET';
+  const pattern = searched ? verdict.pattern : null;
+  const words = searched ? verdict.text : '';
   const rows = await db.query<QueueRow>(
-    'SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?',
-    [query.status, query.status, at, at, at, id, query.limit + 1]
+    String.raw`SELECT r.id, p.slug, r.rating, r.title, r.body, r.display_name, r.locale, r.status, r.rejection_code, r.rejection_reason, r.moderated_at, r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR p.slug LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.body LIKE ? ESCAPE '\\' OR r.display_name LIKE ? ESCAPE '\\' OR r.rejection_reason LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.rejection_code IN (?)) AND (? IS NULL OR r.created_at > ? OR (r.created_at = ? AND r.id > ?)) ORDER BY r.created_at ASC, r.id ASC LIMIT ?`,
+    [
+      query.status,
+      query.status,
+      pattern,
+      ...Array.from({ length: 8 }, () => pattern),
+      codesShowing(
+        words,
+        query.lang,
+        (dictionary) => dictionary.account.reviews.statuses
+      ),
+      codesShowing(
+        words,
+        query.lang,
+        (dictionary) => dictionary.account.reviews.reasons
+      ),
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1,
+    ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     t: iso(row.created_at),

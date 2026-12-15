@@ -5644,6 +5644,27 @@ describe('the reviews services on real SQL (FC 094 F1)', () => {
     expect(queued.items.map((item) => item.displayName)).toContain(
       'Beatriz S.'
     );
+    // FC 105 F2: the words find it by what it shows, the state read in the language asked.
+    const searched = async (q: string, lang?: 'es-MX' | 'en') =>
+      (
+        await reviewQueue(db, {
+          limit: 50,
+          cursor: null,
+          status: null,
+          q,
+          lang,
+        })
+      ).items.map((item) => item.displayName);
+    for (const [q, lang] of [
+      ['beatriz', undefined],
+      ['itest-094b', undefined],
+      ['en revisión', 'es-MX'],
+      ['under review', 'en'],
+    ] as const) {
+      expect(await searched(q, lang)).toContain('Beatriz S.');
+    }
+    expect(await searched('en revisión', 'en')).not.toContain('Beatriz S.');
+    expect(await searched('zzz-nadie')).toEqual([]);
   });
 
   it('publishes, shows the average and the latest, and sends an edit back to the queue', async () => {

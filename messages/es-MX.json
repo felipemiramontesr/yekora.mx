@@ -3625,7 +3625,13 @@
         "approved": "Listo. La reseña «{title}» de {author} quedó publicada.",
         "rejected": "Listo. La reseña «{title}» de {author} quedó rechazada.",
         "hidden": "Listo. La reseña «{title}» de {author} quedó oculta.",
-        "restored": "Listo. La reseña «{title}» de {author} quedó restaurada."
+        "restored": "Listo. La reseña «{title}» de {author} quedó restaurada.",
+        "search": {
+          "label": "Buscar reseñas",
+          "placeholder": "Producto, título, texto, autor, estado o motivo",
+          "clear": "Borrar la búsqueda",
+          "noMatches": "No hay reseñas con esas palabras."
+        }
       },
       "dismiss": "Cerrar aviso"
     },
