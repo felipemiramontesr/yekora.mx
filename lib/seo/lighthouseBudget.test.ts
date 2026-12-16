@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  budgetOf,
-  imageAuditNotes,
-  LIGHTHOUSE_PHONE_DPR,
-  LIGHTHOUSE_RUNS,
-} from './lighthouseBudget';
+import { budgetOf, imageAuditNotes, LIGHTHOUSE_RUNS } from './lighthouseBudget';
 
 /** The part of a Lighthouse report the budget reads. */
 function report(
@@ -17,7 +12,7 @@ function report(
   const { imageBytes = 24_000, delivery = 1, unsized = 1 } = media;
   return {
     configSettings: {
-      screenEmulation: { deviceScaleFactor: LIGHTHOUSE_PHONE_DPR },
+      screenEmulation: { deviceScaleFactor: 1.75 },
     },
     categories: {
       performance: { score: scores.perf },
@@ -189,6 +184,48 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
     );
   });
 
+  it('T1.6 · judges a delivery finding that only lost the pixel ratio with it (FC 105 F3b)', () => {
+    const lostRatio = (file: number) => {
+      const run = report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0, 90, {
+        delivery: 0.5,
+      });
+      return {
+        ...run,
+        audits: {
+          ...run.audits,
+          'image-delivery-insight': {
+            ...run.audits['image-delivery-insight'],
+            details: {
+              items: [
+                {
+                  totalBytes: 20_978,
+                  node: { boundingRect: { width: 346, height: 346 } },
+                  subItems: {
+                    items: [
+                      {
+                        reason: `This image file is larger than it needs to be (${file}x${file}) for its displayed dimensions (346x346).`,
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      };
+    };
+    const media = (file: number) =>
+      budgetOf([
+        {
+          path: '/',
+          expectsPhoto: true,
+          reports: [lostRatio(file), lostRatio(file), lostRatio(file)],
+        },
+      ])[0].media;
+    expect(media(600)).toBe('MEDIA_BUDGET_PASSED');
+    expect(media(1200)).toBe('MEDIA_AUDITS_FAILED');
+  });
+
   it('keeps the spread of TBT of a page, and none when a run failed', () => {
     const tbt = (ms: number) =>
       report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0, ms);
@@ -244,6 +281,38 @@ describe('imageAuditNotes (FC 105 T1.6)', () => {
     ]);
   });
 
+  it('says when a delivery finding is excused because the trace lost the pixel ratio', () => {
+    const [note] = imageAuditNotes({
+      configSettings: { screenEmulation: { deviceScaleFactor: 1.75 } },
+      audits: {
+        'image-delivery-insight': {
+          score: 0.5,
+          scoreDisplayMode: 'metricSavings',
+          displayValue: 'Est savings of 14 KiB',
+          details: {
+            items: [
+              {
+                url: '/v1/media/abc',
+                totalBytes: 20_978,
+                wastedBytes: 14_002,
+                node: { boundingRect: { width: 346, height: 346 } },
+                subItems: {
+                  items: [
+                    {
+                      reason:
+                        'larger than it needs to be (600x600) for its displayed dimensions (346x346).',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(note).toMatch(/ → excused: the trace lost the pixel ratio$/u);
+  });
+
   it('has nothing to say about a report without audits or with a malformed one', () => {
     expect(imageAuditNotes(null)).toEqual([]);
     expect(
@@ -260,22 +329,5 @@ describe('imageAuditNotes (FC 105 T1.6)', () => {
         },
       })
     ).toEqual([]);
-  });
-});
-
-describe('the emulated phone (FC 105 F3b)', () => {
-  it('does not measure a report that emulated another pixel ratio', () => {
-    const other = {
-      ...good,
-      configSettings: { screenEmulation: { deviceScaleFactor: 2.625 } },
-    };
-    const [page] = budgetOf([
-      {
-        path: '/',
-        reports: Array.from({ length: LIGHTHOUSE_RUNS }, () => other),
-      },
-    ]);
-    expect(page.median.lcpMs).toBeNaN();
-    expect(page.certified).toBe(false);
   });
 });
