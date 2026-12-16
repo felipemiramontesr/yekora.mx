@@ -101872,6 +101872,7 @@ var RETURN_STATUSES = [
   "REFUNDING",
   "REFUNDED"
 ];
+var RETURN_CHANNELS = ["online", "pos"];
 var returnLineSchema = external_exports.strictObject({
   sku: external_exports.string().min(1).max(64),
   quantity: external_exports.number().int().min(1).max(99)
@@ -101904,6 +101905,7 @@ var returnSchema = external_exports.strictObject({
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
   status: external_exports.enum(RETURN_STATUSES).optional(),
+  channel: external_exports.enum(RETURN_CHANNELS).optional(),
   ...blockedAccessFields,
   ...cursorFields(100),
   ...searchFields
@@ -104269,6 +104271,12 @@ var en_default2 = {
       intro: "Here you see the return requests of the people who bought. One person prepares the refund (the amount and whether the pieces go back to the inventory) and a different one confirms it, so two people review every refund.",
       filterLabel: "Show",
       filterAll: "Every stage",
+      channelLabel: "Channel",
+      channelAll: "Every channel",
+      channels: {
+        online: "Online store",
+        pos: "Counter"
+      },
       stages: {
         REQUESTED: "Requested",
         PREPARED: "Prepared",
@@ -104337,6 +104345,10 @@ var en_default2 = {
         manualReference: {
           description: "The number Mercado Pago gave you when you returned the money. With Stripe leave it empty.",
           example: "MP-123456789"
+        },
+        channel: {
+          description: "Choose a channel to see only its requests: the online store or the counter.",
+          example: "Counter"
         }
       },
       exampleLabel: "Example",
@@ -108332,6 +108344,12 @@ var es_MX_default = {
       intro: "Aqu\xED ves las solicitudes de devoluci\xF3n de quienes compraron. Una persona prepara el reembolso (el monto y si las piezas vuelven al inventario) y otra distinta lo confirma: as\xED dos personas revisan cada reembolso.",
       filterLabel: "Mostrar",
       filterAll: "Todas las etapas",
+      channelLabel: "Canal",
+      channelAll: "Todos los canales",
+      channels: {
+        online: "Tienda en l\xEDnea",
+        pos: "Mostrador"
+      },
       stages: {
         REQUESTED: "Solicitada",
         PREPARED: "Preparada",
@@ -108400,6 +108418,10 @@ var es_MX_default = {
         manualReference: {
           description: "El folio que te dio Mercado Pago al devolver el dinero. Con Stripe se deja vac\xEDo.",
           example: "MP-123456789"
+        },
+        channel: {
+          description: "Elige un canal para ver solo sus solicitudes: la tienda en l\xEDnea o el mostrador.",
+          example: "Mostrador"
         }
       },
       exampleLabel: "Ejemplo",
@@ -123819,12 +123841,17 @@ async function searchReturns(db, filter, search) {
     search.lang,
     (words) => words.account.returns.reasons
   );
+  const channels = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.channels
+  );
   const scan = await scanPage(
     {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -123834,8 +123861,11 @@ async function searchReturns(db, filter, search) {
             search.pattern,
             search.pattern,
             search.emailHmac,
+            channels,
             filter.status,
             filter.status,
+            filter.channel,
+            filter.channel,
             filter.includeBlocked ? 1 : 0,
             at,
             at,
@@ -123859,10 +123889,12 @@ async function listReturns(db, filter, search = null) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [
       filter.status,
       filter.status,
+      filter.channel,
+      filter.channel,
       filter.includeBlocked ? 1 : 0,
       at,
       at,
@@ -124237,6 +124269,7 @@ function registerReturnRoutes(app, deps) {
       deps.db,
       {
         status: query.filters.status ?? null,
+        channel: query.filters.channel ?? null,
         includeBlocked: reading.include,
         limit: query.limit,
         cursor: query.cursor
@@ -145499,7 +145532,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "a06eb44944a630c75d615cdd0eec37183478e448" : void 0;
+var sha = true ? "36abbf62edfe4e77b2a5ba63d7d7e295bb23207b" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
