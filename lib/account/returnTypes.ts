@@ -28,6 +28,12 @@ const RETURN_STATUSES = [
   'REFUNDED',
 ] as const;
 
+/** Where the order of a request was sold (FC 105 F3b): the online store or the counter. */
+export const RETURN_CHANNELS = ['online', 'pos'] as const;
+
+/** One channel of `RETURN_CHANNELS`. */
+export type ReturnChannel = (typeof RETURN_CHANNELS)[number];
+
 /** One line of a request: a SKU of the order and how many units come back. */
 const returnLineSchema = z.strictObject({
   sku: z.string().min(1).max(64),
@@ -75,6 +81,7 @@ export const returnListSchema = cursorPage(returnSchema);
 /** The filter of the board, and its paging: 50 a page by default, 100 at most. */
 export const returnListQuery = z.strictObject({
   status: z.enum(RETURN_STATUSES).optional(),
+  channel: z.enum(RETURN_CHANNELS).optional(),
   ...blockedAccessFields,
   ...cursorFields(100),
   ...searchFields,

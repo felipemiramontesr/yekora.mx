@@ -2196,6 +2196,12 @@
       "intro": "Aquí ves las solicitudes de devolución de quienes compraron. Una persona prepara el reembolso (el monto y si las piezas vuelven al inventario) y otra distinta lo confirma: así dos personas revisan cada reembolso.",
       "filterLabel": "Mostrar",
       "filterAll": "Todas las etapas",
+      "channelLabel": "Canal",
+      "channelAll": "Todos los canales",
+      "channels": {
+        "online": "Tienda en línea",
+        "pos": "Mostrador"
+      },
       "stages": {
         "REQUESTED": "Solicitada",
         "PREPARED": "Preparada",
@@ -2264,6 +2270,10 @@
         "manualReference": {
           "description": "El folio que te dio Mercado Pago al devolver el dinero. Con Stripe se deja vacío.",
           "example": "MP-123456789"
+        },
+        "channel": {
+          "description": "Elige un canal para ver solo sus solicitudes: la tienda en línea o el mostrador.",
+          "example": "Mostrador"
         }
       },
       "exampleLabel": "Ejemplo",

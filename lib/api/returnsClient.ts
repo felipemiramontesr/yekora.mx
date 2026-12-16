@@ -15,6 +15,7 @@
  */
 import type { z } from 'zod';
 import {
+  type ReturnChannel,
   returnListSchema,
   type posReturnRequestSchema,
   type returnConfirmRequestSchema,
@@ -123,6 +124,7 @@ export function requestReturn(
 export function listReturns(
   filter: {
     status?: z.infer<typeof returnSchema>['status'];
+    channel?: ReturnChannel;
     q?: string;
     lang?: string;
     cursor?: string;
@@ -131,6 +133,7 @@ export function listReturns(
 ) {
   const params = new URLSearchParams();
   if (filter.status !== undefined) params.set('status', filter.status);
+  if (filter.channel !== undefined) params.set('channel', filter.channel);
   if (filter.q) {
     params.set('q', filter.q);
     if (filter.lang !== undefined) params.set('lang', filter.lang);

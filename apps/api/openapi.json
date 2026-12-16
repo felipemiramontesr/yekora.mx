@@ -21475,6 +21475,15 @@
             }
           },
           {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["online", "pos"]
+            }
+          },
+          {
             "name": "includeBlocked",
             "in": "query",
             "required": false,

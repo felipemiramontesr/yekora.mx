@@ -144,7 +144,7 @@ test('a table fills its section and its box finds any value it shows, without ac
   await expect(rows).toHaveCount(all);
 });
 
-test('a list paged by cursor asks the API for any word it shows, and says when the search was partial (FC 105 F2, T2.3)', async ({
+test('a list paged by cursor asks the API for any word it shows, and says when the search was partial and the channel of each request (FC 105 F2 and F3b, T2.3)', async ({
   page,
 }) => {
   await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
@@ -188,6 +188,22 @@ test('a list paged by cursor asks the API for any word it shows, and says when t
   await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
   await expect(second).toBeVisible();
   await expect.poll(() => asked.at(-1)).not.toContain('q=');
+
+  // FC 105 F3b: every request shows its channel; «mostrador» finds only the counter's.
+  const counter = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Pedido YEK-2026-E2E00003' });
+  await expect(counter.getByText('Canal: Mostrador')).toBeVisible();
+  await expect(first.getByText('Canal: Tienda en línea')).toBeVisible();
+  await box.fill('mostrador');
+  await expect(counter).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await page.getByLabel('Canal').selectOption('online');
+  await expect.poll(() => asked.at(-1)).toContain('channel=online');
+  await expect(counter).toHaveCount(0);
+  await expect(first).toBeVisible();
 });
 
 test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the pack and in the search, within its weight (FC 105 F3, T1.2, T2.4)', async ({

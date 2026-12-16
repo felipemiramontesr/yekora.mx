@@ -279,6 +279,7 @@ const ROUTES: Route[] = [
     listReturns(probe, {
       status: null,
       includeBlocked: false,
+      channel: null,
       limit: LIMIT,
       cursor,
     })

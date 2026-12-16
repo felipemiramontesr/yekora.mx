@@ -2196,6 +2196,12 @@
       "intro": "Here you see the return requests of the people who bought. One person prepares the refund (the amount and whether the pieces go back to the inventory) and a different one confirms it, so two people review every refund.",
       "filterLabel": "Show",
       "filterAll": "Every stage",
+      "channelLabel": "Channel",
+      "channelAll": "Every channel",
+      "channels": {
+        "online": "Online store",
+        "pos": "Counter"
+      },
       "stages": {
         "REQUESTED": "Requested",
         "PREPARED": "Prepared",
@@ -2264,6 +2270,10 @@
         "manualReference": {
           "description": "The number Mercado Pago gave you when you returned the money. With Stripe leave it empty.",
           "example": "MP-123456789"
+        },
+        "channel": {
+          "description": "Choose a channel to see only its requests: the online store or the counter.",
+          "example": "Counter"
         }
       },
       "exampleLabel": "Example",

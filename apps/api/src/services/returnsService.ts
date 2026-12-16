@@ -21,6 +21,7 @@
  * @module
  */
 import type {
+  ReturnChannel,
   ReturnRequest,
   ReturnView,
 } from '../../../../lib/account/returnTypes';
@@ -306,6 +307,8 @@ export async function requestReturn(
 /** The filter of the board: one stage or all, blocked orders or not, and the page. */
 interface ReturnFilter {
   status: ReturnView['status'] | null;
+  /** The channel of the order, or null for both (FC 105 F3b). */
+  channel: ReturnChannel | null;
   /** Staff holding `orders:retention` who asked for blocked orders too (FC 096). */
   includeBlocked: boolean;
   limit: number;
@@ -332,12 +335,12 @@ const returnKeyOf = (row: ReturnRow) => ({
 
 /**
  * One page of the board's requests that hold the words (FC 105 F2, T1.4): what SQL reads (the
- * order's number, the stage and the reason in words, the comment, the SKU of a line, the account's
+ * order's number, the stage, the reason and the channel in words, the comment, the SKU of a line, the account's
  * e-mail and name, a whole e-mail by its hash) and, batch by batch under the cap, the buyer's name
  * and e-mail its order keeps encrypted.
  *
  * @param db - Database port.
- * @param filter - The stage, the blocked orders and the page.
+ * @param filter - The stage, the channel, the blocked orders and the page.
  * @param search - What to look for.
  * @returns The requests found, the cursor that goes on, and whether the cap cut the search.
  */
@@ -356,12 +359,17 @@ async function searchReturns(
     search.lang,
     (words) => words.account.returns.reasons
   );
+  const channels = codesShowing(
+    search.text,
+    search.lang,
+    (words) => words.account.returns.channels
+  );
   const scan = await scanPage<ReturnSearchRow, { t: string; i: number }>(
     {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query<ReturnSearchRow>(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -371,8 +379,11 @@ async function searchReturns(
             search.pattern,
             search.pattern,
             search.emailHmac,
+            channels,
             filter.status,
             filter.status,
+            filter.channel,
+            filter.channel,
             filter.includeBlocked ? 1 : 0,
             at,
             at,
@@ -393,11 +404,12 @@ async function searchReturns(
 }
 
 /**
- * The board: every request, newest first, optionally of one stage, one page at a time; with words,
- * only the requests that hold them (FC 105 F2).
+ * The board: every request, newest first, optionally of one stage and one channel (FC 105 F3b),
+ * one page at a time; with words, only the requests that hold them (FC 105 F2).
  *
  * @param db - Database port.
- * @param filter - The stage (null for all), the page size and where the previous page ended.
+ * @param filter - The stage and the channel (null for all), the page size and where the previous
+ *   page ended.
  * @param search - What to look for, or null for every request.
  * @returns The requests of the page and the cursor of the next one.
  */
@@ -410,10 +422,12 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
     [
       filter.status,
       filter.status,
+      filter.channel,
+      filter.channel,
       filter.includeBlocked ? 1 : 0,
       at,
       at,

@@ -70,12 +70,15 @@ describe('client of the returns screens (FC 073 F0)', () => {
       ok: true,
       data: page,
     });
-    await listReturns({ status: 'PREPARED', cursor: 'abc' }, fetchImpl);
+    await listReturns(
+      { status: 'PREPARED', channel: 'pos', cursor: 'abc' },
+      fetchImpl
+    );
     expect(fetchImpl.mock.calls[0][0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/returns'
     );
     expect(fetchImpl.mock.calls[1][0]).toBe(
-      'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED&cursor=abc'
+      'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED&channel=pos&cursor=abc'
     );
     // FC 105 F2: the language goes only with words to look for.
     await listReturns({ q: 'ana ruiz', lang: 'es-MX' }, fetchImpl);

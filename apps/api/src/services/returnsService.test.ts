@@ -400,6 +400,7 @@ describe('listReturns', () => {
     const board = await listReturns(db, {
       status: null,
       includeBlocked: false,
+      channel: null,
       limit: 50,
       cursor: null,
     });
@@ -434,6 +435,7 @@ describe('listReturns', () => {
     const board = await listReturns(db, {
       status: 'PREPARED',
       includeBlocked: false,
+      channel: null,
       limit: 50,
       cursor: null,
     });
@@ -455,6 +457,8 @@ describe('listReturns', () => {
     expect(log[0].params).toEqual([
       'PREPARED',
       'PREPARED',
+      null,
+      null,
       0,
       null,
       null,
@@ -470,6 +474,7 @@ describe('listReturns', () => {
     const board = await listReturns(db, {
       status: null,
       includeBlocked: false,
+      channel: null,
       limit: 2,
       cursor: null,
     });
@@ -483,6 +488,7 @@ describe('listReturns', () => {
     await listReturns(db, {
       status: null,
       includeBlocked: false,
+      channel: null,
       limit: 2,
       cursor: { t: NOW.toISOString(), i: 6 },
     });
@@ -500,6 +506,7 @@ describe('listReturns', () => {
       listReturns(db, {
         status: null,
         includeBlocked: false,
+        channel: null,
         limit: 50,
         cursor: null,
       })

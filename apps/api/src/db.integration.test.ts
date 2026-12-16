@@ -3055,6 +3055,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     const board = await listReturns(db, {
       status: 'REQUESTED',
       includeBlocked: false,
+      channel: null,
       limit: 50,
       cursor: null,
     });
@@ -3066,6 +3067,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       listReturns(db, {
         status: 'REQUESTED',
         includeBlocked: false,
+        channel: null,
         limit: 1,
         cursor,
       })
@@ -3085,12 +3087,22 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       'customer_name',
       kept.customer_name_enc
     );
-    const searched = async (q: string, lang?: 'es-MX' | 'en') => {
+    const searched = async (
+      q: string,
+      lang?: 'es-MX' | 'en',
+      channel: 'online' | 'pos' | null = null
+    ) => {
       const search = orderSearchOf(q, lang, payments.checkout);
       return (
         await listReturns(
           db,
-          { status: null, includeBlocked: false, limit: 50, cursor: null },
+          {
+            status: null,
+            includeBlocked: false,
+            channel,
+            limit: 50,
+            cursor: null,
+          },
           search === null ? null : { ...search, lang }
         )
       ).items.map((row) => row.id);
@@ -3105,6 +3117,19 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     );
     expect(await searched('solicitada', 'en')).not.toContain(asked.id);
     expect(await searched('zzz-nadie')).toEqual([]);
+    // FC 105 F3b: the channel of the order, in words and as a filter.
+    expect(await searched('tienda en línea', 'es-MX')).toContain(asked.id);
+    expect(await searched('counter', 'en')).not.toContain(asked.id);
+    expect(await searched(item.sku, undefined, 'online')).toContain(asked.id);
+    expect(await searched(item.sku, undefined, 'pos')).not.toContain(asked.id);
+    await db.query("UPDATE orders SET channel = 'pos' WHERE id = ?", [
+      order.id,
+    ]);
+    expect(await searched('mostrador', 'es-MX')).toContain(asked.id);
+    expect(await searched(item.sku, undefined, 'pos')).toContain(asked.id);
+    await db.query("UPDATE orders SET channel = 'online' WHERE id = ?", [
+      order.id,
+    ]);
     const prepared = await db.transaction((tx) =>
       prepareReturn(
         tx,
@@ -4743,6 +4768,7 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     const board = await listReturns(db, {
       status: 'PREPARED',
       includeBlocked: false,
+      channel: null,
       limit: 100,
       cursor: null,
     });
@@ -6175,6 +6201,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
         await listReturns(db, {
           status: null,
           includeBlocked,
+          channel: null,
           limit: 100,
           cursor: null,
         })

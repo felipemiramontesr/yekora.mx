@@ -162,6 +162,7 @@ export function registerReturnRoutes(
       deps.db,
       {
         status: query.filters.status ?? null,
+        channel: query.filters.channel ?? null,
         includeBlocked: reading.include,
         limit: query.limit,
         cursor: query.cursor,

@@ -430,6 +430,19 @@ describe('GET /v1/admin/returns', () => {
     expect(long.body).not.toContain('aaaa');
   });
 
+  it('keeps the board to one channel and refuses a channel that does not exist (FC 105 F3b)', async () => {
+    const counter = await send('GET', '/v1/admin/returns?channel=pos', {
+      who: 's',
+    });
+    expect(counter.statusCode).toBe(200);
+    expect(store.board.slice(2, 4)).toEqual(['pos', 'pos']);
+    const bad = await send('GET', '/v1/admin/returns?channel=web', {
+      who: 's',
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().detail).toBe('INVALID_QUERY_PARAMS');
+  });
+
   it('lists every stage without a filter and refuses one that does not exist', async () => {
     expect((await send('GET', '/v1/admin/returns')).statusCode).toBe(200);
     for (const [query, code] of [

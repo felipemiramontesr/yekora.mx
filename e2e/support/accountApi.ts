@@ -1632,7 +1632,10 @@ const RETURN_BASE: ReturnView = {
   counter: false,
 };
 
-/** Fresh returns: none, or a request to prepare and one prepared by someone else. */
+/**
+ * Fresh returns: none, or a request to prepare, one prepared by someone else and the request of a
+ * counter sale (FC 105 F3b).
+ */
 function newReturns(seed: boolean): Returns {
   const returns: Returns = { rows: [], preparedBy: new Map(), asked: 0 };
   if (seed) {
@@ -1647,6 +1650,13 @@ function newReturns(seed: boolean): Returns {
         refundMxnCents: 485000,
         restock: true,
         preparedAt: '2026-11-21T16:00:00.000Z',
+      },
+      {
+        ...RETURN_BASE,
+        id: 3,
+        orderNumber: 'YEK-2026-E2E00003',
+        createdAt: '2026-11-19T16:00:00.000Z',
+        counter: true,
       }
     );
     returns.preparedBy.set(2, 'other');
@@ -2313,15 +2323,24 @@ function answerRetention(route: Route, retention: Retention) {
 function answerReturnBoard(route: Route, returns: Returns) {
   const query = new URL(route.request().url()).searchParams;
   const status = query.get('status');
+  const channel = query.get('channel');
   const words = query.get('q')?.toLowerCase();
   const holds = (row: ReturnView) =>
     words === undefined ||
-    [row.orderNumber, row.comment ?? '', ...row.items.map((item) => item.sku)]
+    [
+      row.orderNumber,
+      row.comment ?? '',
+      row.counter ? 'Mostrador' : 'Tienda en línea',
+      ...row.items.map((item) => item.sku),
+    ]
       .join(' ')
       .toLowerCase()
       .includes(words);
   const items = returns.rows.filter(
-    (row) => (status === null || row.status === status) && holds(row)
+    (row) =>
+      (status === null || row.status === status) &&
+      (channel === null || (channel === 'pos') === row.counter) &&
+      holds(row)
   );
   const capped =
     words !== undefined && items.length === 0 && !query.has('cursor');

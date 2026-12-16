@@ -3,7 +3,11 @@
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { boardActionsOf } from '@/lib/account/returnRules';
-import type { ReturnView } from '@/lib/account/returnTypes';
+import {
+  RETURN_CHANNELS,
+  type ReturnChannel,
+  type ReturnView,
+} from '@/lib/account/returnTypes';
 import {
   confirmReturn,
   listReturns,
@@ -185,6 +189,10 @@ function ReturnCard({
       <p>
         <span className="font-semibold">{texts.reasonLabel}: </span>
         {texts.reasons[item.reason]}
+      </p>
+      <p>
+        <span className="font-semibold">{texts.channelLabel}: </span>
+        {texts.channels[item.counter ? 'pos' : 'online']}
       </p>
       {item.comment && (
         <p>
@@ -486,7 +494,7 @@ function CounterReturn({
 /**
  * The board of returns of `{area}devoluciones/` (FC 073 F1, K-80 second part): shown only to an
  * account with `returns:view`, and only as a convenience, since the API refuses everyone else.
- * It lists the requests a page at a time, newest first, every stage or just one, and offers each its step to
+ * It lists the requests a page at a time, newest first, every stage and channel or just one (the channel since FC 105 F3b), and offers each its step to
  * whoever holds the permission: one person prepares the refund (the amount, and whether the
  * pieces go back to the inventory) and another confirms it. A refund made by hand at Mercado Pago
  * is confirmed with its reference.
@@ -511,7 +519,9 @@ export function ReturnsConsole({
   canConfirm: boolean;
 }>) {
   const filterId = useId();
+  const channelId = useId();
   const [stage, setStage] = useState<ReturnView['status'] | ''>('');
+  const [channel, setChannel] = useState<ReturnChannel | ''>('');
   const stack = useCursorStack();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [items, setItems] = useState<ReturnView[]>([]);
@@ -527,6 +537,7 @@ export function ReturnsConsole({
     setBusy(true);
     void listReturns({
       status: stage === '' ? undefined : stage,
+      channel: channel === '' ? undefined : channel,
       q: query,
       lang: locale,
       cursor,
@@ -547,7 +558,7 @@ export function ReturnsConsole({
     return () => {
       current = false;
     };
-  }, [stage, query, locale, cursor, reload]);
+  }, [stage, channel, query, locale, cursor, reload]);
 
   /** Shows a request as the API answered it after a step. */
   function replace(next: ReturnView) {
@@ -568,7 +579,7 @@ export function ReturnsConsole({
           }}
         />
       )}
-      <div className="max-w-md">
+      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <Field
           id={filterId}
           label={texts.filterLabel}
@@ -589,6 +600,31 @@ export function ReturnsConsole({
               {STAGES.map((name) => (
                 <option key={name} value={name}>
                   {texts.stages[name]}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field
+          id={channelId}
+          label={texts.channelLabel}
+          {...texts.fields.channel}
+          exampleLabel={texts.exampleLabel}
+        >
+          {(control) => (
+            <select
+              {...control}
+              value={channel}
+              onChange={(event) => {
+                setChannel(event.target.value as ReturnChannel | '');
+                stack.reset();
+              }}
+              className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
+            >
+              <option value="">{texts.channelAll}</option>
+              {RETURN_CHANNELS.map((name) => (
+                <option key={name} value={name}>
+                  {texts.channels[name]}
                 </option>
               ))}
             </select>

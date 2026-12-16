@@ -190,6 +190,39 @@ describe('board of returns (FC 073 F1)', () => {
     });
   });
 
+  it('shows the channel of each request and asks the API for one channel when its filter changes (FC 105 F3b)', async () => {
+    await open([request(), request({ id: 8, counter: true })]);
+    const shown = (channel: 'online' | 'pos') =>
+      screen.getByText(
+        (_, node) =>
+          node?.tagName === 'P' &&
+          node.textContent === `${t.channelLabel}: ${t.channels[channel]}`
+      );
+    expect(shown('online').textContent).toContain(t.channels.online);
+    expect(shown('pos').textContent).toContain(t.channels.pos);
+    api.list.mockResolvedValue(page([request({ id: 8, counter: true })]));
+    fireEvent.change(screen.getByLabelText(t.channelLabel), {
+      target: { value: 'pos' },
+    });
+    await waitFor(() =>
+      expect(api.list).toHaveBeenLastCalledWith({
+        status: undefined,
+        channel: 'pos',
+        q: '',
+        lang: 'es-MX',
+        cursor: undefined,
+      })
+    );
+    fireEvent.change(screen.getByLabelText(t.channelLabel), {
+      target: { value: '' },
+    });
+    await waitFor(() =>
+      expect(api.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ channel: undefined })
+      )
+    );
+  });
+
   it('searches the board on the server, says when nothing holds the words, and offers to keep searching past the cap (FC 105 F2, T2.3)', async () => {
     await open([request()]);
     api.list.mockResolvedValue({

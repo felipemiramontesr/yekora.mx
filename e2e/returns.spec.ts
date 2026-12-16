@@ -116,6 +116,9 @@ test('the board of returns has its own address in English (FC 073 T0.2)', async 
     page.getByRole('heading', { name: 'Return requests' })
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Prepare refund' })
+    page
+      .getByRole('listitem')
+      .filter({ hasText: 'YEK-2026-E2E00001' })
+      .getByRole('button', { name: 'Prepare refund' })
   ).toBeVisible();
 });

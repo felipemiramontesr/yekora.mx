@@ -61,6 +61,7 @@ function scanDb(rows: ReturnType<typeof row>[]) {
 const board = {
   status: null,
   includeBlocked: false,
+  channel: null,
   limit: 5,
   cursor: null,
 } as const;
@@ -103,9 +104,30 @@ describe('the board’s search of returns (FC 105 F2, T1.4)', () => {
       'YEK-2026-00000003',
     ]);
     expect(reads[0].slice(0, 3)).toEqual(['%defectuoso%', [''], ['DEFECT']]);
-    expect(reads[0].slice(8, 11)).toEqual(['REQUESTED', 'REQUESTED', 1]);
+    expect(reads[0].slice(8, 14)).toEqual([
+      [''],
+      'REQUESTED',
+      'REQUESTED',
+      null,
+      null,
+      1,
+    ]);
     await listReturns(db, board, searchOf('Refunded', 'en'));
     expect(reads[1].slice(1, 3)).toEqual([['REFUNDED'], ['']]);
+  });
+
+  it('finds a request by the channel its order was sold on, in words, and keeps to one channel (FC 105 F3b)', async () => {
+    const { db, reads } = scanDb(rows);
+    await listReturns(db, board, searchOf('mostrador', 'es-MX'));
+    expect(reads[0][8]).toEqual(['pos']);
+    await listReturns(db, board, searchOf('online', 'en'));
+    expect(reads[1][8]).toEqual(['online']);
+    await listReturns(
+      db,
+      { ...board, channel: 'pos' },
+      searchOf('YEK', 'es-MX')
+    );
+    expect(reads[2].slice(11, 13)).toEqual(['pos', 'pos']);
   });
 
   it('goes on past a batch with no match, from where the batch ended', async () => {
