@@ -18,6 +18,7 @@ import {
   crmNoteSchema,
   crmTagPageSchema,
   crmTagSchema,
+  type CrmMetricRanges,
   type CrmTagCreate,
   type CrmTagPatch,
 } from '@/lib/account/crmTypes';
@@ -55,7 +56,8 @@ const customerPath = (id: string) =>
  * One page of the customers, newest account first.
  *
  * @param filters - The tag, the consent, the start of the name or e-mail, what was searched (FC
- *   105 F2; the language goes only with words), and where the previous page ended.
+ *   105 F2; the language goes only with words), the ranges of paid orders and LTV (FC 105 F3b),
+ *   and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
@@ -67,9 +69,11 @@ export function listCustomers(
     q?: string;
     lang?: string;
     cursor?: string;
-  },
+  } & CrmMetricRanges,
   fetchImpl: typeof fetch = fetch
 ) {
+  const end = (value: number | undefined) =>
+    value === undefined ? undefined : String(value);
   return list(
     '/v1/admin/crm/customers',
     {
@@ -81,6 +85,10 @@ export function listCustomers(
       search: filters.search,
       q: filters.q,
       lang: filters.q ? filters.lang : undefined,
+      minOrders: end(filters.minOrders),
+      maxOrders: end(filters.maxOrders),
+      minLtvMxnCents: end(filters.minLtvMxnCents),
+      maxLtvMxnCents: end(filters.maxLtvMxnCents),
       cursor: filters.cursor,
     },
     crmCustomerPageSchema,

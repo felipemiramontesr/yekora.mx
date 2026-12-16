@@ -253,6 +253,59 @@ describe('the directory (T2.1, T2.5)', () => {
     );
   });
 
+  it('bounds the directory by paid orders and LTV, and refuses a range before asking (FC 105 F3b, T1.5)', async () => {
+    show();
+    await screen.findByRole('table');
+    const end = (legend: string, label: string, value: string) =>
+      fireEvent.change(
+        within(screen.getByRole('group', { name: legend })).getByLabelText(
+          label
+        ),
+        { target: { value } }
+      );
+    const calls = () => api.listCustomers.mock.calls.length;
+    end(t.filters.ordersLegend, t.filters.min, '5');
+    end(t.filters.ordersLegend, t.filters.max, '2');
+    let before = calls();
+    press(t.filters.apply);
+    // Both ends of the range are marked with why.
+    expect(await screen.findAllByText(t.filters.ordersInvalid)).toHaveLength(2);
+    expect(calls()).toBe(before);
+    end(t.filters.ordersLegend, t.filters.max, '');
+    end(t.filters.ltvLegend, t.filters.min, '1,500.505');
+    press(t.filters.apply);
+    expect(await screen.findAllByText(t.filters.ltvInvalid)).toHaveLength(2);
+    expect(screen.queryAllByText(t.filters.ordersInvalid)).toHaveLength(0);
+    expect(calls()).toBe(before);
+    end(t.filters.ltvLegend, t.filters.min, '');
+    end(t.filters.ltvLegend, t.filters.max, '$1,500.50');
+    press(t.filters.apply);
+    await waitFor(() =>
+      expect(api.listCustomers).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          minOrders: 5,
+          maxOrders: undefined,
+          minLtvMxnCents: undefined,
+          maxLtvMxnCents: 150_050,
+        })
+      )
+    );
+    expect(screen.queryAllByText(t.filters.ltvInvalid)).toHaveLength(0);
+    end(t.filters.ordersLegend, t.filters.min, 'tres');
+    before = calls();
+    press(t.filters.apply);
+    // Both ends of the range are marked with why.
+    expect(await screen.findAllByText(t.filters.ordersInvalid)).toHaveLength(2);
+    expect(calls()).toBe(before);
+    press(t.filters.clear);
+    await waitFor(() =>
+      expect(api.listCustomers).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ minOrders: 5 })
+      )
+    );
+    expect(screen.queryAllByText(t.filters.ordersInvalid)).toHaveLength(0);
+  });
+
   it('goes back to the first page when a cursor is no longer valid', async () => {
     api.listCustomers
       .mockResolvedValueOnce(page([customer()], 'next'))

@@ -2,14 +2,20 @@
 
 /**
  * «Clientes (CRM)» of `/cuenta/clientes/` (FC 087 F2, T2.7): the customer directory by cursor,
- * searched on the server by any word a row shows (FC 105 F2) and filtered by a tag and by consent; the 360° card of one
+ * searched on the server by any word or figure a row shows (FC 105 F2, F3b) and filtered by a tag,
+ * by consent and by ranges of paid orders and LTV (T1.5); the 360° card of one
  * customer; and the tags. Writing a note and giving, taking off, creating or retiring a tag are
  * offered only with `crm:write`, as a convenience: the API decides.
  *
  * @module
  */
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
-import type { CrmCustomer, CrmTag } from '@/lib/account/crmTypes';
+import {
+  type CrmCustomer,
+  type CrmMetricRanges,
+  type CrmTag,
+  judgeCrmRanges,
+} from '@/lib/account/crmTypes';
 import {
   type CrmFailure,
   listCrmTags,
@@ -22,6 +28,7 @@ import { DataTable, useServerSearch } from '../ui/DataTable';
 import { CrmCustomerCard } from './crm/CrmCustomerCard';
 import { type CrmWords, failureText } from './crm/crmShared';
 import { CrmTagPicker } from './crm/CrmTagPicker';
+import { TextField } from '../ui/TextField';
 import { CrmTagsTab } from './crm/CrmTagsTab';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 
@@ -31,14 +38,78 @@ const PICKER_TAGS = 100;
 /** The consent filter: everybody, only who accepts campaign mail, or only who does not. */
 const OPT_IN = ['all', 'yes', 'no'] as const;
 
-/** The filters of the directory; the words searched go apart, as the person types them. */
-interface Filters {
+/** The ends of the ranges as typed: paid orders, and LTV in pesos (FC 105 F3b). */
+type RangeEnd = 'minOrders' | 'maxOrders' | 'minLtv' | 'maxLtv';
+
+/** The filters of the directory as typed; the words searched go apart, as the person types them. */
+interface Draft extends Record<RangeEnd, string> {
   tagSlug: string;
   optIn: (typeof OPT_IN)[number];
 }
 
+/** The filters applied: the tag, the consent and the ranges the gate let through (T1.5). */
+interface Filters {
+  tagSlug: string;
+  optIn: (typeof OPT_IN)[number];
+  ranges: CrmMetricRanges;
+}
+
+/** Nothing typed. */
+const NO_DRAFT: Draft = {
+  tagSlug: '',
+  optIn: 'all',
+  minOrders: '',
+  maxOrders: '',
+  minLtv: '',
+  maxLtv: '',
+};
+
 /** No filter at all. */
-const NO_FILTERS: Filters = { tagSlug: '', optIn: 'all' };
+const NO_FILTERS: Filters = { tagSlug: '', optIn: 'all', ranges: {} };
+
+/** A count of orders as typed: nothing, a whole number, or NaN for the gate to refuse. */
+const ordersOf = (text: string) => {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  return /^\d{1,6}$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+};
+
+/** Pesos as typed (`1500`, `$1,500.50`) in cents: nothing, the cents, or NaN for the gate to refuse. */
+const centsOf = (text: string) => {
+  const trimmed = text
+    .trim()
+    .replace(/^\$\s*/, '')
+    .replaceAll(',', '');
+  if (trimmed === '') return undefined;
+  return /^\d{1,9}(\.\d{1,2})?$/.test(trimmed)
+    ? Math.round(Number(trimmed) * 100)
+    : Number.NaN;
+};
+
+/**
+ * The ranges of a draft, judged as the API will judge them (T1.5).
+ *
+ * @param draft - What was typed.
+ * @returns The ranges, or which of them is refused.
+ */
+function rangesOf(
+  draft: Draft
+):
+  | { ok: true; ranges: CrmMetricRanges }
+  | { ok: false; refused: 'orders' | 'ltv' } {
+  const ranges: CrmMetricRanges = {
+    minOrders: ordersOf(draft.minOrders),
+    maxOrders: ordersOf(draft.maxOrders),
+    minLtvMxnCents: centsOf(draft.minLtv),
+    maxLtvMxnCents: centsOf(draft.maxLtv),
+  };
+  const verdict = judgeCrmRanges(ranges);
+  if (verdict === 'APPLY_CRM_METRIC_RANGES') return { ok: true, ranges };
+  return {
+    ok: false,
+    refused: verdict === 'REFUSE_INVALID_ORDER_RANGE' ? 'orders' : 'ltv',
+  };
+}
 
 /** The active tags, read again whenever `round` changes. */
 function useActiveTags(round: number): CrmTag[] {
@@ -57,7 +128,7 @@ function useActiveTags(round: number): CrmTag[] {
   return tags;
 }
 
-/** The filters of the directory: a tag and the consent. */
+/** The filters of the directory: a tag, the consent and the ranges of orders and LTV. */
 function FilterForm({
   words,
   tags,
@@ -69,13 +140,46 @@ function FilterForm({
 }>) {
   const { filters: texts } = words.texts;
   const base = useId();
-  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
-  const set = (next: Partial<Filters>) => setDraft({ ...draft, ...next });
+  const [draft, setDraft] = useState<Draft>(NO_DRAFT);
+  const [refused, setRefused] = useState<'orders' | 'ltv' | null>(null);
+  const set = (next: Partial<Draft>) => setDraft({ ...draft, ...next });
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    onApply(draft);
+    const judged = rangesOf(draft);
+    if (!judged.ok) {
+      setRefused(judged.refused);
+      return;
+    }
+    setRefused(null);
+    onApply({
+      tagSlug: draft.tagSlug,
+      optIn: draft.optIn,
+      ranges: judged.ranges,
+    });
   }
+
+  /** One end of a range: its name, how to fill it in and its example. */
+  const end = (key: RangeEnd, group: 'orders' | 'ltv') => {
+    const why = group === 'orders' ? texts.ordersInvalid : texts.ltvInvalid;
+    return (
+      <TextField
+        key={key}
+        id={`${base}-${key}`}
+        label={key.startsWith('min') ? texts.min : texts.max}
+        description={group === 'orders' ? texts.ordersHint : texts.ltvHint}
+        example={group === 'orders' ? texts.ordersExample : texts.ltvExample}
+        exampleLabel={words.exampleLabel}
+        error={refused === group ? why : undefined}
+        input={{
+          inputMode: group === 'orders' ? 'numeric' : 'decimal',
+          autoComplete: 'off',
+          value: draft[key],
+          onChange: (event) => set({ [key]: event.target.value }),
+        }}
+      />
+    );
+  };
 
   return (
     <form
@@ -115,6 +219,20 @@ function FilterForm({
           ))}
         </div>
       </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend>{texts.ordersLegend}</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {end('minOrders', 'orders')}
+          {end('maxOrders', 'orders')}
+        </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend>{texts.ltvLegend}</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {end('minLtv', 'ltv')}
+          {end('maxLtv', 'ltv')}
+        </div>
+      </fieldset>
       <div className="flex flex-wrap gap-3">
         <button type="submit" className={SECTION_BUTTON}>
           {texts.apply}
@@ -122,7 +240,8 @@ function FilterForm({
         <button
           type="button"
           onClick={() => {
-            setDraft(NO_FILTERS);
+            setDraft(NO_DRAFT);
+            setRefused(null);
             onApply(NO_FILTERS);
           }}
           className={SECTION_LINK}
@@ -145,6 +264,7 @@ const queryOf = (
   lang,
   tagSlug: filters.tagSlug || undefined,
   marketingOptIn: filters.optIn === 'all' ? undefined : filters.optIn === 'yes',
+  ...filters.ranges,
   cursor,
 });
 

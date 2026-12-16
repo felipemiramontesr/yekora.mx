@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
+import { CRM_RANGE_MAX_LTV_MXN_CENTS, CRM_RANGE_MAX_ORDERS } from '../contract';
 import { tokenHash } from '../services/authCrypto';
 import type { Db, Transactional } from '../services/db';
 
@@ -300,6 +301,28 @@ describe('the lists go by cursor (T2.5)', () => {
     const long = await get(`${CUSTOMERS}?q=${'a'.repeat(201)}`);
     expect(long.statusCode).toBe(400);
     expect(long.body).not.toContain('aaaa');
+  });
+
+  it('hands the ranges of orders and LTV to the directory, and refuses a range that does not apply (FC 105 F3b, T1.5)', async () => {
+    const ok = await get(
+      `${CUSTOMERS}?minOrders=2&maxOrders=9&minLtvMxnCents=100&maxLtvMxnCents=500000`
+    );
+    expect(ok.statusCode).toBe(200);
+    expect(store.lastList.slice(7, 16)).toEqual([
+      1, 2, 2, 9, 9, 100, 100, 500_000, 500_000,
+    ]);
+    for (const query of [
+      'minOrders=9&maxOrders=2',
+      'minLtvMxnCents=500&maxLtvMxnCents=100',
+      `maxOrders=${CRM_RANGE_MAX_ORDERS + 1}`,
+      `maxLtvMxnCents=${CRM_RANGE_MAX_LTV_MXN_CENTS + 1}`,
+      'minOrders=-1',
+      'minLtvMxnCents=1.5',
+    ]) {
+      const bad = await get(`${CUSTOMERS}?${query}`);
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json().detail).toBe('INVALID_QUERY_PARAMS');
+    }
   });
 
   it.each([

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CRM_RANGE_MAX_LTV_MXN_CENTS,
+  CRM_RANGE_MAX_ORDERS,
+  crmCustomerQuerySchema,
   crmNoteCreateSchema,
   crmTagCreateSchema,
   crmTagPatchSchema,
+  judgeCrmRanges,
   segmentOf,
 } from './crmTypes';
 
@@ -48,5 +52,64 @@ describe('the CRM contract (FC 087)', () => {
     expect(
       crmNoteCreateSchema.safeParse({ body: 'x'.repeat(1001) }).success
     ).toBe(false);
+  });
+});
+
+describe('T1.5 · CrmMetricRangeGate(O, L) (FC 105 F3b)', () => {
+  const badOrders = { minOrders: 5, maxOrders: 2 };
+  const badLtv = { minLtvMxnCents: 900, maxLtvMxnCents: 100 };
+
+  it.each([
+    [false, false, 'REFUSE_INVALID_ORDER_RANGE'],
+    [false, true, 'REFUSE_INVALID_ORDER_RANGE'],
+    [true, false, 'REFUSE_INVALID_LTV_RANGE'],
+    [true, true, 'APPLY_CRM_METRIC_RANGES'],
+  ] as const)('O=%s · L=%s → %s', (orders, ltv, verdict) => {
+    expect(
+      judgeCrmRanges({
+        ...(orders ? { minOrders: 2 } : badOrders),
+        ...(ltv ? { maxLtvMxnCents: 100 } : badLtv),
+      })
+    ).toBe(verdict);
+  });
+
+  it('takes an end left out as valid, and refuses an end out of 0…cap or not whole', () => {
+    expect(judgeCrmRanges({})).toBe('APPLY_CRM_METRIC_RANGES');
+    expect(
+      judgeCrmRanges({
+        minOrders: 0,
+        maxOrders: CRM_RANGE_MAX_ORDERS,
+        minLtvMxnCents: CRM_RANGE_MAX_LTV_MXN_CENTS,
+        maxLtvMxnCents: CRM_RANGE_MAX_LTV_MXN_CENTS,
+      })
+    ).toBe('APPLY_CRM_METRIC_RANGES');
+    expect(judgeCrmRanges({ maxOrders: CRM_RANGE_MAX_ORDERS + 1 })).toBe(
+      'REFUSE_INVALID_ORDER_RANGE'
+    );
+    expect(judgeCrmRanges({ minOrders: -1 })).toBe(
+      'REFUSE_INVALID_ORDER_RANGE'
+    );
+    expect(judgeCrmRanges({ minOrders: 1.5 })).toBe(
+      'REFUSE_INVALID_ORDER_RANGE'
+    );
+    expect(
+      judgeCrmRanges({ minLtvMxnCents: CRM_RANGE_MAX_LTV_MXN_CENTS + 1 })
+    ).toBe('REFUSE_INVALID_LTV_RANGE');
+  });
+
+  it('reads the ends from the query string and refuses the query when the gate does', () => {
+    expect(
+      crmCustomerQuerySchema.parse({ minOrders: '2', maxLtvMxnCents: '500' })
+    ).toMatchObject({ minOrders: 2, maxLtvMxnCents: 500 });
+    for (const query of [
+      { minOrders: '5', maxOrders: '2' },
+      { minLtvMxnCents: '9', maxLtvMxnCents: '1' },
+      { maxOrders: String(CRM_RANGE_MAX_ORDERS + 1) },
+      { minLtvMxnCents: '-1' },
+      { minOrders: '1.5' },
+      { minOrders: 'muchos' },
+    ]) {
+      expect(crmCustomerQuerySchema.safeParse(query).success).toBe(false);
+    }
   });
 });

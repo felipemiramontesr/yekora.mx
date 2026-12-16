@@ -71,12 +71,14 @@ describe('the reads', () => {
         tagSlug: 'mayoreo',
         marketingOptIn: false,
         search: 'ana',
+        minOrders: 0,
+        maxLtvMxnCents: 150_050,
         cursor: 'abc',
       },
       full
     );
     expect(addressOf(full)).toBe(
-      '/v1/admin/crm/customers?tagSlug=mayoreo&marketingOptIn=false&search=ana&cursor=abc'
+      '/v1/admin/crm/customers?tagSlug=mayoreo&marketingOptIn=false&search=ana&minOrders=0&maxLtvMxnCents=150050&cursor=abc'
     );
     const bare = answering(200, empty);
     await expect(listCustomers({}, bare)).resolves.toEqual({

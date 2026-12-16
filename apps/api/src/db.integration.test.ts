@@ -5027,6 +5027,70 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
     expect(await tags('Active', 'en')).toContain('itest-crm');
   });
 
+  it('FC 105 F3b · finds a customer by the figures its row shows and bounds the directory by range, each order read by its index (T1.5)', async () => {
+    const ours = async (
+      query: Parameters<typeof listCustomers>[1] extends infer Q
+        ? Omit<Q, 'limit' | 'cursor'>
+        : never
+    ) =>
+      (await listCustomers(db, { limit: 100, cursor: null, ...query })).items
+        .map((item) => item.id)
+        .filter((id) => id === BUYER || id === FLEETING)
+        .sort();
+    // The buyer: two paid orders, $11,000.00 less a refund of $2,000.00 ($9,000.00); the
+    // fleeting one: none.
+    expect(await ours({ q: '2' })).toEqual([BUYER]);
+    expect(await ours({ q: '0' })).toEqual([FLEETING]);
+    expect(await ours({ q: '9000' })).toEqual([BUYER]);
+    expect(await ours({ q: '$9,000.00 MXN' })).toEqual([BUYER]);
+    expect(await ours({ q: '9,000.01' })).toEqual([]);
+    expect(await ours({ minOrders: 1 })).toEqual([BUYER]);
+    expect(await ours({ maxOrders: 0 })).toEqual([FLEETING]);
+    expect(
+      await ours({ minLtvMxnCents: 900_000, maxLtvMxnCents: 900_000 })
+    ).toEqual([BUYER]);
+    expect(await ours({ maxLtvMxnCents: 899_999 })).toEqual([FLEETING]);
+    expect(await ours({ minOrders: 1, maxLtvMxnCents: 100 })).toEqual([]);
+    expect(await ours({ minOrders: 2, q: 'crm real' })).toEqual([BUYER]);
+    // The plan (EXPLAIN): every read of orders and refunds has its index.
+    const seen: { sql: string; params: unknown[] }[] = [];
+    const spy = {
+      ...db,
+      query: async <T>(sql: string, params?: unknown[]) => {
+        seen.push({ sql, params: params ?? [] });
+        return db.query<T>(sql, params);
+      },
+    } as typeof db;
+    await listCustomers(spy, {
+      limit: 50,
+      cursor: null,
+      q: '9000',
+      minOrders: 1,
+      maxLtvMxnCents: 1_000_000,
+    });
+    const directory = seen.find(({ sql }) =>
+      sql.startsWith('SELECT u.id, u.email')
+    ) as { sql: string; params: unknown[] };
+    const plan = await db.query<{
+      table: string;
+      possible_keys: string | null;
+    }>(`EXPLAIN ${directory.sql}`, directory.params);
+    const keysOf = (table: string) =>
+      plan
+        .filter((row) => row.table === table)
+        .map((row) => row.possible_keys ?? '');
+    // With a handful of rows the optimizer may read a whole table; what the plan must show is that
+    // every read of a customer's orders can go by its index, and every refund by its order's.
+    expect(keysOf('o').length).toBeGreaterThan(0);
+    for (const keys of keysOf('o')) {
+      expect(keys).toContain('ix_orders_user_created_id');
+    }
+    expect(keysOf('r').length).toBeGreaterThan(0);
+    for (const keys of keysOf('r')) {
+      expect(keys).toContain('ix_order_returns_order');
+    }
+  });
+
   it('gives the notes in the copy and erases them with the account, the tag stays (ARCO)', async () => {
     const copy = await exportAccount(
       db,

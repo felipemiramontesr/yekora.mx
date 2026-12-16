@@ -129,6 +129,11 @@ import {
   crmTagQuerySchema,
   crmTagSchema,
 } from '../../../lib/account/crmTypes';
+/** The caps of the CRM directory's ranges (FC 105 F3b, T1.5), part of the API's contract. */
+export {
+  CRM_RANGE_MAX_LTV_MXN_CENTS,
+  CRM_RANGE_MAX_ORDERS,
+} from '../../../lib/account/crmTypes';
 import {
   audiencePreviewResultSchema,
   audiencePreviewSchema,

@@ -28253,6 +28253,46 @@
               "type": "string",
               "enum": ["es-MX", "en"]
             }
+          },
+          {
+            "name": "minOrders",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "maxOrders",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "minLtvMxnCents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000000
+            }
+          },
+          {
+            "name": "maxLtvMxnCents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000000
+            }
           }
         ],
         "responses": {

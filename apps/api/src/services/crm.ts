@@ -19,6 +19,7 @@ import {
   type CrmCustomer,
   type CrmCustomerDetail,
   type CrmCustomerTags,
+  type CrmMetricRanges,
   type CrmMetrics,
   type CrmNote,
   type CrmTag,
@@ -29,6 +30,7 @@ import {
   VIP_ORDER_COUNT,
 } from '../../../../lib/account/crmTypes';
 import { splitStatus } from '../../../../lib/checkout/checkoutTypes';
+import { crmNumberOf } from '../lib/crmNumericSearch';
 import { pageOf } from '../lib/keyset';
 import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
@@ -160,7 +162,8 @@ interface StoredCustomer {
  * One page of the directory, newest account first (T2.5: by cursor, no OFFSET), with the metrics
  * and tags of the page read at once (no N+1). `search` keeps the start of an e-mail or a name
  * (Q03); `q` finds any word a row shows: the name, the e-mail, a tag, the consent and the segment
- * in words (FC 105 F2).
+ * in words (FC 105 F2), and its figures: a count of paid orders, an LTV (FC 105 F3b). The ranges
+ * of paid orders and LTV bound the page (T1.5).
  *
  * @param db - Database port.
  * @param query - The filters, the searches, page size and where the previous page ended.
@@ -174,7 +177,7 @@ export async function listCustomers(
     search?: string;
     q?: string;
     lang?: SearchLang;
-  }
+  } & CrmMetricRanges
 ) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.u ?? null;
@@ -199,8 +202,18 @@ export async function listCustomers(
     segmentSearch === null || segmentSearch.codes[0] === ''
       ? null
       : segmentSearch.codes;
+  // FC 105 F3b: the figures of a row (paid orders, LTV) by their number in `q` (layer 1) and by
+  // range (layer 2, T1.5, judged by the route), computed per account only when asked.
+  const figure = like === null ? null : crmNumberOf(query.q);
+  const minOrders = query.minOrders ?? null;
+  const maxOrders = query.maxOrders ?? null;
+  const minLtv = query.minLtvMxnCents ?? null;
+  const maxLtv = query.maxLtvMxnCents ?? null;
+  const ranged = [minOrders, maxOrders, minLtv, maxLtv].some(
+    (end) => end !== null
+  );
   const rows = await db.query<StoredCustomer>(
-    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?))) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? = 0 OR (SELECT (? IS NULL OR COUNT(*) >= ?) AND (? IS NULL OR COUNT(*) <= ?) AND (? IS NULL OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ?) AND (? IS NULL OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) <= ?) FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) = 1) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?)) OR (? = 1 AND (SELECT COUNT(*) = ? OR CAST(FLOOR(GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) / 100) AS CHAR) LIKE ? OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) = ? FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) = 1)) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     [
       tag,
       tag,
@@ -209,6 +222,15 @@ export async function listCustomers(
       prefix,
       prefix,
       prefix,
+      ranged ? 1 : 0,
+      minOrders,
+      minOrders,
+      maxOrders,
+      maxOrders,
+      minLtv,
+      minLtv,
+      maxLtv,
+      maxLtv,
       like,
       like,
       like,
@@ -218,6 +240,10 @@ export async function listCustomers(
       VIP_LTV_MXN_CENTS,
       VIP_ORDER_COUNT,
       segments ?? [''],
+      figure === null ? 0 : 1,
+      figure?.orders ?? -1,
+      figure?.pesosPrefix ?? null,
+      figure?.exactCents ?? -1,
       at,
       at,
       at,

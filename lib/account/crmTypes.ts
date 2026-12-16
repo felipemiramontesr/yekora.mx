@@ -142,15 +142,85 @@ export type CrmCustomer = z.infer<typeof crmCustomerSchema>;
 /** One page of the directory, newest account first. */
 export const crmCustomerPageSchema = cursorPage(crmCustomerSchema);
 
-/** Query of `GET /v1/admin/crm/customers`. */
-export const crmCustomerQuerySchema = z.strictObject({
-  ...cursorFields(100),
-  tagSlug: z.string().regex(CRM_TAG_SLUG_PATTERN).optional(),
-  marketingOptIn: z.enum(['true', 'false']).optional(),
-  /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
-  search: z.string().trim().min(1).max(100).optional(),
-  ...searchFields,
-});
+/** The most paid orders a range of the directory may name (FC 105 F3b, T1.5). */
+export const CRM_RANGE_MAX_ORDERS = 100_000;
+
+/** The most LTV, in MXN cents, a range of the directory may name: $100,000,000.00 (T1.5). */
+export const CRM_RANGE_MAX_LTV_MXN_CENTS = 10_000_000_000;
+
+/** The bounds of the directory by its metrics; an end left out does not bound. */
+export interface CrmMetricRanges {
+  minOrders?: number;
+  maxOrders?: number;
+  minLtvMxnCents?: number;
+  maxLtvMxnCents?: number;
+}
+
+/** What `CrmMetricRangeGate` decides (T1.5). */
+type CrmRangeVerdict =
+  | 'APPLY_CRM_METRIC_RANGES'
+  | 'REFUSE_INVALID_ORDER_RANGE'
+  | 'REFUSE_INVALID_LTV_RANGE';
+
+/** One end of a range: absent, or a whole number from 0 to its cap. */
+const endFits = (end: number | undefined, cap: number) =>
+  end === undefined || (Number.isInteger(end) && end >= 0 && end <= cap);
+
+/** Both ends of a range fit and, when both are given, the low one does not pass the high one. */
+const rangeHolds = (
+  low: number | undefined,
+  high: number | undefined,
+  cap: number
+) =>
+  endFits(low, cap) &&
+  endFits(high, cap) &&
+  (low === undefined || high === undefined || low <= high);
+
+/**
+ * `T1.5 · CrmMetricRangeGate(O, L)` (FC 105 F3b): the range of paid orders is judged first (O),
+ * then the range of LTV (L). Each end given is a whole number from 0 to its cap
+ * ({@link CRM_RANGE_MAX_ORDERS}, {@link CRM_RANGE_MAX_LTV_MXN_CENTS}); an end left out is valid;
+ * with both ends, the minimum does not pass the maximum. The API answers any refusal with
+ * `400 INVALID_QUERY_PARAMS`; the console checks the same before it asks.
+ *
+ * @param ranges - The ends asked.
+ * @returns Whether the ranges apply, or which of them is refused.
+ */
+export function judgeCrmRanges(ranges: CrmMetricRanges): CrmRangeVerdict {
+  if (!rangeHolds(ranges.minOrders, ranges.maxOrders, CRM_RANGE_MAX_ORDERS)) {
+    return 'REFUSE_INVALID_ORDER_RANGE';
+  }
+  return rangeHolds(
+    ranges.minLtvMxnCents,
+    ranges.maxLtvMxnCents,
+    CRM_RANGE_MAX_LTV_MXN_CENTS
+  )
+    ? 'APPLY_CRM_METRIC_RANGES'
+    : 'REFUSE_INVALID_LTV_RANGE';
+}
+
+/** One end of a range in the query string: a whole number from 0 to its cap. */
+const rangeEnd = (cap: number) =>
+  z.coerce.number().int().min(0).max(cap).optional();
+
+/**
+ * Query of `GET /v1/admin/crm/customers`. Since FC 105 F3b it also bounds the directory by paid
+ * orders and LTV (T1.5), refused as a whole when {@link judgeCrmRanges} does not apply them.
+ */
+export const crmCustomerQuerySchema = z
+  .strictObject({
+    ...cursorFields(100),
+    tagSlug: z.string().regex(CRM_TAG_SLUG_PATTERN).optional(),
+    marketingOptIn: z.enum(['true', 'false']).optional(),
+    /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
+    search: z.string().trim().min(1).max(100).optional(),
+    ...searchFields,
+    minOrders: rangeEnd(CRM_RANGE_MAX_ORDERS),
+    maxOrders: rangeEnd(CRM_RANGE_MAX_ORDERS),
+    minLtvMxnCents: rangeEnd(CRM_RANGE_MAX_LTV_MXN_CENTS),
+    maxLtvMxnCents: rangeEnd(CRM_RANGE_MAX_LTV_MXN_CENTS),
+  })
+  .refine((query) => judgeCrmRanges(query) === 'APPLY_CRM_METRIC_RANGES');
 
 /** One note of the staff about a customer. */
 export const crmNoteSchema = z.object({

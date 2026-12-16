@@ -155,7 +155,14 @@ export function registerAdminCrmRoutes(
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
     const { tagSlug, marketingOptIn, search, q, lang } = query.filters;
+    // FC 105 F3b (T1.5): the schema already refused ranges that do not apply.
+    const { minOrders, maxOrders, minLtvMxnCents, maxLtvMxnCents } =
+      query.filters;
     return listCustomers(deps.db, {
+      minOrders,
+      maxOrders,
+      minLtvMxnCents,
+      maxLtvMxnCents,
       tagSlug,
       marketingOptIn:
         marketingOptIn === undefined ? undefined : marketingOptIn === 'true',

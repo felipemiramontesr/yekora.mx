@@ -2023,8 +2023,19 @@ function crmCardOf(crm: Crm, row: CrmCustomerRow) {
 /** The directory, filtered as the API filters it: by the start of the name or e-mail. */
 function crmDirectory(crm: Crm, query: URLSearchParams) {
   const search = query.get('search')?.toLowerCase();
-  // FC 105 F2: `q` finds a word anywhere in the name or the e-mail (the emulator stops there).
+  // FC 105 F2: `q` finds a word anywhere in the name or the e-mail; F3b: a plain number is also a
+  // count of paid orders or the start of the whole pesos of an LTV (the emulator stops there).
   const words = query.get('q')?.toLowerCase();
+  const figure = words !== undefined && /^\d+$/.test(words) ? words : null;
+  const shows = (row: Crm['customers'][number]) =>
+    `${row.fullName} ${row.email}`.toLowerCase().includes(words ?? '') ||
+    (figure !== null &&
+      (row.orderCount === Number(figure) ||
+        String(Math.floor(row.ltvMxnCents / 100)).startsWith(figure)));
+  // FC 105 F3b (T1.5): the ranges the console sends, each end optional.
+  const within = (value: number, low: string, high: string) =>
+    (query.get(low) === null || value >= Number(query.get(low))) &&
+    (query.get(high) === null || value <= Number(query.get(high)));
   const tag = crm.tags.find((row) => row.slug === query.get('tagSlug'));
   const optIn = query.get('marketingOptIn');
   return crm.customers
@@ -2033,8 +2044,9 @@ function crmDirectory(crm: Crm, query: URLSearchParams) {
         (search === undefined ||
           row.email.startsWith(search) ||
           row.fullName.toLowerCase().startsWith(search)) &&
-        (words === undefined ||
-          `${row.fullName} ${row.email}`.toLowerCase().includes(words)) &&
+        (words === undefined || shows(row)) &&
+        within(row.orderCount, 'minOrders', 'maxOrders') &&
+        within(row.ltvMxnCents, 'minLtvMxnCents', 'maxLtvMxnCents') &&
         (query.get('tagSlug') === null ||
           (tag !== undefined && row.tagIds.includes(tag.id))) &&
         (optIn === null || String(row.marketingOptIn) === optIn)

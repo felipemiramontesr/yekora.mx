@@ -100,6 +100,61 @@ test('the owner finds a customer, writes a note, and gives and takes off a tag (
   ]);
 });
 
+test('the owner finds customers by the figures their row shows and by ranges of orders and LTV (FC 105 F3b, T1.5)', async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/v1/admin/crm/customers') {
+      asked.push(request.url());
+    }
+  });
+  await openArea(page, '/cuenta/', '/cuenta/clientes/');
+  const main = page.getByRole('main');
+  const table = main.getByRole('table', { name: 'Listado de clientes' });
+  const ana = table.getByText(/Ana Cliente/);
+  const luis = table.getByText(/Luis Cliente/);
+  await expect(luis).toBeVisible();
+
+  // Ana has two paid orders and $3,000.00 of value; Luis, none.
+  const box = main.getByRole('searchbox', { name: 'Buscar clientes' });
+  await box.fill('2');
+  await expect(luis).toHaveCount(0);
+  await expect(ana).toBeVisible();
+  expect(asked.at(-1)).toContain('q=2');
+  await box.fill('3000');
+  await expect(ana).toBeVisible();
+  await main.getByRole('button', { name: 'Borrar la búsqueda' }).click();
+  await expect(luis).toBeVisible();
+
+  const orders = main.getByRole('group', { name: 'Pedidos pagados' });
+  const value = main.getByRole('group', {
+    name: 'Valor del cliente (LTV, MXN)',
+  });
+  await orders.getByLabel('Mínimo').fill('5');
+  await orders.getByLabel('Máximo').fill('2');
+  const before = asked.length;
+  await main.getByRole('button', { name: 'Filtrar' }).click();
+  await expect(
+    orders.getByText(/^Revisa el rango de pedidos/).first()
+  ).toBeVisible();
+  expect(asked).toHaveLength(before);
+
+  await orders.getByLabel('Mínimo').fill('1');
+  await orders.getByLabel('Máximo').fill('');
+  await value.getByLabel('Máximo').fill('$3,000.00');
+  await main.getByRole('button', { name: 'Filtrar' }).click();
+  await expect(luis).toHaveCount(0);
+  await expect(ana).toBeVisible();
+  expect(asked.at(-1)).toContain('minOrders=1');
+  expect(asked.at(-1)).toContain('maxLtvMxnCents=300000');
+  await expect(orders.getByText(/^Revisa el rango/)).toHaveCount(0);
+
+  await main.getByRole('button', { name: 'Limpiar' }).click();
+  await expect(luis).toBeVisible();
+  expect(asked.at(-1)).not.toContain('minOrders');
+});
+
 test('the owner creates a tag and retires it, never erasing it (FC 087 T1.1, T1.4)', async ({
   page,
 }) => {

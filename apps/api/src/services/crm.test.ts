@@ -181,6 +181,15 @@ describe('the directory (T2.1, T2.5)', () => {
       String.raw`50\%\_a\\b%`,
       String.raw`50\%\_a\\b%`,
       String.raw`50\%\_a\\b%`,
+      0,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
       null,
       null,
       null,
@@ -190,6 +199,10 @@ describe('the directory (T2.1, T2.5)', () => {
       1_000_000,
       5,
       [''],
+      0,
+      -1,
+      null,
+      -1,
       AT,
       AT,
       AT,
@@ -212,7 +225,7 @@ describe('the directory (T2.1, T2.5)', () => {
       lang: 'es-MX',
     });
     const [segment, consent] = ran('SELECT u.id, u.email');
-    expect(segment.params.slice(7, 16)).toEqual([
+    expect(segment.params.slice(16, 25)).toEqual([
       '%prospecto%',
       '%prospecto%',
       '%prospecto%',
@@ -224,8 +237,36 @@ describe('the directory (T2.1, T2.5)', () => {
       ['PROSPECT'],
     ]);
     // «Aceptado» and «No aceptado» both hold the word; no segment does, so none is computed.
-    expect(consent.params.slice(10, 13)).toEqual([['0', '1'], '%aceptado%', 0]);
-    expect(consent.params[15]).toEqual(['']);
+    expect(consent.params.slice(19, 22)).toEqual([['0', '1'], '%aceptado%', 0]);
+    expect(consent.params[24]).toEqual(['']);
+    // No figure in words: the figures are not computed.
+    expect(consent.params.slice(25, 29)).toEqual([0, -1, null, -1]);
+  });
+
+  it('finds the figures a row shows, a count of orders or an LTV, and bounds the page by range (FC 105 F3b, T1.5)', async () => {
+    await listCustomers(db, { limit: 10, cursor: null, q: '3' });
+    await listCustomers(db, { limit: 10, cursor: null, q: '$1,500.50' });
+    await listCustomers(db, {
+      limit: 10,
+      cursor: null,
+      minOrders: 2,
+      maxLtvMxnCents: 500_000,
+    });
+    const [count, amount, ranged] = ran('SELECT u.id, u.email');
+    expect(count.params.slice(25, 29)).toEqual([1, 3, '3%', -1]);
+    expect(amount.params.slice(25, 29)).toEqual([1, -1, null, 150_050]);
+    expect(ranged.params.slice(7, 16)).toEqual([
+      1,
+      2,
+      2,
+      null,
+      null,
+      null,
+      null,
+      500_000,
+      500_000,
+    ]);
+    expect(ranged.params.slice(25, 29)).toEqual([0, -1, null, -1]);
   });
 
   it('continues each list from the last row it shows', async () => {
