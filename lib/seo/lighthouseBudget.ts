@@ -36,6 +36,16 @@ type Measurement = CoreWebVitalsInputs & {
  */
 export const LIGHTHOUSE_RUNS = 5;
 
+/**
+ * Device pixel ratio of the phone Lighthouse emulates (its default mobile profile), and the one
+ * Chrome is started with (`--force-device-scale-factor`). Chrome paints at the host's ratio, not
+ * the emulated one; the image audit corrects for it only when the trace carries both ratios, and
+ * otherwise compares a photo with its size in CSS pixels, so on a runner at ratio 1 a photo sized
+ * for the phone read as oversized in some runs (FC 105 F3b). With both ratios equal, every run
+ * measures the same size. A report emulating another ratio is not measured.
+ */
+export const LIGHTHOUSE_PHONE_DPR = 1.75;
+
 const category = z.object({ score: z.number().nullable() });
 const audit = z.object({ numericValue: z.number().optional() });
 
@@ -59,6 +69,11 @@ const resourceSummary = z.object({
 
 /** The part of a Lighthouse report (`lhr`) the budget reads. */
 const reportSchema = z.object({
+  configSettings: z.object({
+    screenEmulation: z.object({
+      deviceScaleFactor: z.literal(LIGHTHOUSE_PHONE_DPR),
+    }),
+  }),
   categories: z.object({
     performance: category,
     accessibility: category,

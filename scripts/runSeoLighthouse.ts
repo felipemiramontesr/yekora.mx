@@ -30,6 +30,7 @@ import { chromium } from '@playwright/test';
 import {
   budgetOf,
   imageAuditNotes,
+  LIGHTHOUSE_PHONE_DPR,
   LIGHTHOUSE_RUNS,
   type PageRuns,
 } from '../lib/seo/lighthouseBudget';
@@ -80,7 +81,8 @@ function runOnce(path: string, run: number): unknown {
       `--output-path=${output}`,
       '--only-categories=performance,accessibility,seo',
       '--blocked-url-patterns=*apiv1.yekora.mx*',
-      '--chrome-flags=--headless=new --no-sandbox --disable-gpu',
+      // FC 105 F3b: Chrome paints at the ratio of the phone it emulates (see LIGHTHOUSE_PHONE_DPR).
+      `--chrome-flags=--headless=new --no-sandbox --disable-gpu --force-device-scale-factor=${LIGHTHOUSE_PHONE_DPR}`,
       '--quiet',
     ],
     {

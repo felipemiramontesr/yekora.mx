@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { budgetOf, imageAuditNotes, LIGHTHOUSE_RUNS } from './lighthouseBudget';
+import {
+  budgetOf,
+  imageAuditNotes,
+  LIGHTHOUSE_PHONE_DPR,
+  LIGHTHOUSE_RUNS,
+} from './lighthouseBudget';
 
 /** The part of a Lighthouse report the budget reads. */
 function report(
@@ -11,6 +16,9 @@ function report(
 ) {
   const { imageBytes = 24_000, delivery = 1, unsized = 1 } = media;
   return {
+    configSettings: {
+      screenEmulation: { deviceScaleFactor: LIGHTHOUSE_PHONE_DPR },
+    },
     categories: {
       performance: { score: scores.perf },
       accessibility: { score: scores.a11y },
@@ -252,5 +260,22 @@ describe('imageAuditNotes (FC 105 T1.6)', () => {
         },
       })
     ).toEqual([]);
+  });
+});
+
+describe('the emulated phone (FC 105 F3b)', () => {
+  it('does not measure a report that emulated another pixel ratio', () => {
+    const other = {
+      ...good,
+      configSettings: { screenEmulation: { deviceScaleFactor: 2.625 } },
+    };
+    const [page] = budgetOf([
+      {
+        path: '/',
+        reports: Array.from({ length: LIGHTHOUSE_RUNS }, () => other),
+      },
+    ]);
+    expect(page.median.lcpMs).toBeNaN();
+    expect(page.certified).toBe(false);
   });
 });
