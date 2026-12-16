@@ -1,12 +1,13 @@
 'use client';
 
 import { Mountain } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { API_URL } from '@/lib/api/http';
 import {
   createThumbLoader,
   MEDIA_PATH,
   type ThumbIndex,
+  thumbOf,
 } from '@/lib/catalog/thumbIndex';
 import { isDiscipline } from '@/lib/i18n/localeSet';
 import { DisciplineIcon } from '../icons/DisciplineIcon';
@@ -24,6 +25,8 @@ const SIZES = {
 interface ProductThumbProps {
   /** The product, to find its photo in the index of the published catalog. */
   sku?: string;
+  /** Its slug, when the screen knows the product only by it (FC 105 F3). */
+  slug?: string;
   /** Its photo when the screen already has it; null when it has none. Skips the index. */
   imagePath?: string | null;
   /** Its discipline, for the pictogram; the index gives it when not told. */
@@ -42,6 +45,7 @@ interface ProductThumbProps {
  * that is not a blob of the API is never requested.
  *
  * @param sku - The product, to find its photo in the index.
+ * @param slug - Its slug, when the screen knows the product only by it.
  * @param imagePath - Its photo when the screen already has it; null when it has none.
  * @param discipline - Its discipline, for the pictogram.
  * @param size - `sm` (40 px) or `md` (48 px).
@@ -49,6 +53,7 @@ interface ProductThumbProps {
  */
 export function ProductThumb({
   sku,
+  slug,
   imagePath,
   discipline,
   size = 'sm',
@@ -56,7 +61,8 @@ export function ProductThumb({
 }: Readonly<ProductThumbProps>) {
   const [index, setIndex] = useState<ThumbIndex | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const wantsIndex = imagePath === undefined && sku !== undefined;
+  const wantsIndex =
+    imagePath === undefined && (sku !== undefined || slug !== undefined);
 
   useEffect(() => {
     if (!wantsIndex) return;
@@ -69,7 +75,7 @@ export function ProductThumb({
     };
   }, [wantsIndex]);
 
-  const entry = sku === undefined ? undefined : index?.[sku];
+  const entry = index === null ? undefined : thumbOf(index, { sku, slug });
   const path = imagePath === undefined ? (entry?.path ?? null) : imagePath;
   const box = SIZES[size];
   // P: a blob of the API by its digest. E: the browser could not load that one.
@@ -87,17 +93,37 @@ export function ProductThumb({
       />
     );
   }
-  const slug = discipline ?? entry?.discipline ?? '';
+  const shown = discipline ?? entry?.discipline ?? '';
   return (
     <span
       className={`${box.box} inline-flex shrink-0 items-center justify-center rounded-md bg-petroleo text-marfil`}
     >
-      {isDiscipline(slug) ? (
-        <DisciplineIcon discipline={slug} size={box.icon} />
+      {isDiscipline(shown) ? (
+        <DisciplineIcon discipline={shown} size={box.icon} />
       ) : (
         <Mountain aria-hidden="true" size={box.icon} strokeWidth={1.5} />
       )}
       {alt !== '' && <span className="sr-only">{alt}</span>}
+    </span>
+  );
+}
+
+/**
+ * A product named with its thumbnail beside it (FC 105 F3): the box first, then what the screen
+ * says of the product, on one line that wraps the text and never the box. A table's search still
+ * reads only the text.
+ *
+ * @param children - What the screen says of the product: its SKU, its name, or both.
+ * @param props - The thumbnail's product, as {@link ProductThumb} takes it.
+ */
+export function WithThumb({
+  children,
+  ...props
+}: Readonly<ProductThumbProps & { children: ReactNode }>) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <ProductThumb {...props} />
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

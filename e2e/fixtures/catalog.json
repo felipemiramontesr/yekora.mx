@@ -16,7 +16,12 @@
         "priceMxnCents": 485000,
         "priceUsdCents": 26216,
         "inStock": true,
-        "images": [],
+        "images": [
+          {
+            "path": "/v1/media/e51acef3dbe5da161d7380ed9c89457f80cae4620cd54b32caa877235d0cf750",
+            "alt": "Arnés alpino de frente"
+          }
+        ],
         "properties": [
           {
             "groupCode": "material",
@@ -130,7 +135,12 @@
         "priceMxnCents": 485000,
         "priceUsdCents": 26216,
         "inStock": true,
-        "images": [],
+        "images": [
+          {
+            "path": "/v1/media/e51acef3dbe5da161d7380ed9c89457f80cae4620cd54b32caa877235d0cf750",
+            "alt": "Alpine harness, front view"
+          }
+        ],
         "properties": [
           {
             "groupCode": "material",

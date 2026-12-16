@@ -12,6 +12,7 @@ import {
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { WithThumb } from '../catalog/ProductThumb';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { SearchBox, useServerSearch } from '../ui/DataTable';
@@ -193,10 +194,12 @@ function ReturnCard({
       )}
       <div>
         <p className="font-semibold">{texts.linesLabel}</p>
-        <ul className="list-disc pl-6">
+        <ul className="mt-1 flex flex-col gap-2">
           {item.items.map((line) => (
             <li key={line.sku}>
-              {fill(texts.line, { sku: line.sku, quantity: line.quantity })}
+              <WithThumb sku={line.sku}>
+                {fill(texts.line, { sku: line.sku, quantity: line.quantity })}
+              </WithThumb>
             </li>
           ))}
         </ul>

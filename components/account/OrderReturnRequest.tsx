@@ -14,6 +14,7 @@ import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
+import { ProductThumb } from '../catalog/ProductThumb';
 
 /** `account.returnRequest` texts. */
 type ReturnRequestTexts = Messages['account']['returnRequest'];
@@ -180,32 +181,36 @@ export function OrderReturnRequest({
             })}
           </p>
           {lines.map((line) => (
-            <TextField
-              key={line.sku}
-              id={`${base}-units-${line.sku}`}
-              label={fill(texts.unitsFor, {
-                sku: line.sku,
-                max: returnableUnits(line),
-              })}
-              description={fill(texts.fields.units.description, {
-                max: returnableUnits(line),
-              })}
-              example={texts.fields.units.example}
-              exampleLabel={exampleLabel}
-              input={{
-                type: 'number',
-                min: 0,
-                max: returnableUnits(line),
-                inputMode: 'numeric',
-                autoComplete: 'off',
-                value: units[line.sku] ?? '',
-                onChange: (event) =>
-                  setUnits((now) => ({
-                    ...now,
-                    [line.sku]: event.target.value,
-                  })),
-              }}
-            />
+            <div key={line.sku} className="flex items-start gap-3">
+              <ProductThumb sku={line.sku} size="md" />
+              <div className="min-w-0 flex-1">
+                <TextField
+                  id={`${base}-units-${line.sku}`}
+                  label={fill(texts.unitsFor, {
+                    sku: line.sku,
+                    max: returnableUnits(line),
+                  })}
+                  description={fill(texts.fields.units.description, {
+                    max: returnableUnits(line),
+                  })}
+                  example={texts.fields.units.example}
+                  exampleLabel={exampleLabel}
+                  input={{
+                    type: 'number',
+                    min: 0,
+                    max: returnableUnits(line),
+                    inputMode: 'numeric',
+                    autoComplete: 'off',
+                    value: units[line.sku] ?? '',
+                    onChange: (event) =>
+                      setUnits((now) => ({
+                        ...now,
+                        [line.sku]: event.target.value,
+                      })),
+                  }}
+                />
+              </div>
+            </div>
           ))}
           <Field
             id={`${base}-reason`}

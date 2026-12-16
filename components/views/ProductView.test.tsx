@@ -32,8 +32,21 @@ describe('ProductView', () => {
     expect(html).toContain('href="/en/catalog/"');
     // FC 091 F2: the discipline step of the trail is its page.
     expect(html).toContain('href="/en/discipline/escalada/"');
+    // FC 105 F3: the fixture gives the harness a photo, fetched first as the largest paint.
+    expect(html).toContain(
+      'href="https://apiv1.yekora.mx/v1/media/e51acef3dbe5da161d7380ed9c89457f80cae4620cd54b32caa877235d0cf750"'
+    );
+    expect(html).toContain('alt="Alpine harness, front view"');
     // No photo: the discipline pictogram stands in.
-    expect(html).toContain('data-discipline="escalada"');
+    expect(
+      renderToStaticMarkup(
+        <ProductView
+          locale="en"
+          product={shoes}
+          exchangeRate={snapshot.exchangeRate}
+        />
+      )
+    ).toContain('data-discipline="trail-running"');
   });
 
   it('says whether the product accepts returns, in both languages (FC 073)', () => {

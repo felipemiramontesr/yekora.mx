@@ -113,8 +113,10 @@ describe('header search combobox (FC 047 T1.2, T2.2)', () => {
     fireEvent.focus(box);
     fireEvent.blur(box);
     fireEvent.focus(box);
-    expect(fetchIndex).toHaveBeenCalledTimes(1);
-    expect(fetchIndex).toHaveBeenCalledWith('/search-index.json');
+    // The thumbnails of the suggestions read their own index (FC 105 F3); the search's is read once.
+    expect(
+      fetchIndex.mock.calls.filter(([url]) => url === '/search-index.json')
+    ).toHaveLength(1);
   });
 
   it('lists suggestions as options, announces how many, and follows the arrows', async () => {

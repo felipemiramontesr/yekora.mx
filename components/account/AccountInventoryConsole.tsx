@@ -29,6 +29,7 @@ import { ListState, useListPage } from './consoleParts';
 import { DataTable, useServerSearch } from '../ui/DataTable';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
+import { WithThumb } from '../catalog/ProductThumb';
 
 /** The words of the console (`account.inventory`). */
 type InventoryTexts = Messages['account']['inventory'];
@@ -177,7 +178,9 @@ function MovementForm({
       <h2 className="text-lg font-semibold">{texts.form.title}</h2>
       <p>
         <span className="font-semibold">{texts.form.productLabel}: </span>
-        {`${product.sku} · ${locale === 'en' ? product.nameEn : product.nameEs}`}
+        <WithThumb sku={product.sku}>
+          {`${product.sku} · ${locale === 'en' ? product.nameEn : product.nameEs}`}
+        </WithThumb>
       </p>
       <p className="text-sm">
         {fill(texts.form.currentStock, {
@@ -412,7 +415,9 @@ function StockTab({
             key: row.productId,
             cells: [
               row.sku,
-              locale === 'en' ? row.nameEn : row.nameEs,
+              <WithThumb key="product" sku={row.sku}>
+                {locale === 'en' ? row.nameEn : row.nameEs}
+              </WithThumb>,
               row.stock,
               row.reservedStock,
               row.stock - row.reservedStock,
@@ -588,7 +593,9 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
             key: row.id,
             cells: [
               when.format(new Date(row.createdAt)),
-              `${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`,
+              <WithThumb key="product" sku={row.sku}>
+                {`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
+              </WithThumb>,
               texts.types[row.movementType],
               row.quantityDelta > 0
                 ? `+${row.quantityDelta}`

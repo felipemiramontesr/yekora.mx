@@ -14,6 +14,7 @@ import { formatMoney } from '@/lib/catalog/format';
 import { fetchLiveProduct, type LiveProduct } from '@/lib/catalog/livePrice';
 import { productPath } from '@/lib/routes';
 import { openCartPanel } from '../cart/useCart';
+import { ProductThumb } from '../catalog/ProductThumb';
 
 /** What the page knows of one entry of a list: its slug and the product as it is sold today. */
 interface Entry {
@@ -142,25 +143,28 @@ export function AccountWishlist({
             key={slug}
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-petroleo/15 bg-white/60 p-4"
           >
-            <div className="flex min-w-0 flex-col gap-1">
-              <Link
-                href={productPath(slug, locale)}
-                className="font-semibold underline-offset-4 hover:underline"
-              >
-                {live?.name ?? slug}
-              </Link>
-              {live === null ? (
-                <p className="text-sm">{texts.unavailable}</p>
-              ) : (
-                <p className="text-sm">
-                  {formatMoney(live.shown.priceMxnCents, 'MXN', locale)} ·{' '}
-                  {texts.vatIncluded} ·{' '}
-                  {live.inStock ? texts.inStock : texts.outOfStock}
-                </p>
-              )}
-              {note?.slug === slug && (
-                <output className="text-sm">{note.text}</output>
-              )}
+            <div className="flex min-w-0 items-center gap-3">
+              <ProductThumb slug={slug} size="md" />
+              <div className="flex min-w-0 flex-col gap-1">
+                <Link
+                  href={productPath(slug, locale)}
+                  className="font-semibold underline-offset-4 hover:underline"
+                >
+                  {live?.name ?? slug}
+                </Link>
+                {live === null ? (
+                  <p className="text-sm">{texts.unavailable}</p>
+                ) : (
+                  <p className="text-sm">
+                    {formatMoney(live.shown.priceMxnCents, 'MXN', locale)} ·{' '}
+                    {texts.vatIncluded} ·{' '}
+                    {live.inStock ? texts.inStock : texts.outOfStock}
+                  </p>
+                )}
+                {note?.slug === slug && (
+                  <output className="text-sm">{note.text}</output>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               {list === 'wishlist' && live?.inStock && (

@@ -23,6 +23,8 @@ const thumbSchema = z.strictObject({
   path: z.string().regex(MEDIA_PATH).nullable(),
   /** Its discipline, for the pictogram in place of a photo. */
   discipline: z.string().max(100),
+  /** Its slug, for the screens that know a product only by it (FC 105 F3); absent in an older index. */
+  slug: z.string().max(200).optional(),
 });
 
 /** The index as the site serves it: SKU → its thumbnail. */
@@ -36,7 +38,7 @@ export type ThumbIndex = z.infer<typeof thumbIndexSchema>;
  * languages list the same products with the same photos).
  *
  * @param snapshot - The catalog the build publishes.
- * @returns SKU → first photo and discipline.
+ * @returns SKU → first photo, discipline and slug.
  */
 export function buildThumbIndex(snapshot: CatalogSnapshot): ThumbIndex {
   return Object.fromEntries(
@@ -45,6 +47,7 @@ export function buildThumbIndex(snapshot: CatalogSnapshot): ThumbIndex {
       {
         path: product.images[0]?.path ?? null,
         discipline: product.discipline,
+        slug: product.slug,
       },
     ])
   );
@@ -72,4 +75,33 @@ export function createThumbLoader(
       .catch(() => ({}));
     return pending;
   };
+}
+
+/** The entries of each index by slug, made once per index. */
+const BY_SLUG = new WeakMap<ThumbIndex, Map<string, ThumbIndex[string]>>();
+
+/**
+ * The thumbnail of one product in the index: by its SKU when the screen has it, otherwise by its
+ * slug (the search box, the wish lists and the reviews know a product only by it).
+ *
+ * @param index - The index of the published catalog.
+ * @param product - The SKU, the slug, or both.
+ * @returns Its entry, or undefined when the product is not published.
+ */
+export function thumbOf(
+  index: ThumbIndex,
+  product: { sku?: string; slug?: string }
+): ThumbIndex[string] | undefined {
+  if (product.sku !== undefined) return index[product.sku];
+  if (product.slug === undefined) return undefined;
+  let bySlug = BY_SLUG.get(index);
+  if (bySlug === undefined) {
+    bySlug = new Map(
+      Object.values(index).flatMap((entry) =>
+        entry.slug === undefined ? [] : [[entry.slug, entry] as const]
+      )
+    );
+    BY_SLUG.set(index, bySlug);
+  }
+  return bySlug.get(product.slug);
 }

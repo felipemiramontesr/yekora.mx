@@ -17,6 +17,7 @@ import {
   type ReviewsFailure,
 } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
+import { WithThumb } from '../catalog/ProductThumb';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -248,8 +249,10 @@ export function AdminReviewsConsole({
             className="flex flex-col gap-2 rounded-xl border border-petroleo/15 bg-white/60 p-4"
           >
             <p className="text-sm text-petroleo/80">
-              {t.product}: {review.slug} · {t.author}: {review.displayName} ·{' '}
-              {texts.statuses[review.status]}
+              <WithThumb slug={review.slug}>
+                {t.product}: {review.slug} · {t.author}: {review.displayName} ·{' '}
+                {texts.statuses[review.status]}
+              </WithThumb>
             </p>
             <p className="font-semibold">
               {'★'.repeat(review.rating)}

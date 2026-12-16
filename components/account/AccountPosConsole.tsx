@@ -25,6 +25,7 @@ import { readStoreStatus } from '@/lib/maintenance/status';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
+import { WithThumb } from '../catalog/ProductThumb';
 
 /** `account.pos` texts. */
 export type PosTexts = Messages['account']['pos'];
@@ -560,10 +561,10 @@ function Sale({
             key={product.sku}
             className="flex flex-wrap items-center justify-between gap-2"
           >
-            <span>
+            <WithThumb sku={product.sku}>
               {nameOf(product)} · {product.sku} · {money(product.priceMxnCents)}{' '}
               · {fill(texts.available, { n: product.available })}
-            </span>
+            </WithThumb>
             <button
               type="button"
               disabled={product.available < 1}
@@ -587,10 +588,13 @@ function Sale({
         >
           <ul>
             {cart.map((line) => (
-              <li key={line.product.sku} className="flex justify-between gap-2">
-                <span>
+              <li
+                key={line.product.sku}
+                className="flex items-center justify-between gap-2"
+              >
+                <WithThumb sku={line.product.sku}>
                   {line.quantity} × {nameOf(line.product)}
-                </span>
+                </WithThumb>
                 <span>
                   {money(line.product.priceMxnCents * line.quantity)}{' '}
                   <button

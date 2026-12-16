@@ -16,6 +16,7 @@ import { DataTable, useServerSearch } from '../ui/DataTable';
 import { FormAlert, failureText } from './AccountForms';
 import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
+import { WithThumb } from '../catalog/ProductThumb';
 import { OrderInvoiceRequest } from './OrderInvoiceRequest';
 import { OrderReorder } from './OrderReorder';
 import { OrderReturnRequest } from './OrderReturnRequest';
@@ -305,9 +306,9 @@ function OrderFacts({
         rows={order.lines.map((line) => ({
           key: line.sku,
           cells: [
-            <span key="sku" className="font-mono break-all">
-              {line.sku}
-            </span>,
+            <WithThumb key="sku" sku={line.sku}>
+              <span className="font-mono break-all">{line.sku}</span>
+            </WithThumb>,
             line.quantity,
             money(line.unitPriceMxnCents),
             money(line.lineTotalMxnCents),

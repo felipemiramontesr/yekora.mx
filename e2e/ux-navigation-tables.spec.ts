@@ -6,6 +6,7 @@ import {
   PERF_MAX_INP_MS,
 } from '../lib/seo/seoGate';
 import { mockAccountApi, openAccountMenu } from './support/accountApi';
+import { mockQuoteApi } from './support/quoteApi';
 import { test } from './support/test';
 
 /**
@@ -187,6 +188,67 @@ test('a list paged by cursor asks the API for any word it shows, and says when t
   await page.getByRole('button', { name: 'Borrar la búsqueda' }).click();
   await expect(second).toBeVisible();
   await expect.poll(() => asked.at(-1)).not.toContain('q=');
+});
+
+test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the pack and in the search, within its weight (FC 105 F3, T1.2, T2.4)', async ({
+  page,
+}) => {
+  await mockQuoteApi(page);
+  const photos: number[] = [];
+  page.on('response', async (response) => {
+    if (response.url().includes('/v1/media/')) {
+      photos.push((await response.body()).length);
+    }
+  });
+  await page.goto('/');
+  const box = page.getByRole('combobox', { name: 'Buscar en la tienda' });
+  await box.fill('e2e');
+  const arnes = page
+    .getByRole('option')
+    .filter({ hasText: 'Arnés alpino (prueba E2E)' });
+  const photo = arnes.locator('img');
+  // RENDER_PRODUCT_PHOTO: the blob of the API, loaded, in its 40 × 40 box.
+  await expect(photo).toHaveAttribute('src', /\/v1\/media\/[0-9a-f]{64}$/);
+  await expect
+    .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(photo).toHaveAttribute('loading', 'lazy');
+  await expect(photo).toHaveAttribute('decoding', 'async');
+  expect(await photo.boundingBox()).toMatchObject({ width: 40, height: 40 });
+  // A product without a photo shows the pictogram of its discipline instead.
+  await expect(
+    page
+      .getByRole('option')
+      .filter({ hasText: 'Mochila ligera 28 L (prueba E2E)' })
+      .locator('img')
+  ).toHaveCount(0);
+
+  await page.goto('/catalogo/e2e-arnes-alpino/');
+  await page.getByRole('button', { name: 'Agregar a la mochila' }).click();
+  const thumb = page.getByRole('dialog').locator('li img').first();
+  await expect(thumb).toBeVisible();
+  expect(await thumb.boundingBox()).toMatchObject({ width: 48, height: 48 });
+  // The index of thumbnails stays light and the pack's thumbnail moves nothing.
+  const index = await page.request.get('/catalog/thumbs.json');
+  expect((await index.body()).length).toBeLessThan(2_048);
+  const shift = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let total = 0;
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as (PerformanceEntry & {
+            value: number;
+            hadRecentInput: boolean;
+          })[]) {
+            if (!entry.hadRecentInput) total += entry.value;
+          }
+        }).observe({ type: 'layout-shift', buffered: true });
+        setTimeout(() => resolve(total), 500);
+      })
+  );
+  expect(shift).toBeLessThanOrEqual(PERF_MAX_CLS);
+  expect(photos.length).toBeGreaterThan(0);
+  expect(Math.max(...photos)).toBeLessThan(50_000);
 });
 
 test('the permissions matrix keeps its grid in a region the keyboard reaches, with no axe violation (T2.3)', async ({

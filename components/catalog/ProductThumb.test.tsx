@@ -15,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PHOTO = `/v1/media/${'c'.repeat(64)}`;
 const INDEX = {
-  'E2E-0001': { path: PHOTO, discipline: 'escalada' },
-  'E2E-0002': { path: null, discipline: 'campismo' },
+  'E2E-0001': { path: PHOTO, discipline: 'escalada', slug: 'cuerda' },
+  'E2E-0002': { path: null, discipline: 'campismo', slug: 'tienda' },
 };
 
 const fetchMock = vi.fn<typeof fetch>(
@@ -106,6 +106,21 @@ describe('ProductThumb · T1.2 (P, E)', () => {
     expect(document.querySelectorAll('svg')).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith('/catalog/thumbs.json');
+  });
+
+  it('finds a product the screen knows only by its slug (FC 105 F3)', async () => {
+    const ProductThumb = await thumb();
+    render(
+      <>
+        <ProductThumb slug="cuerda" />
+        <ProductThumb slug="tienda" />
+        <ProductThumb slug="no-existe" />
+      </>
+    );
+    expect(await screen.findByRole('presentation')).toBeTruthy();
+    expect(document.querySelectorAll('img')).toHaveLength(1);
+    expect(document.querySelectorAll('svg')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('ignores an index that arrives after the thumbnail left the page', async () => {

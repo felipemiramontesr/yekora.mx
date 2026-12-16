@@ -14,6 +14,7 @@ import { productPath } from '@/lib/routes';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { AdminReviewsConsole } from './AdminReviewsConsole';
 import { OrderReviewForm, type ReviewTarget } from './OrderReviewForm';
+import { WithThumb } from '../catalog/ProductThumb';
 
 /** What the page holds of the account's reviews. */
 interface Loaded {
@@ -178,17 +179,19 @@ export function AccountReviews({
                 return (
                   <li key={key} className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-petroleo/15 bg-white/60 p-4">
-                      <div className="flex flex-col">
-                        <Link
-                          href={productPath(line.slug, locale)}
-                          className="font-semibold underline-offset-4 hover:underline"
-                        >
-                          {nameOf(line.slug)}
-                        </Link>
-                        <span className="text-sm text-petroleo/80">
-                          {fill(texts.order, { order: line.orderNumber })}
+                      <WithThumb slug={line.slug} size="md">
+                        <span className="flex flex-col">
+                          <Link
+                            href={productPath(line.slug, locale)}
+                            className="font-semibold underline-offset-4 hover:underline"
+                          >
+                            {nameOf(line.slug)}
+                          </Link>
+                          <span className="text-sm text-petroleo/80">
+                            {fill(texts.order, { order: line.orderNumber })}
+                          </span>
                         </span>
-                      </div>
+                      </WithThumb>
                       <button
                         type="button"
                         onClick={() => setOpen({ key, target })}
@@ -212,7 +215,10 @@ export function AccountReviews({
                   <li key={key} className="flex flex-col gap-3">
                     <div className="flex flex-col gap-2 rounded-xl border border-petroleo/15 bg-white/60 p-4">
                       <p className="text-sm text-petroleo/80">
-                        {nameOf(review.slug)} · {texts.statuses[review.status]}
+                        <WithThumb slug={review.slug}>
+                          {nameOf(review.slug)} ·{' '}
+                          {texts.statuses[review.status]}
+                        </WithThumb>
                       </p>
                       <p className="font-semibold">
                         {'★'.repeat(review.rating)}

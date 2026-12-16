@@ -15,6 +15,7 @@ import { DataTable, useServerSearch } from '../../ui/DataTable';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { GalleryEditor } from './GalleryEditor';
 import { ProductForm } from './ProductForm';
+import { WithThumb } from '../../catalog/ProductThumb';
 
 /**
  * Products of the catalog (FC 029 F2b2, F3): every product, active or retired, page by page; a
@@ -158,7 +159,9 @@ export function ProductsPanel({
               <span key="sku" className="font-mono">
                 {product.sku}
               </span>,
-              product.nameEs,
+              <WithThumb key="name" sku={product.sku} size="md">
+                {product.nameEs}
+              </WithThumb>,
               formatMoney(product.priceMxnCents, 'MXN', locale),
               <>
                 {product.stock}

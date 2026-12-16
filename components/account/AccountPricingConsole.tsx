@@ -45,6 +45,7 @@ import {
 } from './consoleParts';
 import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
+import { WithThumb } from '../catalog/ProductThumb';
 
 /** The words of the console (`account.pricing`). */
 type PricingTexts = Messages['account']['pricing'];
@@ -733,7 +734,11 @@ function PromotionFacts({
     <>
       <Fact
         name={texts.skuLabel}
-        value={`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
+        value={
+          <WithThumb sku={row.sku}>
+            {`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
+          </WithThumb>
+        }
       />
       <Fact
         name={texts.promoPriceLabel}

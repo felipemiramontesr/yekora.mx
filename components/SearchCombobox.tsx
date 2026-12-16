@@ -16,6 +16,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import { fill } from '@/lib/catalog/format';
 import { matchEntries, type SearchEntry } from '@/lib/catalog/search';
 import { productPath } from '@/lib/routes';
+import { ProductThumb } from './catalog/ProductThumb';
 
 /** The most suggestions listed under the box. */
 const MAX_SUGGESTIONS = 8;
@@ -204,15 +205,18 @@ export function SearchCombobox({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') go(entry);
               }}
-              className={`flex cursor-pointer flex-col px-4 py-2 ${
+              className={`flex cursor-pointer items-center gap-3 px-4 py-2 ${
                 index === active ? 'bg-petroleo/10' : 'hover:bg-petroleo/5'
               }`}
             >
-              <span className="font-semibold">{entry.name}</span>
-              <span className="text-xs text-petroleo/80">
-                {entry.brandName
-                  ? `${entry.brandName} · ${entry.disciplineName}`
-                  : entry.disciplineName}
+              <ProductThumb slug={entry.slug} discipline={entry.discipline} />
+              <span className="flex flex-col">
+                <span className="font-semibold">{entry.name}</span>
+                <span className="text-xs text-petroleo/80">
+                  {entry.brandName
+                    ? `${entry.brandName} · ${entry.disciplineName}`
+                    : entry.disciplineName}
+                </span>
               </span>
             </li>
           ))}

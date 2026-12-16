@@ -5,7 +5,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogSnapshot } from './snapshot';
-import { buildThumbIndex, createThumbLoader, THUMBS_URL } from './thumbIndex';
+import {
+  buildThumbIndex,
+  createThumbLoader,
+  THUMBS_URL,
+  thumbOf,
+} from './thumbIndex';
 
 const PHOTO = `/v1/media/${'a'.repeat(64)}`;
 const SECOND = `/v1/media/${'b'.repeat(64)}`;
@@ -13,6 +18,7 @@ const SECOND = `/v1/media/${'b'.repeat(64)}`;
 /** A product of the snapshot with only what the index reads. */
 const product = (sku: string, images: string[], discipline = 'escalada') => ({
   sku,
+  slug: sku.toLowerCase(),
   discipline,
   images: images.map((path) => ({ path, alt: '' })),
 });
@@ -30,9 +36,28 @@ describe('buildThumbIndex', () => {
       },
     } as unknown as CatalogSnapshot;
     expect(buildThumbIndex(snapshot)).toEqual({
-      'A-1': { path: PHOTO, discipline: 'escalada' },
-      'B-2': { path: null, discipline: 'campismo' },
+      'A-1': { path: PHOTO, discipline: 'escalada', slug: 'a-1' },
+      'B-2': { path: null, discipline: 'campismo', slug: 'b-2' },
     });
+  });
+});
+
+describe('thumbOf (FC 105 F3)', () => {
+  const index = {
+    'A-1': { path: PHOTO, discipline: 'escalada', slug: 'cuerda' },
+    'B-2': { path: null, discipline: 'campismo' },
+  };
+
+  it('finds a product by its SKU first, otherwise by its slug', () => {
+    expect(thumbOf(index, { sku: 'A-1', slug: 'otra' })?.path).toBe(PHOTO);
+    expect(thumbOf(index, { slug: 'cuerda' })?.path).toBe(PHOTO);
+    expect(thumbOf(index, { slug: 'cuerda' })?.path).toBe(PHOTO);
+  });
+
+  it('finds nothing without either, or for an entry of an older index with no slug', () => {
+    expect(thumbOf(index, {})).toBeUndefined();
+    expect(thumbOf(index, { slug: 'b-2' })).toBeUndefined();
+    expect(thumbOf(index, { sku: 'Z-9' })).toBeUndefined();
   });
 });
 
