@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test } from './support/test';
+import { isolatedContext, test } from './support/test';
 import { mockQuoteApi } from './support/quoteApi';
 
 /**
@@ -155,7 +155,7 @@ test('follows the cart across tabs', async ({ context, page }) => {
 });
 
 test('the cart link works without JavaScript', async ({ browser, baseURL }) => {
-  const context = await browser.newContext({
+  const context = await isolatedContext(browser, {
     baseURL,
     javaScriptEnabled: false,
   });

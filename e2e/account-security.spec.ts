@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
-import { test } from './support/test';
+import { isolatedContext, test } from './support/test';
 import {
   E2E_BACKUP_CODES,
   E2E_CODE,
@@ -191,12 +191,12 @@ test('the owner turns off the second factor of a customer, who then signs in wit
 }) => {
   const factor = { ...e2eSecurity(), twoFactor: true, codes: true };
   // Three devices, each with its own browser: the customer's phone, another one and the owner's.
-  const phone = await (await browser.newContext()).newPage();
+  const phone = await (await isolatedContext(browser)).newPage();
   await mockAccountApi(phone, { signedIn: 'buyer', security: factor });
   await phone.goto('/cuenta/');
   await expect(phone.getByRole('main').getByText(/^Hola, /)).toBeVisible();
   // Before the recovery, signing in asks for the authenticator.
-  const other = await (await browser.newContext()).newPage();
+  const other = await (await isolatedContext(browser)).newPage();
   await mockAccountApi(other, { security: factor });
   await other.goto('/cuenta/');
   await enterPassword(other);

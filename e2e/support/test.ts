@@ -1,4 +1,9 @@
-import { type BrowserContext, test as base } from '@playwright/test';
+import {
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  test as base,
+} from '@playwright/test';
 import { solidPng } from './imageFixtures';
 
 /** The photo of the fixture's product with one (FC 105 F3): a grey square, its digest in the path. */
@@ -50,6 +55,32 @@ export async function answerStoreOpen(context: BrowserContext): Promise<void> {
       }),
     })
   );
+}
+
+/**
+ * Opens a browser context of a suite's own (no JavaScript, another language, another device) the
+ * way the fixture prepares the default one: the store's status open and the photos answered.
+ * Any other request to the production API is refused at once rather than sent: a context of its
+ * own skips the fixture, and a page waiting on an image of production never fires `load` when
+ * the runner cannot reach it (the root of the no-JavaScript time-outs after FC 105 F3). A page
+ * that mocks the API routes it on the page, which takes precedence.
+ *
+ * @param browser - The browser of the test.
+ * @param options - The options of the context.
+ * @returns The context, ready.
+ */
+export async function isolatedContext(
+  browser: Browser,
+  options: BrowserContextOptions = {}
+): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  // Playwright tries the routes last added first: the refusal only takes what nothing answers.
+  await context.route('https://apiv1.yekora.mx/**', (route) =>
+    route.abort('blockedbyclient')
+  );
+  await answerStoreOpen(context);
+  await answerPhotos(context);
+  return context;
 }
 
 /**

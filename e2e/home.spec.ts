@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { answerPhotos, answerStoreOpen, test } from './support/test';
+import { isolatedContext, test } from './support/test';
 
 // The static export as Hostinger serves it (FC 003): Spanish at the root, English under /en/
 // with translated slugs and no locale redirect; the only language cookie is the one set by choosing
@@ -165,13 +165,11 @@ test('a browser that asks for English still gets no cookie and no offer until th
   browser,
   baseURL,
 }) => {
-  const context = await browser.newContext({
+  const context = await isolatedContext(browser, {
     baseURL,
     locale: 'en-US',
     extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
   });
-  await answerStoreOpen(context);
-  await answerPhotos(context);
   await context.addCookies([
     { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
   ]);
@@ -300,7 +298,7 @@ test('the account menu opens without client JavaScript and holds the language (F
   browser,
   baseURL,
 }) => {
-  const context = await browser.newContext({
+  const context = await isolatedContext(browser, {
     baseURL,
     javaScriptEnabled: false,
     viewport: { width: 360, height: 800 },
