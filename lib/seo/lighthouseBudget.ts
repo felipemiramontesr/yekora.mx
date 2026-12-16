@@ -120,6 +120,37 @@ function measurementOf(lhr: unknown): Measurement {
   };
 }
 
+/** Longest piece of an audit's details kept in a note: enough for the images it names. */
+const NOTE_DETAILS_CHARS = 800;
+
+/** An image audit as a note reads it: its verdict and, when it objects, what it objects to. */
+const noted = judged.extend({
+  displayValue: z.string().optional(),
+  details: z.unknown().optional(),
+});
+
+/**
+ * What the image audits of one report object to (FC 105 T1.6): one line per audit that fails,
+ * with its score, its summary and the start of its details, so a failure in CI names the image
+ * and the bytes instead of only a verdict. A report without the audits has nothing to say.
+ *
+ * @param lhr - The parsed JSON report of one run.
+ */
+export function imageAuditNotes(lhr: unknown): string[] {
+  const parsed = z
+    .object({ audits: z.record(z.string(), z.unknown()) })
+    .safeParse(lhr);
+  if (!parsed.success) return [];
+  return MEDIA_IMAGE_AUDITS.flatMap((name) => {
+    const audit = noted.safeParse(parsed.data.audits[name]);
+    if (!audit.success) return [];
+    const { score, scoreDisplayMode, displayValue, details } = audit.data;
+    if (NOTHING_TO_JUDGE.has(scoreDisplayMode) || score === 1) return [];
+    const said = JSON.stringify(details ?? null).slice(0, NOTE_DETAILS_CHARS);
+    return [`${name} · score ${score} · ${displayValue ?? ''} · ${said}`];
+  });
+}
+
 /**
  * Median of the figures of several runs. If any is `NaN` the median is: one failed run is never
  * averaged away.

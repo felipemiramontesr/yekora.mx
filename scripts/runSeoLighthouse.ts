@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import {
   budgetOf,
+  imageAuditNotes,
   LIGHTHOUSE_RUNS,
   type PageRuns,
 } from '../lib/seo/lighthouseBudget';
@@ -91,7 +92,12 @@ function runOnce(path: string, run: number): unknown {
     console.error(`lighthouse failed on ${path}: ${result.stderr.trim()}`);
     return null;
   }
-  return JSON.parse(readFileSync(output, 'utf8')) as unknown;
+  const report = JSON.parse(readFileSync(output, 'utf8')) as unknown;
+  // FC 105 T1.6: a failed image audit says which image and how many bytes, in the log of the run.
+  for (const note of imageAuditNotes(report)) {
+    console.log(`  ${path} run ${run} · ${note}`);
+  }
+  return report;
 }
 
 console.log(

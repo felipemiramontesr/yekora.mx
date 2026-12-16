@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetOf, LIGHTHOUSE_RUNS } from './lighthouseBudget';
+import { budgetOf, imageAuditNotes, LIGHTHOUSE_RUNS } from './lighthouseBudget';
 
 /** The part of a Lighthouse report the budget reads. */
 function report(
@@ -192,5 +192,56 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
     expect(spread.median.tbtMs).toBe(120);
     expect(broken.tbtRange.min).toBeNaN();
     expect(broken.tbtRange.max).toBeNaN();
+  });
+});
+
+describe('imageAuditNotes (FC 105 T1.6)', () => {
+  it('says nothing when both image audits pass or do not apply', () => {
+    expect(imageAuditNotes(good)).toEqual([]);
+    const quiet = report({ seo: 1, perf: 1, a11y: 1 }, 1800, 0, 90, {
+      delivery: 0,
+    });
+    quiet.audits['image-delivery-insight'].scoreDisplayMode = 'notApplicable';
+    expect(imageAuditNotes(quiet)).toEqual([]);
+  });
+
+  it('names each failing audit with its score, summary and the image it objects to', () => {
+    const failing = {
+      audits: {
+        'image-delivery-insight': {
+          score: 0.5,
+          scoreDisplayMode: 'metricSavings',
+          displayValue: 'Est savings of 5 KiB',
+          details: { items: [{ url: '/v1/media/abc', wastedBytes: 5120 }] },
+        },
+        'unsized-images': { score: 0, scoreDisplayMode: 'metricSavings' },
+      },
+    };
+    expect(imageAuditNotes(failing)).toEqual([
+      'image-delivery-insight · score 0.5 · Est savings of 5 KiB · {"items":[{"url":"/v1/media/abc","wastedBytes":5120}]}',
+      'unsized-images · score 0 ·  · null',
+    ]);
+  });
+
+  it('keeps a long details only up to its first 800 characters', () => {
+    const [note] = imageAuditNotes({
+      audits: {
+        'unsized-images': {
+          score: 0,
+          scoreDisplayMode: 'metricSavings',
+          details: { text: 'x'.repeat(2000) },
+        },
+      },
+    });
+    expect(note).toBe(
+      `unsized-images · score 0 ·  · ${'{"text":"'}${'x'.repeat(791)}`
+    );
+  });
+
+  it('has nothing to say about a report without audits or with a malformed one', () => {
+    expect(imageAuditNotes(null)).toEqual([]);
+    expect(
+      imageAuditNotes({ audits: { 'unsized-images': { score: 'x' } } })
+    ).toEqual([]);
   });
 });
