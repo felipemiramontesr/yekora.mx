@@ -864,24 +864,29 @@ describe('products (FC 029 F3c)', () => {
   it('retires and reactivates a product, and names a refusal', async () => {
     api.updateProduct.mockResolvedValue(ok(TRAIL));
     await openProducts(TRAIL, OLD_TEST);
+    // The list is read again after each change: wait for its row before the next one.
     fireEvent.click(
-      screen.getByRole('button', { name: `${p.retire}: Tenis trail` })
+      await screen.findByRole('button', { name: `${p.retire}: Tenis trail` })
     );
     expect(
       await screen.findByText(fill(p.retiredDone, { sku: 'TRAIL-1' }))
     ).toBeTruthy();
     expect(api.updateProduct).toHaveBeenCalledWith(7, { isActive: false });
     expect(api.listProducts).toHaveBeenCalledTimes(2);
+    // The list is read again after each change: wait for its row before the next one.
     fireEvent.click(
-      screen.getByRole('button', { name: `${p.reactivate}: Viejo de prueba` })
+      await screen.findByRole('button', {
+        name: `${p.reactivate}: Viejo de prueba`,
+      })
     );
     expect(
       await screen.findByText(fill(p.reactivatedDone, { sku: 'OLD-1' }))
     ).toBeTruthy();
     expect(api.updateProduct).toHaveBeenCalledWith(8, { isActive: true });
     api.updateProduct.mockResolvedValue(no('CAT_REFERENCE_INVALID'));
+    // The list is read again after each change: wait for its row before the next one.
     fireEvent.click(
-      screen.getByRole('button', { name: `${p.retire}: Tenis trail` })
+      await screen.findByRole('button', { name: `${p.retire}: Tenis trail` })
     );
     expect(
       await screen.findByText(t.errors.CAT_REFERENCE_INVALID)
