@@ -16,7 +16,6 @@ import {
   MEDIA_IMAGE_AUDITS,
   type CoreWebVitalsInputs,
 } from '@/lib/seo/seoGate';
-import { deliveryStands } from '@/lib/seo/imageDelivery';
 
 /**
  * What one run measured: the inputs of FC 091 T1.2, the Total Blocking Time of FC 103 T1.3 and the
@@ -60,9 +59,6 @@ const resourceSummary = z.object({
 
 /** The part of a Lighthouse report (`lhr`) the budget reads. */
 const reportSchema = z.object({
-  configSettings: z.object({
-    screenEmulation: z.object({ deviceScaleFactor: z.number() }),
-  }),
   categories: z.object({
     performance: category,
     accessibility: category,
@@ -73,9 +69,7 @@ const reportSchema = z.object({
     'cumulative-layout-shift': audit,
     'total-blocking-time': audit,
     'resource-summary': resourceSummary,
-    'image-delivery-insight': judged.extend({
-      details: z.unknown().optional(),
-    }),
+    'image-delivery-insight': judged,
     'unsized-images': judged,
   }),
 });
@@ -105,8 +99,7 @@ function measurementOf(lhr: unknown): Measurement {
       imageAuditFailures: Number.NaN,
     };
   }
-  const { configSettings, categories, audits } = parsed.data;
-  const ratio = configSettings.screenEmulation.deviceScaleFactor;
+  const { categories, audits } = parsed.data;
   // Lighthouse scores run from 0 to 1; the budget is in the points of its report.
   const points = (score: number | null) => Math.round(figure(score) * 100);
   return {
@@ -123,12 +116,7 @@ function measurementOf(lhr: unknown): Measurement {
     imageAuditFailures: MEDIA_IMAGE_AUDITS.filter((name) => {
       const { score, scoreDisplayMode } = audits[name];
       return !NOTHING_TO_JUDGE.has(scoreDisplayMode) && score !== 1;
-    }).filter(
-      // FC 105 F3b: a delivery finding that only lost the pixel ratio is judged with it.
-      (name) =>
-        name !== 'image-delivery-insight' ||
-        deliveryStands(audits[name].details, ratio)
-    ).length,
+    }).length,
   };
 }
 
@@ -168,35 +156,16 @@ function objectionOf(item: z.infer<typeof objection>): string {
  */
 export function imageAuditNotes(lhr: unknown): string[] {
   const parsed = z
-    .object({
-      configSettings: z
-        .object({
-          screenEmulation: z.object({ deviceScaleFactor: z.number() }),
-        })
-        .optional(),
-      audits: z.record(z.string(), z.unknown()),
-    })
+    .object({ audits: z.record(z.string(), z.unknown()) })
     .safeParse(lhr);
   if (!parsed.success) return [];
-  const ratio =
-    parsed.data.configSettings?.screenEmulation.deviceScaleFactor ?? Number.NaN;
   return MEDIA_IMAGE_AUDITS.flatMap((name) => {
-    const raw = parsed.data.audits[name];
-    const audit = noted.safeParse(raw);
+    const audit = noted.safeParse(parsed.data.audits[name]);
     if (!audit.success) return [];
     const { score, scoreDisplayMode, displayValue, details } = audit.data;
     if (NOTHING_TO_JUDGE.has(scoreDisplayMode) || score === 1) return [];
     const images = (details?.items ?? []).map(objectionOf).join(' · ');
-    const excused =
-      name === 'image-delivery-insight' &&
-      !deliveryStands(
-        z.object({ details: z.unknown().optional() }).parse(raw).details,
-        ratio
-      );
-    const verdict = excused ? ' → excused: the trace lost the pixel ratio' : '';
-    return [
-      `${name} · score ${score} · ${displayValue ?? ''} · ${images}${verdict}`,
-    ];
+    return [`${name} · score ${score} · ${displayValue ?? ''} · ${images}`];
   });
 }
 

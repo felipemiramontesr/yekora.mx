@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
-import { publishFixtureMedia } from './fixtureMedia';
+import { isGeneratedMedia, publishFixtureMedia } from './fixtureMedia';
 
 const PHOTO = Buffer.from('RIFF....WEBPVP8 a photo');
 const DIGEST = createHash('sha256').update(PHOTO).digest('hex');
@@ -64,5 +64,28 @@ describe('the photos of the E2E catalog (FC 105 F3b)', () => {
     publishFixtureMedia(snapshotWith(`/v1/media/${DIGEST}`), dirs);
     expect(publishFixtureMedia(snapshotWith(), dirs)).toBe(0);
     expect(existsSync(dirs.to)).toBe(false);
+  });
+});
+
+describe('the fixture photos the dead-code gate leaves out (FC 105 Enmienda 4, D4)', () => {
+  const root = join(tmpdir(), 'repo');
+  const media = join(root, 'public', 'v1', 'media');
+
+  it('leaves out only the files a build published in public/v1/media', () => {
+    expect(isGeneratedMedia(root, join(media, DIGEST))).toBe(true);
+    expect(isGeneratedMedia(root, join(media, '.htaccess'))).toBe(true);
+  });
+
+  it('audits the folder itself, a sibling and every other file of public/', () => {
+    expect(isGeneratedMedia(root, media)).toBe(false);
+    expect(
+      isGeneratedMedia(root, join(root, 'public', 'v1', 'media2', DIGEST))
+    ).toBe(false);
+    expect(
+      isGeneratedMedia(root, join(root, 'public', 'brand', 'logo.svg'))
+    ).toBe(false);
+    expect(
+      isGeneratedMedia(root, join(root, 'public', 'v1', 'media.txt'))
+    ).toBe(false);
   });
 });

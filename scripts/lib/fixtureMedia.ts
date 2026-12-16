@@ -12,7 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 
 /** Where the photos of the fixture are kept. */
@@ -22,7 +22,21 @@ const FIXTURE_MEDIA_DIR = join('e2e', 'fixtures', 'media');
  * Where a build publishes them: `public/` is copied to the site as it is. The folder is build
  * output, ignored by git, so the dead-code gate (DC4) leaves it out of the files it audits.
  */
-export const SITE_MEDIA_DIR = join('public', 'v1', 'media');
+const SITE_MEDIA_DIR = join('public', 'v1', 'media');
+
+/**
+ * Whether a file is one of the fixture photos a build published (FC 105 Enmienda 4, D4): build
+ * output under `public/v1/media`, which the dead-code gate (DC4) does not audit. Only a file
+ * inside that folder is; the folder itself, a sibling such as `public/v1/media2` or any other
+ * file of `public/` is not.
+ *
+ * @param root - The root of the repository.
+ * @param file - The absolute path of a file under `public/`.
+ */
+export function isGeneratedMedia(root: string, file: string): boolean {
+  const inside = relative(join(root, SITE_MEDIA_DIR), file);
+  return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside);
+}
 
 /** The path of a photo of the catalog, with its digest. */
 const MEDIA_PATH = /^\/v1\/media\/([0-9a-f]{64})$/;

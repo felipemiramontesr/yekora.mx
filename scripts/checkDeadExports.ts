@@ -16,7 +16,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { SITE_MEDIA_DIR } from './lib/fixtureMedia';
+import { isGeneratedMedia } from './lib/fixtureMedia';
 import {
   FRAMEWORK_EXPORTS,
   isAppRouterFile,
@@ -124,16 +124,14 @@ for (const [file, source] of contents) {
   }
 }
 
-// FC 105 F3b: the fixture photos a build copies into public/ are its output, not sources; their
-// own guard is the digest check of publishFixtureMedia.
-const generatedMedia = join(root, SITE_MEDIA_DIR);
-
 // public/brand/x.svg is served at /brand/x.svg: a source file must name that path.
 const publicFiles = walk(join(root, PUBLIC_DIR)).filter(
   (f) =>
     !SERVER_FILES.has(basename(f)) &&
     !SITE_VERIFICATION_FILE.test(basename(f)) &&
-    !f.startsWith(generatedMedia)
+    // FC 105 F3b: the fixture photos a build copies into public/ are its output, not sources;
+    // their own guard is the digest check of publishFixtureMedia.
+    !isGeneratedMedia(root, f)
 );
 for (const file of publicFiles) {
   const urlPath = `/${relative(join(root, PUBLIC_DIR), file).replaceAll('\\', '/')}`;
