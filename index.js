@@ -6890,7 +6890,7 @@ var require_errors2 = __commonJS({
       ),
       FST_ERR_ROUTE_HANDLER_TIMEOUT_OPTION_NOT_INT: createError(
         "FST_ERR_ROUTE_HANDLER_TIMEOUT_OPTION_NOT_INT",
-        "'handlerTimeout' option must be an integer > 0. Got '%s'",
+        "'handlerTimeout' option must be an integer between 1 and 2147483647. Got '%s'",
         500,
         TypeError
       ),
@@ -6990,6 +6990,30 @@ var require_errors2 = __commonJS({
   }
 });
 
+// ../../node_modules/fastify/lib/discard-payload.js
+var require_discard_payload = __commonJS({
+  "../../node_modules/fastify/lib/discard-payload.js"(exports2, module2) {
+    "use strict";
+    var toString = Object.prototype.toString;
+    function noop() {
+    }
+    function discardPayload(payload) {
+      if (toString.call(payload) === "[object Response]") {
+        payload = payload.body;
+      }
+      if (typeof payload?.pipe === "function") {
+        payload.on("error", noop);
+        if (typeof payload.destroy === "function") {
+          payload.destroy();
+        }
+      } else if (typeof payload?.getReader === "function" && typeof payload.cancel === "function") {
+        payload.cancel().catch(noop);
+      }
+    }
+    module2.exports = { discardPayload };
+  }
+});
+
 // ../../node_modules/fastify/lib/hooks.js
 var require_hooks = __commonJS({
   "../../node_modules/fastify/lib/hooks.js"(exports2, module2) {
@@ -7027,8 +7051,12 @@ var require_hooks = __commonJS({
     var {
       kChildren,
       kHooks,
-      kRequestPayloadStream
+      kRequestPayloadStream,
+      kLogController,
+      kTimeoutTimer,
+      kReplyIsRunningOnErrorHook
     } = require_symbols2();
+    var { discardPayload } = require_discard_payload();
     function Hooks() {
       this.onRequest = [];
       this.preParsing = [];
@@ -7154,7 +7182,7 @@ var require_hooks = __commonJS({
       let c = 0;
       next();
       function next(err) {
-        err && server.log.error(err);
+        err && server[kLogController].onListenHookError(server.log, server, err);
         if (i === hooksLen) {
           while (c < server[kChildren].length) {
             const child = server[kChildren][c++];
@@ -7226,7 +7254,15 @@ var require_hooks = __commonJS({
     var onRequestHookRunner = hookRunnerGenerator(hookIterator);
     function onSendHookRunner(functions, request2, reply, payload, cb) {
       let i = 0;
+      const timer = request2[kTimeoutTimer];
+      if (timer === null) {
+        reply[kReplyIsRunningOnErrorHook] = true;
+      }
       function next(err, newPayload) {
+        if (request2[kTimeoutTimer] !== timer || timer === null && (reply.sent === true || reply.raw.headersSent === true)) {
+          discardPayload(newPayload !== void 0 ? newPayload : payload);
+          return;
+        }
         if (err) {
           cb(err, request2, reply, payload);
           return;
@@ -7260,7 +7296,7 @@ var require_hooks = __commonJS({
         if (!err) {
           err = new FST_ERR_SEND_UNDEFINED_ERR();
         }
-        cb(err, request2, reply, payload);
+        next(err);
       }
       next();
     }
@@ -7408,7 +7444,7 @@ var require_server = __commonJS({
     var http22 = require("node:http2");
     var dns3 = require("node:dns");
     var os3 = require("node:os");
-    var { kState, kOptions, kServerBindings, kHttp2ServerSessions } = require_symbols2();
+    var { kState, kOptions, kServerBindings, kHttp2ServerSessions, kLogController } = require_symbols2();
     var { FSTWRN003 } = require_warnings();
     var { onListenHookRunner } = require_hooks();
     var {
@@ -7669,7 +7705,13 @@ var require_server = __commonJS({
     }
     function getAddresses(address) {
       if (address.address === "0.0.0.0") {
-        return Object.values(os3.networkInterfaces()).flatMap((iface) => {
+        let interfaces;
+        try {
+          interfaces = os3.networkInterfaces();
+        } catch {
+          return [address.address];
+        }
+        return Object.values(interfaces).flatMap((iface) => {
           return iface.filter((iface2) => iface2.family === "IPv4");
         }).sort((iface) => {
           return iface.internal ? -1 : 1;
@@ -7693,7 +7735,7 @@ var require_server = __commonJS({
         addresses = [server.address()];
       }
       for (const address of addresses) {
-        this.log.info(listenTextResolver(address));
+        this[kLogController].serverListening(this.log, this, address, listenTextResolver);
       }
       return addresses[0];
     }
@@ -7752,13 +7794,18 @@ var require_wrap_thenable = __commonJS({
     "use strict";
     var {
       kReplyIsError,
-      kReplyHijacked
+      kReplyHijacked,
+      kTimeoutTimer,
+      kLogController
     } = require_symbols2();
     var { setErrorStatusCode } = require_error_status();
+    var { FST_ERR_REP_ALREADY_SENT } = require_errors2();
+    var { discardPayload } = require_discard_payload();
     var diagnostics = require("node:diagnostics_channel");
     var channels = diagnostics.tracingChannel("fastify.request.handler");
     function wrapThenable(thenable, reply, store) {
       if (store) store.async = true;
+      const timer = reply.request[kTimeoutTimer];
       thenable.then(function(payload) {
         if (reply[kReplyHijacked] === true) {
           return;
@@ -7767,6 +7814,14 @@ var require_wrap_thenable = __commonJS({
           channels.asyncStart.publish(store);
         }
         try {
+          if (reply.request[kTimeoutTimer] !== timer) {
+            if (payload !== void 0) {
+              discardPayload(payload);
+              const err = new FST_ERR_REP_ALREADY_SENT(reply.request.url, reply.request.method);
+              reply.server[kLogController].replyAlreadySent(err, reply.request, reply);
+            }
+            return;
+          }
           if (payload !== void 0 || //
           reply.sent === false && //
           reply.raw.headersSent === false && reply.request.raw.aborted === false && reply.request.socket && !reply.request.socket.destroyed) {
@@ -7790,8 +7845,8 @@ var require_wrap_thenable = __commonJS({
           channels.asyncStart.publish(store);
         }
         try {
-          if (reply.sent === true) {
-            reply.log.error({ err }, "Promise errored, but reply.sent = true was set");
+          if (reply.sent === true || reply.request[kTimeoutTimer] !== timer) {
+            reply.server[kLogController].promiseRejectedAfterSent(err, reply.request, reply);
             return;
           }
           reply[kReplyIsError] = true;
@@ -8039,6 +8094,8 @@ var require_validation = __commonJS({
           const externalRef = findExternalHeaderRef(headers);
           if (externalRef !== void 0) {
             FSTSEC002(method, url2, externalRef);
+          } else if (headersSchemaLowerCase.$id !== void 0) {
+            delete headersSchemaLowerCase.$id;
           }
           const propertyNamesRef = findPropertyNamesRef(headers);
           if (propertyNamesRef !== void 0) {
@@ -8222,7 +8279,7 @@ var require_content_type = __commonJS({
   "../../node_modules/fastify/lib/content-type.js"(exports2, module2) {
     "use strict";
     var { FifoMap: Fifo } = require_toad_cache();
-    var keyValuePairsReg = /(?:^|;)\s*([\w!#$%&'*+.^`|~-]+)=("(?:[\t\u0020\u0021\u0023-\u005b\u005d-\u007e\u0080-\u00ff]|\\[\t\u0020-\u00ff])*"|[\w!#$%&'*+.^`|~-]+)/gu;
+    var keyValuePairsReg = /[ \t]*(?:([\w!#$%&'*+.^`|~-]+)=("(?:[\t\u0020\u0021\u0023-\u005b\u005d-\u007e\u0080-\u00ff]|\\[\t\u0020-\u00ff])*"|[\w!#$%&'*+.^`|~-]+)[ \t]*)?(?:;|$)/yu;
     var quotedPairReg = /\\([\t\u0020-\u00ff])/gu;
     var typeNameReg = /^[\w!#$%&'*+.^`|~-]+$/;
     var subtypeNameReg = /^[\w!#$%&'*+.^`|~-]+\s*$/;
@@ -8286,12 +8343,17 @@ var require_content_type = __commonJS({
         if (typeNameReg.test(type) === false || subtypeNameReg.test(subtype) === false) {
           return;
         }
-        this.#type = type;
-        this.#subtype = subtype;
-        this.#valid = true;
-        this.#empty = false;
-        let matches = keyValuePairsReg.exec(paramsList);
-        while (matches) {
+        const length = paramsList.length;
+        keyValuePairsReg.lastIndex = 0;
+        while (keyValuePairsReg.lastIndex < length) {
+          const matches = keyValuePairsReg.exec(paramsList);
+          if (matches === null) {
+            this.#parameters.clear();
+            return;
+          }
+          if (matches[1] === void 0) {
+            continue;
+          }
           const key = matches[1].toLowerCase();
           let value = matches[2];
           if (value.charCodeAt(0) === 34) {
@@ -8301,8 +8363,11 @@ var require_content_type = __commonJS({
             }
           }
           this.#parameters.set(key, value);
-          matches = keyValuePairsReg.exec(paramsList);
         }
+        this.#type = type;
+        this.#subtype = subtype;
+        this.#valid = true;
+        this.#empty = false;
       }
       get [Symbol.toStringTag]() {
         return "ContentType";
@@ -8532,7 +8597,7 @@ var require_config_validator = __commonJS({
     "use strict";
     module2.exports = validate10;
     module2.exports.default = validate10;
-    var schema11 = { "type": "object", "additionalProperties": false, "properties": { "connectionTimeout": { "type": "integer", "default": 0 }, "keepAliveTimeout": { "type": "integer", "default": 72e3 }, "forceCloseConnections": { "oneOf": [{ "type": "string", "pattern": "idle" }, { "type": "boolean" }] }, "maxRequestsPerSocket": { "type": "integer", "default": 0, "nullable": true }, "requestTimeout": { "type": "integer", "default": 0 }, "handlerTimeout": { "type": "integer", "default": 0 }, "bodyLimit": { "type": "integer", "default": 1048576 }, "caseSensitive": { "type": "boolean", "default": true }, "allowUnsafeRegex": { "type": "boolean", "default": false }, "http2": { "type": "boolean" }, "https": { "if": { "not": { "oneOf": [{ "type": "boolean" }, { "type": "null" }, { "type": "object", "additionalProperties": false, "required": ["allowHTTP1"], "properties": { "allowHTTP1": { "type": "boolean" } } }] } }, "then": { "setDefaultValue": true } }, "ignoreTrailingSlash": { "type": "boolean", "default": false }, "ignoreDuplicateSlashes": { "type": "boolean", "default": false }, "disableRequestLogging": { "default": false }, "maxParamLength": { "type": "integer", "default": 100 }, "onProtoPoisoning": { "type": "string", "default": "error" }, "onConstructorPoisoning": { "type": "string", "default": "error" }, "pluginTimeout": { "type": "integer", "default": 1e4 }, "requestIdHeader": { "anyOf": [{ "type": "boolean" }, { "type": "string" }], "default": false }, "requestIdLogLabel": { "type": "string", "default": "reqId" }, "http2SessionTimeout": { "type": "integer", "default": 72e3 }, "exposeHeadRoutes": { "type": "boolean", "default": true }, "useSemicolonDelimiter": { "type": "boolean", "default": false }, "routerOptions": { "type": "object", "additionalProperties": true, "properties": { "compile": { "type": "boolean", "default": false }, "ignoreTrailingSlash": { "type": "boolean", "default": false }, "ignoreDuplicateSlashes": { "type": "boolean", "default": false }, "maxParamLength": { "type": "integer", "default": 100 }, "allowUnsafeRegex": { "type": "boolean", "default": false }, "useSemicolonDelimiter": { "type": "boolean", "default": false } } }, "constraints": { "type": "object", "additionalProperties": { "type": "object", "required": ["name", "storage", "validate", "deriveConstraint"], "additionalProperties": true, "properties": { "name": { "type": "string" }, "storage": {}, "validate": {}, "deriveConstraint": {} } } } } };
+    var schema11 = { "type": "object", "additionalProperties": false, "properties": { "connectionTimeout": { "type": "integer", "default": 0 }, "keepAliveTimeout": { "type": "integer", "default": 72e3 }, "forceCloseConnections": { "oneOf": [{ "type": "string", "pattern": "idle" }, { "type": "boolean" }] }, "maxRequestsPerSocket": { "type": "integer", "default": 0, "nullable": true }, "requestTimeout": { "type": "integer", "default": 0 }, "handlerTimeout": { "type": "integer", "maximum": 2147483647, "default": 0 }, "bodyLimit": { "type": "integer", "default": 1048576 }, "caseSensitive": { "type": "boolean", "default": true }, "allowUnsafeRegex": { "type": "boolean", "default": false }, "http2": { "type": "boolean" }, "https": { "if": { "not": { "oneOf": [{ "type": "boolean" }, { "type": "null" }, { "type": "object", "additionalProperties": false, "required": ["allowHTTP1"], "properties": { "allowHTTP1": { "type": "boolean" } } }] } }, "then": { "setDefaultValue": true } }, "ignoreTrailingSlash": { "type": "boolean", "default": false }, "ignoreDuplicateSlashes": { "type": "boolean", "default": false }, "disableRequestLogging": { "default": false }, "maxParamLength": { "type": "integer", "default": 100 }, "onProtoPoisoning": { "type": "string", "default": "error" }, "onConstructorPoisoning": { "type": "string", "default": "error" }, "pluginTimeout": { "type": "integer", "default": 1e4 }, "requestIdHeader": { "anyOf": [{ "type": "boolean" }, { "type": "string" }], "default": false }, "requestIdLogLabel": { "type": "string", "default": "reqId" }, "http2SessionTimeout": { "type": "integer", "default": 72e3 }, "exposeHeadRoutes": { "type": "boolean", "default": true }, "useSemicolonDelimiter": { "type": "boolean", "default": false }, "routerOptions": { "type": "object", "additionalProperties": true, "properties": { "caseSensitive": { "type": "boolean" }, "compile": { "type": "boolean", "default": false }, "ignoreTrailingSlash": { "type": "boolean", "default": false }, "ignoreDuplicateSlashes": { "type": "boolean", "default": false }, "maxParamLength": { "type": "integer", "default": 100 }, "allowUnsafeRegex": { "type": "boolean", "default": false }, "useSemicolonDelimiter": { "type": "boolean", "default": false } } }, "constraints": { "type": "object", "additionalProperties": { "type": "object", "required": ["name", "storage", "validate", "deriveConstraint"], "additionalProperties": true, "properties": { "name": { "type": "string" }, "storage": {}, "validate": {}, "deriveConstraint": {} } } } } };
     var func2 = Object.prototype.hasOwnProperty;
     var pattern0 = new RegExp("idle", "u");
     function validate10(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -8824,6 +8889,14 @@ var require_config_validator = __commonJS({
                           data5 = coerced6;
                           if (data !== void 0) {
                             data["handlerTimeout"] = coerced6;
+                          }
+                        }
+                      }
+                      if (errors2 === _errs17) {
+                        if (typeof data5 == "number" && isFinite(data5)) {
+                          if (data5 > 2147483647 || isNaN(data5)) {
+                            validate10.errors = [{ instancePath: instancePath + "/handlerTimeout", schemaPath: "#/properties/handlerTimeout/maximum", keyword: "maximum", params: { comparison: "<=", limit: 2147483647 }, message: "must be <= 2147483647" }];
+                            return false;
                           }
                         }
                       }
@@ -9471,30 +9544,34 @@ var require_config_validator = __commonJS({
                                                               if (data23.useSemicolonDelimiter === void 0) {
                                                                 data23.useSemicolonDelimiter = false;
                                                               }
-                                                              let data24 = data23.compile;
-                                                              const _errs72 = errors2;
-                                                              if (typeof data24 !== "boolean") {
-                                                                let coerced26 = void 0;
-                                                                if (!(coerced26 !== void 0)) {
-                                                                  if (data24 === "false" || data24 === 0 || data24 === null) {
-                                                                    coerced26 = false;
-                                                                  } else if (data24 === "true" || data24 === 1) {
-                                                                    coerced26 = true;
-                                                                  } else {
-                                                                    validate10.errors = [{ instancePath: instancePath + "/routerOptions/compile", schemaPath: "#/properties/routerOptions/properties/compile/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
-                                                                    return false;
+                                                              if (data23.caseSensitive !== void 0) {
+                                                                let data24 = data23.caseSensitive;
+                                                                const _errs72 = errors2;
+                                                                if (typeof data24 !== "boolean") {
+                                                                  let coerced26 = void 0;
+                                                                  if (!(coerced26 !== void 0)) {
+                                                                    if (data24 === "false" || data24 === 0 || data24 === null) {
+                                                                      coerced26 = false;
+                                                                    } else if (data24 === "true" || data24 === 1) {
+                                                                      coerced26 = true;
+                                                                    } else {
+                                                                      validate10.errors = [{ instancePath: instancePath + "/routerOptions/caseSensitive", schemaPath: "#/properties/routerOptions/properties/caseSensitive/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                      return false;
+                                                                    }
+                                                                  }
+                                                                  if (coerced26 !== void 0) {
+                                                                    data24 = coerced26;
+                                                                    if (data23 !== void 0) {
+                                                                      data23["caseSensitive"] = coerced26;
+                                                                    }
                                                                   }
                                                                 }
-                                                                if (coerced26 !== void 0) {
-                                                                  data24 = coerced26;
-                                                                  if (data23 !== void 0) {
-                                                                    data23["compile"] = coerced26;
-                                                                  }
-                                                                }
+                                                                var valid7 = _errs72 === errors2;
+                                                              } else {
+                                                                var valid7 = true;
                                                               }
-                                                              var valid7 = _errs72 === errors2;
                                                               if (valid7) {
-                                                                let data25 = data23.ignoreTrailingSlash;
+                                                                let data25 = data23.compile;
                                                                 const _errs74 = errors2;
                                                                 if (typeof data25 !== "boolean") {
                                                                   let coerced27 = void 0;
@@ -9504,20 +9581,20 @@ var require_config_validator = __commonJS({
                                                                     } else if (data25 === "true" || data25 === 1) {
                                                                       coerced27 = true;
                                                                     } else {
-                                                                      validate10.errors = [{ instancePath: instancePath + "/routerOptions/ignoreTrailingSlash", schemaPath: "#/properties/routerOptions/properties/ignoreTrailingSlash/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                      validate10.errors = [{ instancePath: instancePath + "/routerOptions/compile", schemaPath: "#/properties/routerOptions/properties/compile/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                                       return false;
                                                                     }
                                                                   }
                                                                   if (coerced27 !== void 0) {
                                                                     data25 = coerced27;
                                                                     if (data23 !== void 0) {
-                                                                      data23["ignoreTrailingSlash"] = coerced27;
+                                                                      data23["compile"] = coerced27;
                                                                     }
                                                                   }
                                                                 }
                                                                 var valid7 = _errs74 === errors2;
                                                                 if (valid7) {
-                                                                  let data26 = data23.ignoreDuplicateSlashes;
+                                                                  let data26 = data23.ignoreTrailingSlash;
                                                                   const _errs76 = errors2;
                                                                   if (typeof data26 !== "boolean") {
                                                                     let coerced28 = void 0;
@@ -9527,65 +9604,65 @@ var require_config_validator = __commonJS({
                                                                       } else if (data26 === "true" || data26 === 1) {
                                                                         coerced28 = true;
                                                                       } else {
-                                                                        validate10.errors = [{ instancePath: instancePath + "/routerOptions/ignoreDuplicateSlashes", schemaPath: "#/properties/routerOptions/properties/ignoreDuplicateSlashes/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                        validate10.errors = [{ instancePath: instancePath + "/routerOptions/ignoreTrailingSlash", schemaPath: "#/properties/routerOptions/properties/ignoreTrailingSlash/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                                         return false;
                                                                       }
                                                                     }
                                                                     if (coerced28 !== void 0) {
                                                                       data26 = coerced28;
                                                                       if (data23 !== void 0) {
-                                                                        data23["ignoreDuplicateSlashes"] = coerced28;
+                                                                        data23["ignoreTrailingSlash"] = coerced28;
                                                                       }
                                                                     }
                                                                   }
                                                                   var valid7 = _errs76 === errors2;
                                                                   if (valid7) {
-                                                                    let data27 = data23.maxParamLength;
+                                                                    let data27 = data23.ignoreDuplicateSlashes;
                                                                     const _errs78 = errors2;
-                                                                    if (!(typeof data27 == "number" && (!(data27 % 1) && !isNaN(data27)) && isFinite(data27))) {
-                                                                      let dataType29 = typeof data27;
+                                                                    if (typeof data27 !== "boolean") {
                                                                       let coerced29 = void 0;
                                                                       if (!(coerced29 !== void 0)) {
-                                                                        if (dataType29 === "boolean" || data27 === null || dataType29 === "string" && data27 && data27 == +data27 && !(data27 % 1)) {
-                                                                          coerced29 = +data27;
+                                                                        if (data27 === "false" || data27 === 0 || data27 === null) {
+                                                                          coerced29 = false;
+                                                                        } else if (data27 === "true" || data27 === 1) {
+                                                                          coerced29 = true;
                                                                         } else {
-                                                                          validate10.errors = [{ instancePath: instancePath + "/routerOptions/maxParamLength", schemaPath: "#/properties/routerOptions/properties/maxParamLength/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                          validate10.errors = [{ instancePath: instancePath + "/routerOptions/ignoreDuplicateSlashes", schemaPath: "#/properties/routerOptions/properties/ignoreDuplicateSlashes/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                                           return false;
                                                                         }
                                                                       }
                                                                       if (coerced29 !== void 0) {
                                                                         data27 = coerced29;
                                                                         if (data23 !== void 0) {
-                                                                          data23["maxParamLength"] = coerced29;
+                                                                          data23["ignoreDuplicateSlashes"] = coerced29;
                                                                         }
                                                                       }
                                                                     }
                                                                     var valid7 = _errs78 === errors2;
                                                                     if (valid7) {
-                                                                      let data28 = data23.allowUnsafeRegex;
+                                                                      let data28 = data23.maxParamLength;
                                                                       const _errs80 = errors2;
-                                                                      if (typeof data28 !== "boolean") {
+                                                                      if (!(typeof data28 == "number" && (!(data28 % 1) && !isNaN(data28)) && isFinite(data28))) {
+                                                                        let dataType30 = typeof data28;
                                                                         let coerced30 = void 0;
                                                                         if (!(coerced30 !== void 0)) {
-                                                                          if (data28 === "false" || data28 === 0 || data28 === null) {
-                                                                            coerced30 = false;
-                                                                          } else if (data28 === "true" || data28 === 1) {
-                                                                            coerced30 = true;
+                                                                          if (dataType30 === "boolean" || data28 === null || dataType30 === "string" && data28 && data28 == +data28 && !(data28 % 1)) {
+                                                                            coerced30 = +data28;
                                                                           } else {
-                                                                            validate10.errors = [{ instancePath: instancePath + "/routerOptions/allowUnsafeRegex", schemaPath: "#/properties/routerOptions/properties/allowUnsafeRegex/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                            validate10.errors = [{ instancePath: instancePath + "/routerOptions/maxParamLength", schemaPath: "#/properties/routerOptions/properties/maxParamLength/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                             return false;
                                                                           }
                                                                         }
                                                                         if (coerced30 !== void 0) {
                                                                           data28 = coerced30;
                                                                           if (data23 !== void 0) {
-                                                                            data23["allowUnsafeRegex"] = coerced30;
+                                                                            data23["maxParamLength"] = coerced30;
                                                                           }
                                                                         }
                                                                       }
                                                                       var valid7 = _errs80 === errors2;
                                                                       if (valid7) {
-                                                                        let data29 = data23.useSemicolonDelimiter;
+                                                                        let data29 = data23.allowUnsafeRegex;
                                                                         const _errs82 = errors2;
                                                                         if (typeof data29 !== "boolean") {
                                                                           let coerced31 = void 0;
@@ -9595,18 +9672,42 @@ var require_config_validator = __commonJS({
                                                                             } else if (data29 === "true" || data29 === 1) {
                                                                               coerced31 = true;
                                                                             } else {
-                                                                              validate10.errors = [{ instancePath: instancePath + "/routerOptions/useSemicolonDelimiter", schemaPath: "#/properties/routerOptions/properties/useSemicolonDelimiter/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                              validate10.errors = [{ instancePath: instancePath + "/routerOptions/allowUnsafeRegex", schemaPath: "#/properties/routerOptions/properties/allowUnsafeRegex/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
                                                                               return false;
                                                                             }
                                                                           }
                                                                           if (coerced31 !== void 0) {
                                                                             data29 = coerced31;
                                                                             if (data23 !== void 0) {
-                                                                              data23["useSemicolonDelimiter"] = coerced31;
+                                                                              data23["allowUnsafeRegex"] = coerced31;
                                                                             }
                                                                           }
                                                                         }
                                                                         var valid7 = _errs82 === errors2;
+                                                                        if (valid7) {
+                                                                          let data30 = data23.useSemicolonDelimiter;
+                                                                          const _errs84 = errors2;
+                                                                          if (typeof data30 !== "boolean") {
+                                                                            let coerced32 = void 0;
+                                                                            if (!(coerced32 !== void 0)) {
+                                                                              if (data30 === "false" || data30 === 0 || data30 === null) {
+                                                                                coerced32 = false;
+                                                                              } else if (data30 === "true" || data30 === 1) {
+                                                                                coerced32 = true;
+                                                                              } else {
+                                                                                validate10.errors = [{ instancePath: instancePath + "/routerOptions/useSemicolonDelimiter", schemaPath: "#/properties/routerOptions/properties/useSemicolonDelimiter/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                                                                                return false;
+                                                                              }
+                                                                            }
+                                                                            if (coerced32 !== void 0) {
+                                                                              data30 = coerced32;
+                                                                              if (data23 !== void 0) {
+                                                                                data23["useSemicolonDelimiter"] = coerced32;
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                          var valid7 = _errs84 === errors2;
+                                                                        }
                                                                       }
                                                                     }
                                                                   }
@@ -9623,39 +9724,39 @@ var require_config_validator = __commonJS({
                                                         }
                                                         if (valid0) {
                                                           if (data.constraints !== void 0) {
-                                                            let data30 = data.constraints;
-                                                            const _errs84 = errors2;
-                                                            if (errors2 === _errs84) {
-                                                              if (data30 && typeof data30 == "object" && !Array.isArray(data30)) {
-                                                                for (const key2 in data30) {
-                                                                  let data31 = data30[key2];
-                                                                  const _errs87 = errors2;
-                                                                  if (errors2 === _errs87) {
-                                                                    if (data31 && typeof data31 == "object" && !Array.isArray(data31)) {
+                                                            let data31 = data.constraints;
+                                                            const _errs86 = errors2;
+                                                            if (errors2 === _errs86) {
+                                                              if (data31 && typeof data31 == "object" && !Array.isArray(data31)) {
+                                                                for (const key2 in data31) {
+                                                                  let data32 = data31[key2];
+                                                                  const _errs89 = errors2;
+                                                                  if (errors2 === _errs89) {
+                                                                    if (data32 && typeof data32 == "object" && !Array.isArray(data32)) {
                                                                       let missing1;
-                                                                      if (data31.name === void 0 && (missing1 = "name") || data31.storage === void 0 && (missing1 = "storage") || data31.validate === void 0 && (missing1 = "validate") || data31.deriveConstraint === void 0 && (missing1 = "deriveConstraint")) {
+                                                                      if (data32.name === void 0 && (missing1 = "name") || data32.storage === void 0 && (missing1 = "storage") || data32.validate === void 0 && (missing1 = "validate") || data32.deriveConstraint === void 0 && (missing1 = "deriveConstraint")) {
                                                                         validate10.errors = [{ instancePath: instancePath + "/constraints/" + key2.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/constraints/additionalProperties/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
                                                                         return false;
                                                                       } else {
-                                                                        if (data31.name !== void 0) {
-                                                                          let data32 = data31.name;
-                                                                          if (typeof data32 !== "string") {
-                                                                            let dataType32 = typeof data32;
-                                                                            let coerced32 = void 0;
-                                                                            if (!(coerced32 !== void 0)) {
-                                                                              if (dataType32 == "number" || dataType32 == "boolean") {
-                                                                                coerced32 = "" + data32;
-                                                                              } else if (data32 === null) {
-                                                                                coerced32 = "";
+                                                                        if (data32.name !== void 0) {
+                                                                          let data33 = data32.name;
+                                                                          if (typeof data33 !== "string") {
+                                                                            let dataType33 = typeof data33;
+                                                                            let coerced33 = void 0;
+                                                                            if (!(coerced33 !== void 0)) {
+                                                                              if (dataType33 == "number" || dataType33 == "boolean") {
+                                                                                coerced33 = "" + data33;
+                                                                              } else if (data33 === null) {
+                                                                                coerced33 = "";
                                                                               } else {
                                                                                 validate10.errors = [{ instancePath: instancePath + "/constraints/" + key2.replace(/~/g, "~0").replace(/\//g, "~1") + "/name", schemaPath: "#/properties/constraints/additionalProperties/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                                 return false;
                                                                               }
                                                                             }
-                                                                            if (coerced32 !== void 0) {
-                                                                              data32 = coerced32;
-                                                                              if (data31 !== void 0) {
-                                                                                data31["name"] = coerced32;
+                                                                            if (coerced33 !== void 0) {
+                                                                              data33 = coerced33;
+                                                                              if (data32 !== void 0) {
+                                                                                data32["name"] = coerced33;
                                                                               }
                                                                             }
                                                                           }
@@ -9666,7 +9767,7 @@ var require_config_validator = __commonJS({
                                                                       return false;
                                                                     }
                                                                   }
-                                                                  var valid8 = _errs87 === errors2;
+                                                                  var valid8 = _errs89 === errors2;
                                                                   if (!valid8) {
                                                                     break;
                                                                   }
@@ -9676,7 +9777,7 @@ var require_config_validator = __commonJS({
                                                                 return false;
                                                               }
                                                             }
-                                                            var valid0 = _errs84 === errors2;
+                                                            var valid0 = _errs86 === errors2;
                                                           } else {
                                                             var valid0 = true;
                                                           }
@@ -10093,6 +10194,183 @@ var require_log_controller = __commonJS({
        */
       serviceUnavailable(logger, server) {
         logger.info({ res: { statusCode: 503 } }, "request aborted - refusing to accept new requests as server is closing");
+      }
+      /**
+       * Logs an error thrown by an `onRequestAbort` hook.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The error thrown by the hook.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      onRequestAbortError(error63, request2, reply, metadata) {
+        reply.log.error({ err: error63 }, "onRequestAborted hook failed");
+      }
+      /**
+       * Logs a warning when `reply.send()` is called on a reply already sent.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         A `FST_ERR_REP_ALREADY_SENT` error.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      replyAlreadySent(error63, request2, reply, metadata) {
+        reply.log.warn({ err: error63 });
+      }
+      /**
+       * Logs a warning when `writeHead` fails because headers were already sent,
+       * usually caused by a missing `return reply` in an async handler.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The `ERR_HTTP_HEADERS_SENT` error thrown by writeHead.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      // eslint-disable-next-line n/handle-callback-err -- the default line does not include the error
+      headersAlreadySent(error63, request2, reply, metadata) {
+        reply.log.warn(`Reply was already sent, did you forget to "return reply" in the "${request2.raw.url}" (${request2.raw.method}) route?`);
+      }
+      /**
+       * Logs a warning when the response stream errors while awaiting `reply.then()`
+       * and no rejection callback was provided.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The response stream error.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      // eslint-disable-next-line n/handle-callback-err -- the default line does not include the error
+      replyThenRejection(error63, request2, reply, metadata) {
+        reply.log.warn("unhandled rejection on reply.then");
+      }
+      /**
+       * Logs a warning when a stream payload is sent after `res.writeHead()`
+       * was already called, so Fastify can no longer set the reply headers.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      streamHeadersAlreadySent(request2, reply, metadata) {
+        reply.log.warn("response will send, but you shouldn't use res.writeHead in stream mode");
+      }
+      /**
+       * Logs a warning when a stream payload has no `destroy`, `close` or `abort`
+       * method, so Fastify cannot release it after the response terminates.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      streamPayloadNotClosable(request2, reply, metadata) {
+        reply.log.warn("stream payload does not end properly");
+      }
+      /**
+       * Logs at `debug` level an error returned by a trailer function.
+       * The trailer is skipped; the response is not affected.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The error passed to the trailer callback.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} metadata     Extra contextual data.
+       * @param {string} metadata.trailerName The name of the failed trailer.
+       */
+      trailerError(error63, request2, reply, metadata) {
+        reply.log.debug(error63);
+      }
+      /**
+       * Logs a warning when `reply.callNotFound()` is called inside a 404 handler.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      notFoundInNotFoundHandler(request2, reply, metadata) {
+        reply.log.warn("Trying to send a NotFound error inside a 404 handler. Sending basic 404 response.");
+      }
+      /**
+       * Logs two warnings when the router fallback 404 handler is reached:
+       * a bug report request and the router tree.
+       * Always emitted (not gated by `disableRequestLogging`): this points to a
+       * Fastify bug and must stay visible.
+       *
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} metadata     Extra contextual data.
+       * @param {object} metadata.router The find-my-way router; `prettyPrint()` is called only when logged.
+       */
+      fourOhFourFallback(request2, reply, metadata) {
+        request2.log.warn("the default handler for 404 did not catch this, this is likely a fastify bug, please report it");
+        request2.log.warn(metadata.router.prettyPrint());
+      }
+      /**
+       * Logs an error when an async handler rejects after the reply was already sent.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The rejection reason.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      promiseRejectedAfterSent(error63, request2, reply, metadata) {
+        reply.log.error({ err: error63 }, "Promise errored, but reply.sent = true was set");
+      }
+      /**
+       * Logs an error emitted by a stream payload discarded by a HEAD route.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {Error} error         The stream error.
+       * @param {object} request      Fastify request object.
+       * @param {object} reply        Fastify reply object.
+       * @param {object} [metadata]   Extra contextual data (unused).
+       */
+      headStreamError(error63, request2, reply, metadata) {
+        reply.log.error({ err: error63 }, "Error on Stream found for HEAD route");
+      }
+      /**
+       * Logs an error thrown by an `onListen` hook.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {import('../fastify').FastifyBaseLogger} logger
+       * @param {import('../fastify').FastifyInstance} server  The instance whose hook failed.
+       * @param {Error} error         The error thrown by the hook.
+       */
+      onListenHookError(logger, server, error63) {
+        logger.error(error63);
+      }
+      /**
+       * Logs at `trace` level a client error handled by the default `clientErrorHandler`.
+       * Not called when a custom `clientErrorHandler` is set.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {import('../fastify').FastifyBaseLogger} logger
+       * @param {import('../fastify').FastifyInstance} server
+       * @param {Error} error         The `clientError` event error.
+       * @param {string} label        One of `timeout`, `header_overflow` or `error`.
+       */
+      clientError(logger, server, error63, label2) {
+        logger.trace({ err: error63 }, `client ${label2}`);
+      }
+      /**
+       * Logs at `info` level one address the server is listening on.
+       * Called once per address.
+       * Always emitted (not gated by `disableRequestLogging`).
+       *
+       * @param {import('../fastify').FastifyBaseLogger} logger
+       * @param {import('../fastify').FastifyInstance} server
+       * @param {string} address      The listening address (URL or unix socket path).
+       * @param {(address: string) => string} listenTextResolver The resolver from the `listen` options.
+       */
+      serverListening(logger, server, address, listenTextResolver) {
+        logger.info(listenTextResolver(address));
       }
     };
     module2.exports = { LogController };
@@ -15520,6 +15798,7 @@ var require_reply = __commonJS({
     var loggerUtils = require_logger_factory();
     var now = loggerUtils.now;
     var { handleError } = require_error_handler();
+    var { discardPayload } = require_discard_payload();
     var { getSchemaSerializer } = require_schemas();
     var CONTENT_TYPE = {
       JSON: "application/json; charset=utf-8",
@@ -15541,6 +15820,7 @@ var require_reply = __commonJS({
     } = require_errors2();
     var decorators = require_decorate();
     var ContentType = require_content_type();
+    var { FifoMap: Fifo } = require_toad_cache();
     var toString = Object.prototype.toString;
     var HTTP2_WRITE_CHUNK_SIZE = 64 * 1024;
     function Reply(res, request2, log) {
@@ -15626,10 +15906,18 @@ var require_reply = __commonJS({
     };
     Reply.prototype.send = function(payload) {
       if (this[kReplyIsRunningOnErrorHook]) {
+        if (this.request[kRequestSignal]?.signal.reason?.code === "FST_ERR_HANDLER_TIMEOUT") {
+          this[kReplyIsError] = false;
+          discardPayload(payload);
+          const err = new FST_ERR_REP_ALREADY_SENT(this.request.url, this.request.method);
+          this.server[kLogController].replyAlreadySent(err, this.request, this);
+          return this;
+        }
         throw new FST_ERR_SEND_INSIDE_ONERR();
       }
       if (this.sent === true) {
-        this.log.warn({ err: new FST_ERR_REP_ALREADY_SENT(this.request.url, this.request.method) });
+        const err = new FST_ERR_REP_ALREADY_SENT(this.request.url, this.request.method);
+        this.server[kLogController].replyAlreadySent(err, this.request, this);
         return this;
       }
       if (this[kReplyIsError] || payload instanceof Error) {
@@ -15737,6 +16025,14 @@ var require_reply = __commonJS({
       }
       return this;
     };
+    var RESPONSE_HOP_BY_HOP_HEADERS = /* @__PURE__ */ new Set([
+      "connection",
+      "keep-alive",
+      "proxy-connection",
+      "te",
+      "transfer-encoding",
+      "upgrade"
+    ]);
     var INVALID_TRAILERS = /* @__PURE__ */ new Set([
       "transfer-encoding",
       "content-length",
@@ -15790,15 +16086,20 @@ var require_reply = __commonJS({
           serialize2 = this[kRouteContext][kSchemaResponse]?.[schemaOrStatus];
         }
       } else if (typeof schemaOrStatus === "object") {
-        serialize2 = this[kRouteContext][kReplyCacheSerializeFns]?.get(schemaOrStatus);
+        serialize2 = this[kRouteContext][kReplyCacheSerializeFns]?.get(schemaOrStatus)?.first.value;
       }
       return serialize2;
     };
     Reply.prototype.compileSerializationSchema = function(schema2, httpStatus = null, contentType = null) {
       const { request: request2 } = this;
       const { method, url: url2 } = request2;
-      if (this[kRouteContext][kReplyCacheSerializeFns]?.has(schema2)) {
-        return this[kRouteContext][kReplyCacheSerializeFns].get(schema2);
+      const cacheKey = this[kRouteContext].serializerCompiler != null || this.server[kSchemaController].isCustomSerializerCompiler ? `${httpStatus}:${contentType}` : "";
+      let cachedFns = this[kRouteContext][kReplyCacheSerializeFns]?.get(schema2);
+      if (cachedFns != null) {
+        const cachedFn = cachedFns.get(cacheKey);
+        if (cachedFn != null) {
+          return cachedFn;
+        }
       }
       const serializerCompiler = this[kRouteContext].serializerCompiler || this.server[kSchemaController].serializerCompiler || // We compile the schemas if no custom serializerCompiler is provided
       // nor set
@@ -15813,7 +16114,12 @@ var require_reply = __commonJS({
       if (this[kRouteContext][kReplyCacheSerializeFns] == null) {
         this[kRouteContext][kReplyCacheSerializeFns] = /* @__PURE__ */ new WeakMap();
       }
-      this[kRouteContext][kReplyCacheSerializeFns].set(schema2, serializeFn);
+      cachedFns = this[kRouteContext][kReplyCacheSerializeFns].get(schema2);
+      if (cachedFns == null) {
+        cachedFns = new Fifo(100);
+        this[kRouteContext][kReplyCacheSerializeFns].set(schema2, cachedFns);
+      }
+      cachedFns.set(cacheKey, serializeFn);
       return serializeFn;
     };
     Reply.prototype.serializeInput = function(input2, schema2, httpStatus, contentType) {
@@ -15832,11 +16138,7 @@ var require_reply = __commonJS({
           throw new FST_ERR_MISSING_SERIALIZATION_FN(httpStatus);
         }
       } else {
-        if (this[kRouteContext][kReplyCacheSerializeFns]?.has(schema2)) {
-          serialize2 = this[kRouteContext][kReplyCacheSerializeFns].get(schema2);
-        } else {
-          serialize2 = this.compileSerializationSchema(schema2, httpStatus, contentType);
-        }
+        serialize2 = this.compileSerializationSchema(schema2, httpStatus, contentType);
       }
       return serialize2(input2);
     };
@@ -15879,9 +16181,9 @@ var require_reply = __commonJS({
           if (rejected) {
             rejected(err);
           } else {
-            this.log && this.log.warn("unhandled rejection on reply.then");
+            this.log && this.server[kLogController].replyThenRejection(err, this.request, this);
           }
-        } else {
+        } else if (this.sent) {
           fulfilled();
         }
       });
@@ -15958,7 +16260,7 @@ var require_reply = __commonJS({
         res.writeHead(statusCode, reply[kReplyHeaders]);
       } catch (err) {
         if (err.code === "ERR_HTTP_HEADERS_SENT") {
-          reply.log.warn(`Reply was already sent, did you forget to "return reply" in the "${reply.request.raw.url}" (${reply.request.raw.method}) route?`);
+          reply.server[kLogController].headersAlreadySent(err, reply.request, reply);
         }
         throw err;
       }
@@ -15988,7 +16290,11 @@ var require_reply = __commonJS({
           reply.code(payload.status);
         }
         if (typeof payload.headers === "object" && typeof payload.headers.forEach === "function") {
+          const contentEncoding = payload.body !== null && typeof payload.headers.get === "function" ? payload.headers.get("content-encoding") : null;
+          const dropContentLength = contentEncoding != null && contentEncoding.trim().toLowerCase() !== "identity";
           for (const [headerName, headerValue] of payload.headers) {
+            if (RESPONSE_HOP_BY_HOP_HEADERS.has(headerName)) continue;
+            if (dropContentLength && headerName === "content-length") continue;
             reply.header(headerName, headerValue);
           }
         }
@@ -16101,7 +16407,7 @@ var require_reply = __commonJS({
           res.setHeader(key, reply[kReplyHeaders][key]);
         }
       } else {
-        reply.log.warn("response will send, but you shouldn't use res.writeHead in stream mode");
+        reply.server[kLogController].streamHeadersAlreadySent(reply.request, reply);
       }
       function onRead(result) {
         if (result.done) {
@@ -16177,7 +16483,7 @@ var require_reply = __commonJS({
           } else if (typeof payload.abort === "function") {
             payload.abort();
           } else {
-            reply.log.warn("stream payload does not end properly");
+            reply.server[kLogController].streamPayloadNotClosable(reply.request, reply);
           }
         }
       });
@@ -16186,7 +16492,7 @@ var require_reply = __commonJS({
           res.setHeader(key, reply[kReplyHeaders][key]);
         }
       } else {
-        reply.log.warn("response will send, but you shouldn't use res.writeHead in stream mode");
+        reply.server[kLogController].streamHeadersAlreadySent(reply.request, reply);
       }
       if (reply[kReplyTrailers] !== null) {
         payload.pipe(res, { end: false });
@@ -16216,7 +16522,7 @@ var require_reply = __commonJS({
           if (cbAlreadyCalled) return;
           cbAlreadyCalled = true;
           handled++;
-          if (err) reply.log.debug(err);
+          if (err) reply.server[kLogController].trailerError(err, reply.request, reply, { trailerName });
           else trailers[trailerName] = value;
           process.nextTick(send);
         };
@@ -16310,7 +16616,7 @@ var require_reply = __commonJS({
     }
     function notFound2(reply) {
       if (reply[kRouteContext][kFourOhFourContext] === null) {
-        reply.log.warn("Trying to send a NotFound error inside a 404 handler. Sending basic 404 response.");
+        reply.server[kLogController].notFoundInNotFoundHandler(reply.request, reply);
         reply.code(404).send("404 Not Found");
         return;
       }
@@ -18115,6 +18421,8 @@ var require_content_type_parser = __commonJS({
         handler(request2, reply);
       }
     };
+    var RAW_BODY_MAX_CHUNKS = 256;
+    var RAW_BODY_MAX_AVG_CHUNK_SIZE = 16 * 1024;
     function rawBody(request2, reply, options, parser2, done) {
       const asString = parser2.asString === true;
       const limit = options.limit === null ? parser2.bodyLimit : options.limit;
@@ -18124,7 +18432,9 @@ var require_content_type_parser = __commonJS({
         return;
       }
       let receivedLength = 0;
+      const mergedChunks = [];
       const chunks = [];
+      let batchLength = 0;
       const payload = request2[kRequestPayloadStream] || request2.raw;
       payload.on("data", onData);
       payload.on("end", onEnd);
@@ -18144,6 +18454,15 @@ var require_content_type_parser = __commonJS({
           return;
         }
         chunks.push(chunk);
+        batchLength += chunk.length;
+        if (chunks.length >= RAW_BODY_MAX_CHUNKS && batchLength / chunks.length < RAW_BODY_MAX_AVG_CHUNK_SIZE) {
+          mergedChunks.push(Buffer.concat(chunks, batchLength));
+          chunks.length = 0;
+          batchLength = 0;
+        }
+      }
+      function collectChunks() {
+        return mergedChunks.length === 0 ? chunks : mergedChunks.concat(chunks);
       }
       function onEnd(err) {
         payload.removeListener("data", onData);
@@ -18162,9 +18481,15 @@ var require_content_type_parser = __commonJS({
         }
         let body;
         if (asString) {
-          body = chunks.length === 1 ? chunks[0].toString("utf8") : Buffer.concat(chunks, receivedLength).toString("utf8");
+          if (chunks.length === 1 && mergedChunks.length === 0) {
+            body = chunks[0].toString("utf8");
+          } else if (chunks.length === 0 && mergedChunks.length === 1) {
+            body = mergedChunks[0].toString("utf8");
+          } else {
+            body = Buffer.concat(collectChunks(), receivedLength).toString("utf8");
+          }
         } else {
-          body = Buffer.concat(chunks, receivedLength);
+          body = Buffer.concat(collectChunks(), receivedLength);
         }
         let result;
         try {
@@ -52638,6 +52963,7 @@ var require_find_my_way = __commonJS({
 var require_head_route = __commonJS({
   "../../node_modules/fastify/lib/head-route.js"(exports2, module2) {
     "use strict";
+    var { kLogController } = require_symbols2();
     function headRouteOnSendHandler(req, reply, payload, done) {
       if (payload === void 0) {
         reply.header("content-length", "0");
@@ -52646,7 +52972,7 @@ var require_head_route = __commonJS({
       }
       if (typeof payload.resume === "function") {
         payload.on("error", (err) => {
-          reply.log.error({ err }, "Error on Stream found for HEAD route");
+          reply.server[kLogController].headStreamError(err, req, reply);
         });
         payload.resume();
         done(null, null);
@@ -52654,7 +52980,7 @@ var require_head_route = __commonJS({
       }
       if (typeof payload.getReader === "function") {
         payload.cancel("Stream cancelled by HEAD route").catch((err) => {
-          reply.log.error({ err }, "Error on Stream found for HEAD route");
+          reply.server[kLogController].headStreamError(err, req, reply);
         });
         done(null, null);
         return;
@@ -52717,6 +53043,7 @@ var require_route = __commonJS({
       kOptions,
       kReplySerializerDefault,
       kReplyIsError,
+      kReplyIsRunningOnErrorHook,
       kRequestPayloadStream,
       kSchemaErrorFormatter,
       kErrorHandler,
@@ -52733,6 +53060,7 @@ var require_route = __commonJS({
     var { createChildLogger, defaultChildLoggerFactory } = require_logger_factory();
     var { getGenReqId } = require_req_id_gen_factory();
     var { FSTDEP022 } = require_warnings();
+    var MAX_TIMEOUT = 2147483647;
     var routerKeys = [
       "allowUnsafeRegex",
       "buildPrettyMeta",
@@ -52860,6 +53188,7 @@ var require_route = __commonJS({
       function route({ options: options2, isFastify }) {
         throwIfAlreadyStarted("Cannot add route!");
         const opts = { ...options2 };
+        opts.isGeneratedHeadRoute = isFastify === true;
         const path3 = opts.url || opts.path || "";
         if (!opts.handler) {
           throw new FST_ERR_ROUTE_MISSING_HANDLER(opts.method, path3);
@@ -52887,7 +53216,7 @@ var require_route = __commonJS({
         }
         const headOpts = shouldExposeHead && isGetRoute ? { ...options2 } : null;
         const prefix = this[kRoutePrefix];
-        if (path3 === "/" && prefix.length > 0 && opts.method !== "HEAD") {
+        if (path3 === "/" && prefix.length > 0 && !opts.isGeneratedHeadRoute) {
           switch (opts.prefixTrailingSlash) {
             case "slash":
               addNewRoute.call(this, { path: path3, isFastify });
@@ -53111,6 +53440,10 @@ var require_route = __commonJS({
               reply.raw.destroy(err);
               return;
             }
+            if (reply[kReplyIsRunningOnErrorHook] === true) {
+              return;
+            }
+            request2[kTimeoutTimer] = null;
             reply[kReplyIsError] = true;
             reply.send(err);
           }, handlerTimeout);
@@ -53157,7 +53490,7 @@ var require_route = __commonJS({
     }
     function handleOnRequestAbortHooksErrors(reply, err) {
       if (err) {
-        reply.log.error({ err }, "onRequestAborted hook failed");
+        reply.server[kLogController].onRequestAbortError(err, reply.request, reply);
       }
     }
     function handleTimeout() {
@@ -53192,7 +53525,7 @@ var require_route = __commonJS({
     }
     function validateHandlerTimeoutOption(handlerTimeout) {
       if (handlerTimeout === void 0) return;
-      if (!Number.isInteger(handlerTimeout) || handlerTimeout <= 0) {
+      if (!Number.isInteger(handlerTimeout) || handlerTimeout <= 0 || handlerTimeout > MAX_TIMEOUT) {
         throw new FST_ERR_ROUTE_HANDLER_TIMEOUT_OPTION_NOT_INT(handlerTimeout);
       }
     }
@@ -53217,7 +53550,15 @@ var require_route = __commonJS({
         handleRequest.call(request2.server, null, request2, reply);
       }
     }
-    function buildRouterOptions(options, defaultOptions3) {
+    var booleanRouterKeys = [
+      "allowUnsafeRegex",
+      "caseSensitive",
+      "compile",
+      "ignoreDuplicateSlashes",
+      "ignoreTrailingSlash",
+      "useSemicolonDelimiter"
+    ];
+    function buildRouterOptions(options, defaultOptions3, initialConfig) {
       const routerOptions = options.routerOptions == null ? /* @__PURE__ */ Object.create(null) : Object.assign(/* @__PURE__ */ Object.create(null), options.routerOptions);
       const usedDeprecatedOptions = routerKeys.filter((key) => Object.hasOwn(options, key));
       if (usedDeprecatedOptions.length > 0) {
@@ -53229,14 +53570,34 @@ var require_route = __commonJS({
         }
       }
       routerOptions.compile ??= defaultInitOptions.routerOptions.compile;
+      if (initialConfig !== void 0) {
+        for (const key of booleanRouterKeys) {
+          const value = options.routerOptions != null && Object.hasOwn(options.routerOptions, key) ? initialConfig.routerOptions?.[key] : initialConfig[key];
+          if (typeof value === "boolean") {
+            routerOptions[key] = value;
+          }
+        }
+      }
       return routerOptions;
+    }
+    function withDeprecatedRouterOptions(options) {
+      if (options.routerOptions == null) {
+        return options;
+      }
+      const routerOptions = Object.assign(/* @__PURE__ */ Object.create(null), options.routerOptions);
+      for (const key of routerKeys) {
+        if (!Object.hasOwn(routerOptions, key) && options[key] != null) {
+          routerOptions[key] = options[key];
+        }
+      }
+      return { ...options, routerOptions };
     }
     function removeTrackedSocket() {
       this.keepAliveConnections.delete(this.socket);
     }
     function noop() {
     }
-    module2.exports = { buildRouting, validateBodyLimitOption, buildRouterOptions };
+    module2.exports = { buildRouting, validateBodyLimitOption, buildRouterOptions, withDeprecatedRouterOptions };
   }
 });
 
@@ -53365,8 +53726,7 @@ var require_four_oh_four = __commonJS({
         const request2 = new Request(id, null, req, null, childLogger, fourOhFourContext);
         const reply = new Reply(res, request2, childLogger);
         fourOhFourContext.server[kLogController].incomingRequest(request2, reply);
-        request2.log.warn("the default handler for 404 did not catch this, this is likely a fastify bug, please report it");
-        request2.log.warn(router.prettyPrint());
+        fourOhFourContext.server[kLogController].fourOhFourFallback(request2, reply, { router });
         reply.code(404).send(new FST_ERR_NOT_FOUND());
       }
     }
@@ -55773,7 +56133,7 @@ var require_light_my_request = __commonJS({
 var require_fastify = __commonJS({
   "../../node_modules/fastify/fastify.js"(exports2, module2) {
     "use strict";
-    var VERSION = "5.12.8";
+    var VERSION = "5.12.9";
     var Avvio = require_avvio();
     var http2 = require("node:http");
     var diagnostics = require("node:diagnostics_channel");
@@ -55818,7 +56178,7 @@ var require_fastify = __commonJS({
     var { createChildLogger, defaultChildLoggerFactory, createLogger, createLogController, LogController } = require_logger_factory();
     var pluginUtils = require_plugin_utils();
     var { getGenReqId, reqIdGenFactory } = require_req_id_gen_factory();
-    var { buildRouting, validateBodyLimitOption, buildRouterOptions } = require_route();
+    var { buildRouting, validateBodyLimitOption, buildRouterOptions, withDeprecatedRouterOptions } = require_route();
     var build404 = require_four_oh_four();
     var getSecuredInitialConfig = require_initial_config_validation();
     var override = require_plugin_override();
@@ -56556,7 +56916,7 @@ var require_fastify = __commonJS({
       options.ajv = ajvOptions;
       options.clientErrorHandler = options.clientErrorHandler || defaultClientErrorHandler;
       options.allowErrorHandlerOverride = options.allowErrorHandlerOverride ?? defaultInitOptions.allowErrorHandlerOverride;
-      const initialConfig = getSecuredInitialConfig(options);
+      const initialConfig = getSecuredInitialConfig(withDeprecatedRouterOptions(options));
       options.exposeHeadRoutes = initialConfig.exposeHeadRoutes;
       options.http2SessionTimeout = initialConfig.http2SessionTimeout;
       options.routerOptions = buildRouterOptions(options, {
@@ -56569,7 +56929,7 @@ var require_fastify = __commonJS({
         allowUnsafeRegex: defaultInitOptions.allowUnsafeRegex,
         buildPrettyMeta: defaultBuildPrettyMeta,
         useSemicolonDelimiter: defaultInitOptions.useSemicolonDelimiter
-      });
+      }, initialConfig);
       return {
         options,
         genReqId,
@@ -56607,7 +56967,7 @@ var require_fastify = __commonJS({
         body = `{"error":"${errorStatus}","message":"Client Error","statusCode":400}`;
         errorLabel = "error";
       }
-      this.log.trace({ err }, `client ${errorLabel}`);
+      this[kLogController].clientError(this.log, this, err, errorLabel);
       if (socket.writable) {
         socket.write(`HTTP/1.1 ${errorCode} ${errorStatus}\r
 Content-Length: ${body.length}\r
@@ -130762,6 +131122,54 @@ var import_node_stream = require("node:stream");
 // ../../node_modules/nodemailer/dist/esm/fetch/cookies.js
 var import_node_net2 = __toESM(require("node:net"), 1);
 var SESSION_TIMEOUT = 1800;
+var DATE_DELIMITERS = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/;
+var TIME_TOKEN = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D|$)/;
+var DAY_OF_MONTH_TOKEN = /^(\d{1,2})(?:\D|$)/;
+var MONTH_TOKEN = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+var YEAR_TOKEN = /^(\d{2,4})(?:\D|$)/;
+var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function parseCookieDate(value) {
+  let time3 = null;
+  let dayOfMonth = null;
+  let month = null;
+  let year = null;
+  for (const token of value.split(DATE_DELIMITERS)) {
+    if (!token) {
+      continue;
+    }
+    let match;
+    if (!time3 && (match = TIME_TOKEN.exec(token))) {
+      time3 = [Number(match[1]), Number(match[2]), Number(match[3])];
+    } else if (dayOfMonth === null && (match = DAY_OF_MONTH_TOKEN.exec(token))) {
+      dayOfMonth = Number(match[1]);
+    } else if (month === null && (match = MONTH_TOKEN.exec(token))) {
+      month = MONTHS.indexOf(match[1].toLowerCase());
+    } else if (year === null && (match = YEAR_TOKEN.exec(token))) {
+      year = Number(match[1]);
+    }
+  }
+  if (month === null) {
+    const fallback = new Date(value);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  }
+  if (!time3 || dayOfMonth === null || year === null) {
+    return null;
+  }
+  if (year >= 70 && year <= 99) {
+    year += 1900;
+  } else if (year >= 0 && year <= 69) {
+    year += 2e3;
+  }
+  const [hours, minutes, seconds] = time3;
+  if (dayOfMonth < 1 || dayOfMonth > 31 || year < 1601 || hours > 23 || minutes > 59 || seconds > 59) {
+    return null;
+  }
+  const date5 = new Date(Date.UTC(year, month, dayOfMonth, hours, minutes, seconds));
+  if (date5.getUTCDate() !== dayOfMonth) {
+    return null;
+  }
+  return date5;
+}
 var Cookies = class {
   constructor(options) {
     this.options = options || {};
@@ -130860,14 +131268,18 @@ var Cookies = class {
       }
       switch (name2.toLowerCase()) {
         case "expires": {
-          const expires = new Date(value);
-          if (expires.toString() !== "Invalid Date" && !hasMaxAge) {
+          const expires = parseCookieDate(value);
+          if (expires && !hasMaxAge) {
             cookie2.expires = expires;
           }
           break;
         }
         case "path":
-          cookie2.path = value;
+          if (value.charAt(0) === "/") {
+            cookie2.path = value;
+          } else {
+            delete cookie2.path;
+          }
           break;
         case "domain":
           domain2 = value.toLowerCase();
@@ -130980,7 +131392,7 @@ var cookies_default = Cookies;
 
 // ../../node_modules/nodemailer/dist/esm/package-info.js
 var name = "nodemailer";
-var version2 = "10.6.3";
+var version2 = "10.6.6";
 var homepage = "https://nodemailer.com/";
 
 // ../../node_modules/nodemailer/dist/esm/fetch/index.js
@@ -131274,13 +131686,8 @@ function nmfetch(url2, options) {
         return fail(new Error("Unsupported protocol for URL " + redirectUrl), redirectUrl);
       }
       const crossOrigin = redirectParsed.protocol !== parsed.protocol || redirectParsed.hostname !== parsed.hostname || fetchPort(redirectParsed) !== fetchPort(parsed);
-      if (options.headers && crossOrigin) {
-        const sensitive = ["authorization", "cookie", "proxy-authorization"];
-        Object.keys(options.headers).forEach((key) => {
-          if (sensitive.includes(key.toLowerCase().trim())) {
-            delete options.headers[key];
-          }
-        });
+      if (crossOrigin) {
+        options.headers = {};
       }
       finished3 = true;
       clearDeadline();
@@ -131693,7 +132100,8 @@ var parseDataURI = (uri) => {
   let bufferData;
   try {
     if (encoding === "base64") {
-      bufferData = Buffer.from(data, "base64");
+      const base64Data = data.includes("%") ? data.replace(/%([0-9a-f]{2})/gi, (match, hex3) => String.fromCharCode(parseInt(hex3, 16))) : data;
+      bufferData = Buffer.from(base64Data, "base64");
     } else {
       try {
         bufferData = Buffer.from(decodeURIComponent(data));
@@ -139237,7 +139645,10 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
     this._pendingSend = false;
     this._connectCallback = false;
     this._onSocketData = (chunk) => this._onData(chunk);
-    this._onSocketError = (error63) => this._onError(error63, "ESOCKET", false, "CONN");
+    this._onSocketError = (error63) => {
+      this._drainResponseQueue();
+      this._onError(error63, "ESOCKET", false, "CONN");
+    };
     this._onSocketClose = () => this._onClose();
     this._onSocketEnd = () => this._onEnd();
     this._onSocketTimeout = () => this._onTimeout();
@@ -139797,12 +140208,29 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
       return;
     }
     const pendingSend = this._pendingSend;
-    const envelope = this._envelope;
     this._responseActions = [];
     this.close();
     if (pendingSend) {
-      pendingSend.callback(envelope && envelope.mailError || this._formatError("Server closed the connection", "ECONNECTION", str, "CONN"));
+      pendingSend.callback(this._pipelinedRefusal() || this._formatError("Server closed the connection", "ECONNECTION", str, "CONN"));
     }
+  }
+  /**
+   * The refusal a pipelined envelope already holds when the session ends before the reply to
+   * DATA decides the message: the refused sender, or every recipient refused once all the
+   * RCPT TO replies are in. It is the reason the message failed, the connection loss is not
+   *
+   * @returns The refusal, or null when the server has not refused the message
+   * @internal
+   */
+  _pipelinedRefusal() {
+    const envelope = this._envelope;
+    if (!envelope || !envelope.pipelined) {
+      return null;
+    }
+    if (!envelope.mailError && (this._recipientQueue.length || !envelope.rejected.length)) {
+      return null;
+    }
+    return this._envelopeError("");
   }
   /**
    * 'data' listener for data coming from the server
@@ -139878,10 +140306,11 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
       this.logger.error({ tnx: "smtp", err }, "%s", err.message);
     }
     const pendingSend = this._pendingSend;
-    this.emit("error", err);
+    const failure2 = pendingSend && this._pipelinedRefusal() || err;
+    this.emit("error", failure2);
     this.close();
     if (pendingSend) {
-      pendingSend.callback(err);
+      pendingSend.callback(failure2);
     }
   }
   /** @internal */
@@ -139920,6 +140349,7 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
    */
   _onClose() {
     let serverResponse = false;
+    this._drainResponseQueue();
     if (this._remainder && this._remainder.trim()) {
       this.lastServerResponse = serverResponse = decodeServerResponse(this._remainder.trim());
       if (this.options.debug || this.options.transactionLog) {
@@ -140051,6 +140481,17 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
     socketPlain.resume();
   }
   /**
+   * Handles the complete replies still queued when the socket closes. _processResponse() takes
+   * one reply per tick, so the 'close' that arrived together with the last replies can run
+   * first, and a pipelined send would lose the refusal those replies carry
+   * @internal
+   */
+  _drainResponseQueue() {
+    while (this._pendingSend && !this._destroyed && this._responseQueue.length && !isPartialResponse(this._responseQueue[0])) {
+      this._processResponse();
+    }
+  }
+  /**
    * Processes queued responses from the server
    * @internal
    */
@@ -140103,6 +140544,9 @@ var SMTPConnection = class extends import_node_events2.EventEmitter {
     }
     const socket = this._socket;
     if (socket.destroyed) {
+      if (this._pendingSend) {
+        return this._onError(new Error("Connection closed unexpectedly"), "ECONNECTION", false, "CONN");
+      }
       return this.close();
     }
     if (this.options.debug || this.options.transactionLog) {
@@ -141573,7 +142017,13 @@ var services = {
     "domains": [
       "bol.com.br"
     ],
-    "host": "smtp.bol.com.br",
+    "host": "smtps.bol.com.br",
+    "port": 587,
+    "requireTLS": true
+  },
+  "Bulko": {
+    "description": "Bulko SMTP relay",
+    "host": "smtp.bulko.io",
     "port": 587,
     "requireTLS": true
   },
@@ -142146,6 +142596,12 @@ var services = {
     "host": "smtp.sparkpostmail.com",
     "port": 587,
     "secure": false
+  },
+  "Teneo": {
+    "description": "Teneo (SMTP relay service)",
+    "host": "tlsrelay.teneo.be",
+    "port": 587,
+    "requireTLS": true
   },
   "Tipimail": {
     "description": "Tipimail (email delivery service)",
@@ -145043,7 +145499,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "261daa53264f5330deb26e6bf5a620ad660c1c56" : void 0;
+var sha = true ? "a06eb44944a630c75d615cdd0eec37183478e448" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
