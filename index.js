@@ -101005,14 +101005,33 @@ var crmCustomerSchema = external_exports.object({
   tags: external_exports.array(assignedTagSchema)
 });
 var crmCustomerPageSchema = cursorPage(crmCustomerSchema);
+var CRM_RANGE_MAX_ORDERS = 1e5;
+var CRM_RANGE_MAX_LTV_MXN_CENTS = 1e10;
+var endFits = (end, cap) => end === void 0 || Number.isInteger(end) && end >= 0 && end <= cap;
+var rangeHolds = (low, high, cap) => endFits(low, cap) && endFits(high, cap) && (low === void 0 || high === void 0 || low <= high);
+function judgeCrmRanges(ranges) {
+  if (!rangeHolds(ranges.minOrders, ranges.maxOrders, CRM_RANGE_MAX_ORDERS)) {
+    return "REFUSE_INVALID_ORDER_RANGE";
+  }
+  return rangeHolds(
+    ranges.minLtvMxnCents,
+    ranges.maxLtvMxnCents,
+    CRM_RANGE_MAX_LTV_MXN_CENTS
+  ) ? "APPLY_CRM_METRIC_RANGES" : "REFUSE_INVALID_LTV_RANGE";
+}
+var rangeEnd = (cap) => external_exports.coerce.number().int().min(0).max(cap).optional();
 var crmCustomerQuerySchema = external_exports.strictObject({
   ...cursorFields(100),
   tagSlug: external_exports.string().regex(CRM_TAG_SLUG_PATTERN).optional(),
   marketingOptIn: external_exports.enum(["true", "false"]).optional(),
   /** The start of the e-mail or the name (T2.1: a prefix, so the index still serves). */
   search: external_exports.string().trim().min(1).max(100).optional(),
-  ...searchFields
-});
+  ...searchFields,
+  minOrders: rangeEnd(CRM_RANGE_MAX_ORDERS),
+  maxOrders: rangeEnd(CRM_RANGE_MAX_ORDERS),
+  minLtvMxnCents: rangeEnd(CRM_RANGE_MAX_LTV_MXN_CENTS),
+  maxLtvMxnCents: rangeEnd(CRM_RANGE_MAX_LTV_MXN_CENTS)
+}).refine((query) => judgeCrmRanges(query) === "APPLY_CRM_METRIC_RANGES");
 var crmNoteSchema = external_exports.object({
   id: external_exports.number().int().positive(),
   body: external_exports.string(),
@@ -105294,6 +105313,16 @@ var en_default2 = {
         optInAll: "All",
         optInYes: "Opted in",
         optInNo: "Not opted in",
+        ordersLegend: "Paid orders",
+        ltvLegend: "Customer value (LTV, MXN)",
+        min: "Minimum",
+        max: "Maximum",
+        ordersHint: "A whole number from 0 to 100,000. Leave empty the end that does not limit.",
+        ordersExample: "3",
+        ltvHint: "Pesos, with or without cents, from 0 to 100,000,000. Leave empty the end that does not limit.",
+        ltvExample: "1500.50",
+        ordersInvalid: "Check the range of orders: whole numbers from 0 to 100,000, and the minimum cannot pass the maximum.",
+        ltvInvalid: "Check the range of value: pesos from 0 to 100,000,000, with up to two decimals, and the minimum cannot pass the maximum.",
         apply: "Filter",
         clear: "Clear"
       },
@@ -109367,6 +109396,16 @@ var es_MX_default = {
         optInAll: "Todos",
         optInYes: "Con consentimiento",
         optInNo: "Sin consentimiento",
+        ordersLegend: "Pedidos pagados",
+        ltvLegend: "Valor del cliente (LTV, MXN)",
+        min: "M\xEDnimo",
+        max: "M\xE1ximo",
+        ordersHint: "N\xFAmero entero de 0 a 100,000. Deja vac\xEDo el extremo que no limite.",
+        ordersExample: "3",
+        ltvHint: "Pesos, con o sin centavos, de 0 a 100,000,000. Deja vac\xEDo el extremo que no limite.",
+        ltvExample: "1500.50",
+        ordersInvalid: "Revisa el rango de pedidos: n\xFAmeros enteros de 0 a 100,000, y el m\xEDnimo no puede pasar del m\xE1ximo.",
+        ltvInvalid: "Revisa el rango de valor: pesos de 0 a 100,000,000, con hasta dos decimales, y el m\xEDnimo no puede pasar del m\xE1ximo.",
         apply: "Filtrar",
         clear: "Limpiar"
       },
@@ -125057,6 +125096,40 @@ function registerAdminInventoryRoutes(app, deps) {
   }
 }
 
+// src/lib/crmNumericSearch.ts
+var GROUPED = /^\d{1,3}(?:,\d{3})+$/;
+var BARE = /^\d*$/;
+var CENTS = /^\d{1,2}$/;
+var DOLLAR = /^\$\s*/;
+var CURRENCY2 = /mxn$/i;
+var MAX_PESO_DIGITS = 12;
+function crmNumberOf(q) {
+  const trimmed = q?.trim() ?? "";
+  const dollar = DOLLAR.test(trimmed);
+  const unsigned = trimmed.replace(DOLLAR, "");
+  const currency = CURRENCY2.test(unsigned);
+  const [written = "", cents4, extra] = unsigned.replace(CURRENCY2, "").trimEnd().split(".");
+  const grouped = GROUPED.test(written);
+  const valid = (grouped || BARE.test(written)) && (cents4 === void 0 || CENTS.test(cents4)) && extra === void 0;
+  const whole = written.replaceAll(",", "");
+  if (!valid || whole.length > MAX_PESO_DIGITS) return null;
+  const pesos = Number(whole === "" ? "0" : whole);
+  if (cents4 !== void 0) {
+    return {
+      orders: null,
+      pesosPrefix: null,
+      exactCents: pesos * 100 + Number(cents4.padEnd(2, "0"))
+    };
+  }
+  if (whole === "") return null;
+  const plain2 = !dollar && !currency && !grouped;
+  return {
+    orders: plain2 && pesos <= CRM_RANGE_MAX_ORDERS ? pesos : null,
+    pesosPrefix: `${String(pesos)}%`,
+    exactCents: null
+  };
+}
+
 // src/services/crm.ts
 var iso7 = (value) => new Date(value).toISOString();
 function likePrefix(text4) {
@@ -125133,8 +125206,16 @@ async function listCustomers(db, query) {
   const like = consent?.pattern ?? null;
   const optIns = consent?.codes ?? [""];
   const segments = segmentSearch === null || segmentSearch.codes[0] === "" ? null : segmentSearch.codes;
+  const figure = like === null ? null : crmNumberOf(query.q);
+  const minOrders = query.minOrders ?? null;
+  const maxOrders = query.maxOrders ?? null;
+  const minLtv = query.minLtvMxnCents ?? null;
+  const maxLtv = query.maxLtvMxnCents ?? null;
+  const ranged = [minOrders, maxOrders, minLtv, maxLtv].some(
+    (end) => end !== null
+  );
   const rows = await db.query(
-    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?))) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    String.raw`SELECT u.id, u.email, u.full_name, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') AND (? IS NULL OR EXISTS (SELECT 1 FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id = u.id AND t.slug = ?)) AND (? IS NULL OR COALESCE(p.marketing_opt_in, 0) = ?) AND (? IS NULL OR u.email LIKE ? OR u.full_name LIKE ?) AND (? = 0 OR (SELECT (? IS NULL OR COUNT(*) >= ?) AND (? IS NULL OR COUNT(*) <= ?) AND (? IS NULL OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ?) AND (? IS NULL OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) <= ?) FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) = 1) AND (? IS NULL OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR CAST(COALESCE(p.marketing_opt_in, 0) AS CHAR) IN (?) OR EXISTS (SELECT 1 FROM customer_tag_links n JOIN crm_tags g ON g.id = n.tag_id WHERE n.user_id = u.id AND g.name LIKE ? ESCAPE '\\') OR (? = 1 AND (SELECT CASE WHEN GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) >= ? OR COUNT(*) >= ? THEN 'VIP' WHEN COUNT(*) >= 2 THEN 'REPEAT' WHEN COUNT(*) = 1 THEN 'NEW' ELSE 'PROSPECT' END FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) IN (?)) OR (? = 1 AND (SELECT COUNT(*) = ? OR CAST(FLOOR(GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) / 100) AS CHAR) LIKE ? OR GREATEST(0, COALESCE(SUM(o.total_mxn_cents), 0) - COALESCE((SELECT SUM(r.refund_mxn_cents) FROM order_returns r JOIN orders b ON b.id = r.order_id WHERE b.user_id = u.id AND b.blocked_at IS NULL AND b.is_test = 0 AND b.status_id IN (2, 7, 8, 9) AND r.status = 'REFUNDED'), 0)) = ? FROM orders o WHERE o.user_id = u.id AND o.blocked_at IS NULL AND o.is_test = 0 AND o.status_id IN (2, 7, 8, 9)) = 1)) AND (? IS NULL OR u.created_at < ? OR (u.created_at = ? AND u.id < ?)) ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
     [
       tag,
       tag,
@@ -125143,6 +125224,15 @@ async function listCustomers(db, query) {
       prefix,
       prefix,
       prefix,
+      ranged ? 1 : 0,
+      minOrders,
+      minOrders,
+      maxOrders,
+      maxOrders,
+      minLtv,
+      minLtv,
+      maxLtv,
+      maxLtv,
       like,
       like,
       like,
@@ -125152,6 +125242,10 @@ async function listCustomers(db, query) {
       VIP_LTV_MXN_CENTS,
       VIP_ORDER_COUNT,
       segments ?? [""],
+      figure === null ? 0 : 1,
+      figure?.orders ?? -1,
+      figure?.pesosPrefix ?? null,
+      figure?.exactCents ?? -1,
       at,
       at,
       at,
@@ -125965,7 +126059,12 @@ function registerAdminCrmRoutes(app, deps) {
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
     const { tagSlug, marketingOptIn, search, q, lang } = query.filters;
+    const { minOrders, maxOrders, minLtvMxnCents, maxLtvMxnCents } = query.filters;
     return listCustomers(deps.db, {
+      minOrders,
+      maxOrders,
+      minLtvMxnCents,
+      maxLtvMxnCents,
       tagSlug,
       marketingOptIn: marketingOptIn === void 0 ? void 0 : marketingOptIn === "true",
       search,
@@ -145532,7 +145631,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "36abbf62edfe4e77b2a5ba63d7d7e295bb23207b" : void 0;
+var sha = true ? "ec710355d8455641851884fb3ad415b01cab1d09" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
