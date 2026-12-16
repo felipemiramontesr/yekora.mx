@@ -22,6 +22,22 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL?.startsWith(
   ? process.env.NEXT_PUBLIC_API_URL
   : PRODUCTION_API;
 
+/** What `NEXT_PUBLIC_MEDIA_ORIGIN` may name: the site itself (empty) or a `localhost` port. */
+const LOCAL_MEDIA_ORIGIN = /^(?:http:\/\/localhost:\d{1,5})?$/;
+
+/**
+ * Where the product photos (`/v1/media/<sha256>`) are read from (FC 105 F3b): the API, unless a
+ * build of the E2E catalog sets `NEXT_PUBLIC_MEDIA_ORIGIN` to the site itself (empty) or to a
+ * `localhost` port, so Lighthouse and the browsers measure real photos with production blocked.
+ * Any other value is ignored (A03); the production build may not set it at all (A08, checked by
+ * `checkPipelineIntegrity`).
+ */
+export const MEDIA_ORIGIN =
+  process.env.NEXT_PUBLIC_MEDIA_ORIGIN !== undefined &&
+  LOCAL_MEDIA_ORIGIN.test(process.env.NEXT_PUBLIC_MEDIA_ORIGIN)
+    ? process.env.NEXT_PUBLIC_MEDIA_ORIGIN
+    : API_URL;
+
 /** Why a request did not give an answer within the contract. */
 export type TransportFailure = 'offline' | 'timeout' | 'server' | 'invalid';
 

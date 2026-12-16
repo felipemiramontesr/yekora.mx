@@ -2,7 +2,7 @@
 
 import { Mountain } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { API_URL } from '@/lib/api/http';
+import { MEDIA_ORIGIN } from '@/lib/api/http';
 import {
   createThumbLoader,
   MEDIA_PATH,
@@ -82,7 +82,7 @@ export function ProductThumb({
   if (path !== null && MEDIA_PATH.test(path) && failed !== path) {
     return (
       <img
-        src={`${API_URL}${path}`}
+        src={`${MEDIA_ORIGIN}${path}`}
         alt={alt}
         width={box.px}
         height={box.px}

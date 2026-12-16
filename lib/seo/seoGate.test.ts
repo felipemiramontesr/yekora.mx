@@ -6,9 +6,12 @@ import {
   CWV_MIN_PERF,
   CWV_MIN_SEO,
   evaluateCoreWebVitalsSeo,
+  evaluateMediaBudget,
   evaluatePerformanceBudget,
   evaluateReviewJsonLdTruth,
   evaluateSeoStaticIntegrity,
+  MEDIA_IMAGE_AUDITS,
+  MEDIA_MAX_IMAGE_BYTES,
   PERF_MAX_CLS,
   PERF_MAX_INP_MS,
   PERF_MAX_TBT_MS,
@@ -183,5 +186,59 @@ describe('FC 094 T1.3 · ReviewJsonLdTruthGate(C, V, S) — 8 rows', () => {
         sanitizedAndMinimal: s,
       })
     ).toEqual({ certified: c && v && s, code: expected([c, v, s]) });
+  });
+});
+
+describe('FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A) — 8 rows', () => {
+  type MediaCode = ReturnType<typeof evaluateMediaBudget>['code'];
+  const expected = ([p, b, a]: boolean[]): MediaCode => {
+    if (!p) return 'MEDIA_PHOTO_NOT_LOADED';
+    if (!b) return 'MEDIA_BYTES_EXCEEDED';
+    if (!a) return 'MEDIA_AUDITS_FAILED';
+    return 'MEDIA_BUDGET_PASSED';
+  };
+
+  it.each(combinations(3))('P=%s · B=%s · A=%s', (p, b, a) => {
+    // P false: a product page that loaded no image byte, so B cannot fail apart from it.
+    const loaded = b ? MEDIA_MAX_IMAGE_BYTES : MEDIA_MAX_IMAGE_BYTES + 1;
+    const imageBytes = p ? loaded : 0;
+    const verdict = evaluateMediaBudget({
+      expectsPhoto: true,
+      imageBytes,
+      imageAuditFailures: a ? 0 : 1,
+    });
+    expect(verdict).toEqual({
+      certified: p && b && a,
+      code: expected([p, b, a]),
+    });
+  });
+
+  it('lets a page without a photo pass P, and fails what was not measured', () => {
+    expect(
+      evaluateMediaBudget({
+        expectsPhoto: false,
+        imageBytes: 0,
+        imageAuditFailures: 0,
+      }).code
+    ).toBe('MEDIA_BUDGET_PASSED');
+    expect(
+      evaluateMediaBudget({
+        expectsPhoto: false,
+        imageBytes: Number.NaN,
+        imageAuditFailures: 0,
+      }).code
+    ).toBe('MEDIA_BYTES_EXCEEDED');
+    expect(
+      evaluateMediaBudget({
+        expectsPhoto: true,
+        imageBytes: 1,
+        imageAuditFailures: Number.NaN,
+      }).code
+    ).toBe('MEDIA_AUDITS_FAILED');
+    expect(MEDIA_MAX_IMAGE_BYTES).toBe(512_000);
+    expect(MEDIA_IMAGE_AUDITS).toEqual([
+      'image-delivery-insight',
+      'unsized-images',
+    ]);
   });
 });

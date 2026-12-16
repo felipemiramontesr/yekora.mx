@@ -455,8 +455,10 @@ jobs:
       - name: Build static export (out/) with the E2E catalog fixture
         # FC 008: three fictitious e2e- products, canonical row 485000 MXN / 18.5000 → 26216 USD.
         # Built once for the three browsers (FC 026); only tested, never deployed.
+        # FC 105 F3b: the fixture's photos are published in out/v1/media/ and read from the site.
         env:
           CATALOG_FIXTURE: e2e/fixtures/catalog.json
+          NEXT_PUBLIC_MEDIA_ORIGIN: ''
         run: bun run build
       - name: Upload the static site
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -494,6 +496,9 @@ jobs:
           CATALOG_API_URL: https://apiv1.yekora.mx
           APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
         run: bun run build
+      - name: Refuse the fixture photos in the production site (FC 105 F3b, A08)
+        # Only a build of the E2E fixture publishes out/v1/media/; production reads the API.
+        run: test ! -e out/v1/media
       - name: Upload the production site
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

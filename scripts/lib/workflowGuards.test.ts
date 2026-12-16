@@ -145,6 +145,42 @@ describe('deployWorkflowViolations (FC 009 · K-13: API checks always on)', () =
   });
 });
 
+describe('deployWorkflowViolations (FC 105 F3b · A08: production photos come from the API)', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const CHECK =
+    '      - name: Refuse the fixture photos in the production site (FC 105 F3b, A08)\n        # Only a build of the E2E fixture publishes out/v1/media/; production reads the API.\n        run: test ! -e out/v1/media\n';
+  const BUILD_ENV = '          CATALOG_API_URL: https://apiv1.yekora.mx\n';
+  const MISSING =
+    'the production site build must run "run: test ! -e out/v1/media" before it uploads out/ (FC 105 F3b)';
+
+  it('the real deploy.yml checks out/ before it uploads it', () => {
+    expect(lf).toContain(CHECK);
+    expect(deployWorkflowViolations(lf)).toEqual([]);
+  });
+
+  it('flags a production build that sets the media origin', () => {
+    const tampered = lf.replace(
+      BUILD_ENV,
+      `${BUILD_ENV}          NEXT_PUBLIC_MEDIA_ORIGIN: ''\n`
+    );
+    expect(deployWorkflowViolations(tampered)).toEqual([
+      'the production site build must not set NEXT_PUBLIC_MEDIA_ORIGIN (FC 105 F3b)',
+    ]);
+  });
+
+  it('flags a missing check, and a check after the upload', () => {
+    expect(deployWorkflowViolations(lf.replace(CHECK, ''))).toEqual([MISSING]);
+    const late = lf
+      .replace(CHECK, '')
+      .replace(
+        '          retention-days: 1\n      # FC 104 F0',
+        `          retention-days: 1\n${CHECK}      # FC 104 F0`
+      );
+    expect(late).toContain(CHECK);
+    expect(deployWorkflowViolations(late)).toEqual([MISSING]);
+  });
+});
+
 describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)', () => {
   // The tampering below writes `\n`; a Windows checkout of the file may carry `\r\n`.
   const lf = deploy.replace(/\r\n/g, '\n');

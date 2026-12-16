@@ -211,9 +211,11 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
 }) => {
   await mockQuoteApi(page);
   const photos: number[] = [];
+  const types: string[] = [];
   page.on('response', async (response) => {
     if (response.url().includes('/v1/media/')) {
       photos.push((await response.body()).length);
+      types.push(response.headers()['content-type'] ?? '');
     }
   });
   await page.goto('/');
@@ -223,8 +225,9 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
     .getByRole('option')
     .filter({ hasText: 'Arnés alpino (prueba E2E)' });
   const photo = arnes.locator('img');
-  // RENDER_PRODUCT_PHOTO: the blob of the API, loaded, in its 40 × 40 box.
-  await expect(photo).toHaveAttribute('src', /\/v1\/media\/[0-9a-f]{64}$/);
+  // RENDER_PRODUCT_PHOTO: the fixture's WebP, served by the site itself (FC 105 F3b), loaded, in
+  // its 40 × 40 box.
+  await expect(photo).toHaveAttribute('src', /^\/v1\/media\/[0-9a-f]{64}$/);
   await expect
     .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
@@ -265,6 +268,7 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
   expect(shift).toBeLessThanOrEqual(PERF_MAX_CLS);
   expect(photos.length).toBeGreaterThan(0);
   expect(Math.max(...photos)).toBeLessThan(50_000);
+  expect(new Set(types)).toEqual(new Set(['image/webp']));
 });
 
 test('the permissions matrix keeps its grid in a region the keyboard reaches, with no axe violation (T2.3)', async ({

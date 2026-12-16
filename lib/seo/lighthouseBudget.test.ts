@@ -6,8 +6,10 @@ function report(
   scores: { seo: number | null; perf: number | null; a11y: number | null },
   lcp: number | undefined,
   cls: number | undefined,
-  tbt: number | undefined = 90
+  tbt: number | undefined = 90,
+  media: { imageBytes?: number; delivery?: number; unsized?: number } = {}
 ) {
+  const { imageBytes = 24_000, delivery = 1, unsized = 1 } = media;
   return {
     categories: {
       performance: { score: scores.perf },
@@ -18,6 +20,19 @@ function report(
       'largest-contentful-paint': { numericValue: lcp },
       'cumulative-layout-shift': { numericValue: cls },
       'total-blocking-time': { numericValue: tbt },
+      'resource-summary': {
+        details: {
+          items: [
+            { resourceType: 'script', transferSize: 200_000 },
+            { resourceType: 'image', transferSize: imageBytes },
+          ],
+        },
+      },
+      'image-delivery-insight': {
+        score: delivery,
+        scoreDisplayMode: 'metricSavings',
+      },
+      'unsized-images': { score: unsized, scoreDisplayMode: 'metricSavings' },
     },
   };
 }
@@ -25,8 +40,8 @@ function report(
 const good = report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0);
 
 describe('Lighthouse budget (FC 091 T1.2)', () => {
-  it('runs each page three times', () => {
-    expect(LIGHTHOUSE_RUNS).toBe(3);
+  it('runs each page five times (FC 105 F3b)', () => {
+    expect(LIGHTHOUSE_RUNS).toBe(5);
   });
 
   /** The median of three identical runs: what one report measured. */
@@ -41,6 +56,8 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
       lcpMs: 1800,
       cls: 0,
       tbtMs: 90,
+      imageBytes: 24_000,
+      imageAuditFailures: 0,
     });
   });
 
@@ -125,5 +142,55 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
       performance: 'WEB_VITALS_PASSED',
       certified: true,
     });
+  });
+
+  it('T1.6 · judges the photos of a page: loaded, within 500 KiB, every image audit passed (FC 105 F3b)', () => {
+    const run = (media: Parameters<typeof report>[4]) =>
+      report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0, 90, media);
+    const page = (expectsPhoto: boolean, media: Parameters<typeof report>[4]) =>
+      budgetOf([
+        {
+          path: '/p/',
+          expectsPhoto,
+          reports: [run(media), run(media), run(media)],
+        },
+      ])[0];
+    expect(page(true, {})).toMatchObject({
+      media: 'MEDIA_BUDGET_PASSED',
+      certified: true,
+    });
+    expect(page(true, { imageBytes: 0 })).toMatchObject({
+      media: 'MEDIA_PHOTO_NOT_LOADED',
+      certified: false,
+    });
+    expect(page(false, { imageBytes: 0 }).media).toBe('MEDIA_BUDGET_PASSED');
+    expect(page(true, { imageBytes: 512_001 }).media).toBe(
+      'MEDIA_BYTES_EXCEEDED'
+    );
+    expect(page(true, { delivery: 0.5 }).media).toBe('MEDIA_AUDITS_FAILED');
+    expect(page(true, { unsized: 0 }).media).toBe('MEDIA_AUDITS_FAILED');
+    // An audit with nothing to judge on the page passes; a page with no image row has 0 bytes.
+    const quiet = run({});
+    quiet.audits['image-delivery-insight'] = {
+      score: null as unknown as number,
+      scoreDisplayMode: 'notApplicable',
+    };
+    quiet.audits['resource-summary'].details.items = [];
+    expect(budgetOf([{ path: '/', reports: [quiet] }])[0].media).toBe(
+      'MEDIA_BUDGET_PASSED'
+    );
+  });
+
+  it('keeps the spread of TBT of a page, and none when a run failed', () => {
+    const tbt = (ms: number) =>
+      report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0, ms);
+    const [spread, broken] = budgetOf([
+      { path: '/', reports: [tbt(120), tbt(240), tbt(90), tbt(150), tbt(110)] },
+      { path: '/x/', reports: [tbt(120), null] },
+    ]);
+    expect(spread.tbtRange).toEqual({ min: 90, max: 240 });
+    expect(spread.median.tbtMs).toBe(120);
+    expect(broken.tbtRange.min).toBeNaN();
+    expect(broken.tbtRange.max).toBeNaN();
   });
 });

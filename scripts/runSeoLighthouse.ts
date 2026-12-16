@@ -1,14 +1,17 @@
 /**
- * FC 091 T1.2 and FC 103 T1.3 · Lighthouse budget of a phone: measures the home page, the catalog,
- * a discipline with products and a product page of a served build, three runs each, and judges the
- * median of every figure with `evaluateCoreWebVitalsSeo` and `evaluatePerformanceBudget`. It also
+ * FC 091 T1.2, FC 103 T1.3 and FC 105 T1.6 · Lighthouse budget of a phone: measures the home page,
+ * the catalog, a discipline with products and a product page of a served build, five runs each,
+ * and judges the median of every figure with `evaluateCoreWebVitalsSeo`,
+ * `evaluatePerformanceBudget` and `evaluateMediaBudget`, printing the spread of TBT. It also
  * names the heaviest JavaScript chunk of `out/` (FC 103 T2.4), so a growing bundle shows in the log.
  *
  * Usage: bun scripts/runSeoLighthouse.ts [baseUrl]   (default: http://localhost:3100)
- * The build must be the E2E one (`CATALOG_FIXTURE=e2e/fixtures/catalog.json bun run build`),
+ * The build must be the E2E one
+ * (`CATALOG_FIXTURE=e2e/fixtures/catalog.json NEXT_PUBLIC_MEDIA_ORIGIN= bun run build`),
  * served by Apache as in CI. Chrome is the one Playwright installed. The production API is
  * blocked, so the page is measured as built, with no request leaving the runner (the live price
- * refresh simply keeps the price of the build).
+ * refresh simply keeps the price of the build). The photos are not: the E2E build serves the
+ * fixture's own (`NEXT_PUBLIC_MEDIA_ORIGIN` empty, FC 105 F3b), so their weight is measured.
  * Prints one line per page and exits 0 when every page is within budget, 1 otherwise.
  *
  * @module
@@ -35,18 +38,23 @@ import {
   CWV_MIN_A11Y,
   CWV_MIN_PERF,
   CWV_MIN_SEO,
+  MEDIA_IMAGE_AUDITS,
+  MEDIA_MAX_IMAGE_BYTES,
   PERF_MAX_CLS,
   PERF_MAX_INP_MS,
   PERF_MAX_TBT_MS,
   PERF_TBT_TARGET_MS,
 } from '../lib/seo/seoGate';
 
-/** The pages the budget covers, in the language of the site's root (E2E fixture). */
+/**
+ * The pages the budget covers, in the language of the site's root (E2E fixture). The product page
+ * shows the fixture's photo, served by the site (FC 105 F3b): it must load (T1.6 P).
+ */
 const PAGES = [
-  '/',
-  '/catalogo/',
-  '/disciplina/escalada/',
-  '/catalogo/e2e-arnes-alpino/',
+  { path: '/' },
+  { path: '/catalogo/' },
+  { path: '/disciplina/escalada/' },
+  { path: '/catalogo/e2e-arnes-alpino/', expectsPhoto: true },
 ];
 
 const baseUrl = (process.argv[2] ?? 'http://localhost:3100').replace(/\/$/, '');
@@ -92,21 +100,24 @@ console.log(
 console.log(
   `[T1.2] budget on a phone: SEO ≥ ${CWV_MIN_SEO} · performance ≥ ${CWV_MIN_PERF} · accessibility ≥ ${CWV_MIN_A11Y} · LCP ≤ ${CWV_MAX_LCP_MS} ms · CLS ≤ ${CWV_MAX_CLS}`
 );
+console.log(
+  `[FC 105 T1.6] images: the product photo loads · ≤ ${MEDIA_MAX_IMAGE_BYTES} bytes per page · ${MEDIA_IMAGE_AUDITS.join(', ')} pass · median of ${LIGHTHOUSE_RUNS} runs`
+);
 const measured: PageRuns[] = [];
 // One page after another and one run after another: parallel runs would time each other.
-for (const path of PAGES) {
+for (const { path, expectsPhoto } of PAGES) {
   const reports: unknown[] = [];
   for (let run = 1; run <= LIGHTHOUSE_RUNS; run += 1) {
     reports.push(runOnce(path, run));
   }
-  measured.push({ path, reports });
+  measured.push({ path, expectsPhoto, reports });
 }
 rmSync(work, { recursive: true, force: true });
 
 const verdicts = budgetOf(measured);
-for (const { path, median, code, performance } of verdicts) {
+for (const { path, median, code, performance, media, tbtRange } of verdicts) {
   console.log(
-    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} · TBT ${Math.round(median.tbtMs)} ms → ${code} · ${performance}`
+    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} · TBT ${Math.round(median.tbtMs)} ms (${Math.round(tbtRange.min)}–${Math.round(tbtRange.max)}) · images ${(median.imageBytes / 1024).toFixed(1)} KiB → ${code} · ${performance} · ${media}`
   );
 }
 

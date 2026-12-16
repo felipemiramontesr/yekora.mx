@@ -120,8 +120,42 @@ export function deployWorkflowViolations(workflow: string): string[] {
     ...e2eMatrixViolations(workflow),
     ...jobTimeoutViolations(workflow, DEPLOY_TIMEOUTS),
     ...boundedNetworkViolations(workflow),
-    ...deployMaintenanceViolations(workflow)
+    ...deployMaintenanceViolations(workflow),
+    ...productionMediaViolations(workflow)
   );
+  return violations;
+}
+
+/** FC 105 F3b: the step of site-build that refuses the fixture's photos in `out/`. */
+const NO_FIXTURE_MEDIA = 'run: test ! -e out/v1/media';
+
+/**
+ * FC 105 F3b (A08): the production site reads its photos from the API. Its build may not set
+ * `NEXT_PUBLIC_MEDIA_ORIGIN`, and it checks that `out/` carries no `v1/media/` (the folder only a
+ * build of the E2E fixture publishes) before it uploads the site.
+ *
+ * @param workflow - Text of deploy.yml.
+ * @returns Human-readable violations; empty when conformant.
+ */
+function productionMediaViolations(workflow: string): string[] {
+  const block = jobBlocks(workflow).get('site-build');
+  if (block === undefined) return [];
+  const code = codeOf(block);
+  const violations: string[] = [];
+  if (code.some((line) => line.includes('NEXT_PUBLIC_MEDIA_ORIGIN'))) {
+    violations.push(
+      'the production site build must not set NEXT_PUBLIC_MEDIA_ORIGIN (FC 105 F3b)'
+    );
+  }
+  const check = code.findIndex((line) => line.trim() === NO_FIXTURE_MEDIA);
+  const upload = code.findIndex((line) =>
+    line.includes('- name: Upload the production site')
+  );
+  if (check === -1 || (upload !== -1 && check > upload)) {
+    violations.push(
+      `the production site build must run "${NO_FIXTURE_MEDIA}" before it uploads out/ (FC 105 F3b)`
+    );
+  }
   return violations;
 }
 

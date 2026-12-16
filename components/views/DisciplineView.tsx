@@ -79,6 +79,7 @@ export function DisciplineView({
             locale={locale}
             items={page.products.map((product) => gridItem(product, locale))}
             messages={catalog}
+            leadPhoto
           />
         </>
       )}

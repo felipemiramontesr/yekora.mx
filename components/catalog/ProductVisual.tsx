@@ -1,11 +1,11 @@
 import { Mountain } from 'lucide-react';
 import { isDiscipline } from '@/lib/i18n/localeSet';
-import { API_URL } from '@/lib/api/http';
+import { MEDIA_ORIGIN } from '@/lib/api/http';
 import { DisciplineIcon } from '../icons/DisciplineIcon';
 
 /** Props of {@link ProductVisual}. */
 interface ProductVisualProps {
-  /** Product photo (`/v1/media/<sha256>` on the API), or null when it has none. */
+  /** Product photo (`/v1/media/<sha256>` at `MEDIA_ORIGIN`), or null when it has none. */
   image: { path: string; alt: string } | null;
   /** Discipline slug: picks the pictogram shown when there is no photo. */
   discipline: string;
@@ -29,7 +29,7 @@ export function ProductVisual({
   if (image) {
     return (
       <img
-        src={`${API_URL}${image.path}`}
+        src={`${MEDIA_ORIGIN}${image.path}`}
         alt={image.alt}
         width={800}
         height={800}

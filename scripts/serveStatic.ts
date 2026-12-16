@@ -4,12 +4,14 @@
  * path answers with 404.html and status 404.
  * The .htaccess rules are not reimplemented here: CI runs the same suite against httpd:2.4.
  * One exception: the Content-Security-Policy (FC 008) is read from public/.htaccess and sent on
- * every answer, so a CSP violation fails the local suite too, not only CI.
+ * every answer, so a CSP violation fails the local suite too, not only CI. And one more (FC 105
+ * F3b): a folder whose .htaccess says `ForceType` serves its files with that type, as the photos
+ * of the E2E fixture (`out/v1/media/`, files without extension) are served by Apache.
  * CLI: `bun scripts/serveStatic.ts [port]` (default 3100, bound to localhost only).
  */
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize, sep } from 'node:path';
+import { dirname, extname, join, normalize, sep } from 'node:path';
 
 const root = join(process.cwd(), 'out');
 const port = Number(process.argv[2] ?? 3100);
@@ -31,6 +33,13 @@ const CONTENT_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+// The type a folder's .htaccess forces on its files (`ForceType`), or undefined.
+function forcedType(file: string): string | undefined {
+  const rules = join(dirname(file), '.htaccess');
+  if (!existsSync(rules)) return undefined;
+  return /^ForceType\s+(\S+)$/m.exec(readFileSync(rules, 'utf8'))?.[1];
+}
+
 // Absolute path of the file a URL path asks for, or undefined when it is missing or leaves out/.
 function resolveFile(pathname: string): string | undefined {
   const path = normalize(decodeURIComponent(pathname));
@@ -45,7 +54,9 @@ createServer((request, response) => {
   const served = file ?? join(root, '404.html');
   response.writeHead(file === undefined ? 404 : 200, {
     'Content-Type':
-      CONTENT_TYPES[extname(served)] ?? 'application/octet-stream',
+      forcedType(served) ??
+      CONTENT_TYPES[extname(served)] ??
+      'application/octet-stream',
     'Content-Security-Policy': csp,
   });
   createReadStream(served).pipe(response);

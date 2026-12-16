@@ -12,6 +12,8 @@ apps/api/dist/
 .catalog/
 # FC 105 F0: the index of thumbnails, written by scripts/buildCatalog.ts from the same snapshot
 /public/catalog/
+# FC 105 F3b: the photos a build of the E2E fixture publishes (scripts/lib/fixtureMedia.ts).
+/public/v1/
 
 # env / secrets
 .env

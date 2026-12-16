@@ -26,3 +26,34 @@ describe('API address (local development override)', () => {
     );
   });
 });
+
+/** The origin of the photos, also fixed at build time (FC 105 F3b). */
+const media = async (value: string | undefined) => {
+  vi.resetModules();
+  vi.unstubAllEnvs();
+  if (value !== undefined) vi.stubEnv('NEXT_PUBLIC_MEDIA_ORIGIN', value);
+  return (await import('./http')).MEDIA_ORIGIN;
+};
+
+describe('origin of the product photos (FC 105 F3b, A03)', () => {
+  it('is the API when nothing is set', async () => {
+    expect(await media(undefined)).toBe('https://apiv1.yekora.mx');
+  });
+
+  it('is the site itself or a localhost port when an E2E build asks', async () => {
+    expect(await media('')).toBe('');
+    expect(await media('http://localhost:3100')).toBe('http://localhost:3100');
+  });
+
+  it('ignores any other origin', async () => {
+    for (const value of [
+      'https://evil.example',
+      'http://localhost.evil.example',
+      'http://localhost:3100/x',
+      '//evil.example',
+      'http://localhost:123456',
+    ]) {
+      expect(await media(value)).toBe('https://apiv1.yekora.mx');
+    }
+  });
+});

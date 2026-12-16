@@ -44,6 +44,21 @@ describe('DisciplineView (FC 091 T2.5)', () => {
     expect(html).toContain('"url":"https://yekora.mx/disciplina/escalada/"');
   });
 
+  it('loads the first card photo eagerly and first, as it is the largest paint (FC 105 F3b)', () => {
+    const html = renderToStaticMarkup(
+      <DisciplineView
+        locale="es-MX"
+        page={pageOf('es-MX', 'escalada')}
+        exchangeRate={snapshot.exchangeRate}
+      />
+    );
+    const photos = [...html.matchAll(/<img [^>]*>/gu)].map(([tag]) => tag);
+    expect(photos[0]).toContain('loading="eager"');
+    expect(photos[0]).toContain('fetchPriority="high"');
+    for (const later of photos.slice(1))
+      expect(later).toContain('loading="lazy"');
+  });
+
   it('says products are coming and points to the whole catalog when it has none', () => {
     const html = renderToStaticMarkup(
       <DisciplineView

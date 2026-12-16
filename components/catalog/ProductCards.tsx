@@ -58,6 +58,8 @@ interface ProductCardProps {
   messages: Messages['catalog'];
   /** Heading of the product name; `h2` by default. */
   heading?: CardHeading;
+  /** How the photo loads; `lazy` by default (see {@link ProductVisual}). */
+  loading?: 'eager' | 'lazy';
 }
 
 /**
@@ -69,6 +71,7 @@ export function ProductCard({
   locale,
   messages,
   heading: Heading = 'h2',
+  loading,
 }: Readonly<ProductCardProps>) {
   return (
     // The heart is a sibling of the link, never inside it: a button cannot live in an anchor.
@@ -77,7 +80,11 @@ export function ProductCard({
         href={item.href}
         className="group flex h-full flex-col gap-4 rounded-xl border border-petroleo/15 bg-white/60 p-4 hover:border-petroleo/40"
       >
-        <ProductVisual image={item.image} discipline={item.discipline} />
+        <ProductVisual
+          image={item.image}
+          discipline={item.discipline}
+          loading={loading}
+        />
         <div className="flex flex-1 flex-col gap-2">
           <p className="text-xs uppercase tracking-wider text-petroleo/80">
             {item.disciplineName}
@@ -120,6 +127,11 @@ interface ProductCardsProps {
   messages: Messages['catalog'];
   /** Heading of each product name. */
   heading?: CardHeading;
+  /**
+   * The list sits above the fold (FC 105 F3b): the first photo loads eagerly and first, as it is
+   * the largest paint of the page; a lazy one waits for layout and delays it.
+   */
+  leadPhoto?: boolean;
 }
 
 /**
@@ -132,17 +144,19 @@ export function ProductCards({
   items: built,
   messages,
   heading,
+  leadPhoto = false,
 }: Readonly<ProductCardsProps>) {
   const items = useLiveItems(built, locale);
   return (
     <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <li key={item.slug}>
           <ProductCard
             item={item}
             locale={locale}
             messages={messages}
             heading={heading}
+            loading={leadPhoto && index === 0 ? 'eager' : 'lazy'}
           />
         </li>
       ))}

@@ -1,0 +1,68 @@
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
+import { publishFixtureMedia } from './fixtureMedia';
+
+const PHOTO = Buffer.from('RIFF....WEBPVP8 a photo');
+const DIGEST = createHash('sha256').update(PHOTO).digest('hex');
+
+/** A snapshot whose products name these image paths. */
+const snapshotWith = (...paths: string[]) =>
+  ({
+    products: {
+      'es-MX': [{ images: paths.map((path) => ({ path, alt: 'Foto' })) }],
+      en: [{ images: paths.map((path) => ({ path, alt: 'Photo' })) }],
+    },
+  }) as unknown as CatalogSnapshot;
+
+let work: string;
+let dirs: { from: string; to: string };
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), 'yekora-fixture-media-'));
+  dirs = { from: join(work, 'kept'), to: join(work, 'site', 'v1', 'media') };
+  mkdirSync(dirs.from);
+  writeFileSync(join(dirs.from, `${DIGEST}.webp`), PHOTO);
+});
+
+afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+describe('the photos of the E2E catalog (FC 105 F3b)', () => {
+  it('publishes each photo a fixture names once, by its digest, with the type of the folder', () => {
+    const count = publishFixtureMedia(
+      snapshotWith(`/v1/media/${DIGEST}`, 'https://elsewhere.example/x.png'),
+      dirs
+    );
+    expect(count).toBe(1);
+    expect(readFileSync(join(dirs.to, DIGEST))).toEqual(PHOTO);
+    expect(readFileSync(join(dirs.to, '.htaccess'), 'utf8')).toBe(
+      'ForceType image/webp\n'
+    );
+  });
+
+  it('refuses a photo that does not match its digest', () => {
+    writeFileSync(join(dirs.from, `${DIGEST}.webp`), 'tampered');
+    expect(() =>
+      publishFixtureMedia(snapshotWith(`/v1/media/${DIGEST}`), dirs)
+    ).toThrow('does not match its digest');
+  });
+
+  it('removes what an earlier build published when the build is not of the fixture, or names no photo', () => {
+    publishFixtureMedia(snapshotWith(`/v1/media/${DIGEST}`), dirs);
+    expect(publishFixtureMedia(null, dirs)).toBe(0);
+    expect(existsSync(dirs.to)).toBe(false);
+    publishFixtureMedia(snapshotWith(`/v1/media/${DIGEST}`), dirs);
+    expect(publishFixtureMedia(snapshotWith(), dirs)).toBe(0);
+    expect(existsSync(dirs.to)).toBe(false);
+  });
+});
