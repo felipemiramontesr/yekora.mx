@@ -120,19 +120,37 @@ function measurementOf(lhr: unknown): Measurement {
   };
 }
 
-/** Longest piece of an audit's details kept in a note: enough for the images it names. */
-const NOTE_DETAILS_CHARS = 800;
+/** One image an audit objects to: its address, its bytes, what it would save and why. */
+const objection = z.object({
+  url: z.string().optional(),
+  totalBytes: z.number().optional(),
+  wastedBytes: z.number().optional(),
+  subItems: z
+    .object({ items: z.array(z.object({ reason: z.string().optional() })) })
+    .optional(),
+});
 
-/** An image audit as a note reads it: its verdict and, when it objects, what it objects to. */
+/** An image audit as a note reads it: its verdict and, when it objects, the images. */
 const noted = judged.extend({
   displayValue: z.string().optional(),
-  details: z.unknown().optional(),
+  details: z.object({ items: z.array(objection) }).optional(),
 });
 
 /**
+ * One image of a note: `url total B −wasted B (reasons)`.
+ *
+ * @param item - An image the audit objects to.
+ */
+function objectionOf(item: z.infer<typeof objection>): string {
+  const reasons = (item.subItems?.items ?? []).map((sub) => sub.reason);
+  return `${item.url ?? '?'} ${item.totalBytes ?? '?'} B −${item.wastedBytes ?? '?'} B (${reasons.join('; ')})`;
+}
+
+/**
  * What the image audits of one report object to (FC 105 T1.6): one line per audit that fails,
- * with its score, its summary and the start of its details, so a failure in CI names the image
- * and the bytes instead of only a verdict. A report without the audits has nothing to say.
+ * with its score, its summary and, for each image it names, the bytes and the reasons, so a
+ * failure in CI is diagnosed from the log instead of only a verdict. A report without the
+ * audits, or with one of another shape, has nothing to say.
  *
  * @param lhr - The parsed JSON report of one run.
  */
@@ -146,8 +164,8 @@ export function imageAuditNotes(lhr: unknown): string[] {
     if (!audit.success) return [];
     const { score, scoreDisplayMode, displayValue, details } = audit.data;
     if (NOTHING_TO_JUDGE.has(scoreDisplayMode) || score === 1) return [];
-    const said = JSON.stringify(details ?? null).slice(0, NOTE_DETAILS_CHARS);
-    return [`${name} · score ${score} · ${displayValue ?? ''} · ${said}`];
+    const images = (details?.items ?? []).map(objectionOf).join(' · ');
+    return [`${name} · score ${score} · ${displayValue ?? ''} · ${images}`];
   });
 }
 

@@ -205,43 +205,52 @@ describe('imageAuditNotes (FC 105 T1.6)', () => {
     expect(imageAuditNotes(quiet)).toEqual([]);
   });
 
-  it('names each failing audit with its score, summary and the image it objects to', () => {
+  it('names each failing audit with its score, summary, images, bytes and reasons', () => {
     const failing = {
       audits: {
         'image-delivery-insight': {
           score: 0.5,
           scoreDisplayMode: 'metricSavings',
-          displayValue: 'Est savings of 5 KiB',
-          details: { items: [{ url: '/v1/media/abc', wastedBytes: 5120 }] },
+          displayValue: 'Est savings of 14 KiB',
+          details: {
+            type: 'table',
+            items: [
+              {
+                url: '/v1/media/abc',
+                totalBytes: 21_000,
+                wastedBytes: 14_000,
+                subItems: {
+                  items: [{ reason: 'too big' }, { reason: 'compress' }],
+                },
+              },
+              {},
+            ],
+          },
         },
         'unsized-images': { score: 0, scoreDisplayMode: 'metricSavings' },
       },
     };
     expect(imageAuditNotes(failing)).toEqual([
-      'image-delivery-insight · score 0.5 · Est savings of 5 KiB · {"items":[{"url":"/v1/media/abc","wastedBytes":5120}]}',
-      'unsized-images · score 0 ·  · null',
+      'image-delivery-insight · score 0.5 · Est savings of 14 KiB · /v1/media/abc 21000 B −14000 B (too big; compress) · ? ? B −? B ()',
+      'unsized-images · score 0 ·  · ',
     ]);
-  });
-
-  it('keeps a long details only up to its first 800 characters', () => {
-    const [note] = imageAuditNotes({
-      audits: {
-        'unsized-images': {
-          score: 0,
-          scoreDisplayMode: 'metricSavings',
-          details: { text: 'x'.repeat(2000) },
-        },
-      },
-    });
-    expect(note).toBe(
-      `unsized-images · score 0 ·  · ${'{"text":"'}${'x'.repeat(791)}`
-    );
   });
 
   it('has nothing to say about a report without audits or with a malformed one', () => {
     expect(imageAuditNotes(null)).toEqual([]);
     expect(
       imageAuditNotes({ audits: { 'unsized-images': { score: 'x' } } })
+    ).toEqual([]);
+    expect(
+      imageAuditNotes({
+        audits: {
+          'unsized-images': {
+            score: 0,
+            scoreDisplayMode: 'metricSavings',
+            details: { items: 'none' },
+          },
+        },
+      })
     ).toEqual([]);
   });
 });
