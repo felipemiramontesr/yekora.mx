@@ -18,6 +18,7 @@ import { fill } from '@/lib/catalog/format';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { MenuDisclosure } from './MenuDisclosure';
 import { useHeaderAccount } from './useHeaderAccount';
+import { Button } from './ui/Button';
 
 /** The classes of a link or button row of the menu. */
 const ROW =
@@ -169,26 +170,28 @@ export function AccountMenu({
         </div>
         {signedIn && (
           <div className="mt-1 flex flex-col gap-1 border-t border-marfil/15 pt-2">
-            <button
+            <Button
               type="button"
               disabled={busy !== null}
               onClick={() => void forget()}
-              className={`${ROW} disabled:opacity-60`}
+              variant="primary"
+              className="w-full justify-start"
             >
               <MonitorSmartphone aria-hidden="true" size={18} />
               {busy === 'forgetting'
                 ? dashboard.forgettingDevice
                 : dashboard.forgetDevice}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={busy !== null}
               onClick={() => void leave()}
-              className={`${ROW} border-2 border-ocre font-semibold hover:bg-ocre/15 disabled:opacity-60`}
+              variant="secondary"
+              className="w-full justify-start"
             >
               <LogOut aria-hidden="true" size={18} />
               {busy === 'leaving' ? dashboard.signingOut : messages.signOut}
-            </button>
+            </Button>
             {/* <output> carries the status role natively: the note is announced when it appears. */}
             <output className="block px-3 text-xs text-marfil/90">
               {note}

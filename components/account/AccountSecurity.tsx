@@ -35,7 +35,8 @@ import {
   newPasswordReady,
   PasswordField,
 } from './PasswordFields';
-import { Card, Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
+import { Card, Modal, SECTION_LINK } from './sectionParts';
+import { Button } from '../ui/Button';
 
 /** `account.security` texts. */
 type Texts = Messages['account']['security'];
@@ -206,13 +207,14 @@ function PasswordCard({
           texts={messages.password}
           exampleLabel={messages.exampleLabel}
         />
-        <button
+        <Button
           type="submit"
           disabled={!ready || busy}
-          className={SECTION_BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.working : texts.password.submit}
-        </button>
+        </Button>
       </form>
     </Card>
   );
@@ -315,7 +317,7 @@ function SessionsCard({
                   {texts.sessions.current}
                 </p>
               ) : (
-                <button
+                <Button
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -330,17 +332,18 @@ function SessionsCard({
                     )
                   }
                   aria-label={`${texts.sessions.close}: ${deviceName(session.userAgent, texts.unknownDevice)}, ${moment(session.createdAt, context.locale)}`}
-                  className={SECTION_LINK}
+                  variant="link"
+                  className="self-start"
                 >
                   {texts.sessions.close}
-                </button>
+                </Button>
               )}
             </li>
           ))}
         </ul>
       )}
       {sessions?.some((session) => !session.isCurrent) && (
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={() =>
@@ -349,10 +352,11 @@ function SessionsCard({
               done: texts.sessions.closedOthers,
             })
           }
-          className={SECTION_BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {texts.sessions.closeOthers}
-        </button>
+        </Button>
       )}
     </Card>
   );
@@ -389,7 +393,7 @@ function DevicesCard({
                 date: moment(device.expiresAt, locale),
               })}
             </p>
-            <button
+            <Button
               type="button"
               disabled={busy}
               onClick={() =>
@@ -404,15 +408,16 @@ function DevicesCard({
                 )
               }
               aria-label={`${texts.devices.forget}: ${deviceName(device.userAgent, texts.unknownDevice)}, ${moment(device.createdAt, locale)}`}
-              className={SECTION_LINK}
+              variant="link"
+              className="self-start"
             >
               {texts.devices.forget}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       {devices !== null && devices.length > 0 && (
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={() =>
@@ -421,10 +426,11 @@ function DevicesCard({
               done: texts.devices.forgottenAll,
             })
           }
-          className={SECTION_BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {texts.devices.forgetAll}
-        </button>
+        </Button>
       )}
     </Card>
   );
@@ -459,9 +465,14 @@ function Codes({
           </li>
         ))}
       </ul>
-      <button type="button" onClick={onClose} className={SECTION_BUTTON}>
+      <Button
+        type="button"
+        onClick={onClose}
+        variant="primary"
+        className="self-start"
+      >
         {backup.continue}
-      </button>
+      </Button>
     </Modal>
   );
 }
@@ -534,16 +545,22 @@ function EnableDialog({
           }}
         />
         <div className="flex flex-wrap gap-3">
-          <button
+          <Button
             type="submit"
             disabled={busy || !/^\d{6}$/.test(code)}
-            className={SECTION_BUTTON}
+            variant="primary"
+            className="self-start"
           >
             {busy ? texts.working : messages.enroll.submit}
-          </button>
-          <button type="button" onClick={onClose} className={SECTION_LINK}>
+          </Button>
+          <Button
+            type="button"
+            onClick={onClose}
+            variant="link"
+            className="self-start"
+          >
             {texts.cancel}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -631,16 +648,22 @@ function ConfirmDialog({
           />
         )}
         <div className="flex flex-wrap gap-3">
-          <button
+          <Button
             type="submit"
             disabled={busy || !ready}
-            className={SECTION_BUTTON}
+            variant="primary"
+            className="self-start"
           >
             {busy ? texts.working : words.submit}
-          </button>
-          <button type="button" onClick={onClose} className={SECTION_LINK}>
+          </Button>
+          <Button
+            type="button"
+            onClick={onClose}
+            variant="link"
+            className="self-start"
+          >
             {texts.cancel}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -703,33 +726,36 @@ function TwoFactorCard({
           <p className="font-medium">{state.enabled ? words.on : words.off}</p>
           {state.enabled ? (
             <div className="flex flex-wrap gap-3">
-              <button
+              <Button
                 type="button"
                 onClick={() => setOpen({ kind: 'codes' })}
-                className={SECTION_BUTTON}
+                variant="primary"
+                className="self-start"
               >
                 {words.codes.open}
-              </button>
+              </Button>
               {!state.mandatory && (
-                <button
+                <Button
                   type="button"
                   onClick={() => setOpen({ kind: 'disable' })}
-                  className={SECTION_LINK}
+                  variant="link"
+                  className="self-start"
                 >
                   {words.disable.open}
-                </button>
+                </Button>
               )}
             </div>
           ) : (
             // Never `disabled`: a disabled button loses the focus the dialog gives back.
-            <button
+            <Button
               type="button"
               aria-disabled={busy}
               onClick={() => void start()}
-              className={`${SECTION_BUTTON} aria-disabled:opacity-60`}
+              variant="primary"
+              className="self-start"
             >
               {words.enable}
-            </button>
+            </Button>
           )}
           {state.mandatory && <p className="text-sm">{words.mandatory}</p>}
         </>

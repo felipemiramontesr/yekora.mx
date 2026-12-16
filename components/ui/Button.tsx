@@ -14,9 +14,13 @@ type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'link' | 'ghost';
 /** The size of a {@link Button}: both keep a touch target of 44 px. */
 type ButtonSize = 'md' | 'sm';
 
-/** The classes every button shares: shape, focus ring, disabled state. */
+/**
+ * The classes every button shares: shape, focus ring, disabled state. `aria-disabled` looks the
+ * same as `disabled`: a button that must keep its focus (the one a dialog gives it back to) is
+ * never `disabled`, yet it still has to look unavailable while its action runs.
+ */
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocre disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocre disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 /** The classes of each variant. Contrast (WCAG 2.1 AA): marfil on petroleo 10.6:1, white on red-700 6.5:1. */
 const VARIANTS: Readonly<Record<ButtonVariant, string>> = {

@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { routeFor } from '@/lib/routes';
 import { CartContents } from './CartContents';
+import { Button } from '../ui/Button';
 
 /** Props of {@link CartDrawer}. */
 interface CartDrawerProps {
@@ -52,27 +53,29 @@ export function CartDrawer({
       {/* The dimmed area is a real button, so "click outside to close" is an interactive
           element (S6847). Hidden from assistive tech and out of the tab order: the keyboard and screen
           readers close it with Esc or the "Cerrar" button. */}
-      <button
+      <Button
         type="button"
         data-cart-backdrop
         tabIndex={-1}
         aria-hidden="true"
         aria-label={messages.close}
         onClick={onClose}
+        variant="ghost"
         className="absolute inset-0 size-full cursor-default"
       />
       {open && (
         <div className="relative ml-auto flex h-full w-full max-w-md flex-col gap-4 overflow-y-auto bg-marfil p-5">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-2xl font-semibold">{messages.title}</h2>
-            <button
+            <Button
               type="button"
               onClick={onClose}
               aria-label={messages.close}
-              className="inline-flex size-11 items-center justify-center rounded-md border border-petroleo/30"
+              variant="secondary"
+              size="sm"
             >
               <X aria-hidden="true" size={20} />
-            </button>
+            </Button>
           </div>
           <CartContents
             locale={locale}

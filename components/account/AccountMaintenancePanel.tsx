@@ -33,6 +33,7 @@ import { fill } from '@/lib/catalog/format';
 import { ActionNotice } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { useKeyedWrite } from './consoleParts';
+import { Button } from '../ui/Button';
 
 /** `account.operations.maintenance` texts. */
 type MaintenanceTexts = Messages['account']['operations']['maintenance'];
@@ -40,8 +41,6 @@ type MaintenanceTexts = Messages['account']['operations']['maintenance'];
 /** The control of a text field, like the other consoles'. */
 const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
-const ACTION =
-  'tap-target self-start rounded-lg border border-petroleo/40 px-4 font-semibold disabled:opacity-60';
 const TOTP = /^\d{6}$/;
 const MINUTES = /^\d{1,3}$/;
 /** How often the countdown moves. */
@@ -135,13 +134,9 @@ export function AccountMaintenancePanel({
       {phase.kind === 'failed' && (
         <p role="alert">
           {texts.error}{' '}
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="underline underline-offset-4"
-          >
+          <Button type="button" onClick={() => void load()} variant="link">
             {texts.retry}
-          </button>
+          </Button>
         </p>
       )}
       {phase.kind === 'ready' && (
@@ -283,9 +278,14 @@ function ToggleForm({
         />
       )}
       {children}
-      <button type="submit" disabled={busy} className={ACTION}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="secondary"
+        className="self-start"
+      >
         {busy ? pending : action}
-      </button>
+      </Button>
     </form>
   );
 }

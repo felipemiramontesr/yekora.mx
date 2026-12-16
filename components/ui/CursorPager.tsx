@@ -6,6 +6,7 @@
  */
 import { useState } from 'react';
 import { fill } from '@/lib/catalog/format';
+import { Button } from './Button';
 
 /** Where a list stands: the cursor of the open page and how to move. */
 export interface CursorStack {
@@ -69,31 +70,29 @@ export function CursorPager({
   truncated?: boolean;
 }>) {
   if (stack.page === 1 && nextCursor === null) return null;
-  const button =
-    'tap-target rounded-lg border border-petroleo/40 px-4 disabled:opacity-50';
   const label = fill(texts.pageNumber, { page: stack.page });
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-3">
       {truncated && (
         <output className="basis-full text-petroleo/80">{texts.partial}</output>
       )}
-      <button
+      <Button
         type="button"
         disabled={stack.page === 1}
         onClick={stack.back}
-        className={button}
+        variant="secondary"
       >
         {texts.previous}
-      </button>
+      </Button>
       <span>{label}</span>
-      <button
+      <Button
         type="button"
         disabled={nextCursor === null}
         onClick={() => nextCursor !== null && stack.forward(nextCursor)}
-        className={button}
+        variant="secondary"
       >
         {truncated ? texts.keepSearching : texts.next}
-      </button>
+      </Button>
     </nav>
   );
 }

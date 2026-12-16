@@ -16,6 +16,7 @@ import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { GalleryEditor } from './GalleryEditor';
 import { ProductForm } from './ProductForm';
 import { WithThumb } from '../../catalog/ProductThumb';
+import { Button } from '../../ui/Button';
 
 /**
  * Products of the catalog (FC 029 F2b2, F3): every product, active or retired, page by page; a
@@ -129,13 +130,14 @@ export function ProductsPanel({
         dismissLabel={texts.dismiss}
         onDismiss={() => setNote(null)}
       />
-      <button
+      <Button
         type="button"
         onClick={() => setForm({ product: null })}
-        className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil"
+        variant="primary"
+        className="self-start"
       >
         {t.new}
-      </button>
+      </Button>
       {data === null && <output className="block">{texts.loading}</output>}
       {data && (
         <DataTable
@@ -173,31 +175,31 @@ export function ProductsPanel({
                 {product.isTest && ` · ${t.test}`}
               </>,
               <span key="actions" className="flex flex-wrap gap-3">
-                <button
+                <Button
                   type="button"
                   aria-label={`${t.edit}: ${product.nameEs}`}
                   onClick={() => setForm({ product })}
-                  className="tap-target underline"
+                  variant="link"
                 >
                   {t.edit}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   aria-label={`${t.gallery}: ${product.nameEs}`}
                   onClick={() => setGallery(product)}
-                  className="tap-target underline"
+                  variant="link"
                 >
                   {t.gallery}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   disabled={busy}
                   aria-label={`${product.isActive ? t.retire : t.reactivate}: ${product.nameEs}`}
                   onClick={() => void toggle(product)}
-                  className="tap-target underline"
+                  variant="link"
                 >
                   {product.isActive ? t.retire : t.reactivate}
-                </button>
+                </Button>
               </span>,
             ],
           }))}

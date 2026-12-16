@@ -37,6 +37,7 @@ import { Field } from '../ui/Field';
 import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
 import { ConsoleTabs } from './consoleParts';
+import { Button } from '../ui/Button';
 
 /** `account.operations` texts. */
 type OperationsTexts = Messages['account']['operations'];
@@ -47,10 +48,6 @@ type Mode = PaymentsHealth['mode'];
 /** The control of a text field, like the other consoles'. */
 const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
-
-/** The button of an action. */
-const ACTION =
-  'tap-target rounded-lg border border-petroleo/40 px-4 font-semibold disabled:opacity-60';
 
 /** The workflow of FC 098 that cleans a rehearsal; the panel only links to it. */
 const PURGE_WORKFLOW =
@@ -226,13 +223,9 @@ function HealthPanel({
       {phase.kind === 'failed' && (
         <p role="alert">
           {t.error}{' '}
-          <button
-            type="button"
-            onClick={onCheck}
-            className="underline underline-offset-4"
-          >
+          <Button type="button" onClick={onCheck} variant="link">
             {t.retry}
-          </button>
+          </Button>
         </p>
       )}
       {phase.kind === 'ready' && (
@@ -258,14 +251,15 @@ function HealthPanel({
           </p>
         </>
       )}
-      <button
+      <Button
         type="button"
         disabled={phase.kind === 'loading'}
         onClick={onCheck}
-        className={`${ACTION} self-start`}
+        variant="secondary"
+        className="self-start"
       >
         {t.check}
-      </button>
+      </Button>
     </section>
   );
 }
@@ -515,13 +509,14 @@ function SwitchPanel({
             />
           )}
         </Field>
-        <button
+        <Button
           type="submit"
           disabled={busy}
-          className={`${ACTION} self-start`}
+          variant="secondary"
+          className="self-start"
         >
           {busy ? t.preparing : t.prepare}
-        </button>
+        </Button>
       </form>
       {ticket !== null && (
         <div className="flex max-w-xl flex-col gap-1">
@@ -608,13 +603,14 @@ function SwitchPanel({
               />
             )}
           </Field>
-          <button
+          <Button
             type="submit"
             disabled={busy}
-            className={`${ACTION} self-start`}
+            variant="secondary"
+            className="self-start"
           >
             {busy ? t.confirming : t.confirm}
-          </button>
+          </Button>
         </form>
       ) : (
         <p>{t.ownerOnly}</p>

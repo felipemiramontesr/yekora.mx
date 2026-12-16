@@ -2,6 +2,7 @@
 
 import { CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
 import { type FocusEvent, useEffect, useRef, useState } from 'react';
+import { Button } from './Button';
 
 /** How an action stands: still running, confirmed by the server, or refused. */
 type NoticeTone = 'pending' | 'success' | 'error';
@@ -140,14 +141,16 @@ export function ActionNotice({
         <output className="block flex-1 font-medium">{message}</output>
       )}
       {tone !== 'pending' && (
-        <button
+        <Button
           type="button"
           onClick={onDismiss}
           aria-label={dismissLabel}
-          className="tap-target -my-2 -mr-2 inline-flex items-center justify-center rounded-md"
+          variant="ghost"
+          size="sm"
+          className="-my-2 -mr-2"
         >
           <X aria-hidden="true" className="size-5" />
-        </button>
+        </Button>
       )}
     </div>
   );

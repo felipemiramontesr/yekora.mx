@@ -9,6 +9,7 @@ import {
 } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice } from '../ui/ActionNotice';
+import { Button } from '../ui/Button';
 
 /** `account.orders.cancel` texts. */
 type CancelTexts = Messages['account']['orders']['cancel'];
@@ -27,9 +28,6 @@ function failureText(texts: CancelTexts, reason: CancelFailure): string {
     ? texts.errors[reason as keyof CancelTexts['errors']]
     : texts.errors.unknown;
 }
-
-const BUTTON =
-  'tap-target self-start rounded-lg px-5 font-semibold disabled:opacity-60';
 
 /**
  * The buyer cancels their own order while its payment is pending (FC 086 T2.5). The page asks
@@ -106,13 +104,14 @@ export function OrderCancelAction({
         />
       )}
       {pending && !asking && stage.kind !== 'done' && (
-        <button
+        <Button
           type="button"
           onClick={() => setStage({ kind: 'confirming' })}
-          className={`${BUTTON} border border-red-800 text-red-800`}
+          variant="danger"
+          className="self-start"
         >
           {texts.button}
-        </button>
+        </Button>
       )}
       {asking && (
         <div className="flex flex-col gap-3">
@@ -120,23 +119,23 @@ export function OrderCancelAction({
             {fill(texts.confirmPrompt, { number: order.orderNumber })}
           </p>
           <div className="flex flex-wrap gap-3">
-            <button
+            <Button
               type="button"
               disabled={working}
               aria-busy={working}
               onClick={() => void cancel()}
-              className={`${BUTTON} bg-red-800 text-marfil`}
+              variant="danger"
             >
               {working ? texts.working : texts.confirm}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={working}
               onClick={() => setStage({ kind: 'idle' })}
-              className={`${BUTTON} border border-petroleo`}
+              variant="secondary"
             >
               {texts.keep}
-            </button>
+            </Button>
           </div>
         </div>
       )}

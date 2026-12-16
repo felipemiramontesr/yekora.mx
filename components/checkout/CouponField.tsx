@@ -5,6 +5,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import type { CartQuote } from '@/lib/cart/cartTypes';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { Field } from '../ui/Field';
+import { Button } from '../ui/Button';
 
 /** The words of the coupon (`cart.coupon`). */
 type CouponTexts = Messages['cart']['coupon'];
@@ -87,25 +88,25 @@ export function CouponField({
         )}
       </Field>
       <div className="flex flex-wrap gap-3">
-        <button
+        <Button
           type="button"
           disabled={typed.trim() === ''}
           onClick={() => onApply(typed.trim())}
-          className="tap-target rounded-md border border-petroleo px-4 font-semibold disabled:opacity-60"
+          variant="secondary"
         >
           {texts.apply}
-        </button>
+        </Button>
         {applied !== null && (
-          <button
+          <Button
             type="button"
             onClick={() => {
               setTyped('');
               onApply(null);
             }}
-            className="tap-target underline"
+            variant="link"
           >
             {texts.remove}
-          </button>
+          </Button>
         )}
       </div>
       <output aria-live="polite" className="block text-sm">

@@ -31,6 +31,7 @@ import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
+import { Button } from '../ui/Button';
 
 /** `account.data` texts. */
 type DataTexts = Messages['account']['data'];
@@ -262,13 +263,14 @@ function ProfileForm({
         value={preferredLocale}
         onChange={setPreferredLocale}
       />
-      <button
+      <Button
         type="submit"
         disabled={busy}
-        className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+        variant="primary"
+        className="self-start"
       >
         {busy ? t.saving : t.save}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -365,20 +367,12 @@ function AddressForm({
         {t.isDefault}
       </label>
       <div className="flex gap-3">
-        <button
-          type="submit"
-          disabled={busy}
-          className="tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
-        >
+        <Button type="submit" disabled={busy} variant="primary">
           {busy ? t.saving : t.save}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="tap-target underline"
-        >
+        </Button>
+        <Button type="button" onClick={onCancel} variant="link">
           {t.cancel}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -454,34 +448,34 @@ function AddressCard({
         </>
       )}
       <div className="flex flex-wrap gap-3">
-        <button
+        <Button
           type="button"
           onClick={onEdit}
           aria-label={`${address.isComplete ? t.edit : t.complete}: ${title}`}
-          className="tap-target underline"
+          variant="link"
         >
           {address.isComplete ? t.edit : t.complete}
-        </button>
+        </Button>
         {!address.isDefault && (
-          <button
+          <Button
             type="button"
             disabled={busy}
             onClick={onMakeDefault}
             aria-label={`${t.makeDefault}: ${title}`}
-            className="tap-target underline"
+            variant="link"
           >
             {t.makeDefault}
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={onAskRemove}
           aria-label={`${t.remove}: ${title}`}
-          className="tap-target underline"
+          variant="link"
         >
           {t.remove}
-        </button>
+        </Button>
       </div>
       {confirming && (
         <dialog
@@ -494,21 +488,17 @@ function AddressCard({
           </p>
           <p>{t.confirm.text}</p>
           <div className="flex gap-3">
-            <button
+            <Button
               type="button"
               disabled={busy}
               onClick={onRemove}
-              className="tap-target rounded-lg bg-red-800 px-5 font-semibold text-white"
+              variant="danger"
             >
               {t.confirm.yes}
-            </button>
-            <button
-              type="button"
-              onClick={onKeep}
-              className="tap-target underline"
-            >
+            </Button>
+            <Button type="button" onClick={onKeep} variant="link">
               {t.confirm.no}
-            </button>
+            </Button>
           </div>
         </dialog>
       )}
@@ -659,14 +649,15 @@ export function AccountProfileAddresses({
             </ul>
             {editing === null && (
               <>
-                <button
+                <Button
                   type="button"
                   disabled={full}
                   onClick={() => setEditing('new')}
-                  className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+                  variant="primary"
+                  className="self-start"
                 >
                   {t.new}
-                </button>
+                </Button>
                 {full && <p>{fill(t.limit, { max: String(book.max) })}</p>}
               </>
             )}

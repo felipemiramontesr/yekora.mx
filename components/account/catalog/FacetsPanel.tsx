@@ -24,6 +24,7 @@ import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
 import { textOf } from './formHelpers';
+import { Button } from '../../ui/Button';
 
 /** `account.catalog.facets` texts, with the word that introduces an example. */
 type Texts = CatalogTexts['facets'] & {
@@ -248,13 +249,14 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           }}
         />
         <GroupFields texts={t} idBase={`${base}-new`} />
-        <button
+        <Button
           type="submit"
           disabled={busy}
-          className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+          variant="primary"
+          className="self-start"
         >
           {busy ? t.creating : t.createGroup}
-        </button>
+        </Button>
       </form>
     </section>
   );
@@ -380,42 +382,38 @@ function GroupCard({
         >
           <GroupFields texts={texts} group={group} idBase={`${base}-edit`} />
           <div className="flex gap-3">
-            <button
-              type="submit"
-              disabled={busy}
-              className="tap-target underline"
-            >
+            <Button type="submit" disabled={busy} variant="link">
               {busy ? texts.saving : texts.save}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => onEditGroup(null)}
-              className="tap-target underline"
+              variant="link"
             >
               {texts.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
         <div className="flex flex-wrap items-center gap-4">
           <p className="text-sm">{flags.join(' · ')}</p>
-          <button
+          <Button
             type="button"
             aria-label={`${texts.edit}: ${group.nameEs}`}
             onClick={() => onEditGroup(group.id)}
-            className="tap-target underline"
+            variant="link"
           >
             {texts.edit}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={busy}
             aria-label={`${group.isActive ? texts.retire : texts.reactivate}: ${group.nameEs}`}
             onClick={onToggle}
-            className="tap-target underline"
+            variant="link"
           >
             {group.isActive ? texts.retire : texts.reactivate}
-          </button>
+          </Button>
         </div>
       )}
       <ValuesTable
@@ -476,9 +474,9 @@ function GroupCard({
             defaultValue: 0,
           }}
         />
-        <button type="submit" disabled={busy} className="tap-target underline">
+        <Button type="submit" disabled={busy} variant="link">
           {busy ? texts.adding : texts.addValue}
-        </button>
+        </Button>
       </form>
     </article>
   );
@@ -567,20 +565,16 @@ function ValuesTable({
                       defaultValue: value.sortOrder,
                     }}
                   />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="tap-target underline"
-                  >
+                  <Button type="submit" disabled={busy} variant="link">
                     {busy ? texts.saving : texts.save}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => onEditValue(null)}
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {texts.cancel}
-                  </button>
+                  </Button>
                 </form>
               ),
             }
@@ -591,15 +585,15 @@ function ValuesTable({
                 value.valueEs,
                 value.valueEn,
                 value.sortOrder,
-                <button
+                <Button
                   key="edit"
                   type="button"
                   aria-label={`${texts.edit}: ${value.valueEs}`}
                   onClick={() => onEditValue(value.id)}
-                  className="tap-target underline"
+                  variant="link"
                 >
                   {texts.edit}
-                </button>,
+                </Button>,
               ],
             }
       )}

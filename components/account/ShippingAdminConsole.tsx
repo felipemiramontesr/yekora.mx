@@ -16,6 +16,7 @@ import { fill, formatMoney } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { DataTable, useLocalSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
+import { Button } from '../ui/Button';
 
 /** `account.shipping` texts. */
 export type ShippingAdminTexts = Messages['account']['shipping'];
@@ -244,13 +245,14 @@ export function ShippingAdminConsole({
             )}
           </Field>
         )}
-        <button
+        <Button
           type="submit"
           disabled={busy}
-          className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.saving : texts.saveFree}
-        </button>
+        </Button>
       </form>
       <form
         onSubmit={saveRates}
@@ -289,13 +291,14 @@ export function ShippingAdminConsole({
             };
           })}
         />
-        <button
+        <Button
           type="submit"
           disabled={busy}
-          className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.saving : texts.saveRates}
-        </button>
+        </Button>
       </form>
     </section>
   );

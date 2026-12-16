@@ -6,6 +6,7 @@ import { MAX_GALLERY_PHOTOS } from '@/lib/catalog/adminTypes';
 import { TextField } from '../../ui/TextField';
 import type { CatalogTexts } from './catalogTexts';
 import { PhotoCropper } from './PhotoCropper';
+import { Button } from '../../ui/Button';
 
 /** One photo of a gallery as the forms hold it: its digest and its alt texts as typed. */
 export interface Photo {
@@ -131,32 +132,32 @@ export function PhotoList({
                 }}
               />
               <div className="flex gap-3">
-                <button
+                <Button
                   type="button"
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
-                  className="tap-target underline disabled:opacity-40"
+                  variant="link"
                 >
                   {t.moveUp}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   disabled={index === photos.length - 1}
                   onClick={() => move(index, 1)}
-                  className="tap-target underline disabled:opacity-40"
+                  variant="link"
                 >
                   {t.moveDown}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   disabled={photos.length <= MIN_PHOTOS}
                   onClick={() =>
                     onChange(photos.filter((_, at) => at !== index))
                   }
-                  className="tap-target underline disabled:opacity-40"
+                  variant="link"
                 >
                   {t.remove}
-                </button>
+                </Button>
               </div>
             </div>
           </li>
@@ -169,14 +170,15 @@ export function PhotoList({
           onCancel={() => setAdding(false)}
         />
       ) : (
-        <button
+        <Button
           type="button"
           disabled={full}
           onClick={() => setAdding(true)}
-          className="tap-target self-start underline disabled:opacity-40"
+          variant="link"
+          className="self-start"
         >
           {full ? t.full : t.addPhoto}
-        </button>
+        </Button>
       )}
     </div>
   );

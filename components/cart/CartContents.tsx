@@ -9,6 +9,7 @@ import { useStoreMaintenance } from '../maintenance/MaintenanceBanner';
 import { CartItemRow } from './CartItemRow';
 import { CartSummary } from './CartSummary';
 import { useCartLines, useCartQuote, useDeliveryState } from './useCart';
+import { Button } from '../ui/Button';
 
 /** Props of {@link CartContents}. */
 interface CartContentsProps {
@@ -78,14 +79,14 @@ export function CartContents({
       />
       {closed ? (
         <div className="flex flex-col gap-2">
-          <button
+          <Button
             type="button"
             disabled
             aria-describedby={closedNote}
-            className="inline-flex min-h-12 cursor-not-allowed items-center justify-center rounded-md bg-petroleo px-6 font-semibold text-marfil opacity-60"
+            variant="primary"
           >
             {messages.toCheckout}
-          </button>
+          </Button>
           <p id={closedNote} className="text-sm">
             {messages.maintenance}
           </p>

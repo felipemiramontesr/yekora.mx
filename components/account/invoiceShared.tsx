@@ -10,14 +10,6 @@ import { TextField } from '../ui/TextField';
 /** `account.fiscal` texts: the fields, their catalogs and the refusals of invoicing. */
 export type FiscalTexts = Messages['account']['fiscal'];
 
-/** The main button of a step. */
-export const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
-
-/** The quiet button next to it. */
-export const QUIET =
-  'tap-target self-start rounded-lg border border-petroleo/40 px-5 font-semibold';
-
 /** A select or a text area, like the text fields. */
 export const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';

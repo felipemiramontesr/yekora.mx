@@ -12,6 +12,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
+import { Button } from '../ui/Button';
 
 /** `account.fulfillment` texts. */
 export type FulfillmentTexts = Messages['account']['fulfillment'];
@@ -31,10 +32,6 @@ export function failureText(
     ? texts.errors[reason as keyof FulfillmentTexts['errors']]
     : texts.errors.unknown;
 }
-
-/** The button of a step. */
-export const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
 
 /**
  * The fulfillment of one order in the panel (FC 068 F1, K-48): shown only to an account with
@@ -129,14 +126,15 @@ export function OrderFulfillment({
       )}
       {!canShip && !canDeliver && <p>{texts.noActions}</p>}
       {canPrepare && (
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={() => void run(() => prepareOrder(order.orderNumber))}
-          className={BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.working : texts.prepare}
-        </button>
+        </Button>
       )}
       {canShip && (
         <form
@@ -183,20 +181,26 @@ export function OrderFulfillment({
               onChange: (event) => setTrackingUrl(event.target.value),
             }}
           />
-          <button type="submit" disabled={busy} className={BUTTON}>
+          <Button
+            type="submit"
+            disabled={busy}
+            variant="primary"
+            className="self-start"
+          >
             {busy ? texts.working : texts.ship}
-          </button>
+          </Button>
         </form>
       )}
       {canDeliver && (
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={() => void run(() => deliverOrder(order.orderNumber))}
-          className={BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.working : texts.deliver}
-        </button>
+        </Button>
       )}
     </section>
   );

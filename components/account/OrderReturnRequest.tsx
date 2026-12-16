@@ -15,16 +15,13 @@ import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { ProductThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** `account.returnRequest` texts. */
 type ReturnRequestTexts = Messages['account']['returnRequest'];
 
 /** The reasons the buyer may give, in the order the list offers them. */
 const REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
-
-/** The button of a step. */
-const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
 
 /** The control of a select or a text area, like the text fields'. */
 const CONTROL =
@@ -154,16 +151,17 @@ export function OrderReturnRequest({
         />
       )}
       {offered && !open && (
-        <button
+        <Button
           type="button"
           onClick={() => {
             setNote(null);
             setOpen(true);
           }}
-          className={BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {texts.open}
-        </button>
+        </Button>
       )}
       {offered && open && (
         <form
@@ -252,19 +250,25 @@ export function OrderReturnRequest({
             )}
           </Field>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} className={BUTTON}>
+            <Button
+              type="submit"
+              disabled={busy}
+              variant="primary"
+              className="self-start"
+            >
               {busy ? texts.sending : texts.submit}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => {
                 setOpen(false);
                 setNote(null);
               }}
-              className="tap-target self-start rounded-lg border border-petroleo/40 px-5 font-semibold"
+              variant="secondary"
+              className="self-start"
             >
               {texts.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       )}

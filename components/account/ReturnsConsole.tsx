@@ -23,6 +23,7 @@ import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
+import { Button } from '../ui/Button';
 
 /** `account.returns` texts. */
 export type ReturnsTexts = Messages['account']['returns'];
@@ -44,14 +45,6 @@ const PESOS = /^\d+(\.\d{1,2})?$/;
 
 /** The most a refund may be, in cents, as the API caps it. */
 const MAX_CENTS = 100_000_000;
-
-/** The button of a step. */
-const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
-
-/** The quiet button next to it. */
-const QUIET =
-  'tap-target self-start rounded-lg border border-petroleo/40 px-5 font-semibold';
 
 /** How a counter return is paid back. */
 const REFUND_METHODS = ['CASH', 'TERMINAL'] as const;
@@ -237,16 +230,17 @@ function ReturnCard({
         />
       )}
       {form === null && (actions.prepare || actions.confirm !== null) && (
-        <button
+        <Button
           type="button"
           onClick={() => {
             setNote(null);
             setForm(actions.prepare ? 'prepare' : 'confirm');
           }}
-          className={BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {stepLabel}
-        </button>
+        </Button>
       )}
       {form === 'prepare' && (
         <form
@@ -279,16 +273,22 @@ function ReturnCard({
             {texts.restock}
           </label>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} className={BUTTON}>
+            <Button
+              type="submit"
+              disabled={busy}
+              variant="primary"
+              className="self-start"
+            >
               {busy ? texts.working : texts.prepare}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => setForm(null)}
-              className={QUIET}
+              variant="secondary"
+              className="self-start"
             >
               {texts.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -345,16 +345,22 @@ function ReturnCard({
             }}
           />
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} className={BUTTON}>
+            <Button
+              type="submit"
+              disabled={busy}
+              variant="primary"
+              className="self-start"
+            >
               {busy ? texts.working : texts.confirm}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => setForm(null)}
-              className={QUIET}
+              variant="secondary"
+              className="self-start"
             >
               {texts.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -470,22 +476,33 @@ function CounterReturn({
             )}
           </Field>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} className={BUTTON}>
+            <Button
+              type="submit"
+              disabled={busy}
+              variant="primary"
+              className="self-start"
+            >
               {texts.counterSubmit}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => setOpen(false)}
-              className={QUIET}
+              variant="secondary"
+              className="self-start"
             >
               {texts.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className={QUIET}>
+        <Button
+          type="button"
+          onClick={() => setOpen(true)}
+          variant="secondary"
+          className="self-start"
+        >
           {texts.counterTitle}
-        </button>
+        </Button>
       )}
     </div>
   );

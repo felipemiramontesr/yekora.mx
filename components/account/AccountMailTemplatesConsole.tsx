@@ -46,6 +46,7 @@ import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { when } from './AccountOrders';
+import { Button } from '../ui/Button';
 
 /** `account.mailTemplates` texts. */
 type MailTemplatesTexts = Messages['account']['mailTemplates'];
@@ -225,13 +226,9 @@ export function AccountMailTemplatesConsole({
       {phase.kind === 'failed' && (
         <p role="alert">
           {texts.error}{' '}
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="underline underline-offset-4"
-          >
+          <Button type="button" onClick={() => void load()} variant="link">
             {texts.retry}
-          </button>
+          </Button>
         </p>
       )}
       {open !== undefined && (
@@ -240,11 +237,12 @@ export function AccountMailTemplatesConsole({
             <ul className="flex flex-col gap-1">
               {shown.map((template) => (
                 <li key={template.eventType}>
-                  <button
+                  <Button
                     type="button"
                     aria-current={template === open ? 'true' : undefined}
                     onClick={() => setChosen(template.eventType)}
-                    className="tap-target flex w-full items-center justify-between gap-2 rounded-md px-3 text-left aria-[current=true]:bg-petroleo/10 aria-[current=true]:font-semibold"
+                    variant="ghost"
+                    className="w-full justify-between text-left"
                   >
                     <span>{kindName(texts, template.eventType)}</span>
                     <span
@@ -252,7 +250,7 @@ export function AccountMailTemplatesConsole({
                     >
                       {template.editable ? texts.editable : texts.locked}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -414,15 +412,15 @@ function TestSend({
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <button
+      <Button
         type="button"
         disabled={busy}
         aria-describedby={`${id}-hint`}
         onClick={() => void send()}
-        className="tap-target rounded-md border border-petroleo px-4 font-semibold disabled:opacity-50"
+        variant="secondary"
       >
         {words.button}
-      </button>
+      </Button>
       <p id={`${id}-hint`} className="text-sm text-petroleo/80">
         {words.hint}
       </p>
@@ -744,19 +742,20 @@ function TemplateEditor({
           >
             {template.allowedTokens.map((token) => (
               <li key={token}>
-                <button
+                <Button
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => insertToken(token)}
                   aria-label={fill(words.insertToken, {
                     token: words.tokenNames[token],
                   })}
-                  className="tap-target rounded-md border border-petroleo/30 px-3 font-mono text-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   {`{${token}}`}
                   {template.requiredTokens.includes(token) &&
                     ` · ${texts.required}`}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -823,43 +822,41 @@ function TemplateEditor({
                   )}
                 </Field>
                 {draft.paragraphs.length > 1 && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => removeParagraph(index)}
-                    className="tap-target self-start underline underline-offset-4"
+                    variant="link"
+                    className="self-start"
                   >
                     {fill(words.removeParagraph, { number: index + 1 })}
-                  </button>
+                  </Button>
                 )}
               </div>
             ))}
             {draft.paragraphs.length < PARAGRAPHS_MAX && (
-              <button
+              <Button
                 type="button"
                 onClick={addParagraph}
-                className="tap-target self-start underline underline-offset-4"
+                variant="link"
+                className="self-start"
               >
                 {words.addParagraph}
-              </button>
+              </Button>
             )}
           </>
         )}
         <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={!changed}
-            className="tap-target rounded-md bg-petroleo px-4 font-semibold text-marfil disabled:opacity-50"
-          >
+          <Button type="submit" disabled={!changed} variant="primary">
             {words.save}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={template.source === 'default'}
             onClick={() => void act('reset')}
-            className="tap-target rounded-md border border-petroleo px-4 font-semibold disabled:opacity-50"
+            variant="secondary"
           >
             {words.reset}
-          </button>
+          </Button>
         </div>
       </fieldset>
       {changed && <h5 className="font-semibold">{words.draftPreview}</h5>}

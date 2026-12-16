@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/paymentMethodsClient';
 import { fill } from '@/lib/catalog/format';
 import { isGatewayUrl } from '@/lib/checkout/gateway';
+import { Button } from '../ui/Button';
 
 /** `account.paymentMethods` texts. */
 type CardTexts = Messages['account']['paymentMethods'];
@@ -171,14 +172,15 @@ export function AccountPaymentMethods({
                 />
               ))}
             </ul>
-            <button
+            <Button
               type="button"
               disabled={busy || opening}
               onClick={() => void add()}
-              className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+              variant="primary"
+              className="self-start"
             >
               {opening ? texts.adding : actionName}
-            </button>
+            </Button>
             <p className="text-sm text-petroleo/80">{texts.addHint}</p>
           </>
         )}
@@ -237,15 +239,15 @@ function CardRow({
         })}
       </p>
       <div className="flex flex-wrap gap-3">
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={onAskRemove}
           aria-label={`${texts.remove}: ${name}`}
-          className="tap-target underline"
+          variant="link"
         >
           {texts.remove}
-        </button>
+        </Button>
       </div>
       {confirming && (
         <RemoveConfirmation
@@ -295,22 +297,17 @@ function RemoveConfirmation({
       </p>
       <p>{texts.confirm.text}</p>
       <div className="flex flex-wrap gap-3">
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={onRemove}
-          className="tap-target rounded-lg bg-red-800 px-5 font-semibold text-white"
+          variant="danger"
         >
           {texts.confirm.yes}
-        </button>
-        <button
-          type="button"
-          autoFocus
-          onClick={onKeep}
-          className="tap-target underline"
-        >
+        </Button>
+        <Button type="button" autoFocus onClick={onKeep} variant="link">
           {texts.confirm.no}
-        </button>
+        </Button>
       </div>
     </dialog>
   );

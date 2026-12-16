@@ -4,6 +4,7 @@ import { Backpack } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getCartStore } from '@/lib/cart/cartStore';
 import { openCartPanel } from './useCart';
+import { Button } from '../ui/Button';
 
 /** Props of {@link AddToCartButton}. */
 interface AddToCartButtonProps {
@@ -35,17 +36,18 @@ export function AddToCartButton({
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
   return (
-    <button
+    <Button
       type="button"
       disabled={!inStock || !isMounted}
       onClick={() => {
         getCartStore().addItem(sku);
         openCartPanel();
       }}
-      className="mt-6 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-petroleo px-6 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+      variant="primary"
+      className="mt-6 w-full sm:w-auto"
     >
       <Backpack aria-hidden="true" size={20} />
       {inStock ? label : outOfStockLabel}
-    </button>
+    </Button>
   );
 }

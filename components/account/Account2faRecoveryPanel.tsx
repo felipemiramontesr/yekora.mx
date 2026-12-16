@@ -5,8 +5,9 @@ import { recoverCustomer2fa } from '@/lib/api/accountSecurityClient';
 import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
-import { Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
+import { Modal } from './sectionParts';
 import { FIELD, type UsersTexts } from './usersShared';
+import { Button } from '../ui/Button';
 
 /** What the form holds. */
 interface Values {
@@ -175,9 +176,14 @@ export function Account2faRecoveryPanel({
             />
           )}
         </Field>
-        <button type="submit" disabled={!ready} className={SECTION_BUTTON}>
+        <Button
+          type="submit"
+          disabled={!ready}
+          variant="primary"
+          className="self-start"
+        >
           {words.submit}
-        </button>
+        </Button>
       </form>
       {confirming && (
         <Modal
@@ -193,23 +199,24 @@ export function Account2faRecoveryPanel({
             onDismiss={closeNote}
           />
           <div className="flex flex-wrap gap-3">
-            <button
+            <Button
               type="button"
               disabled={submitting}
               aria-busy={submitting}
               onClick={() => void recover()}
-              className="tap-target rounded-lg bg-red-800 px-5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+              variant="danger"
             >
               {submitting ? words.submitting : words.confirm.accept}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={submitting}
               onClick={() => setConfirming(false)}
-              className={SECTION_LINK}
+              variant="link"
+              className="self-start"
             >
               {words.confirm.cancel}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

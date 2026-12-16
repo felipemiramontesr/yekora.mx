@@ -19,12 +19,10 @@ import { abbreviationOf } from '@/lib/delivery/stateAbbreviations';
 import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from './ui/ActionNotice';
 import { TextField } from './ui/TextField';
+import { Button } from './ui/Button';
 
 /** `header.delivery` texts. */
 type DeliveryTexts = Messages['header']['delivery'];
-
-const BUTTON =
-  'tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
 
 /** What loading the saved addresses gave. */
 type Book =
@@ -75,12 +73,13 @@ function SavedAddresses({
       <ul className="flex flex-col gap-2">
         {items.map((address) => (
           <li key={address.id}>
-            <button
+            <Button
               type="button"
               disabled={busy !== null}
               aria-pressed={address.isDefault}
               onClick={() => void choose(address)}
-              className="tap-target w-full flex-col items-start rounded-lg border border-petroleo/30 px-4 py-2 text-left aria-pressed:border-petroleo aria-pressed:border-2 disabled:opacity-60"
+              variant="secondary"
+              className="w-full flex-col items-start py-2 text-left"
             >
               <span>{lineOf(address)}</span>
               {address.isDefault && (
@@ -88,7 +87,7 @@ function SavedAddresses({
                   {texts.current}
                 </span>
               )}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -153,9 +152,9 @@ function PostalCodeForm({
           },
         }}
       />
-      <button type="submit" className={`${BUTTON} self-start`}>
+      <Button type="submit" variant="primary" className="self-start">
         {texts.useCode}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -219,13 +218,9 @@ export function DeliveryLocationModal({
           <h2 id="delivery-dialog-title" className="text-xl font-semibold">
             {texts.title}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="tap-target underline"
-          >
+          <Button type="button" onClick={onClose} variant="link">
             {texts.close}
-          </button>
+          </Button>
         </div>
         {signedIn && book.kind === 'loading' && (
           <output className="block">{texts.loading}</output>
@@ -235,13 +230,14 @@ export function DeliveryLocationModal({
             <p role="alert" className="text-red-800">
               {texts.failedLoad}
             </p>
-            <button
+            <Button
               type="button"
               onClick={() => void load()}
-              className={`${BUTTON} self-start`}
+              variant="primary"
+              className="self-start"
             >
               {texts.retry}
-            </button>
+            </Button>
           </div>
         )}
         {signedIn && book.kind === 'ready' && book.items.length > 0 && (

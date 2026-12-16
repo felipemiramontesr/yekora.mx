@@ -4,7 +4,6 @@ import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import { fiscalDataVerdict } from '@/lib/account/fiscalTypes';
 import { readFiscalProfile, saveFiscalProfile } from '@/lib/api/invoiceClient';
 import {
-  BUTTON,
   EMPTY_FISCAL,
   FiscalFields,
   type FiscalForm,
@@ -14,6 +13,7 @@ import {
   type Note,
   NoteLine,
 } from './invoiceShared';
+import { Button } from '../ui/Button';
 
 /**
  * «Datos para factura» (FC 077 F4): the fiscal data the account saves once, so a later invoice
@@ -94,9 +94,14 @@ export function AccountFiscalProfile({
             form={form}
             onChange={setForm}
           />
-          <button type="submit" disabled={busy} className={BUTTON}>
+          <Button
+            type="submit"
+            disabled={busy}
+            variant="primary"
+            className="self-start"
+          >
             {texts.save}
-          </button>
+          </Button>
         </form>
       )}
       <NoteLine

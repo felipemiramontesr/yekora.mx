@@ -8,6 +8,7 @@ import { listProductReviews } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
 import { reviewPolicyPath } from '@/lib/routes';
 import { dateTimeFormat, numberFormat } from '@/lib/i18n/intlCache';
+import { Button } from '../ui/Button';
 
 /** One published review, as the snapshot and the API give it. */
 type Review = NonNullable<Product['reviewSummary']>['recentReviews'][number];
@@ -139,37 +140,37 @@ export function ProductReviews({
           </p>
           <fieldset className="mt-4 flex flex-wrap gap-2">
             <legend className="sr-only">{texts.filterLabel}</legend>
-            <button
+            <Button
               type="button"
               aria-pressed={state.rating === null}
               onClick={() => void load(null, null)}
-              className="tap-target rounded-full border border-petroleo/40 px-4 aria-pressed:bg-petroleo aria-pressed:text-white"
+              variant={state.rating === null ? 'primary' : 'secondary'}
             >
               {texts.filterAll}
-            </button>
+            </Button>
             {STARS.map((n) => (
-              <button
+              <Button
                 key={n}
                 type="button"
                 aria-pressed={state.rating === n}
                 onClick={() => void load(n, null)}
-                className="tap-target rounded-full border border-petroleo/40 px-4 aria-pressed:bg-petroleo aria-pressed:text-white"
+                variant={state.rating === n ? 'primary' : 'secondary'}
               >
                 {filterName(n)}
-              </button>
+              </Button>
             ))}
           </fieldset>
           {state.phase === 'loading' && <output>{texts.loading}</output>}
           {state.phase === 'failed' && (
             <p role="alert" className="mt-4">
               {texts.error}{' '}
-              <button
+              <Button
                 type="button"
                 onClick={() => void load(state.rating, state.cursor)}
-                className="underline underline-offset-4"
+                variant="link"
               >
                 {texts.retry}
-              </button>
+              </Button>
             </p>
           )}
           {state.phase === 'idle' && state.items.length === 0 && (
@@ -196,13 +197,14 @@ export function ProductReviews({
             ))}
           </ul>
           {state.hasMore && state.phase === 'idle' && (
-            <button
+            <Button
               type="button"
               onClick={() => void load(state.rating, state.cursor)}
-              className="tap-target mt-6 rounded-lg border border-petroleo px-5"
+              variant="secondary"
+              className="mt-6"
             >
               {texts.showMore}
-            </button>
+            </Button>
           )}
         </>
       )}

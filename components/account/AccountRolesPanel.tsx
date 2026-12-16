@@ -19,6 +19,7 @@ import {
   roleInReach,
   type UsersTexts,
 } from './usersShared';
+import { Button } from '../ui/Button';
 
 /** The failures where the request got no answer: only then a repeat reuses its key (T0.3). */
 const UNANSWERED: ReadonlySet<StaffFailure> = new Set(['offline', 'timeout']);
@@ -216,14 +217,14 @@ export function AccountRolesPanel({
           <fieldset className="flex flex-wrap items-center gap-2">
             <legend className="font-medium">{t.templates}</legend>
             {templates.map((key) => (
-              <button
+              <Button
                 key={key}
                 type="button"
                 onClick={() => startFrom(key)}
-                className="tap-target rounded-lg border border-petroleo/40 px-4"
+                variant="secondary"
               >
                 {t.templateList[key].name}
-              </button>
+              </Button>
             ))}
           </fieldset>
           <Field
@@ -304,14 +305,15 @@ export function AccountRolesPanel({
           ) : (
             <p className="text-sm font-medium">{t.assignableFixed}</p>
           )}
-          <button
+          <Button
             type="submit"
             disabled={busy}
             aria-busy={busy}
-            className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+            variant="primary"
+            className="self-start"
           >
             {busy ? t.creating : t.create}
-          </button>
+          </Button>
         </form>
       ) : (
         <p className="text-sm">{t.readOnly}</p>
@@ -348,18 +350,18 @@ function RoleCell({
   const gift = role.assignableByAdmin ? texts.denyAdmin : texts.allowAdmin;
   return (
     <span className="flex gap-3">
-      <button
+      <Button
         type="button"
         disabled={busy}
         aria-busy={busy}
         aria-label={`${toggle}: ${role.name}`}
         onClick={() => void onChange({ isActive: !role.isActive })}
-        className="tap-target underline"
+        variant="link"
       >
         {toggle}
-      </button>
+      </Button>
       {reach.owner && (
-        <button
+        <Button
           type="button"
           disabled={busy}
           aria-busy={busy}
@@ -367,10 +369,10 @@ function RoleCell({
           onClick={() =>
             void onChange({ assignableByAdmin: !role.assignableByAdmin })
           }
-          className="tap-target underline"
+          variant="link"
         >
           {gift}
-        </button>
+        </Button>
       )}
     </span>
   );

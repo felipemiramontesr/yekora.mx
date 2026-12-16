@@ -1,5 +1,6 @@
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
+import { Button } from '../ui/Button';
 
 /**
  * Offline page body (FC 007), shared by `/offline/` and `/en/offline/`.
@@ -26,13 +27,10 @@ export function OfflineView({ locale }: Readonly<{ locale: Locale }>) {
         <h1 className="text-4xl font-semibold md:text-5xl">{offline.title}</h1>
         <p className="max-w-xl text-lg text-marfil/90">{offline.lede}</p>
         <form method="get">
-          <button
-            type="submit"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-marfil px-6 py-3 font-semibold text-petroleo"
-          >
+          <Button type="submit" variant="secondary">
             <RefreshCw aria-hidden="true" size={20} />
             {offline.retry}
-          </button>
+          </Button>
         </form>
       </div>
     </section>

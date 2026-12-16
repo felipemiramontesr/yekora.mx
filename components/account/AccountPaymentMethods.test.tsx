@@ -472,14 +472,14 @@ describe('AccountPaymentMethods (FC 054 F1, T2.4, T2.6)', () => {
     const remove = await screen.findByRole('button', {
       name: 'Eliminar tarjeta: Visa terminada en 4242',
     });
-    expect(remove.className).toContain('tap-target');
+    expect(remove.className).toContain('min-h-11');
     expect(
       screen.getByRole('button', { name: 'Reemplazar tarjeta' }).className
-    ).toContain('tap-target');
+    ).toContain('min-h-11');
     fireEvent.click(remove);
     for (const name of ['Sí, eliminar', 'Conservar']) {
       expect(screen.getByRole('button', { name }).className).toContain(
-        'tap-target'
+        'min-h-11'
       );
     }
   });

@@ -15,6 +15,7 @@ import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { AdminReviewsConsole } from './AdminReviewsConsole';
 import { OrderReviewForm, type ReviewTarget } from './OrderReviewForm';
 import { WithThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** What the page holds of the account's reviews. */
 interface Loaded {
@@ -153,16 +154,16 @@ export function AccountReviews({
         {phase === 'failed' && (
           <p role="alert">
             {texts.error}{' '}
-            <button
+            <Button
               type="button"
               onClick={() => {
                 setPhase('loading');
                 void load();
               }}
-              className="underline underline-offset-4"
+              variant="link"
             >
               {texts.retry}
-            </button>
+            </Button>
           </p>
         )}
         {phase === 'ready' && (
@@ -192,13 +193,13 @@ export function AccountReviews({
                           </span>
                         </span>
                       </WithThumb>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setOpen({ key, target })}
-                        className="tap-target rounded-lg border border-petroleo px-4 font-semibold"
+                        variant="secondary"
                       >
                         {texts.write}
-                      </button>
+                      </Button>
                     </div>
                     {open?.key === key && form(key, target, line.slug)}
                   </li>
@@ -233,13 +234,13 @@ export function AccountReviews({
                       )}
                       {editable(review) ? (
                         <div className="flex flex-wrap items-center gap-3">
-                          <button
+                          <Button
                             type="button"
                             onClick={() => setOpen({ key, target })}
-                            className="tap-target rounded-lg border border-petroleo px-4 font-semibold"
+                            variant="secondary"
                           >
                             {texts.edit}
-                          </button>
+                          </Button>
                           <span className="text-sm">
                             {fill(texts.editableUntil, {
                               date: dayIn(review.editableUntil, locale),

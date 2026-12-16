@@ -7,6 +7,7 @@ import { netFromGross, splitVat } from '@/lib/catalog/vatCalculator';
 import { Field } from '../../ui/Field';
 import type { CatalogTexts } from './catalogTexts';
 import { FIELD } from './formHelpers';
+import { Button } from '../../ui/Button';
 
 /** Cents of a price typed in pesos, or null while it is not a positive amount. */
 function centsOf(typed: string): number | null {
@@ -100,13 +101,14 @@ export function PriceWithVat({
         )}
       </Field>
       {net !== null && (
-        <button
+        <Button
           type="button"
           onClick={() => setPrice((net / 100).toFixed(2))}
-          className="tap-target self-start underline"
+          variant="link"
+          className="self-start"
         >
           {fill(words.applyGross, { net: money(net) })}
-        </button>
+        </Button>
       )}
     </div>
   );

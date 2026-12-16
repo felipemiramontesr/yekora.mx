@@ -24,6 +24,8 @@ import {
   reachOf,
   type UsersTexts,
 } from './usersShared';
+import { ConsoleTabs } from './consoleParts';
+import { Button } from '../ui/Button';
 
 export type { UsersTexts } from './usersShared';
 
@@ -109,30 +111,18 @@ export function AccountUsersConsole({
 
   return (
     <div className="flex flex-col gap-6">
-      <div
-        role="tablist"
-        aria-label={texts.tabs.label}
-        className="flex flex-wrap gap-2"
-      >
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={`users-tab-${name}`}
-            aria-selected={tab === name}
-            aria-controls={`users-panel-${name}`}
-            onClick={() => setTab(name)}
-            className={`tap-target rounded-lg px-4 ${tab === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
-          >
-            {name === 'recovery' ? texts.recovery.tab : texts.tabs[name]}
-          </button>
-        ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`users-panel-${tab}`}
-        aria-labelledby={`users-tab-${tab}`}
+      <ConsoleTabs
+        label={texts.tabs.label}
+        prefix="users"
+        tabs={tabs.map(
+          (name) =>
+            [
+              name,
+              name === 'recovery' ? texts.recovery.tab : texts.tabs[name],
+            ] as const
+        )}
+        open={tab}
+        onOpen={setTab}
       >
         {tab === 'staff' && (
           <StaffPanel texts={texts} reach={reach} roles={roles} />
@@ -155,7 +145,7 @@ export function AccountUsersConsole({
             onChanged={loadRoles}
           />
         )}
-      </div>
+      </ConsoleTabs>
     </div>
   );
 }
@@ -355,13 +345,14 @@ function StaffPanel({
             roles={grantable}
             chosen={[]}
           />
-          <button
+          <Button
             type="submit"
             disabled={busy}
-            className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+            variant="primary"
+            className="self-start"
           >
             {busy ? texts.inviting : texts.invite}
-          </button>
+          </Button>
         </form>
       )}
     </section>
@@ -460,7 +451,7 @@ function StaffTable({
             ) : (
               <span key="actions" className="flex flex-col gap-2">
                 <span className="flex flex-wrap gap-3">
-                  <button
+                  <Button
                     type="button"
                     disabled={busy}
                     aria-label={`${toggle}: ${account.fullName}`}
@@ -469,30 +460,30 @@ function StaffTable({
                         isActive: !account.isActive,
                       })
                     }
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {toggle}
-                  </button>
+                  </Button>
                   {account.isActive && !account.totpEnabled && (
-                    <button
+                    <Button
                       type="button"
                       disabled={busy}
                       aria-label={`${texts.resend}: ${account.fullName}`}
                       onClick={() => onResend(account)}
-                      className="tap-target underline"
+                      variant="link"
                     >
                       {texts.resend}
-                    </button>
+                    </Button>
                   )}
-                  <button
+                  <Button
                     type="button"
                     disabled={busy}
                     aria-label={`${texts.changeRoles}: ${account.fullName}`}
                     onClick={() => setEditing(account.id)}
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {texts.changeRoles}
-                  </button>
+                  </Button>
                 </span>
                 {editing === account.id && (
                   <form
@@ -507,20 +498,16 @@ function StaffTable({
                       chosen={held}
                     />
                     <span className="flex gap-3">
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="tap-target underline"
-                      >
+                      <Button type="submit" disabled={busy} variant="link">
                         {texts.saveRoles}
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         onClick={() => setEditing(null)}
-                        className="tap-target underline"
+                        variant="link"
                       >
                         {texts.cancel}
-                      </button>
+                      </Button>
                     </span>
                   </form>
                 )}

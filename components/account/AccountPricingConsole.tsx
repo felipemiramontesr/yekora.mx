@@ -43,9 +43,9 @@ import {
   WriteNotice,
   useListPage,
 } from './consoleParts';
-import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
 import { WithThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** The words of the console (`account.pricing`). */
 type PricingTexts = Messages['account']['pricing'];
@@ -163,22 +163,24 @@ function FormButtons({
 }>) {
   return (
     <div className="flex flex-wrap gap-3">
-      <button
+      <Button
         type="submit"
         disabled={!ready || busy}
         aria-busy={busy}
-        className={SECTION_BUTTON}
+        variant="primary"
+        className="self-start"
       >
         {busy ? texts.saving : texts.save}
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
         onClick={onCancel}
         disabled={busy}
-        className={SECTION_LINK}
+        variant="link"
+        className="self-start"
       >
         {texts.cancel}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -498,7 +500,7 @@ function ActiveToggle({
   const write = useWrite(texts);
   return (
     <>
-      <button
+      <Button
         type="button"
         disabled={write.busy}
         aria-busy={write.busy}
@@ -507,10 +509,11 @@ function ActiveToggle({
             if (saved !== null) onDone({ tone: 'success', text: done });
           })
         }
-        className={SECTION_LINK}
+        variant="link"
+        className="self-start"
       >
         {active ? texts.retire : texts.reactivate}
-      </button>
+      </Button>
       <WriteNotice
         write={write}
         dismissLabel={texts.dismiss}
@@ -604,9 +607,14 @@ function RowActions({
 }>) {
   return (
     <span className="flex flex-wrap gap-3">
-      <button type="button" onClick={onEdit} className={SECTION_LINK}>
+      <Button
+        type="button"
+        onClick={onEdit}
+        variant="link"
+        className="self-start"
+      >
         {texts.edit}
-      </button>
+      </Button>
       <ActiveToggle
         texts={texts}
         active={active}
@@ -669,13 +677,14 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
           {texts.activeOnly}
         </label>
         {canWrite && (
-          <button
+          <Button
             type="button"
             onClick={() => tab.edit(null)}
-            className={SECTION_BUTTON}
+            variant="primary"
+            className="self-start"
           >
             {newLabel}
-          </button>
+          </Button>
         )}
       </div>
       <SearchBox search={tab.search} />

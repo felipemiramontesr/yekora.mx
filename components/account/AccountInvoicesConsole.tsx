@@ -24,7 +24,6 @@ import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
 import {
-  BUTTON,
   CONTROL,
   EMPTY_FISCAL,
   FiscalFields,
@@ -35,8 +34,8 @@ import {
   normalized,
   type Note,
   NoteLine,
-  QUIET,
 } from './invoiceShared';
+import { Button } from '../ui/Button';
 
 /** `account.invoicing` texts. */
 export type InvoicingTexts = Messages['account']['invoicing'];
@@ -158,9 +157,14 @@ function UploadForm({
         exampleLabel={exampleLabel}
         onPick={setXml}
       />
-      <button type="submit" disabled={busy} className={BUTTON}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="primary"
+        className="self-start"
+      >
         {texts.upload}
-      </button>
+      </Button>
       <NoteLine
         note={note}
         dismissLabel={shared.fiscal.dismiss}
@@ -225,9 +229,14 @@ function CloseForm({
           onChange: (event) => setReason(event.target.value),
         }}
       />
-      <button type="submit" disabled={busy} className={QUIET}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="secondary"
+        className="self-start"
+      >
         {words.button}
-      </button>
+      </Button>
       <NoteLine
         note={note}
         dismissLabel={shared.fiscal.dismiss}
@@ -355,9 +364,14 @@ function StaffRequest({
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={QUIET}>
+      <Button
+        type="button"
+        onClick={() => setOpen(true)}
+        variant="secondary"
+        className="self-start"
+      >
         {texts.askForBuyer}
-      </button>
+      </Button>
     );
   }
   return (
@@ -396,9 +410,14 @@ function StaffRequest({
           onChange: (event) => setEmail(event.target.value),
         }}
       />
-      <button type="submit" disabled={busy} className={BUTTON}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="primary"
+        className="self-start"
+      >
         {fiscal.send}
-      </button>
+      </Button>
       <NoteLine
         note={note}
         dismissLabel={shared.fiscal.dismiss}

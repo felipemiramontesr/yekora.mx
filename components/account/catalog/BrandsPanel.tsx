@@ -19,6 +19,7 @@ import { DataTable, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { textOf } from './formHelpers';
+import { Button } from '../../ui/Button';
 
 /** An empty website field is "no website". */
 const websiteOf = (data: FormData) => textOf(data, 'website') || null;
@@ -167,13 +168,14 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           exampleLabel={texts.exampleLabel}
           input={{ name: 'website', type: 'url', maxLength: 255 }}
         />
-        <button
+        <Button
           type="submit"
           disabled={busy}
-          className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+          variant="primary"
+          className="self-start"
         >
           {busy ? t.creating : t.create}
-        </button>
+        </Button>
       </form>
     </section>
   );
@@ -240,20 +242,16 @@ function BrandTable({
                       defaultValue: brand.website ?? '',
                     }}
                   />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="tap-target underline"
-                  >
+                  <Button type="submit" disabled={busy} variant="link">
                     {busy ? t.saving : t.save}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => onEdit(null)}
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {t.cancel}
-                  </button>
+                  </Button>
                 </form>
               ),
             }
@@ -265,21 +263,21 @@ function BrandTable({
                 brand.website ?? '—',
                 brand.isActive ? t.active : t.retired,
                 <span key="actions" className="flex gap-3">
-                  <button
+                  <Button
                     type="button"
                     onClick={() => onEdit(brand.id)}
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {t.edit}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     disabled={busy}
                     onClick={() => onToggle(brand)}
-                    className="tap-target underline"
+                    variant="link"
                   >
                     {brand.isActive ? t.retire : t.reactivate}
-                  </button>
+                  </Button>
                 </span>,
               ],
             }

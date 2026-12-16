@@ -12,6 +12,7 @@ import {
   roleInReach,
   type UsersTexts,
 } from './usersShared';
+import { Button } from '../ui/Button';
 
 /** What a role gains and loses when the matrix is saved. */
 interface Change {
@@ -171,23 +172,23 @@ export function AccountMatrixPanel({
           </div>
         ))}
         <span className="flex gap-3">
-          <button
+          <Button
             type="button"
             disabled={busy}
             aria-busy={busy}
             onClick={() => void save(confirming)}
-            className="tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+            variant="primary"
           >
             {busy ? t.saving : t.confirm}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={busy}
             onClick={() => setConfirming(null)}
-            className="tap-target underline"
+            variant="link"
           >
             {t.back}
-          </button>
+          </Button>
         </span>
       </section>
     );
@@ -240,23 +241,19 @@ export function AccountMatrixPanel({
       />
       {reach.support && (
         <span className="flex gap-3">
-          <button
-            type="button"
-            onClick={review}
-            className="tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil"
-          >
+          <Button type="button" onClick={review} variant="primary">
             {t.save}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => {
               setEdits({});
               setNote(null);
             }}
-            className="tap-target underline"
+            variant="link"
           >
             {t.reset}
-          </button>
+          </Button>
         </span>
       )}
     </section>

@@ -313,19 +313,19 @@ describe('cart button and panel', () => {
     );
     // What the static export writes: no effect has run, so no click can be lost before hydration.
     const prerendered = renderToString(button(true));
-    expect(prerendered).toMatch(/<button type="button" disabled=""/);
+    expect(prerendered).toMatch(/<button type="button"[^>]* disabled=""/);
     expect(prerendered).toContain('Agregar a la mochila');
     expect(renderToString(button(false))).toMatch(
-      /<button type="button" disabled=""/
+      /<button type="button"[^>]* disabled=""/
     );
     // The size classes are the same in both states: enabling it moves nothing (CLS 0).
-    expect(prerendered).toContain('min-h-12');
+    expect(prerendered).toContain('min-h-11');
     render(button(true));
     const mounted = screen.getByRole('button', {
       name: 'Agregar a la mochila',
     }) as HTMLButtonElement;
     expect(mounted.disabled).toBe(false);
-    expect(mounted.className).toContain('min-h-12');
+    expect(mounted.className).toContain('min-h-11');
   });
 });
 

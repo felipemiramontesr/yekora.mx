@@ -36,6 +36,7 @@ import {
   newPasswordReady,
   PasswordField,
 } from './PasswordFields';
+import { Button } from '../ui/Button';
 
 /** The `account` texts. */
 type AccountMessages = Messages['account'];
@@ -46,8 +47,6 @@ export type Channel = 'email' | 'authenticator';
 /** A code as the API accepts it: 6 digits, or 8 for a backup code. */
 const CODE = /^(?:\d{6}|\d{8})$/;
 
-const BUTTON =
-  'min-h-11 rounded-md bg-petroleo px-6 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60';
 const LINK_BUTTON = 'tap-target text-sm underline underline-offset-4';
 
 /**
@@ -216,19 +215,19 @@ export function SignInForm({
           hint={messages.password.fields.current}
           exampleLabel={messages.exampleLabel}
         />
-        <button type="submit" disabled={busy} className={BUTTON}>
+        <Button type="submit" disabled={busy} variant="primary">
           {busy ? messages.signIn.submitting : messages.signIn.submit}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={() => onForgot(email.trim())}
-          className={LINK_BUTTON}
+          variant="link"
         >
           {messages.signIn.forgot}
-        </button>
-        <button type="button" onClick={onRegister} className={LINK_BUTTON}>
+        </Button>
+        <Button type="button" onClick={onRegister} variant="link">
           {messages.signIn.toRegister}
-        </button>
+        </Button>
       </fieldset>
     </form>
   );
@@ -379,12 +378,12 @@ export function RegisterForm({
         </a>
         {messages.register.privacyNotice.after}
       </p>
-      <button type="submit" disabled={busy || !ready} className={BUTTON}>
+      <Button type="submit" disabled={busy || !ready} variant="primary">
         {busy ? messages.register.submitting : messages.register.submit}
-      </button>
-      <button type="button" onClick={onSignIn} className={LINK_BUTTON}>
+      </Button>
+      <Button type="button" onClick={onSignIn} variant="link">
         {messages.register.toSignIn}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -468,12 +467,12 @@ export function ForgotForm({
           onChange: (event) => setEmail(event.target.value),
         }}
       />
-      <button type="submit" disabled={busy} className={BUTTON}>
+      <Button type="submit" disabled={busy} variant="primary">
         {busy ? messages.forgot.submitting : messages.forgot.submit}
-      </button>
-      <button type="button" onClick={onSignIn} className={LINK_BUTTON}>
+      </Button>
+      <Button type="button" onClick={onSignIn} variant="link">
         {messages.forgot.back}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -596,15 +595,15 @@ export function ResetForm({
             texts={messages.password}
             exampleLabel={messages.exampleLabel}
           />
-          <button type="submit" disabled={busy || !ready} className={BUTTON}>
+          <Button type="submit" disabled={busy || !ready} variant="primary">
             {busy ? messages.reset.submitting : messages.reset.submit}
-          </button>
+          </Button>
         </>
       )}
       {(spent || error === 'RESET_TOKEN_INVALID') && (
-        <button type="button" onClick={onForgot} className={LINK_BUTTON}>
+        <Button type="button" onClick={onForgot} variant="link">
           {messages.reset.again}
-        </button>
+        </Button>
       )}
     </form>
   );
@@ -650,9 +649,9 @@ function CodeInput({
         }}
       />
       {before}
-      <button type="submit" disabled={busy} className={BUTTON}>
+      <Button type="submit" disabled={busy} variant="primary">
         {busy ? submitting : submit}
-      </button>
+      </Button>
     </>
   );
 }
@@ -756,9 +755,9 @@ export function CodeForm({
           )
         }
       />
-      <button type="button" onClick={onRestart} className={LINK_BUTTON}>
+      <Button type="button" onClick={onRestart} variant="link">
         {messages.code.restart}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -869,9 +868,9 @@ export function EnrollForm({
       ) : (
         <output className="block">{messages.enroll.loading}</output>
       )}
-      <button type="button" onClick={onRestart} className={LINK_BUTTON}>
+      <Button type="button" onClick={onRestart} variant="link">
         {messages.code.restart}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -906,9 +905,9 @@ export function BackupCodes({
           </li>
         ))}
       </ul>
-      <button type="button" onClick={onContinue} className={BUTTON}>
+      <Button type="button" onClick={onContinue} variant="primary">
         {messages.backup.continue}
-      </button>
+      </Button>
     </section>
   );
 }

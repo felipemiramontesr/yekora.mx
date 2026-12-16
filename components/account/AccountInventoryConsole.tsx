@@ -25,11 +25,11 @@ import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
-import { ListState, useListPage } from './consoleParts';
+import { ConsoleTabs, ListState, useListPage } from './consoleParts';
 import { DataTable, useServerSearch } from '../ui/DataTable';
-import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
 import { FIELD } from './usersShared';
 import { WithThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** The words of the console (`account.inventory`). */
 type InventoryTexts = Messages['account']['inventory'];
@@ -167,14 +167,15 @@ function MovementForm({
 
   return (
     <section className="flex max-w-md flex-col gap-4">
-      <button
+      <Button
         type="button"
         onClick={onBack}
-        className={SECTION_LINK}
+        variant="link"
+        className="self-start"
         disabled={busy}
       >
         {texts.form.back}
-      </button>
+      </Button>
       <h2 className="text-lg font-semibold">{texts.form.title}</h2>
       <p>
         <span className="font-semibold">{texts.form.productLabel}: </span>
@@ -275,14 +276,15 @@ function MovementForm({
             })}
           </output>
         )}
-        <button
+        <Button
           type="submit"
           disabled={!ready || busy}
           aria-busy={busy}
-          className={SECTION_BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {busy ? texts.form.submitting : texts.form.submit}
-        </button>
+        </Button>
       </form>
     </section>
   );
@@ -305,12 +307,17 @@ function FilterButtons({
 }: Readonly<{ texts: InventoryTexts; onClear: () => void }>) {
   return (
     <div className="flex flex-wrap gap-3">
-      <button type="submit" className={SECTION_BUTTON}>
+      <Button type="submit" variant="primary" className="self-start">
         {texts.filters.apply}
-      </button>
-      <button type="reset" onClick={onClear} className={SECTION_LINK}>
+      </Button>
+      <Button
+        type="reset"
+        onClick={onClear}
+        variant="link"
+        className="self-start"
+      >
         {texts.filters.clear}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -423,24 +430,26 @@ function StockTab({
               row.stock - row.reservedStock,
               stateOf(texts, row),
               <span key="actions" className="flex flex-wrap gap-3">
-                <button
+                <Button
                   type="button"
                   onClick={() => onLedger(row.sku)}
-                  className={SECTION_LINK}
+                  variant="link"
+                  className="self-start"
                 >
                   {texts.summary.viewKardex}
-                </button>
+                </Button>
                 {canWrite && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => {
                       setNote(null);
                       setChosen(row);
                     }}
-                    className={SECTION_LINK}
+                    variant="link"
+                    className="self-start"
                   >
                     {texts.summary.recordMovement}
-                  </button>
+                  </Button>
                 )}
               </span>,
             ],
@@ -646,30 +655,12 @@ export function AccountInventoryConsole({
         <h2 className="text-xl font-semibold">{texts.title}</h2>
         <p className="text-petroleo/80">{texts.intro}</p>
       </div>
-      <div
-        role="tablist"
-        aria-label={texts.title}
-        className="flex flex-wrap gap-2"
-      >
-        {TABS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={`inventory-tab-${name}`}
-            aria-selected={open.tab === name}
-            aria-controls={`inventory-panel-${name}`}
-            onClick={() => setOpen({ tab: name, sku: '' })}
-            className={`tap-target rounded-lg px-4 ${open.tab === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
-          >
-            {texts.tabs[name]}
-          </button>
-        ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`inventory-panel-${open.tab}`}
-        aria-labelledby={`inventory-tab-${open.tab}`}
+      <ConsoleTabs
+        label={texts.title}
+        prefix="inventory"
+        tabs={TABS.map((name) => [name, texts.tabs[name]] as const)}
+        open={open.tab}
+        onOpen={(name) => setOpen({ tab: name, sku: '' })}
       >
         {open.tab === 'summary' ? (
           <StockTab
@@ -680,7 +671,7 @@ export function AccountInventoryConsole({
         ) : (
           <LedgerTab words={words} sku={open.sku} />
         )}
-      </div>
+      </ConsoleTabs>
     </div>
   );
 }

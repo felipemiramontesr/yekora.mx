@@ -28,10 +28,10 @@ import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { Field } from '../../ui/Field';
 import { when } from '../AccountOrders';
 import { WriteNotice } from '../consoleParts';
-import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { type CrmWords, failureText, useCrmWrite } from './crmShared';
 import { CrmTagPicker } from './CrmTagPicker';
+import { Button } from '../../ui/Button';
 
 /** One fact of the card: its name and its value. */
 function Fact({ name, value }: Readonly<{ name: string; value: ReactNode }>) {
@@ -163,15 +163,16 @@ function Tags({
               {tag.isActive ? tag.name : `${tag.name} (${tagTexts.inactive})`}
             </span>
             {canWrite && (
-              <button
+              <Button
                 type="button"
                 disabled={write.busy}
                 aria-busy={write.busy}
                 onClick={() => void remove(tag)}
-                className={SECTION_LINK}
+                variant="link"
+                className="self-start"
               >
                 {fill(detail.removeTag, { name: tag.name })}
-              </button>
+              </Button>
             )}
           </li>
         ))}
@@ -189,15 +190,16 @@ function Tags({
               setChosen(value);
             }}
           />
-          <button
+          <Button
             type="button"
             disabled={write.busy}
             aria-busy={write.busy}
             onClick={() => void assign(picked)}
-            className={SECTION_BUTTON}
+            variant="primary"
+            className="self-start"
           >
             {write.busy ? detail.working : detail.assignTagButton}
-          </button>
+          </Button>
         </div>
       )}
     </Part>
@@ -265,14 +267,15 @@ function NoteForm({
           />
         )}
       </Field>
-      <button
+      <Button
         type="submit"
         disabled={!ready || write.busy}
         aria-busy={write.busy}
-        className={SECTION_BUTTON}
+        variant="primary"
+        className="self-start"
       >
         {write.busy ? detail.working : detail.addNote}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -402,9 +405,14 @@ export function CrmCustomerCard({
 
   return (
     <div className="flex flex-col gap-6">
-      <button type="button" onClick={onBack} className={SECTION_LINK}>
+      <Button
+        type="button"
+        onClick={onBack}
+        variant="link"
+        className="self-start"
+      >
         {texts.detail.back}
-      </button>
+      </Button>
       <NoticeSlot
         notice={note}
         dismissLabel={texts.dismiss}

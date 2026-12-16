@@ -21,9 +21,9 @@ import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { SearchBox, useServerSearch } from '../../ui/DataTable';
 import { Field } from '../../ui/Field';
 import { ListState, useListPage, WriteNotice } from '../consoleParts';
-import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { type CrmWords, failureText, useCrmWrite } from './crmShared';
+import { Button } from '../../ui/Button';
 
 /** The fields of a new tag, each with its limit. */
 const TAG_FIELDS = [
@@ -118,14 +118,15 @@ function TagForm({
           </Field>
         );
       })}
-      <button
+      <Button
         type="submit"
         disabled={!ready || write.busy}
         aria-busy={write.busy}
-        className={SECTION_BUTTON}
+        variant="primary"
+        className="self-start"
       >
         {write.busy ? detail.working : texts.create}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -144,7 +145,7 @@ function ActiveToggle({
   const write = useCrmWrite(words.texts);
   return (
     <>
-      <button
+      <Button
         type="button"
         disabled={write.busy}
         aria-busy={write.busy}
@@ -162,10 +163,11 @@ function ActiveToggle({
                 );
             })
         }
-        className={SECTION_LINK}
+        variant="link"
+        className="self-start"
       >
         {tag.isActive ? texts.deactivate : texts.activate}
-      </button>
+      </Button>
       <WriteNotice
         write={write}
         working={fill(texts.savingNotice, { name: tag.name })}

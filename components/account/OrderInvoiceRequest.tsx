@@ -12,7 +12,6 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { TextField } from '../ui/TextField';
 import {
-  BUTTON,
   EMPTY_FISCAL,
   FiscalFields,
   type FiscalForm,
@@ -23,6 +22,7 @@ import {
   type Note,
   NoteLine,
 } from './invoiceShared';
+import { Button } from '../ui/Button';
 
 /** Where the latest request of the order stands; null status when there is none. */
 interface State {
@@ -163,9 +163,14 @@ export function OrderInvoiceRequest({
         onDismiss={() => setNote(null)}
       />
       {mayAsk && !open && (
-        <button type="button" onClick={() => void start()} className={BUTTON}>
+        <Button
+          type="button"
+          onClick={() => void start()}
+          variant="primary"
+          className="self-start"
+        >
           {texts.ask}
-        </button>
+        </Button>
       )}
       {mayAsk && open && (
         <form
@@ -193,9 +198,14 @@ export function OrderInvoiceRequest({
               onChange: (event) => setSendTo(event.target.value),
             }}
           />
-          <button type="submit" disabled={busy} className={BUTTON}>
+          <Button
+            type="submit"
+            disabled={busy}
+            variant="primary"
+            className="self-start"
+          >
             {texts.send}
-          </button>
+          </Button>
         </form>
       )}
     </section>

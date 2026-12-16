@@ -8,6 +8,7 @@ import {
 } from '@/lib/i18n/localePreference';
 import { routeFor } from '@/lib/routes';
 import { useHeaderAccount } from './useHeaderAccount';
+import { Button } from './ui/Button';
 
 /** Props of {@link LocaleSuggestionBanner}. */
 interface LocaleSuggestionBannerProps {
@@ -66,16 +67,17 @@ export function LocaleSuggestionBanner({
       >
         {messages.link}
       </a>
-      <button
+      <Button
         type="button"
         onClick={() => {
           dismissed = true;
           setClosed(true);
         }}
-        className="flex min-h-11 items-center text-left text-petroleo/80 underline"
+        variant="link"
+        className="text-left"
       >
         {messages.dismiss}
-      </button>
+      </Button>
     </aside>
   );
 }

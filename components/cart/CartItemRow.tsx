@@ -8,6 +8,7 @@ import { MAX_QUANTITY } from '@/lib/cart/cartTypes';
 import { getCartStore } from '@/lib/cart/cartStore';
 import { pluralRules } from '@/lib/i18n/intlCache';
 import { ProductThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 type QuotedItem = CartQuote['items'][number];
 
@@ -38,9 +39,6 @@ function problem(
     { count: quoted.availableQuantity }
   );
 }
-
-const STEP =
-  'inline-flex size-11 items-center justify-center rounded-md border border-petroleo/30 disabled:opacity-40';
 
 /**
  * One cart line: name, unit price, quantity controls, line total (from the quote), and what to
@@ -82,15 +80,16 @@ export function CartItemRow({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <Button
           type="button"
-          className={STEP}
+          variant="secondary"
+          size="sm"
           aria-label={fill(messages.decrease, { name })}
           disabled={line.quantity <= 1}
           onClick={() => cart.updateQuantity(line.sku, line.quantity - 1)}
         >
           <Minus aria-hidden="true" size={18} />
-        </button>
+        </Button>
         <input
           type="number"
           inputMode="numeric"
@@ -103,37 +102,40 @@ export function CartItemRow({
           }
           className="h-11 w-16 rounded-md border border-petroleo/30 bg-white text-center"
         />
-        <button
+        <Button
           type="button"
-          className={STEP}
+          variant="secondary"
+          size="sm"
           aria-label={fill(messages.increase, { name })}
           disabled={line.quantity >= MAX_QUANTITY}
           onClick={() => cart.updateQuantity(line.sku, line.quantity + 1)}
         >
           <Plus aria-hidden="true" size={18} />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={`${STEP} ml-auto`}
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
           aria-label={fill(messages.remove, { name })}
           onClick={() => cart.removeItem(line.sku)}
         >
           <Trash2 aria-hidden="true" size={18} />
-        </button>
+        </Button>
       </div>
       {issue && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <p className="font-semibold text-red-800">{issue}</p>
           {canAdjust && (
-            <button
+            <Button
               type="button"
-              className="min-h-11 rounded-md border border-petroleo px-4 font-semibold"
+              variant="secondary"
               onClick={() =>
                 cart.updateQuantity(line.sku, quoted.availableQuantity)
               }
             >
               {fill(messages.adjust, { count: quoted.availableQuantity })}
-            </button>
+            </Button>
           )}
         </div>
       )}

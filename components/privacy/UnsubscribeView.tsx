@@ -22,6 +22,7 @@ import {
   unsubscribeStockAlertsByToken,
 } from '@/lib/api/campaignsClient';
 import { routeFor } from '@/lib/routes';
+import { Button } from '../ui/Button';
 
 /** Where the page stands. */
 type Step =
@@ -99,15 +100,16 @@ export function UnsubscribeView({
         </p>
       )}
       {canConfirm && (
-        <button
+        <Button
           type="button"
           disabled={step === 'working'}
           aria-busy={step === 'working'}
           onClick={confirm}
-          className="tap-target self-start rounded-lg bg-petroleo px-6 text-marfil disabled:opacity-60"
+          variant="primary"
+          className="self-start"
         >
           {step === 'working' ? words.working : words.confirm}
-        </button>
+        </Button>
       )}
       <div className="flex flex-wrap gap-4">
         {lost && (

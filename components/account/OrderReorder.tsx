@@ -8,6 +8,7 @@ import { fetchCartQuote } from '@/lib/api/cartClient';
 import { getCartStore } from '@/lib/cart/cartStore';
 import { fill } from '@/lib/catalog/format';
 import { openCartPanel } from '../cart/useCart';
+import { Button } from '../ui/Button';
 
 /** What the button says after it ran: the summary lines, or the refusal. */
 type Result =
@@ -74,15 +75,15 @@ export function OrderReorder({
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <button
+      <Button
         type="button"
         disabled={result.kind === 'working'}
         aria-busy={result.kind === 'working'}
         onClick={() => void reorder()}
-        className="tap-target rounded-lg border border-petroleo px-5 font-semibold disabled:opacity-60"
+        variant="secondary"
       >
         {result.kind === 'working' ? texts.working : texts.button}
-      </button>
+      </Button>
       {result.kind === 'failed' && <p role="alert">{texts.error}</p>}
       {result.kind === 'done' && (
         <output className="flex flex-col gap-1">

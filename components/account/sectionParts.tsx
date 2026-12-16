@@ -2,10 +2,6 @@
 
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 
-/** The look of the main button of a card. */
-export const SECTION_BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60';
-
 /** The look of a secondary action of a card. */
 export const SECTION_LINK =
   'tap-target self-start underline underline-offset-4';

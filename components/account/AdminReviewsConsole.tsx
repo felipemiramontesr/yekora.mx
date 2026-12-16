@@ -21,6 +21,7 @@ import { WithThumb } from '../catalog/ProductThumb';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
+import { Button } from '../ui/Button';
 
 /** `account.reviews.moderation` texts. */
 type ModerationTexts = Messages['account']['reviews']['moderation'];
@@ -31,10 +32,6 @@ const STATUSES = ['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN'] as const;
 /** The control of a select or a text area, like the text fields'. */
 const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
-
-/** The button of an action on one review. */
-const ACTION =
-  'tap-target rounded-lg border border-petroleo/40 px-4 font-semibold disabled:opacity-60';
 
 /** The actions each state offers, as the API's gate lets them through. */
 const ACTIONS_OF: Record<
@@ -227,13 +224,13 @@ export function AdminReviewsConsole({
       {phase === 'failed' && (
         <p role="alert">
           {t.error}{' '}
-          <button
+          <Button
             type="button"
             onClick={() => void load(status, query, null)}
-            className="underline underline-offset-4"
+            variant="link"
           >
             {t.retry}
-          </button>
+          </Button>
         </p>
       )}
       {phase === 'ready' && items.length === 0 && query === '' && (
@@ -267,7 +264,7 @@ export function AdminReviewsConsole({
             )}
             <div className="flex flex-wrap gap-2">
               {ACTIONS_OF[review.status].map((action) => (
-                <button
+                <Button
                   key={action}
                   type="button"
                   disabled={busy}
@@ -276,10 +273,10 @@ export function AdminReviewsConsole({
                       ? setRejecting(review.id)
                       : void decide(review, { action })
                   }
-                  className={ACTION}
+                  variant="secondary"
                 >
                   {actionLabel(t, action)}
-                </button>
+                </Button>
               ))}
             </div>
             {rejecting === review.id && (
@@ -331,16 +328,16 @@ export function AdminReviewsConsole({
                   </Field>
                 )}
                 <div className="flex gap-3">
-                  <button type="submit" disabled={busy} className={ACTION}>
+                  <Button type="submit" disabled={busy} variant="secondary">
                     {busy ? t.applying : t.confirmReject}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => setRejecting(null)}
-                    className={ACTION}
+                    variant="secondary"
                   >
                     {t.cancel}
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
@@ -348,13 +345,14 @@ export function AdminReviewsConsole({
         ))}
       </ul>
       {cursor !== null && phase === 'ready' && (
-        <button
+        <Button
           type="button"
           onClick={() => void load(status, query, cursor)}
-          className={`${ACTION} self-start`}
+          variant="secondary"
+          className="self-start"
         >
           {t.more}
-        </button>
+        </Button>
       )}
     </section>
   );

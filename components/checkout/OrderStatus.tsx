@@ -10,6 +10,7 @@ import { isGatewayUrl } from '@/lib/checkout/gateway';
 import { type OrderAccess, recallOrder } from '@/lib/checkout/orderAccess';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
+import { Button } from '../ui/Button';
 
 /** Which return page shows the order. */
 type Variant = 'success' | 'cancel';
@@ -118,13 +119,13 @@ export function OrderStatus({
     return (
       <div className="flex flex-col items-start gap-4">
         <p role="alert">{texts.failed}</p>
-        <button
+        <Button
           type="button"
           onClick={() => setAttempt((n) => n + 1)}
-          className="min-h-11 rounded-md border border-petroleo px-6 font-semibold"
+          variant="secondary"
         >
           {texts.retry}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -203,13 +204,14 @@ function OrderDetails({
         </dd>
       </dl>
       {resumable && (
-        <button
+        <Button
           type="button"
           onClick={() => globalThis.location.assign(access.redirectUrl)}
-          className="min-h-11 self-start rounded-md bg-petroleo px-6 font-semibold text-marfil"
+          variant="primary"
+          className="self-start"
         >
           {texts.resume}
-        </button>
+        </Button>
       )}
       <ReturnLinks locale={locale} texts={texts} />
     </div>

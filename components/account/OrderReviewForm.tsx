@@ -14,6 +14,7 @@ import { reviewPolicyPath } from '@/lib/routes';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
+import { Button } from '../ui/Button';
 
 /** `account.reviews` texts. */
 type ReviewTexts = Messages['account']['reviews'];
@@ -173,20 +174,12 @@ export function OrderReviewForm({
         {fill(form.counter, { used: body.length, max: BODY_MAX })}
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={busy}
-          className="tap-target rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
-        >
+        <Button type="submit" disabled={busy} variant="primary">
           {busy ? form.saving : form.submit}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="tap-target rounded-lg border border-petroleo/40 px-5 font-semibold"
-        >
+        </Button>
+        <Button type="button" onClick={onCancel} variant="secondary">
           {form.cancel}
-        </button>
+        </Button>
         <Link
           href={reviewPolicyPath(locale)}
           className="text-sm underline underline-offset-4"

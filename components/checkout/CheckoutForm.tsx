@@ -44,6 +44,7 @@ import {
   PaymentMethodPicker,
   SavedAddressPicker,
 } from './CheckoutFields';
+import { Button } from '../ui/Button';
 
 /** Props of {@link CheckoutForm}. */
 interface CheckoutFormProps {
@@ -506,16 +507,16 @@ export function CheckoutForm({
           onApply={setCoupon}
           coupon={quote.quote?.summary.coupon}
         />
-        <button
+        <Button
           type="submit"
           disabled={submitting || closed || ready !== 'ready'}
           aria-describedby={`${base}-pay-status`}
-          className="min-h-12 rounded-md bg-petroleo px-6 font-semibold text-marfil disabled:cursor-not-allowed disabled:opacity-60"
+          variant="primary"
         >
           {fill(messages.pay, {
             total: formatMoney(total, 'MXN', locale),
           })}
-        </button>
+        </Button>
         {/* What the payment is doing, or why it was refused, in the store's one notice. */}
         <NoticeSlot
           notice={payNotice(phase, total, locale, messages, cartMessages)}

@@ -5,6 +5,7 @@ import { publishCatalog } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
+import { Button } from '../../ui/Button';
 
 /**
  * «Publicar cambios» (FC 029 T2.5): explains that the store shows catalog changes only after a
@@ -42,14 +43,15 @@ export function PublishPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
     <section className="flex max-w-2xl flex-col gap-4">
       <h2 className="text-xl font-semibold">{texts.publish.title}</h2>
       <p>{texts.publish.explain}</p>
-      <button
+      <Button
         type="button"
         disabled={busy}
         onClick={() => void publish()}
-        className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+        variant="primary"
+        className="self-start"
       >
         {busy ? texts.publish.publishing : texts.publish.button}
-      </button>
+      </Button>
       <NoticeSlot
         notice={note}
         dismissLabel={texts.dismiss}

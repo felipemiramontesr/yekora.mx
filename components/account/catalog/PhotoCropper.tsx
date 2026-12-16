@@ -11,6 +11,7 @@ import {
 } from '@/lib/catalog/imageCrop';
 import { Field } from '../../ui/Field';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
+import { Button } from '../../ui/Button';
 
 /** Side of the live preview, in pixels. */
 const PREVIEW_SIDE = 240;
@@ -165,23 +166,25 @@ export function PhotoCropper({
               </select>
             )}
           </Field>
-          <button
+          <Button
             type="button"
             disabled={busy}
             onClick={() => void upload(image)}
-            className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+            variant="primary"
+            className="self-start"
           >
             {busy ? t.uploading : t.upload}
-          </button>
+          </Button>
         </>
       )}
-      <button
+      <Button
         type="button"
         onClick={onCancel}
-        className="tap-target self-start underline"
+        variant="link"
+        className="self-start"
       >
         {t.cancel}
-      </button>
+      </Button>
     </dialog>
   );
 }

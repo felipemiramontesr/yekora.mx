@@ -22,7 +22,6 @@ import { fill } from '@/lib/catalog/format';
 import { Field } from '../../ui/Field';
 import { CrmTagPicker } from '../crm/CrmTagPicker';
 import { WriteNotice } from '../consoleParts';
-import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { FIELD } from '../usersShared';
 import { CampaignSegmentPicker } from './CampaignSegmentPicker';
 import {
@@ -30,6 +29,7 @@ import {
   failureText,
   useCampaignWrite,
 } from './campaignsShared';
+import { Button } from '../../ui/Button';
 
 /** The text fields of a draft, in the order they are shown, each with its limit. */
 const TEXT_FIELDS = [
@@ -128,7 +128,7 @@ function AudienceEstimate({
   const [note, setNote] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-1">
-      <button
+      <Button
         type="button"
         disabled={busy}
         aria-busy={busy}
@@ -145,10 +145,11 @@ function AudienceEstimate({
             );
           });
         }}
-        className={SECTION_LINK}
+        variant="link"
+        className="self-start"
       >
         {busy ? words.texts.list.working : form.previewAudience}
-      </button>
+      </Button>
       <output aria-live="polite" className="block">
         {note}
       </output>
@@ -246,14 +247,15 @@ export function CampaignDraftForm({
         onChange={(segment) => change({ segment })}
       />
       <AudienceEstimate words={words} target={targetOf(draft)} />
-      <button
+      <Button
         type="submit"
         disabled={request === null || write.busy}
         aria-busy={write.busy}
-        className={SECTION_BUTTON}
+        variant="primary"
+        className="self-start"
       >
         {write.busy ? list.working : form.saveDraft}
-      </button>
+      </Button>
     </form>
   );
 }

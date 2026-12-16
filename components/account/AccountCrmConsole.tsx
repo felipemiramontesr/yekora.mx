@@ -30,7 +30,7 @@ import { type CrmWords, failureText } from './crm/crmShared';
 import { CrmTagPicker } from './crm/CrmTagPicker';
 import { TextField } from '../ui/TextField';
 import { CrmTagsTab } from './crm/CrmTagsTab';
-import { SECTION_BUTTON, SECTION_LINK } from './sectionParts';
+import { Button } from '../ui/Button';
 
 /** The most tags a picker offers: one page of the active ones, by name. */
 const PICKER_TAGS = 100;
@@ -234,20 +234,21 @@ function FilterForm({
         </div>
       </fieldset>
       <div className="flex flex-wrap gap-3">
-        <button type="submit" className={SECTION_BUTTON}>
+        <Button type="submit" variant="primary" className="self-start">
           {texts.apply}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={() => {
             setDraft(NO_DRAFT);
             setRefused(null);
             onApply(NO_FILTERS);
           }}
-          className={SECTION_LINK}
+          variant="link"
+          className="self-start"
         >
           {texts.clear}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -334,15 +335,16 @@ function CustomersTab({
                 ? texts.optInStatus.yes
                 : texts.optInStatus.no,
               customer.tags.map((tag) => tag.name).join(', ') || '—',
-              <button
+              <Button
                 key="open"
                 type="button"
                 onClick={() => onOpen(customer.id)}
                 aria-label={`${table.open}: ${customer.fullName}`}
-                className={SECTION_LINK}
+                variant="link"
+                className="self-start"
               >
                 {table.open}
-              </button>,
+              </Button>,
             ],
           }))}
         />

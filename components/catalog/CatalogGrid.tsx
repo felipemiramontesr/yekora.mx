@@ -18,6 +18,7 @@ import type { GridItem } from '@/lib/catalog/gridItem';
 import { matchEntries } from '@/lib/catalog/search';
 import { ProductCard, useLiveItems } from './ProductCards';
 import { collator, pluralRules } from '@/lib/i18n/intlCache';
+import { Button } from '../ui/Button';
 
 /** A filter built from the properties the products really carry (FC 048 T1.2). */
 interface PropertyFilter {
@@ -303,7 +304,7 @@ export function CatalogGrid({
         })}
       </output>
       {query.trim() !== '' && (
-        <button
+        <Button
           type="button"
           onClick={() => {
             // Drops `?q=` from the address too, so a reload does not bring the search back.
@@ -314,10 +315,11 @@ export function CatalogGrid({
             );
             setQuery('');
           }}
-          className="tap-target mt-2 text-sm underline underline-offset-4"
+          variant="link"
+          className="mt-2"
         >
           {filters.clearSearch}
-        </button>
+        </Button>
       )}
 
       {visible.length === 0 ? (
@@ -329,17 +331,17 @@ export function CatalogGrid({
                 })
               : filters.empty}
           </p>
-          <button
+          <Button
             type="button"
             onClick={() => {
               setDiscipline('');
               setChosen({});
               setQuery('');
             }}
-            className="min-h-11 rounded-md border border-petroleo px-5 font-semibold"
+            variant="secondary"
           >
             {noneOf ? filters.seeAll : filters.reset}
-          </button>
+          </Button>
         </div>
       ) : (
         <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

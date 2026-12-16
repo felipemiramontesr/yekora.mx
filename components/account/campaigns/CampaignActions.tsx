@@ -14,8 +14,8 @@ import type { Campaign } from '@/lib/account/campaignTypes';
 import { actOnCampaign } from '@/lib/api/campaignsClient';
 import { fill } from '@/lib/catalog/format';
 import { WriteNotice } from '../consoleParts';
-import { SECTION_BUTTON, SECTION_LINK } from '../sectionParts';
 import { type CampaignWords, useCampaignWrite } from './campaignsShared';
+import { Button } from '../../ui/Button';
 
 /** What can be done to a campaign. */
 type Action = 'launch' | 'cancel';
@@ -76,26 +76,28 @@ export function CampaignActions({
       <div className="flex flex-col gap-2">
         <p>{fill(question, { name: campaign.name })}</p>
         <div className="flex flex-wrap gap-2">
-          <button
+          <Button
             type="button"
             disabled={write.busy}
             aria-busy={write.busy}
             onClick={() => confirm(asking)}
-            className={SECTION_BUTTON}
+            variant="primary"
+            className="self-start"
           >
             {write.busy ? list.working : yes}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={write.busy}
             onClick={() => {
               write.edited();
               setAsking(null);
             }}
-            className={SECTION_LINK}
+            variant="link"
+            className="self-start"
           >
             {list.keep}
-          </button>
+          </Button>
         </div>
         {error}
       </div>
@@ -106,14 +108,15 @@ export function CampaignActions({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap gap-2">
         {actions.map((action) => (
-          <button
+          <Button
             key={action}
             type="button"
             onClick={() => setAsking(action)}
-            className={SECTION_LINK}
+            variant="link"
+            className="self-start"
           >
             {action === 'launch' ? list.launch : list.cancel}
-          </button>
+          </Button>
         ))}
       </div>
       {error}

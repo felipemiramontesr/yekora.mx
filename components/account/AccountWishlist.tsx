@@ -15,6 +15,7 @@ import { fetchLiveProduct, type LiveProduct } from '@/lib/catalog/livePrice';
 import { productPath } from '@/lib/routes';
 import { openCartPanel } from '../cart/useCart';
 import { ProductThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** What the page knows of one entry of a list: its slug and the product as it is sold today. */
 interface Entry {
@@ -115,13 +116,9 @@ export function AccountWishlist({
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="alert">{texts.error}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="tap-target rounded-lg border border-petroleo px-4"
-        >
+        <Button type="button" onClick={() => void load()} variant="secondary">
           {texts.retry}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -168,21 +165,21 @@ export function AccountWishlist({
             </div>
             <div className="flex flex-wrap gap-2">
               {list === 'wishlist' && live?.inStock && (
-                <button
+                <Button
                   type="button"
                   onClick={() => addToBag(slug, live.sku)}
-                  className="tap-target rounded-lg bg-petroleo px-4 text-marfil"
+                  variant="primary"
                 >
                   {texts.addToBag}
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
                 onClick={() => void remove(list, slug)}
-                className="tap-target rounded-lg border border-petroleo px-4"
+                variant="secondary"
               >
                 {removeLabel}
-              </button>
+              </Button>
             </div>
           </li>
         ))}

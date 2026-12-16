@@ -26,6 +26,7 @@ import { EnglishDisclosure } from './EnglishDisclosure';
 import { PriceWithVat } from './PriceWithVat';
 import { FIELD, textOf } from './formHelpers';
 import { imagesOf, type Photo, PhotoList, photosInRange } from './PhotoList';
+import { Button } from '../../ui/Button';
 
 /** Disciplines and shipping classes seeded by migrations 001 and 002: what the lists offer. */
 const DISCIPLINES = [
@@ -255,13 +256,14 @@ export function ProductForm({
 
   return (
     <section className="flex flex-col gap-4">
-      <button
+      <Button
         type="button"
         onClick={onCancel}
-        className="tap-target self-start underline"
+        variant="link"
+        className="self-start"
       >
         {t.back}
-      </button>
+      </Button>
       <h2 className="text-lg font-semibold">
         {product === null ? t.titleNew : t.titleEdit}
       </h2>
@@ -488,13 +490,14 @@ export function ProductForm({
               <PhotoList texts={texts} photos={photos} onChange={setPhotos} />
             </fieldset>
           )}
-          <button
+          <Button
             type="submit"
             disabled={busy || (product === null && !photosInRange(photos))}
-            className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+            variant="primary"
+            className="self-start"
           >
             {busy ? submitText.busy : submitText.idle}
-          </button>
+          </Button>
         </form>
       )}
     </section>

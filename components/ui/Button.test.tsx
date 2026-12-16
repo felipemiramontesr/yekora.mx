@@ -96,6 +96,17 @@ describe('Button', () => {
     expect(button.getAttribute('aria-current')).toBe('true');
   });
 
+  it('looks unavailable when aria-disabled, yet keeps its focus', () => {
+    render(<Button aria-disabled="true">Activar</Button>);
+    const button = screen.getByRole('button', {
+      name: 'Activar',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.className).toContain('aria-disabled:opacity-50');
+    button.focus();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('draws a decorative pictogram: the words or the label name the button', () => {
     render(
       <>

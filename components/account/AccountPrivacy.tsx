@@ -24,7 +24,8 @@ import { TextField } from '../ui/TextField';
 import { ActionNotice, NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { FormAlert } from './AccountForms';
 import { PasswordField } from './PasswordFields';
-import { Card, Modal, SECTION_BUTTON, SECTION_LINK } from './sectionParts';
+import { Card, Modal, SECTION_LINK } from './sectionParts';
+import { Button } from '../ui/Button';
 
 /** `account.privacy` texts. */
 type Texts = Messages['account']['privacy'];
@@ -88,14 +89,15 @@ function CopyCard({ texts }: Readonly<{ texts: Texts }>) {
         dismissLabel={texts.dismiss}
         onDismiss={() => setNote(null)}
       />
-      <button
+      <Button
         type="button"
         aria-disabled={busy}
         onClick={() => void download()}
-        className={`${SECTION_BUTTON} aria-disabled:opacity-60`}
+        variant="primary"
+        className="self-start"
       >
         {words.button}
-      </button>
+      </Button>
     </Card>
   );
 }
@@ -154,14 +156,15 @@ function ConsentCard({
         <output className="block">{texts.loading}</output>
       ) : (
         <>
-          <button
+          <Button
             type="button"
             role="switch"
             aria-checked={on}
             aria-disabled={busy}
             aria-describedby={`${id}-about`}
             onClick={() => void change(!on)}
-            className="tap-target flex items-center gap-3 self-start aria-disabled:opacity-60"
+            variant="ghost"
+            className="self-start"
           >
             <span
               aria-hidden="true"
@@ -170,7 +173,7 @@ function ConsentCard({
               <span className="h-5 w-5 rounded-full bg-white" />
             </span>
             {words.label}
-          </button>
+          </Button>
           <p aria-live="polite" className="text-sm text-petroleo/80">
             {on ? words.on : words.off}
             {state.consentedAt
@@ -320,16 +323,17 @@ function CancelDialog({
           }}
         />
         <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={busy || !ready}
-            className="tap-target rounded-lg bg-red-800 px-5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <Button type="submit" disabled={busy || !ready} variant="danger">
             {busy ? texts.working : words.confirm}
-          </button>
-          <button type="button" onClick={onClose} className={SECTION_LINK}>
+          </Button>
+          <Button
+            type="button"
+            onClick={onClose}
+            variant="link"
+            className="self-start"
+          >
             {words.keep}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -361,13 +365,14 @@ function CancelCard({
   if (factor?.mandatory) action = <p>{words.staff}</p>;
   else if (factor) {
     action = (
-      <button
+      <Button
         type="button"
         onClick={() => setOpen(true)}
-        className="tap-target self-start rounded-lg border border-red-800 px-5 font-semibold text-red-800"
+        variant="danger"
+        className="self-start"
       >
         {words.open}
-      </button>
+      </Button>
     );
   }
 
@@ -431,16 +436,17 @@ export function AccountPrivacy({
             autoDismissMs={null}
           />
         )}
-        <button
+        <Button
           type="button"
           onClick={() => {
             forgetSession();
             globalThis.location.assign(locale === 'en' ? '/en/' : '/');
           }}
-          className={SECTION_BUTTON}
+          variant="primary"
+          className="self-start"
         >
           {texts.cancel.home}
-        </button>
+        </Button>
       </Card>
     );
   }

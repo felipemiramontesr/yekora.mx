@@ -30,6 +30,7 @@ import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { when } from './AccountOrders';
+import { Button } from '../ui/Button';
 
 /** `account.retention` texts. */
 type RetentionTexts = Messages['account']['retention'];
@@ -37,10 +38,6 @@ type RetentionTexts = Messages['account']['retention'];
 /** The control of a text field, like the other consoles'. */
 const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
-
-/** The button of an action. */
-const ACTION =
-  'tap-target rounded-lg border border-petroleo/40 px-4 font-semibold disabled:opacity-60';
 
 /** Where the preview stands. */
 type Phase =
@@ -171,25 +168,22 @@ export function AdminRetentionConsole({
         <h3 id={`${base}-preview`} className="text-lg font-semibold">
           {t.title}
         </h3>
-        <button
+        <Button
           type="button"
           disabled={phase.kind === 'loading' || busy}
           onClick={() => void load()}
-          className={`${ACTION} self-start`}
+          variant="secondary"
+          className="self-start"
         >
           {t.button}
-        </button>
+        </Button>
         {phase.kind === 'loading' && <output>{t.loading}</output>}
         {phase.kind === 'failed' && (
           <p role="alert">
             {t.error}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline underline-offset-4"
-            >
+            <Button type="button" onClick={() => void load()} variant="link">
               {t.retry}
-            </button>
+            </Button>
           </p>
         )}
         {phase.kind === 'ready' && phase.preview.count === 0 && (
@@ -282,17 +276,17 @@ export function AdminRetentionConsole({
             )}
           </Field>
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} className={ACTION}>
+            <Button type="submit" disabled={busy} variant="secondary">
               {busy ? texts.hold.applying : texts.hold.set}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={busy}
               onClick={() => void hold(false)}
-              className={ACTION}
+              variant="secondary"
             >
               {texts.hold.clear}
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -314,14 +308,15 @@ export function AdminRetentionConsole({
           />
           <span>{texts.purge.backup}</span>
         </label>
-        <button
+        <Button
           type="button"
           disabled={busy || !backup}
           onClick={() => void purge()}
-          className={`${ACTION} self-start`}
+          variant="secondary"
+          className="self-start"
         >
           {busy ? texts.purge.applying : texts.purge.button}
-        </button>
+        </Button>
       </section>
     </section>
   );

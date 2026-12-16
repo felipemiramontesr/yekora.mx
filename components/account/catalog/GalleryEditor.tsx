@@ -9,6 +9,7 @@ import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { imagesOf, type Photo, PhotoList, photosInRange } from './PhotoList';
+import { Button } from '../../ui/Button';
 
 /**
  * The gallery of one product (FC 029 F3, T1.2): its photos in order, the first one primary, each
@@ -62,13 +63,14 @@ export function GalleryEditor({
 
   return (
     <section className="flex flex-col gap-4">
-      <button
+      <Button
         type="button"
         onClick={onCancel}
-        className="tap-target self-start underline"
+        variant="link"
+        className="self-start"
       >
         {t.back}
-      </button>
+      </Button>
       <h2 className="text-lg font-semibold">
         {fill(t.title, { name: product.nameEs })}
       </h2>
@@ -78,14 +80,15 @@ export function GalleryEditor({
         onDismiss={() => setNote(null)}
       />
       <PhotoList texts={texts} photos={photos} onChange={setPhotos} />
-      <button
+      <Button
         type="button"
         disabled={busy || !photosInRange(photos)}
         onClick={() => void save()}
-        className="tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60"
+        variant="primary"
+        className="self-start"
       >
         {busy ? t.saving : t.save}
-      </button>
+      </Button>
     </section>
   );
 }

@@ -9,6 +9,7 @@ import { FacetsPanel } from './FacetsPanel';
 import type { CatalogTexts } from './catalogTexts';
 import { ProductsPanel } from './ProductsPanel';
 import { PublishPanel } from './PublishPanel';
+import { ConsoleTabs } from '../consoleParts';
 
 /** Sections of the console, in order, with the address each one has (FC 052). */
 const SECTIONS = [
@@ -90,31 +91,20 @@ export function CatalogConsole({
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
 }>) {
-  const section = SECTIONS.find(([, address]) => address === open)?.[0];
-  if (section === undefined) {
+  const current = SECTIONS.find(([, address]) => address === open);
+  if (current === undefined) {
     return <CatalogCentre texts={texts} hrefOf={hrefOf} onOpen={onOpen} />;
   }
+  const [section, address] = current;
   return (
     <div className="flex flex-col gap-6">
-      <div
-        role="tablist"
-        aria-label={texts.sectionsLabel}
-        className="flex gap-4"
+      <ConsoleTabs
+        label={texts.sectionsLabel}
+        prefix="catalog"
+        tabs={SECTIONS.map(([name, to]) => [to, texts.sections[name]] as const)}
+        open={address}
+        onOpen={onOpen}
       >
-        {SECTIONS.map(([name, address]) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            aria-selected={section === name}
-            onClick={() => onOpen(address)}
-            className="tap-target rounded-full border border-petroleo/30 px-4 aria-selected:bg-petroleo aria-selected:text-marfil"
-          >
-            {texts.sections[name]}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
         {section === 'brands' && <BrandsPanel texts={texts} />}
         {section === 'facets' && <FacetsPanel texts={texts} />}
         {section === 'products' && (
@@ -126,7 +116,7 @@ export function CatalogConsole({
           />
         )}
         {section === 'publish' && <PublishPanel texts={texts} />}
-      </div>
+      </ConsoleTabs>
     </div>
   );
 }

@@ -7,7 +7,8 @@ import { resolveOrderReview } from '@/lib/api/fulfillmentClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
-import { BUTTON, failureText, type FulfillmentTexts } from './OrderFulfillment';
+import { failureText, type FulfillmentTexts } from './OrderFulfillment';
+import { Button } from '../ui/Button';
 
 /** The two ways an operator settles a review. */
 type Resolution = ResolveReviewRequest['resolution'];
@@ -118,29 +119,31 @@ export function OrderReviewResolution({
             }}
           />
           <div className="flex flex-wrap gap-3">
-            <button
+            <Button
               type="button"
               disabled={!ready}
               aria-busy={busy === 'approve_paid'}
               onClick={() => void decide('approve_paid')}
-              className={BUTTON}
+              variant="primary"
+              className="self-start"
             >
               {busy === 'approve_paid'
                 ? texts.working
                 : texts.review.approvePaid}
-            </button>
+            </Button>
             {canPrepareRefund && (
-              <button
+              <Button
                 type="button"
                 disabled={!ready}
                 aria-busy={busy === 'prepare_refund'}
                 onClick={() => void decide('prepare_refund')}
-                className={`${BUTTON} border border-petroleo bg-transparent text-petroleo`}
+                variant="secondary"
+                className="self-start"
               >
                 {busy === 'prepare_refund'
                   ? texts.working
                   : texts.review.prepareRefund}
-              </button>
+              </Button>
             )}
           </div>
         </>

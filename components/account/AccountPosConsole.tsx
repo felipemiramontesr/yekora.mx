@@ -26,6 +26,7 @@ import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { WithThumb } from '../catalog/ProductThumb';
+import { Button } from '../ui/Button';
 
 /** `account.pos` texts. */
 export type PosTexts = Messages['account']['pos'];
@@ -40,10 +41,6 @@ interface CartLine {
 }
 
 const PESOS = /^\d+(\.\d{1,2})?$/;
-const BUTTON =
-  'tap-target self-start rounded-lg bg-petroleo px-5 font-semibold text-marfil disabled:opacity-60';
-const QUIET =
-  'tap-target self-start rounded-lg border border-petroleo/40 px-5 font-semibold';
 const CONTROL =
   'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
 const PANEL = 'flex flex-col gap-3 rounded-xl border border-petroleo/20 p-5';
@@ -164,9 +161,14 @@ function OpenTill({
         onChange={setCash}
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      <button type="submit" disabled={busy} className={BUTTON}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="primary"
+        className="self-start"
+      >
         {texts.open}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -268,9 +270,14 @@ function Movements({
         }}
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      <button type="submit" disabled={busy} className={QUIET}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="secondary"
+        className="self-start"
+      >
         {texts.recordMovement}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -350,9 +357,14 @@ function CloseTill({
         }}
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      <button type="submit" disabled={busy} className={QUIET}>
+      <Button
+        type="submit"
+        disabled={busy}
+        variant="secondary"
+        className="self-start"
+      >
         {texts.close}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -418,21 +430,27 @@ function Receipt({
     <div className="flex flex-col gap-3">
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       {lines === null ? (
-        <button type="button" onClick={() => void show()} className={QUIET}>
+        <Button
+          type="button"
+          onClick={() => void show()}
+          variant="secondary"
+          className="self-start"
+        >
           {texts.showReceipt}
-        </button>
+        </Button>
       ) : (
         <>
           <pre className="overflow-x-auto bg-white p-3 text-xs">
             {lines.join('\n')}
           </pre>
-          <button
+          <Button
             type="button"
             onClick={() => globalThis.print()}
-            className={QUIET}
+            variant="secondary"
+            className="self-start"
           >
             {texts.print}
-          </button>
+          </Button>
         </>
       )}
     </div>
@@ -551,9 +569,9 @@ function Sale({
             onChange: (event) => setSearch(event.target.value),
           }}
         />
-        <button type="submit" className={QUIET}>
+        <Button type="submit" variant="secondary" className="self-start">
           {texts.searchButton}
-        </button>
+        </Button>
       </form>
       <ul className="flex flex-col gap-2">
         {products.map((product) => (
@@ -565,15 +583,16 @@ function Sale({
               {nameOf(product)} · {product.sku} · {money(product.priceMxnCents)}{' '}
               · {fill(texts.available, { n: product.available })}
             </WithThumb>
-            <button
+            <Button
               type="button"
               disabled={product.available < 1}
               onClick={() => add(product)}
-              className={QUIET}
+              variant="secondary"
+              className="self-start"
               aria-label={`${texts.add}: ${product.sku}`}
             >
               {texts.add}
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -597,16 +616,16 @@ function Sale({
                 </WithThumb>
                 <span>
                   {money(line.product.priceMxnCents * line.quantity)}{' '}
-                  <button
+                  <Button
                     type="button"
-                    className="underline"
+                    variant="link"
                     aria-label={`${texts.remove}: ${line.product.sku}`}
                     onClick={() =>
                       setCart((lines) => lines.filter((l) => l !== line))
                     }
                   >
                     {texts.remove}
-                  </button>
+                  </Button>
                 </span>
               </li>
             ))}
@@ -657,9 +676,14 @@ function Sale({
             </>
           )}
           {text('email')}
-          <button type="submit" disabled={busy} className={BUTTON}>
+          <Button
+            type="submit"
+            disabled={busy}
+            variant="primary"
+            className="self-start"
+          >
             {busy ? texts.charging : texts.charge}
-          </button>
+          </Button>
         </form>
       )}
     </div>
