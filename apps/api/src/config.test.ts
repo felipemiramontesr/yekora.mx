@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config';
 
@@ -24,6 +25,9 @@ describe('loadConfig', () => {
       banxicoToken: undefined,
       // FC 029 T2.5: no GitHub token, so publishing the catalog stays closed (503).
       publishToken: null,
+      // FC 107: no repository and no GitHub App, so nothing is published to catalog-data.
+      githubRepository: null,
+      githubApp: null,
       // FC 099 T1.3: no deploy token, so the deploy's maintenance window answers 401.
       maintenanceDeployToken: null,
       // FC 077: no RFC of the store, so every upload of an invoice is refused.
@@ -426,5 +430,119 @@ describe('FC 070 T1.1 · PaymentGatewayConfigurationGate(K, P, M) at start-up', 
     expect(payments.stripe).toBeNull();
     expect(payments.mercadoPago).toBeNull();
     expect(payments.checkout).toBeNull();
+  });
+});
+
+describe('loadConfig · GitHub App (FC 107 T2.2)', () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pkcs1 = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+  const pkcs8 = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const app = (key: string) => ({
+    ...base,
+    GITHUB_APP_ID: '6272922',
+    GITHUB_APP_INSTALLATION_ID: '194225266',
+    GITHUB_APP_PRIVATE_KEY: key,
+    GITHUB_REPOSITORY: 'owner/repo.name',
+  });
+  /** Hostinger's one-line field: the line breaks became spaces. */
+  const oneLine = (pem: string) => pem.trim().split('\n').join(' ');
+  /** The breaks written out as `\n`. */
+  const escaped = (pem: string) =>
+    pem
+      .trim()
+      .split('\n')
+      .join(String.raw`\n`);
+
+  it.each([
+    ['PKCS#1 with line breaks', pkcs1, pkcs1],
+    ['PKCS#1 on one line with spaces (Hostinger)', oneLine(pkcs1), pkcs1],
+    ['PKCS#1 with \\n written out', escaped(pkcs1), pkcs1],
+    ['PKCS#8 with line breaks', pkcs8, pkcs8],
+    ['PKCS#8 on one line with spaces (Hostinger)', oneLine(pkcs8), pkcs8],
+    ['PKCS#8 with \\n written out', escaped(pkcs8), pkcs8],
+    ['PKCS#1 with Windows line breaks', pkcs1.replaceAll('\n', '\r\n'), pkcs1],
+  ])('rebuilds %s into the canonical PEM', (_case, pasted, canonical) => {
+    expect(loadConfig(app(pasted)).githubApp).toEqual({
+      appId: '6272922',
+      installationId: '194225266',
+      privateKey: canonical,
+      repository: 'owner/repo.name',
+    });
+  });
+
+  it('keeps GITHUB_REPOSITORY alone for the legacy token, without the App', () => {
+    const config = loadConfig({ ...base, GITHUB_REPOSITORY: ' owner/repo ' });
+    expect(config.githubRepository).toBe('owner/repo');
+    expect(config.githubApp).toBeNull();
+  });
+
+  it.each([
+    ['owner'],
+    ['owner/repo/extra'],
+    ['owner/../repo'],
+    ['https://github.com/owner/repo'],
+    ['owner/repo?x=1'],
+    ['owner/repo#x'],
+  ])('refuses the repository %s', (repository) => {
+    expect(() =>
+      loadConfig({ ...base, GITHUB_REPOSITORY: repository })
+    ).toThrow('GITHUB_REPOSITORY must be owner/name');
+  });
+
+  it.each([
+    ['without the key', { GITHUB_APP_PRIVATE_KEY: undefined }],
+    ['without the installation', { GITHUB_APP_INSTALLATION_ID: '' }],
+    ['without the repository', { GITHUB_REPOSITORY: undefined }],
+  ])('refuses the App %s: all four or none', (_case, missing) => {
+    expect(() => loadConfig({ ...app(pkcs1), ...missing })).toThrow(
+      'The GitHub App needs its id, installation, key and GITHUB_REPOSITORY, or none'
+    );
+  });
+
+  it('refuses ids that are not numbers', () => {
+    expect(() => loadConfig({ ...app(pkcs1), GITHUB_APP_ID: 'abc' })).toThrow(
+      'GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID must be numbers'
+    );
+  });
+
+  const body = pkcs1.split('\n')[1];
+  it.each([
+    [
+      'a value that is not PEM',
+      body,
+      'GITHUB_APP_PRIVATE_KEY is not a PEM private key',
+    ],
+    [
+      'a header and a footer that disagree',
+      pkcs1.replace('END RSA PRIVATE KEY', 'END PRIVATE KEY'),
+      'GITHUB_APP_PRIVATE_KEY is not a PEM private key',
+    ],
+    [
+      'a body that is not base64',
+      pkcs1.replace(body, `${body.slice(0, 20)}!${body.slice(21)}`),
+      'GITHUB_APP_PRIVATE_KEY has a malformed body',
+    ],
+    [
+      'a body that is not a key',
+      pkcs1.replace(body, 'AAAA'),
+      'GITHUB_APP_PRIVATE_KEY is not a usable RSA key',
+    ],
+    [
+      'a key that is not RSA',
+      generateKeyPairSync('ed25519')
+        .privateKey.export({ type: 'pkcs8', format: 'pem' })
+        .toString(),
+      'GITHUB_APP_PRIVATE_KEY is not a usable RSA key',
+    ],
+  ])('fails closed on %s, repeating none of it', (_case, key, message) => {
+    let error: unknown;
+    try {
+      loadConfig(app(key));
+    } catch (caught) {
+      error = caught;
+    }
+    expect((error as Error).message).toBe(message);
+    // A09: not even a fragment of the pasted key reaches the message.
+    expect((error as Error).message).not.toContain(body.slice(0, 16));
   });
 });

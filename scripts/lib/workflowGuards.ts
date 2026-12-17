@@ -1769,3 +1769,121 @@ const PURGE_RUNNERS: Readonly<Record<string, string>> = {
   authorize: 'ubuntu-24.04',
   purge: '[self-hosted, yekora-db]',
 };
+
+/** GitHub's published ed25519 host key (api.github.com/meta), the only one the push trusts. */
+const GITHUB_HOST_KEY =
+  'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
+
+/** How the deploy key reaches the one step that pushes api-release. */
+const DEPLOY_KEY_LINE =
+  'API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}';
+
+/** What the api-release job must hold so the key only ever talks to github.com (FC 107). */
+const DEPLOY_KEY_SAFEGUARDS = [
+  'install -m 600 /dev/null "$HOME/.ssh/yekora_api_release"',
+  `echo '${GITHUB_HOST_KEY}' > "$HOME/.ssh/yekora_known_hosts"`,
+  '-o IdentitiesOnly=yes',
+  '-o BatchMode=yes',
+  '-o StrictHostKeyChecking=yes',
+  '-o UserKnownHostsFile=$HOME/.ssh/yekora_known_hosts',
+  "git -C release push 'git@github.com:${{ github.repository }}.git' HEAD:refs/heads/api-release",
+];
+
+/**
+ * The lines of one step of a job, from its `- name:` to the next step; empty when it is absent.
+ *
+ * @param block - Trimmed code lines of the job.
+ * @param name - The step's `- name:` line.
+ */
+function stepOf(block: readonly string[], name: string): string[] {
+  const start = block.indexOf(name);
+  if (start === -1) return [];
+  const end = block.findIndex(
+    (line, index) => index > start && line.startsWith('- name:')
+  );
+  return block.slice(start, end === -1 ? undefined : end);
+}
+
+/** Whether some line of a workflow's code names the deploy key. */
+function namesDeployKey(lines: readonly string[]): boolean {
+  return codeOf(lines).some((line) => line.includes('API_RELEASE_DEPLOY_KEY'));
+}
+
+/**
+ * How the api-release job handles the key: passed once to its publish step, with every
+ * safeguard, and removed afterwards by a step that always runs.
+ */
+function deployKeyStepViolations(block: readonly string[]): string[] {
+  const violations: string[] = [];
+  const release = codeOf(block).map((line) => line.trim());
+  const publishName = '- name: Publish to the api-release branch';
+  const cleanupName = '- name: Remove the deploy key';
+  const publish = stepOf(release, publishName);
+  const uses = release.filter((line) =>
+    line.includes('secrets.API_RELEASE_DEPLOY_KEY')
+  );
+  if (!publish.includes(DEPLOY_KEY_LINE) || uses.length !== 1) {
+    violations.push(
+      `api-release must pass the deploy key once, to its publish step, as ${DEPLOY_KEY_LINE}`
+    );
+  }
+  for (const required of DEPLOY_KEY_SAFEGUARDS) {
+    if (!publish.some((line) => line.includes(required))) {
+      violations.push(`the api-release publish must have: ${required}`);
+    }
+  }
+  const cleanup = stepOf(release, cleanupName);
+  const removes = cleanup.some((line) =>
+    line.startsWith('run: rm -f "$HOME/.ssh/yekora_api_release"')
+  );
+  if (
+    release.indexOf(cleanupName) < release.indexOf(publishName) ||
+    !cleanup.includes('if: always()') ||
+    !removes
+  ) {
+    violations.push(
+      'api-release must remove the deploy key after the publish in a step that always runs'
+    );
+  }
+  return violations;
+}
+
+/**
+ * FC 107 F1 (A08 q, first part): deploy.yml never holds `contents: write`; the api-release branch
+ * is pushed with API_RELEASE_DEPLOY_KEY, which reaches only the publish step of api-release
+ * through `env:`, is written with mode 600, talks only to github.com with its host key pinned
+ * (never `StrictHostKeyChecking=no` or `accept-new`) and is removed by a step that always runs.
+ * No other job and no other workflow names the key.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @param workflows - Path and text of every other workflow.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function apiReleaseDeployKeyViolations(
+  deploy: string,
+  workflows: ReadonlyMap<string, string>
+): string[] {
+  const violations: string[] = [];
+  const code = codeOf(deploy.split(/\r?\n/));
+  if (code.some((line) => line.trim() === 'contents: write')) {
+    violations.push('deploy.yml must not hold contents: write');
+  }
+  if (
+    code.some((line) => /StrictHostKeyChecking=(?:no|accept-new)/.test(line))
+  ) {
+    violations.push('deploy.yml must never skip the SSH host key check');
+  }
+  const blocks = jobBlocks(deploy);
+  for (const [job, block] of blocks) {
+    if (job !== 'api-release' && namesDeployKey(block)) {
+      violations.push(`the ${job} job must not receive API_RELEASE_DEPLOY_KEY`);
+    }
+  }
+  violations.push(...deployKeyStepViolations(blocks.get('api-release') ?? []));
+  for (const [path, text] of workflows) {
+    if (namesDeployKey(text.split(/\r?\n/))) {
+      violations.push(`${path} must not name API_RELEASE_DEPLOY_KEY`);
+    }
+  }
+  return violations;
+}

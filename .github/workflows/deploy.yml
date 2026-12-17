@@ -892,8 +892,10 @@ jobs:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # FC 107: read only. The branch is pushed with the deploy key, the only identity besides the
+    # admin that protect-api-release-branch lets update it; the run's own token never writes.
     permissions:
-      contents: write
+      contents: read
     concurrency:
       group: api-release
       cancel-in-progress: false
@@ -920,10 +922,20 @@ jobs:
           MAINTENANCE_DEPLOY_TOKEN: ${{ secrets.MAINTENANCE_DEPLOY_TOKEN }}
         run: bun scripts/toggleDeployMaintenance.ts start
       - name: Publish to the api-release branch
-        # A worktree shares the checkout credentials; the branch holds only index.js, its
+        # A worktree shares the checkout credentials to read; the branch holds only index.js, its
         # dependency-free package.json and hourlyBackup.mjs (FC 090), one commit per release.
+        # FC 107: the push goes over SSH with API_RELEASE_DEPLOY_KEY, only to github.com and only
+        # with GitHub's published ed25519 host key pinned below (never trusted on first use).
+        env:
+          API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}
         run: |
           set -euo pipefail
+          [ -n "$API_RELEASE_DEPLOY_KEY" ] || { echo "::error::API_RELEASE_DEPLOY_KEY is not set"; exit 1; }
+          install -d -m 700 "$HOME/.ssh"
+          install -m 600 /dev/null "$HOME/.ssh/yekora_api_release"
+          printf '%s\n' "$API_RELEASE_DEPLOY_KEY" > "$HOME/.ssh/yekora_api_release"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$HOME/.ssh/yekora_known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/yekora_api_release -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/yekora_known_hosts"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           if git ls-remote --exit-code --heads origin api-release > /dev/null; then
@@ -943,8 +955,12 @@ jobs:
             exit 0
           fi
           git -C release commit -qm "API release $GITHUB_SHA"
-          git -C release push origin HEAD:refs/heads/api-release
+          git -C release push 'git@github.com:${{ github.repository }}.git' HEAD:refs/heads/api-release
           echo "[OK] api-release ← $GITHUB_SHA"
+      - name: Remove the deploy key
+        # FC 107: whatever happened above, the key and its pinned host file leave the runner.
+        if: always()
+        run: rm -f "$HOME/.ssh/yekora_api_release" "$HOME/.ssh/yekora_known_hosts"
       - name: 🔥 Smoke test — apiv1.yekora.mx serves this commit
         # FC 009 F0 · K-13: unconditional (the F5 bootstrap switch API_LIVE is gone; the A08 gate
         # fails if it ever comes back). FC 026 Enmienda 9: a 300 s deadline, every request bounded;

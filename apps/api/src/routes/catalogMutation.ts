@@ -27,6 +27,7 @@ import {
   requestHash,
   runIdempotent,
 } from '../services/idempotency';
+import type { PublishPort } from '../services/publish';
 
 /** Dependencies of the catalog backoffice. */
 export interface CatalogAdminDeps {
@@ -34,8 +35,8 @@ export interface CatalogAdminDeps {
   db: Db & Transactional;
   /** Clock. */
   now: () => Date;
-  /** GitHub token that dispatches deploy.yml (FC 029 T2.5); null keeps publishing closed. */
-  publishToken: string | null;
+  /** How «Publicar cambios» reaches GitHub (FC 029 T2.5, FC 107); null keeps it closed. */
+  publish: PublishPort | null;
 }
 
 /** Headers every catalog mutation reads (T1.3); the contract documents them. */

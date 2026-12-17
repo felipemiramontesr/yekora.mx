@@ -1,7 +1,8 @@
 /**
  * FC 029 F2c evidence (T2.5): «Publicar cambios» dispatches deploy.yml on main with the
  * fine-grained token, once per Idempotency-Key, with its audit entry; it is closed without the
- * token and never stores a failed dispatch.
+ * token and never stores a failed dispatch. FC 107 T2.3: with the GitHub App it publishes the
+ * catalog snapshot first, and a snapshot GitHub did not take is the same 502.
  */
 import type { FastifyInstance } from 'fastify';
 import {
@@ -17,6 +18,7 @@ import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { ROUTE_CONTRACTS } from '../contract';
 import { tokenHash } from '../services/authCrypto';
+import type { CatalogSync } from '../services/catalogSnapshot';
 import type { Db, Transactional } from '../services/db';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
@@ -71,8 +73,8 @@ const db: Db & Transactional = {
   close: async () => undefined,
 };
 
-/** The app with or without the GitHub token. */
-async function build(token?: string) {
+/** The app with or without the GitHub token, or with the GitHub App's sync. */
+async function build(token?: string, catalogSync?: CatalogSync) {
   const app = await buildApp({
     config: loadConfig({
       DB_HOST: '127.0.0.1',
@@ -80,8 +82,12 @@ async function build(token?: string) {
       DB_NAME: 'yekora_dev',
       AUTH_SECRET: KEY,
       TOTP_ENCRYPTION_KEY: KEY,
-      ...(token && { GITHUB_PUBLISH_TOKEN: token }),
+      ...(token && {
+        GITHUB_PUBLISH_TOKEN: token,
+        GITHUB_REPOSITORY: 'owner/repo',
+      }),
     }),
+    catalogSync,
     db,
     rate: async () => null,
     logger: false,
@@ -142,6 +148,9 @@ describe('POST /v1/admin/catalog/publish (FC 029 T2.5)', () => {
     );
     expect(contract?.responses[202].safeParse(res.json()).success).toBe(true);
     expect(github).toHaveBeenCalledOnce();
+    expect(String(github.mock.calls[0][0])).toBe(
+      'https://api.github.com/repos/owner/repo/actions/workflows/deploy.yml/dispatches'
+    );
     expect(github.mock.calls[0][1]?.headers).toMatchObject({
       Authorization: 'Bearer github_pat_x',
     });
@@ -173,6 +182,27 @@ describe('POST /v1/admin/catalog/publish (FC 029 T2.5)', () => {
     expect(github).not.toHaveBeenCalled();
   });
 
+  it('stays closed (503) with the legacy token but no GITHUB_REPOSITORY (FC 107)', async () => {
+    const app = await buildApp({
+      config: loadConfig({
+        DB_HOST: '127.0.0.1',
+        DB_USER: 'root',
+        DB_NAME: 'yekora_dev',
+        AUTH_SECRET: KEY,
+        TOTP_ENCRYPTION_KEY: KEY,
+        GITHUB_PUBLISH_TOKEN: 'github_pat_x',
+      }),
+      db,
+      rate: async () => null,
+      logger: false,
+      now: () => NOW,
+    });
+    const res = await publish(app);
+    await app.close();
+    expect(res.json()).toMatchObject({ detail: 'CAT_PUBLISH_UNAVAILABLE' });
+    expect(github).not.toHaveBeenCalled();
+  });
+
   it('T1.3: asks for the Idempotency-Key first', async () => {
     const res = await publish(withToken, null);
     expect(res.json()).toMatchObject({ detail: 'IDEMP_KEY_MISSING' });
@@ -185,5 +215,53 @@ describe('POST /v1/admin/catalog/publish (FC 029 T2.5)', () => {
     }
     expect((await publish(withToken, 'b-4')).statusCode).toBe(429);
     expect(github).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', () => {
+  const order: string[] = [];
+  const sync = (
+    snapshot: Awaited<ReturnType<CatalogSync['syncSnapshot']>>
+  ): CatalogSync => ({
+    token: async () => 'ghs_app',
+    repository: 'owner/app-repo',
+    syncSnapshot: async () => {
+      order.push('snapshot');
+      return snapshot;
+    },
+    startup: async () => ({
+      snapshot: 'SNAPSHOT_PUSHED',
+      status: 'STATUS_POST_SUCCESS',
+    }),
+  });
+
+  beforeEach(() => {
+    order.length = 0;
+    github.mockImplementation(async () => {
+      order.push('dispatch');
+      return new Response(null, { status: 204 });
+    });
+  });
+
+  it('publishes the snapshot on catalog-data before it dispatches, with the App token', async () => {
+    const app = await build(undefined, sync('SNAPSHOT_PUSHED'));
+    const res = await publish(app, 'app-1');
+    await app.close();
+    expect(res.statusCode).toBe(202);
+    expect(order).toEqual(['snapshot', 'dispatch']);
+    expect(String(github.mock.calls[0][0])).toContain('/repos/owner/app-repo/');
+    expect(github.mock.calls[0][1]?.headers).toMatchObject({
+      Authorization: 'Bearer ghs_app',
+    });
+  });
+
+  it('answers 502 CAT_PUBLISH_FAILED, and dispatches nothing, when GitHub did not take the snapshot', async () => {
+    const app = await build(undefined, sync('SNAPSHOT_PUSH_FAILED'));
+    const res = await publish(app, 'app-2');
+    await app.close();
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ detail: 'CAT_PUBLISH_FAILED' });
+    expect(order).toEqual(['snapshot']);
+    expect(keys.size).toBe(0);
   });
 });

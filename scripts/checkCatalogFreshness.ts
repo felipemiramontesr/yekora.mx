@@ -7,7 +7,7 @@
  * data search engines read is never more than an hour behind the store. Fail-closed: a side
  * that cannot be read is CATALOG_UNREADABLE, never CATALOG_FRESH.
  *
- * Env: GITHUB_TOKEN (Actions: write) to dispatch; CATALOG_API_URL and FRESHNESS_SITE_URL override the
+ * Env: GITHUB_TOKEN (Actions: write) and GITHUB_REPOSITORY (set by Actions) to dispatch; CATALOG_API_URL and FRESHNESS_SITE_URL override the
  * production origins. `--dry-run` compares without dispatching.
  * Prints `[CATALOG_FRESH]` or `[CATALOG_REBUILD_DISPATCHED]` and exits 0; any other code exits 1.
  *
@@ -27,6 +27,7 @@ import {
 const API = process.env.CATALOG_API_URL ?? 'https://apiv1.yekora.mx';
 const SITE = process.env.FRESHNESS_SITE_URL ?? SITE_ORIGIN;
 const TOKEN = process.env.GITHUB_TOKEN;
+const REPOSITORY = process.env.GITHUB_REPOSITORY;
 const DRY_RUN = process.argv.includes('--dry-run');
 const ATTEMPTS = 3;
 const PAUSE_MS = 20_000;
@@ -69,8 +70,8 @@ if (readable && drifted) {
   );
 }
 const dispatched =
-  drifted && !DRY_RUN && TOKEN !== undefined
-    ? (await dispatchDeploy(TOKEN)) === 'CAT_PUBLISH_REQUESTED'
+  drifted && !DRY_RUN && TOKEN !== undefined && REPOSITORY !== undefined
+    ? (await dispatchDeploy(TOKEN, REPOSITORY)) === 'CAT_PUBLISH_REQUESTED'
     : false;
 const verdict = evaluateCatalogFreshness({
   bothSourcesReadable: readable,

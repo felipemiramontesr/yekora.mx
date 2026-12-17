@@ -68,10 +68,12 @@ import { registerRetentionRoutes } from './routes/adminRetention';
 import { registerMailTemplateRoutes } from './routes/adminMailTemplates';
 import { registerReviewRoutes } from './routes/reviews';
 import { registerWebhookRoutes } from './routes/webhooks';
+import type { CatalogSync } from './services/catalogSnapshot';
 import type { CheckoutDeps } from './services/checkout';
 import type { Db, Transactional } from './services/db';
 import type { CurrentRate } from './services/exchangeRate';
 import { createMercadoPagoAdapter } from './services/mercadoPagoAdapter';
+import type { PublishPort } from './services/publish';
 import {
   createOutboxDispatcher,
   type SendMail,
@@ -110,6 +112,33 @@ interface AppDeps {
   pwnedFetch?: typeof fetch;
   /** Resolver of the campaigns' SPF/DKIM/DMARC diagnosis (FC 088); the system's by default. */
   dns?: DnsPort;
+  /** The GitHub App's link to catalog-data (FC 107), built by index.ts; none by default. */
+  catalogSync?: CatalogSync | null;
+}
+
+/**
+ * How «Publicar cambios» reaches GitHub (FC 107): through the App when it is configured (the
+ * snapshot first, then the dispatch); otherwise with the legacy token and GITHUB_REPOSITORY
+ * (the dispatch only); otherwise not at all.
+ */
+function publishPortOf(
+  config: ApiConfig,
+  sync: CatalogSync | null
+): PublishPort | null {
+  if (sync) {
+    return {
+      token: sync.token,
+      repository: sync.repository,
+      syncSnapshot: sync.syncSnapshot,
+    };
+  }
+  const { publishToken, githubRepository } = config;
+  if (publishToken === null || githubRepository === null) return null;
+  return {
+    token: async () => publishToken,
+    repository: githubRepository,
+    syncSnapshot: null,
+  };
 }
 
 /** The processors whose secrets are configured; the others stay absent (T1.1 K = ⊥). */
@@ -404,7 +433,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
-    publishToken: deps.config.publishToken,
+    publish: publishPortOf(deps.config, deps.catalogSync ?? null),
   });
   registerOrderWriteRefusals(app);
   app.addHook('onResponse', auditTrail(deps.db));

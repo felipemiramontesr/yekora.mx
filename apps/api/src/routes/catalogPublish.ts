@@ -1,11 +1,13 @@
 /**
  * «Publicar cambios» (FC 029 F2c, T2.5, 321_AN): `POST /v1/admin/catalog/publish` asks GitHub
  * to run deploy.yml on main, so the static store is rebuilt from the catalog in MariaDB after
- * passing every gate of the pipeline.
+ * passing every gate of the pipeline. With the GitHub App (FC 107 T2.3) it first publishes the
+ * fresh catalog snapshot on `catalog-data`, so the run it dispatches already finds it; a snapshot
+ * GitHub did not take is the same 502 as a run it did not queue.
  *
  * Like every catalog write it needs `catalog:write` and an `Idempotency-Key`, runs at most once
  * per key and records its `audit_log` entry in the same transaction (routes/catalogMutation.ts).
- * Without the GitHub token the route is closed (503 CAT_PUBLISH_UNAVAILABLE); when GitHub does
+ * Without a way to GitHub (the App, or the legacy token, with GITHUB_REPOSITORY) the route is closed (503 CAT_PUBLISH_UNAVAILABLE); when GitHub does
  * not queue the run it is a 502 CAT_PUBLISH_FAILED, which is not stored, so the same key may
  * try again. A run takes 15 to 20 minutes, so a burst is cut by a tight rate limit.
  *
@@ -15,14 +17,14 @@ import type { FastifyInstance } from 'fastify';
 import { problem } from '../lib/problem';
 import { recordAudit } from '../services/audit';
 import { checkIdempotencyKey } from '../services/idempotency';
-import { dispatchDeploy } from '../services/publish';
+import { publishCatalog } from '../services/publish';
 import { type CatalogAdminDeps, refuse, runOnce } from './catalogMutation';
 
 /**
  * Registers the publish route.
  *
  * @param app - Fastify instance.
- * @param deps - Database, clock and the GitHub token (null when not configured).
+ * @param deps - Database, clock and the way to GitHub (null when not configured).
  */
 export function registerCatalogPublishRoute(
   app: FastifyInstance,
@@ -36,8 +38,8 @@ export function registerCatalogPublishRoute(
       if (key.code !== 'IDEMP_KEY_ACCEPTED') {
         return refuse(reply, 400, 'Idempotency-Key required', key.code);
       }
-      const token = deps.publishToken;
-      if (token === null) {
+      const port = deps.publish;
+      if (port === null) {
         return refuse(
           reply,
           503,
@@ -46,7 +48,7 @@ export function registerCatalogPublishRoute(
         );
       }
       return runOnce(deps, request, reply, key.key, async (tx, userId) => {
-        const outcome = await dispatchDeploy(token);
+        const outcome = await publishCatalog(port);
         if (outcome === 'CAT_PUBLISH_FAILED') {
           return {
             status: 502,

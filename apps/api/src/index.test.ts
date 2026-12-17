@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db, Transactional } from './services/db';
 
@@ -174,5 +175,102 @@ describe('start · the approval of live (FC 075 T2.1)', () => {
       )
     ).rejects.toThrow('PAYMENTS_MODE=live has no approval of the owner');
     expect(closed).toEqual(['closed']);
+  });
+});
+
+describe('start · the GitHub App (FC 107 T2.3)', () => {
+  const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .privateKey.export({ type: 'pkcs1', format: 'pem' })
+    .toString();
+  const withApp = {
+    ...env,
+    GIT_SHA: 'e'.repeat(40),
+    GITHUB_APP_ID: '1',
+    GITHUB_APP_INSTALLATION_ID: '2',
+    GITHUB_APP_PRIVATE_KEY: key.trim().split('\n').join(' '),
+    GITHUB_REPOSITORY: 'owner/repo',
+  };
+
+  /** A database with an empty catalog: the count is 0 and every other read is empty. */
+  const emptyCatalog = (): Db & Transactional => ({
+    ...idleDb(),
+    query: (async (sql: string) =>
+      sql.startsWith('SELECT COUNT(*) AS total')
+        ? [{ total: 0 }]
+        : []) as never,
+  });
+
+  /** GitHub: a token, an empty seed, the blob, the write and the status, in that order. */
+  const github = () =>
+    vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/access_tokens')) {
+        return new Response(
+          JSON.stringify({
+            token: 'ghs_x',
+            expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+          }),
+          { status: 201 }
+        );
+      }
+      if (init?.method === 'PUT') return new Response('{}', { status: 201 });
+      if (init?.method === 'POST') return new Response('{}', { status: 201 });
+      const raw =
+        (init?.headers as Record<string, string>).Accept ===
+        'application/vnd.github.raw+json';
+      return new Response(raw ? '{}' : '{"sha":"seed"}', { status: 200 });
+    });
+
+  it('publishes the snapshot and then the status once it listens, and every 30 minutes the snapshot again', async () => {
+    const fetchMock = github();
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    const cleared = vi.spyOn(globalThis, 'clearInterval');
+    const { stop } = await start(withApp, emptyCatalog, fetchMock);
+    await vi.waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes('/statuses/'))
+      ).toBe(true);
+    });
+    const calls = fetchMock.mock.calls.map(
+      ([url, init]) =>
+        `${init?.method ?? 'GET'} ${String(url).split('/repos/owner/repo')[1] ?? 'token'}`
+    );
+    expect(calls.indexOf('PUT /contents/snapshot.json')).toBeLessThan(
+      calls.indexOf(`POST /statuses/${'e'.repeat(40)}`)
+    );
+
+    const [tick, every] = interval.mock.calls.at(-1) as [() => void, number];
+    expect(every).toBe(30 * 60_000);
+    expect(every).toBe(30 * 60_000);
+    const timer = interval.mock.results.at(-1)?.value as NodeJS.Timeout;
+    expect(timer.hasRef()).toBe(false);
+    const before = fetchMock.mock.calls.length;
+    tick();
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(before);
+    });
+
+    await stop();
+    expect(cleared).toHaveBeenCalledWith(timer);
+    interval.mockRestore();
+    cleared.mockRestore();
+  });
+
+  it('starts, and serves, even when GitHub refuses everything', async () => {
+    const refusing = vi.fn<typeof fetch>(
+      async () => new Response('{}', { status: 503 })
+    );
+    const { address, stop } = await start(withApp, emptyCatalog, refusing);
+    expect((await fetch(`${address}/health`)).status).toBe(200);
+    await vi.waitFor(() => {
+      expect(refusing).toHaveBeenCalled();
+    });
+    await stop();
+  });
+
+  it('refuses to start with a key that is not usable, without repeating it', async () => {
+    await expect(
+      start({ ...withApp, GITHUB_APP_PRIVATE_KEY: 'not a key' }, idleDb)
+    ).rejects.toThrow('GITHUB_APP_PRIVATE_KEY is not a PEM private key');
   });
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  apiReleaseDeployKeyViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -1094,8 +1095,8 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       'deploy.yml holding actions: write (FC 104: only deploy-retry.yml may)',
       (w: string) =>
         w.replace(
-          '    permissions:\n      contents: write\n',
-          '    permissions:\n      contents: write\n      actions: write\n'
+          '    permissions:\n      contents: read\n    concurrency:\n      group: api-release',
+          '    permissions:\n      contents: read\n      actions: write\n    concurrency:\n      group: api-release'
         ),
       [
         'deploy.yml must never hold actions: write; only deploy-retry.yml may (FC 104)',
@@ -2055,5 +2056,150 @@ describe('FC 104 F1 · A08 p) deploy-retry.yml and the origin road', () => {
       '.github/workflows/x.yml skips the TLS check (-k or --insecure)',
       'scripts/b.ts skips the TLS check (-k or --insecure)',
     ]);
+  });
+});
+
+describe('apiReleaseDeployKeyViolations (A08 q, FC 107 F1)', () => {
+  const release = deploy.replace(/\r\n/g, '\n');
+  const others = new Map(
+    [
+      '.github/workflows/deploy-retry.yml',
+      '.github/workflows/catalog-freshness.yml',
+      '.github/workflows/dependency-audit-cron.yml',
+    ].map((path) => [path, readFileSync(path, 'utf8')])
+  );
+  const key =
+    '          API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}\n';
+
+  it('passes the real workflows', () => {
+    expect(apiReleaseDeployKeyViolations(release, others)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'contents: write back on api-release',
+      (w: string) =>
+        w.replace(
+          '    permissions:\n      contents: read\n    concurrency:\n      group: api-release',
+          '    permissions:\n      contents: write\n    concurrency:\n      group: api-release'
+        ),
+      ['deploy.yml must not hold contents: write'],
+    ],
+    [
+      'a host key accepted on first use',
+      (w: string) =>
+        w.replace(
+          '-o StrictHostKeyChecking=yes',
+          '-o StrictHostKeyChecking=accept-new'
+        ),
+      [
+        'deploy.yml must never skip the SSH host key check',
+        'the api-release publish must have: -o StrictHostKeyChecking=yes',
+      ],
+    ],
+    [
+      'the key handed to another job',
+      (w: string) =>
+        w.replace(
+          '      - name: Install dependencies\n        run: bun install --frozen-lockfile\n      - name: Build the certified bundle',
+          `      - name: Install dependencies\n        env:\n${key}        run: bun install --frozen-lockfile\n      - name: Build the certified bundle`
+        ),
+      [
+        'api-release must pass the deploy key once, to its publish step, as API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}',
+      ],
+    ],
+    [
+      'the key missing from the publish',
+      (w: string) => w.replace(key, ''),
+      [
+        'api-release must pass the deploy key once, to its publish step, as API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}',
+      ],
+    ],
+    [
+      'no pinned host key',
+      (w: string) =>
+        w.replace(
+          'echo \'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\' > "$HOME/.ssh/yekora_known_hosts"',
+          'ssh-keyscan github.com > "$HOME/.ssh/yekora_known_hosts"'
+        ),
+      [
+        `the api-release publish must have: echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$HOME/.ssh/yekora_known_hosts"`,
+      ],
+    ],
+    [
+      'a push with the run token instead of the key',
+      (w: string) =>
+        w.replace(
+          "git -C release push 'git@github.com:${{ github.repository }}.git' HEAD:refs/heads/api-release",
+          'git -C release push origin HEAD:refs/heads/api-release'
+        ),
+      [
+        "the api-release publish must have: git -C release push 'git@github.com:${{ github.repository }}.git' HEAD:refs/heads/api-release",
+      ],
+    ],
+    [
+      'a cleanup that runs only on success',
+      (w: string) =>
+        w.replace(
+          '      - name: Remove the deploy key\n        # FC 107: whatever happened above, the key and its pinned host file leave the runner.\n        if: always()\n',
+          '      - name: Remove the deploy key\n'
+        ),
+      [
+        'api-release must remove the deploy key after the publish in a step that always runs',
+      ],
+    ],
+    [
+      'no cleanup at all',
+      (w: string) =>
+        w.replace('- name: Remove the deploy key', '- name: Tidy up'),
+      [
+        'api-release must remove the deploy key after the publish in a step that always runs',
+      ],
+    ],
+  ])('refuses %s', (_case, tamper, expected) => {
+    const tampered = tamper(release);
+    expect(tampered).not.toBe(release);
+    expect(apiReleaseDeployKeyViolations(tampered, others)).toEqual(expected);
+  });
+
+  it('refuses a job other than api-release that names the key', () => {
+    const tampered = release.replace(
+      '  api-release:\n',
+      `  leak:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo\n        env:\n${key}  api-release:\n`
+    );
+    expect(apiReleaseDeployKeyViolations(tampered, others)).toEqual([
+      'the leak job must not receive API_RELEASE_DEPLOY_KEY',
+    ]);
+  });
+
+  it('refuses another workflow that names the key', () => {
+    expect(
+      apiReleaseDeployKeyViolations(
+        release,
+        new Map([['.github/workflows/x.yml', `env:\n${key}`]])
+      )
+    ).toEqual(['.github/workflows/x.yml must not name API_RELEASE_DEPLOY_KEY']);
+  });
+
+  it('refuses a deploy.yml without the api-release job, or whose cleanup and publish are its last steps', () => {
+    const lastSteps = [
+      'jobs:',
+      '  api-release:',
+      '    steps:',
+      '      - name: Remove the deploy key',
+      '        if: always()',
+      '        run: rm -f "$HOME/.ssh/yekora_api_release"',
+      '      - name: Publish to the api-release branch',
+      '        env:',
+      `  ${key.trimEnd()}`,
+    ].join('\n');
+    expect(apiReleaseDeployKeyViolations(lastSteps, new Map())).toContain(
+      'api-release must remove the deploy key after the publish in a step that always runs'
+    );
+    expect(
+      apiReleaseDeployKeyViolations('jobs:\n  other:\n    steps: []', new Map())
+    ).toContain(
+      'api-release must pass the deploy key once, to its publish step, as API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}'
+    );
   });
 });

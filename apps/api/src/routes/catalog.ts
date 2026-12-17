@@ -44,7 +44,7 @@ export const catalogListQuery = z.object({
 export const catalogItemParams = z.object({ slug });
 
 /** Dependencies of the catalog routes. */
-interface CatalogDeps {
+export interface CatalogDeps {
   /** Database port. */
   db: Db;
   /** Current FIX (cached), or null when none is stored. */
@@ -109,6 +109,84 @@ function present(
 }
 
 /**
+ * One page of the active catalog, as `GET /v1/catalog` answers it. Also read by the catalog
+ * snapshot of FC 107 (services/catalogSnapshot.ts), so the snapshot is the API's own answer.
+ *
+ * @param deps - Database and FIX provider.
+ * @param query - The validated query.
+ * @returns The page, its size, the total and the FIX it used.
+ */
+export async function catalogPage(
+  deps: CatalogDeps,
+  query: z.infer<typeof catalogListQuery>
+) {
+  const [{ items, total }, rate] = await Promise.all([
+    listProducts(deps.db, {
+      ...query,
+      discipline: query.discipline ?? null,
+    }),
+    deps.rate(),
+  ]);
+  const fix = rate ? Number(rate.rate) : null;
+  // One short statement per product of the page (at most 48): no `IN (…)` is ever built (A03).
+  const properties = await Promise.all(
+    items.map((row) => findProductProperties(deps.db, row.slug))
+  );
+  return {
+    items: items.map((row, index) =>
+      present(row, query.lang, fix, properties[index])
+    ),
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+    exchangeRate: rate,
+  };
+}
+
+/**
+ * One product with its gallery and its reviews, as `GET /v1/catalog/:slug` answers it; also
+ * read by the catalog snapshot of FC 107.
+ *
+ * @param deps - Database and FIX provider.
+ * @param slug - A valid product slug.
+ * @param language - Language of names, descriptions and image alt texts.
+ * @returns The product, or null when no active product has that slug.
+ */
+export async function catalogProduct(
+  deps: CatalogDeps,
+  slug: string,
+  language: 'es-MX' | 'en'
+) {
+  const [found, media, properties, rate, reviews] = await Promise.all([
+    findProduct(deps.db, slug),
+    findProductMedia(deps.db, slug),
+    findProductProperties(deps.db, slug),
+    deps.rate(),
+    productReviewBlock(deps.db, slug),
+  ]);
+  if (!found) return null;
+  const product = present(
+    found,
+    language,
+    rate ? Number(rate.rate) : null,
+    properties
+  );
+  const english = language === 'en';
+  return {
+    ...product,
+    // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
+    // an alt text in this language is named after the product, never left unlabeled.
+    images: media.map((image) => ({
+      path: `/v1/media/${image.sha256}`,
+      alt: (english ? image.alt_text_en : image.alt_text_es) ?? product.name,
+    })),
+    exchangeRate: rate,
+    // FC 094: only a product with published reviews says anything of ratings.
+    ...(reviews === undefined ? {} : { reviewSummary: reviews }),
+  };
+}
+
+/**
  * Registers the catalog routes.
  *
  * @param app - Fastify instance.
@@ -126,28 +204,7 @@ export function registerCatalogRoutes(
         .type(PROBLEM_TYPE)
         .send(problem(400, 'Invalid query', parsed.error.issues[0]?.message));
     }
-    const query = parsed.data;
-    const [{ items, total }, rate] = await Promise.all([
-      listProducts(deps.db, {
-        ...query,
-        discipline: query.discipline ?? null,
-      }),
-      deps.rate(),
-    ]);
-    const fix = rate ? Number(rate.rate) : null;
-    // One short statement per product of the page (at most 48): no `IN (…)` is ever built (A03).
-    const properties = await Promise.all(
-      items.map((row) => findProductProperties(deps.db, row.slug))
-    );
-    return {
-      items: items.map((row, index) =>
-        present(row, query.lang, fix, properties[index])
-      ),
-      page: query.page,
-      pageSize: query.pageSize,
-      total,
-      exchangeRate: rate,
-    };
+    return catalogPage(deps, parsed.data);
   });
 
   app.get('/v1/catalog/:slug', async (request, reply) => {
@@ -161,37 +218,13 @@ export function registerCatalogRoutes(
         .type(PROBLEM_TYPE)
         .send(problem(400, 'Invalid request'));
     }
-    const [found, media, properties, rate, reviews] = await Promise.all([
-      findProduct(deps.db, params.data.slug),
-      findProductMedia(deps.db, params.data.slug),
-      findProductProperties(deps.db, params.data.slug),
-      deps.rate(),
-      productReviewBlock(deps.db, params.data.slug),
-    ]);
-    if (!found) {
+    const product = await catalogProduct(deps, params.data.slug, language.data);
+    if (!product) {
       return reply
         .code(404)
         .type(PROBLEM_TYPE)
         .send(problem(404, 'Product not found'));
     }
-    const product = present(
-      found,
-      language.data,
-      rate ? Number(rate.rate) : null,
-      properties
-    );
-    const english = language.data === 'en';
-    return {
-      ...product,
-      // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
-      // an alt text in this language is named after the product, never left unlabeled.
-      images: media.map((image) => ({
-        path: `/v1/media/${image.sha256}`,
-        alt: (english ? image.alt_text_en : image.alt_text_es) ?? product.name,
-      })),
-      exchangeRate: rate,
-      // FC 094: only a product with published reviews says anything of ratings.
-      ...(reviews === undefined ? {} : { reviewSummary: reviews }),
-    };
+    return product;
   });
 }

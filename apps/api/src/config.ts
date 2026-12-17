@@ -19,6 +19,11 @@
  * secrets at rest, 277_AN V2) come together or not at all; each is 32 random bytes in base64.
  * Without them every /v1/auth and /v1/account route answers 503: closed, never half-open.
  *
+ * GitHub (FC 107): GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID and GITHUB_APP_PRIVATE_KEY come
+ * together or not at all, and need GITHUB_REPOSITORY (`owner/name`). The key is rebuilt into
+ * canonical PEM whatever way it was pasted (Hostinger's field keeps it on one line); a key that is
+ * not a usable RSA key stops the start, and no message repeats any part of it.
+ *
  * Mail (FC 028 F1, ADR 0013): SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM come
  * together or not at all. Without them nothing is sent, the outbox keeps every message, and a
  * sign-in that needs the e-mail code answers 503 MAIL_UNAVAILABLE.
@@ -28,6 +33,11 @@
 import { z } from 'zod';
 import { parseAuthKey } from './services/authCrypto';
 import { parsePiiKey } from './services/checkoutCrypto';
+import {
+  type GitHubAppCredentials,
+  isRepository,
+  normalizePrivateKey,
+} from './services/githubApp';
 import type { MercadoPagoSecrets } from './services/mercadoPagoAdapter';
 import type { StripeSecrets } from './services/stripeAdapter';
 import { webhookSecretsOf } from './services/webhookSecrets';
@@ -65,6 +75,10 @@ const schema = z.object({
     ),
   BANXICO_TOKEN: z.string().optional(),
   GITHUB_PUBLISH_TOKEN: z.string().optional(),
+  GITHUB_APP_ID: z.string().optional(),
+  GITHUB_APP_INSTALLATION_ID: z.string().optional(),
+  GITHUB_APP_PRIVATE_KEY: z.string().optional(),
+  GITHUB_REPOSITORY: z.string().optional(),
   MAINTENANCE_DEPLOY_TOKEN: z.string().optional(),
   YEKORA_FISCAL_RFC: z.string().optional(),
   API_VERSION: z.string().default('0.8.6'),
@@ -188,6 +202,13 @@ export interface ApiConfig {
    * closed (503).
    */
   publishToken: string | null;
+  /** This repository as `owner/name` (GITHUB_REPOSITORY), or null when not configured. */
+  githubRepository: string | null;
+  /**
+   * The GitHub App `yekora-catalog-publisher` (FC 107): it publishes the catalog snapshot and
+   * the commit status `yekora/api-release`. Null when not configured.
+   */
+  githubApp: GitHubAppCredentials | null;
   /**
    * Bearer token of the deploy's maintenance window (FC 099 T1.3). A value shorter than 32
    * characters counts as missing: the internal routes then answer 401 to everyone (fail-closed).
@@ -331,6 +352,7 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     },
     banxicoToken: parsed.BANXICO_TOKEN || undefined,
     publishToken: parsed.GITHUB_PUBLISH_TOKEN || null,
+    ...loadGitHub(parsed),
     maintenanceDeployToken: strongToken(parsed.MAINTENANCE_DEPLOY_TOKEN),
     fiscalRfc: parsed.YEKORA_FISCAL_RFC?.trim().toUpperCase() || null,
     version: parsed.API_VERSION,
@@ -338,6 +360,46 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     payments: loadPayments(parsed),
     auth: loadAuth(parsed),
     mail: loadMail(parsed),
+  };
+}
+
+function loadGitHub(
+  parsed: z.infer<typeof schema>
+): Pick<ApiConfig, 'githubRepository' | 'githubApp'> {
+  const repository = parsed.GITHUB_REPOSITORY?.trim() || null;
+  if (repository !== null && !isRepository(repository)) {
+    throw new Error('GITHUB_REPOSITORY must be owner/name');
+  }
+  const { GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY } =
+    parsed;
+  const settings = [
+    GITHUB_APP_ID,
+    GITHUB_APP_INSTALLATION_ID,
+    GITHUB_APP_PRIVATE_KEY,
+  ];
+  const given = settings.filter(Boolean).length;
+  if (given === 0) return { githubRepository: repository, githubApp: null };
+  if (given < settings.length || repository === null) {
+    throw new Error(
+      'The GitHub App needs its id, installation, key and GITHUB_REPOSITORY, or none'
+    );
+  }
+  const ids = [GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID].map((id) =>
+    String(id).trim()
+  );
+  if (!ids.every((id) => /^\d+$/.test(id))) {
+    throw new Error(
+      'GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID must be numbers'
+    );
+  }
+  return {
+    githubRepository: repository,
+    githubApp: {
+      appId: ids[0],
+      installationId: ids[1],
+      privateKey: normalizePrivateKey(String(GITHUB_APP_PRIVATE_KEY)),
+      repository,
+    },
   };
 }
 

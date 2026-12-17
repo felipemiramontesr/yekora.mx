@@ -36,12 +36,16 @@
  *      decideDeployRetry.ts; the three jobs it re-runs are names of deploy.yml; the origin's
  *      address comes only from the APIV1_ORIGIN_IP secret, in those three jobs, never written
  *      into --resolve, and no curl skips the TLS check.
+ *   q) FC 107 F1: deploy.yml holds no contents: write; API_RELEASE_DEPLOY_KEY reaches only the
+ *      publish step of api-release, mode 600, to github.com with its host key pinned, and a step
+ *      that always runs removes it; no other job or workflow names it.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  apiReleaseDeployKeyViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -291,6 +295,21 @@ if (existsSync(retryPath) && existsSync(deployPath)) {
   failures.push('p) .github/workflows/deploy-retry.yml is missing (FC 104)');
 }
 
+// FC 107 F1 (A08 q): the deploy key stays in the publish step of api-release.
+if (existsSync(deployPath)) {
+  const others = new Map(
+    codeFiles('.github/workflows').filter(
+      ([path]) => path !== '.github/workflows/deploy.yml'
+    )
+  );
+  for (const violation of apiReleaseDeployKeyViolations(
+    readFileSync(deployPath, 'utf8'),
+    others
+  )) {
+    failures.push(`q) ${violation}`);
+  }
+}
+
 const accountApp = 'components/account/AccountApp.tsx';
 for (const violation of lazyAdminChunkViolations(
   accountApp,
@@ -306,5 +325,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry and the origin road from its secret.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret and the deploy key confined to the api-release publish.'
 );
