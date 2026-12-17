@@ -1,5 +1,6 @@
 'use client';
 
+import { CreditCard, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { SavedCard } from '@/lib/account/paymentMethodTypes';
@@ -13,6 +14,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { isGatewayUrl } from '@/lib/checkout/gateway';
 import { Button } from '../ui/Button';
+import { EmptyList } from '../ui/DataTable';
 
 /** `account.paymentMethods` texts. */
 type CardTexts = Messages['account']['paymentMethods'];
@@ -157,7 +159,11 @@ export function AccountPaymentMethods({
           <output className="block">{texts.loading}</output>
         ) : (
           <>
-            {cards.length === 0 && <p>{texts.empty}</p>}
+            {cards.length === 0 && (
+              <EmptyList>
+                <p>{texts.empty}</p>
+              </EmptyList>
+            )}
             <ul className="flex flex-col gap-4">
               {cards.map((card) => (
                 <CardRow
@@ -173,6 +179,7 @@ export function AccountPaymentMethods({
               ))}
             </ul>
             <Button
+              icon={CreditCard}
               type="button"
               disabled={busy || opening}
               onClick={() => void add()}
@@ -240,6 +247,7 @@ function CardRow({
       </p>
       <div className="flex flex-wrap gap-3">
         <Button
+          icon={Trash2}
           type="button"
           disabled={busy}
           onClick={onAskRemove}
@@ -298,6 +306,7 @@ function RemoveConfirmation({
       <p>{texts.confirm.text}</p>
       <div className="flex flex-wrap gap-3">
         <Button
+          icon={Trash2}
           type="button"
           disabled={busy}
           onClick={onRemove}
@@ -305,7 +314,13 @@ function RemoveConfirmation({
         >
           {texts.confirm.yes}
         </Button>
-        <Button type="button" autoFocus onClick={onKeep} variant="link">
+        <Button
+          icon={X}
+          type="button"
+          autoFocus
+          onClick={onKeep}
+          variant="link"
+        >
           {texts.confirm.no}
         </Button>
       </div>

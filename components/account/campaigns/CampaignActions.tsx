@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { Ban, Check, Rocket, X } from 'lucide-react';
 import { useState } from 'react';
 import type { Campaign } from '@/lib/account/campaignTypes';
 import { actOnCampaign } from '@/lib/api/campaignsClient';
@@ -77,6 +78,7 @@ export function CampaignActions({
         <p>{fill(question, { name: campaign.name })}</p>
         <div className="flex flex-wrap gap-2">
           <Button
+            icon={Check}
             type="button"
             disabled={write.busy}
             aria-busy={write.busy}
@@ -87,6 +89,7 @@ export function CampaignActions({
             {write.busy ? list.working : yes}
           </Button>
           <Button
+            icon={X}
             type="button"
             disabled={write.busy}
             onClick={() => {
@@ -109,6 +112,7 @@ export function CampaignActions({
       <div className="flex flex-wrap gap-2">
         {actions.map((action) => (
           <Button
+            icon={action === 'launch' ? Rocket : Ban}
             key={action}
             type="button"
             onClick={() => setAsking(action)}

@@ -1,5 +1,6 @@
 'use client';
 
+import { CreditCard, RotateCw } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -120,6 +121,7 @@ export function OrderStatus({
       <div className="flex flex-col items-start gap-4">
         <p role="alert">{texts.failed}</p>
         <Button
+          icon={RotateCw}
           type="button"
           onClick={() => setAttempt((n) => n + 1)}
           variant="secondary"
@@ -205,6 +207,7 @@ function OrderDetails({
       </dl>
       {resumable && (
         <Button
+          icon={CreditCard}
           type="button"
           onClick={() => globalThis.location.assign(access.redirectUrl)}
           variant="primary"

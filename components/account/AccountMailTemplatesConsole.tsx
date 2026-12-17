@@ -20,6 +20,15 @@
  * @module
  */
 import {
+  Braces,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Send,
+  Trash2,
+} from 'lucide-react';
+import {
   useCallback,
   useEffect,
   useId,
@@ -226,7 +235,12 @@ export function AccountMailTemplatesConsole({
       {phase.kind === 'failed' && (
         <p role="alert">
           {texts.error}{' '}
-          <Button type="button" onClick={() => void load()} variant="link">
+          <Button
+            icon={RotateCw}
+            type="button"
+            onClick={() => void load()}
+            variant="link"
+          >
             {texts.retry}
           </Button>
         </p>
@@ -413,6 +427,7 @@ function TestSend({
   return (
     <div className="flex flex-col items-start gap-1">
       <Button
+        icon={Send}
         type="button"
         disabled={busy}
         aria-describedby={`${id}-hint`}
@@ -743,6 +758,7 @@ function TemplateEditor({
             {template.allowedTokens.map((token) => (
               <li key={token}>
                 <Button
+                  icon={Braces}
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => insertToken(token)}
@@ -823,6 +839,7 @@ function TemplateEditor({
                 </Field>
                 {draft.paragraphs.length > 1 && (
                   <Button
+                    icon={Trash2}
                     type="button"
                     onClick={() => removeParagraph(index)}
                     variant="link"
@@ -835,6 +852,7 @@ function TemplateEditor({
             ))}
             {draft.paragraphs.length < PARAGRAPHS_MAX && (
               <Button
+                icon={Plus}
                 type="button"
                 onClick={addParagraph}
                 variant="link"
@@ -846,10 +864,16 @@ function TemplateEditor({
           </>
         )}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={!changed} variant="primary">
+          <Button
+            icon={Save}
+            type="submit"
+            disabled={!changed}
+            variant="primary"
+          >
             {words.save}
           </Button>
           <Button
+            icon={RotateCcw}
             type="button"
             disabled={template.source === 'default'}
             onClick={() => void act('reset')}

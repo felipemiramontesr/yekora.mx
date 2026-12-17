@@ -1,5 +1,6 @@
 'use client';
 
+import { Check, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import {
   type SubmitEvent,
   useCallback,
@@ -32,6 +33,7 @@ import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { TextField } from '../ui/TextField';
 import { LanguageField, type PreferredLocale } from './LanguageField';
 import { Button } from '../ui/Button';
+import { EmptyList } from '../ui/DataTable';
 
 /** `account.data` texts. */
 type DataTexts = Messages['account']['data'];
@@ -264,6 +266,7 @@ function ProfileForm({
         onChange={setPreferredLocale}
       />
       <Button
+        icon={Save}
         type="submit"
         disabled={busy}
         variant="primary"
@@ -367,10 +370,10 @@ function AddressForm({
         {t.isDefault}
       </label>
       <div className="flex gap-3">
-        <Button type="submit" disabled={busy} variant="primary">
+        <Button icon={Save} type="submit" disabled={busy} variant="primary">
           {busy ? t.saving : t.save}
         </Button>
-        <Button type="button" onClick={onCancel} variant="link">
+        <Button icon={X} type="button" onClick={onCancel} variant="link">
           {t.cancel}
         </Button>
       </div>
@@ -449,6 +452,7 @@ function AddressCard({
       )}
       <div className="flex flex-wrap gap-3">
         <Button
+          icon={Pencil}
           type="button"
           onClick={onEdit}
           aria-label={`${address.isComplete ? t.edit : t.complete}: ${title}`}
@@ -458,6 +462,7 @@ function AddressCard({
         </Button>
         {!address.isDefault && (
           <Button
+            icon={Check}
             type="button"
             disabled={busy}
             onClick={onMakeDefault}
@@ -468,6 +473,7 @@ function AddressCard({
           </Button>
         )}
         <Button
+          icon={Trash2}
           type="button"
           disabled={busy}
           onClick={onAskRemove}
@@ -489,6 +495,7 @@ function AddressCard({
           <p>{t.confirm.text}</p>
           <div className="flex gap-3">
             <Button
+              icon={Trash2}
               type="button"
               disabled={busy}
               onClick={onRemove}
@@ -496,7 +503,7 @@ function AddressCard({
             >
               {t.confirm.yes}
             </Button>
-            <Button type="button" onClick={onKeep} variant="link">
+            <Button icon={X} type="button" onClick={onKeep} variant="link">
               {t.confirm.no}
             </Button>
           </div>
@@ -618,7 +625,11 @@ export function AccountProfileAddresses({
                 max: String(book.max),
               })}
             </p>
-            {book.items.length === 0 && <p>{t.empty}</p>}
+            {book.items.length === 0 && (
+              <EmptyList>
+                <p>{t.empty}</p>
+              </EmptyList>
+            )}
             <ul className="flex flex-col gap-4">
               {book.items.map((address) => (
                 <AddressCard
@@ -650,6 +661,7 @@ export function AccountProfileAddresses({
             {editing === null && (
               <>
                 <Button
+                  icon={Plus}
                   type="button"
                   disabled={full}
                   onClick={() => setEditing('new')}

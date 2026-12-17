@@ -1,5 +1,6 @@
 'use client';
 
+import { Calculator } from 'lucide-react';
 import { useState } from 'react';
 import type { Locale } from '@/app/i18n';
 import { fill, formatMoney } from '@/lib/catalog/format';
@@ -102,6 +103,7 @@ export function PriceWithVat({
       </Field>
       {net !== null && (
         <Button
+          icon={Calculator}
           type="button"
           onClick={() => setPrice((net / 100).toFixed(2))}
           variant="link"

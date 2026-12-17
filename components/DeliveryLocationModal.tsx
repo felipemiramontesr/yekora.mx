@@ -1,5 +1,6 @@
 'use client';
 
+import { MapPin, RotateCw, X } from 'lucide-react';
 import Link from 'next/link';
 import {
   type SubmitEvent,
@@ -74,6 +75,7 @@ function SavedAddresses({
         {items.map((address) => (
           <li key={address.id}>
             <Button
+              icon={MapPin}
               type="button"
               disabled={busy !== null}
               aria-pressed={address.isDefault}
@@ -152,7 +154,12 @@ function PostalCodeForm({
           },
         }}
       />
-      <Button type="submit" variant="primary" className="self-start">
+      <Button
+        icon={MapPin}
+        type="submit"
+        variant="primary"
+        className="self-start"
+      >
         {texts.useCode}
       </Button>
     </form>
@@ -218,7 +225,7 @@ export function DeliveryLocationModal({
           <h2 id="delivery-dialog-title" className="text-xl font-semibold">
             {texts.title}
           </h2>
-          <Button type="button" onClick={onClose} variant="link">
+          <Button icon={X} type="button" onClick={onClose} variant="link">
             {texts.close}
           </Button>
         </div>
@@ -231,6 +238,7 @@ export function DeliveryLocationModal({
               {texts.failedLoad}
             </p>
             <Button
+              icon={RotateCw}
               type="button"
               onClick={() => void load()}
               variant="primary"

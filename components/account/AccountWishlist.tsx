@@ -1,5 +1,6 @@
 'use client';
 
+import { Backpack, RotateCw, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -116,7 +117,12 @@ export function AccountWishlist({
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="alert">{texts.error}</p>
-        <Button type="button" onClick={() => void load()} variant="secondary">
+        <Button
+          icon={RotateCw}
+          type="button"
+          onClick={() => void load()}
+          variant="secondary"
+        >
           {texts.retry}
         </Button>
       </div>
@@ -166,6 +172,7 @@ export function AccountWishlist({
             <div className="flex flex-wrap gap-2">
               {list === 'wishlist' && live?.inStock && (
                 <Button
+                  icon={Backpack}
                   type="button"
                   onClick={() => addToBag(slug, live.sku)}
                   variant="primary"
@@ -174,6 +181,7 @@ export function AccountWishlist({
                 </Button>
               )}
               <Button
+                icon={Trash2}
                 type="button"
                 onClick={() => void remove(list, slug)}
                 variant="secondary"

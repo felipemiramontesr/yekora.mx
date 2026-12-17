@@ -1,5 +1,6 @@
 'use client';
 
+import { Rocket } from 'lucide-react';
 import { useState } from 'react';
 import { publishCatalog } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
@@ -44,6 +45,7 @@ export function PublishPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
       <h2 className="text-xl font-semibold">{texts.publish.title}</h2>
       <p>{texts.publish.explain}</p>
       <Button
+        icon={Rocket}
         type="button"
         disabled={busy}
         onClick={() => void publish()}

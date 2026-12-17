@@ -1,6 +1,6 @@
 'use client';
 
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { Locale, Messages } from '@/app/i18n';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import type { CartLine, CartQuote } from '@/lib/cart/cartTypes';
@@ -128,6 +128,7 @@ export function CartItemRow({
           <p className="font-semibold text-red-800">{issue}</p>
           {canAdjust && (
             <Button
+              icon={RefreshCw}
               type="button"
               variant="secondary"
               onClick={() =>

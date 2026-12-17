@@ -1,5 +1,6 @@
 'use client';
 
+import { Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { type SubmitEvent, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -174,10 +175,10 @@ export function OrderReviewForm({
         {fill(form.counter, { used: body.length, max: BODY_MAX })}
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy} variant="primary">
+        <Button icon={Send} type="submit" disabled={busy} variant="primary">
           {busy ? form.saving : form.submit}
         </Button>
-        <Button type="button" onClick={onCancel} variant="secondary">
+        <Button icon={X} type="button" onClick={onCancel} variant="secondary">
           {form.cancel}
         </Button>
         <Link

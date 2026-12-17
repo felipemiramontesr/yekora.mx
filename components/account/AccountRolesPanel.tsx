@@ -1,5 +1,6 @@
 'use client';
 
+import { Copy, Plus, Power, UserCog } from 'lucide-react';
 import { type SubmitEvent, useCallback, useState } from 'react';
 import type { RoleView } from '@/lib/account/staffTypes';
 import {
@@ -218,6 +219,7 @@ export function AccountRolesPanel({
             <legend className="font-medium">{t.templates}</legend>
             {templates.map((key) => (
               <Button
+                icon={Copy}
                 key={key}
                 type="button"
                 onClick={() => startFrom(key)}
@@ -306,6 +308,7 @@ export function AccountRolesPanel({
             <p className="text-sm font-medium">{t.assignableFixed}</p>
           )}
           <Button
+            icon={Plus}
             type="submit"
             disabled={busy}
             aria-busy={busy}
@@ -351,6 +354,7 @@ function RoleCell({
   return (
     <span className="flex gap-3">
       <Button
+        icon={Power}
         type="button"
         disabled={busy}
         aria-busy={busy}
@@ -362,6 +366,7 @@ function RoleCell({
       </Button>
       {reach.owner && (
         <Button
+          icon={UserCog}
           type="button"
           disabled={busy}
           aria-busy={busy}

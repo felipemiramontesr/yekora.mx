@@ -1,6 +1,17 @@
 'use client';
 
 import {
+  ArrowLeftRight,
+  Banknote,
+  Lock,
+  Plus,
+  Printer,
+  Receipt as ReceiptIcon,
+  Search,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import {
   type SubmitEvent,
   useCallback,
   useEffect,
@@ -162,6 +173,7 @@ function OpenTill({
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <Button
+        icon={Unlock}
         type="submit"
         disabled={busy}
         variant="primary"
@@ -271,6 +283,7 @@ function Movements({
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <Button
+        icon={ArrowLeftRight}
         type="submit"
         disabled={busy}
         variant="secondary"
@@ -358,6 +371,7 @@ function CloseTill({
       />
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       <Button
+        icon={Lock}
         type="submit"
         disabled={busy}
         variant="secondary"
@@ -431,6 +445,7 @@ function Receipt({
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
       {lines === null ? (
         <Button
+          icon={ReceiptIcon}
           type="button"
           onClick={() => void show()}
           variant="secondary"
@@ -444,6 +459,7 @@ function Receipt({
             {lines.join('\n')}
           </pre>
           <Button
+            icon={Printer}
             type="button"
             onClick={() => globalThis.print()}
             variant="secondary"
@@ -569,7 +585,12 @@ function Sale({
             onChange: (event) => setSearch(event.target.value),
           }}
         />
-        <Button type="submit" variant="secondary" className="self-start">
+        <Button
+          icon={Search}
+          type="submit"
+          variant="secondary"
+          className="self-start"
+        >
           {texts.searchButton}
         </Button>
       </form>
@@ -584,6 +605,7 @@ function Sale({
               · {fill(texts.available, { n: product.available })}
             </WithThumb>
             <Button
+              icon={Plus}
               type="button"
               disabled={product.available < 1}
               onClick={() => add(product)}
@@ -617,6 +639,7 @@ function Sale({
                 <span>
                   {money(line.product.priceMxnCents * line.quantity)}{' '}
                   <Button
+                    icon={Trash2}
                     type="button"
                     variant="link"
                     aria-label={`${texts.remove}: ${line.product.sku}`}
@@ -677,6 +700,7 @@ function Sale({
           )}
           {text('email')}
           <Button
+            icon={Banknote}
             type="submit"
             disabled={busy}
             variant="primary"

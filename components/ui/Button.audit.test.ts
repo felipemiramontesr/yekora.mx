@@ -4,7 +4,8 @@
  * cannot lose (T1.3). Only a closed set of exactly seven files keeps a `<button` of its own, each
  * for a reason the contract names. A new `<button` in any other component fails this suite until
  * it uses Button; a file of the set that no longer needs its own button fails it too, so the set
- * never keeps an allowance nobody uses.
+ * never keeps an allowance nobody uses. FC 105 F5: every Button also carries a decorative
+ * `lucide-react` pictogram, but three pinned ones that draw what they are by themselves.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -25,6 +26,19 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'the shared tab bar (ConsoleTabs) of role="tab"',
   'components/catalog/EngagementButton.tsx':
     'the aria-pressed switch of FC 093',
+};
+
+/**
+ * The only buttons without a pictogram (FC 105 F5), one per file, and why: none of them is an
+ * action that a pictogram would name better than what it already draws.
+ */
+const PICTOGRAM_FREE: Readonly<Record<string, string>> = {
+  'components/account/AccountMailTemplatesConsole.tsx':
+    'a row of the list of templates, which shows its name and its badge',
+  'components/account/AccountPrivacy.tsx':
+    'a role="switch" that draws its own track and knob',
+  'components/cart/CartDrawer.tsx':
+    'the dimmed area behind the drawer, hidden from assistive technology',
 };
 
 /** Every production TSX under a folder (tests excluded). */
@@ -64,6 +78,21 @@ describe('Button anti-drift (FC 105 F4, T2.5)', () => {
       expect(source(file)).toContain('<button');
     }
   );
+
+  it('every <Button> carries a lucide pictogram, but the three pinned ones (FC 105 F5)', () => {
+    const bare = files.flatMap((file) =>
+      [...source(file).matchAll(/<Button\b[\s\S]*?(?:<\/Button>|\/>)/g)]
+        .filter(
+          ([button]) =>
+            !button.includes(' icon={') &&
+            !/<[A-Z]\w*\s+aria-hidden="true"/.test(button)
+        )
+        .map(() => file)
+    );
+    expect(bare.sort()).toEqual(
+      Object.keys(PICTOGRAM_FREE).sort((a, b) => a.localeCompare(b))
+    );
+  });
 
   it.each([
     'components/account/AccountUsersConsole.tsx',

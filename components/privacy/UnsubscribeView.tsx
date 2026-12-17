@@ -13,6 +13,7 @@
  *
  * @module
  */
+import { MailX } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -101,6 +102,7 @@ export function UnsubscribeView({
       )}
       {canConfirm && (
         <Button
+          icon={MailX}
           type="button"
           disabled={step === 'working'}
           aria-busy={step === 'working'}

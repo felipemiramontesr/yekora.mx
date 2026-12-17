@@ -346,8 +346,10 @@ describe('DataTable · search (FC 105 T2.3)', () => {
   it('says when nothing holds the words, and keeps the box to change them', () => {
     render(<Searchable />);
     type('zzz');
-    expect(screen.getByRole('status').textContent).toBe(
-      'Ninguna marca coincide.'
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Ninguna marca coincide.');
+    expect(status.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
+      'true'
     );
     expect(screen.queryByRole('table')).toBeNull();
     expect(box()).toBeTruthy();
@@ -363,8 +365,11 @@ describe('DataTable · search (FC 105 T2.3)', () => {
 
   it('says an empty list is empty, with nothing to search yet', () => {
     render(<Searchable rows={[]} />);
-    expect(screen.getByText('Sin marcas')).toBeTruthy();
+    const empty = screen.getByText('Sin marcas');
     expect(screen.queryByRole('searchbox')).toBeNull();
+    // FC 105 F5: a decorative inbox before the words, hidden from assistive technology.
+    const inbox = empty.parentElement?.querySelector('svg');
+    expect(inbox?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('searches on Enter without sending the form it sits in', () => {

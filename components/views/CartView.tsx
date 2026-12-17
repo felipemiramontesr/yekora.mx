@@ -1,3 +1,4 @@
+import { Backpack } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
 import { CartContents } from '../cart/CartContents';
 import { PageTrail } from '../PageTrail';
@@ -14,7 +15,15 @@ export function CartView({ locale }: Readonly<{ locale: Locale }>) {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
       <PageTrail locale={locale} steps={[{ label: breadcrumbs.cart }]} />
-      <h1 className="mt-4 text-4xl font-semibold">{cart.title}</h1>
+      <h1 className="mt-4 flex items-center gap-3 text-4xl font-semibold">
+        <Backpack
+          aria-hidden="true"
+          focusable="false"
+          size={32}
+          className="shrink-0"
+        />
+        {cart.title}
+      </h1>
       <div className="mt-8">
         <CartContents
           locale={locale}

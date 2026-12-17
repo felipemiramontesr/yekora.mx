@@ -1,5 +1,6 @@
 'use client';
 
+import { FilterX, RotateCcw, SearchX } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import {
   Suspense,
@@ -305,6 +306,7 @@ export function CatalogGrid({
       </output>
       {query.trim() !== '' && (
         <Button
+          icon={FilterX}
           type="button"
           onClick={() => {
             // Drops `?q=` from the address too, so a reload does not bring the search back.
@@ -324,7 +326,8 @@ export function CatalogGrid({
 
       {visible.length === 0 ? (
         <div className="mt-6 flex flex-col items-start gap-4">
-          <p>
+          <p className="flex items-center gap-2">
+            <SearchX aria-hidden="true" focusable="false" size={18} />
             {noneOf
               ? fill(filters.emptyDiscipline, {
                   discipline: disciplineNames[noneOf],
@@ -332,6 +335,7 @@ export function CatalogGrid({
               : filters.empty}
           </p>
           <Button
+            icon={RotateCcw}
             type="button"
             onClick={() => {
               setDiscipline('');

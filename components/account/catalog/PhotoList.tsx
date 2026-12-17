@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown, ChevronUp, ImagePlus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { API_URL } from '@/lib/api/http';
 import { MAX_GALLERY_PHOTOS } from '@/lib/catalog/adminTypes';
@@ -7,6 +8,7 @@ import { TextField } from '../../ui/TextField';
 import type { CatalogTexts } from './catalogTexts';
 import { PhotoCropper } from './PhotoCropper';
 import { Button } from '../../ui/Button';
+import { EmptyList } from '../../ui/DataTable';
 
 /** One photo of a gallery as the forms hold it: its digest and its alt texts as typed. */
 export interface Photo {
@@ -91,7 +93,11 @@ export function PhotoList({
   return (
     <div className="flex flex-col gap-4">
       {note && <output className="block text-red-800">{note}</output>}
-      {photos.length === 0 && <p>{t.empty}</p>}
+      {photos.length === 0 && (
+        <EmptyList>
+          <p>{t.empty}</p>
+        </EmptyList>
+      )}
       <ol className="flex flex-col gap-4">
         {photos.map((photo, index) => (
           <li
@@ -133,6 +139,7 @@ export function PhotoList({
               />
               <div className="flex gap-3">
                 <Button
+                  icon={ChevronUp}
                   type="button"
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
@@ -141,6 +148,7 @@ export function PhotoList({
                   {t.moveUp}
                 </Button>
                 <Button
+                  icon={ChevronDown}
                   type="button"
                   disabled={index === photos.length - 1}
                   onClick={() => move(index, 1)}
@@ -149,6 +157,7 @@ export function PhotoList({
                   {t.moveDown}
                 </Button>
                 <Button
+                  icon={Trash2}
                   type="button"
                   disabled={photos.length <= MIN_PHOTOS}
                   onClick={() =>
@@ -171,6 +180,7 @@ export function PhotoList({
         />
       ) : (
         <Button
+          icon={ImagePlus}
           type="button"
           disabled={full}
           onClick={() => setAdding(true)}

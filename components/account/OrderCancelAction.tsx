@@ -1,5 +1,6 @@
 'use client';
 
+import { Ban, X } from 'lucide-react';
 import { useState } from 'react';
 import type { Messages } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -105,6 +106,7 @@ export function OrderCancelAction({
       )}
       {pending && !asking && stage.kind !== 'done' && (
         <Button
+          icon={Ban}
           type="button"
           onClick={() => setStage({ kind: 'confirming' })}
           variant="danger"
@@ -120,6 +122,7 @@ export function OrderCancelAction({
           </p>
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={Ban}
               type="button"
               disabled={working}
               aria-busy={working}
@@ -129,6 +132,7 @@ export function OrderCancelAction({
               {working ? texts.working : texts.confirm}
             </Button>
             <Button
+              icon={X}
               type="button"
               disabled={working}
               onClick={() => setStage({ kind: 'idle' })}

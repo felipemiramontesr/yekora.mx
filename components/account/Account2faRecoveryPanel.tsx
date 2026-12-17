@@ -1,5 +1,6 @@
 'use client';
 
+import { ShieldOff, X } from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { recoverCustomer2fa } from '@/lib/api/accountSecurityClient';
 import { fill } from '@/lib/catalog/format';
@@ -177,6 +178,7 @@ export function Account2faRecoveryPanel({
           )}
         </Field>
         <Button
+          icon={ShieldOff}
           type="submit"
           disabled={!ready}
           variant="primary"
@@ -200,6 +202,7 @@ export function Account2faRecoveryPanel({
           />
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={ShieldOff}
               type="button"
               disabled={submitting}
               aria-busy={submitting}
@@ -209,6 +212,7 @@ export function Account2faRecoveryPanel({
               {submitting ? words.submitting : words.confirm.accept}
             </Button>
             <Button
+              icon={X}
               type="button"
               disabled={submitting}
               onClick={() => setConfirming(false)}

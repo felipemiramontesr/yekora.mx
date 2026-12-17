@@ -1,5 +1,6 @@
 'use client';
 
+import { Ban, ChevronDown, Gavel, RotateCw, SearchX, X } from 'lucide-react';
 import {
   type SubmitEvent,
   useCallback,
@@ -19,7 +20,7 @@ import {
 import { fill } from '@/lib/catalog/format';
 import { WithThumb } from '../catalog/ProductThumb';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
-import { SearchBox, useServerSearch } from '../ui/DataTable';
+import { EmptyList, SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { Button } from '../ui/Button';
 
@@ -225,6 +226,7 @@ export function AdminReviewsConsole({
         <p role="alert">
           {t.error}{' '}
           <Button
+            icon={RotateCw}
             type="button"
             onClick={() => void load(status, query, null)}
             variant="link"
@@ -234,10 +236,15 @@ export function AdminReviewsConsole({
         </p>
       )}
       {phase === 'ready' && items.length === 0 && query === '' && (
-        <p>{t.empty}</p>
+        <EmptyList>
+          <p>{t.empty}</p>
+        </EmptyList>
       )}
       {phase === 'ready' && items.length === 0 && query !== '' && (
-        <output className="block text-petroleo/80">{search.noMatches}</output>
+        <output className="flex items-center gap-2 text-petroleo/80">
+          <SearchX aria-hidden="true" focusable="false" size={18} />
+          {search.noMatches}
+        </output>
       )}
       <ul className="flex flex-col gap-4">
         {items.map((review) => (
@@ -265,6 +272,7 @@ export function AdminReviewsConsole({
             <div className="flex flex-wrap gap-2">
               {ACTIONS_OF[review.status].map((action) => (
                 <Button
+                  icon={Gavel}
                   key={action}
                   type="button"
                   disabled={busy}
@@ -328,10 +336,16 @@ export function AdminReviewsConsole({
                   </Field>
                 )}
                 <div className="flex gap-3">
-                  <Button type="submit" disabled={busy} variant="secondary">
+                  <Button
+                    icon={Ban}
+                    type="submit"
+                    disabled={busy}
+                    variant="secondary"
+                  >
                     {busy ? t.applying : t.confirmReject}
                   </Button>
                   <Button
+                    icon={X}
                     type="button"
                     onClick={() => setRejecting(null)}
                     variant="secondary"
@@ -346,6 +360,7 @@ export function AdminReviewsConsole({
       </ul>
       {cursor !== null && phase === 'ready' && (
         <Button
+          icon={ChevronDown}
           type="button"
           onClick={() => void load(status, query, cursor)}
           variant="secondary"

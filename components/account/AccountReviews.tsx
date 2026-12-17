@@ -1,5 +1,6 @@
 'use client';
 
+import { PenLine, Pencil, RotateCw } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -155,6 +156,7 @@ export function AccountReviews({
           <p role="alert">
             {texts.error}{' '}
             <Button
+              icon={RotateCw}
               type="button"
               onClick={() => {
                 setPhase('loading');
@@ -194,6 +196,7 @@ export function AccountReviews({
                         </span>
                       </WithThumb>
                       <Button
+                        icon={PenLine}
                         type="button"
                         onClick={() => setOpen({ key, target })}
                         variant="secondary"
@@ -235,6 +238,7 @@ export function AccountReviews({
                       {editable(review) ? (
                         <div className="flex flex-wrap items-center gap-3">
                           <Button
+                            icon={Pencil}
                             type="button"
                             onClick={() => setOpen({ key, target })}
                             variant="secondary"

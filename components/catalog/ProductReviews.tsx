@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown, List, MessageSquare, RotateCw, Star } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
@@ -123,7 +124,10 @@ export function ProductReviews({
         {texts.title}
       </h2>
       {summary === undefined ? (
-        <p className="mt-3">{texts.empty}</p>
+        <p className="mt-3 flex items-center gap-2">
+          <MessageSquare aria-hidden="true" focusable="false" size={18} />
+          {texts.empty}
+        </p>
       ) : (
         <>
           <p className="mt-3 flex flex-wrap items-center gap-3">
@@ -141,6 +145,7 @@ export function ProductReviews({
           <fieldset className="mt-4 flex flex-wrap gap-2">
             <legend className="sr-only">{texts.filterLabel}</legend>
             <Button
+              icon={List}
               type="button"
               aria-pressed={state.rating === null}
               onClick={() => void load(null, null)}
@@ -150,6 +155,7 @@ export function ProductReviews({
             </Button>
             {STARS.map((n) => (
               <Button
+                icon={Star}
                 key={n}
                 type="button"
                 aria-pressed={state.rating === n}
@@ -165,6 +171,7 @@ export function ProductReviews({
             <p role="alert" className="mt-4">
               {texts.error}{' '}
               <Button
+                icon={RotateCw}
                 type="button"
                 onClick={() => void load(state.rating, state.cursor)}
                 variant="link"
@@ -174,7 +181,10 @@ export function ProductReviews({
             </p>
           )}
           {state.phase === 'idle' && state.items.length === 0 && (
-            <p className="mt-4">{texts.noneForFilter}</p>
+            <p className="mt-4 flex items-center gap-2">
+              <MessageSquare aria-hidden="true" focusable="false" size={18} />
+              {texts.noneForFilter}
+            </p>
           )}
           <ul className="mt-6 flex flex-col gap-6">
             {state.items.map((review) => (
@@ -198,6 +208,7 @@ export function ProductReviews({
           </ul>
           {state.hasMore && state.phase === 'idle' && (
             <Button
+              icon={ChevronDown}
               type="button"
               onClick={() => void load(state.rating, state.cursor)}
               variant="secondary"

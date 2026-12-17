@@ -1,5 +1,6 @@
 'use client';
 
+import { Save } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import { fiscalDataVerdict } from '@/lib/account/fiscalTypes';
 import { readFiscalProfile, saveFiscalProfile } from '@/lib/api/invoiceClient';
@@ -95,6 +96,7 @@ export function AccountFiscalProfile({
             onChange={setForm}
           />
           <Button
+            icon={Save}
             type="submit"
             disabled={busy}
             variant="primary"

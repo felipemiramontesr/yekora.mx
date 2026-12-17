@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Backpack } from 'lucide-react';
+import { Backpack, CreditCard } from 'lucide-react';
 import { useId } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { routeFor } from '@/lib/routes';
@@ -80,6 +80,7 @@ export function CartContents({
       {closed ? (
         <div className="flex flex-col gap-2">
           <Button
+            icon={CreditCard}
             type="button"
             disabled
             aria-describedby={closedNote}

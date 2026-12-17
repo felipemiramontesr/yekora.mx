@@ -1,3 +1,4 @@
+import { CircleCheck, CircleX, CreditCard } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
 import { routeFor } from '@/lib/routes';
 import { PageTrail } from '../PageTrail';
@@ -22,7 +23,15 @@ export function CheckoutView({ locale }: Readonly<{ locale: Locale }>) {
           { label: breadcrumbs.checkout },
         ]}
       />
-      <h1 className="mt-4 text-4xl font-semibold">{checkout.title}</h1>
+      <h1 className="mt-4 flex items-center gap-3 text-4xl font-semibold">
+        <CreditCard
+          aria-hidden="true"
+          focusable="false"
+          size={32}
+          className="shrink-0"
+        />
+        {checkout.title}
+      </h1>
       <p className="mt-3 text-petroleo/80">{checkout.intro}</p>
       <div className="mt-8">
         <CheckoutForm
@@ -50,7 +59,22 @@ export function CheckoutReturnView({
   const { checkout } = getMessages(locale);
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
-      <h1 className="text-4xl font-semibold">
+      <h1 className="flex items-center gap-3 text-4xl font-semibold">
+        {variant === 'success' ? (
+          <CircleCheck
+            aria-hidden="true"
+            focusable="false"
+            size={32}
+            className="shrink-0"
+          />
+        ) : (
+          <CircleX
+            aria-hidden="true"
+            focusable="false"
+            size={32}
+            className="shrink-0"
+          />
+        )}
         {checkout.return[variant].title}
       </h1>
       <div className="mt-8">

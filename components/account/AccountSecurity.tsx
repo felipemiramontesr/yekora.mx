@@ -1,5 +1,14 @@
 'use client';
 
+import {
+  Check,
+  KeyRound,
+  LogOut,
+  MonitorSmartphone,
+  ShieldCheck,
+  ShieldOff,
+  X,
+} from 'lucide-react';
 import qrcode from 'qrcode-generator';
 import {
   type SubmitEvent,
@@ -37,6 +46,7 @@ import {
 } from './PasswordFields';
 import { Card, Modal, SECTION_LINK } from './sectionParts';
 import { Button } from '../ui/Button';
+import { EmptyList } from '../ui/DataTable';
 
 /** `account.security` texts. */
 type Texts = Messages['account']['security'];
@@ -208,6 +218,7 @@ function PasswordCard({
           exampleLabel={messages.exampleLabel}
         />
         <Button
+          icon={KeyRound}
           type="submit"
           disabled={!ready || busy}
           variant="primary"
@@ -318,6 +329,7 @@ function SessionsCard({
                 </p>
               ) : (
                 <Button
+                  icon={LogOut}
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -344,6 +356,7 @@ function SessionsCard({
       )}
       {sessions?.some((session) => !session.isCurrent) && (
         <Button
+          icon={LogOut}
           type="button"
           disabled={busy}
           onClick={() =>
@@ -380,7 +393,11 @@ function DevicesCard({
       <p className="text-petroleo/80">{texts.devices.intro}</p>
       <CardNotice context={context} note={note} onDismiss={dismiss} />
       {devices === null && <output className="block">{texts.loading}</output>}
-      {devices?.length === 0 && <p>{texts.devices.empty}</p>}
+      {devices?.length === 0 && (
+        <EmptyList>
+          <p>{texts.devices.empty}</p>
+        </EmptyList>
+      )}
       <ul className="flex flex-col gap-3">
         {devices?.map((device) => (
           <li
@@ -394,6 +411,7 @@ function DevicesCard({
               })}
             </p>
             <Button
+              icon={MonitorSmartphone}
               type="button"
               disabled={busy}
               onClick={() =>
@@ -418,6 +436,7 @@ function DevicesCard({
       </ul>
       {devices !== null && devices.length > 0 && (
         <Button
+          icon={MonitorSmartphone}
           type="button"
           disabled={busy}
           onClick={() =>
@@ -466,6 +485,7 @@ function Codes({
         ))}
       </ul>
       <Button
+        icon={Check}
         type="button"
         onClick={onClose}
         variant="primary"
@@ -546,6 +566,7 @@ function EnableDialog({
         />
         <div className="flex flex-wrap gap-3">
           <Button
+            icon={ShieldCheck}
             type="submit"
             disabled={busy || !/^\d{6}$/.test(code)}
             variant="primary"
@@ -554,6 +575,7 @@ function EnableDialog({
             {busy ? texts.working : messages.enroll.submit}
           </Button>
           <Button
+            icon={X}
             type="button"
             onClick={onClose}
             variant="link"
@@ -649,6 +671,7 @@ function ConfirmDialog({
         )}
         <div className="flex flex-wrap gap-3">
           <Button
+            icon={Check}
             type="submit"
             disabled={busy || !ready}
             variant="primary"
@@ -657,6 +680,7 @@ function ConfirmDialog({
             {busy ? texts.working : words.submit}
           </Button>
           <Button
+            icon={X}
             type="button"
             onClick={onClose}
             variant="link"
@@ -727,6 +751,7 @@ function TwoFactorCard({
           {state.enabled ? (
             <div className="flex flex-wrap gap-3">
               <Button
+                icon={KeyRound}
                 type="button"
                 onClick={() => setOpen({ kind: 'codes' })}
                 variant="primary"
@@ -736,6 +761,7 @@ function TwoFactorCard({
               </Button>
               {!state.mandatory && (
                 <Button
+                  icon={ShieldOff}
                   type="button"
                   onClick={() => setOpen({ kind: 'disable' })}
                   variant="link"
@@ -748,6 +774,7 @@ function TwoFactorCard({
           ) : (
             // Never `disabled`: a disabled button loses the focus the dialog gives back.
             <Button
+              icon={ShieldCheck}
               type="button"
               aria-disabled={busy}
               onClick={() => void start()}

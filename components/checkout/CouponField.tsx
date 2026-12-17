@@ -1,5 +1,6 @@
 'use client';
 
+import { Check, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { CartQuote } from '@/lib/cart/cartTypes';
@@ -89,6 +90,7 @@ export function CouponField({
       </Field>
       <div className="flex flex-wrap gap-3">
         <Button
+          icon={Check}
           type="button"
           disabled={typed.trim() === ''}
           onClick={() => onApply(typed.trim())}
@@ -98,6 +100,7 @@ export function CouponField({
         </Button>
         {applied !== null && (
           <Button
+            icon={X}
             type="button"
             onClick={() => {
               setTyped('');

@@ -1,5 +1,6 @@
 'use client';
 
+import { Archive, ArchiveRestore, Images, Pencil, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
@@ -131,6 +132,7 @@ export function ProductsPanel({
         onDismiss={() => setNote(null)}
       />
       <Button
+        icon={Plus}
         type="button"
         onClick={() => setForm({ product: null })}
         variant="primary"
@@ -176,6 +178,7 @@ export function ProductsPanel({
               </>,
               <span key="actions" className="flex flex-wrap gap-3">
                 <Button
+                  icon={Pencil}
                   type="button"
                   aria-label={`${t.edit}: ${product.nameEs}`}
                   onClick={() => setForm({ product })}
@@ -184,6 +187,7 @@ export function ProductsPanel({
                   {t.edit}
                 </Button>
                 <Button
+                  icon={Images}
                   type="button"
                   aria-label={`${t.gallery}: ${product.nameEs}`}
                   onClick={() => setGallery(product)}
@@ -192,6 +196,7 @@ export function ProductsPanel({
                   {t.gallery}
                 </Button>
                 <Button
+                  icon={product.isActive ? Archive : ArchiveRestore}
                   type="button"
                   disabled={busy}
                   aria-label={`${product.isActive ? t.retire : t.reactivate}: ${product.nameEs}`}

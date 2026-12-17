@@ -1,5 +1,6 @@
 'use client';
 
+import { Save } from 'lucide-react';
 import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
@@ -246,6 +247,7 @@ export function ShippingAdminConsole({
           </Field>
         )}
         <Button
+          icon={Save}
           type="submit"
           disabled={busy}
           variant="primary"
@@ -292,6 +294,7 @@ export function ShippingAdminConsole({
           })}
         />
         <Button
+          icon={Save}
           type="submit"
           disabled={busy}
           variant="primary"

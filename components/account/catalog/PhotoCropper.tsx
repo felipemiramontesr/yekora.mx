@@ -1,5 +1,6 @@
 'use client';
 
+import { Upload, X } from 'lucide-react';
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react';
 import { uploadMedia } from '@/lib/api/catalogAdminClient';
 import {
@@ -167,6 +168,7 @@ export function PhotoCropper({
             )}
           </Field>
           <Button
+            icon={Upload}
             type="button"
             disabled={busy}
             onClick={() => void upload(image)}
@@ -178,6 +180,7 @@ export function PhotoCropper({
         </>
       )}
       <Button
+        icon={X}
         type="button"
         onClick={onCancel}
         variant="link"

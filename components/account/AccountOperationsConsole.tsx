@@ -13,6 +13,7 @@
  *
  * @module
  */
+import { ArrowLeftRight, Check, RefreshCw, RotateCw } from 'lucide-react';
 import {
   type SubmitEvent,
   useCallback,
@@ -32,7 +33,7 @@ import {
 } from '@/lib/api/operationsClient';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
-import { DataTable, useLocalSearch } from '../ui/DataTable';
+import { DataTable, EmptyList, useLocalSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { AccountMaintenancePanel } from './AccountMaintenancePanel';
 import { when } from './AccountOrders';
@@ -223,7 +224,12 @@ function HealthPanel({
       {phase.kind === 'failed' && (
         <p role="alert">
           {t.error}{' '}
-          <Button type="button" onClick={onCheck} variant="link">
+          <Button
+            icon={RotateCw}
+            type="button"
+            onClick={onCheck}
+            variant="link"
+          >
             {t.retry}
           </Button>
         </p>
@@ -252,6 +258,7 @@ function HealthPanel({
         </>
       )}
       <Button
+        icon={RefreshCw}
         type="button"
         disabled={phase.kind === 'loading'}
         onClick={onCheck}
@@ -315,7 +322,9 @@ function HistoryTable({
       {phase.kind === 'loading' && <output>{t.loading}</output>}
       {phase.kind === 'failed' && <p role="alert">{t.error}</p>}
       {phase.kind === 'ready' && phase.data.tickets.length === 0 && (
-        <p>{t.empty}</p>
+        <EmptyList>
+          <p>{t.empty}</p>
+        </EmptyList>
       )}
       {phase.kind === 'ready' && phase.data.tickets.length > 0 && (
         <DataTable
@@ -510,6 +519,7 @@ function SwitchPanel({
           )}
         </Field>
         <Button
+          icon={ArrowLeftRight}
           type="submit"
           disabled={busy}
           variant="secondary"
@@ -604,6 +614,7 @@ function SwitchPanel({
             )}
           </Field>
           <Button
+            icon={Check}
             type="submit"
             disabled={busy}
             variant="secondary"

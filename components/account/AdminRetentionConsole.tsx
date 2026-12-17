@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { Eye, Lock, RotateCw, Trash2, Unlock } from 'lucide-react';
 import {
   Fragment,
   type SubmitEvent,
@@ -31,6 +32,7 @@ import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
 import { when } from './AccountOrders';
 import { Button } from '../ui/Button';
+import { EmptyList } from '../ui/DataTable';
 
 /** `account.retention` texts. */
 type RetentionTexts = Messages['account']['retention'];
@@ -169,6 +171,7 @@ export function AdminRetentionConsole({
           {t.title}
         </h3>
         <Button
+          icon={Eye}
           type="button"
           disabled={phase.kind === 'loading' || busy}
           onClick={() => void load()}
@@ -181,13 +184,20 @@ export function AdminRetentionConsole({
         {phase.kind === 'failed' && (
           <p role="alert">
             {t.error}{' '}
-            <Button type="button" onClick={() => void load()} variant="link">
+            <Button
+              icon={RotateCw}
+              type="button"
+              onClick={() => void load()}
+              variant="link"
+            >
               {t.retry}
             </Button>
           </p>
         )}
         {phase.kind === 'ready' && phase.preview.count === 0 && (
-          <p>{t.empty}</p>
+          <EmptyList>
+            <p>{t.empty}</p>
+          </EmptyList>
         )}
         {phase.kind === 'ready' && phase.preview.count > 0 && (
           <>
@@ -276,10 +286,16 @@ export function AdminRetentionConsole({
             )}
           </Field>
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={busy} variant="secondary">
+            <Button
+              icon={Lock}
+              type="submit"
+              disabled={busy}
+              variant="secondary"
+            >
               {busy ? texts.hold.applying : texts.hold.set}
             </Button>
             <Button
+              icon={Unlock}
               type="button"
               disabled={busy}
               onClick={() => void hold(false)}
@@ -309,6 +325,7 @@ export function AdminRetentionConsole({
           <span>{texts.purge.backup}</span>
         </label>
         <Button
+          icon={Trash2}
           type="button"
           disabled={busy || !backup}
           onClick={() => void purge()}

@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { Save, Users } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import {
   type CampaignCreate,
@@ -129,6 +130,7 @@ function AudienceEstimate({
   return (
     <div className="flex flex-col gap-1">
       <Button
+        icon={Users}
         type="button"
         disabled={busy}
         aria-busy={busy}
@@ -248,6 +250,7 @@ export function CampaignDraftForm({
       />
       <AudienceEstimate words={words} target={targetOf(draft)} />
       <Button
+        icon={Save}
         type="submit"
         disabled={request === null || write.busy}
         aria-busy={write.busy}

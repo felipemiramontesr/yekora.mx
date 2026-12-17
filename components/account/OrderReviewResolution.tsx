@@ -1,5 +1,6 @@
 'use client';
 
+import { BadgeCheck, Receipt } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ResolveReviewRequest } from '@/lib/account/fulfillmentTypes';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -120,6 +121,7 @@ export function OrderReviewResolution({
           />
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={BadgeCheck}
               type="button"
               disabled={!ready}
               aria-busy={busy === 'approve_paid'}
@@ -133,6 +135,7 @@ export function OrderReviewResolution({
             </Button>
             {canPrepareRefund && (
               <Button
+                icon={Receipt}
                 type="button"
                 disabled={!ready}
                 aria-busy={busy === 'prepare_refund'}

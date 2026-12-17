@@ -1,6 +1,6 @@
 'use client';
 
-import { Search, X } from 'lucide-react';
+import { Inbox, Search, SearchX, X } from 'lucide-react';
 import {
   isValidElement,
   type ReactNode,
@@ -375,6 +375,21 @@ function ScrollRegion({
 }
 
 /**
+ * What a list with nothing in it shows (FC 105 F5): its own words, after a decorative inbox. The
+ * words name the state; the pictogram is hidden from assistive technology.
+ *
+ * @param children - The words of the empty list, as the console wrote them.
+ */
+export function EmptyList({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <div className="flex items-center gap-2 text-petroleo/80">
+      <Inbox aria-hidden="true" focusable="false" size={18} />
+      {children}
+    </div>
+  );
+}
+
+/**
  * The one table of the store (FC 103 F1, T2.3): the palette of the brand, figures aligned right
  * with digits of one width, rows that answer the pointer and the focus, and two ways to fit a
  * phone:
@@ -397,16 +412,20 @@ export function DataTable(props: Readonly<CardsProps | MatrixProps>) {
   // person while the full list comes back.
   const nothing =
     props.rows.length === 0 && words === '' && empty !== undefined;
-  if (nothing && search?.mode !== 'server') return <>{empty}</>;
+  if (nothing && search?.mode !== 'server')
+    return <EmptyList>{empty}</EmptyList>;
   const rows =
     search?.mode === 'local' && words !== ''
       ? matchingRows(props.rows, words)
       : props.rows;
   const found = rows.some((row) => !('group' in row));
   let table: ReactNode = (
-    <output className="block text-petroleo/80">{search?.noMatches}</output>
+    <output className="flex items-center gap-2 text-petroleo/80">
+      <SearchX aria-hidden="true" focusable="false" size={18} />
+      {search?.noMatches}
+    </output>
   );
-  if (nothing) table = empty;
+  if (nothing) table = <EmptyList>{empty}</EmptyList>;
   else if (found || words === '') table = <TableBody {...props} rows={rows} />;
   if (search === undefined) return table;
   return (

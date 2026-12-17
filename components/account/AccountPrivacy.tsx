@@ -1,5 +1,6 @@
 'use client';
 
+import { Download, House, UserX, X } from 'lucide-react';
 import {
   type MouseEvent,
   type SubmitEvent,
@@ -90,6 +91,7 @@ function CopyCard({ texts }: Readonly<{ texts: Texts }>) {
         onDismiss={() => setNote(null)}
       />
       <Button
+        icon={Download}
         type="button"
         aria-disabled={busy}
         onClick={() => void download()}
@@ -323,10 +325,16 @@ function CancelDialog({
           }}
         />
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={busy || !ready} variant="danger">
+          <Button
+            icon={UserX}
+            type="submit"
+            disabled={busy || !ready}
+            variant="danger"
+          >
             {busy ? texts.working : words.confirm}
           </Button>
           <Button
+            icon={X}
             type="button"
             onClick={onClose}
             variant="link"
@@ -366,6 +374,7 @@ function CancelCard({
   else if (factor) {
     action = (
       <Button
+        icon={UserX}
         type="button"
         onClick={() => setOpen(true)}
         variant="danger"
@@ -437,6 +446,7 @@ export function AccountPrivacy({
           />
         )}
         <Button
+          icon={House}
           type="button"
           onClick={() => {
             forgetSession();

@@ -1,5 +1,6 @@
 'use client';
 
+import { Repeat } from 'lucide-react';
 import { useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -76,6 +77,7 @@ export function OrderReorder({
   return (
     <div className="flex flex-col items-start gap-2">
       <Button
+        icon={Repeat}
         type="button"
         disabled={result.kind === 'working'}
         aria-busy={result.kind === 'working'}

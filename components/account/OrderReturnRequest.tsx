@@ -1,5 +1,6 @@
 'use client';
 
+import { Send, Undo2, X } from 'lucide-react';
 import { type SubmitEvent, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -152,6 +153,7 @@ export function OrderReturnRequest({
       )}
       {offered && !open && (
         <Button
+          icon={Undo2}
           type="button"
           onClick={() => {
             setNote(null);
@@ -251,6 +253,7 @@ export function OrderReturnRequest({
           </Field>
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={Send}
               type="submit"
               disabled={busy}
               variant="primary"
@@ -259,6 +262,7 @@ export function OrderReturnRequest({
               {busy ? texts.sending : texts.submit}
             </Button>
             <Button
+              icon={X}
               type="button"
               onClick={() => {
                 setOpen(false);

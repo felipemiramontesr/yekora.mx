@@ -7,6 +7,7 @@
  *
  * @module
  */
+import { Plus, Power, SearchX } from 'lucide-react';
 import { type SubmitEvent, useId, useState } from 'react';
 import { CRM_TAG_SLUG_PATTERN, type CrmTag } from '@/lib/account/crmTypes';
 import {
@@ -119,6 +120,7 @@ function TagForm({
         );
       })}
       <Button
+        icon={Plus}
         type="submit"
         disabled={!ready || write.busy}
         aria-busy={write.busy}
@@ -146,6 +148,7 @@ function ActiveToggle({
   return (
     <>
       <Button
+        icon={Power}
         type="button"
         disabled={write.busy}
         aria-busy={write.busy}
@@ -235,7 +238,10 @@ export function CrmTagsTab({
         page={list.page}
       />
       {query !== '' && list.page?.items.length === 0 && (
-        <output className="block text-petroleo/80">{search.noMatches}</output>
+        <output className="flex items-center gap-2 text-petroleo/80">
+          <SearchX aria-hidden="true" focusable="false" size={18} />
+          {search.noMatches}
+        </output>
       )}
       <ul
         aria-busy={list.busy}

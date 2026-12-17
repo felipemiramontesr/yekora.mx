@@ -1,5 +1,12 @@
 'use client';
 
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  Filter,
+  FilterX,
+  History,
+} from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
@@ -168,6 +175,7 @@ function MovementForm({
   return (
     <section className="flex max-w-md flex-col gap-4">
       <Button
+        icon={ArrowLeft}
         type="button"
         onClick={onBack}
         variant="link"
@@ -277,6 +285,7 @@ function MovementForm({
           </output>
         )}
         <Button
+          icon={ArrowLeftRight}
           type="submit"
           disabled={!ready || busy}
           aria-busy={busy}
@@ -307,10 +316,16 @@ function FilterButtons({
 }: Readonly<{ texts: InventoryTexts; onClear: () => void }>) {
   return (
     <div className="flex flex-wrap gap-3">
-      <Button type="submit" variant="primary" className="self-start">
+      <Button
+        icon={Filter}
+        type="submit"
+        variant="primary"
+        className="self-start"
+      >
         {texts.filters.apply}
       </Button>
       <Button
+        icon={FilterX}
         type="reset"
         onClick={onClear}
         variant="link"
@@ -431,6 +446,7 @@ function StockTab({
               stateOf(texts, row),
               <span key="actions" className="flex flex-wrap gap-3">
                 <Button
+                  icon={History}
                   type="button"
                   onClick={() => onLedger(row.sku)}
                   variant="link"
@@ -440,6 +456,7 @@ function StockTab({
                 </Button>
                 {canWrite && (
                   <Button
+                    icon={ArrowLeftRight}
                     type="button"
                     onClick={() => {
                       setNote(null);

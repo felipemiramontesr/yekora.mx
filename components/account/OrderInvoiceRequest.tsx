@@ -1,5 +1,6 @@
 'use client';
 
+import { FileText, Send } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import { fiscalDataVerdict } from '@/lib/account/fiscalTypes';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -164,6 +165,7 @@ export function OrderInvoiceRequest({
       />
       {mayAsk && !open && (
         <Button
+          icon={FileText}
           type="button"
           onClick={() => void start()}
           variant="primary"
@@ -199,6 +201,7 @@ export function OrderInvoiceRequest({
             }}
           />
           <Button
+            icon={Send}
             type="submit"
             disabled={busy}
             variant="primary"

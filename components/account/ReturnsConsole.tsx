@@ -1,5 +1,14 @@
 'use client';
 
+import {
+  ArrowRight,
+  Check,
+  Receipt,
+  SearchX,
+  Store,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { boardActionsOf } from '@/lib/account/returnRules';
@@ -19,7 +28,7 @@ import { fill, formatMoney } from '@/lib/catalog/format';
 import { WithThumb } from '../catalog/ProductThumb';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
-import { SearchBox, useServerSearch } from '../ui/DataTable';
+import { EmptyList, SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -231,6 +240,7 @@ function ReturnCard({
       )}
       {form === null && (actions.prepare || actions.confirm !== null) && (
         <Button
+          icon={ArrowRight}
           type="button"
           onClick={() => {
             setNote(null);
@@ -274,6 +284,7 @@ function ReturnCard({
           </label>
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={Receipt}
               type="submit"
               disabled={busy}
               variant="primary"
@@ -282,6 +293,7 @@ function ReturnCard({
               {busy ? texts.working : texts.prepare}
             </Button>
             <Button
+              icon={X}
               type="button"
               onClick={() => setForm(null)}
               variant="secondary"
@@ -346,6 +358,7 @@ function ReturnCard({
           />
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={Check}
               type="submit"
               disabled={busy}
               variant="primary"
@@ -354,6 +367,7 @@ function ReturnCard({
               {busy ? texts.working : texts.confirm}
             </Button>
             <Button
+              icon={X}
               type="button"
               onClick={() => setForm(null)}
               variant="secondary"
@@ -477,6 +491,7 @@ function CounterReturn({
           </Field>
           <div className="flex flex-wrap gap-3">
             <Button
+              icon={Undo2}
               type="submit"
               disabled={busy}
               variant="primary"
@@ -485,6 +500,7 @@ function CounterReturn({
               {texts.counterSubmit}
             </Button>
             <Button
+              icon={X}
               type="button"
               onClick={() => setOpen(false)}
               variant="secondary"
@@ -496,6 +512,7 @@ function CounterReturn({
         </form>
       ) : (
         <Button
+          icon={Store}
           type="button"
           onClick={() => setOpen(true)}
           variant="secondary"
@@ -658,10 +675,15 @@ export function ReturnsConsole({
       )}
       <SearchBox search={search} />
       {load.kind === 'ready' && items.length === 0 && query === '' && (
-        <p>{texts.empty}</p>
+        <EmptyList>
+          <p>{texts.empty}</p>
+        </EmptyList>
       )}
       {load.kind === 'ready' && items.length === 0 && query !== '' && (
-        <output className="block text-petroleo/80">{search.noMatches}</output>
+        <output className="flex items-center gap-2 text-petroleo/80">
+          <SearchX aria-hidden="true" focusable="false" size={18} />
+          {search.noMatches}
+        </output>
       )}
       {load.kind === 'ready' && (
         <>

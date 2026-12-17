@@ -1,3 +1,4 @@
+import { UserRound } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
 import { AccountApp } from '../account/AccountApp';
 
@@ -14,7 +15,15 @@ export function AccountView({ locale }: Readonly<{ locale: Locale }>) {
   // session skeleton to the area (or a console to its real height) never moves it on screen (CLS).
   return (
     <div className="mx-auto min-h-svh max-w-adaptive px-4 py-16">
-      <h1 className="text-4xl font-semibold">{account.title}</h1>
+      <h1 className="flex items-center gap-3 text-4xl font-semibold">
+        <UserRound
+          aria-hidden="true"
+          focusable="false"
+          size={32}
+          className="shrink-0"
+        />
+        {account.title}
+      </h1>
       <div className="mt-8">
         <AccountApp
           locale={locale}

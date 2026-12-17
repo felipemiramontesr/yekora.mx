@@ -1,6 +1,15 @@
 'use client';
 
 import {
+  Archive,
+  ArchiveRestore,
+  Pencil,
+  Plus,
+  Save,
+  SearchX,
+  X,
+} from 'lucide-react';
+import {
   type ComponentType,
   type ReactNode,
   type SubmitEvent,
@@ -164,6 +173,7 @@ function FormButtons({
   return (
     <div className="flex flex-wrap gap-3">
       <Button
+        icon={Save}
         type="submit"
         disabled={!ready || busy}
         aria-busy={busy}
@@ -173,6 +183,7 @@ function FormButtons({
         {busy ? texts.saving : texts.save}
       </Button>
       <Button
+        icon={X}
         type="button"
         onClick={onCancel}
         disabled={busy}
@@ -501,6 +512,7 @@ function ActiveToggle({
   return (
     <>
       <Button
+        icon={active ? Archive : ArchiveRestore}
         type="button"
         disabled={write.busy}
         aria-busy={write.busy}
@@ -608,6 +620,7 @@ function RowActions({
   return (
     <span className="flex flex-wrap gap-3">
       <Button
+        icon={Pencil}
         type="button"
         onClick={onEdit}
         variant="link"
@@ -678,6 +691,7 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
         </label>
         {canWrite && (
           <Button
+            icon={Plus}
             type="button"
             onClick={() => tab.edit(null)}
             variant="primary"
@@ -695,7 +709,8 @@ function TabFrame<Row extends { id: number; isActive: boolean }>({
         page={tab.list.page}
       />
       {tab.query !== '' && tab.list.page?.items.length === 0 && (
-        <output className="block text-petroleo/80">
+        <output className="flex items-center gap-2 text-petroleo/80">
+          <SearchX aria-hidden="true" focusable="false" size={18} />
           {tab.search.noMatches}
         </output>
       )}

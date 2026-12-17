@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowLeft, Save } from 'lucide-react';
 import { useState } from 'react';
 import {
   type AdminProduct,
@@ -64,6 +65,7 @@ export function GalleryEditor({
   return (
     <section className="flex flex-col gap-4">
       <Button
+        icon={ArrowLeft}
         type="button"
         onClick={onCancel}
         variant="link"
@@ -81,6 +83,7 @@ export function GalleryEditor({
       />
       <PhotoList texts={texts} photos={photos} onChange={setPhotos} />
       <Button
+        icon={Save}
         type="button"
         disabled={busy || !photosInRange(photos)}
         onClick={() => void save()}

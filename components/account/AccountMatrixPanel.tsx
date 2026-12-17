@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowLeft, Check, RotateCcw, Save } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable, useLocalSearch } from '../ui/DataTable';
 import type { RoleView } from '@/lib/account/staffTypes';
@@ -173,6 +174,7 @@ export function AccountMatrixPanel({
         ))}
         <span className="flex gap-3">
           <Button
+            icon={Check}
             type="button"
             disabled={busy}
             aria-busy={busy}
@@ -182,6 +184,7 @@ export function AccountMatrixPanel({
             {busy ? t.saving : t.confirm}
           </Button>
           <Button
+            icon={ArrowLeft}
             type="button"
             disabled={busy}
             onClick={() => setConfirming(null)}
@@ -241,10 +244,11 @@ export function AccountMatrixPanel({
       />
       {reach.support && (
         <span className="flex gap-3">
-          <Button type="button" onClick={review} variant="primary">
+          <Button icon={Save} type="button" onClick={review} variant="primary">
             {t.save}
           </Button>
           <Button
+            icon={RotateCcw}
             type="button"
             onClick={() => {
               setEdits({});

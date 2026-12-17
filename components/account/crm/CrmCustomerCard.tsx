@@ -8,6 +8,7 @@
  *
  * @module
  */
+import { ArrowLeft, StickyNote, Tag, X } from 'lucide-react';
 import {
   type ReactNode,
   type SubmitEvent,
@@ -164,6 +165,7 @@ function Tags({
             </span>
             {canWrite && (
               <Button
+                icon={X}
                 type="button"
                 disabled={write.busy}
                 aria-busy={write.busy}
@@ -191,6 +193,7 @@ function Tags({
             }}
           />
           <Button
+            icon={Tag}
             type="button"
             disabled={write.busy}
             aria-busy={write.busy}
@@ -268,6 +271,7 @@ function NoteForm({
         )}
       </Field>
       <Button
+        icon={StickyNote}
         type="submit"
         disabled={!ready || write.busy}
         aria-busy={write.busy}
@@ -406,6 +410,7 @@ export function CrmCustomerCard({
   return (
     <div className="flex flex-col gap-6">
       <Button
+        icon={ArrowLeft}
         type="button"
         onClick={onBack}
         variant="link"

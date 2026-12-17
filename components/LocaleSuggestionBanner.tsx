@@ -1,5 +1,6 @@
 'use client';
 
+import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
@@ -68,6 +69,7 @@ export function LocaleSuggestionBanner({
         {messages.link}
       </a>
       <Button
+        icon={X}
         type="button"
         onClick={() => {
           dismissed = true;

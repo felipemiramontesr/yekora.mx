@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowLeft, Save } from 'lucide-react';
 import {
   type ComponentProps,
   type ReactNode,
@@ -257,6 +258,7 @@ export function ProductForm({
   return (
     <section className="flex flex-col gap-4">
       <Button
+        icon={ArrowLeft}
         type="button"
         onClick={onCancel}
         variant="link"
@@ -491,6 +493,7 @@ export function ProductForm({
             </fieldset>
           )}
           <Button
+            icon={Save}
             type="submit"
             disabled={busy || (product === null && !photosInRange(photos))}
             variant="primary"

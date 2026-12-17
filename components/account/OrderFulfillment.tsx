@@ -1,5 +1,6 @@
 'use client';
 
+import { PackageCheck, PackageOpen, Truck } from 'lucide-react';
 import { type SubmitEvent, useId, useState } from 'react';
 import type { Messages } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
@@ -127,6 +128,7 @@ export function OrderFulfillment({
       {!canShip && !canDeliver && <p>{texts.noActions}</p>}
       {canPrepare && (
         <Button
+          icon={PackageOpen}
           type="button"
           disabled={busy}
           onClick={() => void run(() => prepareOrder(order.orderNumber))}
@@ -182,6 +184,7 @@ export function OrderFulfillment({
             }}
           />
           <Button
+            icon={Truck}
             type="submit"
             disabled={busy}
             variant="primary"
@@ -193,6 +196,7 @@ export function OrderFulfillment({
       )}
       {canDeliver && (
         <Button
+          icon={PackageCheck}
           type="button"
           disabled={busy}
           onClick={() => void run(() => deliverOrder(order.orderNumber))}

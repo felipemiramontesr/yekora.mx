@@ -1,5 +1,6 @@
 'use client';
 
+import { Power, Save, Send, UserCog, UserPlus, X } from 'lucide-react';
 import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
 import type { AdminUser } from '@/lib/account/adminUserTypes';
 import { type RoleView, withinAuthority } from '@/lib/account/staffTypes';
@@ -346,6 +347,7 @@ function StaffPanel({
             chosen={[]}
           />
           <Button
+            icon={UserPlus}
             type="submit"
             disabled={busy}
             variant="primary"
@@ -452,6 +454,7 @@ function StaffTable({
               <span key="actions" className="flex flex-col gap-2">
                 <span className="flex flex-wrap gap-3">
                   <Button
+                    icon={Power}
                     type="button"
                     disabled={busy}
                     aria-label={`${toggle}: ${account.fullName}`}
@@ -466,6 +469,7 @@ function StaffTable({
                   </Button>
                   {account.isActive && !account.totpEnabled && (
                     <Button
+                      icon={Send}
                       type="button"
                       disabled={busy}
                       aria-label={`${texts.resend}: ${account.fullName}`}
@@ -476,6 +480,7 @@ function StaffTable({
                     </Button>
                   )}
                   <Button
+                    icon={UserCog}
                     type="button"
                     disabled={busy}
                     aria-label={`${texts.changeRoles}: ${account.fullName}`}
@@ -498,10 +503,16 @@ function StaffTable({
                       chosen={held}
                     />
                     <span className="flex gap-3">
-                      <Button type="submit" disabled={busy} variant="link">
+                      <Button
+                        icon={Save}
+                        type="submit"
+                        disabled={busy}
+                        variant="link"
+                      >
                         {texts.saveRoles}
                       </Button>
                       <Button
+                        icon={X}
                         type="button"
                         onClick={() => setEditing(null)}
                         variant="link"

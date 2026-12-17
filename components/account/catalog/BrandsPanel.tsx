@@ -1,5 +1,6 @@
 'use client';
 
+import { Archive, ArchiveRestore, Pencil, Plus, Save, X } from 'lucide-react';
 import {
   type SubmitEvent,
   useCallback,
@@ -15,7 +16,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
-import { DataTable, useLocalSearch } from '../../ui/DataTable';
+import { DataTable, EmptyList, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { textOf } from './formHelpers';
@@ -169,6 +170,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
           input={{ name: 'website', type: 'url', maxLength: 255 }}
         />
         <Button
+          icon={Plus}
           type="submit"
           disabled={busy}
           variant="primary"
@@ -202,7 +204,12 @@ function BrandTable({
   const t = texts.brands;
   const base = useId();
   const search = useLocalSearch(t.search);
-  if (brands.length === 0) return <p>{t.empty}</p>;
+  if (brands.length === 0)
+    return (
+      <EmptyList>
+        <p>{t.empty}</p>
+      </EmptyList>
+    );
   return (
     <DataTable
       caption={t.caption}
@@ -242,10 +249,16 @@ function BrandTable({
                       defaultValue: brand.website ?? '',
                     }}
                   />
-                  <Button type="submit" disabled={busy} variant="link">
+                  <Button
+                    icon={Save}
+                    type="submit"
+                    disabled={busy}
+                    variant="link"
+                  >
                     {busy ? t.saving : t.save}
                   </Button>
                   <Button
+                    icon={X}
                     type="button"
                     onClick={() => onEdit(null)}
                     variant="link"
@@ -264,6 +277,7 @@ function BrandTable({
                 brand.isActive ? t.active : t.retired,
                 <span key="actions" className="flex gap-3">
                   <Button
+                    icon={Pencil}
                     type="button"
                     onClick={() => onEdit(brand.id)}
                     variant="link"
@@ -271,6 +285,7 @@ function BrandTable({
                     {t.edit}
                   </Button>
                   <Button
+                    icon={brand.isActive ? Archive : ArchiveRestore}
                     type="button"
                     disabled={busy}
                     onClick={() => onToggle(brand)}

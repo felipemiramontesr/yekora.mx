@@ -1,5 +1,6 @@
 'use client';
 
+import { Ban, FileText, SearchX, Send, Upload } from 'lucide-react';
 import {
   type SubmitEvent,
   useCallback,
@@ -19,7 +20,7 @@ import {
 } from '@/lib/api/invoiceClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
-import { SearchBox, useServerSearch } from '../ui/DataTable';
+import { EmptyList, SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
@@ -158,6 +159,7 @@ function UploadForm({
         onPick={setXml}
       />
       <Button
+        icon={Upload}
         type="submit"
         disabled={busy}
         variant="primary"
@@ -230,6 +232,7 @@ function CloseForm({
         }}
       />
       <Button
+        icon={Ban}
         type="submit"
         disabled={busy}
         variant="secondary"
@@ -365,6 +368,7 @@ function StaffRequest({
   if (!open) {
     return (
       <Button
+        icon={FileText}
         type="button"
         onClick={() => setOpen(true)}
         variant="secondary"
@@ -411,6 +415,7 @@ function StaffRequest({
         }}
       />
       <Button
+        icon={Send}
         type="submit"
         disabled={busy}
         variant="primary"
@@ -554,11 +559,18 @@ export function AccountInvoicesConsole({
       )}
       {load.kind === 'ready' &&
         load.data.items.length === 0 &&
-        query === '' && <p>{texts.empty}</p>}
+        query === '' && (
+          <EmptyList>
+            <p>{texts.empty}</p>
+          </EmptyList>
+        )}
       {load.kind === 'ready' &&
         load.data.items.length === 0 &&
         query !== '' && (
-          <output className="block text-petroleo/80">{search.noMatches}</output>
+          <output className="flex items-center gap-2 text-petroleo/80">
+            <SearchX aria-hidden="true" focusable="false" size={18} />
+            {search.noMatches}
+          </output>
         )}
       {load.kind === 'ready' && (
         <ul

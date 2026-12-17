@@ -1,5 +1,6 @@
 'use client';
 
+import { Archive, ArchiveRestore, Pencil, Plus, Save, X } from 'lucide-react';
 import {
   type ComponentProps,
   type SubmitEvent,
@@ -19,7 +20,7 @@ import {
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
-import { DataTable, useLocalSearch } from '../../ui/DataTable';
+import { DataTable, EmptyList, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
@@ -181,7 +182,11 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
         onDismiss={() => setNote(null)}
       />
       {groups === null && <output className="block">{texts.loading}</output>}
-      {groups?.length === 0 && <p>{t.empty}</p>}
+      {groups?.length === 0 && (
+        <EmptyList>
+          <p>{t.empty}</p>
+        </EmptyList>
+      )}
       {groups?.map((group) => (
         <GroupCard
           key={group.id}
@@ -250,6 +255,7 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
         />
         <GroupFields texts={t} idBase={`${base}-new`} />
         <Button
+          icon={Plus}
           type="submit"
           disabled={busy}
           variant="primary"
@@ -382,10 +388,11 @@ function GroupCard({
         >
           <GroupFields texts={texts} group={group} idBase={`${base}-edit`} />
           <div className="flex gap-3">
-            <Button type="submit" disabled={busy} variant="link">
+            <Button icon={Save} type="submit" disabled={busy} variant="link">
               {busy ? texts.saving : texts.save}
             </Button>
             <Button
+              icon={X}
               type="button"
               onClick={() => onEditGroup(null)}
               variant="link"
@@ -398,6 +405,7 @@ function GroupCard({
         <div className="flex flex-wrap items-center gap-4">
           <p className="text-sm">{flags.join(' · ')}</p>
           <Button
+            icon={Pencil}
             type="button"
             aria-label={`${texts.edit}: ${group.nameEs}`}
             onClick={() => onEditGroup(group.id)}
@@ -406,6 +414,7 @@ function GroupCard({
             {texts.edit}
           </Button>
           <Button
+            icon={group.isActive ? Archive : ArchiveRestore}
             type="button"
             disabled={busy}
             aria-label={`${group.isActive ? texts.retire : texts.reactivate}: ${group.nameEs}`}
@@ -474,7 +483,7 @@ function GroupCard({
             defaultValue: 0,
           }}
         />
-        <Button type="submit" disabled={busy} variant="link">
+        <Button icon={Plus} type="submit" disabled={busy} variant="link">
           {busy ? texts.adding : texts.addValue}
         </Button>
       </form>
@@ -565,10 +574,16 @@ function ValuesTable({
                       defaultValue: value.sortOrder,
                     }}
                   />
-                  <Button type="submit" disabled={busy} variant="link">
+                  <Button
+                    icon={Save}
+                    type="submit"
+                    disabled={busy}
+                    variant="link"
+                  >
                     {busy ? texts.saving : texts.save}
                   </Button>
                   <Button
+                    icon={X}
                     type="button"
                     onClick={() => onEditValue(null)}
                     variant="link"
@@ -586,6 +601,7 @@ function ValuesTable({
                 value.valueEn,
                 value.sortOrder,
                 <Button
+                  icon={Pencil}
                   key="edit"
                   type="button"
                   aria-label={`${texts.edit}: ${value.valueEs}`}

@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { Eye, Filter, FilterX } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import {
   type CrmCustomer,
@@ -234,10 +235,16 @@ function FilterForm({
         </div>
       </fieldset>
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" variant="primary" className="self-start">
+        <Button
+          icon={Filter}
+          type="submit"
+          variant="primary"
+          className="self-start"
+        >
           {texts.apply}
         </Button>
         <Button
+          icon={FilterX}
           type="button"
           onClick={() => {
             setDraft(NO_DRAFT);
@@ -336,6 +343,7 @@ function CustomersTab({
                 : texts.optInStatus.no,
               customer.tags.map((tag) => tag.name).join(', ') || '—',
               <Button
+                icon={Eye}
                 key="open"
                 type="button"
                 onClick={() => onOpen(customer.id)}

@@ -1,5 +1,6 @@
 'use client';
 
+import { Lock } from 'lucide-react';
 import Link from 'next/link';
 import {
   type ComponentProps,
@@ -508,6 +509,7 @@ export function CheckoutForm({
           coupon={quote.quote?.summary.coupon}
         />
         <Button
+          icon={Lock}
           type="submit"
           disabled={submitting || closed || ready !== 'ready'}
           aria-describedby={`${base}-pay-status`}

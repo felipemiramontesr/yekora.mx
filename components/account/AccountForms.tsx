@@ -1,5 +1,14 @@
 'use client';
 
+import {
+  ArrowLeft,
+  Check,
+  KeyRound,
+  LogIn,
+  RotateCcw,
+  Send,
+  UserPlus,
+} from 'lucide-react';
 import qrcode from 'qrcode-generator';
 import {
   type ReactNode,
@@ -215,17 +224,23 @@ export function SignInForm({
           hint={messages.password.fields.current}
           exampleLabel={messages.exampleLabel}
         />
-        <Button type="submit" disabled={busy} variant="primary">
+        <Button icon={LogIn} type="submit" disabled={busy} variant="primary">
           {busy ? messages.signIn.submitting : messages.signIn.submit}
         </Button>
         <Button
+          icon={KeyRound}
           type="button"
           onClick={() => onForgot(email.trim())}
           variant="link"
         >
           {messages.signIn.forgot}
         </Button>
-        <Button type="button" onClick={onRegister} variant="link">
+        <Button
+          icon={UserPlus}
+          type="button"
+          onClick={onRegister}
+          variant="link"
+        >
           {messages.signIn.toRegister}
         </Button>
       </fieldset>
@@ -378,10 +393,15 @@ export function RegisterForm({
         </a>
         {messages.register.privacyNotice.after}
       </p>
-      <Button type="submit" disabled={busy || !ready} variant="primary">
+      <Button
+        icon={UserPlus}
+        type="submit"
+        disabled={busy || !ready}
+        variant="primary"
+      >
         {busy ? messages.register.submitting : messages.register.submit}
       </Button>
-      <Button type="button" onClick={onSignIn} variant="link">
+      <Button icon={LogIn} type="button" onClick={onSignIn} variant="link">
         {messages.register.toSignIn}
       </Button>
     </form>
@@ -467,10 +487,10 @@ export function ForgotForm({
           onChange: (event) => setEmail(event.target.value),
         }}
       />
-      <Button type="submit" disabled={busy} variant="primary">
+      <Button icon={Send} type="submit" disabled={busy} variant="primary">
         {busy ? messages.forgot.submitting : messages.forgot.submit}
       </Button>
-      <Button type="button" onClick={onSignIn} variant="link">
+      <Button icon={ArrowLeft} type="button" onClick={onSignIn} variant="link">
         {messages.forgot.back}
       </Button>
     </form>
@@ -595,13 +615,18 @@ export function ResetForm({
             texts={messages.password}
             exampleLabel={messages.exampleLabel}
           />
-          <Button type="submit" disabled={busy || !ready} variant="primary">
+          <Button
+            icon={KeyRound}
+            type="submit"
+            disabled={busy || !ready}
+            variant="primary"
+          >
             {busy ? messages.reset.submitting : messages.reset.submit}
           </Button>
         </>
       )}
       {(spent || error === 'RESET_TOKEN_INVALID') && (
-        <Button type="button" onClick={onForgot} variant="link">
+        <Button icon={Send} type="button" onClick={onForgot} variant="link">
           {messages.reset.again}
         </Button>
       )}
@@ -649,7 +674,7 @@ function CodeInput({
         }}
       />
       {before}
-      <Button type="submit" disabled={busy} variant="primary">
+      <Button icon={Check} type="submit" disabled={busy} variant="primary">
         {busy ? submitting : submit}
       </Button>
     </>
@@ -755,7 +780,7 @@ export function CodeForm({
           )
         }
       />
-      <Button type="button" onClick={onRestart} variant="link">
+      <Button icon={RotateCcw} type="button" onClick={onRestart} variant="link">
         {messages.code.restart}
       </Button>
     </form>
@@ -868,7 +893,7 @@ export function EnrollForm({
       ) : (
         <output className="block">{messages.enroll.loading}</output>
       )}
-      <Button type="button" onClick={onRestart} variant="link">
+      <Button icon={RotateCcw} type="button" onClick={onRestart} variant="link">
         {messages.code.restart}
       </Button>
     </form>
@@ -905,7 +930,7 @@ export function BackupCodes({
           </li>
         ))}
       </ul>
-      <Button type="button" onClick={onContinue} variant="primary">
+      <Button icon={Check} type="button" onClick={onContinue} variant="primary">
         {messages.backup.continue}
       </Button>
     </section>

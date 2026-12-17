@@ -4,6 +4,7 @@
  *
  * @module
  */
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { fill } from '@/lib/catalog/format';
 import { Button } from './Button';
@@ -77,6 +78,7 @@ export function CursorPager({
         <output className="basis-full text-petroleo/80">{texts.partial}</output>
       )}
       <Button
+        icon={ChevronLeft}
         type="button"
         disabled={stack.page === 1}
         onClick={stack.back}
@@ -86,6 +88,7 @@ export function CursorPager({
       </Button>
       <span>{label}</span>
       <Button
+        icon={ChevronRight}
         type="button"
         disabled={nextCursor === null}
         onClick={() => nextCursor !== null && stack.forward(nextCursor)}

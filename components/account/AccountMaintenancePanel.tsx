@@ -10,6 +10,7 @@
  *
  * @module
  */
+import { Power, RotateCw } from 'lucide-react';
 import {
   type ReactNode,
   type SubmitEvent,
@@ -134,7 +135,12 @@ export function AccountMaintenancePanel({
       {phase.kind === 'failed' && (
         <p role="alert">
           {texts.error}{' '}
-          <Button type="button" onClick={() => void load()} variant="link">
+          <Button
+            icon={RotateCw}
+            type="button"
+            onClick={() => void load()}
+            variant="link"
+          >
             {texts.retry}
           </Button>
         </p>
@@ -279,6 +285,7 @@ function ToggleForm({
       )}
       {children}
       <Button
+        icon={Power}
         type="submit"
         disabled={busy}
         variant="secondary"
