@@ -103785,6 +103785,18 @@ var roleParams = external_exports.strictObject({
 });
 
 // ../../lib/account/returnTypes.ts
+var processorErrorSchema = external_exports.strictObject({
+  /** HTTP status of the processor's answer; null when it did not answer. */
+  httpStatus: external_exports.number().int().nullable(),
+  /** The processor's error type, such as `invalid_request_error`. */
+  type: external_exports.string().nullable(),
+  /** The processor's error code, such as `resource_missing`. */
+  code: external_exports.string().nullable(),
+  /** The parameter the processor objected to. */
+  param: external_exports.string().nullable(),
+  /** Which call of the refund failed: reading what was refunded, or creating the refund. */
+  step: external_exports.enum(["fetch_refunded_total", "create_refund"])
+});
 var RETURN_REASONS = ["DEFECT", "NOT_AS_DESCRIBED", "CHANGED_MIND"];
 var BOARD_REASONS = [...RETURN_REASONS, "LATE_PAYMENT"];
 var RETURN_STATUSES = [
@@ -103821,7 +103833,12 @@ var returnSchema = external_exports.strictObject({
    * FC 085 T2.8: what the units cost the buyer once the order's coupon is prorated, the amount
    * the board suggests; null for an order without a coupon.
    */
-  suggestedNetMxnCents: external_exports.number().int().nonnegative().nullable().optional()
+  suggestedNetMxnCents: external_exports.number().int().nonnegative().nullable().optional(),
+  /**
+   * FC 109 T1.2: who took the order's money, so the confirmation asks for a reference made by hand
+   * only where one exists (Mercado Pago, or the terminal of the counter).
+   */
+  processor: external_exports.enum(["STRIPE", "MERCADO_PAGO", "LOCAL"]).optional()
 });
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
@@ -103915,9 +103932,14 @@ var problemSchema = external_exports.object({
   /** Optional explanation safe to show to clients. */
   detail: external_exports.string().optional()
 });
+var refundProblemSchema = problemSchema.extend({
+  /** A failed refund call: what the processor said, sanitized. */
+  processorError: processorErrorSchema.optional()
+});
 var PROBLEM_TYPE = "application/problem+json";
-function problem(status2, title, detail) {
-  return detail === void 0 ? { type: "about:blank", title, status: status2 } : { type: "about:blank", title, status: status2, detail };
+function problem(status2, title, detail, processorError) {
+  const body = detail === void 0 ? { type: "about:blank", title, status: status2 } : { type: "about:blank", title, status: status2, detail };
+  return processorError === void 0 ? body : { ...body, processorError };
 }
 
 // ../../lib/catalog/vatCalculator.ts
@@ -106233,7 +106255,15 @@ var en_default2 = {
       amount: "Amount to refund (MXN)",
       restock: "Put the pieces back in the inventory",
       manualReference: "Reference of the refund made at Mercado Pago",
-      manualNote: "If the order was paid with Mercado Pago, the refund is made by hand there and you write its reference here. With Stripe leave it empty.",
+      manualNote: "This order was paid with Mercado Pago: the refund is made by hand there and you write its reference here.",
+      processorDetail: {
+        line: "Detail for whoever runs the system: {status} \xB7 type {type} \xB7 code {code} \xB7 while trying to {step}.",
+        noAnswer: "no answer",
+        steps: {
+          fetch_refunded_total: "read what was already refunded",
+          create_refund: "create the refund"
+        }
+      },
       fields: {
         refundMethod: {
           description: "Cash comes out of the drawer; on the terminal you reverse it and copy the folio.",
@@ -106264,7 +106294,7 @@ var en_default2 = {
           example: "485.00"
         },
         manualReference: {
-          description: "The number Mercado Pago gave you when you returned the money. With Stripe leave it empty.",
+          description: "The number Mercado Pago or the terminal gave you when you returned the money.",
           example: "MP-123456789"
         },
         channel: {
@@ -106290,8 +106320,9 @@ var en_default2 = {
         RETURN_PAYLOAD_INVALID: "Check the data you wrote.",
         INVALID_REFUND_AMOUNT_REJECT: "The amount exceeds what was paid minus what was already refunded. Write a smaller one.",
         MANUAL_REFERENCE_REQUIRED: "This order was paid with Mercado Pago: write the reference of the refund you made there.",
-        REFUND_PROCESSOR_UNAVAILABLE: "The payment processor is not available. Tell whoever runs the system.",
-        REFUND_PROCESSOR_ERROR: "The payment processor did not answer or did not accept the refund. You can retry in a few minutes.",
+        REFUND_PROCESSOR_UNAVAILABLE: "The payment processor did not answer. Retry in a few minutes; if it stays the same, tell whoever runs the system.",
+        REFUND_PROCESSOR_ERROR: "The payment processor did not accept the refund. Tell whoever runs the system, with the detail that follows.",
+        REFUND_PROCESSOR_PERMISSION_DENIED: "The payment processor refused the refund because the store's key is not allowed to make it. Whoever runs the processor account has to add that permission; until then the refund stays pending and is never paid twice.",
         IDEMP_KEY_MISSING: "Something failed while sending the action. Try again.",
         IDEMP_KEY_INVALID: "Something failed while sending the action. Try again.",
         SESSION_INVALID_OR_EXPIRED: "Your session ended. Sign in again.",
@@ -110316,7 +110347,15 @@ var es_MX_default = {
       amount: "Monto a reembolsar (MXN)",
       restock: "Devolver las piezas al inventario",
       manualReference: "Referencia del reembolso hecho en Mercado Pago",
-      manualNote: "Si el pedido se pag\xF3 con Mercado Pago, el reembolso se hace a mano all\xE1 y aqu\xED escribes su referencia. Con Stripe d\xE9jala vac\xEDa.",
+      manualNote: "Este pedido se pag\xF3 con Mercado Pago: el reembolso se hace a mano all\xE1 y aqu\xED escribes su referencia.",
+      processorDetail: {
+        line: "Detalle para quien administra el sistema: {status} \xB7 tipo {type} \xB7 c\xF3digo {code} \xB7 al {step}.",
+        noAnswer: "sin respuesta",
+        steps: {
+          fetch_refunded_total: "leer lo ya reembolsado",
+          create_refund: "crear el reembolso"
+        }
+      },
       fields: {
         refundMethod: {
           description: "En efectivo sale de la caja; en la terminal se hace la reversa y se copia el folio.",
@@ -110347,7 +110386,7 @@ var es_MX_default = {
           example: "485.00"
         },
         manualReference: {
-          description: "El folio que te dio Mercado Pago al devolver el dinero. Con Stripe se deja vac\xEDo.",
+          description: "El folio que te dio Mercado Pago o la terminal al devolver el dinero.",
           example: "MP-123456789"
         },
         channel: {
@@ -110373,8 +110412,9 @@ var es_MX_default = {
         RETURN_PAYLOAD_INVALID: "Revisa los datos que escribiste.",
         INVALID_REFUND_AMOUNT_REJECT: "El monto pasa de lo pagado menos lo ya reembolsado. Escribe uno menor.",
         MANUAL_REFERENCE_REQUIRED: "Este pedido se pag\xF3 con Mercado Pago: escribe la referencia del reembolso que hiciste all\xE1.",
-        REFUND_PROCESSOR_UNAVAILABLE: "El procesador de pagos no est\xE1 disponible. Avisa a quien administra el sistema.",
-        REFUND_PROCESSOR_ERROR: "El procesador de pagos no respondi\xF3 o no acept\xF3 el reembolso. Puedes reintentar en unos minutos.",
+        REFUND_PROCESSOR_UNAVAILABLE: "El procesador de pagos no respondi\xF3. Reintenta en unos minutos; si sigue igual, avisa a quien administra el sistema.",
+        REFUND_PROCESSOR_ERROR: "El procesador de pagos no acept\xF3 el reembolso. Avisa a quien administra el sistema con el detalle que sigue.",
+        REFUND_PROCESSOR_PERMISSION_DENIED: "El procesador de pagos rechaz\xF3 el reembolso porque la llave de la tienda no tiene permiso para hacerlo. Quien administra la cuenta del procesador debe agregar ese permiso; mientras tanto el reembolso queda pendiente y no se devuelve dos veces.",
         IDEMP_KEY_MISSING: "Algo fall\xF3 al enviar la acci\xF3n. Int\xE9ntalo de nuevo.",
         IDEMP_KEY_INVALID: "Algo fall\xF3 al enviar la acci\xF3n. Int\xE9ntalo de nuevo.",
         SESSION_INVALID_OR_EXPIRED: "Tu sesi\xF3n termin\xF3. Vuelve a entrar.",
@@ -116080,7 +116120,9 @@ var ROUTE_CONTRACTS = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
-      ...SIGNED_IN_REFUSALS
+      ...SIGNED_IN_REFUSALS,
+      502: refundProblemSchema,
+      503: refundProblemSchema
     }
   },
   {
@@ -116094,8 +116136,9 @@ var ROUTE_CONTRACTS = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
-      502: problemSchema,
-      ...SIGNED_IN_REFUSALS
+      ...SIGNED_IN_REFUSALS,
+      502: refundProblemSchema,
+      503: refundProblemSchema
     }
   },
   // FC 084 F1: the stock and its ledger. Reading needs inventory:read, recording inventory:write.
@@ -117659,14 +117702,21 @@ async function resolveOrderReview(tx, orderNumber, input2, actor, now) {
 
 // src/services/paymentPort.ts
 var REMOTE_EXPIRY_MARGIN_MS = 30 * 60 * 1e3;
+var SAFE_TOKEN = /^[a-z0-9_.-]{1,64}$/i;
+function sanitizeProcessorToken(value) {
+  return typeof value === "string" && SAFE_TOKEN.test(value) ? value : null;
+}
 var PaymentProcessorError = class extends Error {
   /**
    * @param message - Safe description (processor and HTTP status at most).
    * @param status - HTTP status the processor answered, when it did.
+   * @param detail - The sanitized tokens of the processor's answer, when the call reached it or
+   *   failed on the way (FC 109).
    */
-  constructor(message, status2 = null) {
+  constructor(message, status2 = null, detail = null) {
     super(message);
     this.status = status2;
+    this.detail = detail;
     this.name = "PaymentProcessorError";
   }
 };
@@ -125610,6 +125660,25 @@ function registerAdminRoleRoutes(app, deps) {
   });
 }
 
+// src/services/refundErrorGate.ts
+var PERMISSION_STATUSES = /* @__PURE__ */ new Set([401, 403]);
+var PERMISSION_CODES = /* @__PURE__ */ new Set([
+  "permission_error",
+  "api_key_expired"
+]);
+var SERVER_ERROR = 500;
+function processorRefused(answered, permission, serverError) {
+  return answered && !permission && !serverError;
+}
+function classifyRefundProcessorFailure(detail) {
+  const status2 = detail?.httpStatus ?? null;
+  const answered = status2 !== null;
+  const permission = answered && (PERMISSION_STATUSES.has(status2) || detail?.type === "authentication_error" || PERMISSION_CODES.has(detail?.code ?? ""));
+  if (permission) return "REFUND_PROCESSOR_PERMISSION_DENIED";
+  const serverError = answered && status2 >= SERVER_ERROR;
+  return processorRefused(answered, permission, serverError) ? "REFUND_PROCESSOR_ERROR" : "REFUND_PROCESSOR_UNAVAILABLE";
+}
+
 // src/services/returnsEligibility.ts
 var RETURN_WINDOW_DAYS = 60;
 var DAY_MS3 = 24 * 60 * 60 * 1e3;
@@ -125665,7 +125734,11 @@ var RETURN_REFUSALS = {
     "The reference of the refund made by hand is required"
   ],
   REFUND_PROCESSOR_UNAVAILABLE: [503, "The processor cannot refund now"],
-  REFUND_PROCESSOR_ERROR: [502, "The processor did not accept the refund"]
+  REFUND_PROCESSOR_ERROR: [502, "The processor did not accept the refund"],
+  REFUND_PROCESSOR_PERMISSION_DENIED: [
+    502,
+    "The payment processor refused the request for missing permissions"
+  ]
 };
 var REFUNDED_ORDER = 5;
 var SETTLED_BY_REFUND = /* @__PURE__ */ new Set([2, 6, 7, 8, 9]);
@@ -125704,13 +125777,14 @@ async function withLines(db, rows) {
       createdAt: iso6(row5.created_at),
       preparedAt: iso6(row5.prepared_at),
       confirmedAt: iso6(row5.confirmed_at),
-      counter: row5.channel === "pos"
+      counter: row5.channel === "pos",
+      ...row5.processor_code ? { processor: row5.processor_code } : {}
     };
   });
 }
 async function viewOf2(db, id) {
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
     [id]
   );
   return (await withLines(db, rows))[0];
@@ -125799,7 +125873,7 @@ async function searchReturns(db, filter, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -125837,7 +125911,7 @@ async function listReturns(db, filter, search = null) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [
       filter.status,
       filter.status,
@@ -125853,6 +125927,44 @@ async function listReturns(db, filter, search = null) {
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
+}
+function refundFailureOf(error63, step) {
+  const detail = error63.detail;
+  return {
+    code: classifyRefundProcessorFailure(detail),
+    processorError: {
+      httpStatus: detail?.httpStatus ?? null,
+      type: detail?.type ?? null,
+      code: detail?.code ?? null,
+      param: detail?.param ?? null,
+      step
+    }
+  };
+}
+async function answerRefundFailure(db, id, failure2, actor) {
+  const { processorError } = failure2;
+  await recordAudit(db, {
+    userId: actor.userId,
+    action: "RETURN_REFUND_FAILED",
+    entityType: "order_returns",
+    entityId: String(id),
+    before: null,
+    // No key holds «code»: the trail redacts any such key as personal data (audit.ts PII_KEY).
+    after: {
+      step: processorError.step,
+      refusal: failure2.code,
+      httpStatus: processorError.httpStatus,
+      stripeType: processorError.type,
+      stripeError: processorError.code,
+      stripeParam: processorError.param
+    },
+    ip: actor.ip
+  });
+  const [status2, title] = RETURN_REFUSALS[failure2.code];
+  return {
+    status: status2,
+    body: problem(status2, title, failure2.code, processorError)
+  };
 }
 async function committedCents(tx, orderId, id) {
   const [row5] = await tx.query(
@@ -125881,7 +125993,7 @@ async function readProcessorRefunded(deps, id) {
     return await processor.fetchRefundedTotal(row5.payment_resource_id);
   } catch (error63) {
     if (!(error63 instanceof PaymentProcessorError)) throw error63;
-    return "REFUND_PROCESSOR_ERROR";
+    return refundFailureOf(error63, "fetch_refunded_total");
   }
 }
 async function prepareReturn(tx, id, input2, actor, now) {
@@ -126070,9 +126182,10 @@ var refusalAnswer = (code2) => {
   return { status: status2, body: problem(status2, title, code2) };
 };
 async function confirmReturn(deps, id, confirmer, ip) {
+  const tried = { userId: confirmer.userId, ip };
   const processorRefunded = await readProcessorRefunded(deps, id);
-  if (processorRefunded === "REFUND_PROCESSOR_ERROR") {
-    return refusalAnswer(processorRefunded);
+  if (typeof processorRefunded !== "number") {
+    return answerRefundFailure(deps.db, id, processorRefunded, tried);
   }
   const begun = await deps.db.transaction(
     (tx) => beginRefund(
@@ -126108,7 +126221,12 @@ async function confirmReturn(deps, id, confirmer, ip) {
       })).refundId;
     } catch (error63) {
       if (!(error63 instanceof PaymentProcessorError)) throw error63;
-      return refusalAnswer("REFUND_PROCESSOR_ERROR");
+      return answerRefundFailure(
+        deps.db,
+        id,
+        refundFailureOf(error63, "create_refund"),
+        tried
+      );
     }
   }
   const settled = await readProcessorRefunded(deps, id);
@@ -126121,7 +126239,7 @@ async function confirmReturn(deps, id, confirmer, ip) {
         manualReference: confirmer.manualReference,
         refundMethod: confirmer.refundMethod ?? null
       },
-      { userId: confirmer.userId, ip },
+      tried,
       typeof settled === "number" ? settled : 0
     )
   );
@@ -126242,9 +126360,14 @@ function registerReturnRoutes(app, deps) {
       deps,
       params.data.id
     );
-    if (processorRefundedCents === "REFUND_PROCESSOR_ERROR") {
-      const [status2, title] = RETURN_REFUSALS[processorRefundedCents];
-      return refuse(reply, status2, title, processorRefundedCents);
+    if (typeof processorRefundedCents !== "number") {
+      const failed = await answerRefundFailure(
+        deps.db,
+        params.data.id,
+        processorRefundedCents,
+        { userId: request2.user.userId, ip: request2.ip }
+      );
+      return reply.code(failed.status).type(PROBLEM_TYPE).send(failed.body);
     }
     return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
       const outcome = await prepareReturn(
@@ -147082,8 +147205,16 @@ function sameHex2(expected, given) {
 async function refusalReason(answer) {
   const body = await answer.json().catch(() => null);
   const error63 = body?.error;
-  if (typeof error63 !== "object" || error63 === null) return "";
-  return [error63.type, error63.code, error63.param].filter((part2) => typeof part2 === "string" && part2 !== "").join(" ");
+  const found = typeof error63 === "object" && error63 !== null ? error63 : {};
+  return {
+    words: [found.type, found.code, found.param].filter((part2) => typeof part2 === "string" && part2 !== "").join(" "),
+    detail: {
+      httpStatus: answer.status,
+      type: sanitizeProcessorToken(found.type),
+      code: sanitizeProcessorToken(found.code),
+      param: sanitizeProcessorToken(found.param)
+    }
+  };
 }
 async function stripeCall(secrets, fetchImpl, path3, init) {
   const answer = await fetchImpl(`${STRIPE_API}${path3}`, {
@@ -147096,17 +147227,36 @@ async function stripeCall(secrets, fetchImpl, path3, init) {
     signal: AbortSignal.timeout(TIMEOUT_MS2)
   });
   if (!answer.ok) {
-    const reason = await refusalReason(answer);
-    const said = reason === "" ? "" : " (" + reason + ")";
+    const { words, detail } = await refusalReason(answer);
+    const said = words === "" ? "" : " (" + words + ")";
     throw new PaymentProcessorError(
       `Stripe: HTTP ${answer.status}${said}`,
-      answer.status
+      answer.status,
+      detail
     );
   }
   return answer.json();
 }
+var NO_ANSWER = {
+  httpStatus: null,
+  type: null,
+  code: null,
+  param: null
+};
+function unansweredAsProcessorError(fetchImpl) {
+  const guarded = async (...args) => {
+    try {
+      return await fetchImpl(...args);
+    } catch {
+      throw new PaymentProcessorError("Stripe: no answer", null, NO_ANSWER);
+    }
+  };
+  return guarded;
+}
 function createStripeAdapter(secrets, fetchImpl = fetch) {
   const call = (path3, init) => stripeCall(secrets, fetchImpl, path3, init);
+  const refundFetch = unansweredAsProcessorError(fetchImpl);
+  const refundCall = (path3, init) => stripeCall(secrets, refundFetch, path3, init);
   return {
     async createSession(request2) {
       if (request2.method !== "CARD" && request2.method !== "OXXO") {
@@ -147221,14 +147371,14 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
       };
     },
     async fetchRefundedTotal(sessionId) {
-      const session = await call(
+      const session = await refundCall(
         `/checkout/sessions/${encodeURIComponent(sessionId)}`,
         { method: "GET" }
       );
       if (typeof session.payment_intent !== "string") {
         throw new PaymentProcessorError("Stripe: the session has no payment");
       }
-      const intent = await call(
+      const intent = await refundCall(
         `/payment_intents/${encodeURIComponent(session.payment_intent)}?expand[]=latest_charge`,
         { method: "GET" }
       );
@@ -147239,14 +147389,14 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
       return refunded;
     },
     async createRefund(request2) {
-      const session = await call(
+      const session = await refundCall(
         `/checkout/sessions/${encodeURIComponent(request2.paymentResourceId)}`,
         { method: "GET" }
       );
       if (typeof session.payment_intent !== "string") {
         throw new PaymentProcessorError("Stripe: the session has no payment");
       }
-      const refund = await call("/refunds", {
+      const refund = await refundCall("/refunds", {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
@@ -148141,7 +148291,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "a62bc051b35a7d51b36c0597d1e10b8516673a98" : void 0;
+var sha = true ? "e560cbb213125f6a4cea3f542d261549cfa8cfd5" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
