@@ -102309,7 +102309,13 @@ var CAPITAL_REGIMES = [
   "SCP",
   "AC"
 ];
-var RFC = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
+var RFC_ALPHABET = /^[A-ZÑ&0-9]+$/;
+var RFC_LETTERS = /^[A-ZÑ&]+$/;
+var RFC_DATE = /^\d{6}$/;
+var RFC_HOMOCLAVE = /^[A-Z0-9]{3}$/;
+var COMPANY_RFC = 12;
+var PERSON_RFC = 13;
+var MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 var LEGAL_NAME = /^[A-ZÑ&0-9.,'/\s]{1,254}$/;
 var POSTAL_CODE = /^\d{5}$/;
 var LEGAL_NAME_BYTES = 483;
@@ -102317,9 +102323,33 @@ function carriesCapitalRegime(name2) {
   const plain2 = name2.replaceAll(".", "").replaceAll(/[,\s-]+/g, " ").trim();
   return CAPITAL_REGIMES.some((regime) => plain2.endsWith(` ${regime}`));
 }
+function normalizeRfc(raw) {
+  return raw.replaceAll(/[\s-]+/g, "").toUpperCase();
+}
+function isRfcDate(digits) {
+  const year = Number(digits.slice(0, 2));
+  const month = Number(digits.slice(2, 4));
+  const day = Number(digits.slice(4, 6));
+  if (month < 1 || month > 12 || day < 1) return false;
+  if (month === 2 && day === 29) return year % 4 === 0;
+  return day <= MONTH_DAYS[month - 1];
+}
+function diagnoseRfc(raw) {
+  const rfc = normalizeRfc(raw);
+  if (rfc === "") return "EMPTY";
+  if (rfc.length !== COMPANY_RFC && rfc.length !== PERSON_RFC) return "LENGTH";
+  const letters = rfc.length - 9;
+  if (!RFC_ALPHABET.test(rfc) || !RFC_LETTERS.test(rfc.slice(0, letters))) {
+    return "CHARACTERS";
+  }
+  const date5 = rfc.slice(letters, letters + 6);
+  if (!RFC_DATE.test(date5) || !isRfcDate(date5)) return "DATE";
+  if (!RFC_HOMOCLAVE.test(rfc.slice(letters + 6))) return "HOMOCLAVE";
+  return "OK";
+}
 var capitalsSchema = external_exports.string().max(300).trim().toUpperCase();
 var fiscalDataShape = {
-  rfc: capitalsSchema,
+  rfc: capitalsSchema.overwrite(normalizeRfc),
   legalName: capitalsSchema,
   taxSystem: capitalsSchema,
   postalCode: capitalsSchema
@@ -102337,7 +102367,7 @@ var FISCAL_DATA_TITLES = {
 };
 var isLegalName = (name2) => LEGAL_NAME.test(name2) && new TextEncoder().encode(name2).length <= LEGAL_NAME_BYTES && !carriesCapitalRegime(name2);
 function fiscalDataVerdict(data) {
-  if (!RFC.test(data.rfc)) return "INVALID_RFC_REJECT";
+  if (diagnoseRfc(data.rfc) !== "OK") return "INVALID_RFC_REJECT";
   if (!isLegalName(data.legalName)) return "INVALID_LEGAL_NAME_REJECT";
   if (!TAX_SYSTEM_SET.has(data.taxSystem)) return "INVALID_TAX_SYSTEM_REJECT";
   if (!POSTAL_CODE.test(data.postalCode)) return "INVALID_POSTAL_CODE_REJECT";
@@ -105211,7 +105241,7 @@ var en_default2 = {
       SECOND_FACTOR_REQUIRED: "Your account needs two-step verification. Sign in again to turn it on.",
       PERMISSION_DENIED: "Your account cannot open this section.",
       DATA_DOMAIN_FORBIDDEN: "That order does not belong to your account.",
-      not_found: "We could not find that order.",
+      not_found: "We could not find that order in this account. If you bought with another email, sign in with that account.",
       rate_limited: "Too many attempts. Wait a minute and try again.",
       offline: "You are offline. Check your connection and try again.",
       timeout: "The server took too long to answer. Try again.",
@@ -106829,7 +106859,7 @@ var en_default2 = {
       fields: {
         rfc: {
           label: "RFC (tax ID)",
-          description: "With its check digits, no dashes or spaces.",
+          description: "12 characters for a company or 13 for a person, with its check digits. You may type spaces or dashes: we remove them.",
           example: "XAXX010101000"
         },
         legalName: {
@@ -106937,6 +106967,13 @@ var en_default2 = {
         server: "Something failed in the store.",
         invalid: "The answer could not be read.",
         unknown: "It could not be completed."
+      },
+      rfcReasons: {
+        EMPTY: "Type your RFC.",
+        LENGTH: "An RFC has 12 characters for a company or 13 for a person, with its check digits. Check that none is missing or extra.",
+        CHARACTERS: "An RFC starts with 3 letters (company) or 4 (person) and holds only letters, digits, \xD1 or &.",
+        DATE: "Check the date in the RFC: after the letters come 6 digits with year, month and day (YYMMDD), for example 900215.",
+        HOMOCLAVE: "Check the check digits: the last 3 characters of the RFC are letters or digits."
       },
       dismiss: "Close notice",
       saving: "Saving your tax data\u2026",
@@ -109303,7 +109340,7 @@ var es_MX_default = {
       SECOND_FACTOR_REQUIRED: "Tu cuenta necesita la verificaci\xF3n en dos pasos. Entra de nuevo para activarla.",
       PERMISSION_DENIED: "Tu cuenta no tiene acceso a esta secci\xF3n.",
       DATA_DOMAIN_FORBIDDEN: "Ese pedido no pertenece a tu cuenta.",
-      not_found: "No encontramos ese pedido.",
+      not_found: "No encontramos ese pedido en esta cuenta. Si compraste con otro correo, entra con esa cuenta.",
       rate_limited: "Demasiados intentos. Espera un minuto e intenta de nuevo.",
       offline: "Sin conexi\xF3n. Revisa tu internet e intenta de nuevo.",
       timeout: "El servidor tard\xF3 demasiado en responder. Intenta de nuevo.",
@@ -110921,7 +110958,7 @@ var es_MX_default = {
       fields: {
         rfc: {
           label: "RFC",
-          description: "Con homoclave, sin guiones ni espacios.",
+          description: "12 caracteres si es de empresa o 13 si es de persona f\xEDsica, con homoclave. Puedes escribirlo con espacios o guiones: los quitamos.",
           example: "XAXX010101000"
         },
         legalName: {
@@ -111029,6 +111066,13 @@ var es_MX_default = {
         server: "Algo fall\xF3 en la tienda.",
         invalid: "La respuesta no se entendi\xF3.",
         unknown: "No se pudo completar."
+      },
+      rfcReasons: {
+        EMPTY: "Escribe tu RFC.",
+        LENGTH: "El RFC tiene 12 caracteres si es de empresa o 13 si es de persona f\xEDsica, con su homoclave. Revisa que no falte ni sobre ninguno.",
+        CHARACTERS: "El RFC empieza con 3 letras (empresa) o 4 (persona f\xEDsica) y solo lleva letras, n\xFAmeros, \xD1 o &.",
+        DATE: "Revisa la fecha del RFC: despu\xE9s de las letras van 6 n\xFAmeros con a\xF1o, mes y d\xEDa (AAMMDD), por ejemplo 900215.",
+        HOMOCLAVE: "Revisa la homoclave: los \xFAltimos 3 caracteres del RFC son letras o n\xFAmeros."
       },
       dismiss: "Cerrar aviso",
       saving: "Guardando tus datos fiscales\u2026",
@@ -117702,6 +117746,7 @@ async function resolveOrderReview(tx, orderNumber, input2, actor, now) {
 
 // src/services/paymentPort.ts
 var REMOTE_EXPIRY_MARGIN_MS = 30 * 60 * 1e3;
+var NO_ANSWER_TYPE = "network_error";
 var SAFE_TOKEN = /^[a-z0-9_.-]{1,64}$/i;
 function sanitizeProcessorToken(value) {
   return typeof value === "string" && SAFE_TOKEN.test(value) ? value : null;
@@ -125670,12 +125715,12 @@ var SERVER_ERROR = 500;
 function processorRefused(answered, permission, serverError) {
   return answered && !permission && !serverError;
 }
-function classifyRefundProcessorFailure(detail) {
+function classifyRefundProcessorFailure(detail, timeoutOrNetwork) {
   const status2 = detail?.httpStatus ?? null;
-  const answered = status2 !== null;
-  const permission = answered && (PERMISSION_STATUSES.has(status2) || detail?.type === "authentication_error" || PERMISSION_CODES.has(detail?.code ?? ""));
-  if (permission) return "REFUND_PROCESSOR_PERMISSION_DENIED";
-  const serverError = answered && status2 >= SERVER_ERROR;
+  const answered = !timeoutOrNetwork && status2 !== null;
+  const permission = status2 !== null && PERMISSION_STATUSES.has(status2) || detail?.type === "authentication_error" || PERMISSION_CODES.has(detail?.code ?? "");
+  const serverError = status2 !== null && status2 >= SERVER_ERROR;
+  if (answered && permission) return "REFUND_PROCESSOR_PERMISSION_DENIED";
   return processorRefused(answered, permission, serverError) ? "REFUND_PROCESSOR_ERROR" : "REFUND_PROCESSOR_UNAVAILABLE";
 }
 
@@ -125931,7 +125976,10 @@ async function listReturns(db, filter, search = null) {
 function refundFailureOf(error63, step) {
   const detail = error63.detail;
   return {
-    code: classifyRefundProcessorFailure(detail),
+    code: classifyRefundProcessorFailure(
+      detail,
+      detail?.type === NO_ANSWER_TYPE
+    ),
     processorError: {
       httpStatus: detail?.httpStatus ?? null,
       type: detail?.type ?? null,
@@ -147237,18 +147285,26 @@ async function stripeCall(secrets, fetchImpl, path3, init) {
   }
   return answer.json();
 }
-var NO_ANSWER = {
-  httpStatus: null,
-  type: null,
-  code: null,
-  param: null
-};
+function noAnswer(error63) {
+  const name2 = error63 instanceof Error ? error63.name : "";
+  const timedOut = name2 === "TimeoutError" || name2 === "AbortError";
+  return {
+    httpStatus: null,
+    type: NO_ANSWER_TYPE,
+    code: timedOut ? "timeout" : "unreachable",
+    param: null
+  };
+}
 function unansweredAsProcessorError(fetchImpl) {
   const guarded = async (...args) => {
     try {
       return await fetchImpl(...args);
-    } catch {
-      throw new PaymentProcessorError("Stripe: no answer", null, NO_ANSWER);
+    } catch (error63) {
+      throw new PaymentProcessorError(
+        "Stripe: network or timeout",
+        null,
+        noAnswer(error63)
+      );
     }
   };
   return guarded;
@@ -148291,7 +148347,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "e560cbb213125f6a4cea3f542d261549cfa8cfd5" : void 0;
+var sha = true ? "1b9909816976fea97d4d16bdcd306cc6a9cfb451" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
