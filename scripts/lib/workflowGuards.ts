@@ -16,6 +16,7 @@
  * @module
  */
 import { parseDocument } from 'yaml';
+import { SSH_NETWORK_PATTERN, SSH_REFUSAL_PATTERN } from './sshConnectGate';
 
 /**
  * Parse errors of a workflow or Dependabot file, duplicate keys included: GitHub refuses such a
@@ -2005,9 +2006,14 @@ const SSH_MASTER_OPTIONS = [
   'StrictHostKeyChecking=yes',
 ];
 
-/** FC 108 (b): the master is opened with its exit code caught, then checked inside a condition. */
+/**
+ * FC 108 (b): the master is opened with its exit code caught, then checked inside a condition, and
+ * retried only on T1.1 N: the same refusal and network alternations as classifySshConnectError.
+ */
 const SSH_CONNECT_LINES = [
   'for attempt in 1 2 3; do',
+  `|| grep -qiE '${SSH_REFUSAL_PATTERN}' "$err" \\`,
+  `|| ! grep -qiE '${SSH_NETWORK_PATTERN}' "$err"; then`,
   'ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err" || code=$?',
   'if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then',
   'bun scripts/waitForApi.ts --ssh-exit "$code" --ssh-stderr-file "$err"',

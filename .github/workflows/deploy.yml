@@ -1180,7 +1180,7 @@ jobs:
       - name: 🔌 Open one SSH connection to Hostinger (≤ 3 attempts, FC 108 T1.1)
         # Runs 50192166720 and 50213199178: Hostinger's SSH timed out from GitHub's runners and the
         # job failed with no marker. The master is opened up to three times (waits of 15 and 30 s)
-        # only while it fails on the network; a host key or credential refusal stops at once. The
+        # only while it fails on the network (T1.1 N); a refusal or any other failure stops at once. The
         # step runs under bash -e, so every exit code is caught with `|| code=$?`.
         run: |
           err="$RUNNER_TEMP/ssh-connect.err"
@@ -1192,9 +1192,13 @@ jobs:
               exit 0
             fi
             if [ "$code" -eq 0 ]; then code=255; fi
-            if [ "$code" -ne 255 ] || grep -qiE 'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied|Authentication failed' "$err"; then
+            # T1.1 N, as classifySshConnectError: only exit 255 with a transport message and no
+            # refusal is retried; any other failure stops here with no marker (1038_AN).
+            if [ "$code" -ne 255 ] \
+              || grep -qiE 'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied|Authentication failed|FATAL A1' "$err" \
+              || ! grep -qiE 'timed out|Connection refused|Connection reset by peer|No route to host|Network is unreachable|Connection closed by remote host' "$err"; then
               cat "$err"
-              echo "FATAL: Hostinger refused the SSH connection (exit $code), not the network: no retry, no marker."
+              echo "FATAL: the SSH connection to Hostinger failed (exit $code) without a network cause: no retry, no marker."
               exit 1
             fi
             if [ "$attempt" -lt 3 ]; then

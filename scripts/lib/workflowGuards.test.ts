@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SSH_NETWORK_PATTERN, SSH_REFUSAL_PATTERN } from './sshConnectGate';
 import {
   apiReleaseDeployKeyViolations,
   catalogDataIsolationViolations,
@@ -2372,6 +2373,28 @@ describe('hostingerSshResilienceViolations (A08 r, FC 108)', () => {
       [
         'the SSH connection step must have: if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then',
         'the SSH connection step must never run ssh -M or -O check bare under bash -e',
+      ],
+    ],
+    [
+      'a loop that retries any 255 again (b, T1.1 N, 1038_AN)',
+      (w: string) =>
+        w.replace(
+          / {14}\|\| ! grep -qiE '[^']*' "\$err"; then/,
+          '              ; then'
+        ),
+      [
+        `the SSH connection step must have: || ! grep -qiE '${SSH_NETWORK_PATTERN}' "$err"; then`,
+      ],
+    ],
+    [
+      'a loop that forgets a refusal (b, T1.1 N)',
+      (w: string) =>
+        w.replace(
+          'Authentication failed|FATAL A1\' "$err" \\',
+          'Authentication failed\' "$err" \\'
+        ),
+      [
+        `the SSH connection step must have: || grep -qiE '${SSH_REFUSAL_PATTERN}' "$err" \\`,
       ],
     ],
     [

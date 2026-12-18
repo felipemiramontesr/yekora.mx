@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   classifySshConnectError,
   decideA1Probe,
+  SSH_NETWORK_PATTERN,
+  SSH_REFUSAL_PATTERN,
   decideSshConnectRetry,
   SSH_CONNECT_MAX_ATTEMPTS,
   SSH_CONNECT_WAITS_SECONDS,
@@ -143,5 +145,30 @@ describe('decideA1Probe (FC 108 T1.2, 16 rows)', () => {
 
   it.each(rows)('M=%s S=%s L=%s E=%s → %s', (m, s, l, e, code) => {
     expect(decideA1Probe(m, s, l, e)).toBe(code);
+  });
+});
+
+describe('the patterns deploy.yml greps (FC 108 T1.1 N, 1038_AN)', () => {
+  it('are the classifier itself: every network text matches, every refusal wins', () => {
+    const network = new RegExp(SSH_NETWORK_PATTERN, 'i');
+    const refusal = new RegExp(SSH_REFUSAL_PATTERN, 'i');
+    for (const text of [
+      'Connection timed out',
+      'Connection refused',
+      'Connection reset by peer',
+      'No route to host',
+      'Network is unreachable',
+      'Connection closed by remote host',
+    ]) {
+      expect(network.test(text)).toBe(true);
+      expect(classifySshConnectError(255, text)).not.toBeNull();
+    }
+    expect(
+      network.test('mux_client_request_session: read from master failed')
+    ).toBe(false);
+    expect(refusal.test('Host key verification failed.')).toBe(true);
+    expect(
+      classifySshConnectError(255, 'Permission denied. Connection timed out')
+    ).toBeNull();
   });
 });

@@ -28,16 +28,29 @@ export type SshConnectReason =
 /** ssh's own exit code: the connection itself failed, not the command it ran. */
 const SSH_CONNECTION_FAILED = 255;
 
-/** A refusal that no retry can fix: the host key, the credentials or the A1 guard itself. */
-const NOT_THE_NETWORK =
-  /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied|Authentication failed|FATAL A1/i;
+/**
+ * A refusal that no retry can fix: the host key, the credentials or the A1 guard itself. Kept as
+ * text so deploy.yml greps the very same alternation (A08 r holds it to this constant, 1038_AN).
+ */
+export const SSH_REFUSAL_PATTERN =
+  'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied|Authentication failed|FATAL A1';
 
 /** The connection never answered in time. */
-const TIMED_OUT = /timed out/i;
+const TIMEOUT_PATTERN = 'timed out';
 
 /** The connection was refused, reset or had no route. */
-const REFUSED =
-  /Connection refused|Connection reset by peer|No route to host|Network is unreachable|Connection closed by remote host/i;
+const REFUSED_PATTERN =
+  'Connection refused|Connection reset by peer|No route to host|Network is unreachable|Connection closed by remote host';
+
+/**
+ * Every transport message of T1.1 N, as the text deploy.yml greps before it retries; anything
+ * else ssh reports with 255 is not retried (1038_AN).
+ */
+export const SSH_NETWORK_PATTERN = `${TIMEOUT_PATTERN}|${REFUSED_PATTERN}`;
+
+const NOT_THE_NETWORK = new RegExp(SSH_REFUSAL_PATTERN, 'i');
+const TIMED_OUT = new RegExp(TIMEOUT_PATTERN, 'i');
+const REFUSED = new RegExp(REFUSED_PATTERN, 'i');
 
 /**
  * Says whether a failed ssh or rsync call failed on the network (T1.1 N), and how.
