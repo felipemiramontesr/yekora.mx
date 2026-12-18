@@ -103896,6 +103896,13 @@ var posReturnRequestSchema = returnRequestSchema.extend({
 
 // ../../lib/account/shippingAdminTypes.ts
 var ZONE_RATE_STRATEGY_ID = 2;
+var CHARGEABLE_WEIGHT_STRATEGY_ID = 4;
+var ADMINISTRABLE_STRATEGY_IDS = [
+  ZONE_RATE_STRATEGY_ID,
+  CHARGEABLE_WEIGHT_STRATEGY_ID
+];
+var MAX_WEIGHT_BRACKETS = 20;
+var MAX_WEIGHT_GRAMS = 1e6;
 var STATE_COUNT = 32;
 var MAX_CENTS = 1e7;
 var cents3 = external_exports.number().int().min(0).max(MAX_CENTS);
@@ -103903,9 +103910,7 @@ var shippingConfigRequestSchema = external_exports.strictObject({
   strategyId: external_exports.number().int().min(1).max(5),
   isFreeShippingActive: external_exports.boolean(),
   freeShippingThresholdMxnCents: cents3.nullable()
-}).refine(
-  (body) => body.isFreeShippingActive ? body.freeShippingThresholdMxnCents !== null && body.freeShippingThresholdMxnCents > 0 : body.freeShippingThresholdMxnCents === null
-);
+});
 var ruleSchema = external_exports.strictObject({
   zoneId: external_exports.number().int().min(1).max(STATE_COUNT),
   rateMxnCents: cents3
@@ -103914,6 +103919,14 @@ var shippingRulesRequestSchema = external_exports.strictObject({
   rules: external_exports.array(ruleSchema).length(STATE_COUNT).refine(
     (rules) => new Set(rules.map((rule) => rule.zoneId)).size === STATE_COUNT
   )
+});
+var weightRuleSchema = external_exports.strictObject({
+  minWeightGrams: external_exports.number().int().min(0).max(MAX_WEIGHT_GRAMS),
+  maxWeightGrams: external_exports.number().int().min(1).max(MAX_WEIGHT_GRAMS).nullable(),
+  rateMxnCents: cents3
+});
+var shippingWeightRulesRequestSchema = external_exports.strictObject({
+  rules: external_exports.array(weightRuleSchema).max(MAX_WEIGHT_BRACKETS * 5)
 });
 var shippingAdminViewSchema = external_exports.object({
   config: external_exports.object({
@@ -103927,7 +103940,7 @@ var shippingAdminViewSchema = external_exports.object({
       code: external_exports.string(),
       nameEs: external_exports.string(),
       nameEn: external_exports.string(),
-      /** Whether this console edits the rates of the strategy (only `ZONE_RATE`, FC 061 T1.2). */
+      /** Whether this console edits the rates of the strategy (`ZONE_RATE` and `CHARGEABLE_WEIGHT`). */
       administrable: external_exports.boolean()
     })
   ),
@@ -103948,8 +103961,37 @@ var shippingAdminViewSchema = external_exports.object({
     })
   ),
   /** The active `ZONE_RATE` rate of each state that has one. */
-  rules: external_exports.array(ruleSchema)
+  rules: external_exports.array(ruleSchema),
+  /** The active `CHARGEABLE_WEIGHT` brackets, from the lightest (FC 110). */
+  weightRules: external_exports.array(weightRuleSchema).optional()
 });
+function rangesHold(rules) {
+  const last = rules.length - 1;
+  return rules.every(
+    (rule, index) => rule.maxWeightGrams === null ? index === last : rule.maxWeightGrams > rule.minWeightGrams
+  );
+}
+function validateWeightBrackets(rules) {
+  if (rules.length < 1 || rules.length > MAX_WEIGHT_BRACKETS) {
+    return "WEIGHT_BRACKETS_COUNT_REJECT";
+  }
+  if (!rangesHold(rules)) return "WEIGHT_BRACKET_RANGE_REJECT";
+  if (rules[0].minWeightGrams !== 0) return "WEIGHT_BRACKETS_START_REJECT";
+  const contiguous = rules.every(
+    (rule, index) => index === 0 || rule.minWeightGrams === rules[index - 1].maxWeightGrams
+  );
+  return contiguous ? "WEIGHT_BRACKETS_ACCEPTED" : "WEIGHT_BRACKETS_CONTIGUITY_REJECT";
+}
+function isFreeShippingValid(body) {
+  const threshold = body.freeShippingThresholdMxnCents;
+  return body.isFreeShippingActive ? threshold !== null && threshold > 0 : threshold === null;
+}
+function decideStrategyActivation(knownAdminStrategy, freeShippingValid, hasActiveRules) {
+  if (!knownAdminStrategy) return "SHIPPING_STRATEGY_UNSUPPORTED";
+  if (!freeShippingValid) return "INVALID_REQUEST";
+  if (!hasActiveRules) return "SHIPPING_STRATEGY_UNAVAILABLE";
+  return "SHIPPING_CONFIG_ACCEPTED";
+}
 
 // src/lib/problem.ts
 var problemSchema = external_exports.object({
@@ -116601,6 +116643,22 @@ var ROUTE_CONTRACTS = [
       ...SIGNED_IN_REFUSALS
     }
   },
+  // FC 110 F0: the brackets of chargeable weight (CHARGEABLE_WEIGHT), validated by T1.1.
+  {
+    method: "PUT",
+    path: "/v1/admin/shipping/weight-rules",
+    summary: "Replaces the CHARGEABLE_WEIGHT brackets atomically, from 0 g and contiguous (audited)",
+    permission: "shipping:manage",
+    request: {
+      headers: mutationHeaders,
+      body: shippingWeightRulesRequestSchema
+    },
+    responses: {
+      200: shippingAdminViewSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
   // FC 029 F2: the catalog backoffice. Every write needs catalog:write and an Idempotency-Key.
   {
     method: "POST",
@@ -126912,6 +126970,7 @@ function registerStaffUserRoutes(app, deps) {
 }
 
 // src/services/shippingAdmin.ts
+var ADMINISTRABLE = new Set(ADMINISTRABLE_STRATEGY_IDS);
 async function readConfig(db) {
   const [row5] = await db.query(
     "SELECT active_strategy_id, is_free_shipping_active, free_shipping_threshold_mxn_cents FROM shipping_configs WHERE id = 1"
@@ -126934,8 +126993,21 @@ async function readRules(db) {
     rateMxnCents: Number(row5.rate_mxn_cents)
   }));
 }
+async function readWeightRules(db) {
+  const rows = await db.query(
+    `SELECT min_weight_grams, max_weight_grams, rate_mxn_cents
+     FROM shipping_rules WHERE strategy_id = ? AND is_active = 1
+     ORDER BY min_weight_grams ASC, id ASC`,
+    [CHARGEABLE_WEIGHT_STRATEGY_ID]
+  );
+  return rows.map((row5) => ({
+    minWeightGrams: Number(row5.min_weight_grams),
+    maxWeightGrams: row5.max_weight_grams === null ? null : Number(row5.max_weight_grams),
+    rateMxnCents: Number(row5.rate_mxn_cents)
+  }));
+}
 async function readShippingAdmin(db) {
-  const [config2, strategies, classes, zones, rules] = await Promise.all([
+  const [config2, strategies, classes, zones, rules, weightRules] = await Promise.all([
     readConfig(db),
     db.query(
       "SELECT id, code, name_es, name_en FROM shipping_strategies WHERE is_active = 1 ORDER BY id"
@@ -126946,7 +127018,8 @@ async function readShippingAdmin(db) {
     db.query(
       "SELECT id, code, name_es, name_en FROM shipping_zones WHERE is_active = 1 ORDER BY sort_order"
     ),
-    readRules(db)
+    readRules(db),
+    readWeightRules(db)
   ]);
   return {
     config: config2,
@@ -126955,7 +127028,7 @@ async function readShippingAdmin(db) {
       code: row5.code,
       nameEs: row5.name_es,
       nameEn: row5.name_en,
-      administrable: row5.id === ZONE_RATE_STRATEGY_ID
+      administrable: ADMINISTRABLE.has(row5.id)
     })),
     classes: classes.map((row5) => ({
       id: row5.id,
@@ -126969,17 +127042,27 @@ async function readShippingAdmin(db) {
       nameEs: row5.name_es,
       nameEn: row5.name_en
     })),
-    rules
+    rules,
+    weightRules
   };
 }
 async function updateShippingConfig(tx, body, actor) {
-  const usable = await tx.query(
-    `SELECT r.id FROM shipping_strategies s
-     JOIN shipping_rules r ON r.strategy_id = s.id AND r.is_active = 1
-     WHERE s.id = ? AND s.is_active = 1 LIMIT 1`,
-    [body.strategyId]
+  const [strategy, usable] = await Promise.all([
+    tx.query(
+      "SELECT id FROM shipping_strategies WHERE id = ? AND is_active = 1",
+      [body.strategyId]
+    ),
+    tx.query(
+      "SELECT id FROM shipping_rules WHERE strategy_id = ? AND is_active = 1 LIMIT 1",
+      [body.strategyId]
+    )
+  ]);
+  const decision = decideStrategyActivation(
+    strategy.length > 0 && ADMINISTRABLE.has(body.strategyId),
+    isFreeShippingValid(body),
+    usable.length > 0
   );
-  if (usable.length === 0) return "SHIPPING_STRATEGY_UNAVAILABLE";
+  if (decision !== "SHIPPING_CONFIG_ACCEPTED") return decision;
   const before = await readConfig(tx);
   await tx.query(
     `INSERT INTO shipping_configs (id, active_strategy_id, is_free_shipping_active, free_shipping_threshold_mxn_cents)
@@ -127037,11 +127120,58 @@ async function updateShippingRules(tx, body, actor) {
   });
   return view;
 }
+async function updateShippingWeightRules(tx, body, actor) {
+  const verdict = validateWeightBrackets(body.rules);
+  if (verdict !== "WEIGHT_BRACKETS_ACCEPTED") return verdict;
+  const before = await readWeightRules(tx);
+  await tx.query("DELETE FROM shipping_rules WHERE strategy_id = ?", [
+    CHARGEABLE_WEIGHT_STRATEGY_ID
+  ]);
+  await Promise.all(
+    body.rules.map(
+      (rule) => tx.query(
+        "INSERT INTO shipping_rules (strategy_id, min_weight_grams, max_weight_grams, rate_mxn_cents) VALUES (?, ?, ?, ?)",
+        [
+          CHARGEABLE_WEIGHT_STRATEGY_ID,
+          rule.minWeightGrams,
+          rule.maxWeightGrams,
+          rule.rateMxnCents
+        ]
+      )
+    )
+  );
+  const view = await readShippingAdmin(tx);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "SHIPPING_WEIGHT_RULES_UPDATED",
+    entityType: "shipping_rules",
+    entityId: String(CHARGEABLE_WEIGHT_STRATEGY_ID),
+    before,
+    after: view.weightRules,
+    ip: actor.ip
+  });
+  return view;
+}
 
 // src/routes/adminShipping.ts
 var REFUSALS7 = {
   SHIPPING_STRATEGY_UNAVAILABLE: [409, "The strategy has no active rates"],
-  SHIPPING_ZONE_UNKNOWN: [400, "Unknown state"]
+  SHIPPING_STRATEGY_UNSUPPORTED: [
+    409,
+    "The console does not administer that strategy"
+  ],
+  INVALID_REQUEST: [400, "Invalid request"],
+  SHIPPING_ZONE_UNKNOWN: [400, "Unknown state"],
+  WEIGHT_BRACKETS_COUNT_REJECT: [400, "From 1 to 20 weight brackets"],
+  WEIGHT_BRACKET_RANGE_REJECT: [
+    400,
+    "A bracket ends at or below its start, or is open before the last one"
+  ],
+  WEIGHT_BRACKETS_START_REJECT: [400, "The first bracket starts at 0 g"],
+  WEIGHT_BRACKETS_CONTIGUITY_REJECT: [
+    400,
+    "Each bracket starts where the one before ends"
+  ]
 };
 function answerOf3(outcome) {
   if (typeof outcome !== "string") return { status: 200, body: outcome };
@@ -127053,44 +127183,40 @@ function registerAdminShippingRoutes(app, deps) {
     "/v1/admin/shipping",
     async () => shippingAdminViewSchema.parse(await readShippingAdmin(deps.db))
   );
-  app.put("/v1/admin/shipping/config", async (request2, reply) => {
-    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
-    if (key.code !== "IDEMP_KEY_ACCEPTED") {
-      return refuse(reply, 400, "Idempotency-Key required", key.code);
-    }
-    const body = shippingConfigRequestSchema.safeParse(request2.body);
-    if (!body.success) {
-      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
-    }
-    return runOnce(
-      deps,
-      request2,
-      reply,
-      key.key,
-      async (tx, userId) => answerOf3(
-        await updateShippingConfig(tx, body.data, { userId, ip: request2.ip })
-      )
-    );
-  });
-  app.put("/v1/admin/shipping/rules", async (request2, reply) => {
-    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
-    if (key.code !== "IDEMP_KEY_ACCEPTED") {
-      return refuse(reply, 400, "Idempotency-Key required", key.code);
-    }
-    const body = shippingRulesRequestSchema.safeParse(request2.body);
-    if (!body.success) {
-      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
-    }
-    return runOnce(
-      deps,
-      request2,
-      reply,
-      key.key,
-      async (tx, userId) => answerOf3(
-        await updateShippingRules(tx, body.data, { userId, ip: request2.ip })
-      )
-    );
-  });
+  function write2(path3, schema2, update) {
+    app.put(path3, async (request2, reply) => {
+      const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+      if (key.code !== "IDEMP_KEY_ACCEPTED") {
+        return refuse(reply, 400, "Idempotency-Key required", key.code);
+      }
+      const body = schema2.safeParse(request2.body);
+      if (!body.success) {
+        return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
+      }
+      return runOnce(
+        deps,
+        request2,
+        reply,
+        key.key,
+        async (tx, userId) => answerOf3(await update(tx, body.data, { userId, ip: request2.ip }))
+      );
+    });
+  }
+  write2(
+    "/v1/admin/shipping/config",
+    shippingConfigRequestSchema,
+    updateShippingConfig
+  );
+  write2(
+    "/v1/admin/shipping/rules",
+    shippingRulesRequestSchema,
+    updateShippingRules
+  );
+  write2(
+    "/v1/admin/shipping/weight-rules",
+    shippingWeightRulesRequestSchema,
+    updateShippingWeightRules
+  );
 }
 
 // src/routes/adminInventory.ts
@@ -148347,7 +148473,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "1b9909816976fea97d4d16bdcd306cc6a9cfb451" : void 0;
+var sha = true ? "b2c17fff453319ffca14f85e692888ea06cf7f95" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
