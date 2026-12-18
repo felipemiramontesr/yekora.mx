@@ -648,6 +648,12 @@ const FETCH_SNAPSHOT = 'bun scripts/fetchCatalogSnapshot.ts --out';
 const PROBE_MARKER = 'bun scripts/waitForApi.ts --probe-exit "$code"';
 
 /**
+ * FC 107 F2: the step runs under `bash -e`; curl's exit code is caught with `|| code=$?`, or a
+ * failed curl ends the step before the fallback to the CDN and the marker.
+ */
+const PROBE_EXIT = `"$@") || code=$?`;
+
+/**
  * FC 104 F0 · FC 107 F2: the job of deploy.yml that reaches apiv1.yekora.mx and may leave a
  * marker; the site build and the deploy read GitHub instead.
  */
@@ -702,7 +708,7 @@ function boundedNetworkViolations(workflow: string): string[] {
   }
   const blocks = jobBlocks(workflow);
   const release = codeOf(blocks.get('api-release') ?? []);
-  for (const required of [WAIT_FOR_API, 'code=$?', PROBE_MARKER]) {
+  for (const required of [WAIT_FOR_API, PROBE_EXIT, PROBE_MARKER]) {
     if (!release.some((line) => line.includes(required))) {
       violations.push(`the api-release smoke must run: ${required}`);
     }

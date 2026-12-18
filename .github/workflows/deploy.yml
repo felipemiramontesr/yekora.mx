@@ -989,18 +989,21 @@ jobs:
           # (runs 42332989996 and 42406872614 failed here on a transient 503 and passed on re-run).
           # FC 104 T2.2: curl's own exit code goes to waitForApi.ts, which leaves the network marker
           # only for 7 (could not connect) and 28 (timed out), never for an unexpected status.
+          # FC 107 F2: the step runs under bash -e, so curl's failure is caught with `|| code=$?`;
+          # a bare assignment ended the step on exit 28 before the fallback and the marker (run
+          # 50192166720).
           probe() {
             local name=$1 expected=$2 body=$3 status=000 code=0
             shift 3
             for attempt in 1 2 3 4 5; do
-              status=$(curl --connect-timeout 5 --max-time 10 "${ORIGIN[@]}" -sS -o "$body" -w '%{http_code}' "$@")
-              code=$?
+              code=0
+              status=$(curl --connect-timeout 5 --max-time 10 "${ORIGIN[@]}" -sS -o "$body" -w '%{http_code}' "$@") || code=$?
               case "$code" in
                 7|28|35|51|60)
                   if [ "${#ORIGIN[@]}" -gt 0 ]; then
                     echo "[ORIGIN] FALLBACK_TO_CDN $name (exit $code)"
-                    status=$(curl --connect-timeout 5 --max-time 10 -sS -o "$body" -w '%{http_code}' "$@")
-                    code=$?
+                    code=0
+                    status=$(curl --connect-timeout 5 --max-time 10 -sS -o "$body" -w '%{http_code}' "$@") || code=$?
                   fi
                   ;;
               esac

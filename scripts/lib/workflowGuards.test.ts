@@ -1082,9 +1082,10 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       ],
     ],
     [
-      'a probe that no longer hands over curl exit code (FC 104 T2.2)',
-      (w: string) => w.replace(/^ +code=\$\?\n/gm, ''),
-      ['the api-release smoke must run: code=$?'],
+      'a probe whose failed curl ends the step under bash -e (FC 104 T2.2 · FC 107 F2)',
+      (w: string) =>
+        w.replaceAll('"$@") || code=$?', '"$@")\n              code=$?'),
+      ['the api-release smoke must run: "$@") || code=$?'],
     ],
     [
       'a probe that leaves no marker on a network failure (FC 104 T2.2)',
