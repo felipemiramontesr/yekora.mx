@@ -148,18 +148,20 @@ export type ShippingWeightRefusal =
   | 'WEIGHT_BRACKETS_CONTIGUITY_REJECT';
 
 /**
- * Whether each bracket is a range: `max` above `min`, and an open `max` only on the last one.
+ * Whether each bracket is a range at a rate: no negative rate or start, `max` above `min`, and an
+ * open `max` only on the last one.
  *
  * @param rules - The brackets.
  * @returns R of T1.1.
  */
 function rangesHold(rules: readonly WeightRule[]): boolean {
   const last = rules.length - 1;
-  return rules.every((rule, index) =>
-    rule.maxWeightGrams === null
+  return rules.every((rule, index) => {
+    if (rule.rateMxnCents < 0 || rule.minWeightGrams < 0) return false;
+    return rule.maxWeightGrams === null
       ? index === last
-      : rule.maxWeightGrams > rule.minWeightGrams
-  );
+      : rule.maxWeightGrams > rule.minWeightGrams;
+  });
 }
 
 /**
@@ -191,16 +193,16 @@ export function validateWeightBrackets(
 }
 
 /**
- * Whether free shipping holds (FC 110 T1.2 A): when on, a threshold above zero; when off, none.
+ * Whether free shipping holds (FC 110 T1.2 A): when on, a threshold above zero. When off, any
+ * threshold may stay saved for the next time it is turned on; the quote engine reads it only
+ * while free shipping is on.
  *
  * @param body - The configuration asked for.
- * @returns A of T1.2.
+ * @returns A of T1.2: `isFreeShippingActive ⇒ threshold > 0`.
  */
 export function isFreeShippingValid(body: ShippingConfigRequest): boolean {
   const threshold = body.freeShippingThresholdMxnCents;
-  return body.isFreeShippingActive
-    ? threshold !== null && threshold > 0
-    : threshold === null;
+  return !body.isFreeShippingActive || (threshold !== null && threshold > 0);
 }
 
 /** What a change of the active strategy comes to (FC 110 T1.2). */

@@ -85,6 +85,8 @@ describe('T1.1 · WeightBracketsValidGate(N, R, S, C)', () => {
       [bracket(0, 2000), bracket(2000, 1500)],
       'WEIGHT_BRACKET_RANGE_REJECT',
     ],
+    ['a negative rate', [bracket(0, 2000, -1)], 'WEIGHT_BRACKET_RANGE_REJECT'],
+    ['a negative start', [bracket(-1, 2000)], 'WEIGHT_BRACKET_RANGE_REJECT'],
     [
       'a first bracket from 1 kg',
       [bracket(1000, 2000)],
@@ -142,7 +144,8 @@ describe('T1.2 · StrategyActivationGate(K, A, H)', () => {
     [true, 0, false],
     [true, null, false],
     [false, null, true],
-    [false, 50000, false],
+    [false, 50000, true],
+    [false, 0, true],
   ])(
     'free shipping on=%s with threshold %s holds: %s',
     (isFreeShippingActive, freeShippingThresholdMxnCents, valid) => {

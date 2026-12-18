@@ -459,6 +459,19 @@ describe('PUT /v1/admin/shipping/config (FC 061 T1.1, T2.3)', () => {
     expect(store.config?.is_free_shipping_active).toBe(0);
   });
 
+  it('turns free shipping off keeping its threshold (FC 110 T1.2 A: only «on ⇒ threshold > 0»)', async () => {
+    const response = await write('config', {
+      ...CONFIG,
+      isFreeShippingActive: false,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(store.config).toEqual({
+      active_strategy_id: 2,
+      is_free_shipping_active: 0,
+      free_shipping_threshold_mxn_cents: 150000,
+    });
+  });
+
   it('runs once per key: a replay answers the same and writes one entry', async () => {
     const first = await write('config', CONFIG);
     const replay = await write('config', CONFIG);
@@ -487,7 +500,6 @@ describe('PUT /v1/admin/shipping/config (FC 061 T1.1, T2.3)', () => {
       { ...CONFIG, strategyId: 0 },
       { ...CONFIG, freeShippingThresholdMxnCents: null },
       { ...CONFIG, freeShippingThresholdMxnCents: 0 },
-      { ...CONFIG, isFreeShippingActive: false },
       { ...CONFIG, freeShippingThresholdMxnCents: -5 },
       { ...CONFIG, extra: true },
     ];
