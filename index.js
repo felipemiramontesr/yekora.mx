@@ -103967,9 +103967,10 @@ var shippingAdminViewSchema = external_exports.object({
 });
 function rangesHold(rules) {
   const last = rules.length - 1;
-  return rules.every(
-    (rule, index) => rule.maxWeightGrams === null ? index === last : rule.maxWeightGrams > rule.minWeightGrams
-  );
+  return rules.every((rule, index) => {
+    if (rule.rateMxnCents < 0 || rule.minWeightGrams < 0) return false;
+    return rule.maxWeightGrams === null ? index === last : rule.maxWeightGrams > rule.minWeightGrams;
+  });
 }
 function validateWeightBrackets(rules) {
   if (rules.length < 1 || rules.length > MAX_WEIGHT_BRACKETS) {
@@ -103984,7 +103985,7 @@ function validateWeightBrackets(rules) {
 }
 function isFreeShippingValid(body) {
   const threshold = body.freeShippingThresholdMxnCents;
-  return body.isFreeShippingActive ? threshold !== null && threshold > 0 : threshold === null;
+  return !body.isFreeShippingActive || threshold !== null && threshold > 0;
 }
 function decideStrategyActivation(knownAdminStrategy, freeShippingValid, hasActiveRules) {
   if (!knownAdminStrategy) return "SHIPPING_STRATEGY_UNSUPPORTED";
@@ -148473,7 +148474,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b2c17fff453319ffca14f85e692888ea06cf7f95" : void 0;
+var sha = true ? "0ec725618e3f328624f6973dec657777ddbf4888" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
