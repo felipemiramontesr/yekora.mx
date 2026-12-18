@@ -654,10 +654,16 @@ const PROBE_MARKER = 'bun scripts/waitForApi.ts --probe-exit "$code"';
 const PROBE_EXIT = `"$@") || code=$?`;
 
 /**
- * FC 104 F0 · FC 107 F2: the job of deploy.yml that reaches apiv1.yekora.mx and may leave a
- * marker; the site build and the deploy read GitHub instead.
+ * FC 104 F0 · FC 107 F2: the job of deploy.yml that reaches apiv1.yekora.mx, and the only one that
+ * takes the origin road; the site build and the deploy read GitHub instead.
  */
-const MARKER_JOBS = ['api-release'];
+const ORIGIN_JOBS = ['api-release'];
+
+/**
+ * FC 104 F0 · FC 108 T2.2: the jobs of deploy.yml that may leave a network marker: api-release on
+ * the road to apiv1.yekora.mx, hostinger-deployment on its SSH connection to Hostinger.
+ */
+const MARKER_JOBS = ['api-release', 'hostinger-deployment'];
 
 /**
  * FC 104 F0: the job uploads its network marker on failure only, named after its run attempt,
@@ -1550,7 +1556,7 @@ export function originSecretViolations(
     const uses = codeOf(block).filter((line) =>
       line.includes('secrets.APIV1_ORIGIN_IP')
     );
-    if (uses.length > 0 && !MARKER_JOBS.includes(job)) {
+    if (uses.length > 0 && !ORIGIN_JOBS.includes(job)) {
       violations.push(`the ${job} job must not receive APIV1_ORIGIN_IP`);
     }
     if (uses.some((line) => line.trim() !== secretLine)) {
@@ -1559,7 +1565,7 @@ export function originSecretViolations(
       );
     }
   }
-  for (const job of MARKER_JOBS) {
+  for (const job of ORIGIN_JOBS) {
     const block = codeOf(jobBlocks(deploy).get(job) ?? []);
     if (!block.some((line) => line.trim() === secretLine)) {
       violations.push(
@@ -1985,6 +1991,116 @@ export function catalogDataIsolationViolations(
         `api-release must keep its external smoke (C3): ${required}`
       );
     }
+  }
+  return violations;
+}
+
+/** FC 108 (a): the options that put every SSH call of the deploy on one master connection. */
+const SSH_MASTER_OPTIONS = [
+  'ControlMaster=auto',
+  'ControlPath=$HOME/.ssh/yekora_ctrl',
+  'ControlPersist=120',
+  'ServerAliveInterval=15',
+  'ServerAliveCountMax=4',
+  'StrictHostKeyChecking=yes',
+];
+
+/** FC 108 (b): the master is opened with its exit code caught, then checked inside a condition. */
+const SSH_CONNECT_LINES = [
+  'for attempt in 1 2 3; do',
+  'ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err" || code=$?',
+  'if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then',
+  'bun scripts/waitForApi.ts --ssh-exit "$code" --ssh-stderr-file "$err"',
+];
+
+/** FC 108 (c): every A1 check runs over the live master, its exit code caught, failing closed. */
+const A1_CLOSED_LINES = [
+  'master_alive() { ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; }',
+  'bun scripts/waitForApi.ts --ssh-exit "$1" --ssh-stderr-file "$err"',
+  `$SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>"$err" || code=$?`,
+  'if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "ls ~"; fi',
+  'rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:./" > /dev/null 2>"$err" || code=$?',
+  'LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>"$err") || code=$?',
+];
+
+/** FC 108 (d): the master is closed and the key, the socket and the stderr removed, always. */
+const SSH_CLEANUP_LINES = [
+  'ssh -S "$HOME/.ssh/yekora_ctrl" -O exit "$SSH_USERNAME@$SSH_HOST" 2>/dev/null || true',
+  'rm -f ~/.ssh/yekora_deploy ~/.ssh/yekora_ctrl "$RUNNER_TEMP/ssh-connect.err"',
+];
+
+/** The steps of the deploy that hold the SSH road, by their `- name:` lines. */
+const SSH_STEPS = {
+  connect:
+    '- name: 🔌 Open one SSH connection to Hostinger (≤ 3 attempts, FC 108 T1.1)',
+  probe: '- name: 🛡️ A1 probe — the key only reaches yekora.mx/public_html',
+  rsync: '- name: 🚀 Deploy out/ to public_html via rsync',
+  cleanup:
+    '- name: Close the SSH connection and remove the key from the runner',
+};
+
+/** The lines of `required` that no line of `step` contains, as violations of `what`. */
+function missingLines(
+  step: readonly string[],
+  required: readonly string[],
+  what: string
+): string[] {
+  return required
+    .filter((line) => !step.some((code) => code.includes(line)))
+    .map((line) => `${what} must have: ${line}`);
+}
+
+/**
+ * FC 108 (A08 r): the deploy reaches Hostinger over one SSH master connection (a), opened at most
+ * three times with every exit code caught under `bash -e` and the marker left only for a network
+ * failure before the rsync (b); the A1 probe runs over that live master, catches every exit code,
+ * tells a refused `ls ~` from a dropped one and never swallows a failed escape listing with
+ * `|| true` (c); and a step that always runs closes the master and removes the key (d). The
+ * connection comes before the probe, the probe before the rsync. Rule q) of FC 107 stays apart.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function hostingerSshResilienceViolations(deploy: string): string[] {
+  const block = codeOf(jobBlocks(deploy).get('hostinger-deployment') ?? []).map(
+    (line) => line.trim()
+  );
+  const violations = SSH_MASTER_OPTIONS.filter(
+    (option) => !block.some((line) => line.includes(option))
+  ).map((option) => `hostinger-deployment must open SSH with ${option}`);
+  const connect = stepOf(block, SSH_STEPS.connect);
+  const probe = stepOf(block, SSH_STEPS.probe);
+  const cleanup = stepOf(block, SSH_STEPS.cleanup);
+  violations.push(
+    ...missingLines(connect, SSH_CONNECT_LINES, 'the SSH connection step'),
+    ...missingLines(probe, A1_CLOSED_LINES, 'the A1 probe'),
+    ...missingLines(cleanup, SSH_CLEANUP_LINES, 'the SSH cleanup')
+  );
+  const bare = connect.filter(
+    (line) =>
+      (/^ssh -M\b/.test(line) && !line.endsWith('|| code=$?')) ||
+      /^ssh -S .* -O check/.test(line)
+  );
+  if (bare.length > 0) {
+    violations.push(
+      'the SSH connection step must never run ssh -M or -O check bare under bash -e'
+    );
+  }
+  if (probe.some((line) => line.includes('|| true'))) {
+    violations.push(
+      'the A1 probe must never swallow a failed check with || true'
+    );
+  }
+  if (!cleanup.includes('if: always()')) {
+    violations.push('the SSH cleanup must run always (if: always())');
+  }
+  const order = [SSH_STEPS.connect, SSH_STEPS.probe, SSH_STEPS.rsync].map(
+    (name) => block.indexOf(name)
+  );
+  if (order.includes(-1) || order[0] > order[1] || order[1] > order[2]) {
+    violations.push(
+      'hostinger-deployment must open the SSH connection, then run the A1 probe, then the rsync'
+    );
   }
   return violations;
 }

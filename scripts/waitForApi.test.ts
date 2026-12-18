@@ -1,8 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   argsOf,
   diagnoseNetwork,
+  readStderrBlock,
   reasonOfCurlExit,
+  reasonOfSshExit,
   waitForApi,
   type WaitDeps,
 } from './waitForApi';
@@ -167,6 +172,60 @@ describe('reasonOfCurlExit (FC 104 T2.2)', () => {
   });
 });
 
+describe('reasonOfSshExit (FC 108 T1.1 · T2.2)', () => {
+  const DEPLOY = 'hostinger-deployment';
+  const TIMEOUT = 'ssh: connect to host *** port ***: Connection timed out';
+
+  it.each([
+    ['255', TIMEOUT, 'HOSTINGER_SSH_TIMEOUT'],
+    [
+      '255',
+      'ssh: connect to host x port 22: Connection refused',
+      'HOSTINGER_SSH_REFUSED',
+    ],
+  ])('ssh exit %s with %j leaves %s in the deploy', (code, stderr, reason) => {
+    expect(reasonOfSshExit(code, stderr, DEPLOY)).toBe(reason);
+  });
+
+  it.each([
+    ['an unreadable stderr', '255', null, DEPLOY],
+    ['a host key refusal', '255', 'Host key verification failed.', DEPLOY],
+    ['a credential refusal', '255', 'Permission denied (publickey).', DEPLOY],
+    ['a FATAL A1', '255', 'FATAL A1: the deploy key opens a shell', DEPLOY],
+    ['an rsync that failed with its own code', '12', TIMEOUT, DEPLOY],
+    ['another job', '255', TIMEOUT, 'api-release'],
+    ['a local run', '255', TIMEOUT, undefined],
+  ])('leaves no marker for %s', (_case, code, stderr, job) => {
+    expect(reasonOfSshExit(code, stderr, job)).toBeNull();
+  });
+});
+
+describe('readStderrBlock (FC 108 T2.2)', () => {
+  it('reads the file, bounded to its first 16 KiB', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fc108-'));
+    try {
+      const small = join(dir, 'ssh-connect.err');
+      writeFileSync(small, 'Connection timed out\n');
+      expect(readStderrBlock(small)).toBe('Connection timed out\n');
+      const big = join(dir, 'big.err');
+      writeFileSync(big, 'x'.repeat(40_000));
+      expect(readStderrBlock(big)).toHaveLength(16_384);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when the file does not exist or is a folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fc108-'));
+    try {
+      expect(readStderrBlock(join(dir, 'missing.err'))).toBeNull();
+      expect(readStderrBlock(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('argsOf', () => {
   it('reads a wait', () => {
     expect(
@@ -188,6 +247,22 @@ describe('argsOf', () => {
       mode: 'probe-exit',
       exitCode: '28',
     });
+  });
+
+  it('reads the exit code and stderr of an SSH connection (FC 108 T2.2)', () => {
+    expect(
+      argsOf([
+        '--ssh-exit',
+        '255',
+        '--ssh-stderr-file',
+        '/runner/tmp/ssh-connect.err',
+      ])
+    ).toEqual({
+      mode: 'ssh-exit',
+      exitCode: '255',
+      stderrFile: '/runner/tmp/ssh-connect.err',
+    });
+    expect(argsOf(['--ssh-exit', '255'])).toBeNull();
   });
 
   it('reads a wait on the commit status (FC 107 T1.4)', () => {

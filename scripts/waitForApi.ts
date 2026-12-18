@@ -20,6 +20,10 @@
  *   (FC 107 F2, T1.4): waits for the commit status `yekora/api-release` the App sets once
  *   Hostinger serves the commit, read from api.github.com with GITHUB_TOKEN; it never reaches
  *   apiv1.yekora.mx and never leaves the marker (scripts/lib/apiStatusPoll.ts).
+ * - `bun scripts/waitForApi.ts --ssh-exit <code> --ssh-stderr-file <path>` (FC 108 T2.2):
+ *   hostinger-deployment hands over the exit code and the stderr of the SSH connection it could
+ *   not open before the rsync; only a transient network failure (scripts/lib/sshConnectGate.ts)
+ *   inside that job leaves the marker. An unreadable stderr leaves none.
  *
  * FC 104 F1 (T1.3): every request to apiv1.yekora.mx takes the origin road when the
  * `APIV1_ORIGIN_IP` secret allows it, and the CDN when it does not or the origin fails.
@@ -34,9 +38,14 @@ import {
   writeNetFailure,
   type NetFailureReason,
 } from './lib/apiHealthPoll';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { isRepository } from '../apps/api/src/services/githubApp';
 import { waitForReleaseStatus } from './lib/apiStatusPoll';
 import { isValidPublicOriginIp, originFetch } from './lib/originFetch';
+import {
+  classifySshConnectError,
+  decideSshConnectRetry,
+} from './lib/sshConnectGate';
 
 /** One request to `/health` must never hold the job: ten seconds, as the curl it replaces. */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -195,6 +204,53 @@ export function reasonOfCurlExit(exitCode: string): NetFailureReason | null {
   return null;
 }
 
+/** The job whose SSH connection to Hostinger may leave the marker (FC 108 T2.2). */
+const SSH_MARKER_JOB = 'hostinger-deployment';
+
+/**
+ * The network marker an SSH connection that could not be opened leaves (FC 108 T1.1 · T2.2).
+ * The workflow calls it once its attempts ran out before the rsync, so only N decides: B holds and
+ * A is spent, and T1.1 must answer `SSH_NETWORK_EXHAUSTED_MARK`.
+ *
+ * @param exitCode - The exit code of ssh or rsync, as text.
+ * @param stderr - What the call printed, or `null` when it could not be read (fails closed).
+ * @param job - `GITHUB_JOB`; only hostinger-deployment leaves an SSH marker.
+ * @returns The reason, or `null` when no marker may be left.
+ */
+export function reasonOfSshExit(
+  exitCode: string,
+  stderr: string | null,
+  job: string | undefined
+): NetFailureReason | null {
+  if (stderr === null || job !== SSH_MARKER_JOB) return null;
+  const reason = classifySshConnectError(exitCode, stderr);
+  const verdict = decideSshConnectRetry(reason !== null, true, false);
+  return verdict === 'SSH_NETWORK_EXHAUSTED_MARK' ? reason : null;
+}
+
+/** The most of ssh's stderr that is read: its last words fit many times over. */
+const STDERR_LIMIT_BYTES = 16_384;
+
+/**
+ * Reads the first block of a stderr file, bounded so a runaway log cannot hold the job.
+ *
+ * @param path - The file ssh's stderr went to.
+ * @returns Its text, or `null` when it does not exist or cannot be read.
+ */
+export function readStderrBlock(path: string): string | null {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, 'r');
+    const buffer = Buffer.alloc(STDERR_LIMIT_BYTES);
+    const read = readSync(fd, buffer, 0, STDERR_LIMIT_BYTES, 0);
+    return buffer.subarray(0, read).toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** The arguments of one run of the script. */
 export type WaitArgs =
   | { mode: 'wait'; apiUrl: string; expectedSha: string; budgetMs: number }
@@ -205,6 +261,7 @@ export type WaitArgs =
       budgetMs: number;
     }
   | { mode: 'probe-exit'; exitCode: string }
+  | { mode: 'ssh-exit'; exitCode: string; stderrFile: string }
   | { mode: 'origin-valid' }
   | null;
 
@@ -222,6 +279,13 @@ export function argsOf(argv: readonly string[]): WaitArgs {
   if (argv.includes('--origin-valid')) return { mode: 'origin-valid' };
   const exitCode = value('--probe-exit');
   if (exitCode !== undefined) return { mode: 'probe-exit', exitCode };
+  const sshExit = value('--ssh-exit');
+  if (sshExit !== undefined) {
+    const stderrFile = value('--ssh-stderr-file');
+    return stderrFile
+      ? { mode: 'ssh-exit', exitCode: sshExit, stderrFile }
+      : null;
+  }
   const expectedSha = value('--sha');
   const seconds = Number(value('--max-seconds'));
   if (!expectedSha || !Number.isInteger(seconds) || seconds <= 0) return null;
@@ -291,7 +355,7 @@ if (import.meta.main) {
   const args = argsOf(process.argv.slice(2));
   if (args === null) {
     console.error(
-      'Usage: bun scripts/waitForApi.ts --url <origin> --sha <sha> --max-seconds <n> | --github-status --repo <owner/name> --sha <sha> --max-seconds <n> | --probe-exit <code>'
+      'Usage: bun scripts/waitForApi.ts --url <origin> --sha <sha> --max-seconds <n> | --github-status --repo <owner/name> --sha <sha> --max-seconds <n> | --probe-exit <code> | --ssh-exit <code> --ssh-stderr-file <path>'
     );
     process.exit(1);
   }
@@ -319,6 +383,20 @@ if (import.meta.main) {
       marker
         ? `[WAIT_API] curl exit ${args.exitCode}: network marker written: ${marker}`
         : `[WAIT_API] curl exit ${args.exitCode}: not a network failure, no marker`
+    );
+    process.exit(0);
+  }
+  if (args.mode === 'ssh-exit') {
+    const reason = reasonOfSshExit(
+      args.exitCode,
+      readStderrBlock(args.stderrFile),
+      process.env.GITHUB_JOB
+    );
+    const marker = reason ? mark(reason) : null;
+    console.log(
+      marker
+        ? `[SSH_CONNECT] ssh exit ${args.exitCode}: ${reason}, network marker written: ${marker}`
+        : `[SSH_CONNECT] ssh exit ${args.exitCode}: not a network failure before the transfer, no marker`
     );
     process.exit(0);
   }

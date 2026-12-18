@@ -42,6 +42,10 @@
  *      only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read), the site
  *      build and the deploy never reach apiv1.yekora.mx, the API never names the required check,
  *      and api-release keeps its external smoke (C3).
+ *   r) FC 108: hostinger-deployment reaches Hostinger over one SSH master connection, opened at
+ *      most three times with every exit code caught under bash -e and the marker left only for a
+ *      network failure before the rsync; the A1 probe runs over the live master and fails closed;
+ *      a step that always runs closes the master and removes the key.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -50,6 +54,7 @@ import { join } from 'node:path';
 import {
   apiReleaseDeployKeyViolations,
   catalogDataIsolationViolations,
+  hostingerSshResilienceViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -321,6 +326,12 @@ if (existsSync(deployPath)) {
   )) {
     failures.push(`q) ${violation}`);
   }
+  // FC 108 (A08 r): one SSH master to Hostinger, a bounded retry and an A1 probe that fails closed.
+  for (const violation of hostingerSshResilienceViolations(
+    readFileSync(deployPath, 'utf8')
+  )) {
+    failures.push(`r) ${violation}`);
+  }
 }
 
 const accountApp = 'components/account/AccountApp.tsx';
@@ -338,5 +349,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish and catalog-data read only with its provenance.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish, catalog-data read only with its provenance and one SSH road to Hostinger that retries only the network and proves A1 over a live connection.'
 );

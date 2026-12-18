@@ -67,11 +67,23 @@ describe('FC 104 T1.1 N · the network marker', () => {
     ['a job that does not reach apiv1', { ...RUN, GITHUB_JOB: 'e2e-build' }],
     // FC 107 F2: the site build reads catalog-data from GitHub, never apiv1.yekora.mx.
     ['the site build', { ...RUN, GITHUB_JOB: 'site-build' }],
-    ['the deploy', { ...RUN, GITHUB_JOB: 'hostinger-deployment' }],
     ['a local run', {}],
     ['an attempt that is not a number', { ...RUN, GITHUB_RUN_ATTEMPT: 'x' }],
   ])('leaves no marker for %s', (_case, env) => {
     expect(netFailureOf('APIV1_CONNECT_TIMEOUT', env)).toBeNull();
+  });
+
+  it('ties the SSH marker to the deploy job (FC 108 T2.2)', () => {
+    const env = { ...RUN, GITHUB_JOB: 'hostinger-deployment' };
+    expect(netFailureOf('HOSTINGER_SSH_TIMEOUT', env)).toEqual({
+      reason: 'HOSTINGER_SSH_TIMEOUT',
+      job: 'hostinger-deployment',
+      runId: 49189575777,
+      runAttempt: 1,
+    });
+    expect(netFailureOf('HOSTINGER_SSH_REFUSED', env)?.reason).toBe(
+      'HOSTINGER_SSH_REFUSED'
+    );
   });
 
   it('refuses a marker with any other reason or an extra field', () => {
@@ -100,7 +112,7 @@ describe('FC 104 T1.1 N · the network marker', () => {
     });
   });
 
-  it('writes nothing outside a real run of api-release', () => {
+  it('writes nothing outside a real run of a network job', () => {
     const write = vi.fn();
     expect(writeNetFailure('APIV1_CONNECT_TIMEOUT', RUN, write)).toBeNull();
     expect(

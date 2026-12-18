@@ -1,6 +1,6 @@
 /**
  * Whether a failed deploy run is re-run on another runner (FC 104 F1 · T1.1). Only a run on main
- * that failed on the network to apiv1.yekora.mx qualifies, at most twice, and only while it is
+ * that failed on the network (to apiv1.yekora.mx, or FC 108 the SSH road to Hostinger) qualifies, at most twice, and only while it is
  * still the newest: re-running an old run after a newer one published would bring production
  * back to the old commit.
  *
@@ -12,13 +12,18 @@ import { NETWORK_JOBS } from './apiHealthPoll';
 export const DEPLOY_WORKFLOW_NAME = '🚀 Yekora Deployment';
 
 /**
- * The job of deploy.yml that reaches apiv1.yekora.mx (FC 107 F2: only api-release): its `name:`
- * as the GitHub API reports it (emoji included), and its id, which names its network marker.
+ * The jobs of deploy.yml that may fail on the network: api-release, which reaches apiv1.yekora.mx
+ * (FC 107 F2), and hostinger-deployment, whose SSH connection to Hostinger may time out before the
+ * rsync (FC 108 T2.2). Each by its `name:` as the GitHub API reports it (emoji included), and its
+ * id, which names its network marker; a failed job without its own marker is never re-run.
  */
 export const RETRYABLE_JOBS: ReadonlyMap<
   string,
   (typeof NETWORK_JOBS)[number]
-> = new Map([['📦 API release (apiv1.yekora.mx)', 'api-release']]);
+> = new Map([
+  ['📦 API release (apiv1.yekora.mx)', 'api-release'],
+  ['🚀 Deployment to Hostinger', 'hostinger-deployment'],
+]);
 
 /** The last attempt that may still be re-run: 2 re-runs, 3 attempts in all. */
 export const MAX_RETRIED_ATTEMPT = 2;

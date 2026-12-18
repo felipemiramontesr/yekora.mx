@@ -64,9 +64,9 @@ describe('FC 104 T1.1 · DeployNetworkRetryGate(M, A, S, J, N)', () => {
 describe('FC 104 F1 · what the gate re-runs', () => {
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
 
-  it('re-runs only api-release, the one job that reaches apiv1, by its exact name in deploy.yml (FC 107 F2)', () => {
+  it('re-runs only api-release and hostinger-deployment, by their exact names in deploy.yml (FC 107 F2, FC 108 T2.2)', () => {
     expect([...RETRYABLE_JOBS.values()]).toEqual([...NETWORK_JOBS]);
-    expect([...NETWORK_JOBS]).toEqual(['api-release']);
+    expect([...NETWORK_JOBS]).toEqual(['api-release', 'hostinger-deployment']);
     for (const name of RETRYABLE_JOBS.keys()) {
       expect(deploy).toMatch(
         new RegExp(`^ {4}name: ${name.replace(/[()]/g, '\\$&')}\\r?$`, 'm')

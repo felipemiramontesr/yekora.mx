@@ -1160,7 +1160,9 @@ jobs:
 
       - name: 🔑 Setup SSH key and pinned host key
         # known_hosts comes only from the secret, never from scanning the host. A host key that does
-        # not match aborts every connection below (StrictHostKeyChecking=yes).
+        # not match aborts every connection below (StrictHostKeyChecking=yes). FC 108 (a): every
+        # connection rides one ControlMaster (one TCP + SSH handshake instead of five), with
+        # keepalives so a silent drop during the rsync ends in 60 s.
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
@@ -1170,27 +1172,88 @@ jobs:
           chmod 600 ~/.ssh/yekora_deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
-          echo "SSH_CMD=ssh -p $SSH_PORT -i $HOME/.ssh/yekora_deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30" >> "$GITHUB_ENV"
+          SSH_OPTS="-p $SSH_PORT -i $HOME/.ssh/yekora_deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o ControlPath=$HOME/.ssh/yekora_ctrl -o ControlPersist=120"
+          echo "SSH_CTRL=$HOME/.ssh/yekora_ctrl" >> "$GITHUB_ENV"
+          echo "SSH_OPTS=$SSH_OPTS" >> "$GITHUB_ENV"
+          echo "SSH_CMD=ssh $SSH_OPTS" >> "$GITHUB_ENV"
+
+      - name: 🔌 Open one SSH connection to Hostinger (≤ 3 attempts, FC 108 T1.1)
+        # Runs 50192166720 and 50213199178: Hostinger's SSH timed out from GitHub's runners and the
+        # job failed with no marker. The master is opened up to three times (waits of 15 and 30 s)
+        # only while it fails on the network; a host key or credential refusal stops at once. The
+        # step runs under bash -e, so every exit code is caught with `|| code=$?`.
+        run: |
+          err="$RUNNER_TEMP/ssh-connect.err"
+          for attempt in 1 2 3; do
+            code=0
+            ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err" || code=$?
+            if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then
+              echo "[SSH_CONNECT] one master connection to Hostinger open on attempt $attempt."
+              exit 0
+            fi
+            if [ "$code" -eq 0 ]; then code=255; fi
+            if [ "$code" -ne 255 ] || grep -qiE 'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied|Authentication failed' "$err"; then
+              cat "$err"
+              echo "FATAL: Hostinger refused the SSH connection (exit $code), not the network: no retry, no marker."
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              wait=15
+              if [ "$attempt" -eq 2 ]; then wait=30; fi
+              echo "[SSH_CONNECT_RETRY] attempt $attempt: exit $code ($(tail -n 1 "$err")); next in $wait s"
+              sleep "$wait"
+            fi
+          done
+          cat "$err"
+          bun scripts/waitForApi.ts --ssh-exit "$code" --ssh-stderr-file "$err"
+          echo "FATAL: no SSH connection to Hostinger after 3 attempts; the site was not touched."
+          exit 1
 
       - name: 🛡️ A1 probe — the key only reaches yekora.mx/public_html
         # The account is shared with Archon (production). The key must be confined by rrsync
-        # to domains/yekora.mx/public_html: no shell, and no way above that folder.
+        # to domains/yekora.mx/public_html: no shell, and no way above that folder. FC 108 (c, T1.2):
+        # every check runs over the live master and fails closed; a check that never reached
+        # Hostinger (exit 255 or the master gone) proves nothing and is a network failure.
         run: |
-          if $SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>&1; then
+          err="$RUNNER_TEMP/ssh-connect.err"
+          master_alive() { ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; }
+          network_drop() {
+            cat "$err"
+            echo "A1_MASTER_LOST: the connection to Hostinger dropped during $2 (exit $1); confinement not proved."
+            bun scripts/waitForApi.ts --ssh-exit "$1" --ssh-stderr-file "$err"
+            exit 1
+          }
+          if ! master_alive; then
+            echo "A1_MASTER_NOT_ESTABLISHED: no live master connection; confinement not proved."
+            exit 1
+          fi
+          code=0
+          $SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>"$err" || code=$?
+          if [ "$code" -eq 0 ]; then
             echo "FATAL A1: the deploy key opens a shell on the account. Restrict it with rrsync."
             exit 1
           fi
-          rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:./" > /dev/null
+          if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "ls ~"; fi
+          code=0
+          rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:./" > /dev/null 2>"$err" || code=$?
+          if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "the listing of ./"; fi
+          if [ "$code" -ne 0 ]; then
+            cat "$err"
+            echo "FATAL A1: rsync cannot list its own folder (exit $code)."
+            exit 1
+          fi
           # rrsync either refuses these paths or maps them back inside public_html; seeing
           # public_html, domains or home in the listing means the key escaped.
           for outside in '../' '/'; do
-            LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>/dev/null || true)
+            code=0
+            LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>"$err") || code=$?
+            if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "the listing of $outside"; fi
             if printf '%s\n' "$LISTING" | grep -qE '[[:space:]](public_html|domains|home)/?$'; then
               echo "FATAL A1: the deploy key can list '$outside' above public_html. Restrict it with rrsync."
               exit 1
             fi
           done
-          echo "[OK] A1 key confined: no shell, rsync only inside its folder."
+          echo "[OK] A1 key confined over a live connection: no shell, rsync only inside its folder."
 
       - name: 🚀 Deploy out/ to public_html via rsync
         # Relative destination ./ is the rrsync root (public_html itself, never a nested copy).
@@ -1245,6 +1308,19 @@ jobs:
           done
           echo "[OK] yekora.mx serves $GITHUB_SHA in Spanish and English, its favicon, the branded 404, HTTPS only and its hardening headers."
 
-      - name: Remove the SSH key from the runner
+      # FC 108 (d): only the SSH steps above write the marker, and only for a connection that failed
+      # on the network before the rsync; deploy-retry.yml re-runs this job on it.
+      - name: Upload the network marker
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: apiv1-net-failure-hostinger-deployment-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apiv1-failure.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Close the SSH connection and remove the key from the runner
         if: always()
-        run: rm -f ~/.ssh/yekora_deploy
+        run: |
+          ssh -S "$HOME/.ssh/yekora_ctrl" -O exit "$SSH_USERNAME@$SSH_HOST" 2>/dev/null || true
+          rm -f ~/.ssh/yekora_deploy ~/.ssh/yekora_ctrl "$RUNNER_TEMP/ssh-connect.err"

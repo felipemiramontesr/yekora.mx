@@ -171,9 +171,8 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
       [{ name: '🔱 Yekora Global Certification', conclusion: 'cancelled' }],
     ],
     ['no job failed', []],
-    // FC 107 F2: the site and the deploy read GitHub, not apiv1.yekora.mx; their failure is real.
+    // FC 107 F2: the site build reads GitHub, not apiv1.yekora.mx; its failure is real.
     ['the site build failed', [{ name: SITE, conclusion: 'failure' }]],
-    ['the deploy failed', [{ name: HOSTINGER, conclusion: 'failure' }]],
   ])('does not re-run when %s', async (_case, failed) => {
     const deps = github({ failed });
     await expect(decideAndRetry(RUN, deps)).resolves.toBe(
@@ -181,6 +180,60 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     );
     expect(deps.readMarker).not.toHaveBeenCalled();
     expect(reran(deps)).toBe(false);
+  });
+
+  it('re-runs the deploy when its SSH connection to Hostinger failed before the rsync (FC 108 T2.2)', async () => {
+    const deps = github({
+      failed: [{ name: HOSTINGER, conclusion: 'failure' }],
+      markers: {
+        'apiv1-net-failure-hostinger-deployment-attempt-1': marker(
+          'hostinger-deployment',
+          { reason: 'HOSTINGER_SSH_TIMEOUT' }
+        ),
+      },
+    });
+    await expect(decideAndRetry(RUN, deps)).resolves.toBe('RERUN_FAILED_JOBS');
+    expect(deps.readMarker).toHaveBeenCalledWith(
+      RUN.id,
+      'apiv1-net-failure-hostinger-deployment-attempt-1'
+    );
+  });
+
+  it('re-runs the release and the deploy only when each left its own marker', async () => {
+    const failed = [
+      { name: RELEASE, conclusion: 'failure' },
+      { name: HOSTINGER, conclusion: 'failure' },
+    ];
+    const both = github({
+      failed,
+      markers: {
+        'apiv1-net-failure-api-release-attempt-1': marker('api-release'),
+        'apiv1-net-failure-hostinger-deployment-attempt-1': marker(
+          'hostinger-deployment',
+          { reason: 'HOSTINGER_SSH_REFUSED' }
+        ),
+      },
+    });
+    await expect(decideAndRetry(RUN, both)).resolves.toBe('RERUN_FAILED_JOBS');
+    // A FATAL A1 or a failed transfer leaves no marker: the release's marker alone re-runs nothing.
+    const releaseOnly = github({ failed });
+    await expect(decideAndRetry(RUN, releaseOnly)).resolves.toBe(
+      'REAL_FAILURE_NO_RETRY'
+    );
+    expect(reran(releaseOnly)).toBe(false);
+  });
+
+  it('never takes the release marker for the deploy', async () => {
+    const deps = github({
+      failed: [{ name: HOSTINGER, conclusion: 'failure' }],
+      markers: {
+        'apiv1-net-failure-hostinger-deployment-attempt-1':
+          marker('api-release'),
+      },
+    });
+    await expect(decideAndRetry(RUN, deps)).resolves.toBe(
+      'REAL_FAILURE_NO_RETRY'
+    );
   });
 
   it.each([

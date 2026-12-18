@@ -18,6 +18,7 @@ import {
   serviceWorkerViolations,
   deployRetryWorkflowViolations,
   originSecretViolations,
+  hostingerSshResilienceViolations,
   unpinnedActions,
   waitForApiViolations,
   workflowTriggers,
@@ -1115,6 +1116,17 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
         ),
       [
         'the api-release job must upload its network marker on failure only (FC 104)',
+      ],
+    ],
+    [
+      'a deploy without its SSH marker upload (FC 108 d)',
+      (w: string) =>
+        w.replace(
+          'name: apiv1-net-failure-hostinger-deployment-attempt-',
+          'name: apiv1-failure-hostinger-deployment-attempt-'
+        ),
+      [
+        'the hostinger-deployment job must upload its network marker on failure only (FC 104)',
       ],
     ],
     [
@@ -2317,5 +2329,147 @@ describe('catalogDataIsolationViolations (A08 q, FC 107 F2)', () => {
       '.github/workflows/x.yml must read catalog-data only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read)',
       'apps/api/src/services/x.ts must never name the Yekora Global Certification check',
     ]);
+  });
+});
+
+describe('hostingerSshResilienceViolations (A08 r, FC 108)', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+
+  it('passes the real deploy.yml', () => {
+    expect(hostingerSshResilienceViolations(lf)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'no ControlMaster (a)',
+      (w: string) => w.replace('-o ControlMaster=auto ', ''),
+      ['hostinger-deployment must open SSH with ControlMaster=auto'],
+    ],
+    [
+      'no keepalive for the rsync (a)',
+      (w: string) => w.replace('-o ServerAliveCountMax=4 ', ''),
+      ['hostinger-deployment must open SSH with ServerAliveCountMax=4'],
+    ],
+    [
+      'a master opened bare under bash -e (b, 1035_AN)',
+      (w: string) =>
+        w.replace(
+          'ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err" || code=$?',
+          'ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err"'
+        ),
+      [
+        'the SSH connection step must have: ssh -M -N -f $SSH_OPTS "$SSH_USERNAME@$SSH_HOST" 2>"$err" || code=$?',
+        'the SSH connection step must never run ssh -M or -O check bare under bash -e',
+      ],
+    ],
+    [
+      'a master checked bare under bash -e (b)',
+      (w: string) =>
+        w.replace(
+          '            if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then',
+          '            ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST"\n            if [ "$code" -eq 0 ]; then'
+        ),
+      [
+        'the SSH connection step must have: if [ "$code" -eq 0 ] && ssh -S "$SSH_CTRL" -O check "$SSH_USERNAME@$SSH_HOST" > /dev/null 2>&1; then',
+        'the SSH connection step must never run ssh -M or -O check bare under bash -e',
+      ],
+    ],
+    [
+      'no marker when the attempts run out (b, T1.1)',
+      (w: string) =>
+        w.replace(
+          '          bun scripts/waitForApi.ts --ssh-exit "$code" --ssh-stderr-file "$err"\n',
+          ''
+        ),
+      [
+        'the SSH connection step must have: bun scripts/waitForApi.ts --ssh-exit "$code" --ssh-stderr-file "$err"',
+      ],
+    ],
+    [
+      'a timed-out ls ~ taken for «no shell» again (c, 1032_AN)',
+      (w: string) =>
+        w.replace(
+          `$SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>"$err" || code=$?`,
+          `$SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>&1 || code=$?`
+        ),
+      [
+        `the A1 probe must have: $SSH_CMD "$SSH_USERNAME@$SSH_HOST" 'ls ~' > /dev/null 2>"$err" || code=$?`,
+      ],
+    ],
+    [
+      'a dropped ls ~ no longer told apart (c, T1.2 S)',
+      (w: string) =>
+        w.replace(
+          'if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "ls ~"; fi',
+          ''
+        ),
+      [
+        'the A1 probe must have: if [ "$code" -eq 255 ] || ! master_alive; then network_drop "$code" "ls ~"; fi',
+      ],
+    ],
+    [
+      'an escape listing swallowed with || true (c, T1.2 E)',
+      (w: string) =>
+        w.replace(
+          'LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>"$err") || code=$?',
+          'LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>/dev/null || true)'
+        ),
+      [
+        'the A1 probe must have: LISTING=$(rsync --list-only -e "$SSH_CMD" "$SSH_USERNAME@$SSH_HOST:$outside" 2>"$err") || code=$?',
+        'the A1 probe must never swallow a failed check with || true',
+      ],
+    ],
+    [
+      'a cleanup that only runs on success (d)',
+      (w: string) =>
+        w.replace(
+          /(- name: Close the SSH connection and remove the key from the runner\n {8})if: always\(\)/,
+          '$1if: success()'
+        ),
+      ['the SSH cleanup must run always (if: always())'],
+    ],
+    [
+      'a cleanup that leaves the socket (d)',
+      (w: string) =>
+        w.replace(
+          'rm -f ~/.ssh/yekora_deploy ~/.ssh/yekora_ctrl "$RUNNER_TEMP/ssh-connect.err"',
+          'rm -f ~/.ssh/yekora_deploy'
+        ),
+      [
+        'the SSH cleanup must have: rm -f ~/.ssh/yekora_deploy ~/.ssh/yekora_ctrl "$RUNNER_TEMP/ssh-connect.err"',
+      ],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    expect(hostingerSshResilienceViolations(tamper(lf))).toEqual(expected);
+  });
+
+  it('flags an rsync that runs before the A1 probe', () => {
+    const probeAt = lf.indexOf(
+      '      - name: 🛡️ A1 probe — the key only reaches'
+    );
+    const rsyncAt = lf.indexOf(
+      '      - name: 🚀 Deploy out/ to public_html via rsync'
+    );
+    const smokeAt = lf.indexOf(
+      '      - name: 🔥 Smoke test — production serves this commit'
+    );
+    const swapped =
+      lf.slice(0, probeAt) +
+      lf.slice(rsyncAt, smokeAt) +
+      lf.slice(probeAt, rsyncAt) +
+      lf.slice(smokeAt);
+    expect(hostingerSshResilienceViolations(swapped)).toEqual([
+      'hostinger-deployment must open the SSH connection, then run the A1 probe, then the rsync',
+    ]);
+  });
+
+  it('flags a deploy without its SSH steps at all', () => {
+    const gone = lf.replace(
+      '      - name: 🔌 Open one SSH connection to Hostinger (≤ 3 attempts, FC 108 T1.1)',
+      '      - name: 🔌 Open SSH'
+    );
+    expect(hostingerSshResilienceViolations(gone)).toContain(
+      'hostinger-deployment must open the SSH connection, then run the A1 probe, then the rsync'
+    );
   });
 });

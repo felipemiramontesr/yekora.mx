@@ -60,17 +60,20 @@ export function nextWaitMs(
 }
 
 /**
- * The jobs of deploy.yml that reach apiv1.yekora.mx, by their id. FC 107 F2: only api-release,
- * which pushes the release and probes it from outside (C3); the site build and the deploy read
- * catalog-data and the commit status from api.github.com instead, so they leave no marker.
+ * The jobs of deploy.yml that may leave a network marker, by their id. FC 107 F2: api-release,
+ * which pushes the release and probes apiv1.yekora.mx from outside (C3); the site build reads
+ * catalog-data from api.github.com instead. FC 108 T2.2: hostinger-deployment, only when its SSH
+ * connection to Hostinger failed before the rsync transfer (scripts/lib/sshConnectGate.ts).
  */
-export const NETWORK_JOBS = ['api-release'] as const;
+export const NETWORK_JOBS = ['api-release', 'hostinger-deployment'] as const;
 
-/** Why a job failed on the network (FC 104 T1.1 N); nothing else leaves a marker. */
+/** Why a job failed on the network (FC 104 T1.1 N, FC 108 T1.1 N); nothing else leaves a marker. */
 export const NET_FAILURE_REASONS = [
   'CATALOG_NET_EXHAUSTED',
   'APIV1_CONNECT_TIMEOUT',
   'APIV1_CONNECT_REFUSED',
+  'HOSTINGER_SSH_TIMEOUT',
+  'HOSTINGER_SSH_REFUSED',
 ] as const;
 
 /** Why a job failed on the network. */
