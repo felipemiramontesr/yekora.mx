@@ -31,6 +31,7 @@ import {
   type PaymentStatus,
   type RefundRequest,
   type RefundStatus,
+  NO_ANSWER_TYPE,
   PaymentProcessorError,
   type ProcessorErrorDetail,
   remoteDeadline,
@@ -218,13 +219,23 @@ async function stripeCall(
   return answer.json();
 }
 
-/** The detail of a call that never got an answer: no status and nothing Stripe said. */
-const NO_ANSWER: ProcessorErrorDetail = {
-  httpStatus: null,
-  type: null,
-  code: null,
-  param: null,
-};
+/**
+ * The detail of a call that never got an answer (FC 109 F0): no status, our own type, and whether
+ * it timed out or never reached Stripe.
+ *
+ * @param error - What `fetch` rejected with.
+ * @returns The detail, with `code` `timeout` or `unreachable`.
+ */
+function noAnswer(error: unknown): ProcessorErrorDetail {
+  const name = error instanceof Error ? error.name : '';
+  const timedOut = name === 'TimeoutError' || name === 'AbortError';
+  return {
+    httpStatus: null,
+    type: NO_ANSWER_TYPE,
+    code: timedOut ? 'timeout' : 'unreachable',
+    param: null,
+  };
+}
 
 /**
  * `fetch` for the calls of a refund only (FC 109 T1.1 A): a request that never got an answer
@@ -239,8 +250,12 @@ function unansweredAsProcessorError(fetchImpl: typeof fetch): typeof fetch {
   const guarded = async (...args: Parameters<typeof fetch>) => {
     try {
       return await fetchImpl(...args);
-    } catch {
-      throw new PaymentProcessorError('Stripe: no answer', null, NO_ANSWER);
+    } catch (error) {
+      throw new PaymentProcessorError(
+        'Stripe: network or timeout',
+        null,
+        noAnswer(error)
+      );
     }
   };
   return guarded as typeof fetch;

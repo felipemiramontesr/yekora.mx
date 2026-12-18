@@ -3,7 +3,12 @@
  * and of a company, the SAT catalogs, and the closed list of capital regimes.
  */
 import { describe, expect, it } from 'vitest';
-import { fiscalDataVerdict, fiscalProfileRequestSchema } from './fiscalTypes';
+import {
+  diagnoseRfc,
+  fiscalDataVerdict,
+  fiscalProfileRequestSchema,
+  normalizeRfc,
+} from './fiscalTypes';
 
 const TAX_SYSTEMS =
   '601 603 605 606 607 608 610 611 612 614 615 616 620 621 622 623 624 625 626';
@@ -130,4 +135,62 @@ describe('the capital regime of a legal name', () => {
       );
     }
   );
+});
+
+describe('the RFC as the SAT writes it (FC 109 T2.3)', () => {
+  it.each([
+    ['xaxx-010101-000', 'XAXX010101000'],
+    [' XEXX 010101\t000 ', 'XEXX010101000'],
+    ['abc-010101-ab1', 'ABC010101AB1'],
+    ['GODE561231GR8', 'GODE561231GR8'],
+    ['', ''],
+  ])(
+    'normalizes %j to %j, and normalizing again changes nothing',
+    (raw, rfc) => {
+      expect(normalizeRfc(raw)).toBe(rfc);
+      expect(normalizeRfc(normalizeRfc(raw))).toBe(normalizeRfc(raw));
+    }
+  );
+
+  it.each([
+    ['XAXX010101000', 'OK'],
+    ['XEXX010101000', 'OK'],
+    ['xaxx-010101-000', 'OK'],
+    ['ABC010101AB1', 'OK'],
+    ['Ñ&A010101AB1', 'OK'],
+    ['GODE561231GR8', 'OK'],
+    ['GODE000229GR8', 'OK'],
+    ['', 'EMPTY'],
+    [' - ', 'EMPTY'],
+    ['AB010101AB1', 'LENGTH'],
+    ['ABCDE010101AB1', 'LENGTH'],
+    ['GODE.61231GR8', 'CHARACTERS'],
+    ['GOD1561231GR8', 'CHARACTERS'],
+    ['GODÉ561231GR8', 'CHARACTERS'],
+    ['ABC01010AAB1', 'DATE'],
+    ['GODE561331GR8', 'DATE'],
+    ['GODE560031GR8', 'DATE'],
+    ['GODE561200GR8', 'DATE'],
+    ['GODE560431GR8', 'DATE'],
+    ['GODE010229GR8', 'DATE'],
+    ['GODE561231GÑ8', 'HOMOCLAVE'],
+    ['ABC010101A&1', 'HOMOCLAVE'],
+  ])('diagnoses %j as %s', (raw, diagnosis) => {
+    expect(diagnoseRfc(raw)).toBe(diagnosis);
+  });
+
+  it('takes an RFC typed with spaces or hyphens, in the browser and in the API', () => {
+    const body = {
+      rfc: 'xexx - 010101 - 000',
+      legalName: 'LA ROSA',
+      taxSystem: '616',
+      postalCode: '98612',
+      defaultCfdiUse: 'S01',
+    };
+    const parsed = fiscalProfileRequestSchema.parse(body);
+    expect(parsed.rfc).toBe('XEXX010101000');
+    expect(fiscalDataVerdict({ ...GOOD, rfc: parsed.rfc })).toBe(
+      'FISCAL_DATA_ACCEPTED'
+    );
+  });
 });

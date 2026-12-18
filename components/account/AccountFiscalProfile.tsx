@@ -7,6 +7,7 @@ import { readFiscalProfile, saveFiscalProfile } from '@/lib/api/invoiceClient';
 import {
   EMPTY_FISCAL,
   FiscalFields,
+  fiscalRefusalText,
   type FiscalForm,
   type FiscalTexts,
   invoiceFailureText,
@@ -58,7 +59,10 @@ export function AccountFiscalProfile({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ tone: 'error', text: texts.errors[verdict] });
+      setNote({
+        tone: 'error',
+        text: fiscalRefusalText(texts, verdict, values.rfc),
+      });
       return;
     }
     const { cfdiUse, ...data } = values;

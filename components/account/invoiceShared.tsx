@@ -1,7 +1,14 @@
 'use client';
 
 import type { Messages } from '@/app/i18n';
-import { CFDI_USES, TAX_SYSTEMS } from '@/lib/account/fiscalTypes';
+import {
+  CFDI_USES,
+  diagnoseRfc,
+  type fiscalDataVerdict,
+  normalizeRfc,
+  type RfcDiagnosis,
+  TAX_SYSTEMS,
+} from '@/lib/account/fiscalTypes';
 import { type InvoiceFailure, invoiceFileUrl } from '@/lib/api/invoiceClient';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { Field } from '../ui/Field';
@@ -82,16 +89,45 @@ export const EMPTY_FISCAL: FiscalForm = {
   cfdiUse: 'G03',
 };
 
-/** The values as they are judged and sent: trimmed and in capitals. */
+/**
+ * The values as they are judged and sent: trimmed and in capitals, and the RFC without spaces or
+ * hyphens (FC 109 A5).
+ *
+ * @param form - The values as they are typed.
+ * @returns The values as the API judges them.
+ */
 export function normalized(form: FiscalForm): FiscalForm {
   const clean = (value: string) => value.trim().toUpperCase();
   return {
-    rfc: clean(form.rfc),
+    rfc: normalizeRfc(form.rfc),
     legalName: clean(form.legalName),
     taxSystem: form.taxSystem,
     postalCode: clean(form.postalCode),
     cfdiUse: form.cfdiUse,
   };
+}
+
+/**
+ * What a form says when its fiscal data is refused: for the RFC, which part is wrong (FC 109 A5),
+ * so the buyer does not have to guess; for any other value, its refusal.
+ *
+ * @param texts - The fiscal texts of the page.
+ * @param verdict - The refusal of {@link fiscalDataVerdict}.
+ * @param rfc - The RFC that was judged.
+ * @returns The message.
+ */
+export function fiscalRefusalText(
+  texts: FiscalTexts,
+  verdict: Exclude<
+    ReturnType<typeof fiscalDataVerdict>,
+    'FISCAL_DATA_ACCEPTED'
+  >,
+  rfc: string
+): string {
+  if (verdict !== 'INVALID_RFC_REJECT') return texts.errors[verdict];
+  // The verdict refused the RFC, so its diagnosis is never OK.
+  const reason = diagnoseRfc(rfc) as Exclude<RfcDiagnosis, 'OK'>;
+  return texts.rfcReasons[reason];
 }
 
 /** A select of one SAT catalog, each code with its name. */

@@ -81,7 +81,6 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
   };
 }
 
-/** A database that answers from the scenario and keeps what was written. */
 /** A failure of Stripe as the adapter raises it: the status and its sanitized tokens (FC 109). */
 function stripeFailure(
   httpStatus: number | null,
@@ -89,12 +88,15 @@ function stripeFailure(
   code: string | null = null
 ): PaymentProcessorError {
   return new PaymentProcessorError(
-    httpStatus === null ? 'Stripe: no answer' : `Stripe: HTTP ${httpStatus}`,
+    httpStatus === null
+      ? 'Stripe: network or timeout'
+      : `Stripe: HTTP ${httpStatus}`,
     httpStatus,
     { httpStatus, type, code, param: null }
   );
 }
 
+/** A database that answers from the scenario and keeps what was written. */
 function fakeDb(s: Scenario) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const routes: [string, (p: readonly unknown[]) => unknown][] = [
@@ -1008,8 +1010,8 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
       'REFUND_PROCESSOR_PERMISSION_DENIED',
     ],
     [
-      'does not answer',
-      stripeFailure(null),
+      'does not answer in time',
+      stripeFailure(null, 'network_error', 'timeout'),
       503,
       'REFUND_PROCESSOR_UNAVAILABLE',
     ],

@@ -46,23 +46,25 @@ function processorRefused(
 
 /**
  * Classifies a failed refund call by T1.1: the key's permissions, no answer (or a 5xx), or any
- * other refusal.
+ * other refusal. P and S are read from the detail whatever A is; without an answer (¬A) every row
+ * is «unavailable», as the table says.
  *
  * @param detail - The sanitized detail of the failure, or null when the error carried none.
+ * @param timeoutOrNetwork - True when the call got no answer (network down, timeout, abort).
  * @returns The code the route answers with.
  */
 export function classifyRefundProcessorFailure(
-  detail: ProcessorErrorDetail | null
+  detail: ProcessorErrorDetail | null,
+  timeoutOrNetwork: boolean
 ): RefundFailureCode {
   const status = detail?.httpStatus ?? null;
-  const answered = status !== null;
+  const answered = !timeoutOrNetwork && status !== null;
   const permission =
-    answered &&
-    (PERMISSION_STATUSES.has(status) ||
-      detail?.type === 'authentication_error' ||
-      PERMISSION_CODES.has(detail?.code ?? ''));
-  if (permission) return 'REFUND_PROCESSOR_PERMISSION_DENIED';
-  const serverError = answered && status >= SERVER_ERROR;
+    (status !== null && PERMISSION_STATUSES.has(status)) ||
+    detail?.type === 'authentication_error' ||
+    PERMISSION_CODES.has(detail?.code ?? '');
+  const serverError = status !== null && status >= SERVER_ERROR;
+  if (answered && permission) return 'REFUND_PROCESSOR_PERMISSION_DENIED';
   return processorRefused(answered, permission, serverError)
     ? 'REFUND_PROCESSOR_ERROR'
     : 'REFUND_PROCESSOR_UNAVAILABLE';

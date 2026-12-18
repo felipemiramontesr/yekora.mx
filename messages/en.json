@@ -1193,7 +1193,7 @@
       "SECOND_FACTOR_REQUIRED": "Your account needs two-step verification. Sign in again to turn it on.",
       "PERMISSION_DENIED": "Your account cannot open this section.",
       "DATA_DOMAIN_FORBIDDEN": "That order does not belong to your account.",
-      "not_found": "We could not find that order.",
+      "not_found": "We could not find that order in this account. If you bought with another email, sign in with that account.",
       "rate_limited": "Too many attempts. Wait a minute and try again.",
       "offline": "You are offline. Check your connection and try again.",
       "timeout": "The server took too long to answer. Try again.",
@@ -2811,7 +2811,7 @@
       "fields": {
         "rfc": {
           "label": "RFC (tax ID)",
-          "description": "With its check digits, no dashes or spaces.",
+          "description": "12 characters for a company or 13 for a person, with its check digits. You may type spaces or dashes: we remove them.",
           "example": "XAXX010101000"
         },
         "legalName": {
@@ -2919,6 +2919,13 @@
         "server": "Something failed in the store.",
         "invalid": "The answer could not be read.",
         "unknown": "It could not be completed."
+      },
+      "rfcReasons": {
+        "EMPTY": "Type your RFC.",
+        "LENGTH": "An RFC has 12 characters for a company or 13 for a person, with its check digits. Check that none is missing or extra.",
+        "CHARACTERS": "An RFC starts with 3 letters (company) or 4 (person) and holds only letters, digits, Ñ or &.",
+        "DATE": "Check the date in the RFC: after the letters come 6 digits with year, month and day (YYMMDD), for example 900215.",
+        "HOMOCLAVE": "Check the check digits: the last 3 characters of the RFC are letters or digits."
       },
       "dismiss": "Close notice",
       "saving": "Saving your tax data…",

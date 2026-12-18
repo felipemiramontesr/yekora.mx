@@ -959,16 +959,26 @@ describe('what a failed refund call says (FC 109 T2.1)', () => {
   });
 
   it.each([
-    ['the network fails', new TypeError('fetch failed')],
-    ['the call times out', new DOMException('timed out', 'TimeoutError')],
+    ['the network fails', new TypeError('fetch failed'), 'unreachable'],
+    [
+      'the call times out',
+      new DOMException('timed out', 'TimeoutError'),
+      'timeout',
+    ],
+    [
+      'the call is aborted',
+      new DOMException('aborted', 'AbortError'),
+      'timeout',
+    ],
+    ['something that is not an Error is thrown', 'down', 'unreachable'],
   ])(
     'turns a call that got no answer into a processor error without a status when %s',
-    async (_name, cause) => {
+    async (_name, cause, code) => {
       const down = vi.fn<typeof fetch>(() => Promise.reject(cause));
       await expect(refund(down)).rejects.toMatchObject({
         name: 'PaymentProcessorError',
-        message: 'Stripe: no answer',
-        detail: { httpStatus: null, type: null, code: null, param: null },
+        message: 'Stripe: network or timeout',
+        detail: { httpStatus: null, type: 'network_error', code, param: null },
       });
       await expect(
         createStripeAdapter(SECRETS, down).fetchRefundedTotal?.('cs_1')

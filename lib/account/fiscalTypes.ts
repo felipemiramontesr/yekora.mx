@@ -92,7 +92,20 @@ const CAPITAL_REGIMES = [
   'AC',
 ] as const;
 
-const RFC = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
+/** What an RFC may hold once normalized: capitals, digits, Ñ and &. */
+const RFC_ALPHABET = /^[A-ZÑ&0-9]+$/;
+/** The letters that open an RFC: 3 for a company, 4 for a person. */
+const RFC_LETTERS = /^[A-ZÑ&]+$/;
+/** The date of an RFC, AAMMDD. */
+const RFC_DATE = /^\d{6}$/;
+/** The homoclave that closes an RFC. */
+const RFC_HOMOCLAVE = /^[A-Z0-9]{3}$/;
+/** Length of the RFC of a company (persona moral). */
+const COMPANY_RFC = 12;
+/** Length of the RFC of a person (persona física). */
+const PERSON_RFC = 13;
+/** Days of each month of a leap year; February 29 is checked against the year apart. */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 const LEGAL_NAME = /^[A-ZÑ&0-9.,'/\s]{1,254}$/;
 const POSTAL_CODE = /^\d{5}$/;
 /** What the ciphertext of the name leaves of its VARBINARY(512) column, in UTF-8 bytes. */
@@ -113,15 +126,70 @@ function carriesCapitalRegime(name: string): boolean {
   return CAPITAL_REGIMES.some((regime) => plain.endsWith(` ${regime}`));
 }
 
+/**
+ * The RFC as the SAT writes it (FC 109 A5): without spaces, tabs or hyphens, in capitals, so one
+ * typed as «xaxx-010101 000» is the same RFC. Idempotent.
+ *
+ * @param raw - The RFC as it was typed.
+ * @returns The RFC, normalized.
+ */
+export function normalizeRfc(raw: string): string {
+  return raw.replaceAll(/[\s-]+/g, '').toUpperCase();
+}
+
+/** Why an RFC is refused, or OK (FC 109 T2.3). */
+export type RfcDiagnosis =
+  'OK' | 'EMPTY' | 'LENGTH' | 'CHARACTERS' | 'DATE' | 'HOMOCLAVE';
+
+/**
+ * Whether the six digits are a real date, AAMMDD. The century is unknown, so February 29 is taken
+ * for any year divisible by 4.
+ *
+ * @param digits - Six digits.
+ * @returns True when the month is 01 to 12 and the day exists in it.
+ */
+function isRfcDate(digits: string): boolean {
+  const year = Number(digits.slice(0, 2));
+  const month = Number(digits.slice(2, 4));
+  const day = Number(digits.slice(4, 6));
+  if (month < 1 || month > 12 || day < 1) return false;
+  if (month === 2 && day === 29) return year % 4 === 0;
+  return day <= MONTH_DAYS[month - 1];
+}
+
+/**
+ * Says what is wrong with an RFC, in the order a person reads it (FC 109 T2.3): empty, its length
+ * (12 for a company, 13 for a person), its characters (letters, digits, Ñ, &, and letters first),
+ * its date AAMMDD, then its homoclave. The SAT's generic RFCs `XAXX010101000` and `XEXX010101000`
+ * are well formed and pass.
+ *
+ * @param raw - The RFC as it was typed; it is normalized first.
+ * @returns OK, or the first part that fails.
+ */
+export function diagnoseRfc(raw: string): RfcDiagnosis {
+  const rfc = normalizeRfc(raw);
+  if (rfc === '') return 'EMPTY';
+  if (rfc.length !== COMPANY_RFC && rfc.length !== PERSON_RFC) return 'LENGTH';
+  const letters = rfc.length - 9;
+  if (!RFC_ALPHABET.test(rfc) || !RFC_LETTERS.test(rfc.slice(0, letters))) {
+    return 'CHARACTERS';
+  }
+  const date = rfc.slice(letters, letters + 6);
+  if (!RFC_DATE.test(date) || !isRfcDate(date)) return 'DATE';
+  if (!RFC_HOMOCLAVE.test(rfc.slice(letters + 6))) return 'HOMOCLAVE';
+  return 'OK';
+}
+
 /** A field as it is judged: trimmed and in capitals, as the SAT writes it. */
 export const capitalsSchema = z.string().max(300).trim().toUpperCase();
 
 /**
- * The four fields a profile and an invoice request share. They fix the shape only; what each value
+ * The four fields a profile and an invoice request share; the RFC also loses its spaces and
+ * hyphens ({@link normalizeRfc}). They fix the shape only; what each value
  * may be is decided by {@link fiscalDataVerdict}, so every refusal carries its own code.
  */
 export const fiscalDataShape = {
-  rfc: capitalsSchema,
+  rfc: capitalsSchema.overwrite(normalizeRfc),
   legalName: capitalsSchema,
   taxSystem: capitalsSchema,
   postalCode: capitalsSchema,
@@ -174,7 +242,7 @@ const isLegalName = (name: string): boolean =>
 export function fiscalDataVerdict(
   data: FiscalData
 ): 'FISCAL_DATA_ACCEPTED' | FiscalDataRefusal {
-  if (!RFC.test(data.rfc)) return 'INVALID_RFC_REJECT';
+  if (diagnoseRfc(data.rfc) !== 'OK') return 'INVALID_RFC_REJECT';
   if (!isLegalName(data.legalName)) return 'INVALID_LEGAL_NAME_REJECT';
   if (!TAX_SYSTEM_SET.has(data.taxSystem)) return 'INVALID_TAX_SYSTEM_REJECT';
   if (!POSTAL_CODE.test(data.postalCode)) return 'INVALID_POSTAL_CODE_REJECT';

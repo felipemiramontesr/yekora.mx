@@ -38,6 +38,7 @@ import { notifyStockAlertsAfterRestock } from './engagement';
 import { lockOrderProducts, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
+  NO_ANSWER_TYPE,
   PaymentProcessorError,
   type PaymentProcessorPort,
 } from './paymentPort';
@@ -473,7 +474,10 @@ function refundFailureOf(
 ): RefundFailure {
   const detail = error.detail;
   return {
-    code: classifyRefundProcessorFailure(detail),
+    code: classifyRefundProcessorFailure(
+      detail,
+      detail?.type === NO_ANSWER_TYPE
+    ),
     processorError: {
       httpStatus: detail?.httpStatus ?? null,
       type: detail?.type ?? null,

@@ -1193,7 +1193,7 @@
       "SECOND_FACTOR_REQUIRED": "Tu cuenta necesita la verificación en dos pasos. Entra de nuevo para activarla.",
       "PERMISSION_DENIED": "Tu cuenta no tiene acceso a esta sección.",
       "DATA_DOMAIN_FORBIDDEN": "Ese pedido no pertenece a tu cuenta.",
-      "not_found": "No encontramos ese pedido.",
+      "not_found": "No encontramos ese pedido en esta cuenta. Si compraste con otro correo, entra con esa cuenta.",
       "rate_limited": "Demasiados intentos. Espera un minuto e intenta de nuevo.",
       "offline": "Sin conexión. Revisa tu internet e intenta de nuevo.",
       "timeout": "El servidor tardó demasiado en responder. Intenta de nuevo.",
@@ -2811,7 +2811,7 @@
       "fields": {
         "rfc": {
           "label": "RFC",
-          "description": "Con homoclave, sin guiones ni espacios.",
+          "description": "12 caracteres si es de empresa o 13 si es de persona física, con homoclave. Puedes escribirlo con espacios o guiones: los quitamos.",
           "example": "XAXX010101000"
         },
         "legalName": {
@@ -2919,6 +2919,13 @@
         "server": "Algo falló en la tienda.",
         "invalid": "La respuesta no se entendió.",
         "unknown": "No se pudo completar."
+      },
+      "rfcReasons": {
+        "EMPTY": "Escribe tu RFC.",
+        "LENGTH": "El RFC tiene 12 caracteres si es de empresa o 13 si es de persona física, con su homoclave. Revisa que no falte ni sobre ninguno.",
+        "CHARACTERS": "El RFC empieza con 3 letras (empresa) o 4 (persona física) y solo lleva letras, números, Ñ o &.",
+        "DATE": "Revisa la fecha del RFC: después de las letras van 6 números con año, mes y día (AAMMDD), por ejemplo 900215.",
+        "HOMOCLAVE": "Revisa la homoclave: los últimos 3 caracteres del RFC son letras o números."
       },
       "dismiss": "Cerrar aviso",
       "saving": "Guardando tus datos fiscales…",

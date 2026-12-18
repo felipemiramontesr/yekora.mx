@@ -15,6 +15,7 @@ import { TextField } from '../ui/TextField';
 import {
   EMPTY_FISCAL,
   FiscalFields,
+  fiscalRefusalText,
   type FiscalForm,
   type FiscalTexts,
   invoiceFailureText,
@@ -114,7 +115,10 @@ export function OrderInvoiceRequest({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ tone: 'error', text: texts.errors[verdict] });
+      setNote({
+        tone: 'error',
+        text: fiscalRefusalText(texts, verdict, values.rfc),
+      });
       return;
     }
     const emailForInvoice = sendTo.trim();

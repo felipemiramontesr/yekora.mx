@@ -83,7 +83,8 @@ function dismiss(text: string) {
 }
 
 function fillFiscal(inside?: HTMLElement) {
-  type(fiscal.fields.rfc.label, 'xaxx010101000', inside);
+  // FC 109 A5: typed with a hyphen and a space, sent as the SAT writes it.
+  type(fiscal.fields.rfc.label, 'xaxx-010101 000', inside);
   type(fiscal.fields.legalName.label, 'la rosa', inside);
   type(fiscal.fields.taxSystem.label, '612', inside);
   type(fiscal.fields.postalCode.label, '98612', inside);
@@ -109,8 +110,14 @@ describe('«Datos para factura»', () => {
     show();
     await screen.findByRole('form', { name: fiscal.title });
     submit(fiscal.title);
-    expect(screen.getByText(fiscal.errors.INVALID_RFC_REJECT)).toBeTruthy();
-    dismiss(fiscal.errors.INVALID_RFC_REJECT);
+    expect(screen.getByText(fiscal.rfcReasons.EMPTY)).toBeTruthy();
+    dismiss(fiscal.rfcReasons.EMPTY);
+    type(fiscal.fields.rfc.label, PROFILE.rfc);
+    submit(fiscal.title);
+    expect(
+      screen.getByText(fiscal.errors.INVALID_LEGAL_NAME_REJECT)
+    ).toBeTruthy();
+    dismiss(fiscal.errors.INVALID_LEGAL_NAME_REJECT);
     expect(api.save).not.toHaveBeenCalled();
     fillFiscal();
     api.save.mockResolvedValueOnce(no('SERVICE_UNAVAILABLE'));
@@ -175,7 +182,10 @@ describe('the invoice on the order page', () => {
     );
     type(fiscal.fields.rfc.label, 'x');
     submit(fiscal.ask);
-    expect(screen.getByText(fiscal.errors.INVALID_RFC_REJECT)).toBeTruthy();
+    expect(screen.getByText(fiscal.rfcReasons.LENGTH)).toBeTruthy();
+    type(fiscal.fields.rfc.label, 'XAXX-011301-000');
+    submit(fiscal.ask);
+    expect(screen.getByText(fiscal.rfcReasons.DATE)).toBeTruthy();
     type(fiscal.fields.rfc.label, PROFILE.rfc);
     type(fiscal.fields.email.label, 'no');
     submit(fiscal.ask);

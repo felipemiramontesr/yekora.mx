@@ -217,6 +217,12 @@ export interface ProcessorErrorDetail {
   readonly param: string | null;
 }
 
+/**
+ * The `type` of a {@link ProcessorErrorDetail} when the call got no answer at all (network down,
+ * timeout, abort): it is ours, not the processor's, and tells T1.1 that A is false (FC 109).
+ */
+export const NO_ANSWER_TYPE = 'network_error';
+
 /** The only shape a processor token may have to be kept: letters, digits, `_`, `.` and `-`. */
 const SAFE_TOKEN = /^[a-z0-9_.-]{1,64}$/i;
 
