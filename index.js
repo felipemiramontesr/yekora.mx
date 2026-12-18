@@ -129184,6 +129184,28 @@ function registerCatalogProductRoutes(app, deps) {
 
 // ../../lib/catalog/snapshotEnvelope.ts
 var import_node_crypto18 = require("node:crypto");
+
+// ../../lib/catalog/snapshot.ts
+var import_node_path = require("node:path");
+var SNAPSHOT_FILE = (0, import_node_path.join)(".catalog", "snapshot.json");
+var snapshotSchema = external_exports.object({
+  exchangeRate: exchangeRateSchema.nullable(),
+  products: external_exports.object({
+    "es-MX": external_exports.array(productSchema),
+    en: external_exports.array(productSchema)
+  })
+}).refine(
+  ({ products }) => slugList(products["es-MX"]) === slugList(products.en),
+  { error: "es-MX and en must list the same products" }
+);
+function slugList(products) {
+  return products.map((product2) => product2.slug).sort((a, b) => a.localeCompare(b)).join();
+}
+function parseSnapshot(data) {
+  return snapshotSchema.parse(data);
+}
+
+// ../../lib/catalog/snapshotEnvelope.ts
 var SNAPSHOT_ENVELOPE_VERSION = 1;
 var CATALOG_DATA_BRANCH = "catalog-data";
 var CATALOG_DATA_FILE = "snapshot.json";
@@ -129225,6 +129247,29 @@ function storedCatalogSha256(text4) {
   const claimed = data?.catalogSha256;
   return typeof claimed === "string" && /^[0-9a-f]{64}$/.test(claimed) ? claimed : null;
 }
+var PUBLISHER_LOGIN = "yekora-catalog-publisher[bot]";
+var PUBLISHER_EMAIL = "370452149+yekora-catalog-publisher[bot]@users.noreply.github.com";
+var PLATFORM_COMMITTER = "web-flow";
+var provenanceSchema = external_exports.object({
+  sha: external_exports.string().regex(/^[0-9a-f]{40}$/),
+  commit: external_exports.object({
+    author: external_exports.object({ email: external_exports.literal(PUBLISHER_EMAIL) }),
+    verification: external_exports.object({
+      verified: external_exports.literal(true),
+      reason: external_exports.literal("valid")
+    })
+  }),
+  author: external_exports.object({ login: external_exports.literal(PUBLISHER_LOGIN) }),
+  committer: external_exports.object({ login: external_exports.literal(PLATFORM_COMMITTER) })
+});
+var envelopeSchema = external_exports.strictObject({
+  schemaVersion: external_exports.literal(SNAPSHOT_ENVELOPE_VERSION),
+  publishedAt: external_exports.iso.datetime(),
+  sourceCommitSha: external_exports.string().regex(/^(?:[0-9a-f]{40}|dev)$/),
+  catalogSha256: external_exports.string().regex(/^[0-9a-f]{64}$/),
+  exchangeRate: external_exports.unknown(),
+  products: external_exports.unknown()
+});
 
 // src/services/githubApp.ts
 var import_node_crypto19 = require("node:crypto");
@@ -134641,7 +134686,7 @@ function normalizeDomain(domain2, toUnicode2) {
 }
 
 // ../../node_modules/nodemailer/dist/esm/mime-funcs/mime-types.js
-var import_node_path = __toESM(require("node:path"), 1);
+var import_node_path2 = __toESM(require("node:path"), 1);
 var defaultMimeType = "application/octet-stream";
 var defaultExtension = "bin";
 var mimeTypes = /* @__PURE__ */ new Map([
@@ -136698,7 +136743,7 @@ function detectMimeType(filename) {
   if (!filename) {
     return defaultMimeType;
   }
-  const parsed = import_node_path.default.parse(filename);
+  const parsed = import_node_path2.default.parse(filename);
   const extension = (parsed.ext.substr(1) || parsed.name || "").split("?").shift().trim().toLowerCase();
   const value = extensions.has(extension) ? extensions.get(extension) : defaultMimeType;
   if (Array.isArray(value)) {
@@ -140666,7 +140711,7 @@ function relaxedHeaderLine(line) {
 // ../../node_modules/nodemailer/dist/esm/dkim/index.js
 var import_node_stream11 = require("node:stream");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
-var import_node_path2 = __toESM(require("node:path"), 1);
+var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_crypto26 = __toESM(require("node:crypto"), 1);
 var DKIM_ALGO = "sha256";
 var MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
@@ -140680,7 +140725,7 @@ var DKIMSigner = class {
     this.chunks = [];
     this.chunklen = 0;
     this.readPos = 0;
-    this.cachePath = this.cacheDir ? import_node_path2.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto26.default.randomBytes(14).toString("hex")) : false;
+    this.cachePath = this.cacheDir ? import_node_path3.default.join(this.cacheDir, "message." + Date.now() + "-" + import_node_crypto26.default.randomBytes(14).toString("hex")) : false;
     this.cache = false;
     this.headers = false;
     this.bodyHash = false;
@@ -147685,26 +147730,6 @@ function loadAuth(parsed) {
   };
 }
 
-// ../../lib/catalog/snapshot.ts
-var import_node_path3 = require("node:path");
-var SNAPSHOT_FILE = (0, import_node_path3.join)(".catalog", "snapshot.json");
-var snapshotSchema = external_exports.object({
-  exchangeRate: exchangeRateSchema.nullable(),
-  products: external_exports.object({
-    "es-MX": external_exports.array(productSchema),
-    en: external_exports.array(productSchema)
-  })
-}).refine(
-  ({ products }) => slugList(products["es-MX"]) === slugList(products.en),
-  { error: "es-MX and en must list the same products" }
-);
-function slugList(products) {
-  return products.map((product2) => product2.slug).sort((a, b) => a.localeCompare(b)).join();
-}
-function parseSnapshot(data) {
-  return snapshotSchema.parse(data);
-}
-
 // src/services/catalogAssembly.ts
 var PAGE_SIZE = 48;
 async function readLanguage(deps, lang) {
@@ -147992,7 +148017,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "6fe03c9e56cf083db9863808e395290202b746de" : void 0;
+var sha = true ? "18cfc560b1bc0ed710cba6a55a14dbd91a36ddae" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
