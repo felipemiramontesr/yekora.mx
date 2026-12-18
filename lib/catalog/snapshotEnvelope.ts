@@ -7,10 +7,16 @@
  * canonical form (`catalogSha256`), which lets the API skip a write when nothing changed and
  * lets the reader prove the bytes it got are the catalog that was hashed.
  *
+ * The reader's gate (T1.1, F2) is here too: {@link decideCatalogProvenance} proves the head of
+ * `catalog-data` was written by the App through GitHub's API (P), and
+ * {@link verifySnapshotEnvelope} checks the envelope's shape (V), its hash (H) and that no
+ * fictitious product rides in it (C).
+ *
  * @module
  */
 import { createHash } from 'node:crypto';
-import type { CatalogSnapshot } from './snapshot';
+import { z } from 'zod';
+import { parseSnapshot, type CatalogSnapshot } from './snapshot';
 
 /** Version of the envelope's shape; a reader refuses any other. */
 const SNAPSHOT_ENVELOPE_VERSION = 1;
@@ -117,4 +123,125 @@ export function storedCatalogSha256(text: string | null): string | null {
   return typeof claimed === 'string' && /^[0-9a-f]{64}$/.test(claimed)
     ? claimed
     : null;
+}
+
+/** The App that writes catalog-data, as GitHub names the author of its commits (T1.1 P). */
+const PUBLISHER_LOGIN = 'yekora-catalog-publisher[bot]';
+
+/** The App's noreply address: its user id (370452149) before its login. */
+const PUBLISHER_EMAIL =
+  '370452149+yekora-catalog-publisher[bot]@users.noreply.github.com';
+
+/**
+ * GitHub's own committer, which signs what an App writes through the API. A push over SSH (the
+ * deploy key) or from a workstation is committed by someone else, so it never passes.
+ */
+const PLATFORM_COMMITTER = 'web-flow';
+
+/** The head of catalog-data as `GET /repos/{repo}/commits/catalog-data` answers, as far as P reads it. */
+const provenanceSchema = z.object({
+  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  commit: z.object({
+    author: z.object({ email: z.literal(PUBLISHER_EMAIL) }),
+    verification: z.object({
+      verified: z.literal(true),
+      reason: z.literal('valid'),
+    }),
+  }),
+  author: z.object({ login: z.literal(PUBLISHER_LOGIN) }),
+  committer: z.object({ login: z.literal(PLATFORM_COMMITTER) }),
+});
+
+/**
+ * T1.1 P: whether the head of catalog-data was written by the App through GitHub's API. GitHub
+ * signs such a commit itself (`verified`, reason `valid`, committer `web-flow`), and the author
+ * must be the App by login and by address, so neither the deploy key, nor another signer, nor a
+ * forged `--author` passes.
+ *
+ * @param commit - The JSON of `GET /repos/{repo}/commits/catalog-data`.
+ * @returns The commit's 40-hex SHA, to read the snapshot pinned to it, or null when P fails.
+ */
+export function decideCatalogProvenance(commit: unknown): string | null {
+  const proven = provenanceSchema.safeParse(commit);
+  return proven.success ? proven.data.sha : null;
+}
+
+/** T1.1 V: the envelope's own fields; the catalog inside is checked by the site's contract. */
+const envelopeSchema = z.strictObject({
+  schemaVersion: z.literal(SNAPSHOT_ENVELOPE_VERSION),
+  publishedAt: z.iso.datetime(),
+  sourceCommitSha: z.string().regex(/^(?:[0-9a-f]{40}|dev)$/),
+  catalogSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  exchangeRate: z.unknown(),
+  products: z.unknown(),
+});
+
+/** T1.1 C: the slugs of the E2E fixture, of the local seed and of the empty catalog's page. */
+const FICTITIOUS_SLUG = /(?:^(?:e2e-|dev-))|(?:__none__)/;
+
+/** How T1.1 ends. */
+export type EnvelopeVerdict =
+  | {
+      code: 'SNAPSHOT_ACCEPTED';
+      /** The catalog, validated, for `.catalog/snapshot.json`. */
+      snapshot: CatalogSnapshot;
+      /** The envelope it came in. */
+      envelope: SnapshotEnvelope;
+    }
+  | {
+      code:
+        | 'SNAPSHOT_FICTITIOUS_SLUG'
+        | 'SNAPSHOT_HASH_MISMATCH'
+        | 'SNAPSHOT_SCHEMA_INVALID'
+        | 'SNAPSHOT_UNVERIFIED_COMMIT';
+    };
+
+/** The catalog inside an envelope, or null when it breaks the site's contract. */
+function catalogOf(envelope: {
+  exchangeRate: unknown;
+  products: unknown;
+}): CatalogSnapshot | null {
+  try {
+    return parseSnapshot({
+      exchangeRate: envelope.exchangeRate,
+      products: envelope.products,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * T1.1 · CatalogSnapshotEnvelopeGate(P, V, H, C), judged in that order: the commit's provenance,
+ * the envelope's shape (strict: no extra key), the SHA-256 recomputed over its catalog, and no
+ * fictitious slug in either language.
+ *
+ * @param proven - P, from {@link decideCatalogProvenance}.
+ * @param raw - The parsed `snapshot.json`, read at the proven commit.
+ * @returns SNAPSHOT_ACCEPTED with the catalog, or the first condition that failed.
+ */
+export function verifySnapshotEnvelope(
+  proven: boolean,
+  raw: unknown
+): EnvelopeVerdict {
+  if (!proven) return { code: 'SNAPSHOT_UNVERIFIED_COMMIT' };
+  const shape = envelopeSchema.safeParse(raw);
+  const snapshot = shape.success ? catalogOf(shape.data) : null;
+  if (!shape.success || snapshot === null) {
+    return { code: 'SNAPSHOT_SCHEMA_INVALID' };
+  }
+  if (catalogSha256(snapshot) !== shape.data.catalogSha256) {
+    return { code: 'SNAPSHOT_HASH_MISMATCH' };
+  }
+  const slugs = [...snapshot.products['es-MX'], ...snapshot.products.en].map(
+    (product) => product.slug
+  );
+  if (slugs.some((slug) => FICTITIOUS_SLUG.test(slug))) {
+    return { code: 'SNAPSHOT_FICTITIOUS_SLUG' };
+  }
+  return {
+    code: 'SNAPSHOT_ACCEPTED',
+    snapshot,
+    envelope: { ...shape.data, ...snapshot },
+  };
 }

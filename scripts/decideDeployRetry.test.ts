@@ -19,6 +19,7 @@ const RUN: WorkflowRun = {
   status: 'completed',
   conclusion: 'failure',
 };
+const RELEASE = '📦 API release (apiv1.yekora.mx)';
 const HOSTINGER = '🚀 Deployment to Hostinger';
 const SITE = '🏗️ Production Site Build';
 
@@ -44,11 +45,9 @@ interface World {
 function github({
   head = SHA,
   runs = [],
-  failed = [{ name: HOSTINGER, conclusion: 'failure' }],
+  failed = [{ name: RELEASE, conclusion: 'failure' }],
   markers = {
-    'apiv1-net-failure-hostinger-deployment-attempt-1': marker(
-      'hostinger-deployment'
-    ),
+    'apiv1-net-failure-api-release-attempt-1': marker('api-release'),
   },
 }: World = {}) {
   const api = vi.fn<RetryDeps['api']>(async (path) => {
@@ -90,7 +89,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     expect(reran(deps)).toBe(true);
     expect(deps.readMarker).toHaveBeenCalledWith(
       RUN.id,
-      'apiv1-net-failure-hostinger-deployment-attempt-1'
+      'apiv1-net-failure-api-release-attempt-1'
     );
     expect(deps.log).toHaveBeenCalledWith(
       `[RETRY_DECISION] run=${RUN.id} attempt=1 verdict=RERUN_FAILED_JOBS`
@@ -100,11 +99,10 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
   it('re-runs the second attempt with the markers of that attempt', async () => {
     const run = { ...RUN, run_attempt: 2 };
     const deps = github({
-      failed: [{ name: SITE, conclusion: 'failure' }],
       markers: {
-        'apiv1-net-failure-site-build-attempt-2': marker('site-build', {
+        'apiv1-net-failure-api-release-attempt-2': marker('api-release', {
           runAttempt: 2,
-          reason: 'CATALOG_NET_EXHAUSTED',
+          reason: 'APIV1_CONNECT_REFUSED',
         }),
       },
     });
@@ -164,7 +162,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     [
       'a test job also failed',
       [
-        { name: HOSTINGER, conclusion: 'failure' },
+        { name: RELEASE, conclusion: 'failure' },
         { name: '🛡️ Backend (API) Verification', conclusion: 'failure' },
       ],
     ],
@@ -173,6 +171,9 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
       [{ name: '🔱 Yekora Global Certification', conclusion: 'cancelled' }],
     ],
     ['no job failed', []],
+    // FC 107 F2: the site and the deploy read GitHub, not apiv1.yekora.mx; their failure is real.
+    ['the site build failed', [{ name: SITE, conclusion: 'failure' }]],
+    ['the deploy failed', [{ name: HOSTINGER, conclusion: 'failure' }]],
   ])('does not re-run when %s', async (_case, failed) => {
     const deps = github({ failed });
     await expect(decideAndRetry(RUN, deps)).resolves.toBe(
@@ -185,36 +186,21 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
   it.each([
     ['no marker', null],
     ['a marker that is not JSON', 'oops'],
-    ['a marker of another run', marker('hostinger-deployment', { runId: 1 })],
-    [
-      'a marker of another attempt',
-      marker('hostinger-deployment', { runAttempt: 2 }),
-    ],
-    ['a marker of another job', marker('site-build')],
+    ['a marker of another run', marker('api-release', { runId: 1 })],
+    ['a marker of another attempt', marker('api-release', { runAttempt: 2 })],
+    ['a marker of a job that no longer reaches apiv1', marker('site-build')],
     [
       'a marker with another reason',
-      marker('hostinger-deployment', { reason: 'TEST_FAILED' }),
+      marker('api-release', { reason: 'TEST_FAILED' }),
     ],
   ])('treats %s as a real failure', async (_case, text) => {
     const deps = github({
-      markers: { 'apiv1-net-failure-hostinger-deployment-attempt-1': text },
+      markers: { 'apiv1-net-failure-api-release-attempt-1': text },
     });
     await expect(decideAndRetry(RUN, deps)).resolves.toBe(
       'REAL_FAILURE_NO_RETRY'
     );
     expect(reran(deps)).toBe(false);
-  });
-
-  it('demands the marker of every failed job', async () => {
-    const deps = github({
-      failed: [
-        { name: SITE, conclusion: 'failure' },
-        { name: HOSTINGER, conclusion: 'failure' },
-      ],
-    });
-    await expect(decideAndRetry(RUN, deps)).resolves.toBe(
-      'REAL_FAILURE_NO_RETRY'
-    );
   });
 });
 

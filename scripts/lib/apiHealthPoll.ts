@@ -59,12 +59,12 @@ export function nextWaitMs(
   return Math.max(0, Math.min(step, budgetMs - elapsedMs));
 }
 
-/** The three jobs of deploy.yml that reach apiv1.yekora.mx, by their id. */
-export const NETWORK_JOBS = [
-  'site-build',
-  'api-release',
-  'hostinger-deployment',
-] as const;
+/**
+ * The jobs of deploy.yml that reach apiv1.yekora.mx, by their id. FC 107 F2: only api-release,
+ * which pushes the release and probes it from outside (C3); the site build and the deploy read
+ * catalog-data and the commit status from api.github.com instead, so they leave no marker.
+ */
+export const NETWORK_JOBS = ['api-release'] as const;
 
 /** Why a job failed on the network (FC 104 T1.1 N); nothing else leaves a marker. */
 export const NET_FAILURE_REASONS = [
@@ -98,7 +98,7 @@ type RunnerEnv = Readonly<Record<string, string | undefined>>;
  *
  * @param reason - Why the job failed on the network.
  * @param env - `GITHUB_JOB`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`.
- * @returns The marker, or `null` outside one of the three jobs of a real run.
+ * @returns The marker, or `null` outside a job of {@link NETWORK_JOBS} in a real run.
  */
 export function netFailureOf(
   reason: NetFailureReason,

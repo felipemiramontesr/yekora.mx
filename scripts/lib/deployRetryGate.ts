@@ -12,17 +12,13 @@ import { NETWORK_JOBS } from './apiHealthPoll';
 export const DEPLOY_WORKFLOW_NAME = '🚀 Yekora Deployment';
 
 /**
- * The three jobs of deploy.yml that reach apiv1.yekora.mx: their `name:` as the GitHub API
- * reports it (emoji included), and their id, which names their network marker.
+ * The job of deploy.yml that reaches apiv1.yekora.mx (FC 107 F2: only api-release): its `name:`
+ * as the GitHub API reports it (emoji included), and its id, which names its network marker.
  */
 export const RETRYABLE_JOBS: ReadonlyMap<
   string,
   (typeof NETWORK_JOBS)[number]
-> = new Map([
-  ['🏗️ Production Site Build', 'site-build'],
-  ['📦 API release (apiv1.yekora.mx)', 'api-release'],
-  ['🚀 Deployment to Hostinger', 'hostinger-deployment'],
-]);
+> = new Map([['📦 API release (apiv1.yekora.mx)', 'api-release']]);
 
 /** The last attempt that may still be re-run: 2 re-runs, 3 attempts in all. */
 export const MAX_RETRIED_ATTEMPT = 2;
@@ -44,7 +40,7 @@ export interface DeployRetryFacts {
   attemptLeft: boolean;
   /** S: its commit is main's HEAD and no newer deploy run is queued, running or green. */
   current: boolean;
-  /** J: at least one job failed and every failed job is one of {@link RETRYABLE_JOBS}. */
+  /** J: at least one job failed and every failed job is in {@link RETRYABLE_JOBS}. */
   onlyNetworkJobs: boolean;
   /** N: each failed job left a valid marker for this run and this attempt. */
   networkProven: boolean;

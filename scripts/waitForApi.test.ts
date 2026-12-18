@@ -190,6 +190,54 @@ describe('argsOf', () => {
     });
   });
 
+  it('reads a wait on the commit status (FC 107 T1.4)', () => {
+    const sha = 'a'.repeat(40);
+    expect(
+      argsOf([
+        '--github-status',
+        '--repo',
+        'owner/repo',
+        '--sha',
+        sha,
+        '--max-seconds',
+        '300',
+      ])
+    ).toEqual({
+      mode: 'github-status',
+      repository: 'owner/repo',
+      expectedSha: sha,
+      budgetMs: 300_000,
+    });
+  });
+
+  it.each([
+    [['--github-status', '--sha', 'a'.repeat(40), '--max-seconds', '300']],
+    [
+      [
+        '--github-status',
+        '--repo',
+        '../other',
+        '--sha',
+        'a'.repeat(40),
+        '--max-seconds',
+        '300',
+      ],
+    ],
+    [
+      [
+        '--github-status',
+        '--repo',
+        'owner/repo',
+        '--sha',
+        'HEAD',
+        '--max-seconds',
+        '300',
+      ],
+    ],
+  ])('refuses a status wait without a repository or a full sha %j', (argv) => {
+    expect(argsOf(argv)).toBeNull();
+  });
+
   it.each([
     [[]],
     [['--url', API, '--sha', SHA]],

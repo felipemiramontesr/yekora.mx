@@ -5,8 +5,9 @@ name: 🔁 Deploy Retry (network only)
 # When a deploy run completes in failure, this decides whether its failed jobs are re-run on
 # another runner: only on main, from a push or a dispatch, at most twice (run_attempt <= 2), only
 # while the run is still the newest (never bringing production back to an older commit), only
-# when every failed job is one of the three that reach apiv1.yekora.mx and each left its network
-# marker. A failed test, lint, database, E2E, Sonar or certification job is never re-run.
+# when every failed job reaches apiv1.yekora.mx and each left its network marker. FC 107 F2: only
+# api-release still does (its external smoke, C3); the site build and the deploy read GitHub. A
+# failed test, lint, database, E2E, Sonar, site or certification job is never re-run.
 #
 # GitHub refuses to re-run a run that is still in progress, so this lives outside deploy.yml,
 # which never holds actions: write. The token is this run's own GITHUB_TOKEN (no PAT); the code

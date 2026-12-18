@@ -33,12 +33,15 @@
  *      deletes only the approved batch after a verified backup and prints no order number.
  *   p) FC 104 F1: deploy-retry.yml re-runs a deploy only from a completed run, on ubuntu-24.04
  *      with pinned actions, actions: write and contents: read only, run_attempt <= 2 and
- *      decideDeployRetry.ts; the three jobs it re-runs are names of deploy.yml; the origin's
- *      address comes only from the APIV1_ORIGIN_IP secret, in those three jobs, never written
- *      into --resolve, and no curl skips the TLS check.
+ *      decideDeployRetry.ts; the job it re-runs (FC 107 F2: api-release only) is a name of
+ *      deploy.yml; the origin's address comes only from the APIV1_ORIGIN_IP secret, in that job,
+ *      never written into --resolve, and no curl skips the TLS check.
  *   q) FC 107 F1: deploy.yml holds no contents: write; API_RELEASE_DEPLOY_KEY reaches only the
  *      publish step of api-release, mode 600, to github.com with its host key pinned, and a step
- *      that always runs removes it; no other job or workflow names it.
+ *      that always runs removes it; no other job or workflow names it. F2: catalog-data is read
+ *      only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read), the site
+ *      build and the deploy never reach apiv1.yekora.mx, the API never names the required check,
+ *      and api-release keeps its external smoke (C3).
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -46,6 +49,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   apiReleaseDeployKeyViolations,
+  catalogDataIsolationViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -308,6 +312,15 @@ if (existsSync(deployPath)) {
   )) {
     failures.push(`q) ${violation}`);
   }
+  // FC 107 F2 (A08 q): catalog-data is read only through fetchCatalogSnapshot.ts, the site build
+  // and the deploy never reach apiv1.yekora.mx, and the API never names the required check.
+  for (const violation of catalogDataIsolationViolations(
+    readFileSync(deployPath, 'utf8'),
+    others,
+    new Map(codeFiles('apps/api/src'))
+  )) {
+    failures.push(`q) ${violation}`);
+  }
 }
 
 const accountApp = 'components/account/AccountApp.tsx';
@@ -325,5 +338,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret and the deploy key confined to the api-release publish.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish and catalog-data read only with its provenance.'
 );

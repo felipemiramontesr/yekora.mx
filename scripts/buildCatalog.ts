@@ -1,16 +1,22 @@
 /**
- * Prepares the catalog snapshot before `next build` (FC 008 F3). Three sources, one at a time:
+ * Prepares the catalog snapshot before `next build` (FC 008 F3). One source at a time; setting
+ * more than one fails closed:
  *
- * - `CATALOG_API_URL` — reads both languages from the API (deploy, from F5; local API in dev);
+ * - `CATALOG_SNAPSHOT_FILE` — the catalog read from the catalog-data branch and validated by
+ *   scripts/fetchCatalogSnapshot.ts (FC 107 F2: the production build, which no longer reaches
+ *   apiv1.yekora.mx);
+ * - `CATALOG_API_URL` — reads both languages from an API (the real-stack E2E lane and dev, on
+ *   127.0.0.1);
  * - `CATALOG_FIXTURE` — copies a validated fixture (E2E job only; the deploy job fails if a
  *   fixture product ever reaches out/);
- * - neither — an empty catalog: the site shows «Próximamente» (production until K-07).
+ * - none — an empty catalog: the site shows «Próximamente».
  *
  * Any failure exits 1, so the build stops and the deployed site stays as it was: never a
  * partial catalog. FC 104 T2.2: only when the attempts ran out on the network
  * (`CATALOG_NET_EXHAUSTED`) it also leaves `$RUNNER_TEMP/apiv1-failure.json`, so the companion
  * workflow may re-run the job on another runner; a 4xx, a payload outside the contract or a
- * forbidden origin never does. FC 104 F1 (T1.3): reading apiv1.yekora.mx, the requests take the
+ * forbidden origin never does. FC 107 F2: only a job of `NETWORK_JOBS` may leave it, and the
+ * site build, which now reads catalog-data, is not one. FC 104 F1 (T1.3): reading apiv1.yekora.mx, the requests take the
  * origin road when the `APIV1_ORIGIN_IP` secret allows it, and the CDN otherwise. FC 105 F0
  * (T1.2): from the same snapshot it writes the index of thumbnails, `public/catalog/thumbs.json`,
  * which the site serves so any screen can show a product's photo without asking the API. FC 105
@@ -43,23 +49,61 @@ import { originFetch } from './lib/originFetch';
 /** Where the index of thumbnails is written: `public/` is copied to the site as it is. */
 const THUMBS_FILE = join('public', THUMBS_URL);
 
-const api = process.env.CATALOG_API_URL;
-const fixture = process.env.CATALOG_FIXTURE;
+/** Where the catalog of this build comes from. */
+export type CatalogSource =
+  | { kind: 'file'; file: string }
+  | { kind: 'api'; url: string }
+  | { kind: 'fixture'; file: string }
+  | { kind: 'empty' };
 
-async function readSnapshot(): Promise<{
+/**
+ * The one source of the catalog (FC 107 T2.1): `CATALOG_SNAPSHOT_FILE`, `CATALOG_API_URL` or
+ * `CATALOG_FIXTURE`, or none for an empty catalog.
+ *
+ * @param env - The build's variables.
+ * @returns The source.
+ * @throws When more than one is set: a build never guesses which catalog it should publish.
+ */
+export function catalogSource(
+  env: Readonly<Record<string, string | undefined>>
+): CatalogSource {
+  const set = [
+    env.CATALOG_SNAPSHOT_FILE,
+    env.CATALOG_API_URL,
+    env.CATALOG_FIXTURE,
+  ].filter(Boolean);
+  if (set.length > 1) {
+    throw new Error(
+      'Set only one of CATALOG_SNAPSHOT_FILE, CATALOG_API_URL or CATALOG_FIXTURE.'
+    );
+  }
+  if (env.CATALOG_SNAPSHOT_FILE) {
+    return { kind: 'file', file: env.CATALOG_SNAPSHOT_FILE };
+  }
+  if (env.CATALOG_API_URL) return { kind: 'api', url: env.CATALOG_API_URL };
+  if (env.CATALOG_FIXTURE)
+    return { kind: 'fixture', file: env.CATALOG_FIXTURE };
+  return { kind: 'empty' };
+}
+
+async function readSnapshot(from: CatalogSource): Promise<{
   snapshot: CatalogSnapshot;
   source: string;
 }> {
-  if (api && fixture) {
-    throw new Error('Set CATALOG_API_URL or CATALOG_FIXTURE, not both.');
-  }
-  if (fixture) {
+  if (from.kind === 'file') {
     return {
-      snapshot: parseSnapshot(JSON.parse(readFileSync(fixture, 'utf8'))),
-      source: `fixture ${fixture}`,
+      snapshot: parseSnapshot(JSON.parse(readFileSync(from.file, 'utf8'))),
+      source: `catalog-data via ${from.file}`,
     };
   }
-  if (api) {
+  if (from.kind === 'fixture') {
+    return {
+      snapshot: parseSnapshot(JSON.parse(readFileSync(from.file, 'utf8'))),
+      source: `fixture ${from.file}`,
+    };
+  }
+  if (from.kind === 'api') {
+    const api = from.url;
     if (!isAllowedApiBase(api)) {
       throw new Error(
         'CATALOG_API_URL must be https (http only on localhost).'
@@ -91,7 +135,7 @@ async function readSnapshot(): Promise<{
       source: `API ${api} (${summary || 'fetch'})`,
     };
   }
-  return { snapshot: EMPTY_SNAPSHOT, source: 'empty (no CATALOG_API_URL)' };
+  return { snapshot: EMPTY_SNAPSHOT, source: 'empty (no catalog source set)' };
 }
 
 /**
@@ -115,13 +159,16 @@ export function markNetFailure(
 
 if (import.meta.main) {
   try {
-    const { snapshot, source } = await readSnapshot();
+    const from = catalogSource(process.env);
+    const { snapshot, source } = await readSnapshot(from);
     mkdirSync(dirname(SNAPSHOT_FILE), { recursive: true });
     writeFileSync(SNAPSHOT_FILE, JSON.stringify(snapshot));
     mkdirSync(dirname(THUMBS_FILE), { recursive: true });
     writeFileSync(THUMBS_FILE, JSON.stringify(buildThumbIndex(snapshot)));
     // FC 105 F3b: the fixture serves its own photos; any other build removes them first.
-    const photos = publishFixtureMedia(fixture ? snapshot : null);
+    const photos = publishFixtureMedia(
+      from.kind === 'fixture' ? snapshot : null
+    );
     console.log(
       `[OK] catalog snapshot: ${snapshot.products['es-MX'].length} product(s) · FIX ${snapshot.exchangeRate?.date ?? 'none'} · ${source} · ${photos} fixture photo(s)`
     );

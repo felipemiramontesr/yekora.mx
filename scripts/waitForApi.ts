@@ -2,8 +2,9 @@
  * FC 104 F0 (T1.2 · T2.1) · Waits until apiv1.yekora.mx serves this commit, healthy and with its
  * database, and leaves the network marker when the API could not be reached at all.
  *
- * deploy.yml runs it twice: in api-release after the bundle is pushed, and in
- * hostinger-deployment before the rsync. Each request to `/health` is bounded to 10 s; the waits
+ * deploy.yml waits in api-release after the bundle is pushed and in hostinger-deployment before
+ * the rsync; since FC 107 F2 both wait on the commit status (`--github-status`), and api-release
+ * then probes apiv1.yekora.mx itself (C3). Each request to `/health` is bounded to 10 s; the waits
  * follow `scripts/lib/apiHealthPoll.ts` (3, 6, 12, then 15 s, cut to the budget). When the budget
  * runs out it prints DNS and IPv4/IPv6 reachability (FC 026 Enmienda 9), and only when the last
  * request failed on the network it writes `$RUNNER_TEMP/apiv1-failure.json`; an API that answered
@@ -15,6 +16,10 @@
  *   code; 7 (could not connect) and 28 (timed out) leave the marker, anything else does not.
  * - `bun scripts/waitForApi.ts --origin-valid`: exits 0 when `APIV1_ORIGIN_IP` is a public IPv4,
  *   so the smoke's `probe` may take the origin road (FC 104 T1.3 O); prints nothing.
+ * - `bun scripts/waitForApi.ts --github-status --repo <owner/name> --sha <sha> --max-seconds 300`
+ *   (FC 107 F2, T1.4): waits for the commit status `yekora/api-release` the App sets once
+ *   Hostinger serves the commit, read from api.github.com with GITHUB_TOKEN; it never reaches
+ *   apiv1.yekora.mx and never leaves the marker (scripts/lib/apiStatusPoll.ts).
  *
  * FC 104 F1 (T1.3): every request to apiv1.yekora.mx takes the origin road when the
  * `APIV1_ORIGIN_IP` secret allows it, and the CDN when it does not or the origin fails.
@@ -29,6 +34,8 @@ import {
   writeNetFailure,
   type NetFailureReason,
 } from './lib/apiHealthPoll';
+import { isRepository } from '../apps/api/src/services/githubApp';
+import { waitForReleaseStatus } from './lib/apiStatusPoll';
 import { isValidPublicOriginIp, originFetch } from './lib/originFetch';
 
 /** One request to `/health` must never hold the job: ten seconds, as the curl it replaces. */
@@ -191,6 +198,12 @@ export function reasonOfCurlExit(exitCode: string): NetFailureReason | null {
 /** The arguments of one run of the script. */
 export type WaitArgs =
   | { mode: 'wait'; apiUrl: string; expectedSha: string; budgetMs: number }
+  | {
+      mode: 'github-status';
+      repository: string;
+      expectedSha: string;
+      budgetMs: number;
+    }
   | { mode: 'probe-exit'; exitCode: string }
   | { mode: 'origin-valid' }
   | null;
@@ -209,12 +222,27 @@ export function argsOf(argv: readonly string[]): WaitArgs {
   if (argv.includes('--origin-valid')) return { mode: 'origin-valid' };
   const exitCode = value('--probe-exit');
   if (exitCode !== undefined) return { mode: 'probe-exit', exitCode };
-  const apiUrl = value('--url');
   const expectedSha = value('--sha');
   const seconds = Number(value('--max-seconds'));
-  if (!apiUrl || !expectedSha || !Number.isInteger(seconds) || seconds <= 0) {
-    return null;
+  if (!expectedSha || !Number.isInteger(seconds) || seconds <= 0) return null;
+  if (argv.includes('--github-status')) {
+    const repository = value('--repo');
+    if (
+      !repository ||
+      !isRepository(repository) ||
+      !/^[0-9a-f]{40}$/.test(expectedSha)
+    ) {
+      return null;
+    }
+    return {
+      mode: 'github-status',
+      repository,
+      expectedSha,
+      budgetMs: seconds * 1000,
+    };
   }
+  const apiUrl = value('--url');
+  if (!apiUrl) return null;
   return {
     mode: 'wait',
     apiUrl: apiUrl.replace(/\/$/, ''),
@@ -263,12 +291,24 @@ if (import.meta.main) {
   const args = argsOf(process.argv.slice(2));
   if (args === null) {
     console.error(
-      'Usage: bun scripts/waitForApi.ts --url <origin> --sha <sha> --max-seconds <n> | --probe-exit <code>'
+      'Usage: bun scripts/waitForApi.ts --url <origin> --sha <sha> --max-seconds <n> | --github-status --repo <owner/name> --sha <sha> --max-seconds <n> | --probe-exit <code>'
     );
     process.exit(1);
   }
   if (args.mode === 'origin-valid') {
     process.exit(isValidPublicOriginIp(process.env.APIV1_ORIGIN_IP) ? 0 : 1);
+  }
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+  if (args.mode === 'github-status') {
+    const outcome = await waitForReleaseStatus(args, {
+      fetchImpl: fetch,
+      token: process.env.GITHUB_TOKEN ?? '',
+      sleep,
+      now: () => Date.now(),
+      log: (line) => console.log(line),
+    });
+    process.exit(outcome.ok ? 0 : 1);
   }
   const mark = (reason: NetFailureReason) =>
     writeNetFailure(reason, process.env);
@@ -288,7 +328,7 @@ if (import.meta.main) {
       maxSeconds: 10,
       onRoute: (code, detail) => console.log(`[ORIGIN] ${code} ${detail}`),
     }),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep,
     now: () => Date.now(),
     log: (line) => console.log(line),
     diagnose: (apiUrl) => diagnoseNetwork(apiUrl),

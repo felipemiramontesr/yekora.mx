@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   apiReleaseDeployKeyViolations,
+  catalogDataIsolationViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -117,18 +118,17 @@ describe('deployWorkflowViolations (FC 009 · K-13: API checks always on)', () =
   });
 
   it('flags the retired switch, a conditional smoke test and an optional catalog read', () => {
+    const READ =
+      'run: bun scripts/fetchCatalogSnapshot.ts --out "$RUNNER_TEMP/catalog-snapshot.json"';
     const tampered = deploy
       .replace(SMOKE, `${SMOKE}\n        if: vars.API_LIVE == 'true'`)
-      // Both site builds of the deploy job (early, and the rebuild after an API change).
-      .replaceAll(
-        'CATALOG_API_URL: https://apiv1.yekora.mx',
-        "CATALOG_API_URL: ${{ vars.API_LIVE == 'true' && 'https://apiv1.yekora.mx' || '' }}"
-      );
+      // FC 107 F2: the read of catalog-data made optional behind the switch.
+      .replace(READ, `run: \${{ vars.API_LIVE == 'true' && 'x' || '' }}`);
     expect(deployWorkflowViolations(tampered)).toEqual([
       'the retired API_LIVE switch is back (K-13)',
       'the apiv1.yekora.mx smoke test must not be conditional',
-      'the site build must always read the catalog from apiv1.yekora.mx',
-      'the site-build job must run: CATALOG_API_URL: https://apiv1.yekora.mx',
+      'the site build must always read the catalog from catalog-data (scripts/fetchCatalogSnapshot.ts)',
+      'the site-build job must run: bun scripts/fetchCatalogSnapshot.ts --out "$RUNNER_TEMP/catalog-snapshot.json"',
     ]);
   });
 
@@ -150,7 +150,9 @@ describe('deployWorkflowViolations (FC 105 F3b · A08: production photos come fr
   const lf = deploy.replace(/\r\n/g, '\n');
   const CHECK =
     '      - name: Refuse the fixture photos in the production site (FC 105 F3b, A08)\n        # Only a build of the E2E fixture publishes out/v1/media/; production reads the API.\n        run: test ! -e out/v1/media\n';
-  const BUILD_ENV = '          CATALOG_API_URL: https://apiv1.yekora.mx\n';
+  // FC 107 F2: the first of the two builds (site-build) reads the file fetchCatalogSnapshot wrote.
+  const BUILD_ENV =
+    '          CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json\n';
   const MISSING =
     'the production site build must run "run: test ! -e out/v1/media" before it uploads out/ (FC 105 F3b)';
 
@@ -174,8 +176,8 @@ describe('deployWorkflowViolations (FC 105 F3b · A08: production photos come fr
     const late = lf
       .replace(CHECK, '')
       .replace(
-        '          retention-days: 1\n      # FC 104 F0',
-        `          retention-days: 1\n${CHECK}      # FC 104 F0`
+        '          retention-days: 1\n\n  e2e-validation:',
+        `          retention-days: 1\n${CHECK}\n  e2e-validation:`
       );
     expect(late).toContain(CHECK);
     expect(deployWorkflowViolations(late)).toEqual([MISSING]);
@@ -1028,8 +1030,9 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
     'utf8'
   ).replace(/\r\n/g, '\n');
   // 282_AN · FC 104 T1.2: the API smoke and the site wait up to 300 s through waitForApi.ts.
+  // FC 107 F2 (T1.4): both waits read the commit status yekora/api-release.
   const WAIT =
-    'bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300';
+    'bun scripts/waitForApi.ts --github-status --repo ${{ github.repository }} --sha "$GITHUB_SHA" --max-seconds 300';
   const SITE_WAIT = `${WAIT} || { echo "FATAL: the site is not deployed."; exit 1; }`;
   const RELEASE_WAIT = `${WAIT} || exit 1`;
 
@@ -1095,8 +1098,8 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       'deploy.yml holding actions: write (FC 104: only deploy-retry.yml may)',
       (w: string) =>
         w.replace(
-          '    permissions:\n      contents: read\n    concurrency:\n      group: api-release',
-          '    permissions:\n      contents: read\n      actions: write\n    concurrency:\n      group: api-release'
+          '    permissions:\n      contents: read\n      statuses: read\n    concurrency:\n      group: api-release',
+          '    permissions:\n      contents: read\n      statuses: read\n      actions: write\n    concurrency:\n      group: api-release'
         ),
       [
         'deploy.yml must never hold actions: write; only deploy-retry.yml may (FC 104)',
@@ -1117,22 +1120,22 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       'a marker upload that also runs when the job passed (FC 104 F0)',
       (w: string) =>
         w.replace(
-          /if: failure\(\)(\n.*\n.*\n {10}name: apiv1-net-failure-site-build-)/,
+          /if: failure\(\)(\n.*\n.*\n {10}name: apiv1-net-failure-api-release-)/,
           'if: always()$1'
         ),
       [
-        'the site-build job must upload its network marker on failure only (FC 104)',
+        'the api-release job must upload its network marker on failure only (FC 104)',
       ],
     ],
     [
       'a marker upload that fails when the job left no marker (FC 104 F0)',
       (w: string) =>
         w.replace(
-          /(name: apiv1-net-failure-hostinger-deployment-.*\n.*\n {10})if-no-files-found: ignore/,
+          /(name: apiv1-net-failure-api-release-.*\n.*\n {10})if-no-files-found: ignore/,
           '$1if-no-files-found: error'
         ),
       [
-        'the hostinger-deployment job must upload its network marker on failure only (FC 104)',
+        'the api-release job must upload its network marker on failure only (FC 104)',
       ],
     ],
     [
@@ -2007,26 +2010,36 @@ describe('FC 104 F1 · A08 p) deploy-retry.yml and the origin road', () => {
       ['the e2e-build job must not receive APIV1_ORIGIN_IP'],
     ],
     [
+      // FC 107 F2: the site build reads catalog-data; the origin road is api-release's only.
+      'the secret back in the site build',
+      (w: string) =>
+        w.replace(
+          '          CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json\n        run: bun run build\n',
+          '          CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json\n          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}\n        run: bun run build\n'
+        ),
+      ['the site-build job must not receive APIV1_ORIGIN_IP'],
+    ],
+    [
       'the secret pasted into a command',
       (w: string) =>
         w.replace(
-          '          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}\n        run: bun run build\n',
-          '        run: APIV1_ORIGIN_IP=${{ secrets.APIV1_ORIGIN_IP }} bun run build\n'
+          '          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -uo pipefail\n',
+          '          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -uo pipefail\n          export APIV1_ORIGIN_IP=${{ secrets.APIV1_ORIGIN_IP }}\n'
         ),
       [
-        'the site-build job must pass APIV1_ORIGIN_IP only as APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}',
-        'the site-build job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
+        'the api-release job must pass APIV1_ORIGIN_IP only as APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}',
+        'the api-release job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
       ],
     ],
     [
       'a network job without the origin road',
       (w: string) =>
         w.replace(
-          /( {2}site-build:\n(?:.*\n)*?) {10}APIV1_ORIGIN_IP: \$\{\{ secrets\.APIV1_ORIGIN_IP \}\}\n/,
+          /( {2}api-release:\n(?:.*\n)*?) {10}APIV1_ORIGIN_IP: \$\{\{ secrets\.APIV1_ORIGIN_IP \}\}\n/,
           '$1'
         ),
       [
-        'the site-build job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
+        'the api-release job must take the origin road (APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }})',
       ],
     ],
   ])('flags %s', (_case, tamper, expected) => {
@@ -2080,8 +2093,8 @@ describe('apiReleaseDeployKeyViolations (A08 q, FC 107 F1)', () => {
       'contents: write back on api-release',
       (w: string) =>
         w.replace(
-          '    permissions:\n      contents: read\n    concurrency:\n      group: api-release',
-          '    permissions:\n      contents: write\n    concurrency:\n      group: api-release'
+          '    permissions:\n      contents: read\n      statuses: read\n    concurrency:\n      group: api-release',
+          '    permissions:\n      contents: write\n      statuses: read\n    concurrency:\n      group: api-release'
         ),
       ['deploy.yml must not hold contents: write'],
     ],
@@ -2201,5 +2214,107 @@ describe('apiReleaseDeployKeyViolations (A08 q, FC 107 F1)', () => {
     ).toContain(
       'api-release must pass the deploy key once, to its publish step, as API_RELEASE_DEPLOY_KEY: ${{ secrets.API_RELEASE_DEPLOY_KEY }}'
     );
+  });
+});
+
+describe('catalogDataIsolationViolations (A08 q, FC 107 F2)', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const others = new Map(
+    [
+      '.github/workflows/deploy-retry.yml',
+      '.github/workflows/catalog-freshness.yml',
+      '.github/workflows/dependency-audit-cron.yml',
+    ].map((path) => [path, readFileSync(path, 'utf8')])
+  );
+  const api = new Map([
+    [
+      'apps/api/src/services/publishGates.ts',
+      readFileSync('apps/api/src/services/publishGates.ts', 'utf8'),
+    ],
+  ]);
+  const READ =
+    'bun scripts/fetchCatalogSnapshot.ts --out "$RUNNER_TEMP/catalog-snapshot.json"';
+
+  it('passes the real workflows and the API', () => {
+    expect(catalogDataIsolationViolations(lf, others, api)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a trigger on catalog-data',
+      (w: string) =>
+        w.replace(
+          '    branches: [main]\n',
+          '    branches: [main, catalog-data]\n'
+        ),
+      [
+        '.github/workflows/deploy.yml must read catalog-data only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read)',
+      ],
+    ],
+    [
+      'a git read of catalog-data without its provenance',
+      (w: string) =>
+        w.replace(
+          `run: ${READ}`,
+          'run: git show origin/catalog-data:snapshot.json > "$RUNNER_TEMP/catalog-snapshot.json"'
+        ),
+      [
+        '.github/workflows/deploy.yml must read catalog-data only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read)',
+        'the site-build job must read the catalog with scripts/fetchCatalogSnapshot.ts',
+      ],
+    ],
+    [
+      'a deploy that reads apiv1 again',
+      (w: string) =>
+        w.replace(
+          '          BEFORE: ${{ github.event.before }}\n',
+          '          BEFORE: ${{ github.event.before }}\n          CATALOG_API_URL: https://apiv1.yekora.mx\n'
+        ),
+      ['the hostinger-deployment job must not reach apiv1.yekora.mx (FC 107)'],
+    ],
+    [
+      'an api-release without its external smoke of /health',
+      (w: string) =>
+        w.replace(
+          'probe health 200 /tmp/health.json https://apiv1.yekora.mx/health',
+          'true'
+        ),
+      [
+        'api-release must keep its external smoke (C3): probe health 200 /tmp/health.json https://apiv1.yekora.mx/health',
+      ],
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(lf);
+    expect(tampered).not.toBe(lf);
+    expect(catalogDataIsolationViolations(tampered, others, api)).toEqual(
+      expected
+    );
+  });
+
+  it('flags another workflow that checks catalog-data out, and an API that names the certification', () => {
+    expect(
+      catalogDataIsolationViolations(
+        lf,
+        new Map([
+          [
+            '.github/workflows/x.yml',
+            '      - uses: actions/checkout@abc\n        with:\n          ref: catalog-data\n',
+          ],
+          [
+            '.github/workflows/y.yml',
+            '# catalog-data is named in a comment only\n',
+          ],
+        ]),
+        new Map([
+          [
+            'apps/api/src/services/x.ts',
+            "const context = '🔱 Yekora Global Certification';",
+          ],
+        ])
+      )
+    ).toEqual([
+      '.github/workflows/x.yml must read catalog-data only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read)',
+      'apps/api/src/services/x.ts must never name the Yekora Global Certification check',
+    ]);
   });
 });

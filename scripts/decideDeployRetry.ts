@@ -6,7 +6,7 @@
  * - M: the run failed on main, from a push or a dispatch;
  * - A: it is attempt 1 or 2;
  * - S: its commit is main's HEAD and no newer deploy run is queued, running or green;
- * - J: every failed job is one of the three that reach apiv1.yekora.mx;
+ * - J: every failed job is one that reaches apiv1.yekora.mx (FC 107 F2: only api-release);
  * - N: each of them left its network marker for this run and attempt (`gh run download`).
  * Only then it calls `rerun-failed-jobs`, which re-runs the failed jobs and those that depend on
  * them, never sonar-scan nor global-certification. A fact after the first one that fails is never

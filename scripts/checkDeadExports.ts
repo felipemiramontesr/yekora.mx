@@ -44,6 +44,8 @@ const OPERATOR_SCRIPTS = [
   'scripts/checkCatalogFreshness.ts',
   // FC 091 T1.2: the only entry point of the Lighthouse budget run by the seo-lighthouse job.
   'scripts/runSeoLighthouse.ts',
+  // FC 107 T1.1: the only reader of catalog-data, run by site-build and hostinger-deployment.
+  'scripts/fetchCatalogSnapshot.ts',
 ];
 
 const MODIFIERS = new Set(['declare', 'async']);

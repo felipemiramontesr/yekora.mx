@@ -12,7 +12,7 @@ import {
 } from './apiHealthPoll';
 
 const RUN = {
-  GITHUB_JOB: 'site-build',
+  GITHUB_JOB: 'api-release',
   GITHUB_RUN_ID: '49189575777',
   GITHUB_RUN_ATTEMPT: '1',
 };
@@ -57,7 +57,7 @@ describe('FC 104 T1.1 N · the network marker', () => {
   it('ties the marker to its job, run and attempt', () => {
     expect(netFailureOf('CATALOG_NET_EXHAUSTED', RUN)).toEqual({
       reason: 'CATALOG_NET_EXHAUSTED',
-      job: 'site-build',
+      job: 'api-release',
       runId: 49189575777,
       runAttempt: 1,
     });
@@ -65,6 +65,9 @@ describe('FC 104 T1.1 N · the network marker', () => {
 
   it.each([
     ['a job that does not reach apiv1', { ...RUN, GITHUB_JOB: 'e2e-build' }],
+    // FC 107 F2: the site build reads catalog-data from GitHub, never apiv1.yekora.mx.
+    ['the site build', { ...RUN, GITHUB_JOB: 'site-build' }],
+    ['the deploy', { ...RUN, GITHUB_JOB: 'hostinger-deployment' }],
     ['a local run', {}],
     ['an attempt that is not a number', { ...RUN, GITHUB_RUN_ATTEMPT: 'x' }],
   ])('leaves no marker for %s', (_case, env) => {
@@ -91,13 +94,13 @@ describe('FC 104 T1.1 N · the network marker', () => {
     expect(path).toBe(join('/runner/tmp', 'apiv1-failure.json'));
     expect(JSON.parse(write.mock.calls[0][1])).toEqual({
       reason: 'APIV1_CONNECT_TIMEOUT',
-      job: 'site-build',
+      job: 'api-release',
       runId: 49189575777,
       runAttempt: 1,
     });
   });
 
-  it('writes nothing outside a real run of one of the three jobs', () => {
+  it('writes nothing outside a real run of api-release', () => {
     const write = vi.fn();
     expect(writeNetFailure('APIV1_CONNECT_TIMEOUT', RUN, write)).toBeNull();
     expect(

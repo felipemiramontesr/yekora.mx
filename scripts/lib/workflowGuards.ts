@@ -108,9 +108,14 @@ export function deployWorkflowViolations(workflow: string): string[] {
   ) {
     violations.push('the apiv1.yekora.mx smoke test must not be conditional');
   }
-  if (!lines.includes('CATALOG_API_URL: https://apiv1.yekora.mx')) {
+  // FC 107 F2: the catalog comes from catalog-data, read and proven by fetchCatalogSnapshot.ts.
+  if (
+    !lines.includes(
+      `run: ${FETCH_SNAPSHOT} "$RUNNER_TEMP/catalog-snapshot.json"`
+    )
+  ) {
     violations.push(
-      'the site build must always read the catalog from apiv1.yekora.mx'
+      'the site build must always read the catalog from catalog-data (scripts/fetchCatalogSnapshot.ts)'
     );
   }
   violations.push(
@@ -419,9 +424,11 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
     'bun run test:coverage',
     'node tools/verify-sonar-spotless.mjs',
   ],
-  // FC 026 Enmienda 10: the production site, built at t = 0 for the deploy.
+  // FC 026 Enmienda 10: the production site, built at t = 0 for the deploy; FC 107 F2: from
+  // catalog-data, never apiv1.yekora.mx.
   'site-build': [
-    'CATALOG_API_URL: https://apiv1.yekora.mx',
+    'bun scripts/fetchCatalogSnapshot.ts --out "$RUNNER_TEMP/catalog-snapshot.json"',
+    'CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json',
     'bun run build',
     'name: prod-static-out',
   ],
@@ -626,22 +633,29 @@ function jobTimeoutViolations(
 const CURL_LIMITS = ['--connect-timeout 5', '--max-time 10'];
 
 /**
- * FC 104 T1.2: every wait for the released API, in the smoke and before the rsync. waitForApi.ts
- * holds the backoff, the 300 s budget, the healthy-and-this-commit check (FC 039) and the
- * DNS/IPv4/IPv6 diagnosis; {@link waitForApiViolations} keeps those in its source.
+ * FC 104 T1.2 · FC 107 F2 (T1.4): every wait for the released API, in the smoke and before the
+ * rsync, reads the commit status `yekora/api-release` the App sets (scripts/lib/apiStatusPoll.ts:
+ * the backoff, the 300 s budget, the exact context, state and creator), never `/health` from the
+ * runner.
  */
 const WAIT_FOR_API =
-  'bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300';
+  'bun scripts/waitForApi.ts --github-status --repo ${{ github.repository }} --sha "$GITHUB_SHA" --max-seconds 300';
+
+/** FC 107 F2 (T1.1): the only reader of catalog-data, followed by the file it writes. */
+const FETCH_SNAPSHOT = 'bun scripts/fetchCatalogSnapshot.ts --out';
 
 /** FC 104 T2.2: the smoke's probe hands curl's exit code over, and only that, for the marker. */
 const PROBE_MARKER = 'bun scripts/waitForApi.ts --probe-exit "$code"';
 
-/** FC 104 F0: the three jobs of deploy.yml that reach apiv1.yekora.mx and may leave a marker. */
-const MARKER_JOBS = ['site-build', 'api-release', 'hostinger-deployment'];
+/**
+ * FC 104 F0 · FC 107 F2: the job of deploy.yml that reaches apiv1.yekora.mx and may leave a
+ * marker; the site build and the deploy read GitHub instead.
+ */
+const MARKER_JOBS = ['api-release'];
 
 /**
- * FC 104 F0: each of the three jobs uploads its network marker on failure only, named after its
- * run attempt, and a job that left no marker uploads nothing rather than failing the step.
+ * FC 104 F0: the job uploads its network marker on failure only, named after its run attempt,
+ * and a job that left no marker uploads nothing rather than failing the step.
  */
 function markerUploadViolations(
   blocks: ReadonlyMap<string, string[]>
@@ -672,7 +686,7 @@ function markerUploadViolations(
  * FC 026 Enmienda 9 (run 41248127975 hung 73 min): every curl is bounded; the API smoke and the
  * site wait for the released API through waitForApi.ts (FC 104 T1.2: 300 s with backoff, and its
  * diagnosis on timeout); the browser cache follows Playwright only. FC 104 F0: deploy.yml never
- * holds `actions: write`, and the three jobs that reach apiv1.yekora.mx upload their marker.
+ * holds `actions: write`, and the job that reaches apiv1.yekora.mx uploads its marker.
  */
 function boundedNetworkViolations(workflow: string): string[] {
   const violations: string[] = [];
@@ -813,17 +827,18 @@ function siteGateViolations(block: readonly string[]): string[] {
     // FC 026 Enmienda 10: the site built at t = 0 by site-build.
     'actions/download-artifact@',
     'name: prod-static-out',
-    // FC 104 T1.2: the same wait as the API smoke, then the job stops.
+    // FC 107 F2 (T1.4): the same wait as the API smoke, then the job stops.
     WAIT_FOR_API,
     'exit 1',
-    // Rebuilt against the released API only when this push changed apps/api; any doubt rebuilds.
+    // Rebuilt from catalog-data only when this push changed apps/api; any doubt rebuilds.
     'BEFORE: ${{ github.event.before }}',
     '[ -n "$BEFORE" ]',
     '0000000000000000000000000000000000000000',
     'git cat-file -e "$BEFORE^{commit}"',
     'git diff --quiet "$BEFORE" "$GITHUB_SHA" -- apps/api; then',
     'else',
-    'bun run build',
+    'CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json',
+    `${FETCH_SNAPSHOT} "$CATALOG_SNAPSHOT_FILE" && bun run build`,
   ]) {
     if (!beforeSync.some((line) => line.includes(required))) {
       violations.push(`the deploy must check before its rsync: ${required}`);
@@ -1416,8 +1431,8 @@ const RETRY_IF =
 /**
  * FC 104 F1 (A08 p): deploy-retry.yml is triggered only by a completed run of the deploy, runs on
  * ubuntu-24.04 with pinned actions, holds exactly actions: write and contents: read, filters on
- * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts. The three job
- * names the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
+ * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts. The job names
+ * the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
  *
  * @param workflow - Text of deploy-retry.yml.
  * @param deploy - Text of deploy.yml.
@@ -1511,7 +1526,7 @@ function originFileViolations(path: string, text: string): string[] {
 
 /**
  * FC 104 T2.5 (A08 · A09): the origin's address comes only from the APIV1_ORIGIN_IP secret,
- * through `env:`, and only in the three jobs that reach apiv1.yekora.mx; no file writes an address
+ * through `env:`, and only in api-release (FC 107 F2), the job that reaches apiv1.yekora.mx; no file writes an address
  * into `--resolve`, and no curl skips the certificate (`-k`, `--insecure`): a workflow's curl
  * command, or a quoted argument of a script. Tests stay out of `files`.
  *
@@ -1883,6 +1898,86 @@ export function apiReleaseDeployKeyViolations(
   for (const [path, text] of workflows) {
     if (namesDeployKey(text.split(/\r?\n/))) {
       violations.push(`${path} must not name API_RELEASE_DEPLOY_KEY`);
+    }
+  }
+  return violations;
+}
+
+/** FC 107 F2: the jobs that read catalog-data instead of apiv1.yekora.mx. */
+const CATALOG_DATA_JOBS = ['site-build', 'hostinger-deployment'];
+
+/** FC 107 T0.2: the required check only the CI sets; the API never writes it. */
+const GLOBAL_CERTIFICATION = 'Yekora Global Certification';
+
+/**
+ * FC 107 F2 (A08 q, second part): catalog-data is data the CI reads only through
+ * scripts/fetchCatalogSnapshot.ts, which proves its provenance (T1.1 P) and reads at the proven
+ * commit. So (1) no workflow triggers on it, checks it out or reads it with git (outside the name
+ * of a job or a step, no workflow code names the branch); (2) the site build and the deploy read it with that
+ * script and (3) never reach apiv1.yekora.mx nor receive APIV1_ORIGIN_IP; (4) no source of the
+ * API names the required check «🔱 Yekora Global Certification», so the App can only ever set
+ * `yekora/api-release`; and (5) api-release keeps its external smoke of apiv1.yekora.mx (C3)
+ * with the origin road.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @param workflows - Path and text of every other workflow.
+ * @param apiSources - Path and text of every source of apps/api/src (tests excluded).
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function catalogDataIsolationViolations(
+  deploy: string,
+  workflows: ReadonlyMap<string, string>,
+  apiSources: ReadonlyMap<string, string>
+): string[] {
+  const violations: string[] = [];
+  for (const [path, text] of [
+    ['.github/workflows/deploy.yml', deploy] as const,
+    ...workflows,
+  ]) {
+    const raw = codeOf(text.split(/\r?\n/))
+      .map((line) => line.trim())
+      .filter(
+        (line) => line.includes('catalog-data') && !/^(?:- )?name:/.test(line)
+      );
+    if (raw.length > 0) {
+      violations.push(
+        `${path} must read catalog-data only through scripts/fetchCatalogSnapshot.ts (no trigger, checkout or git read)`
+      );
+    }
+  }
+  const blocks = jobBlocks(deploy);
+  for (const job of CATALOG_DATA_JOBS) {
+    const code = codeOf(blocks.get(job) ?? []);
+    if (!code.some((line) => line.includes(FETCH_SNAPSHOT))) {
+      violations.push(
+        `the ${job} job must read the catalog with scripts/fetchCatalogSnapshot.ts`
+      );
+    }
+    if (
+      code.some(
+        (line) =>
+          line.includes('apiv1.yekora.mx') || line.includes('APIV1_ORIGIN_IP')
+      )
+    ) {
+      violations.push(`the ${job} job must not reach apiv1.yekora.mx (FC 107)`);
+    }
+  }
+  for (const [path, text] of apiSources) {
+    if (text.includes(GLOBAL_CERTIFICATION)) {
+      violations.push(
+        `${path} must never name the ${GLOBAL_CERTIFICATION} check`
+      );
+    }
+  }
+  const release = codeOf(blocks.get('api-release') ?? []);
+  for (const required of [
+    'probe health 200 /tmp/health.json https://apiv1.yekora.mx/health',
+    'APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}',
+  ]) {
+    if (!release.some((line) => line.includes(required))) {
+      violations.push(
+        `api-release must keep its external smoke (C3): ${required}`
+      );
     }
   }
   return violations;

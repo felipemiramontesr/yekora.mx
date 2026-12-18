@@ -471,11 +471,15 @@ jobs:
 
   site-build:
     name: 🏗️ Production Site Build
-    # FC 026 Enmienda 10: the production site is built at t = 0, from the live API, and handed to
-    # the deploy as an artifact; the deploy only waits for the released API and syncs.
+    # FC 026 Enmienda 10: the production site is built at t = 0 and handed to the deploy as an
+    # artifact; the deploy only waits for the released API and syncs. FC 107 F2: the catalog comes
+    # from the catalog-data branch the API publishes (T1.1), never from apiv1.yekora.mx.
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # FC 107: the run's token only reads catalog-data through the API.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
       - name: Setup Node.js
@@ -488,13 +492,16 @@ jobs:
           bun-version: '1.3.14'
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Build static export (out/)
-        # FC 008/009: the catalog is always read from apiv1.yekora.mx; a failed read fails the
-        # build and the previous deploy stays online.
-        # FC 104 T1.3: the origin road to apiv1.yekora.mx (the CDN when the secret is missing).
+      - name: Read the catalog from catalog-data (FC 107 T1.1)
+        # FC 107 F2: the head of catalog-data must be the App's commit, signed by GitHub, and the
+        # snapshot is read at that commit, raw, with its hash and slugs checked; anything else
+        # fails the build and the previous deploy stays online. No checkout of catalog-data.
         env:
-          CATALOG_API_URL: https://apiv1.yekora.mx
-          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/fetchCatalogSnapshot.ts --out "$RUNNER_TEMP/catalog-snapshot.json"
+      - name: Build static export (out/)
+        env:
+          CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json
         run: bun run build
       - name: Refuse the fixture photos in the production site (FC 105 F3b, A08)
         # Only a build of the E2E fixture publishes out/v1/media/; production reads the API.
@@ -506,16 +513,6 @@ jobs:
           path: out/
           # out/.htaccess carries the rewrite rules, the CSP and the hardening headers.
           include-hidden-files: true
-          retention-days: 1
-      # FC 104 F0: only a failure on the network to apiv1.yekora.mx leaves the marker; any other
-      # failure uploads nothing, and deploy-retry.yml never re-runs it.
-      - name: Upload the network marker (FC 104, network failures only)
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: apiv1-net-failure-site-build-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/apiv1-failure.json
-          if-no-files-found: ignore
           retention-days: 1
 
   e2e-validation:
@@ -893,9 +890,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # FC 107: read only. The branch is pushed with the deploy key, the only identity besides the
-    # admin that protect-api-release-branch lets update it; the run's own token never writes.
+    # admin that protect-api-release-branch lets update it; the run's own token never writes. It
+    # reads the commit status yekora/api-release the App sets once Hostinger serves this commit.
     permissions:
       contents: read
+      statuses: read
     concurrency:
       group: api-release
       cancel-in-progress: false
@@ -970,13 +969,18 @@ jobs:
         # the sha alone let a restart's 503 (pool not connected yet) fail the next check.
         # FC 104 T1.2: waitForApi.ts waits 3, 6, 12, then 15 s (≤ 23 requests, not ~100 from one
         # IP) and leaves the network marker only when apiv1.yekora.mx could not be reached.
-        # FC 104 T1.3: the wait and every probe take the origin road (APIV1_ORIGIN_IP, through
-        # curl --resolve, TLS and SNI of apiv1.yekora.mx), and the CDN when it fails.
+        # FC 104 T1.3: every probe takes the origin road (APIV1_ORIGIN_IP, through curl --resolve,
+        # TLS and SNI of apiv1.yekora.mx), and the CDN when it fails.
+        # FC 107 F2 (T1.4): the wait no longer polls /health from the runner; it reads the commit
+        # status yekora/api-release the App sets once Hostinger serves this commit with its
+        # database. Then the probes below check apiv1.yekora.mx from outside (C3), /health
+        # included with this commit's sha.
         env:
           APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || exit 1
+          bun scripts/waitForApi.ts --github-status --repo ${{ github.repository }} --sha "$GITHUB_SHA" --max-seconds 300 || exit 1
           ORIGIN=()
           if bun scripts/waitForApi.ts --origin-valid; then ORIGIN=(--resolve "apiv1.yekora.mx:443:$APIV1_ORIGIN_IP"); fi
           # FC 043 T2.5: every check below goes through probe. A 503 right after the restart (a
@@ -1008,7 +1012,7 @@ jobs:
           }
           fail() { echo "FATAL: $1: $(head -c 2000 "$2")"; exit 1; }
           probe health 200 /tmp/health.json https://apiv1.yekora.mx/health
-          jq -e '.status == "ok" and .db == "connected"' /tmp/health.json || fail health /tmp/health.json
+          jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .db == "connected" and .sha == $sha' /tmp/health.json || fail health /tmp/health.json
           probe catalog 200 /tmp/catalog.json https://apiv1.yekora.mx/v1/catalog
           jq -e '.items | type == "array"' /tmp/catalog.json > /dev/null || fail catalog /tmp/catalog.json
           # A Banxico FIX is stored since 2026-10-19: a 503 that outlasts the retries means the rates were lost.
@@ -1064,11 +1068,15 @@ jobs:
     # Only certified pushes to main reach production (FC 003). Hostinger's own Git
     # auto-deployment stays off: this job is the only way in. FC 026 Enmienda 10: the site comes
     # built from site-build; this job waits for apiv1.yekora.mx to serve this commit before the
-    # rsync, so the order API → site holds without paying the two in series.
+    # rsync, so the order API → site holds without paying the two in series. FC 107 F2: it learns
+    # that from the commit status yekora/api-release and reads catalog-data, never apiv1.
     needs: [global-certification, site-build]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: read
     # One deploy at a time; a newer push waits instead of cutting an rsync in half.
     concurrency:
       group: hostinger-production
@@ -1100,19 +1108,21 @@ jobs:
           path: out
       # 282_AN (run 41892573422): Hostinger once took over 120 s to publish the API, and the site
       # waited no longer; 300 s, the same deadline as the API smoke.
-      - name: ⏱️ Wait for the API release — apiv1.yekora.mx serves this commit (≤ 300 s)
-        # FC 104 T1.2: the same wait as the API smoke (backoff, diagnosis and network marker).
+      - name: ⏱️ Wait for the API release — yekora/api-release on this commit (≤ 300 s)
+        # FC 107 F2 (T1.4): the same wait as the API smoke, on the commit status the App sets once
+        # Hostinger serves this commit and catalog-data is in step (T1.3: C1 before C2).
         env:
-          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          bun scripts/waitForApi.ts --url https://apiv1.yekora.mx --sha "$GITHUB_SHA" --max-seconds 300 || { echo "FATAL: the site is not deployed."; exit 1; }
+          bun scripts/waitForApi.ts --github-status --repo ${{ github.repository }} --sha "$GITHUB_SHA" --max-seconds 300 || { echo "FATAL: the site is not deployed."; exit 1; }
       - name: Rebuild against the released API when this commit changed apps/api
-        # The early build read the previous API. When this push changed the API, the catalog is
-        # read again from the one just released; otherwise the early build is the same and stays.
+        # The early build read catalog-data as the previous API left it. When this push changed
+        # the API, catalog-data is read again (the new API synced it before its status); otherwise
+        # the early build is the same and stays.
         env:
-          CATALOG_API_URL: https://apiv1.yekora.mx
-          APIV1_ORIGIN_IP: ${{ secrets.APIV1_ORIGIN_IP }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CATALOG_SNAPSHOT_FILE: ${{ runner.temp }}/catalog-snapshot.json
           BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
@@ -1121,7 +1131,7 @@ jobs:
             echo "[OK] apps/api unchanged since $BEFORE: the early build stays."
           else
             echo "apps/api changed (or no comparable base): rebuilding against the released API."
-            bun run build
+            bun scripts/fetchCatalogSnapshot.ts --out "$CATALOG_SNAPSHOT_FILE" && bun run build
           fi
       - name: 🛡️ A1 guard — no fictitious product reaches production
         # FC 008 Does NOT: fictitious products in production. E2E fixture slugs start with e2e-
@@ -1235,13 +1245,3 @@ jobs:
       - name: Remove the SSH key from the runner
         if: always()
         run: rm -f ~/.ssh/yekora_deploy
-      # FC 104 F0: only a failure on the network to apiv1.yekora.mx leaves the marker; any other
-      # failure uploads nothing, and deploy-retry.yml never re-runs it.
-      - name: Upload the network marker (FC 104, network failures only)
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: apiv1-net-failure-hostinger-deployment-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/apiv1-failure.json
-          if-no-files-found: ignore
-          retention-days: 1
