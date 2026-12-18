@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { buildApp } from '../../apps/api/src/app';
 import { loadConfig } from '../../apps/api/src/config';
 import { ROUTE_CONTRACTS } from '../../apps/api/src/contract';
-import { problemSchema } from '../../apps/api/src/lib/problem';
+import {
+  problemSchema,
+  refundProblemSchema,
+} from '../../apps/api/src/lib/problem';
 import type { Db, Transactional } from '../../apps/api/src/services/db';
 import {
   addedBreakEntries,
@@ -190,9 +193,24 @@ describe('buildOpenApi (FC 027 Q03)', () => {
     const committed = JSON.parse(
       readFileSync('apps/api/openapi.json', 'utf8')
     ) as OpenApiDocument;
-    expect(buildOpenApi(ROUTE_CONTRACTS, problemSchema, INFO)).toEqual(
-      committed
-    );
+    expect(
+      buildOpenApi(ROUTE_CONTRACTS, [problemSchema, refundProblemSchema], INFO)
+    ).toEqual(committed);
+  });
+
+  it('marks every schema of a list of problems as application/problem+json (FC 109 E1)', () => {
+    const refund = problem.extend({ said: z.string().optional() });
+    const listed = buildOpenApi(
+      [route({ responses: { 200: z.object({}), 404: problem, 502: refund } })],
+      [problem, refund],
+      INFO
+    ).paths['/v1/things/{id}'].get;
+    expect(Object.keys(listed.responses['404'].content)).toEqual([
+      'application/problem+json',
+    ]);
+    expect(Object.keys(listed.responses['502'].content)).toEqual([
+      'application/problem+json',
+    ]);
   });
 });
 

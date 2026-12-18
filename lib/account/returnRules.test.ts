@@ -3,6 +3,7 @@ import {
   boardActionsOf,
   canRequestReturn,
   returnableUnits,
+  showsManualReference,
   withinReturnWindow,
 } from './returnRules';
 
@@ -126,4 +127,23 @@ describe('the closing moment of the window (FC 073 T2.4)', () => {
       '2026-11-30T12:00:00.000Z'
     );
   });
+});
+
+describe('the manual reference of a confirmation (FC 109 T1.2: (¬C ∧ M) ∨ (C ∧ T))', () => {
+  it.each([
+    [false, 'MERCADO_PAGO', 'TERMINAL', true],
+    [false, 'MERCADO_PAGO', '', true],
+    [false, 'STRIPE', 'TERMINAL', false],
+    [false, 'STRIPE', '', false],
+    [true, 'MERCADO_PAGO', 'TERMINAL', true],
+    [true, 'MERCADO_PAGO', 'CASH', false],
+    [true, 'LOCAL', 'TERMINAL', true],
+    [true, 'LOCAL', 'CASH', false],
+    [false, undefined, '', false],
+  ] as const)(
+    'C=%s processor=%s method=%j → %s',
+    (counter, processor, method, shown) => {
+      expect(showsManualReference(counter, processor, method)).toBe(shown);
+    }
+  );
 });

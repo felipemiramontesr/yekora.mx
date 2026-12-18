@@ -1,6 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { type SessionRequest } from './paymentPort';
+import {
+  PaymentProcessorError,
+  sanitizeProcessorToken,
+  type SessionRequest,
+} from './paymentPort';
 import { createStripeAdapter, createStripeCards } from './stripeAdapter';
 
 // The 30-minute margin of FC 012 T2 (1 800 s).
@@ -903,6 +907,98 @@ describe('createRefund (FC 071 T2.4)', () => {
         idempotencyKey: 'k',
       })
     ).rejects.toThrow('Stripe: unexpected refund answer');
+  });
+});
+
+describe('what a failed refund call says (FC 109 T2.1)', () => {
+  const refund = (fetchMock: typeof fetch) =>
+    createStripeAdapter(SECRETS, fetchMock).createRefund?.({
+      paymentResourceId: 'cs_1',
+      amountMxnCents: 1,
+      idempotencyKey: 'k',
+    });
+
+  it('keeps the status and the safe tokens of a refusal, and never the message or the key', async () => {
+    const fetchMock = answeringInTurn(
+      [{ payment_intent: 'pi_1' }, 200],
+      [
+        {
+          error: {
+            type: 'invalid_request_error',
+            code: 'secret rk_live_abc with spaces',
+            param: 'amount',
+            message:
+              "The provided key 'rk_live_abc***' does not have the required permissions",
+          },
+        },
+        403,
+      ]
+    );
+    const failure = await refund(fetchMock)?.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PaymentProcessorError);
+    const { detail, message, status } = failure as PaymentProcessorError;
+    expect(status).toBe(403);
+    expect(detail).toEqual({
+      httpStatus: 403,
+      type: 'invalid_request_error',
+      code: null,
+      param: 'amount',
+    });
+    expect(JSON.stringify(detail)).not.toContain('rk_live');
+    expect(message).not.toContain('required permissions');
+  });
+
+  it("gives a refusal without Stripe's error shape only its status", async () => {
+    const fetchMock = answeringInTurn(
+      [{ payment_intent: 'pi_1' }, 200],
+      ['x', 500]
+    );
+    await expect(refund(fetchMock)).rejects.toMatchObject({
+      detail: { httpStatus: 500, type: null, code: null, param: null },
+    });
+  });
+
+  it.each([
+    ['the network fails', new TypeError('fetch failed')],
+    ['the call times out', new DOMException('timed out', 'TimeoutError')],
+  ])(
+    'turns a call that got no answer into a processor error without a status when %s',
+    async (_name, cause) => {
+      const down = vi.fn<typeof fetch>(() => Promise.reject(cause));
+      await expect(refund(down)).rejects.toMatchObject({
+        name: 'PaymentProcessorError',
+        message: 'Stripe: no answer',
+        detail: { httpStatus: null, type: null, code: null, param: null },
+      });
+      await expect(
+        createStripeAdapter(SECRETS, down).fetchRefundedTotal?.('cs_1')
+      ).rejects.toBeInstanceOf(PaymentProcessorError);
+    }
+  );
+
+  it('leaves the network failure of any other call as it was', async () => {
+    const down = vi.fn<typeof fetch>(() =>
+      Promise.reject(new TypeError('net'))
+    );
+    await expect(
+      createStripeAdapter(SECRETS, down).fetchPayment('cs_1')
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('sanitizeProcessorToken (FC 109 T2.1)', () => {
+  it.each([
+    ['invalid_request_error', 'invalid_request_error'],
+    ['resource_missing', 'resource_missing'],
+    ['payment_method_data.card', 'payment_method_data.card'],
+    ['has spaces', null],
+    ["rk_live_'quoted'", null],
+    ['a'.repeat(65), null],
+    ['', null],
+    [42, null],
+    [undefined, null],
+  ])('keeps %j as %j', (value, kept) => {
+    expect(sanitizeProcessorToken(value)).toBe(kept);
   });
 });
 

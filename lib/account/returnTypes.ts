@@ -10,6 +10,27 @@ import { z } from 'zod';
 import { cursorFields, cursorPage, searchFields } from './cursorPage';
 import { blockedAccessFields } from './retentionTypes';
 
+/**
+ * What the payment processor said when a refund call failed (FC 109 T0.1): only the HTTP status
+ * and the processor's sanitized type, code and parameter, and the step of the refund that failed.
+ * Never its message, a key or card data.
+ */
+export const processorErrorSchema = z.strictObject({
+  /** HTTP status of the processor's answer; null when it did not answer. */
+  httpStatus: z.number().int().nullable(),
+  /** The processor's error type, such as `invalid_request_error`. */
+  type: z.string().nullable(),
+  /** The processor's error code, such as `resource_missing`. */
+  code: z.string().nullable(),
+  /** The parameter the processor objected to. */
+  param: z.string().nullable(),
+  /** Which call of the refund failed: reading what was refunded, or creating the refund. */
+  step: z.enum(['fetch_refunded_total', 'create_refund']),
+});
+
+/** What the processor said about a failed refund call. */
+export type ProcessorErrorBody = z.infer<typeof processorErrorSchema>;
+
 /** Why the buyer returns what they bought. */
 const RETURN_REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
 
@@ -70,6 +91,11 @@ export const returnSchema = z.strictObject({
    * the board suggests; null for an order without a coupon.
    */
   suggestedNetMxnCents: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * FC 109 T1.2: who took the order's money, so the confirmation asks for a reference made by hand
+   * only where one exists (Mercado Pago, or the terminal of the counter).
+   */
+  processor: z.enum(['STRIPE', 'MERCADO_PAGO', 'LOCAL']).optional(),
 });
 
 /** One request of the board, as a type. */

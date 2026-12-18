@@ -15,6 +15,8 @@
  */
 import type { z } from 'zod';
 import {
+  type ProcessorErrorBody,
+  processorErrorSchema,
   type ReturnChannel,
   returnListSchema,
   type posReturnRequestSchema,
@@ -46,6 +48,7 @@ const CODES = [
   'MANUAL_REFERENCE_REQUIRED',
   'REFUND_PROCESSOR_UNAVAILABLE',
   'REFUND_PROCESSOR_ERROR',
+  'REFUND_PROCESSOR_PERMISSION_DENIED',
   'REFUND_METHOD_REQUIRED',
   'POS_SHIFT_CLOSED_REJECT',
   'INSUFFICIENT_DRAWER_CASH_REJECT',
@@ -68,14 +71,37 @@ function refusal(status: number, body: unknown): ReturnsFailure {
   return CODES.find((code) => code === detail) ?? 'unknown';
 }
 
+/**
+ * The refusal of a step of a refund (FC 109): its code and, when the processor failed, what it
+ * said, sanitized by the API (status, type, code, parameter and step; never a message or a key).
+ */
+export interface RefundStepFailure {
+  /** The refusal by its machine code. */
+  code: ReturnsFailure;
+  /** What the processor said, or null when the refusal was not the processor's. */
+  processorError: ProcessorErrorBody | null;
+}
+
+/** The refusal of a refund step, with the processor's words when the answer carries them. */
+function refundRefusal(status: number, body: unknown): RefundStepFailure {
+  const said = processorErrorSchema.safeParse(
+    (body as { processorError?: unknown } | undefined)?.processorError
+  );
+  return {
+    code: refusal(status, body),
+    processorError: said.success ? said.data : null,
+  };
+}
+
 /** One request with the session cookie; a write may carry a new Idempotency-Key. */
-function request<T>(
+function request<T, R>(
   path: string,
   schema: z.ZodType<T>,
   method: 'GET' | 'POST',
   body: object | undefined,
   options: { idempotent: boolean },
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  refused: (status: number, body: unknown) => R
 ) {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body) headers['Content-Type'] = 'application/json';
@@ -86,7 +112,7 @@ function request<T>(
     { method, headers, body },
     TIMEOUT_MS,
     schema,
-    refusal
+    refused
   );
 }
 
@@ -109,7 +135,8 @@ export function requestReturn(
     'POST',
     input,
     { idempotent: true },
-    fetchImpl
+    fetchImpl,
+    refusal
   );
 }
 
@@ -147,7 +174,8 @@ export function listReturns(
     'GET',
     undefined,
     { idempotent: false },
-    fetchImpl
+    fetchImpl,
+    refusal
   );
 }
 
@@ -157,7 +185,7 @@ export function listReturns(
  * @param id - The request.
  * @param input - Amount in cents and restock choice.
  * @param fetchImpl - `fetch`, injectable for tests.
- * @returns The request after the preparation, or why it was refused.
+ * @returns The request after the preparation, or why it was refused (with what the processor said).
  */
 export function prepareReturn(
   id: number,
@@ -170,7 +198,8 @@ export function prepareReturn(
     'POST',
     input,
     { idempotent: true },
-    fetchImpl
+    fetchImpl,
+    refundRefusal
   );
 }
 
@@ -181,7 +210,7 @@ export function prepareReturn(
  * @param id - The request.
  * @param input - The manual reference, if the refund was made by hand.
  * @param fetchImpl - `fetch`, injectable for tests.
- * @returns The request after the confirmation, or why it was refused.
+ * @returns The request after the confirmation, or why it was refused (with what the processor said).
  */
 export function confirmReturn(
   id: number,
@@ -194,7 +223,8 @@ export function confirmReturn(
     'POST',
     input,
     { idempotent: false },
-    fetchImpl
+    fetchImpl,
+    refundRefusal
   );
 }
 
@@ -215,6 +245,7 @@ export function requestCounterReturn(
     'POST',
     input,
     { idempotent: true },
-    fetchImpl
+    fetchImpl,
+    refusal
   );
 }

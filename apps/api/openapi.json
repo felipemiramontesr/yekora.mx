@@ -21268,6 +21268,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "processor": {
+                      "type": "string",
+                      "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
                     }
                   },
                   "required": [
@@ -21638,6 +21642,10 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "processor": {
+                            "type": "string",
+                            "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
                           }
                         },
                         "required": [
@@ -21936,6 +21944,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "processor": {
+                      "type": "string",
+                      "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
                     }
                   },
                   "required": [
@@ -24624,326 +24636,10 @@
                           "type": "null"
                         }
                       ]
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "orderNumber",
-                    "status",
-                    "reason",
-                    "comment",
-                    "items",
-                    "refundMxnCents",
-                    "restock",
-                    "createdAt",
-                    "preparedAt",
-                    "confirmedAt",
-                    "counter"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
                     },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Answer",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["type", "title", "status"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/returns/{id}/confirm": {
-      "post": {
-        "summary": "Another operator confirms and executes the refund through the processor (audited, four eyes)",
-        "x-permission": "returns:confirm",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "manualReference": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128
-                  },
-                  "refundMethod": {
-                    "type": "string",
-                    "enum": ["CASH", "TERMINAL"]
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "orderNumber": {
-                      "type": "string"
-                    },
-                    "status": {
+                    "processor": {
                       "type": "string",
-                      "enum": ["REQUESTED", "PREPARED", "REFUNDING", "REFUNDED"]
-                    },
-                    "reason": {
-                      "type": "string",
-                      "enum": [
-                        "DEFECT",
-                        "NOT_AS_DESCRIBED",
-                        "CHANGED_MIND",
-                        "LATE_PAYMENT"
-                      ]
-                    },
-                    "comment": {
-                      "type": ["string", "null"]
-                    },
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "sku": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64
-                          },
-                          "quantity": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 99
-                          }
-                        },
-                        "required": ["sku", "quantity"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "refundMxnCents": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "restock": {
-                      "type": ["boolean", "null"]
-                    },
-                    "createdAt": {
-                      "type": "string"
-                    },
-                    "preparedAt": {
-                      "type": ["string", "null"]
-                    },
-                    "confirmedAt": {
-                      "type": ["string", "null"]
-                    },
-                    "counter": {
-                      "type": "boolean"
-                    },
-                    "suggestedNetMxnCents": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
                     }
                   },
                   "required": [
@@ -25125,6 +24821,44 @@
                     },
                     "detail": {
                       "type": "string"
+                    },
+                    "processorError": {
+                      "type": "object",
+                      "properties": {
+                        "httpStatus": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": {
+                          "type": ["string", "null"]
+                        },
+                        "code": {
+                          "type": ["string", "null"]
+                        },
+                        "param": {
+                          "type": ["string", "null"]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": ["fetch_refunded_total", "create_refund"]
+                        }
+                      },
+                      "required": [
+                        "httpStatus",
+                        "type",
+                        "code",
+                        "param",
+                        "step"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["type", "title", "status"],
@@ -25153,6 +24887,472 @@
                     },
                     "detail": {
                       "type": "string"
+                    },
+                    "processorError": {
+                      "type": "object",
+                      "properties": {
+                        "httpStatus": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": {
+                          "type": ["string", "null"]
+                        },
+                        "code": {
+                          "type": ["string", "null"]
+                        },
+                        "param": {
+                          "type": ["string", "null"]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": ["fetch_refunded_total", "create_refund"]
+                        }
+                      },
+                      "required": [
+                        "httpStatus",
+                        "type",
+                        "code",
+                        "param",
+                        "step"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/returns/{id}/confirm": {
+      "post": {
+        "summary": "Another operator confirms and executes the refund through the processor (audited, four eyes)",
+        "x-permission": "returns:confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manualReference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "refundMethod": {
+                    "type": "string",
+                    "enum": ["CASH", "TERMINAL"]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "orderNumber": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["REQUESTED", "PREPARED", "REFUNDING", "REFUNDED"]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "DEFECT",
+                        "NOT_AS_DESCRIBED",
+                        "CHANGED_MIND",
+                        "LATE_PAYMENT"
+                      ]
+                    },
+                    "comment": {
+                      "type": ["string", "null"]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sku": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 99
+                          }
+                        },
+                        "required": ["sku", "quantity"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "refundMxnCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "restock": {
+                      "type": ["boolean", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "preparedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "confirmedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "counter": {
+                      "type": "boolean"
+                    },
+                    "suggestedNetMxnCents": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "processor": {
+                      "type": "string",
+                      "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "orderNumber",
+                    "status",
+                    "reason",
+                    "comment",
+                    "items",
+                    "refundMxnCents",
+                    "restock",
+                    "createdAt",
+                    "preparedAt",
+                    "confirmedAt",
+                    "counter"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "processorError": {
+                      "type": "object",
+                      "properties": {
+                        "httpStatus": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": {
+                          "type": ["string", "null"]
+                        },
+                        "code": {
+                          "type": ["string", "null"]
+                        },
+                        "param": {
+                          "type": ["string", "null"]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": ["fetch_refunded_total", "create_refund"]
+                        }
+                      },
+                      "required": [
+                        "httpStatus",
+                        "type",
+                        "code",
+                        "param",
+                        "step"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "processorError": {
+                      "type": "object",
+                      "properties": {
+                        "httpStatus": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": {
+                          "type": ["string", "null"]
+                        },
+                        "code": {
+                          "type": ["string", "null"]
+                        },
+                        "param": {
+                          "type": ["string", "null"]
+                        },
+                        "step": {
+                          "type": "string",
+                          "enum": ["fetch_refunded_total", "create_refund"]
+                        }
+                      },
+                      "required": [
+                        "httpStatus",
+                        "type",
+                        "code",
+                        "param",
+                        "step"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["type", "title", "status"],

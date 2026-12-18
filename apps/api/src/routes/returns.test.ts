@@ -239,7 +239,13 @@ const db: Db & Transactional = {
 const stripe = {
   fetchRefundedTotal: async () => {
     if (store.refunded === null) {
-      throw new PaymentProcessorError('Stripe: 500', 500);
+      // A restricted key without the permission, as the adapter raises it (FC 109).
+      throw new PaymentProcessorError('Stripe: HTTP 403', 403, {
+        httpStatus: 403,
+        type: 'invalid_request_error',
+        code: null,
+        param: null,
+      });
     }
     return store.refunded;
   },
@@ -514,7 +520,7 @@ describe('POST /v1/admin/returns/:id/prepare', () => {
     expect(store.audit.flat()).toContain('RETURN_PREPARED');
   });
 
-  it('counts what Stripe already refunded: 409 when the amount would pass the total, 502 when Stripe cannot say (T2.2)', async () => {
+  it('counts what Stripe already refunded: 409 when the amount would pass the total, 502 with what Stripe said when it refuses the key (T2.2, FC 109)', async () => {
     store.refunded = 180000;
     const over = await send('POST', '/v1/admin/returns/5/prepare', {
       who: 's',
@@ -530,7 +536,18 @@ describe('POST /v1/admin/returns/:id/prepare', () => {
       payload: PREPARE,
     });
     expect(down.statusCode).toBe(502);
-    expect(down.json().detail).toBe('REFUND_PROCESSOR_ERROR');
+    expect(down.headers['content-type']).toContain('application/problem+json');
+    expect(down.json()).toMatchObject({
+      detail: 'REFUND_PROCESSOR_PERMISSION_DENIED',
+      processorError: {
+        httpStatus: 403,
+        type: 'invalid_request_error',
+        code: null,
+        param: null,
+        step: 'fetch_refunded_total',
+      },
+    });
+    expect(store.audit.flat()).toContain('RETURN_REFUND_FAILED');
   });
 
   it('refuses a request already prepared with 409 and a buyer with 403', async () => {
@@ -607,7 +624,7 @@ describe('POST /v1/admin/returns/:id/confirm', () => {
     expect(store.audit.flat()).toContain('RETURN_REFUNDED');
   });
 
-  it('refuses with 502 when Stripe cannot say how much is refunded, before any intent (T2.2)', async () => {
+  it('refuses with 502 when Stripe cannot say how much is refunded, before any intent (T2.2, FC 109)', async () => {
     store.status = 'PREPARED';
     store.preparedBy = SELLER;
     store.refunded = null;
@@ -615,8 +632,9 @@ describe('POST /v1/admin/returns/:id/confirm', () => {
       who: 'w',
     });
     expect(answer.statusCode).toBe(502);
-    expect(answer.json().detail).toBe('REFUND_PROCESSOR_ERROR');
+    expect(answer.json().detail).toBe('REFUND_PROCESSOR_PERMISSION_DENIED');
     expect(store.audit.flat()).not.toContain('RETURN_REFUND_INTENT');
+    expect(store.audit.flat()).toContain('RETURN_REFUND_FAILED');
   });
 
   it('executes a refund made by hand at Mercado Pago when the reference comes with it: 200 and the request closed', async () => {

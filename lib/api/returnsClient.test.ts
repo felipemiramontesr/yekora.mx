@@ -130,25 +130,79 @@ describe('client of the returns screens (FC 073 F0)', () => {
     [409, 'WINDOW_EXPIRED_REJECT'],
     [409, 'RETURN_NOT_PREPARED_REJECT'],
     [502, 'REFUND_PROCESSOR_ERROR'],
+    [502, 'REFUND_PROCESSOR_PERMISSION_DENIED'],
     [503, 'REFUND_PROCESSOR_UNAVAILABLE'],
   ])('names the refusal %i %s by its machine code', async (status, code) => {
     const fetchImpl = answering(status, { detail: code });
     await expect(confirmReturn(7, {}, fetchImpl)).resolves.toEqual({
       ok: false,
-      reason: code,
+      reason: { code, processorError: null },
     });
   });
 
   it('keeps an unknown code as unknown and a 429 as rate_limited', async () => {
+    const reasonOf = (code: string) => ({
+      ok: false,
+      reason: { code, processorError: null },
+    });
     await expect(
       confirmReturn(7, {}, answering(500, { detail: 'SOMETHING_NEW' }))
-    ).resolves.toEqual({ ok: false, reason: 'unknown' });
+    ).resolves.toEqual(reasonOf('unknown'));
     await expect(
       confirmReturn(7, {}, answering(500, undefined))
-    ).resolves.toEqual({ ok: false, reason: 'unknown' });
+    ).resolves.toEqual(reasonOf('unknown'));
     await expect(
       confirmReturn(7, {}, answering(429, undefined))
-    ).resolves.toEqual({ ok: false, reason: 'rate_limited' });
+    ).resolves.toEqual(reasonOf('rate_limited'));
+  });
+
+  it('keeps what the processor said when a refund step fails (FC 109 T2.2)', async () => {
+    const processorError = {
+      httpStatus: 403,
+      type: 'invalid_request_error',
+      code: null,
+      param: null,
+      step: 'create_refund',
+    };
+    const said = {
+      detail: 'REFUND_PROCESSOR_PERMISSION_DENIED',
+      processorError,
+    };
+    const expected = {
+      ok: false,
+      reason: { code: 'REFUND_PROCESSOR_PERMISSION_DENIED', processorError },
+    };
+    await expect(confirmReturn(7, {}, answering(502, said))).resolves.toEqual(
+      expected
+    );
+    await expect(
+      prepareReturn(
+        7,
+        { refundMxnCents: 1, restock: false },
+        answering(502, said)
+      )
+    ).resolves.toEqual(expected);
+  });
+
+  it('drops what the processor said when it is outside the contract', async () => {
+    const said = {
+      detail: 'REFUND_PROCESSOR_ERROR',
+      processorError: { httpStatus: 402, message: 'rk_live_x' },
+    };
+    await expect(confirmReturn(7, {}, answering(502, said))).resolves.toEqual({
+      ok: false,
+      reason: { code: 'REFUND_PROCESSOR_ERROR', processorError: null },
+    });
+  });
+
+  it('leaves a transport failure of a refund step as a plain reason', async () => {
+    const down = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('network');
+    });
+    await expect(confirmReturn(7, {}, down)).resolves.toEqual({
+      ok: false,
+      reason: 'offline',
+    });
   });
 
   it('calls an answer outside the contract invalid, and being offline offline', async () => {

@@ -39,6 +39,7 @@ import {
 } from '../services/idempotency';
 import type { PaymentProcessorPort } from '../services/paymentPort';
 import {
+  answerRefundFailure,
   confirmReturn,
   listReturns,
   prepareReturn,
@@ -189,9 +190,15 @@ export function registerReturnRoutes(
       deps,
       params.data.id
     );
-    if (processorRefundedCents === 'REFUND_PROCESSOR_ERROR') {
-      const [status, title] = RETURN_REFUSALS[processorRefundedCents];
-      return refuse(reply, status, title, processorRefundedCents);
+    if (typeof processorRefundedCents !== 'number') {
+      // FC 109: the board learns what the processor said, and the trail keeps it.
+      const failed = await answerRefundFailure(
+        deps.db,
+        params.data.id,
+        processorRefundedCents,
+        { userId: (request.user as SessionUser).userId, ip: request.ip }
+      );
+      return reply.code(failed.status).type(PROBLEM_TYPE).send(failed.body);
     }
     return runOnce(deps, request, reply, key.key, async (tx, userId) => {
       const outcome = await prepareReturn(

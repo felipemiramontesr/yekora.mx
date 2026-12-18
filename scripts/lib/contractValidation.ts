@@ -129,7 +129,7 @@ function answerContent(
   route: ContractEntry,
   status: string,
   schema: z.ZodType,
-  problem: z.ZodType
+  problems: ReadonlySet<z.ZodType>
 ): Record<string, { schema: JsonSchema }> {
   if (status === '200' && route.binary) {
     return Object.fromEntries(
@@ -140,14 +140,17 @@ function answerContent(
     );
   }
   return {
-    [schema === problem ? PROBLEM_JSON : 'application/json']: {
+    [problems.has(schema) ? PROBLEM_JSON : 'application/json']: {
       schema: jsonSchema(schema, 'output'),
     },
   };
 }
 
 /** OpenAPI operation of one route. */
-function operation(route: ContractEntry, problem: z.ZodType): Operation {
+function operation(
+  route: ContractEntry,
+  problems: ReadonlySet<z.ZodType>
+): Operation {
   const { request } = route;
   const body = request.body
     ? { 'application/json': { schema: jsonSchema(request.body, 'input') } }
@@ -168,7 +171,7 @@ function operation(route: ContractEntry, problem: z.ZodType): Operation {
         status,
         {
           description: REASONS[Number(status)] ?? 'Answer',
-          content: answerContent(route, status, schema, problem),
+          content: answerContent(route, status, schema, problems),
         },
       ])
     ),
@@ -179,20 +182,24 @@ function operation(route: ContractEntry, problem: z.ZodType): Operation {
  * Builds the OpenAPI 3.1 document of a route registry.
  *
  * @param routes - The registry, in order.
- * @param problem - The RFC 7807 schema, so its answers get `application/problem+json`.
+ * @param problem - The RFC 7807 schema, or every schema that is one (FC 109: the problem of a
+ *   refund step extends it), so their answers get `application/problem+json`.
  * @param info - Title and contract version (the API major, not the package version).
  * @returns The document; paths use OpenAPI `{param}` syntax.
  */
 export function buildOpenApi(
   routes: readonly ContractEntry[],
-  problem: z.ZodType,
+  problem: z.ZodType | readonly z.ZodType[],
   info: OpenApiDocument['info']
 ): OpenApiDocument {
+  const problems: ReadonlySet<z.ZodType> = new Set(
+    Array.isArray(problem) ? problem : [problem]
+  );
   const paths: OpenApiDocument['paths'] = {};
   for (const route of routes) {
     const path = route.path.replace(/:(\w+)/g, '{$1}');
     paths[path] ??= {};
-    paths[path][route.method.toLowerCase()] = operation(route, problem);
+    paths[path][route.method.toLowerCase()] = operation(route, problems);
   }
   return { openapi: '3.1.0', info, paths };
 }

@@ -21,6 +21,7 @@
  * @module
  */
 import type {
+  ProcessorErrorBody,
   ReturnChannel,
   ReturnRequest,
   ReturnView,
@@ -41,6 +42,10 @@ import {
   type PaymentProcessorPort,
 } from './paymentPort';
 import {
+  classifyRefundProcessorFailure,
+  type RefundFailureCode,
+} from './refundErrorGate';
+import {
   type ConfirmationCode,
   decideConfirmation,
   decideReturnLine,
@@ -58,8 +63,7 @@ export type ReturnRefusal =
   | 'RETURN_NOT_FOUND'
   | 'RETURN_STATUS_CONFLICT'
   | 'MANUAL_REFERENCE_REQUIRED'
-  | 'REFUND_PROCESSOR_UNAVAILABLE'
-  | 'REFUND_PROCESSOR_ERROR'
+  | RefundFailureCode
   | 'REFUND_METHOD_REQUIRED'
   | 'POS_SHIFT_CLOSED_REJECT'
   | 'INSUFFICIENT_DRAWER_CASH_REJECT';
@@ -102,6 +106,10 @@ export const RETURN_REFUSALS: Readonly<
   ],
   REFUND_PROCESSOR_UNAVAILABLE: [503, 'The processor cannot refund now'],
   REFUND_PROCESSOR_ERROR: [502, 'The processor did not accept the refund'],
+  REFUND_PROCESSOR_PERMISSION_DENIED: [
+    502,
+    'The payment processor refused the request for missing permissions',
+  ],
 };
 
 /** Who acts, for the audit entry. */
@@ -139,6 +147,8 @@ interface ReturnRow {
   /** What the order's items came to after its coupon, and the coupon's discount (FC 085). */
   items_total_mxn_cents?: number;
   discount_mxn_cents?: number;
+  /** `payment_processors.code` of the order's method (FC 109 T1.2); null without one. */
+  processor_code?: OrderProcessor | null;
 }
 
 /**
@@ -197,6 +207,7 @@ async function withLines(
       preparedAt: iso(row.prepared_at),
       confirmedAt: iso(row.confirmed_at),
       counter: row.channel === 'pos',
+      ...(row.processor_code ? { processor: row.processor_code } : {}),
     };
   });
 }
@@ -204,7 +215,7 @@ async function withLines(
 /** One request by id, as the contract names it. */
 async function viewOf(db: TxQuery, id: number): Promise<ReturnView> {
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?',
     [id]
   );
   return (await withLines(db, rows))[0];
@@ -369,7 +380,7 @@ async function searchReturns(
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query<ReturnSearchRow>(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -422,7 +433,7 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
     [
       filter.status,
       filter.status,
@@ -438,6 +449,81 @@ export async function listReturns(
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
+}
+
+/** A refund call that failed (FC 109): the code of T1.1 and what the processor said, sanitized. */
+interface RefundFailure {
+  /** How T1.1 classifies the failure. */
+  code: RefundFailureCode;
+  /** The processor's status, type, code and parameter, and the step of the refund that failed. */
+  processorError: ProcessorErrorBody;
+}
+
+/**
+ * A processor error as the board is told about it: classified by T1.1, with only the sanitized
+ * tokens the adapter kept (T2.1).
+ *
+ * @param error - The failure of the processor call.
+ * @param step - Which call of the refund failed.
+ * @returns The failure.
+ */
+function refundFailureOf(
+  error: PaymentProcessorError,
+  step: ProcessorErrorBody['step']
+): RefundFailure {
+  const detail = error.detail;
+  return {
+    code: classifyRefundProcessorFailure(detail),
+    processorError: {
+      httpStatus: detail?.httpStatus ?? null,
+      type: detail?.type ?? null,
+      code: detail?.code ?? null,
+      param: detail?.param ?? null,
+      step,
+    },
+  };
+}
+
+/**
+ * Answers a failed refund call: the audit entry `RETURN_REFUND_FAILED` with the step, the code and
+ * the processor's sanitized tokens (no message, key, card or buyer data; FC 109 T0.1), and the
+ * problem body that carries the same tokens to the board.
+ *
+ * @param db - Database port.
+ * @param id - `order_returns.id`.
+ * @param failure - What failed.
+ * @param actor - Who tried, for the audit entry.
+ * @returns The answer of the route.
+ */
+export async function answerRefundFailure(
+  db: TxQuery,
+  id: number,
+  failure: RefundFailure,
+  actor: Actor
+): Promise<Answer> {
+  const { processorError } = failure;
+  await recordAudit(db, {
+    userId: actor.userId,
+    action: 'RETURN_REFUND_FAILED',
+    entityType: 'order_returns',
+    entityId: String(id),
+    before: null,
+    // No key holds «code»: the trail redacts any such key as personal data (audit.ts PII_KEY).
+    after: {
+      step: processorError.step,
+      refusal: failure.code,
+      httpStatus: processorError.httpStatus,
+      stripeType: processorError.type,
+      stripeError: processorError.code,
+      stripeParam: processorError.param,
+    },
+    ip: actor.ip,
+  });
+  const [status, title] = RETURN_REFUSALS[failure.code];
+  return {
+    status,
+    body: problem(status, title, failure.code, processorError),
+  };
 }
 
 /** What the orders already committed to refund, MXN cents, apart from the request `id`. */
@@ -477,7 +563,7 @@ async function outsideRefundedCents(
  *
  * @param deps - Database and the configured processors.
  * @param id - `order_returns.id`.
- * @returns MXN cents refunded so far, or `REFUND_PROCESSOR_ERROR`.
+ * @returns MXN cents refunded so far, or why the processor could not say (FC 109 T1.1).
  */
 export async function readProcessorRefunded(
   deps: {
@@ -485,7 +571,7 @@ export async function readProcessorRefunded(
     processors: Partial<Record<ProcessorCode, PaymentProcessorPort>>;
   },
   id: number
-): Promise<number | 'REFUND_PROCESSOR_ERROR'> {
+): Promise<number | RefundFailure> {
   const [row] = await deps.db.query<{
     processor_code: OrderProcessor;
     payment_resource_id: string | null;
@@ -505,7 +591,7 @@ export async function readProcessorRefunded(
     return await processor.fetchRefundedTotal(row.payment_resource_id);
   } catch (error) {
     if (!(error instanceof PaymentProcessorError)) throw error;
-    return 'REFUND_PROCESSOR_ERROR';
+    return refundFailureOf(error, 'fetch_refunded_total');
   }
 }
 
@@ -847,9 +933,10 @@ export async function confirmReturn(
   },
   ip: string | null
 ): Promise<Answer> {
+  const tried = { userId: confirmer.userId, ip };
   const processorRefunded = await readProcessorRefunded(deps, id);
-  if (processorRefunded === 'REFUND_PROCESSOR_ERROR') {
-    return refusalAnswer(processorRefunded);
+  if (typeof processorRefunded !== 'number') {
+    return answerRefundFailure(deps.db, id, processorRefunded, tried);
   }
   const begun = await deps.db.transaction((tx) =>
     beginRefund(
@@ -890,7 +977,12 @@ export async function confirmReturn(
       ).refundId;
     } catch (error) {
       if (!(error instanceof PaymentProcessorError)) throw error;
-      return refusalAnswer('REFUND_PROCESSOR_ERROR');
+      return answerRefundFailure(
+        deps.db,
+        id,
+        refundFailureOf(error, 'create_refund'),
+        tried
+      );
     }
   }
   // The money has moved: ask the processor again, since what it holds now includes this refund
@@ -905,7 +997,7 @@ export async function confirmReturn(
         manualReference: confirmer.manualReference,
         refundMethod: confirmer.refundMethod ?? null,
       },
-      { userId: confirmer.userId, ip },
+      tried,
       typeof settled === 'number' ? settled : 0
     )
   );

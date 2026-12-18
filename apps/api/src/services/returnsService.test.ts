@@ -82,6 +82,19 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
 }
 
 /** A database that answers from the scenario and keeps what was written. */
+/** A failure of Stripe as the adapter raises it: the status and its sanitized tokens (FC 109). */
+function stripeFailure(
+  httpStatus: number | null,
+  type: string | null = null,
+  code: string | null = null
+): PaymentProcessorError {
+  return new PaymentProcessorError(
+    httpStatus === null ? 'Stripe: no answer' : `Stripe: HTTP ${httpStatus}`,
+    httpStatus,
+    { httpStatus, type, code, param: null }
+  );
+}
+
 function fakeDb(s: Scenario) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const routes: [string, (p: readonly unknown[]) => unknown][] = [
@@ -408,6 +421,26 @@ describe('listReturns', () => {
       166500,
       null,
     ]);
+  });
+
+  it('names who took the money of each order, and nothing when no processor did (FC 109 T1.2)', async () => {
+    const { db } = fakeDb(
+      scenario({
+        rows: [
+          { ...VIEW_ROW, id: 5, processor_code: 'STRIPE' },
+          { ...VIEW_ROW, id: 6, processor_code: null },
+        ],
+      })
+    );
+    const board = await listReturns(db, {
+      status: null,
+      includeBlocked: false,
+      channel: null,
+      limit: 50,
+      cursor: null,
+    });
+    expect(board.items[0].processor).toBe('STRIPE');
+    expect(board.items[1]).not.toHaveProperty('processor');
   });
 
   it('lists the requests with their lines, a page at a time', async () => {
@@ -821,18 +854,41 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
       expect(harness.wrote('UPDATE orders SET status_id')).toEqual([]);
     });
 
-    it('answers 502 and records nothing when Stripe cannot be asked how much is refunded', async () => {
+    it('answers 503, changes nothing and leaves a trail when Stripe cannot be asked how much is refunded (FC 109)', async () => {
       const processor = {
         fetchRefundedTotal: vi.fn(async () => {
-          throw new PaymentProcessorError('Stripe: HTTP 500', 500);
+          throw stripeFailure(500, 'api_error');
         }),
         createRefund: vi.fn(),
       } as unknown as PaymentProcessorPort;
       const { harness, result } = run({}, { STRIPE: processor });
       const answer = await result;
-      expect(answer.status).toBe(502);
-      expect(answer.body).toMatchObject({ detail: 'REFUND_PROCESSOR_ERROR' });
+      expect(answer.status).toBe(503);
+      expect(answer.body).toEqual({
+        type: 'about:blank',
+        title: 'The processor cannot refund now',
+        status: 503,
+        detail: 'REFUND_PROCESSOR_UNAVAILABLE',
+        processorError: {
+          httpStatus: 500,
+          type: 'api_error',
+          code: null,
+          param: null,
+          step: 'fetch_refunded_total',
+        },
+      });
       expect(harness.wrote('UPDATE')).toEqual([]);
+      const trail = harness.wrote('INSERT INTO audit_log');
+      expect(trail).toHaveLength(1);
+      expect(trail[0].params).toContain('RETURN_REFUND_FAILED');
+      expect(JSON.parse(trail[0].params[5] as string)).toEqual({
+        step: 'fetch_refunded_total',
+        refusal: 'REFUND_PROCESSOR_UNAVAILABLE',
+        httpStatus: 500,
+        stripeType: 'api_error',
+        stripeError: null,
+        stripeParam: null,
+      });
     });
   });
 
@@ -938,18 +994,56 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
     expect((await result).status).toBe(503);
   });
 
-  it('answers 502 when Stripe refuses, and the request stays REFUNDING to be retried', async () => {
-    const createRefund = vi.fn(async () => {
-      throw new PaymentProcessorError('Stripe: HTTP 402', 402);
-    });
-    const { harness, result } = run({}, { STRIPE: stripe(createRefund) });
-    const answer = await result;
-    expect(answer.status).toBe(502);
-    expect(answer.body).toMatchObject({ detail: 'REFUND_PROCESSOR_ERROR' });
-    expect(
-      harness.wrote("UPDATE order_returns SET status = 'REFUNDED'")
-    ).toEqual([]);
-  });
+  it.each([
+    [
+      'refuses the refund',
+      stripeFailure(402, 'card_error', 'charge_disputed'),
+      502,
+      'REFUND_PROCESSOR_ERROR',
+    ],
+    [
+      'refuses the key (a restricted key without the permission)',
+      stripeFailure(403, 'invalid_request_error'),
+      502,
+      'REFUND_PROCESSOR_PERMISSION_DENIED',
+    ],
+    [
+      'does not answer',
+      stripeFailure(null),
+      503,
+      'REFUND_PROCESSOR_UNAVAILABLE',
+    ],
+    [
+      'fails without saying anything (an error with no detail)',
+      new PaymentProcessorError('Stripe: the session has no payment'),
+      503,
+      'REFUND_PROCESSOR_UNAVAILABLE',
+    ],
+  ])(
+    'answers by T1.1 when Stripe %s, and the request stays REFUNDING to be retried (FC 109)',
+    async (_name, failure, status, code) => {
+      const createRefund = vi.fn(async () => {
+        throw failure;
+      });
+      const { harness, result } = run({}, { STRIPE: stripe(createRefund) });
+      const answer = await result;
+      expect(answer.status).toBe(status);
+      expect(answer.body).toMatchObject({
+        detail: code,
+        processorError: {
+          httpStatus: failure.detail?.httpStatus ?? null,
+          type: failure.detail?.type ?? null,
+          code: failure.detail?.code ?? null,
+          step: 'create_refund',
+        },
+      });
+      expect(
+        harness.wrote("UPDATE order_returns SET status = 'REFUNDED'")
+      ).toEqual([]);
+      const trail = harness.wrote('INSERT INTO audit_log');
+      expect(trail.at(-1)?.params).toContain('RETURN_REFUND_FAILED');
+    }
+  );
 
   it('does not hide an error that is not the processor’s', async () => {
     const createRefund = vi.fn(async () => {
@@ -1040,10 +1134,19 @@ describe('readProcessorRefunded (T2.2: the cap counts the processor too)', () =>
       read(
         scenario(),
         vi.fn(async () => {
-          throw new PaymentProcessorError('Stripe: HTTP 500', 500);
+          throw stripeFailure(403, 'invalid_request_error');
         })
       )
-    ).resolves.toBe('REFUND_PROCESSOR_ERROR');
+    ).resolves.toEqual({
+      code: 'REFUND_PROCESSOR_PERMISSION_DENIED',
+      processorError: {
+        httpStatus: 403,
+        type: 'invalid_request_error',
+        code: null,
+        param: null,
+        step: 'fetch_refunded_total',
+      },
+    });
     await expect(
       read(
         scenario(),

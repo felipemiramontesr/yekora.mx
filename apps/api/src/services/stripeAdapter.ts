@@ -32,7 +32,9 @@ import {
   type RefundRequest,
   type RefundStatus,
   PaymentProcessorError,
+  type ProcessorErrorDetail,
   remoteDeadline,
+  sanitizeProcessorToken,
   type SessionRequest,
   type VerifiedEvent,
   type WebhookInput,
@@ -145,6 +147,41 @@ function sameHex(expected: string, given: string): boolean {
   return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 }
 
+/** What Stripe said about a refusal: the words of the message and the sanitized detail. */
+interface StripeRefusal {
+  /** Error type, code and parameter, space-separated, as the message of the error carries them. */
+  words: string;
+  /** The same three, each kept only when it is a safe token (FC 109 T2.1). */
+  detail: ProcessorErrorDetail;
+}
+
+/**
+ * What Stripe said about a refusal: its error type, code and the parameter it objected to, such as
+ * `invalid_request_error parameter_invalid_empty success_url`. Its free-text message is left out on
+ * purpose (it can echo part of a key), and nothing of ours or of a card is ever in these three.
+ *
+ * @param answer - The refused response.
+ * @returns The words (empty when the body is not Stripe's error shape) and the sanitized detail.
+ */
+async function refusalReason(answer: Response): Promise<StripeRefusal> {
+  const body = (await answer.json().catch(() => null)) as {
+    error?: Record<string, unknown>;
+  } | null;
+  const error = body?.error;
+  const found = typeof error === 'object' && error !== null ? error : {};
+  return {
+    words: [found.type, found.code, found.param]
+      .filter((part): part is string => typeof part === 'string' && part !== '')
+      .join(' '),
+    detail: {
+      httpStatus: answer.status,
+      type: sanitizeProcessorToken(found.type),
+      code: sanitizeProcessorToken(found.code),
+      param: sanitizeProcessorToken(found.param),
+    },
+  };
+}
+
 /**
  * One call to Stripe, always against the fixed host, with the pinned version and a timeout.
  *
@@ -154,25 +191,6 @@ function sameHex(expected: string, given: string): boolean {
  * @param init - Method, headers and body.
  * @returns The parsed answer; rejects with {@link PaymentProcessorError} on any non-2xx status.
  */
-/**
- * What Stripe said about a refusal: its error type, code and the parameter it objected to, such as
- * `invalid_request_error parameter_invalid_empty success_url`. Its free-text message is left out on
- * purpose (it can echo part of a key), and nothing of ours or of a card is ever in these three.
- *
- * @param answer - The refused response.
- * @returns The words, or an empty string when the body is not Stripe's error shape.
- */
-async function refusalReason(answer: Response): Promise<string> {
-  const body = (await answer.json().catch(() => null)) as {
-    error?: Record<string, unknown>;
-  } | null;
-  const error = body?.error;
-  if (typeof error !== 'object' || error === null) return '';
-  return [error.type, error.code, error.param]
-    .filter((part): part is string => typeof part === 'string' && part !== '')
-    .join(' ');
-}
-
 async function stripeCall(
   secrets: StripeSecrets,
   fetchImpl: typeof fetch,
@@ -189,14 +207,43 @@ async function stripeCall(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!answer.ok) {
-    const reason = await refusalReason(answer);
-    const said = reason === '' ? '' : ' (' + reason + ')';
+    const { words, detail } = await refusalReason(answer);
+    const said = words === '' ? '' : ' (' + words + ')';
     throw new PaymentProcessorError(
       `Stripe: HTTP ${answer.status}${said}`,
-      answer.status
+      answer.status,
+      detail
     );
   }
   return answer.json();
+}
+
+/** The detail of a call that never got an answer: no status and nothing Stripe said. */
+const NO_ANSWER: ProcessorErrorDetail = {
+  httpStatus: null,
+  type: null,
+  code: null,
+  param: null,
+};
+
+/**
+ * `fetch` for the calls of a refund only (FC 109 T1.1 A): a request that never got an answer
+ * (network down, timeout, abort) becomes a {@link PaymentProcessorError} without a status, so the
+ * refund says «no respondió». Only the network call is wrapped; reading the answer is not, so a
+ * fault of ours is never taken for the network.
+ *
+ * @param fetchImpl - The adapter's `fetch`.
+ * @returns The same `fetch`, with its rejections turned into processor errors.
+ */
+function unansweredAsProcessorError(fetchImpl: typeof fetch): typeof fetch {
+  const guarded = async (...args: Parameters<typeof fetch>) => {
+    try {
+      return await fetchImpl(...args);
+    } catch {
+      throw new PaymentProcessorError('Stripe: no answer', null, NO_ANSWER);
+    }
+  };
+  return guarded as typeof fetch;
 }
 
 /**
@@ -212,6 +259,10 @@ export function createStripeAdapter(
 ): PaymentProcessorPort {
   const call = (path: string, init: RequestInit) =>
     stripeCall(secrets, fetchImpl, path, init);
+  // FC 109: the calls of a refund also turn a missing answer into a processor error.
+  const refundFetch = unansweredAsProcessorError(fetchImpl);
+  const refundCall = (path: string, init: RequestInit) =>
+    stripeCall(secrets, refundFetch, path, init);
 
   return {
     async createSession(request): Promise<CreatedSession> {
@@ -392,14 +443,14 @@ export function createStripeAdapter(
     },
 
     async fetchRefundedTotal(sessionId): Promise<number> {
-      const session = (await call(
+      const session = (await refundCall(
         `/checkout/sessions/${encodeURIComponent(sessionId)}`,
         { method: 'GET' }
       )) as { payment_intent?: unknown };
       if (typeof session.payment_intent !== 'string') {
         throw new PaymentProcessorError('Stripe: the session has no payment');
       }
-      const intent = (await call(
+      const intent = (await refundCall(
         `/payment_intents/${encodeURIComponent(session.payment_intent)}?expand[]=latest_charge`,
         { method: 'GET' }
       )) as { latest_charge?: { amount_refunded?: unknown } | null };
@@ -412,14 +463,14 @@ export function createStripeAdapter(
 
     async createRefund(request: RefundRequest): Promise<{ refundId: string }> {
       // A refund is made against the payment intent of the session that took the payment.
-      const session = (await call(
+      const session = (await refundCall(
         `/checkout/sessions/${encodeURIComponent(request.paymentResourceId)}`,
         { method: 'GET' }
       )) as { payment_intent?: unknown };
       if (typeof session.payment_intent !== 'string') {
         throw new PaymentProcessorError('Stripe: the session has no payment');
       }
-      const refund = (await call('/refunds', {
+      const refund = (await refundCall('/refunds', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

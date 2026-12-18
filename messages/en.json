@@ -2237,7 +2237,15 @@
       "amount": "Amount to refund (MXN)",
       "restock": "Put the pieces back in the inventory",
       "manualReference": "Reference of the refund made at Mercado Pago",
-      "manualNote": "If the order was paid with Mercado Pago, the refund is made by hand there and you write its reference here. With Stripe leave it empty.",
+      "manualNote": "This order was paid with Mercado Pago: the refund is made by hand there and you write its reference here.",
+      "processorDetail": {
+        "line": "Detail for whoever runs the system: {status} · type {type} · code {code} · while trying to {step}.",
+        "noAnswer": "no answer",
+        "steps": {
+          "fetch_refunded_total": "read what was already refunded",
+          "create_refund": "create the refund"
+        }
+      },
       "fields": {
         "refundMethod": {
           "description": "Cash comes out of the drawer; on the terminal you reverse it and copy the folio.",
@@ -2268,7 +2276,7 @@
           "example": "485.00"
         },
         "manualReference": {
-          "description": "The number Mercado Pago gave you when you returned the money. With Stripe leave it empty.",
+          "description": "The number Mercado Pago or the terminal gave you when you returned the money.",
           "example": "MP-123456789"
         },
         "channel": {
@@ -2294,8 +2302,9 @@
         "RETURN_PAYLOAD_INVALID": "Check the data you wrote.",
         "INVALID_REFUND_AMOUNT_REJECT": "The amount exceeds what was paid minus what was already refunded. Write a smaller one.",
         "MANUAL_REFERENCE_REQUIRED": "This order was paid with Mercado Pago: write the reference of the refund you made there.",
-        "REFUND_PROCESSOR_UNAVAILABLE": "The payment processor is not available. Tell whoever runs the system.",
-        "REFUND_PROCESSOR_ERROR": "The payment processor did not answer or did not accept the refund. You can retry in a few minutes.",
+        "REFUND_PROCESSOR_UNAVAILABLE": "The payment processor did not answer. Retry in a few minutes; if it stays the same, tell whoever runs the system.",
+        "REFUND_PROCESSOR_ERROR": "The payment processor did not accept the refund. Tell whoever runs the system, with the detail that follows.",
+        "REFUND_PROCESSOR_PERMISSION_DENIED": "The payment processor refused the refund because the store's key is not allowed to make it. Whoever runs the processor account has to add that permission; until then the refund stays pending and is never paid twice.",
         "IDEMP_KEY_MISSING": "Something failed while sending the action. Try again.",
         "IDEMP_KEY_INVALID": "Something failed while sending the action. Try again.",
         "SESSION_INVALID_OR_EXPIRED": "Your session ended. Sign in again.",

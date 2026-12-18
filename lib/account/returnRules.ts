@@ -116,3 +116,28 @@ export function boardActionsOf(
   if (grants.canConfirm && status === 'REFUNDING') confirm = 'retry';
   return { prepare: grants.canPrepare && status === 'REQUESTED', confirm };
 }
+
+/**
+ * T1.2 · ManualReferenceVisibleGate(C, M, T) (FC 109): whether the confirmation asks for the
+ * reference of a refund made by hand. C: the request is of a counter sale. M: the order was paid
+ * through Mercado Pago. T: the counter refund goes back on the terminal. ShowManualRef ⟺
+ * (¬C ∧ M) ∨ (C ∧ T): an online order of Mercado Pago, or a counter refund on the terminal; never
+ * an order of Stripe, whose refund the store makes itself.
+ *
+ * Lean mirror: `ShowManualRef` in
+ * `protocols/formal/109_FC_Observabilidad_Reembolso_Stripe_y_Correcciones_k91_r4_K112.lean`.
+ *
+ * @param counter - C.
+ * @param processor - Who took the order's money; M is `MERCADO_PAGO`.
+ * @param refundMethod - How a counter refund goes back; T is `TERMINAL`.
+ * @returns True when the field and its note are shown.
+ */
+export function showsManualReference(
+  counter: boolean,
+  processor: ReturnView['processor'],
+  refundMethod: string
+): boolean {
+  const mercadoPago = processor === 'MERCADO_PAGO';
+  const terminal = refundMethod === 'TERMINAL';
+  return (!counter && mercadoPago) || (counter && terminal);
+}

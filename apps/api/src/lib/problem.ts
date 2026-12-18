@@ -8,6 +8,10 @@
  * @module
  */
 import { z } from 'zod';
+import {
+  processorErrorSchema,
+  type ProcessorErrorBody,
+} from '../../../../lib/account/returnTypes';
 
 /** Body of an RFC 7807 response; also the error answer of the API contract. */
 export const problemSchema = z.object({
@@ -21,8 +25,17 @@ export const problemSchema = z.object({
   detail: z.string().optional(),
 });
 
-/** Body of an RFC 7807 response. */
-type Problem = z.infer<typeof problemSchema>;
+/**
+ * The problem of a step of a refund (FC 109): the same body, plus what the payment processor said
+ * when the call failed. Only the routes that call the processor (prepare and confirm) answer it.
+ */
+export const refundProblemSchema = problemSchema.extend({
+  /** A failed refund call: what the processor said, sanitized. */
+  processorError: processorErrorSchema.optional(),
+});
+
+/** Body of an RFC 7807 response, with the processor's words on a failed refund call. */
+type Problem = z.infer<typeof refundProblemSchema>;
 
 /** Content type of every error response. */
 export const PROBLEM_TYPE = 'application/problem+json';
@@ -33,14 +46,18 @@ export const PROBLEM_TYPE = 'application/problem+json';
  * @param status - HTTP status code.
  * @param title - Short summary.
  * @param detail - Optional client-safe explanation.
+ * @param processorError - What the processor said when a refund call failed (FC 109), if any.
  * @returns The RFC 7807 body.
  */
 export function problem(
   status: number,
   title: string,
-  detail?: string
+  detail?: string,
+  processorError?: ProcessorErrorBody
 ): Problem {
-  return detail === undefined
-    ? { type: 'about:blank', title, status }
-    : { type: 'about:blank', title, status, detail };
+  const body: Problem =
+    detail === undefined
+      ? { type: 'about:blank', title, status }
+      : { type: 'about:blank', title, status, detail };
+  return processorError === undefined ? body : { ...body, processorError };
 }

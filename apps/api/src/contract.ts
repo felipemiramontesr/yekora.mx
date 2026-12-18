@@ -283,7 +283,7 @@ import {
   shippingRulesRequestSchema,
 } from '../../../lib/account/shippingAdminTypes';
 import type { Permission } from './lib/permissions';
-import { problemSchema } from './lib/problem';
+import { problemSchema, refundProblemSchema } from './lib/problem';
 import { cartQuoteRequestSchema } from './routes/cart';
 import { catalogItemParams, catalogListQuery } from './routes/catalog';
 import { idParams, mutationHeaders } from './routes/catalogMutation';
@@ -1893,6 +1893,8 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS,
+      502: refundProblemSchema,
+      503: refundProblemSchema,
     },
   },
   {
@@ -1907,8 +1909,9 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
-      502: problemSchema,
       ...SIGNED_IN_REFUSALS,
+      502: refundProblemSchema,
+      503: refundProblemSchema,
     },
   },
   // FC 084 F1: the stock and its ledger. Reading needs inventory:read, recording inventory:write.

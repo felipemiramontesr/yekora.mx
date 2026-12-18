@@ -201,15 +201,48 @@ export interface PaymentProcessorPort {
   ping(): Promise<boolean>;
 }
 
+/**
+ * What a failed processor call said, cut down to tokens that are safe to keep and show (FC 109
+ * T2.1): the HTTP status, or null when no answer came, and the processor's own error type, code
+ * and parameter. Never its free-text message, a key, a token or card data.
+ */
+export interface ProcessorErrorDetail {
+  /** HTTP status of the answer; null when the processor did not answer (network, timeout). */
+  readonly httpStatus: number | null;
+  /** The processor's error type, such as `invalid_request_error`. */
+  readonly type: string | null;
+  /** The processor's error code, such as `resource_missing`. */
+  readonly code: string | null;
+  /** The parameter the processor objected to. */
+  readonly param: string | null;
+}
+
+/** The only shape a processor token may have to be kept: letters, digits, `_`, `.` and `-`. */
+const SAFE_TOKEN = /^[a-z0-9_.-]{1,64}$/i;
+
+/**
+ * Keeps a processor's error token only when it is a short word of the safe alphabet (FC 109
+ * T2.1), so a message, a key or anything with spaces or symbols never reaches a log or a screen.
+ *
+ * @param value - The token as the processor sent it.
+ * @returns The token, or null when it is missing or not safe.
+ */
+export function sanitizeProcessorToken(value: unknown): string | null {
+  return typeof value === 'string' && SAFE_TOKEN.test(value) ? value : null;
+}
+
 /** A processor call that failed; the message never carries secrets or payer data. */
 export class PaymentProcessorError extends Error {
   /**
    * @param message - Safe description (processor and HTTP status at most).
    * @param status - HTTP status the processor answered, when it did.
+   * @param detail - The sanitized tokens of the processor's answer, when the call reached it or
+   *   failed on the way (FC 109).
    */
   constructor(
     message: string,
-    readonly status: number | null = null
+    readonly status: number | null = null,
+    readonly detail: ProcessorErrorDetail | null = null
   ) {
     super(message);
     this.name = 'PaymentProcessorError';

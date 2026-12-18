@@ -18,7 +18,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { ROUTE_CONTRACTS } from '../apps/api/src/contract';
 import { PERMISSIONS } from '../apps/api/src/lib/permissions';
-import { problemSchema } from '../apps/api/src/lib/problem';
+import {
+  problemSchema,
+  refundProblemSchema,
+} from '../apps/api/src/lib/problem';
 import {
   buildOpenApi,
   judgeContract,
@@ -40,10 +43,14 @@ const baseAt = args.indexOf('--base');
 const readJson = (path: string): unknown =>
   existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 
-const next = buildOpenApi(ROUTE_CONTRACTS, problemSchema, {
-  title: 'YĒKORA API',
-  version: '1',
-});
+const next = buildOpenApi(
+  ROUTE_CONTRACTS,
+  [problemSchema, refundProblemSchema],
+  {
+    title: 'YĒKORA API',
+    version: '1',
+  }
+);
 const text = `${JSON.stringify(next, null, 2)}\n`;
 const failures = routePermissionViolations(
   ROUTE_CONTRACTS,

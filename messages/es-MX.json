@@ -2237,7 +2237,15 @@
       "amount": "Monto a reembolsar (MXN)",
       "restock": "Devolver las piezas al inventario",
       "manualReference": "Referencia del reembolso hecho en Mercado Pago",
-      "manualNote": "Si el pedido se pagó con Mercado Pago, el reembolso se hace a mano allá y aquí escribes su referencia. Con Stripe déjala vacía.",
+      "manualNote": "Este pedido se pagó con Mercado Pago: el reembolso se hace a mano allá y aquí escribes su referencia.",
+      "processorDetail": {
+        "line": "Detalle para quien administra el sistema: {status} · tipo {type} · código {code} · al {step}.",
+        "noAnswer": "sin respuesta",
+        "steps": {
+          "fetch_refunded_total": "leer lo ya reembolsado",
+          "create_refund": "crear el reembolso"
+        }
+      },
       "fields": {
         "refundMethod": {
           "description": "En efectivo sale de la caja; en la terminal se hace la reversa y se copia el folio.",
@@ -2268,7 +2276,7 @@
           "example": "485.00"
         },
         "manualReference": {
-          "description": "El folio que te dio Mercado Pago al devolver el dinero. Con Stripe se deja vacío.",
+          "description": "El folio que te dio Mercado Pago o la terminal al devolver el dinero.",
           "example": "MP-123456789"
         },
         "channel": {
@@ -2294,8 +2302,9 @@
         "RETURN_PAYLOAD_INVALID": "Revisa los datos que escribiste.",
         "INVALID_REFUND_AMOUNT_REJECT": "El monto pasa de lo pagado menos lo ya reembolsado. Escribe uno menor.",
         "MANUAL_REFERENCE_REQUIRED": "Este pedido se pagó con Mercado Pago: escribe la referencia del reembolso que hiciste allá.",
-        "REFUND_PROCESSOR_UNAVAILABLE": "El procesador de pagos no está disponible. Avisa a quien administra el sistema.",
-        "REFUND_PROCESSOR_ERROR": "El procesador de pagos no respondió o no aceptó el reembolso. Puedes reintentar en unos minutos.",
+        "REFUND_PROCESSOR_UNAVAILABLE": "El procesador de pagos no respondió. Reintenta en unos minutos; si sigue igual, avisa a quien administra el sistema.",
+        "REFUND_PROCESSOR_ERROR": "El procesador de pagos no aceptó el reembolso. Avisa a quien administra el sistema con el detalle que sigue.",
+        "REFUND_PROCESSOR_PERMISSION_DENIED": "El procesador de pagos rechazó el reembolso porque la llave de la tienda no tiene permiso para hacerlo. Quien administra la cuenta del procesador debe agregar ese permiso; mientras tanto el reembolso queda pendiente y no se devuelve dos veces.",
         "IDEMP_KEY_MISSING": "Algo falló al enviar la acción. Inténtalo de nuevo.",
         "IDEMP_KEY_INVALID": "Algo falló al enviar la acción. Inténtalo de nuevo.",
         "SESSION_INVALID_OR_EXPIRED": "Tu sesión terminó. Vuelve a entrar.",

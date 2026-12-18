@@ -52,7 +52,7 @@ const request = (overrides: Partial<ReturnView> = {}): ReturnView => ({
 });
 
 const ok = (data: ReturnView) => ({ ok: true as const, data });
-const no = (reason: string) => ({ ok: false as const, reason }) as never;
+const no = (reason: unknown) => ({ ok: false as const, reason }) as never;
 const page = (items: ReturnView[], nextCursor: string | null = null) => ({
   ok: true as const,
   data: { items, nextCursor, hasMore: nextCursor !== null, limit: 50 },
@@ -379,7 +379,12 @@ describe('board of returns (FC 073 F1)', () => {
 
   it('sends the reference of a refund made by hand at Mercado Pago, trimmed (T2.3)', async () => {
     await open([
-      request({ status: 'PREPARED', refundMxnCents: 48500, restock: true }),
+      request({
+        status: 'PREPARED',
+        refundMxnCents: 48500,
+        restock: true,
+        processor: 'MERCADO_PAGO',
+      }),
     ]);
     api.confirm.mockResolvedValue(
       ok(request({ status: 'REFUNDED', refundMxnCents: 48500, restock: true }))
@@ -413,6 +418,76 @@ describe('board of returns (FC 073 F1)', () => {
       expect(screen.getByRole('form')).toBeTruthy();
     }
   );
+
+  it('hides the manual reference of an order paid with Stripe, and never sends one (FC 109 T1.2)', async () => {
+    await open([
+      request({
+        status: 'PREPARED',
+        refundMxnCents: 48500,
+        restock: true,
+        processor: 'STRIPE',
+      }),
+    ]);
+    api.confirm.mockResolvedValue(
+      ok(request({ status: 'REFUNDED', refundMxnCents: 48500, restock: true }))
+    );
+    fireEvent.click(screen.getByRole('button', { name: t.confirm }));
+    expect(screen.queryByLabelText(t.manualReference)).toBeNull();
+    expect(screen.queryByText(t.manualNote)).toBeNull();
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledWith(7, {}));
+  });
+
+  it.each([
+    [
+      'REFUND_PROCESSOR_PERMISSION_DENIED',
+      { httpStatus: 403, type: 'invalid_request_error', code: null },
+      'create_refund',
+      'HTTP 403 · tipo invalid_request_error · código — · al crear el reembolso',
+    ],
+    [
+      'REFUND_PROCESSOR_UNAVAILABLE',
+      { httpStatus: null, type: null, code: null },
+      'fetch_refunded_total',
+      'sin respuesta · tipo — · código — · al leer lo ya reembolsado',
+    ],
+    [
+      'REFUND_PROCESSOR_ERROR',
+      {
+        httpStatus: 400,
+        type: 'invalid_request_error',
+        code: 'charge_already_refunded',
+      },
+      'create_refund',
+      'HTTP 400 · tipo invalid_request_error · código charge_already_refunded · al crear el reembolso',
+    ],
+  ] as const)(
+    'says %s with what the processor said (FC 109 T2.2)',
+    async (code, said, step, line) => {
+      await open([
+        request({ status: 'REFUNDING', refundMxnCents: 48500, restock: true }),
+      ]);
+      api.confirm.mockResolvedValue(
+        no({ code, processorError: { ...said, param: null, step } } as never)
+      );
+      fireEvent.click(screen.getByRole('button', { name: t.retry }));
+      fireEvent.submit(screen.getByRole('form'));
+      const note = await screen.findByText(t.errors[code], { exact: false });
+      expect(note.textContent).toContain(line);
+    }
+  );
+
+  it('says the refusal of a refund step alone when the processor said nothing', async () => {
+    await open([
+      request({ status: 'REFUNDING', refundMxnCents: 48500, restock: true }),
+    ]);
+    api.confirm.mockResolvedValue(
+      no({ code: 'RETURN_NOT_FOUND', processorError: null } as never)
+    );
+    fireEvent.click(screen.getByRole('button', { name: t.retry }));
+    fireEvent.submit(screen.getByRole('form'));
+    expect(await screen.findByText(t.errors.RETURN_NOT_FOUND)).toBeTruthy();
+  });
 
   it('offers a retry on a refund the processor did not confirm, and says it is safe', async () => {
     await open([

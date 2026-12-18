@@ -11,8 +11,12 @@ import {
 } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
-import { boardActionsOf } from '@/lib/account/returnRules';
 import {
+  boardActionsOf,
+  showsManualReference,
+} from '@/lib/account/returnRules';
+import {
+  type ProcessorErrorBody,
   RETURN_CHANNELS,
   type ReturnChannel,
   type ReturnView,
@@ -21,6 +25,7 @@ import {
   confirmReturn,
   listReturns,
   prepareReturn,
+  type RefundStepFailure,
   requestCounterReturn,
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
@@ -63,6 +68,44 @@ function failureText(texts: ReturnsTexts, reason: ReturnsFailure) {
   return reason in texts.errors
     ? texts.errors[reason as keyof ReturnsTexts['errors']]
     : texts.errors.unknown;
+}
+
+/**
+ * What the processor said, in one line the operator can pass on (FC 109): the HTTP status (or that
+ * no answer came), the processor's type and code and the step of the refund. Empty tokens read «—».
+ *
+ * @param texts - The board's texts.
+ * @param said - The sanitized words of the processor.
+ * @returns The line.
+ */
+function processorLine(texts: ReturnsTexts, said: ProcessorErrorBody): string {
+  const words = texts.processorDetail;
+  return fill(words.line, {
+    status:
+      said.httpStatus === null ? words.noAnswer : `HTTP ${said.httpStatus}`,
+    type: said.type ?? '—',
+    code: said.code ?? '—',
+    step: words.steps[said.step],
+  });
+}
+
+/**
+ * The message of a failed step of a refund: the refusal by its code and, when the processor
+ * failed, what it said.
+ *
+ * @param texts - The board's texts.
+ * @param reason - Why the step failed.
+ * @returns The message.
+ */
+function refundFailureText(
+  texts: ReturnsTexts,
+  reason: RefundStepFailure | ReturnsFailure
+): string {
+  if (typeof reason === 'string') return failureText(texts, reason);
+  const text = failureText(texts, reason.code);
+  return reason.processorError === null
+    ? text
+    : `${text} ${processorLine(texts, reason.processorError)}`;
 }
 
 /**
@@ -111,6 +154,12 @@ function ReturnCard({
   const confirmLabel =
     actions.confirm === 'retry' ? texts.retry : texts.confirm;
   const stepLabel = actions.prepare ? texts.prepare : confirmLabel;
+  // FC 109 T1.2: the reference of a refund made by hand, only where one exists.
+  const manual = showsManualReference(
+    item.counter,
+    item.processor,
+    refundMethod
+  );
 
   /**
    * Runs one step: it says which order it works on while it runs, then how it went and, when it
@@ -127,7 +176,7 @@ function ReturnCard({
     const result = await step();
     setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: refundFailureText(texts, result.reason) });
       return;
     }
     setForm(null);
@@ -167,7 +216,7 @@ function ReturnCard({
     void run(
       () =>
         confirmReturn(item.id, {
-          ...(typed === '' ? {} : { manualReference: typed }),
+          ...(manual && typed !== '' ? { manualReference: typed } : {}),
           ...(item.counter ? { refundMethod: method } : {}),
         }),
       texts.confirming,
@@ -342,20 +391,24 @@ function ReturnCard({
               )}
             </Field>
           ) : (
-            <p className="text-sm text-petroleo/80">{texts.manualNote}</p>
+            manual && (
+              <p className="text-sm text-petroleo/80">{texts.manualNote}</p>
+            )
           )}
-          <TextField
-            id={`${base}-reference`}
-            label={texts.manualReference}
-            {...texts.fields.manualReference}
-            exampleLabel={texts.exampleLabel}
-            input={{
-              maxLength: 128,
-              autoComplete: 'off',
-              value: reference,
-              onChange: (event) => setReference(event.target.value),
-            }}
-          />
+          {manual && (
+            <TextField
+              id={`${base}-reference`}
+              label={texts.manualReference}
+              {...texts.fields.manualReference}
+              exampleLabel={texts.exampleLabel}
+              input={{
+                maxLength: 128,
+                autoComplete: 'off',
+                value: reference,
+                onChange: (event) => setReference(event.target.value),
+              }}
+            />
+          )}
           <div className="flex flex-wrap gap-3">
             <Button
               icon={Check}
