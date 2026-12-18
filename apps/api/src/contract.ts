@@ -281,6 +281,7 @@ import {
   shippingAdminViewSchema,
   shippingConfigRequestSchema,
   shippingRulesRequestSchema,
+  shippingWeightRulesRequestSchema,
 } from '../../../lib/account/shippingAdminTypes';
 import type { Permission } from './lib/permissions';
 import { problemSchema, refundProblemSchema } from './lib/problem';
@@ -2345,6 +2346,23 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       'Replaces the ZONE_RATE rate of the 32 states atomically (audited)',
     permission: 'shipping:manage',
     request: { headers: mutationHeaders, body: shippingRulesRequestSchema },
+    responses: {
+      200: shippingAdminViewSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 110 F0: the brackets of chargeable weight (CHARGEABLE_WEIGHT), validated by T1.1.
+  {
+    method: 'PUT',
+    path: '/v1/admin/shipping/weight-rules',
+    summary:
+      'Replaces the CHARGEABLE_WEIGHT brackets atomically, from 0 g and contiguous (audited)',
+    permission: 'shipping:manage',
+    request: {
+      headers: mutationHeaders,
+      body: shippingWeightRulesRequestSchema,
+    },
     responses: {
       200: shippingAdminViewSchema,
       400: problemSchema,

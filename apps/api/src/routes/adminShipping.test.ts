@@ -3,6 +3,10 @@
  * levels of the guard (T2.4), validates the configuration (T1.1) and the 32 rates (T1.2), writes
  * once per Idempotency-Key, and leaves an audit entry without personal data (T2.3).
  *
+ * FC 110 F0 evidence: the weight brackets of `CHARGEABLE_WEIGHT` behind the same guard (T1.1),
+ * replaced atomically with their audit entry (T2.1), and the active strategy only when the console
+ * administers it, free shipping holds and it has rules (T1.2).
+ *
  * The database is an in-memory table of handlers keyed by the start of each statement, so the
  * real guard, routes and services run unchanged.
  */
@@ -48,8 +52,10 @@ interface Config {
 
 interface Rule {
   strategy_id: number;
-  zone_id: number;
+  zone_id: number | null;
   rate_mxn_cents: number;
+  min_weight_grams?: number;
+  max_weight_grams?: number | null;
 }
 
 /** The tables the fake database holds. */
@@ -58,6 +64,8 @@ const store = {
   rules: [] as Rule[],
   /** Zone ids that are active; the seed has the 32. */
   zones: [] as number[],
+  /** Strategy ids the catalog keeps active; the seed has the five. */
+  strategies: [] as number[],
   audit: [] as unknown[][],
   keys: new Map<string, Record<string, unknown>>(),
 };
@@ -151,16 +159,32 @@ const HANDLERS: [string, Handler][] = [
     (p) =>
       store.rules
         .filter((rule) => rule.strategy_id === p[0])
-        .sort((a, b) => a.zone_id - b.zone_id)
+        .sort((a, b) => Number(a.zone_id) - Number(b.zone_id))
         .map(({ zone_id, rate_mxn_cents }) => ({ zone_id, rate_mxn_cents })),
   ],
   [
-    'SELECT r.id FROM shipping_strategies s',
+    'SELECT min_weight_grams, max_weight_grams',
+    (p) =>
+      store.rules
+        .filter((rule) => rule.strategy_id === p[0])
+        .sort((a, b) => Number(a.min_weight_grams) - Number(b.min_weight_grams))
+        .map(({ min_weight_grams, max_weight_grams, rate_mxn_cents }) => ({
+          min_weight_grams,
+          max_weight_grams,
+          rate_mxn_cents,
+        })),
+  ],
+  [
+    'SELECT id FROM shipping_strategies',
+    (p) => (store.strategies.includes(p[0] as number) ? [{ id: p[0] }] : []),
+  ],
+  [
+    'SELECT id FROM shipping_rules',
     (p) =>
       store.rules
         .filter((rule) => rule.strategy_id === p[0])
         .slice(0, 1)
-        .map((rule) => ({ id: rule.zone_id })),
+        .map(() => ({ id: 1 })),
   ],
   [
     'INSERT INTO shipping_configs',
@@ -183,11 +207,22 @@ const HANDLERS: [string, Handler][] = [
   [
     'INSERT INTO shipping_rules',
     (p) => {
-      store.rules.push({
-        strategy_id: p[0] as number,
-        zone_id: p[1] as number,
-        rate_mxn_cents: p[2] as number,
-      });
+      // A ZONE_RATE row carries its state; a CHARGEABLE_WEIGHT row its bracket.
+      store.rules.push(
+        p.length === 3
+          ? {
+              strategy_id: p[0] as number,
+              zone_id: p[1] as number,
+              rate_mxn_cents: p[2] as number,
+            }
+          : {
+              strategy_id: p[0] as number,
+              zone_id: null,
+              min_weight_grams: p[1] as number,
+              max_weight_grams: p[2] as number | null,
+              rate_mxn_cents: p[3] as number,
+            }
+      );
       return [];
     },
   ],
@@ -247,6 +282,7 @@ beforeEach(() => {
   };
   store.rules = seededRules();
   store.zones = seededZones();
+  store.strategies = [1, 2, 3, 4, 5];
   store.audit = [];
   store.keys.clear();
 });
@@ -260,7 +296,7 @@ const read = (who: string | null) =>
 
 /** A write as the owner (or another session), with a key unless told otherwise. */
 const write = (
-  path: 'config' | 'rules',
+  path: 'config' | 'rules' | 'weight-rules',
   payload: unknown,
   options: { who?: string; key?: string | null } = {}
 ) =>
@@ -281,6 +317,14 @@ const CONFIG = {
   strategyId: 2,
   isFreeShippingActive: true,
   freeShippingThresholdMxnCents: 150000,
+};
+
+/** The DHL eCommerce table of 1042_AN: 0–2 kg $228 and 2–5 kg $294. */
+const DHL = {
+  rules: [
+    { minWeightGrams: 0, maxWeightGrams: 2000, rateMxnCents: 22800 },
+    { minWeightGrams: 2000, maxWeightGrams: 5000, rateMxnCents: 29400 },
+  ],
 };
 
 const rulesBody = (rate: number) => ({
@@ -307,7 +351,24 @@ describe('the guard of /v1/admin/shipping (FC 061 T2.4)', () => {
     expect(config.json().detail).toBe('PERMISSION_DENIED');
     const rules = await write('rules', rulesBody(100), { who: 's' });
     expect(rules.statusCode).toBe(403);
+    const weight = await write('weight-rules', DHL, { who: 's' });
+    expect(weight.statusCode).toBe(403);
+    expect(weight.json().detail).toBe('PERMISSION_DENIED');
     expect(store.rules).toEqual(seededRules());
+  });
+
+  it('asks the authenticator and a session on the weight brackets too (FC 110)', async () => {
+    expect((await write('weight-rules', DHL, { who: 'n' })).json().detail).toBe(
+      'SECOND_FACTOR_REQUIRED'
+    );
+    const anonymous = await app.inject({
+      method: 'PUT',
+      url: '/v1/admin/shipping/weight-rules',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'k' },
+      payload: JSON.stringify(DHL),
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect(written('SHIPPING_WEIGHT_RULES_UPDATED')).toHaveLength(0);
   });
 });
 
@@ -332,7 +393,15 @@ describe('GET /v1/admin/shipping (FC 061 T0.2)', () => {
         nameEn: 'en 2',
         administrable: true,
       },
+      {
+        id: 4,
+        code: 'STRATEGY_4',
+        nameEs: 'es 4',
+        nameEn: 'en 4',
+        administrable: true,
+      },
     ]);
+    expect(body.weightRules).toEqual([]);
     expect(body.classes).toHaveLength(2);
     expect(body.zones).toHaveLength(32);
     expect(body.rules).toHaveLength(32);
@@ -436,6 +505,49 @@ describe('PUT /v1/admin/shipping/config (FC 061 T1.1, T2.3)', () => {
     expect(response.json().detail).toBe('SHIPPING_STRATEGY_UNAVAILABLE');
     expect(store.config?.active_strategy_id).toBe(2);
   });
+
+  it.each([
+    ['a strategy the console does not administer, even with rates', 1, true],
+    ['an administrable strategy the catalog turned off', 4, false],
+  ])(
+    'SHIPPING_STRATEGY_UNSUPPORTED · refuses %s (FC 110 T1.2 K)',
+    async (_name, strategyId, active) => {
+      store.rules.push({
+        strategy_id: strategyId,
+        zone_id: null,
+        rate_mxn_cents: 1,
+      });
+      if (!active) store.strategies = [1, 2, 3, 5];
+      const response = await write('config', { ...CONFIG, strategyId });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().detail).toBe('SHIPPING_STRATEGY_UNSUPPORTED');
+      expect(store.config?.active_strategy_id).toBe(2);
+      expect(written('SHIPPING_CONFIG_UPDATED')).toHaveLength(0);
+    }
+  );
+
+  it('judges the strategy before free shipping (FC 110 T1.2: ¬K wins over ¬A)', async () => {
+    const response = await write('config', {
+      strategyId: 1,
+      isFreeShippingActive: true,
+      freeShippingThresholdMxnCents: null,
+    });
+    expect(response.json().detail).toBe('SHIPPING_STRATEGY_UNSUPPORTED');
+  });
+
+  it('activates CHARGEABLE_WEIGHT once its brackets are saved (FC 110 T1.2)', async () => {
+    expect((await write('weight-rules', DHL, { key: 'k-w' })).statusCode).toBe(
+      200
+    );
+    const response = await write(
+      'config',
+      { ...CONFIG, strategyId: 4 },
+      { key: 'k-c' }
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json().config.strategyId).toBe(4);
+    expect(store.config?.active_strategy_id).toBe(4);
+  });
 });
 
 describe('PUT /v1/admin/shipping/rules (FC 061 T1.2, T2.3)', () => {
@@ -507,6 +619,110 @@ describe('PUT /v1/admin/shipping/rules (FC 061 T1.2, T2.3)', () => {
     const response = await write('rules', rulesBody(100));
     expect(response.statusCode).toBe(400);
     expect(response.json().detail).toBe('SHIPPING_ZONE_UNKNOWN');
+    expect(store.rules).toEqual(seededRules());
+  });
+});
+
+describe('PUT /v1/admin/shipping/weight-rules (FC 110 T1.1, T2.1)', () => {
+  it('WEIGHT_BRACKETS_ACCEPTED · saves the DHL table, keeps the 32 states and audits once', async () => {
+    const response = await write('weight-rules', DHL);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().weightRules).toEqual(DHL.rules);
+    expect(store.rules.filter((rule) => rule.strategy_id === 2)).toEqual(
+      seededRules()
+    );
+    const entries = written('SHIPPING_WEIGHT_RULES_UPDATED');
+    expect(entries).toHaveLength(1);
+    expect(entries[0].slice(0, 5)).toEqual([
+      OWNER,
+      'SHIPPING_WEIGHT_RULES_UPDATED',
+      'shipping_rules',
+      '4',
+      JSON.stringify([]),
+    ]);
+    expect(JSON.parse(entries[0][5] as string)).toEqual(DHL.rules);
+  });
+
+  it('replaces the whole table: an open last bracket takes the place of the old ones', async () => {
+    await write('weight-rules', DHL, { key: 'k-1' });
+    const open = {
+      rules: [
+        { minWeightGrams: 0, maxWeightGrams: 1000, rateMxnCents: 19900 },
+        { minWeightGrams: 1000, maxWeightGrams: null, rateMxnCents: 22800 },
+      ],
+    };
+    const response = await write('weight-rules', open, { key: 'k-2' });
+    expect(response.json().weightRules).toEqual(open.rules);
+    expect(store.rules.filter((rule) => rule.strategy_id === 4)).toHaveLength(
+      2
+    );
+  });
+
+  it('runs once per key', async () => {
+    const first = await write('weight-rules', DHL);
+    const replay = await write('weight-rules', DHL);
+    expect(replay.body).toBe(first.body);
+    expect(replay.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(written('SHIPPING_WEIGHT_RULES_UPDATED')).toHaveLength(1);
+  });
+
+  it.each([
+    ['no bracket', [], 'WEIGHT_BRACKETS_COUNT_REJECT'],
+    [
+      'an open bracket before the last',
+      [
+        { minWeightGrams: 0, maxWeightGrams: null, rateMxnCents: 1 },
+        { minWeightGrams: 2000, maxWeightGrams: 5000, rateMxnCents: 1 },
+      ],
+      'WEIGHT_BRACKET_RANGE_REJECT',
+    ],
+    [
+      'a table that starts at 1 kg',
+      [{ minWeightGrams: 1000, maxWeightGrams: 2000, rateMxnCents: 1 }],
+      'WEIGHT_BRACKETS_START_REJECT',
+    ],
+    [
+      'a gap between 2 and 2.5 kg',
+      [
+        { minWeightGrams: 0, maxWeightGrams: 2000, rateMxnCents: 1 },
+        { minWeightGrams: 2500, maxWeightGrams: 5000, rateMxnCents: 1 },
+      ],
+      'WEIGHT_BRACKETS_CONTIGUITY_REJECT',
+    ],
+  ])(
+    'refuses %s with 400 and changes nothing (T2.1)',
+    async (_name, rules, code) => {
+      await write('weight-rules', DHL, { key: 'k-before' });
+      const before = structuredClone(store.rules);
+      const response = await write('weight-rules', { rules }, { key: 'k-bad' });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().detail).toBe(code);
+      expect(store.rules).toEqual(before);
+      expect(written('SHIPPING_WEIGHT_RULES_UPDATED')).toHaveLength(1);
+    }
+  );
+
+  it('refuses a missing key and a body outside the contract', async () => {
+    expect((await write('weight-rules', DHL, { key: null })).statusCode).toBe(
+      400
+    );
+    const bodies = [
+      { rules: [{ minWeightGrams: 0, maxWeightGrams: 2000 }] },
+      {
+        rules: [{ minWeightGrams: 0, maxWeightGrams: 2000, rateMxnCents: -1 }],
+      },
+      {
+        rules: [{ minWeightGrams: 0.5, maxWeightGrams: 2000, rateMxnCents: 1 }],
+      },
+      { ...DHL, extra: true },
+    ];
+    for (const [index, body] of bodies.entries()) {
+      const response = await write('weight-rules', body, {
+        key: `k-x-${index}`,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().detail).toBe('INVALID_REQUEST');
+    }
     expect(store.rules).toEqual(seededRules());
   });
 });

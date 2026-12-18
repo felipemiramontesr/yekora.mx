@@ -167,10 +167,11 @@ const INVENTORY = [
   '├── /v1/admin/inventory/summary (GET, HEAD)',
   '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
   '│   └── /:id (PUT, PATCH, DELETE)',
-  // FC 061: the shipping console (shipping:manage).
+  // FC 061: the shipping console (shipping:manage); FC 110 adds the weight brackets.
   '├── /v1/admin/shipping (GET, HEAD)',
   '│   ├── /config (PUT)',
-  '│   └── /rules (PUT)',
+  '│   ├── /rules (PUT)',
+  '│   └── /weight-rules (PUT)',
   // FC 087: the CRM (crm:read to look, crm:write to change); erasing a note or a tag is a 405,
   // and taking a tag off a customer is a POST (804_AN).
   '├── /v1/admin/crm/customers (GET, HEAD)',

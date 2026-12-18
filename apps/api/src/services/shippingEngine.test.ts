@@ -260,6 +260,56 @@ describe('strategies', () => {
   });
 });
 
+describe('FC 110 T2.2 · the DHL eCommerce table quotes the same in the 32 states', () => {
+  /** 1042_AN: 0–2 kg $228 and 2–5 kg $294, nothing typed above 5 kg yet. */
+  const DHL = [
+    rule(1, 22800, { minWeightGrams: 0, maxWeightGrams: 2000 }),
+    rule(2, 29400, { minWeightGrams: 2000, maxWeightGrams: 5000 }),
+  ];
+  const states = Array.from({ length: 32 }, (_, index) => index + 1);
+  const at = (
+    zoneId: number,
+    grams: number,
+    over: Partial<ShippingConfig> = {}
+  ) =>
+    evaluateShipping(
+      config('CHARGEABLE_WEIGHT', over),
+      DHL,
+      facts({ zoneId, chargeableGrams: grams, itemsTotalMxnCents: 185000 })
+    );
+
+  it.each(states)('state %i: 1.5 kg $228, 2 kg and 4.999 kg $294', (zoneId) => {
+    expect(at(zoneId, 1500)).toMatchObject({
+      code: 'STANDARD_RATE',
+      ruleId: 1,
+      totalMxnCents: 22800,
+    });
+    expect(at(zoneId, 2000)).toMatchObject({ ruleId: 2, totalMxnCents: 29400 });
+    expect(at(zoneId, 4999)).toMatchObject({ ruleId: 2, totalMxnCents: 29400 });
+  });
+
+  it.each(states)(
+    'state %i: 5 kg and up is unserved, with no invented rate',
+    (zoneId) => {
+      expect(at(zoneId, 5000)).toEqual({
+        serviceable: false,
+        code: 'UNSERVICEABLE_DESTINATION',
+      });
+    }
+  );
+
+  it('gives free shipping above the threshold, in every state', () => {
+    for (const zoneId of states) {
+      expect(
+        at(zoneId, 1500, {
+          freeShippingActive: true,
+          freeShippingThresholdMxnCents: 150000,
+        })
+      ).toMatchObject({ code: 'FREE_SHIPPING', totalMxnCents: 0 });
+    }
+  });
+});
+
 describe('purchaseClass', () => {
   const ranks = [
     { id: STANDARD, rank: 10 },
