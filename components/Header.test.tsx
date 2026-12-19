@@ -177,6 +177,11 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
     reason:
       'the clean-up button of a rehearsal on GitHub (FC 099, FC 098): another site, in a new tab, never run from the panel',
   },
+  'components/Footer.tsx': {
+    count: 1,
+    reason:
+      'the social profiles of the store (FC 112): other sites, in a new tab',
+  },
   'components/account/AccountForms.tsx': {
     count: 2,
     reason:

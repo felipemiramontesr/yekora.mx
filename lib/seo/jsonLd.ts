@@ -14,6 +14,7 @@ import { API_URL } from '@/lib/api/http';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { productPath, routeFor, SITE_ORIGIN } from '@/lib/routes';
+import { SOCIAL_PROFILES } from '@/lib/social';
 
 /** A schema.org node, serialized as is. */
 export type JsonLdNode = Record<string, unknown>;
@@ -66,8 +67,8 @@ export function trailFrom(locale: Locale, steps: readonly Crumb[]): Crumb[] {
 }
 
 /**
- * The store: an online store with its logo, e-mail and legal address. No `sameAs` until the
- * store has social profiles to link (K-83).
+ * The store: an online store with its logo, e-mail, legal address and, in `sameAs`, the same social
+ * profiles the footer links (FC 112 T0.3).
  */
 export function organizationLd(): JsonLdNode {
   return {
@@ -79,6 +80,7 @@ export function organizationLd(): JsonLdNode {
     logo: `${SITE_ORIGIN}/icons/icon-512.png`,
     email: 'contacto@yekora.mx',
     address: STORE_ADDRESS,
+    sameAs: SOCIAL_PROFILES.map((profile) => profile.url),
   };
 }
 

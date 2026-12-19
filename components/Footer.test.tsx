@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { SOCIAL_PROFILES } from '@/lib/social';
 import { Footer } from './Footer';
 
 describe('Footer', () => {
@@ -52,4 +53,26 @@ describe('Footer', () => {
     expect(html).toContain('Impulsamos a marcas y fabricantes mexicanos');
     expect(html).toContain(`© ${new Date().getFullYear()} YĒKORA.`);
   });
+
+  it.each([
+    ['es-MX', 'Síguenos', 'se abre en otra pestaña'],
+    ['en', 'Follow us', 'opens in a new tab'],
+  ] as const)(
+    'links the social profiles in a new tab that cannot reach back, in %s (FC 112 T0.2, T0.3)',
+    (locale, title, newTab) => {
+      const page = renderToStaticMarkup(
+        <Footer locale={locale} messages={getMessages(locale)} />
+      );
+      expect(page).toContain(`<nav aria-label="${title}">`);
+      const external = page.match(/<a [^>]*target="_blank"[^>]*>[^<]*/g) ?? [];
+      expect(external).toHaveLength(SOCIAL_PROFILES.length);
+      for (const [index, { url }] of SOCIAL_PROFILES.entries()) {
+        expect(external[index]).toContain(`href="${url}"`);
+        expect(external[index]).toContain('rel="noopener noreferrer"');
+        expect(external[index]).toContain('tap-target');
+        expect(external[index]).toContain(newTab);
+      }
+      expect(page).not.toMatch(/<(script|iframe)/);
+    }
+  );
 });

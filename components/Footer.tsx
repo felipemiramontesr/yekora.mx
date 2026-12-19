@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Messages } from '@/app/i18n';
 import { disciplines, type Locale } from '@/lib/i18n/localeSet';
 import { routeFor } from '@/lib/routes';
+import { isOfficialSocialUrl, SOCIAL_PROFILES } from '@/lib/social';
 
 /** Props of {@link Footer}. */
 interface FooterProps {
@@ -12,8 +13,8 @@ interface FooterProps {
 }
 
 /**
- * Site footer: brand lockup and promise, the disciplines (each one leads to its products), About
- * and the legal pages (privacy, cookies, terms, shipping and returns) in the current language. The
+ * Site footer: brand lockup and promise, the social profiles of the store (plain links that open in
+ * a new tab, FC 112), the disciplines (each one leads to its products), About and the legal pages (privacy, cookies, terms, shipping and returns) in the current language. The
  * language switch lives only in the account menu (FC 052 T2.2).
  */
 export function Footer({ locale, messages }: Readonly<FooterProps>) {
@@ -24,6 +25,10 @@ export function Footer({ locale, messages }: Readonly<FooterProps>) {
     { href: routeFor('terms', locale), label: footer.terms },
     { href: routeFor('shipping', locale), label: footer.shipping },
   ];
+  // An address that is not official never becomes a link (FC 112 T0.2).
+  const profiles = SOCIAL_PROFILES.filter(({ network, url }) =>
+    isOfficialSocialUrl(network, url)
+  );
   return (
     <footer className="bg-petroleo text-marfil">
       <div className="mx-auto grid max-w-adaptive gap-10 px-4 py-14 md:grid-cols-4">
@@ -44,6 +49,26 @@ export function Footer({ locale, messages }: Readonly<FooterProps>) {
             />
           </div>
           <p className="text-sm text-marfil/90">{footer.tagline}</p>
+          <nav aria-label={footer.socialTitle}>
+            <h2 className="text-sm font-semibold inline-block border-b-2 border-ocre pb-1 uppercase tracking-widest">
+              {footer.socialTitle}
+            </h2>
+            <ul className="mt-2 flex flex-wrap gap-x-6 text-sm">
+              {profiles.map(({ network, url }) => (
+                <li key={network}>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={footer.social[network].label}
+                    className="tap-target underline-offset-4 hover:underline"
+                  >
+                    {footer.social[network].name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </div>
         <nav aria-label={footer.disciplinesTitle}>
           <h2 className="text-sm font-semibold inline-block border-b-2 border-ocre pb-1 uppercase tracking-widest">

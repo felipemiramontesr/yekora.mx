@@ -511,7 +511,18 @@
     "cookies": "Política de cookies",
     "terms": "Términos y condiciones",
     "rights": "Todos los derechos reservados.",
-    "shipping": "Envíos y devoluciones"
+    "shipping": "Envíos y devoluciones",
+    "socialTitle": "Síguenos",
+    "social": {
+      "instagram": {
+        "name": "Instagram",
+        "label": "Instagram de YĒKORA, se abre en otra pestaña"
+      },
+      "facebook": {
+        "name": "Facebook",
+        "label": "Facebook de YĒKORA, se abre en otra pestaña"
+      }
+    }
   },
   "cookieBanner": {
     "label": "Aviso de cookies",

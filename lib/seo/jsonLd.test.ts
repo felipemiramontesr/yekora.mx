@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '@/lib/api/catalogClient';
 import { API_URL } from '@/lib/api/http';
+import { SOCIAL_PROFILES } from '@/lib/social';
 import {
   breadcrumbLd,
   collectionLd,
@@ -47,7 +48,7 @@ describe('JSON-LD serialization (FC 091 T2.2, OWASP A03)', () => {
 });
 
 describe('store and site', () => {
-  it('describes the store with its logo, e-mail and legal address, and no social links', () => {
+  it('describes the store with its logo, e-mail and legal address and social profiles (FC 112 T0.3)', () => {
     expect(organizationLd()).toEqual({
       '@context': 'https://schema.org',
       '@type': 'OnlineStore',
@@ -64,7 +65,9 @@ describe('store and site', () => {
         postalCode: '98612',
         addressCountry: 'MX',
       },
+      sameAs: SOCIAL_PROFILES.map((profile) => profile.url),
     });
+    expect(organizationLd().sameAs).toHaveLength(2);
   });
 
   it('describes the site of each language without a SearchAction', () => {
