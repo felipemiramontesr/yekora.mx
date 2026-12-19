@@ -14,7 +14,7 @@ import {
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { PaymentsConfig } from './config';
 import { PERMISSIONS } from './lib/permissions';
 import { createRole, listRoles, patchRole } from './services/adminRoles';
@@ -6704,5 +6704,74 @@ describe('the panel’s test on real SQL (FC 102 F2, T1.3, T2.4)', () => {
       );
       await db.query('DELETE FROM users WHERE id IN (?, ?)', [ASKER, OTHER]);
     }
+  });
+});
+
+describe('migration 034, the scope of a coupon, on real SQL (FC 113 F0, T2.1)', () => {
+  const CODE = 'ITEST034';
+  let productId = 0;
+  let categoryId = 0;
+
+  /** Saves the coupon of this suite with a scope, as the two columns hold it. */
+  const save = (product: number | null, category: number | null) =>
+    db.query(
+      "INSERT INTO coupons (code, discount_type, discount_value, starts_at, ends_at, scope_product_id, scope_category_id) VALUES (?, 'PERCENT', 10, '2000-01-01', '2100-01-01', ?, ?)",
+      [CODE, product, category]
+    );
+  const scopeOf = async () => {
+    const [row] = await db.query<{
+      scope_product_id: number | null;
+      scope_category_id: number | null;
+    }>(
+      'SELECT scope_product_id, scope_category_id FROM coupons WHERE code = ?',
+      [CODE]
+    );
+    return [row.scope_product_id, row.scope_category_id];
+  };
+
+  beforeAll(async () => {
+    await addProduct('ITEST-SCOPE', 'itest-scope', 1);
+    const [row] = await db.query<{ id: number; category_id: number }>(
+      "SELECT id, category_id FROM products WHERE sku = 'ITEST-SCOPE'"
+    );
+    productId = row.id;
+    categoryId = row.category_id;
+  });
+
+  afterEach(async () => {
+    await db.query('DELETE FROM coupons WHERE code = ?', [CODE]);
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+  });
+
+  it('covers the whole order when nothing names a scope, as before 034 (T0.1)', async () => {
+    await db.query(
+      "INSERT INTO coupons (code, discount_type, discount_value, starts_at, ends_at) VALUES (?, 'PERCENT', 10, '2000-01-01', '2100-01-01')",
+      [CODE]
+    );
+    expect(await scopeOf()).toEqual([null, null]);
+  });
+
+  it('takes one product or one discipline, never both', async () => {
+    await save(productId, null);
+    expect(await scopeOf()).toEqual([productId, null]);
+    await db.query('DELETE FROM coupons WHERE code = ?', [CODE]);
+    await save(null, categoryId);
+    expect(await scopeOf()).toEqual([null, categoryId]);
+    await db.query('DELETE FROM coupons WHERE code = ?', [CODE]);
+    await expect(save(productId, categoryId)).rejects.toThrow(
+      /ck_coupons_scope_exclusive/
+    );
+  });
+
+  it('refuses a scope that does not exist, and keeps the product a coupon names', async () => {
+    await expect(save(4294967295, null)).rejects.toThrow(/foreign key/i);
+    await expect(save(null, 65535)).rejects.toThrow(/foreign key/i);
+    await save(productId, null);
+    await expect(
+      db.query('DELETE FROM products WHERE id = ?', [productId])
+    ).rejects.toThrow(/foreign key/i);
   });
 });

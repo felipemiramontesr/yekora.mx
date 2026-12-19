@@ -567,3 +567,52 @@ describe('033, the store’s own words for its mail (FC 102 F0, T2.1)', () => {
     );
   });
 });
+
+describe('034, the scope of a coupon (FC 113 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('034_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('adds both scopes as optional, so a coupon that exists still covers the whole order (T0.1)', () => {
+    expect(file).toBe('034_V0.149.0_FC113-F0_20261218_coupon_scope.sql');
+    expect(sql).toContain(
+      'ADD COLUMN IF NOT EXISTS scope_product_id INT UNSIGNED NULL'
+    );
+    expect(sql).toContain(
+      'ADD COLUMN IF NOT EXISTS scope_category_id SMALLINT UNSIGNED NULL'
+    );
+    expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE FROM)\b(?! RESTRICT)/);
+    expect(sql).not.toMatch(/ENUM\(|SET\(/);
+  });
+
+  it('closes the exclusivity in the table and keeps what a coupon names from being deleted', () => {
+    expect(sql).toMatch(
+      /ck_coupons_scope_exclusive CHECK \(\s+scope_product_id IS NULL OR scope_category_id IS NULL\)/
+    );
+    expect(sql).toMatch(
+      /fk_coupons_scope_product FOREIGN KEY IF NOT EXISTS \(scope_product_id\)\s+REFERENCES products \(id\) ON DELETE RESTRICT ON UPDATE RESTRICT/
+    );
+    expect(sql).toMatch(
+      /fk_coupons_scope_category FOREIGN KEY IF NOT EXISTS \(scope_category_id\)\s+REFERENCES categories \(id\) ON DELETE RESTRICT ON UPDATE RESTRICT/
+    );
+  });
+
+  it('drops the constraints before their keys and columns on the way down', () => {
+    const down = readFileSync('migrations/034_down.sql', 'utf8');
+    const order = [
+      'DROP CONSTRAINT IF EXISTS ck_coupons_scope_exclusive',
+      'DROP FOREIGN KEY IF EXISTS fk_coupons_scope_product',
+      'DROP FOREIGN KEY IF EXISTS fk_coupons_scope_category',
+      'DROP KEY IF EXISTS ix_coupons_scope_product',
+      'DROP KEY IF EXISTS ix_coupons_scope_category',
+      'DROP COLUMN IF EXISTS scope_product_id',
+      'DROP COLUMN IF EXISTS scope_category_id',
+    ].map((part) => down.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+});
