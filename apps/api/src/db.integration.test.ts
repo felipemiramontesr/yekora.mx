@@ -6990,3 +6990,76 @@ describe('migration 035, the discount each line sold took, on real SQL (FC 113 F
     expect(await discountOf()).toBe(199);
   });
 });
+
+describe('migration 036, the disciplines of a product, on real SQL (FC 114 F0, T2.1)', () => {
+  let productId = 0;
+  let main = 0;
+  let other = 0;
+
+  const links = () =>
+    db.query<{ category_id: number; sort_order: number }>(
+      'SELECT category_id, sort_order FROM product_categories WHERE product_id = ? ORDER BY sort_order',
+      [productId]
+    );
+  /** The backfill itself, read from the migration so that both can never differ. */
+  const backfill = async () => {
+    const sql = readFileSync(
+      'migrations/036_V0.152.0_FC114-F0_20261219_product_categories.sql',
+      'utf8'
+    );
+    await db.query(
+      sql.slice(sql.lastIndexOf('INSERT IGNORE')).replace(/;\s*$/, '')
+    );
+  };
+
+  beforeAll(async () => {
+    await addProduct('ITEST-036', 'itest-036', 1);
+    [{ id: productId, category_id: main }] = await db.query<{
+      id: number;
+      category_id: number;
+    }>("SELECT id, category_id FROM products WHERE sku = 'ITEST-036'");
+    [{ id: other }] = await db.query<{ id: number }>(
+      'SELECT MIN(id) AS id FROM categories WHERE id <> ?',
+      [main]
+    );
+  });
+
+  afterAll(async () => {
+    // The backfill links every product of the suite, not only this one.
+    await db.query('DELETE FROM product_categories');
+    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+  });
+
+  it('links a product to its main discipline once, however many times it runs', async () => {
+    expect(await links()).toEqual([]);
+    await backfill();
+    await backfill();
+    expect(await links()).toEqual([{ category_id: main, sort_order: 0 }]);
+  });
+
+  it('accepts a second discipline and refuses a repeated one', async () => {
+    const link = () =>
+      db.query(
+        'INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, 1)',
+        [productId, other]
+      );
+    await link();
+    await expect(link()).rejects.toThrow(/duplicate/i);
+    expect(await links()).toEqual([
+      { category_id: main, sort_order: 0 },
+      { category_id: other, sort_order: 1 },
+    ]);
+  });
+
+  it('refuses a discipline that does not exist and the deletion of a linked product', async () => {
+    await expect(
+      db.query(
+        'INSERT INTO product_categories (product_id, category_id) VALUES (?, 65535)',
+        [productId]
+      )
+    ).rejects.toThrow(/foreign key/i);
+    await expect(
+      db.query('DELETE FROM products WHERE id = ?', [productId])
+    ).rejects.toThrow(/foreign key/i);
+  });
+});

@@ -643,3 +643,39 @@ describe('035, the discount each line sold took (FC 113 F0b, T2.4)', () => {
     );
   });
 });
+
+describe('036, the disciplines of a product (FC 114 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('036_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('links each product once to each discipline and lets neither be deleted while linked', () => {
+    expect(file).toBe('036_V0.152.0_FC114-F0_20261219_product_categories.sql');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS product_categories');
+    expect(sql).toContain('PRIMARY KEY (product_id, category_id)');
+    expect(sql).toContain(
+      'KEY ix_product_categories_category (category_id, product_id)'
+    );
+    expect(sql.match(/ON DELETE RESTRICT ON UPDATE RESTRICT/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/ENUM|\bSET\b|CASCADE/i);
+  });
+
+  it('links every product to its main discipline and leaves products as it was', () => {
+    expect(sql).toMatch(
+      /INSERT IGNORE INTO product_categories \(product_id, category_id, sort_order\)\s+SELECT id, category_id, 0 FROM products;/
+    );
+    expect(sql).not.toMatch(/ALTER TABLE|UPDATE products|DELETE FROM/);
+  });
+
+  it('takes away only that table on the way down', () => {
+    const down = readFileSync('migrations/036_down.sql', 'utf8').replace(
+      /^--.*$/gm,
+      ''
+    );
+    expect(down.trim()).toBe('DROP TABLE IF EXISTS product_categories;');
+  });
+});
