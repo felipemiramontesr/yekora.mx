@@ -2,7 +2,7 @@
 
 import { CreditCard, RotateCw } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { fetchOrder } from '@/lib/api/checkoutClient';
 import { getCartStore } from '@/lib/cart/cartStore';
@@ -11,6 +11,7 @@ import { isGatewayUrl } from '@/lib/checkout/gateway';
 import { type OrderAccess, recallOrder } from '@/lib/checkout/orderAccess';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { routeFor } from '@/lib/routes';
+import { WithThumb } from '../catalog/ProductThumb';
 import { Button } from '../ui/Button';
 
 /** Which return page shows the order. */
@@ -162,6 +163,7 @@ function OrderDetails({
   messages,
 }: Readonly<OrderDetailsProps>) {
   const texts = messages.return;
+  const linesId = useId();
   const pending = order.status === 'PENDING_PAYMENT';
   const resumable = pending && isGatewayUrl(access.redirectUrl);
   // Back from the cancel page, a pending order is not "waiting for confirmation": it is unpaid.
@@ -205,6 +207,38 @@ function OrderDetails({
           {formatMoney(order.totalMxnCents, 'MXN', locale)}
         </dd>
       </dl>
+      {order.lines !== undefined && order.lines.length > 0 && (
+        // FC 111 A4: what was bought, with its photo, name, quantity and prices.
+        <section aria-labelledby={linesId} className="flex flex-col gap-2">
+          <h2 id={linesId} className="text-base font-semibold">
+            {texts.lines}
+          </h2>
+          <ul className="flex max-w-lg flex-col gap-3 text-sm">
+            {order.lines.map((line) => (
+              <li
+                key={line.sku}
+                data-order-line
+                className="flex items-center justify-between gap-4"
+              >
+                <WithThumb sku={line.sku}>
+                  <span className="block">
+                    {locale === 'en' ? line.nameEn : line.nameEs}
+                  </span>
+                  <span className="block text-xs text-petroleo/80">
+                    {fill(texts.lineQuantity, {
+                      quantity: line.quantity,
+                      price: formatMoney(line.unitPriceMxnCents, 'MXN', locale),
+                    })}
+                  </span>
+                </WithThumb>
+                <span className="shrink-0 text-right">
+                  {formatMoney(line.lineTotalMxnCents, 'MXN', locale)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {resumable && (
         <Button
           icon={CreditCard}

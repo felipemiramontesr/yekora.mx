@@ -138,6 +138,21 @@ export function splitStatus(code: string): {
 }
 
 /** Answer of `GET /v1/orders/:order_number`: status, method, amounts and times, no personal data. */
+/**
+ * One product the buyer bought, as the return pages list it (FC 111 A4): the SKU, the catalog
+ * name in both languages, and the quantity and prices copied at purchase time. Catalog data
+ * only: no personal data travels here (T0.3).
+ */
+const orderViewLineSchema = z.object({
+  sku: z.string(),
+  nameEs: z.string(),
+  nameEn: z.string(),
+  quantity: z.number().int().positive(),
+  unitPriceMxnCents: z.number().int().positive(),
+  lineTotalMxnCents: z.number().int().positive(),
+});
+
+/** The buyer's view of one order, as the return pages read it. */
 export const orderViewSchema = z.object({
   orderNumber: z.string(),
   status: z.enum(ORDER_STATUS_CODES),
@@ -154,6 +169,8 @@ export const orderViewSchema = z.object({
    * null before that. Its `status` stays `PAID` meanwhile.
    */
   fulfillment: z.enum(FULFILLMENT_CODES).nullable().optional(),
+  /** The products bought (FC 111 A4); optional, so older answers still parse (Q03). */
+  lines: z.array(orderViewLineSchema).optional(),
 });
 
 /** The buyer's view of one order. */

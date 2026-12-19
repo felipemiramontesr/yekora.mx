@@ -21,10 +21,23 @@ const NOW = new Date('2026-10-21T19:00:00Z');
 const ORDER = 'YEK-2026-AB12CD34';
 const TOKEN = 'k'.repeat(43);
 
+/** Start of the statement that reads the products bought (FC 111 A4). */
+const LINES = 'SELECT i.sku, p.name_es, p.name_en';
+/** One product bought, as the database answers it (amounts as DECIMAL strings). */
+const LINE = {
+  sku: 'TENT-2P',
+  name_es: 'Casa de campaña 2 personas',
+  name_en: '2-person tent',
+  quantity: 2,
+  unit_price_mxn_cents: '92500',
+  line_total_mxn_cents: '185000',
+};
+
 /** One pending order, read with the statement of the route; the SQL sent is recorded. */
 function orderDb(paidAt: Date | null = null) {
   const sql: { text: string; params: readonly unknown[] }[] = [];
   const row = {
+    id: 7,
     order_number: ORDER,
     status: paidAt === null ? 'PENDING_PAYMENT' : 'PAID',
     method: 'OXXO',
@@ -38,8 +51,11 @@ function orderDb(paidAt: Date | null = null) {
   const db: Db & Transactional = {
     async query<Row>(text: string, params: readonly unknown[] = []) {
       sql.push({ text, params });
-      if (text.startsWith('SELECT o.order_number')) {
+      if (text.startsWith('SELECT o.id, o.order_number')) {
         return (params[0] === ORDER ? [row] : []) as Row[];
+      }
+      if (text.startsWith(LINES)) {
+        return (params[0] === 7 ? [LINE] : []) as Row[];
       }
       return [] as Row[];
     },
@@ -101,7 +117,21 @@ describe('GET /v1/orders/:order_number', () => {
       expiresAt: '2026-10-24T19:00:00.000Z',
       paidAt: null,
       fulfillment: null,
+      // FC 111 A4 (T0.3): catalog data and amounts only, never the buyer's.
+      lines: [
+        {
+          sku: 'TENT-2P',
+          nameEs: 'Casa de campaña 2 personas',
+          nameEn: '2-person tent',
+          quantity: 2,
+          unitPriceMxnCents: 92500,
+          lineTotalMxnCents: 185000,
+        },
+      ],
     });
+    const reading = sql.find(({ text }) => text.startsWith(LINES));
+    expect(reading?.text).toContain('JOIN products p ON p.id = i.product_id');
+    expect(reading?.params).toEqual([7]);
     // Lapsed reservations are released before reading, at the injected clock.
     expect(sql[0]).toEqual({
       text: expect.stringMatching(
@@ -116,7 +146,7 @@ describe('GET /v1/orders/:order_number', () => {
     await makeApp(db);
     await read();
     const reading = sql.find(({ text }) =>
-      text.startsWith('SELECT o.order_number')
+      text.startsWith('SELECT o.id, o.order_number')
     );
     expect(reading?.text).toContain('o.blocked_at IS NULL');
   });
@@ -149,6 +179,8 @@ describe('GET /v1/orders/:order_number', () => {
         status: 404,
       });
       expect(JSON.stringify(sql)).not.toContain(TOKEN);
+      // FC 111 T0.4: the products are read only after the token matched.
+      expect(sql.some(({ text }) => text.startsWith(LINES))).toBe(false);
     }
   );
 

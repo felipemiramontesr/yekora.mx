@@ -339,8 +339,16 @@ describe('cart contents with a live quote', () => {
     expect(view.getByText('$11.60 MXN c/u')).toBeTruthy();
     // Line, products total with VAT (FC 011) and grand total: no shipping chosen yet.
     expect(view.getAllByText('$34.80 MXN')).toHaveLength(3);
-    expect(view.getByText('$30.00 MXN')).toBeTruthy(); // subtotal before VAT
-    expect(view.getByText('$4.80 MXN')).toBeTruthy(); // VAT
+    // FC 111 A3 (T0.1/T0.2): no VAT rows above the total; the split is small print under it,
+    // and the subtotal before VAT plus the VAT is the total.
+    expect(view.queryByText('Subtotal sin IVA')).toBeNull();
+    expect(view.queryByText('IVA (16 %)')).toBeNull();
+    expect(view.getByText('Productos (IVA incluido)')).toBeTruthy();
+    const note = panel().querySelector('[data-tax-note]');
+    expect(note?.textContent).toBe(
+      'Incluye IVA (16 %) de $4.80 MXN (subtotal sin IVA: $30.00 MXN).'
+    );
+    expect(note?.className).toContain('text-xs');
     expect(view.getByText('3 piezas')).toBeTruthy();
     expect(view.queryByText(/≈/)).toBeNull(); // pesos only in Spanish
     expect(view.getByText('Precios en pesos mexicanos (MXN).')).toBeTruthy();
@@ -358,6 +366,9 @@ describe('cart contents with a live quote', () => {
     const view = within(panel());
     await waitFor(() => expect(view.getByText('≈ $0.63 USD')).toBeTruthy());
     expect(view.getByText('1 item')).toBeTruthy();
+    expect(panel().querySelector('[data-tax-note]')?.textContent).toBe(
+      'Includes 16% VAT of $1.60 MXN (pre-tax subtotal: $10.00 MXN).'
+    );
     expect(
       view.getByText(/Banxico's FIX exchange rate of October 16, 2026/)
     ).toBeTruthy();

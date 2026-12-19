@@ -298,7 +298,7 @@ function OrderFacts({
       <DataTable
         caption={orders.lines}
         columns={[
-          orders.sku,
+          orders.product,
           { label: orders.quantity, align: 'end' },
           { label: orders.unitPrice, align: 'end' },
           { label: orders.lineTotal, align: 'end' },
@@ -306,8 +306,14 @@ function OrderFacts({
         rows={order.lines.map((line) => ({
           key: line.sku,
           cells: [
-            <WithThumb key="sku" sku={line.sku}>
-              <span className="font-mono break-all">{line.sku}</span>
+            // FC 111 A4: the catalog name in the page's language, the SKU under it.
+            <WithThumb key="product" sku={line.sku}>
+              <span className="block">
+                {(locale === 'en' ? line.nameEn : line.nameEs) ?? line.sku}
+              </span>
+              <span className="block font-mono text-xs break-all text-petroleo/80">
+                {line.sku}
+              </span>
             </WithThumb>,
             line.quantity,
             money(line.unitPriceMxnCents),

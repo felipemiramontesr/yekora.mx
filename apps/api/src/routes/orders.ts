@@ -33,6 +33,7 @@ interface OrderDeps {
 }
 
 interface OrderRow {
+  id: number;
   order_number: string;
   status: string;
   method: string;
@@ -134,7 +135,7 @@ export function registerOrderRoutes(
 
       await expireOverdueOrders(deps.db, deps.now());
       const [row] = await deps.db.query<OrderRow>(
-        'SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL',
+        'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL',
         [orderNumber]
       );
       if (
@@ -146,6 +147,18 @@ export function registerOrderRoutes(
       ) {
         return notFound();
       }
+      // FC 111 T0.4: the products are read only after the token matched (A4, catalog data only).
+      const lines = await deps.db.query<{
+        sku: string;
+        name_es: string;
+        name_en: string;
+        quantity: number;
+        unit_price_mxn_cents: number | string;
+        line_total_mxn_cents: number | string;
+      }>(
+        'SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id',
+        [row.id]
+      );
       // Validated on the way out: the same contract the return pages parse.
       const { status, fulfillment } = splitStatus(row.status);
       return orderViewSchema.parse({
@@ -159,6 +172,14 @@ export function registerOrderRoutes(
         expiresAt: new Date(row.expires_at).toISOString(),
         paidAt:
           row.paid_at === null ? null : new Date(row.paid_at).toISOString(),
+        lines: lines.map((line) => ({
+          sku: line.sku,
+          nameEs: line.name_es,
+          nameEn: line.name_en,
+          quantity: Number(line.quantity),
+          unitPriceMxnCents: Number(line.unit_price_mxn_cents),
+          lineTotalMxnCents: Number(line.line_total_mxn_cents),
+        })),
       });
     }
   );

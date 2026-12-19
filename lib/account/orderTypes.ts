@@ -15,7 +15,7 @@ import { blockedAccessFields } from './retentionTypes';
 import { ORDER_STATUS_CODES, orderViewSchema } from '../checkout/checkoutTypes';
 
 /** One order in a list: the buyer's view plus when it was placed and whether it was a test. */
-const orderSummarySchema = orderViewSchema.extend({
+const orderSummarySchema = orderViewSchema.omit({ lines: true }).extend({
   /** When the order was placed, ISO 8601. */
   createdAt: z.string(),
   /** True for sandbox purchases (purged before go-live). */
@@ -31,6 +31,9 @@ export const orderPageSchema = cursorPage(orderSummarySchema);
 /** One line as sold: SKU and prices copied at purchase time. */
 const orderLineSchema = z.object({
   sku: z.string(),
+  /** Catalog name of the product, per language (FC 111 A4); optional for older answers (Q03). */
+  nameEs: z.string().optional(),
+  nameEn: z.string().optional(),
   quantity: z.number().int().positive(),
   unitPriceMxnCents: z.number().int().positive(),
   lineTotalMxnCents: z.number().int().positive(),

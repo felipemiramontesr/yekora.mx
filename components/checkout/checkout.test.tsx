@@ -587,6 +587,51 @@ describe('OrderStatus (return pages)', () => {
     }
   );
 
+  it('lists what was bought with its name, quantity and prices (FC 111 A4)', async () => {
+    const lines = [
+      {
+        sku: 'TENT-2P',
+        nameEs: 'Casa de campaña 2 personas',
+        nameEn: '2-person tent',
+        quantity: 2,
+        unitPriceMxnCents: 92500,
+        lineTotalMxnCents: 185000,
+      },
+    ];
+    readOrder.mockResolvedValue({
+      ok: true,
+      order: { ...ORDER, status: 'PAID', lines },
+    });
+    const view = renderStatus('success');
+    await screen.findByText('Casa de campaña 2 personas');
+    expect(
+      screen.getByRole('region', { name: 'Lo que compraste' })
+    ).toBeTruthy();
+    expect(screen.getByText('2 × $925.00 MXN c/u')).toBeTruthy();
+    expect(document.querySelector('[data-order-line]')?.textContent).toContain(
+      '$1,850.00 MXN'
+    );
+    view.unmount();
+    renderStatus('success', 'en');
+    await screen.findByText('2-person tent');
+    expect(
+      screen.getByRole('region', { name: 'What you bought' })
+    ).toBeTruthy();
+  });
+
+  it('shows no product list when the order carries none', async () => {
+    readOrder.mockResolvedValue({
+      ok: true,
+      order: { ...ORDER, status: 'PAID', lines: [] },
+    });
+    renderStatus('success');
+    await screen.findByText(
+      '¡Pago confirmado! Ya estamos preparando tu pedido para enviarlo.'
+    );
+    expect(document.querySelector('[data-order-line]')).toBeNull();
+    expect(screen.queryByText('Lo que compraste')).toBeNull();
+  });
+
   it('shows a paid order with its amounts, and empties the cart', async () => {
     readOrder.mockResolvedValue({
       ok: true,

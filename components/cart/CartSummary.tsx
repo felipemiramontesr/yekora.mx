@@ -110,8 +110,9 @@ export function StateSelect({
 
 /**
  * Totals of the cart as the server quoted them (FC 009, LFPC 7 Bis; shipping FC 011): the
- * delivery state selector, the products with VAT, the shipping line, then subtotal before VAT,
- * the 16 % VAT and the total the buyer pays, plus the USD reference in English (Ω decision).
+ * delivery state selector, the products with VAT included, the coupon, the shipping line and
+ * the total the buyer pays, with the VAT it includes and the subtotal before VAT in small print
+ * under it (FC 111 A3), plus the USD reference in English (Ω decision).
  * It shows only what the API confirmed; while a re-quote runs or after a failure it keeps the
  * last confirmed amounts and says so.
  */
@@ -199,16 +200,6 @@ export function CartSummary({
             <dd data-shipping className="max-w-56 text-right">
               {shippingText(totals, state, stateCode, locale, shipping)}
             </dd>
-            <dt className="border-t border-petroleo/15 pt-2">
-              {summary.subtotal}
-            </dt>
-            <dd className="border-t border-petroleo/15 pt-2 text-right">
-              {formatMoney(totals.subtotalMxnCents, 'MXN', locale)}
-            </dd>
-            <dt>{summary.tax}</dt>
-            <dd className="text-right">
-              {formatMoney(totals.taxMxnCents, 'MXN', locale)}
-            </dd>
             <dt className="border-t border-petroleo/15 pt-2 text-base font-semibold">
               {summary.total}
             </dt>
@@ -216,6 +207,14 @@ export function CartSummary({
               {formatMoney(totals.totalMxnCents, 'MXN', locale)}
             </dd>
           </dl>
+          {/* FC 111 T0.1/T0.2 (A3): prices already include VAT (ADR 0008), so the split before VAT
+              reads as a note under the total, never as rows that look added on top. */}
+          <p data-tax-note className="mt-1 text-right text-xs text-petroleo/80">
+            {fill(summary.taxNote, {
+              tax: formatMoney(totals.taxMxnCents, 'MXN', locale),
+              subtotal: formatMoney(totals.subtotalMxnCents, 'MXN', locale),
+            })}
+          </p>
           {remaining !== null && remaining > 0 && (
             <div className="mt-3 text-sm">
               <p id={`${titleId}-free`}>

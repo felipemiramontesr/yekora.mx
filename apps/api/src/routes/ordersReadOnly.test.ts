@@ -218,6 +218,8 @@ const HANDLERS: [string, Handler][] = [
         ? [
             {
               sku: 'PACK',
+              name_es: 'Paquete de campamento',
+              name_en: 'Camping pack',
               quantity: 1,
               unit_price_mxn_cents: '185000',
               line_total_mxn_cents: '185000',
@@ -429,6 +431,9 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
       lines: [
         {
           sku: 'PACK',
+          // FC 111 A4: the catalog name, read through order_items.product_id.
+          nameEs: 'Paquete de campamento',
+          nameEn: 'Camping pack',
           quantity: 1,
           unitPriceMxnCents: 185_000,
           lineTotalMxnCents: 185_000,

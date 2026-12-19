@@ -1968,6 +1968,47 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sku": {
+                            "type": "string"
+                          },
+                          "nameEs": {
+                            "type": "string"
+                          },
+                          "nameEn": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "unitPriceMxnCents": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "lineTotalMxnCents": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "sku",
+                          "nameEs",
+                          "nameEn",
+                          "quantity",
+                          "unitPriceMxnCents",
+                          "lineTotalMxnCents"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -12696,6 +12737,12 @@
                           "sku": {
                             "type": "string"
                           },
+                          "nameEs": {
+                            "type": "string"
+                          },
+                          "nameEn": {
+                            "type": "string"
+                          },
                           "quantity": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -18062,6 +18109,12 @@
                         "type": "object",
                         "properties": {
                           "sku": {
+                            "type": "string"
+                          },
+                          "nameEs": {
+                            "type": "string"
+                          },
+                          "nameEn": {
                             "type": "string"
                           },
                           "quantity": {

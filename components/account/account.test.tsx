@@ -265,6 +265,8 @@ const DETAIL: OrderDetail = {
   lines: [
     {
       sku: 'PACK',
+      nameEs: 'Paquete de campamento',
+      nameEn: 'Camping pack',
       quantity: 1,
       unitPriceMxnCents: 185000,
       lineTotalMxnCents: 185000,
@@ -1294,6 +1296,47 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
       globalThis.dispatchEvent(new PopStateEvent('popstate'));
     });
     await screen.findByText(account.orders.empty);
+  });
+
+  it('names each product bought beside its SKU, in the page language (FC 111 A4)', async () => {
+    globalThis.history.replaceState(null, '', `/cuenta/${ORDER}/`);
+    api.me.mockResolvedValue(ok(BUYER));
+    api.readOrder.mockResolvedValue(ok(DETAIL));
+    const view = renderApp();
+    await screen.findByText('Paquete de campamento');
+    expect(screen.getByText('PACK').className).toContain('font-mono');
+    expect(
+      screen.getByRole('columnheader', { name: account.orders.product })
+    ).toBeTruthy();
+    view.unmount();
+    const en = getMessages('en');
+    globalThis.history.replaceState(null, '', `/en/account/${ORDER}/`);
+    render(
+      <AccountApp
+        locale="en"
+        messages={en.account}
+        methods={en.checkout.method.options}
+      />
+    );
+    await screen.findByText('Camping pack');
+  });
+
+  it('falls back to the SKU when an older answer carries no product name (Q03)', async () => {
+    globalThis.history.replaceState(null, '', `/cuenta/${ORDER}/`);
+    api.me.mockResolvedValue(ok(BUYER));
+    const [line] = DETAIL.lines;
+    const bare = {
+      sku: line.sku,
+      quantity: line.quantity,
+      unitPriceMxnCents: line.unitPriceMxnCents,
+      lineTotalMxnCents: line.lineTotalMxnCents,
+      allowsReturn: line.allowsReturn,
+      returnedQuantity: line.returnedQuantity,
+    };
+    api.readOrder.mockResolvedValue(ok({ ...DETAIL, lines: [bare] }));
+    renderApp();
+    await screen.findByText(account.orders.alert);
+    expect(screen.getAllByText('PACK')).toHaveLength(2);
   });
 
   it('shows a neutral not-found for an order that does not exist or is not theirs, with no hint of which (FC 062 T2.1)', async () => {

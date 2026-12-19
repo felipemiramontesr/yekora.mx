@@ -314,13 +314,15 @@ export async function findOrder(
   const [lines, events] = await Promise.all([
     db.query<{
       sku: string;
+      name_es: string;
+      name_en: string;
       quantity: number;
       unit_price_mxn_cents: number | string;
       line_total_mxn_cents: number | string;
       allows_return: number;
       returned: number | string;
     }>(
-      'SELECT i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return ORDER BY i.id',
+      'SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return ORDER BY i.id',
       [row.id]
     ),
     db.query<{
@@ -349,6 +351,8 @@ export async function findOrder(
       deliveredAt: row.delivered_at === null ? null : iso(row.delivered_at),
       lines: lines.map((line) => ({
         sku: line.sku,
+        nameEs: line.name_es,
+        nameEn: line.name_en,
         quantity: Number(line.quantity),
         unitPriceMxnCents: Number(line.unit_price_mxn_cents),
         lineTotalMxnCents: Number(line.line_total_mxn_cents),

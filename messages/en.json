@@ -663,9 +663,8 @@
     },
     "summary": {
       "title": "Summary",
-      "subtotal": "Subtotal before VAT",
-      "tax": "VAT (16 %)",
       "total": "Total with VAT",
+      "taxNote": "Includes 16% VAT of {tax} (pre-tax subtotal: {subtotal}).",
       "items": {
         "one": "1 item",
         "other": "{count} items"
@@ -834,6 +833,8 @@
       "items": "Items (VAT included)",
       "shipping": "Shipping",
       "total": "Total",
+      "lines": "What you bought",
+      "lineQuantity": "{quantity} × {price} each",
       "status": {
         "PENDING_PAYMENT": "We are waiting for your payment to be confirmed.",
         "PAID": "Payment confirmed! We are getting your order ready to ship.",
@@ -1121,7 +1122,7 @@
       "itemsTotal": "Products (VAT included)",
       "shipping": "Shipping",
       "lines": "Products",
-      "sku": "SKU",
+      "product": "Product",
       "quantity": "Quantity",
       "unitPrice": "Unit price",
       "lineTotal": "Amount",

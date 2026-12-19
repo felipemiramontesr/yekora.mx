@@ -663,9 +663,8 @@
     },
     "summary": {
       "title": "Resumen",
-      "subtotal": "Subtotal sin IVA",
-      "tax": "IVA (16 %)",
       "total": "Total con IVA",
+      "taxNote": "Incluye IVA (16 %) de {tax} (subtotal sin IVA: {subtotal}).",
       "items": {
         "one": "1 pieza",
         "other": "{count} piezas"
@@ -834,6 +833,8 @@
       "items": "Productos (IVA incluido)",
       "shipping": "Envío",
       "total": "Total",
+      "lines": "Lo que compraste",
+      "lineQuantity": "{quantity} × {price} c/u",
       "status": {
         "PENDING_PAYMENT": "Estamos esperando la confirmación de tu pago.",
         "PAID": "¡Pago confirmado! Ya estamos preparando tu pedido para enviarlo.",
@@ -1121,7 +1122,7 @@
       "itemsTotal": "Productos (IVA incluido)",
       "shipping": "Envío",
       "lines": "Productos",
-      "sku": "Clave",
+      "product": "Producto",
       "quantity": "Cantidad",
       "unitPrice": "Precio unitario",
       "lineTotal": "Importe",
