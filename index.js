@@ -102853,6 +102853,14 @@ function splitStatus(code2) {
   const step = FULFILLMENT_CODES.find((candidate) => candidate === code2);
   return step === void 0 ? { status: code2, fulfillment: null } : { status: "PAID", fulfillment: step };
 }
+var orderViewLineSchema = external_exports.object({
+  sku: external_exports.string(),
+  nameEs: external_exports.string(),
+  nameEn: external_exports.string(),
+  quantity: external_exports.number().int().positive(),
+  unitPriceMxnCents: external_exports.number().int().positive(),
+  lineTotalMxnCents: external_exports.number().int().positive()
+});
 var orderViewSchema = external_exports.object({
   orderNumber: external_exports.string(),
   status: external_exports.enum(ORDER_STATUS_CODES),
@@ -102868,7 +102876,9 @@ var orderViewSchema = external_exports.object({
    * Where a paid order is in its fulfillment (FC 068): being prepared, shipped or delivered, or
    * null before that. Its `status` stays `PAID` meanwhile.
    */
-  fulfillment: external_exports.enum(FULFILLMENT_CODES).nullable().optional()
+  fulfillment: external_exports.enum(FULFILLMENT_CODES).nullable().optional(),
+  /** The products bought (FC 111 A4); optional, so older answers still parse (Q03). */
+  lines: external_exports.array(orderViewLineSchema).optional()
 });
 var CHECKOUT_RETURN_PATHS = {
   "es-MX": { success: "/checkout/exito/", cancel: "/checkout/cancelado/" },
@@ -103594,7 +103604,7 @@ var addressSavedSchema = external_exports.object({
 });
 
 // ../../lib/account/orderTypes.ts
-var orderSummarySchema = orderViewSchema.extend({
+var orderSummarySchema = orderViewSchema.omit({ lines: true }).extend({
   /** When the order was placed, ISO 8601. */
   createdAt: external_exports.string(),
   /** True for sandbox purchases (purged before go-live). */
@@ -103603,6 +103613,9 @@ var orderSummarySchema = orderViewSchema.extend({
 var orderPageSchema = cursorPage(orderSummarySchema);
 var orderLineSchema = external_exports.object({
   sku: external_exports.string(),
+  /** Catalog name of the product, per language (FC 111 A4); optional for older answers (Q03). */
+  nameEs: external_exports.string().optional(),
+  nameEn: external_exports.string().optional(),
   quantity: external_exports.number().int().positive(),
   unitPriceMxnCents: external_exports.number().int().positive(),
   lineTotalMxnCents: external_exports.number().int().positive(),
@@ -104754,9 +104767,8 @@ var en_default2 = {
     },
     summary: {
       title: "Summary",
-      subtotal: "Subtotal before VAT",
-      tax: "VAT (16 %)",
       total: "Total with VAT",
+      taxNote: "Includes 16% VAT of {tax} (pre-tax subtotal: {subtotal}).",
       items: {
         one: "1 item",
         other: "{count} items"
@@ -104925,6 +104937,8 @@ var en_default2 = {
       items: "Items (VAT included)",
       shipping: "Shipping",
       total: "Total",
+      lines: "What you bought",
+      lineQuantity: "{quantity} \xD7 {price} each",
       status: {
         PENDING_PAYMENT: "We are waiting for your payment to be confirmed.",
         PAID: "Payment confirmed! We are getting your order ready to ship.",
@@ -105212,7 +105226,7 @@ var en_default2 = {
       itemsTotal: "Products (VAT included)",
       shipping: "Shipping",
       lines: "Products",
-      sku: "SKU",
+      product: "Product",
       quantity: "Quantity",
       unitPrice: "Unit price",
       lineTotal: "Amount",
@@ -108882,9 +108896,8 @@ var es_MX_default = {
     },
     summary: {
       title: "Resumen",
-      subtotal: "Subtotal sin IVA",
-      tax: "IVA (16 %)",
       total: "Total con IVA",
+      taxNote: "Incluye IVA (16 %) de {tax} (subtotal sin IVA: {subtotal}).",
       items: {
         one: "1 pieza",
         other: "{count} piezas"
@@ -109053,6 +109066,8 @@ var es_MX_default = {
       items: "Productos (IVA incluido)",
       shipping: "Env\xEDo",
       total: "Total",
+      lines: "Lo que compraste",
+      lineQuantity: "{quantity} \xD7 {price} c/u",
       status: {
         PENDING_PAYMENT: "Estamos esperando la confirmaci\xF3n de tu pago.",
         PAID: "\xA1Pago confirmado! Ya estamos preparando tu pedido para enviarlo.",
@@ -109340,7 +109355,7 @@ var es_MX_default = {
       itemsTotal: "Productos (IVA incluido)",
       shipping: "Env\xEDo",
       lines: "Productos",
-      sku: "Clave",
+      product: "Producto",
       quantity: "Cantidad",
       unitPrice: "Precio unitario",
       lineTotal: "Importe",
@@ -114742,7 +114757,7 @@ async function findOrder(db, orderNumber) {
   if (row5 === void 0) return null;
   const [lines, events] = await Promise.all([
     db.query(
-      "SELECT i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return ORDER BY i.id",
+      "SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents, i.allows_return ORDER BY i.id",
       [row5.id]
     ),
     db.query(
@@ -114762,6 +114777,8 @@ async function findOrder(db, orderNumber) {
       deliveredAt: row5.delivered_at === null ? null : iso3(row5.delivered_at),
       lines: lines.map((line) => ({
         sku: line.sku,
+        nameEs: line.name_es,
+        nameEn: line.name_en,
         quantity: Number(line.quantity),
         unitPriceMxnCents: Number(line.unit_price_mxn_cents),
         lineTotalMxnCents: Number(line.line_total_mxn_cents),
@@ -114822,7 +114839,7 @@ function registerOrderRoutes(app, deps) {
         return notFound2();
       await expireOverdueOrders(deps.db, deps.now());
       const [row5] = await deps.db.query(
-        "SELECT o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL",
+        "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL",
         [orderNumber]
       );
       if (row5 === void 0 || !(0, import_node_crypto5.timingSafeEqual)(
@@ -114831,6 +114848,10 @@ function registerOrderRoutes(app, deps) {
       )) {
         return notFound2();
       }
+      const lines = await deps.db.query(
+        "SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.line_total_mxn_cents FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id",
+        [row5.id]
+      );
       const { status: status2, fulfillment } = splitStatus(row5.status);
       return orderViewSchema.parse({
         orderNumber: row5.order_number,
@@ -114841,7 +114862,15 @@ function registerOrderRoutes(app, deps) {
         shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
         totalMxnCents: Number(row5.total_mxn_cents),
         expiresAt: new Date(row5.expires_at).toISOString(),
-        paidAt: row5.paid_at === null ? null : new Date(row5.paid_at).toISOString()
+        paidAt: row5.paid_at === null ? null : new Date(row5.paid_at).toISOString(),
+        lines: lines.map((line) => ({
+          sku: line.sku,
+          nameEs: line.name_es,
+          nameEn: line.name_en,
+          quantity: Number(line.quantity),
+          unitPriceMxnCents: Number(line.unit_price_mxn_cents),
+          lineTotalMxnCents: Number(line.line_total_mxn_cents)
+        }))
       });
     }
   );
@@ -148532,7 +148561,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "bab6079149c076d762d4e2bdf95519e484788f98" : void 0;
+var sha = true ? "1667720a19e0335d60bee54e9ffc7f9098651f3f" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
