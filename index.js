@@ -105444,6 +105444,8 @@ var en_default2 = {
         name: "Name",
         price: "Price",
         stock: "Stock",
+        physical: "Weight & size",
+        physicalValue: "{weight} \xB7 {length} \xD7 {width} \xD7 {height} cm",
         status: "Status",
         actions: "Actions",
         active: "Active",
@@ -106091,7 +106093,7 @@ var en_default2 = {
       intro: "Here you set what shipping costs to each state of Mexico and from which amount it is free. Changes apply at once in the cart and at checkout.",
       strategyTitle: "How shipping is charged",
       strategyActive: "Active strategy: {name}.",
-      strategyNote: "This screen manages the rate by state. The other strategies are not edited here yet.",
+      strategyNote: "Choose whether shipping is charged by state or by the weight of the order, the same for all of Mexico. Before using a strategy, save its rates below.",
       freeTitle: "Free shipping",
       freeToggle: "Offer free shipping from a purchase amount",
       freeThreshold: "Minimum purchase amount (MXN)",
@@ -106109,6 +106111,11 @@ var en_default2 = {
       invalidAmount: "Check the amounts: use numbers from 0 to 100,000 with up to two decimals.",
       errors: {
         SHIPPING_STRATEGY_UNAVAILABLE: "That strategy has no active rates.",
+        SHIPPING_STRATEGY_UNSUPPORTED: "This screen does not manage that strategy.",
+        WEIGHT_BRACKETS_COUNT_REJECT: "Save from 1 to 20 brackets.",
+        WEIGHT_BRACKET_RANGE_REJECT: "Each bracket ends after it starts, and only the last one may have no \u201CTo\u201D.",
+        WEIGHT_BRACKETS_START_REJECT: "The first bracket starts at 0 g.",
+        WEIGHT_BRACKETS_CONTIGUITY_REJECT: "Each bracket starts where the one before ends, with no gaps or overlaps.",
         SHIPPING_ZONE_UNKNOWN: "A state no longer exists. Reload the page.",
         PERMISSION_DENIED: "Your account cannot manage shipping.",
         SECOND_FACTOR_REQUIRED: "Turn on two-step verification to manage shipping.",
@@ -106132,7 +106139,29 @@ var en_default2 = {
         placeholder: "State name",
         clear: "Clear the search",
         noMatches: "No state holds those words."
-      }
+      },
+      strategyLabel: "Shipping strategy",
+      saveStrategy: "Use this strategy",
+      savingStrategy: "Switching the strategy to {name}\u2026",
+      savedStrategy: "Done. Shipping is now charged with \u201C{name}\u201D.",
+      strategyNeedsRules: "Before using \u201C{name}\u201D, save its rates below.",
+      weightTitle: "Rate by weight (the same for all of Mexico)",
+      weightIntro: "Each bracket charges its rate to orders whose chargeable weight goes from \u201CFrom\u201D up to just below \u201CTo\u201D. The chargeable weight is the greater of the real and the volumetric weight (length \xD7 width \xD7 height in cm \xF7 5000, in kg). Leave \u201CTo\u201D empty on the last bracket to cover anything heavier; if you fill it in, heavier orders cannot be shipped.",
+      weightCaption: "Weight brackets and their rate",
+      weightFrom: "From (g)",
+      weightTo: "To (g)",
+      weightRate: "Rate (MXN with VAT)",
+      weightActions: "Actions",
+      weightFromFor: "From, in grams, of bracket {n}",
+      weightToFor: "To, in grams, of bracket {n}",
+      weightRateFor: "Rate of bracket {n}",
+      weightEmpty: "There are no brackets yet. Add the first one, from 0 g.",
+      addBracket: "Add bracket",
+      removeBracket: "Remove bracket {n}",
+      saveWeight: "Save brackets",
+      savingWeight: "Saving {count} weight brackets\u2026",
+      savedWeight: "Done. {count} weight brackets are saved.",
+      invalidWeight: "Check the brackets: weights are whole grams from 0 to 1,000,000 and the rate an amount from 0 to 100,000 with up to two decimals."
     },
     language: {
       label: "Language of your e-mails",
@@ -109543,6 +109572,8 @@ var es_MX_default = {
         name: "Nombre",
         price: "Precio",
         stock: "Existencias",
+        physical: "Peso y medidas",
+        physicalValue: "{weight} \xB7 {length} \xD7 {width} \xD7 {height} cm",
         status: "Estado",
         actions: "Acciones",
         active: "Activo",
@@ -110190,7 +110221,7 @@ var es_MX_default = {
       intro: "Aqu\xED defines cu\xE1nto cuesta el env\xEDo a cada estado de M\xE9xico y desde qu\xE9 monto es gratis. Los cambios se aplican al instante en el carrito y en el pago.",
       strategyTitle: "C\xF3mo se cobra el env\xEDo",
       strategyActive: "Estrategia activa: {name}.",
-      strategyNote: "Esta pantalla administra la tarifa por estado. Las otras estrategias todav\xEDa no se editan aqu\xED.",
+      strategyNote: "Elige si el env\xEDo se cobra por estado o por el peso del pedido, igual en todo M\xE9xico. Antes de usar una estrategia, guarda sus tarifas m\xE1s abajo.",
       freeTitle: "Env\xEDo gratis",
       freeToggle: "Ofrecer env\xEDo gratis desde un monto de compra",
       freeThreshold: "Monto m\xEDnimo de compra (MXN)",
@@ -110208,6 +110239,11 @@ var es_MX_default = {
       invalidAmount: "Revisa los importes: usa n\xFAmeros de 0 a 100,000 con hasta dos decimales.",
       errors: {
         SHIPPING_STRATEGY_UNAVAILABLE: "Esa estrategia no tiene tarifas activas.",
+        SHIPPING_STRATEGY_UNSUPPORTED: "Esa estrategia no se administra en esta pantalla.",
+        WEIGHT_BRACKETS_COUNT_REJECT: "Guarda de 1 a 20 tramos.",
+        WEIGHT_BRACKET_RANGE_REJECT: "Cada tramo termina despu\xE9s de donde empieza, y solo el \xFAltimo puede quedar sin \xABHasta\xBB.",
+        WEIGHT_BRACKETS_START_REJECT: "El primer tramo empieza en 0 g.",
+        WEIGHT_BRACKETS_CONTIGUITY_REJECT: "Cada tramo empieza donde termina el anterior, sin huecos ni encimarse.",
         SHIPPING_ZONE_UNKNOWN: "Hay un estado que ya no existe. Recarga la p\xE1gina.",
         PERMISSION_DENIED: "Tu cuenta no puede administrar los env\xEDos.",
         SECOND_FACTOR_REQUIRED: "Activa la verificaci\xF3n en dos pasos para administrar los env\xEDos.",
@@ -110231,7 +110267,29 @@ var es_MX_default = {
         placeholder: "Nombre del estado",
         clear: "Borrar la b\xFAsqueda",
         noMatches: "No hay estados con esas palabras."
-      }
+      },
+      strategyLabel: "Estrategia de env\xEDo",
+      saveStrategy: "Usar esta estrategia",
+      savingStrategy: "Cambiando la estrategia a {name}\u2026",
+      savedStrategy: "Listo. El env\xEDo ahora se cobra con \xAB{name}\xBB.",
+      strategyNeedsRules: "Antes de usar \xAB{name}\xBB, guarda sus tarifas m\xE1s abajo.",
+      weightTitle: "Tarifa por peso (igual en todo M\xE9xico)",
+      weightIntro: "Cada tramo cobra su tarifa a los pedidos cuyo peso cobrable va desde \xABDesde\xBB hasta antes de \xABHasta\xBB. El peso cobrable es el mayor entre el peso real y el volum\xE9trico (largo \xD7 ancho \xD7 alto en cm \xF7 5000, en kg). Deja \xABHasta\xBB vac\xEDo en el \xFAltimo tramo para cubrir todo lo que pese m\xE1s; si lo llenas, los pedidos m\xE1s pesados no se podr\xE1n enviar.",
+      weightCaption: "Tramos de peso y su tarifa",
+      weightFrom: "Desde (g)",
+      weightTo: "Hasta (g)",
+      weightRate: "Tarifa (MXN con IVA)",
+      weightActions: "Acciones",
+      weightFromFor: "Desde, en gramos, del tramo {n}",
+      weightToFor: "Hasta, en gramos, del tramo {n}",
+      weightRateFor: "Tarifa del tramo {n}",
+      weightEmpty: "Todav\xEDa no hay tramos. Agrega el primero, desde 0 g.",
+      addBracket: "Agregar tramo",
+      removeBracket: "Quitar el tramo {n}",
+      saveWeight: "Guardar tramos",
+      savingWeight: "Guardando {count} tramos de peso\u2026",
+      savedWeight: "Listo. Quedaron guardados {count} tramos de peso.",
+      invalidWeight: "Revisa los tramos: los pesos son gramos enteros de 0 a 1,000,000 y la tarifa un importe de 0 a 100,000 con hasta dos decimales."
     },
     language: {
       label: "Idioma de tus correos",
@@ -148474,7 +148532,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "0ec725618e3f328624f6973dec657777ddbf4888" : void 0;
+var sha = true ? "bab6079149c076d762d4e2bdf95519e484788f98" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
