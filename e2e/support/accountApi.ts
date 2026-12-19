@@ -95,6 +95,9 @@ const DETAIL = {
   lines: [
     {
       sku: 'E2E-0001',
+      // FC 111 A4: the API names the product, as the catalog does.
+      nameEs: 'Arnés alpino E2E',
+      nameEn: 'E2E alpine harness',
       quantity: 1,
       unitPriceMxnCents: 485000,
       lineTotalMxnCents: 485000,

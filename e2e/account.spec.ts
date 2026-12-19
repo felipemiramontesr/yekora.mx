@@ -57,6 +57,8 @@ test('a buyer signs in with the mailed code and opens an order', async ({
   await expect(
     page.getByRole('heading', { name: `Pedido ${E2E_ORDER}` })
   ).toBeVisible();
+  // FC 111 A4: the product reads by its name, with its SKU under it.
+  await expect(page.getByText('Arnés alpino E2E')).toBeVisible();
   await expect(page.getByText('E2E-0001')).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/cuenta\/$/);
