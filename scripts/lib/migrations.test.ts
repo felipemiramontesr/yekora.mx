@@ -616,3 +616,30 @@ describe('034, the scope of a coupon (FC 113 F0, T2.1)', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
+
+describe('035, the discount each line sold took (FC 113 F0b, T2.4)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('035_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('adds one optional column and touches no row, so an older order stays without a copy', () => {
+    expect(file).toBe('035_V0.150.0_FC113-F0_20261219_order_item_discount.sql');
+    expect(sql.trim()).toMatch(
+      /^ALTER TABLE order_items\s+ADD COLUMN IF NOT EXISTS discount_mxn_cents INT UNSIGNED NULL;$/
+    );
+  });
+
+  it('takes away only that column on the way down', () => {
+    const down = readFileSync('migrations/035_down.sql', 'utf8').replace(
+      /^--.*$/gm,
+      ''
+    );
+    expect(down.trim()).toMatch(
+      /^ALTER TABLE order_items\s+DROP COLUMN IF EXISTS discount_mxn_cents;$/
+    );
+  });
+});

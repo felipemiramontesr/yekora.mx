@@ -6775,3 +6775,58 @@ describe('migration 034, the scope of a coupon, on real SQL (FC 113 F0, T2.1)', 
     ).rejects.toThrow(/foreign key/i);
   });
 });
+
+describe('migration 035, the discount each line sold took, on real SQL (FC 113 F0b, T2.4)', () => {
+  const ORDER = 'YEK-2026-DSC00035';
+  let productId = 0;
+  let orderId = 0;
+
+  const discountOf = async () => {
+    const [row] = await db.query<{ discount_mxn_cents: number | null }>(
+      'SELECT discount_mxn_cents FROM order_items WHERE order_id = ?',
+      [orderId]
+    );
+    return row.discount_mxn_cents;
+  };
+  const setDiscount = (cents: number) =>
+    db.query(
+      'UPDATE order_items SET discount_mxn_cents = ? WHERE order_id = ?',
+      [cents, orderId]
+    );
+
+  beforeAll(async () => {
+    await addProduct('ITEST-035', 'itest-035', 1);
+    [{ id: productId }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-035'"
+    );
+    const order = await db.query(
+      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('dsc-mail', 256)), UNHEX(SHA2('dsc-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      [ORDER]
+    );
+    orderId = (order as unknown as { insertId: number }).insertId;
+    // Written as the API did before 035: the column is not named.
+    await db.query(
+      "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES (?, ?, 'ITEST-035', 1, 1000, 1000, 0, 1000)",
+      [orderId, productId]
+    );
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM order_items WHERE order_id = ?', [orderId]);
+    await db.query('DELETE FROM orders WHERE id = ?', [orderId]);
+    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+  });
+
+  it('leaves a line without a copy when nobody writes one, which is not the same as no discount', async () => {
+    expect(await discountOf()).toBeNull();
+    await setDiscount(0);
+    expect(await discountOf()).toBe(0);
+  });
+
+  it('keeps the cents as they are and refuses a negative discount', async () => {
+    await setDiscount(199);
+    expect(await discountOf()).toBe(199);
+    await expect(setDiscount(-1)).rejects.toThrow(/out of range/i);
+    expect(await discountOf()).toBe(199);
+  });
+});
