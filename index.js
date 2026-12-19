@@ -104664,7 +104664,18 @@ var en_default2 = {
     cookies: "Cookie policy",
     terms: "Terms and conditions",
     rights: "All rights reserved.",
-    shipping: "Shipping and returns"
+    shipping: "Shipping and returns",
+    socialTitle: "Follow us",
+    social: {
+      instagram: {
+        name: "Instagram",
+        label: "Instagram of Y\u0112KORA, opens in a new tab"
+      },
+      facebook: {
+        name: "Facebook",
+        label: "Facebook of Y\u0112KORA, opens in a new tab"
+      }
+    }
   },
   cookieBanner: {
     label: "Cookie notice",
@@ -108814,7 +108825,18 @@ var es_MX_default = {
     cookies: "Pol\xEDtica de cookies",
     terms: "T\xE9rminos y condiciones",
     rights: "Todos los derechos reservados.",
-    shipping: "Env\xEDos y devoluciones"
+    shipping: "Env\xEDos y devoluciones",
+    socialTitle: "S\xEDguenos",
+    social: {
+      instagram: {
+        name: "Instagram",
+        label: "Instagram de Y\u0112KORA, se abre en otra pesta\xF1a"
+      },
+      facebook: {
+        name: "Facebook",
+        label: "Facebook de Y\u0112KORA, se abre en otra pesta\xF1a"
+      }
+    }
   },
   cookieBanner: {
     label: "Aviso de cookies",
@@ -148781,7 +148803,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "e26c6cbdd896b2e83bd5d98cbf9e3b22d0d0b631" : void 0;
+var sha = true ? "027f9721039a5a6eb5f2642601b76e1bebc43988" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
