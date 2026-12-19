@@ -387,6 +387,8 @@ describe('the draft (T1.1, FC 050)', () => {
       .mockResolvedValue(no('PERMISSION_DENIED'));
     show();
     await screen.findByRole('option', { name: 'Mayoreo' });
+    // FC 113 B6: who counts is said before anyone asks, so a zero is not read as a fault.
+    expect(screen.getByText(t.form.audienceExplained)).toBeTruthy();
     press(t.form.previewAudience);
     expect(
       await screen.findByText(fill(t.form.audienceResult, { count: 12 }))

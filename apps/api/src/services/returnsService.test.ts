@@ -40,6 +40,8 @@ interface Scenario {
   fin: Record<string, unknown>;
   orderNow: Record<string, unknown>;
   counts: { known: number; inFlight: number };
+  /** What the sale kept of the returned tent (FC 113): overrides its row. */
+  copies: Record<string, unknown>;
 }
 
 const VIEW_ROW = {
@@ -77,6 +79,7 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
     fin: { status: 'REFUNDING', restock: 1 },
     orderNow: { status_id: 9, total_mxn_cents: '200000' },
     counts: { known: 0, inFlight: 0 },
+    copies: {},
     ...over,
   };
 }
@@ -117,12 +120,19 @@ function fakeDb(s: Scenario) {
           sku: 'TENT',
           quantity: '1',
           unit_price_mxn_cents: 185000,
+          sold_quantity: 2,
+          item_discount_mxn_cents: null,
+          prior_quantity: '0',
+          ...s.copies,
         },
         {
           return_id: 6,
           sku: 'LAMP',
           quantity: 1,
           unit_price_mxn_cents: '35000',
+          sold_quantity: 1,
+          item_discount_mxn_cents: null,
+          prior_quantity: 0,
         },
       ],
     ],
@@ -423,6 +433,64 @@ describe('listReturns', () => {
       166500,
       null,
     ]);
+  });
+
+  /** What one request of the tent is suggested, given what its sale kept. */
+  const suggested = async (copies: Record<string, unknown>) => {
+    const { db, log } = fakeDb(
+      scenario({
+        rows: [
+          {
+            ...VIEW_ROW,
+            id: 5,
+            items_total_mxn_cents: '198000',
+            discount_mxn_cents: '22000',
+          },
+        ],
+        copies,
+      })
+    );
+    const board = await listReturns(db, {
+      status: null,
+      includeBlocked: false,
+      channel: null,
+      limit: 50,
+      cursor: null,
+    });
+    return { net: board.items[0].suggestedNetMxnCents, log };
+  };
+
+  it('takes off the discount the line itself took, all or none, not a share of the order (FC 113 T2.4)', async () => {
+    const all = await suggested({
+      quantity: 2,
+      item_discount_mxn_cents: '22000',
+    });
+    expect(all.net).toBe(370000 - 22000);
+    expect(
+      (await suggested({ quantity: 2, item_discount_mxn_cents: 0 })).net
+    ).toBe(370000);
+    const lines = all.log.find(({ sql }) =>
+      sql.startsWith('SELECT ri.return_id')
+    );
+    expect(lines?.sql).toContain("rp.status <> 'REJECTED'");
+    expect(lines?.sql).toContain('x.return_id < ri.return_id');
+  });
+
+  it('returned one by one, the units give back the discount to the cent: 9 units with 4 cents (FC 113 T2.4)', async () => {
+    const parts = await Promise.all(
+      Array.from({ length: 9 }, async (_unused, prior) => {
+        const { net } = await suggested({
+          quantity: 1,
+          unit_price_mxn_cents: 1000,
+          sold_quantity: '9',
+          item_discount_mxn_cents: 4,
+          prior_quantity: String(prior),
+        });
+        return 1000 - Number(net);
+      })
+    );
+    expect(Math.min(...parts)).toBeGreaterThanOrEqual(0);
+    expect(parts.reduce((sum, part) => sum + part, 0)).toBe(4);
   });
 
   it('names who took the money of each order, and nothing when no processor did (FC 109 T1.2)', async () => {

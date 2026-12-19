@@ -14,7 +14,8 @@ type CouponTexts = Messages['cart']['coupon'];
 /**
  * What the buyer reads about the coupon of the quote (FC 085 T2.8): applied with its discount
  * (and the note when it was clipped to keep the $10.00 minimum), or why not, in the language of
- * the page. Never silent.
+ * the page. Never silent. A coupon for something that is not in the cart says so, instead of
+ * blaming the amount of the order (FC 113 T1.3).
  */
 function couponNote(
   texts: CouponTexts,
@@ -34,7 +35,9 @@ function couponNote(
   }
   return {
     applied: false,
-    text: texts.errors[coupon.refusal],
+    text: coupon.scopeMismatch
+      ? texts.scopeMismatch
+      : texts.errors[coupon.refusal],
     clipped: false,
   };
 }

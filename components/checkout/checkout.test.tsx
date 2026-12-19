@@ -1166,6 +1166,27 @@ describe('a coupon at the checkout (FC 085 T2.8)', () => {
     expect(screen.queryByRole('button', { name: coupon.remove })).toBeNull();
   });
 
+  it('says the cart does not have what the coupon covers, instead of blaming the amount (FC 113 T1.3)', () => {
+    renderForm();
+    liveQuote.mockReturnValue(
+      withCoupon({
+        discountMxnCents: 0,
+        coupon: {
+          code: 'CAMPO10',
+          refusal: 'COUPON_MIN_SUBTOTAL_NOT_MET',
+          discountMxnCents: 0,
+          clippedToFloor: false,
+          scopeMismatch: true,
+        },
+      })
+    );
+    apply('CAMPO10');
+    expect(screen.getByText(coupon.scopeMismatch)).toBeTruthy();
+    expect(
+      screen.queryByText(coupon.errors.COUPON_MIN_SUBTOTAL_NOT_MET)
+    ).toBeNull();
+  });
+
   it('explains a coupon spent while paying and quotes the cart again', async () => {
     liveQuote.mockReturnValue(APPLIED);
     renderForm();

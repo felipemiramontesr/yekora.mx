@@ -14,16 +14,19 @@
  * @module
  */
 import {
+  allocateLineDiscounts,
   type Coupon,
   type CouponCreate,
   type CouponPatch,
   type CouponRefusal,
+  decideScopedCouponAmount,
   discountFits,
   type DiscountType,
   MIN_CHARGE_MXN_CENTS,
   type Promotion,
   type PromotionCreate,
   type PromotionPatch,
+  validateCouponScope,
 } from '../../../../lib/account/pricingTypes';
 import { pageOf } from '../lib/keyset';
 import { labelledSearchOf } from '../lib/searchLabels';
@@ -44,6 +47,9 @@ export interface CouponRow {
   is_active: number;
   /** 1 when `starts_at <= UTC_TIMESTAMP() < ends_at`, computed by the database. */
   in_window: number;
+  /** FC 113: the only product, or the only discipline, it covers; both null for the whole order. */
+  scope_product_id: number | null;
+  scope_category_id: number | null;
 }
 
 /** A coupon that may be applied, with the discount it gives. */
@@ -53,69 +59,134 @@ interface CouponGrant {
   code: string;
   discountMxnCents: number;
   clippedToFloor: boolean;
+  /** The discount of each line judged, in their order; they add up to the discount (T2.4). */
+  lineDiscountsMxnCents: number[];
 }
 
 /** The judgment of a coupon: granted, or the first refusal. */
-type CouponJudgment = CouponGrant | { ok: false; refusal: CouponRefusal };
+type CouponJudgment =
+  | CouponGrant
+  | {
+      ok: false;
+      refusal: CouponRefusal;
+      /** FC 113 T1.3: present when nothing in the cart is covered by the coupon. */
+      scopeMismatch?: true;
+    };
+
+/** A line that can be bought, as the judgment reads it: what it is and what it adds up to. */
+export interface CouponLine {
+  productId: number;
+  categoryId: number;
+  totalMxnCents: number;
+}
+
+/** Whether a coupon covers a line (FC 113): its product, its discipline, or the whole order. */
+function covers(row: CouponRow, line: CouponLine): boolean {
+  if (row.scope_product_id !== null) {
+    return line.productId === Number(row.scope_product_id);
+  }
+  return (
+    row.scope_category_id === null ||
+    line.categoryId === Number(row.scope_category_id)
+  );
+}
+
+/** The total of some lines, in cents. */
+const totalOf = (lines: readonly CouponLine[]) =>
+  lines.reduce((sum, line) => sum + line.totalMxnCents, 0);
 
 /**
- * Judges a coupon against the items it would discount (pure). T1.2 in order E → A → W → M, then
- * T1.3 in order G → C → F:
+ * Judges a coupon against the lines it would discount (pure). In order: E it exists; A it is
+ * active; W now is inside its window; then T1.3 of FC 113 over what the coupon covers, with the
+ * limits of use judged between the minimum and the floor, as they always were (T0.1):
  *
- * - E it exists; A it is active; W now is inside its window; M the items reach its minimum.
- * - G the global limit has room; C the buyer's limit has room (skipped while the buyer is not
- *   known yet, as in the cart); F the discount, lowered so the items keep the minimum charge
- *   of $10.00, is still above zero.
+ * - G it covers the whole order or something in the cart; M what it covers reaches its minimum.
+ * - The global limit has room, and the buyer's limit too (skipped while the buyer is not known
+ *   yet, as in the cart).
+ * - C the discount, lowered so the whole order keeps the minimum charge of $10.00, is above zero.
  *
- * The discount is the percentage of the items (rounded to the cent) or the fixed amount, capped
- * by the coupon's ceiling, then clipped: `min(capped, max(0, items − 1000))`.
+ * The discount is the percentage of what it covers (rounded to the cent) or the fixed amount,
+ * never above what it covers nor above the coupon's ceiling, then clipped to the floor.
  *
  * @param row - The coupon read, or undefined when the code does not exist.
- * @param itemsBeforeCoupon - The purchasable items at their effective price, in cents.
+ * @param lines - The purchasable lines at their effective price.
  * @param customerUses - Uses of the buyer not released yet, or null when unknown.
- * @returns The grant, or the first refusal.
+ * @returns The grant with the discount of each line, or the first refusal.
  */
 export function judgeCoupon(
   row: CouponRow | undefined,
-  itemsBeforeCoupon: number,
+  lines: readonly CouponLine[],
   customerUses: number | null
 ): CouponJudgment {
   if (row === undefined) return { ok: false, refusal: 'COUPON_NOT_FOUND' };
-  const refusal = eligibility(row, itemsBeforeCoupon, customerUses);
-  if (refusal !== null) return { ok: false, refusal };
-  const raw =
-    row.discount_type === 'PERCENT'
-      ? Math.round((itemsBeforeCoupon * Number(row.discount_value)) / 100)
-      : Number(row.discount_value);
-  const ceiling =
-    row.max_discount_mxn_cents === null
-      ? raw
-      : Math.min(raw, Number(row.max_discount_mxn_cents));
+  if (Number(row.is_active) !== 1) {
+    return { ok: false, refusal: 'COUPON_INACTIVE' };
+  }
+  if (Number(row.in_window) !== 1) {
+    return { ok: false, refusal: 'COUPON_EXPIRED_OR_NOT_STARTED' };
+  }
+  const covered = lines.filter((line) => covers(row, line));
+  const eligible = totalOf(covered);
+  const ceiling = ceilingOf(row, eligible);
   const discount = Math.min(
     ceiling,
-    Math.max(0, itemsBeforeCoupon - MIN_CHARGE_MXN_CENTS)
+    Math.max(0, totalOf(lines) - MIN_CHARGE_MXN_CENTS)
   );
-  if (discount === 0) return { ok: false, refusal: 'COUPON_MIN_CHARGE_REJECT' };
+  const wholeOrder =
+    row.scope_product_id === null && row.scope_category_id === null;
+  const { effect, scopeMismatch } = decideScopedCouponAmount(
+    wholeOrder || eligible > 0,
+    eligible >= Number(row.min_subtotal_mxn_cents),
+    discount > 0
+  );
+  if (effect === 'COUPON_MIN_SUBTOTAL_NOT_MET') {
+    return {
+      ok: false,
+      refusal: effect,
+      ...(scopeMismatch && { scopeMismatch }),
+    };
+  }
+  const spent = spentLimit(row, customerUses);
+  if (spent !== null) return { ok: false, refusal: spent };
+  if (effect === 'COUPON_MIN_CHARGE_REJECT') {
+    return { ok: false, refusal: effect };
+  }
   return {
     ok: true,
     couponId: Number(row.id),
     code: row.code,
     discountMxnCents: discount,
     clippedToFloor: discount < ceiling,
+    lineDiscountsMxnCents: allocateLineDiscounts(
+      lines.map((line) => ({
+        totalMxnCents: line.totalMxnCents,
+        eligible: covers(row, line),
+      })),
+      discount
+    ),
   };
 }
 
-/** T1.2 A → W → M and the limits of T1.3 (G, C), in order; null when the coupon may be applied. */
-function eligibility(
+/** The discount of a coupon over what it covers, before the floor of the order. */
+function ceilingOf(row: CouponRow, eligible: number): number {
+  const raw =
+    row.discount_type === 'PERCENT'
+      ? Math.round((eligible * Number(row.discount_value)) / 100)
+      : Number(row.discount_value);
+  return Math.min(
+    raw,
+    eligible,
+    row.max_discount_mxn_cents === null
+      ? raw
+      : Number(row.max_discount_mxn_cents)
+  );
+}
+
+/** The limit of use a coupon has spent, the global one first; null while both have room. */
+function spentLimit(
   row: CouponRow,
-  itemsBeforeCoupon: number,
   customerUses: number | null
 ): CouponRefusal | null {
-  if (Number(row.is_active) !== 1) return 'COUPON_INACTIVE';
-  if (Number(row.in_window) !== 1) return 'COUPON_EXPIRED_OR_NOT_STARTED';
-  if (itemsBeforeCoupon < Number(row.min_subtotal_mxn_cents)) {
-    return 'COUPON_MIN_SUBTOTAL_NOT_MET';
-  }
   if (row.max_uses !== null && Number(row.used_count) >= Number(row.max_uses)) {
     return 'COUPON_USAGE_LIMIT_REACHED';
   }
@@ -141,7 +212,7 @@ export async function readCoupon(
   code: string
 ): Promise<CouponRow | undefined> {
   const [row] = await db.query<CouponRow>(
-    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ?',
+    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window, scope_product_id, scope_category_id FROM coupons WHERE code = ?',
     [code]
   );
   return row;
@@ -162,7 +233,7 @@ export async function lockCoupon(
   emailHmacHex: string
 ): Promise<{ row: CouponRow; customerUses: number } | undefined> {
   const [row] = await tx.query<CouponRow>(
-    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ? FOR UPDATE',
+    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window, scope_product_id, scope_category_id FROM coupons WHERE code = ? FOR UPDATE',
     [code]
   );
   if (row === undefined) return undefined;
@@ -309,6 +380,8 @@ export type PricingRefusal =
   | 'PROMO_PRICE_NOT_LOWER'
   | 'PROMO_OVERLAP_REJECT'
   | 'COUPON_CODE_EXISTS'
+  | 'COUPON_SCOPE_CONFLICT'
+  | 'COUPON_SCOPE_TARGET_INVALID'
   | 'PRICING_VALIDATION_ERROR';
 
 /** An offer as it is stored. */
@@ -577,6 +650,9 @@ interface StoredCoupon {
   ends_at: Date;
   is_active: number;
   created_at: Date;
+  scope_product_id: number | null;
+  scope_product_sku: string | null;
+  scope_discipline: string | null;
 }
 
 const orNull = (value: number | null) =>
@@ -597,12 +673,16 @@ function couponOf(row: StoredCoupon): Coupon {
     endsAt: iso(row.ends_at),
     isActive: Number(row.is_active) === 1,
     createdAt: iso(row.created_at),
+    scopeProductId: orNull(row.scope_product_id),
+    scopeProductSku: row.scope_product_sku,
+    scopeDiscipline: row.scope_discipline,
   };
 }
 
 /**
  * One page of coupons, newest first (T2.5: by cursor, no OFFSET). `q` finds the code, the type of
- * discount and the state the card shows («Porcentaje», «Retirado») (FC 105 F2).
+ * discount and the state the card shows («Porcentaje», «Programado») (FC 105 F2): the same four
+ * states of T1.2 (FC 113 T2.3), so «activo» never brings a coupon that has not started.
  *
  * @param db - Database port.
  * @param query - Only the active ones, the search, page size and where the previous page ended.
@@ -631,7 +711,7 @@ export async function listCoupons(
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query<StoredCoupon>(
-    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CASE WHEN is_active = 0 THEN 'COUPON_STATE_RETIRED' WHEN starts_at > UTC_TIMESTAMP() THEN 'COUPON_STATE_SCHEDULED' WHEN ends_at <= UTC_TIMESTAMP() THEN 'COUPON_STATE_EXPIRED' ELSE 'COUPON_STATE_ACTIVE' END IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
     [
       query.activeOnly ? 1 : 0,
       like,
@@ -658,7 +738,7 @@ async function readStoredCoupon(
   id: number
 ): Promise<Coupon | undefined> {
   const [row] = await tx.query<StoredCoupon>(
-    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE id = ? FOR UPDATE',
+    'SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE id = ? FOR UPDATE',
     [id]
   );
   return row === undefined ? undefined : couponOf(row);
@@ -678,11 +758,55 @@ function termsOfCoupon(coupon: Coupon) {
     startsAt: coupon.startsAt,
     endsAt: coupon.endsAt,
     isActive: coupon.isActive,
+    scopeProductId: coupon.scopeProductId,
+    scopeProductSku: coupon.scopeProductSku,
+    scopeDiscipline: coupon.scopeDiscipline,
   };
 }
 
+/** What a coupon covers, as a write names it. */
+type CouponScope = Pick<Coupon, 'scopeProductId' | 'scopeDiscipline'>;
+
 /**
- * Creates a coupon, audited. Its code is already normalized; a code that exists is refused.
+ * Whether a product may be the scope of a coupon, locking it. The product is locked before any
+ * coupon, in the order the checkout uses (T2.3): its foreign key would lock it after the coupon,
+ * and two writes could wait for each other.
+ */
+async function productActive(tx: TxQuery, id: number): Promise<boolean> {
+  const [product] = await tx.query<{ is_active: number }>(
+    'SELECT is_active FROM products WHERE id = ? FOR UPDATE',
+    [id]
+  );
+  return Number(product?.is_active) === 1;
+}
+
+/** Whether a discipline may be the scope of a coupon. */
+async function disciplineActive(tx: TxQuery, slug: string): Promise<boolean> {
+  const [category] = await tx.query<{ is_active: number }>(
+    'SELECT is_active FROM categories WHERE slug = ?',
+    [slug]
+  );
+  return Number(category?.is_active) === 1;
+}
+
+/** T1.1 of FC 113 over a scope; null when it is accepted. */
+async function refusedScope(
+  scope: CouponScope,
+  productIsActive: boolean,
+  tx: TxQuery
+): Promise<'COUPON_SCOPE_CONFLICT' | 'COUPON_SCOPE_TARGET_INVALID' | null> {
+  const verdict = validateCouponScope(
+    scope.scopeProductId === null || scope.scopeDiscipline === null,
+    (scope.scopeProductId === null || productIsActive) &&
+      (scope.scopeDiscipline === null ||
+        (await disciplineActive(tx, scope.scopeDiscipline)))
+  );
+  return verdict === 'COUPON_SCOPE_ACCEPTED' ? null : verdict;
+}
+
+/**
+ * Creates a coupon, audited. Its code is already normalized; a code that exists is refused, and
+ * so is a scope that names two things or something that is not active (FC 113 T1.1).
  *
  * @param tx - The write's transaction.
  * @param body - The validated coupon.
@@ -697,13 +821,24 @@ export async function createCoupon(
   const startsAt = new Date(body.startsAt);
   const endsAt = new Date(body.endsAt);
   if (endsAt.getTime() <= startsAt.getTime()) return 'INVALID_WINDOW';
+  const scope: CouponScope = {
+    scopeProductId: body.scopeProductId ?? null,
+    scopeDiscipline: body.scopeDiscipline ?? null,
+  };
+  const refused = await refusedScope(
+    scope,
+    scope.scopeProductId !== null &&
+      (await productActive(tx, scope.scopeProductId)),
+    tx
+  );
+  if (refused !== null) return refused;
   const [taken] = await tx.query<{ id: number }>(
     'SELECT id FROM coupons WHERE code = ? FOR UPDATE',
     [body.code]
   );
   if (taken !== undefined) return 'COUPON_CODE_EXISTS';
   const inserted = await tx.query(
-    'INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by, scope_product_id, scope_category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT c.id FROM categories c WHERE c.slug = ?))',
     [
       body.code,
       body.discountType,
@@ -715,6 +850,8 @@ export async function createCoupon(
       startsAt,
       endsAt,
       actor.userId,
+      scope.scopeProductId,
+      scope.scopeDiscipline,
     ]
   );
   const id = (inserted as unknown as { insertId: number }).insertId;
@@ -736,6 +873,9 @@ export async function createCoupon(
  * database keeps (the value for its type, a window that ends after it starts, a limit not below
  * the uses already made), so a bad change is refused before it is written.
  *
+ * T1.1 of FC 113 is judged only when the scope changes (T2.1): a coupon whose product or
+ * discipline was retired can still be retired, or have its dates changed.
+ *
  * @param tx - The write's transaction.
  * @param id - The coupon.
  * @param patch - The validated change.
@@ -748,6 +888,9 @@ export async function patchCoupon(
   patch: CouponPatch,
   actor: Actor
 ): Promise<Coupon | PricingRefusal> {
+  const productIsActive =
+    typeof patch.scopeProductId === 'number' &&
+    (await productActive(tx, patch.scopeProductId));
   const before = await readStoredCoupon(tx, id);
   if (before === undefined) return 'COUPON_NOT_FOUND';
   const merged = { ...before, ...patch };
@@ -762,8 +905,15 @@ export async function patchCoupon(
   ) {
     return 'PRICING_VALIDATION_ERROR';
   }
+  if (
+    merged.scopeProductId !== before.scopeProductId ||
+    merged.scopeDiscipline !== before.scopeDiscipline
+  ) {
+    const refused = await refusedScope(merged, productIsActive, tx);
+    if (refused !== null) return refused;
+  }
   await tx.query(
-    'UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?',
+    'UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ?, scope_product_id = ?, scope_category_id = (SELECT c.id FROM categories c WHERE c.slug = ?) WHERE id = ?',
     [
       merged.discountType,
       merged.discountValue,
@@ -774,6 +924,8 @@ export async function patchCoupon(
       new Date(merged.startsAt),
       new Date(merged.endsAt),
       merged.isActive ? 1 : 0,
+      merged.scopeProductId,
+      merged.scopeDiscipline,
       id,
     ]
   );

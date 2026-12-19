@@ -34,7 +34,16 @@ const coupon = (over: Partial<CouponRow> = {}): CouponRow => ({
   used_count: 0,
   is_active: 1,
   in_window: 1,
+  scope_product_id: null,
+  scope_category_id: null,
   ...over,
+});
+
+/** One line of the cart: product 7 of discipline 2, unless a case says otherwise. */
+const line = (totalMxnCents: number, productId = 7, categoryId = 2) => ({
+  productId,
+  categoryId,
+  totalMxnCents,
 });
 
 /** A transaction that answers each statement by its opening words and records what it got. */
@@ -74,7 +83,7 @@ describe('T1.2 · CouponEligibilityGate(E, A, W, M), in order', () => {
       'COUPON_MIN_SUBTOTAL_NOT_MET',
     ],
   ] as const)('%s refuses with %s', (_row, row, refusal) => {
-    expect(judgeCoupon(row, 50_000, 0)).toEqual({ ok: false, refusal });
+    expect(judgeCoupon(row, [line(50_000)], 0)).toEqual({ ok: false, refusal });
   });
 });
 
@@ -83,7 +92,7 @@ describe('T1.3 · CouponCapacityAndFloorGate(G, C, F), in order', () => {
     expect(
       judgeCoupon(
         coupon({ max_uses: 3, used_count: 3, max_uses_per_customer: 1 }),
-        50_000,
+        [line(50_000)],
         1
       )
     ).toEqual({ ok: false, refusal: 'COUPON_USAGE_LIMIT_REACHED' });
@@ -91,27 +100,32 @@ describe('T1.3 · CouponCapacityAndFloorGate(G, C, F), in order', () => {
 
   it('C ⊥: this buyer spent theirs, and C is not judged while the buyer is unknown (the cart)', () => {
     const limited = coupon({ max_uses_per_customer: 1 });
-    expect(judgeCoupon(limited, 50_000, 1)).toEqual({
+    expect(judgeCoupon(limited, [line(50_000)], 1)).toEqual({
       ok: false,
       refusal: 'COUPON_CUSTOMER_LIMIT_REACHED',
     });
-    expect(judgeCoupon(limited, 50_000, null)).toMatchObject({ ok: true });
+    expect(judgeCoupon(limited, [line(50_000)], null)).toMatchObject({
+      ok: true,
+    });
   });
 
   it('F ⊥: the items are already at the floor, so the clipped discount is zero', () => {
-    expect(judgeCoupon(coupon(), 1000, 0)).toEqual({
+    expect(judgeCoupon(coupon(), [line(1000)], 0)).toEqual({
       ok: false,
       refusal: 'COUPON_MIN_CHARGE_REJECT',
     });
   });
 
   it('G ∧ C ∧ F: a percentage of the items, rounded to the cent', () => {
-    expect(judgeCoupon(coupon({ discount_value: 15 }), 33_333, 0)).toEqual({
+    expect(
+      judgeCoupon(coupon({ discount_value: 15 }), [line(33_333)], 0)
+    ).toEqual({
       ok: true,
       couponId: 5,
       code: 'VERANO10',
       discountMxnCents: 5000,
       clippedToFloor: false,
+      lineDiscountsMxnCents: [5000],
     });
   });
 
@@ -119,26 +133,92 @@ describe('T1.3 · CouponCapacityAndFloorGate(G, C, F), in order', () => {
     expect(
       judgeCoupon(
         coupon({ discount_value: 50, max_discount_mxn_cents: 3000 }),
-        50_000,
+        [line(50_000)],
         0
       )
     ).toMatchObject({ discountMxnCents: 3000, clippedToFloor: false });
     expect(
       judgeCoupon(
         coupon({ discount_type: 'FIXED_MXN', discount_value: 20_000 }),
-        50_000,
+        [line(50_000)],
         0
       )
     ).toMatchObject({ discountMxnCents: 20_000, clippedToFloor: false });
   });
 
   it('clips a discount so the items keep $10.00, and says so (783_AN: 90 % of $15.00)', () => {
-    expect(judgeCoupon(coupon({ discount_value: 90 }), 1500, 0)).toEqual({
+    expect(
+      judgeCoupon(coupon({ discount_value: 90 }), [line(1500)], 0)
+    ).toEqual({
       ok: true,
       couponId: 5,
       code: 'VERANO10',
       discountMxnCents: 500,
       clippedToFloor: true,
+      lineDiscountsMxnCents: [500],
+    });
+  });
+});
+
+describe('a coupon that covers one product or one discipline (FC 113 T1.3, T2.2)', () => {
+  const TENT = line(100_000, 7, 2);
+  const LAMP = line(100_000, 8, 3);
+
+  it('discounts only its product, and only its discipline', () => {
+    for (const scope of [{ scope_product_id: 7 }, { scope_category_id: 2 }]) {
+      expect(
+        judgeCoupon(coupon({ discount_value: 20, ...scope }), [LAMP, TENT], 0)
+      ).toMatchObject({
+        discountMxnCents: 20_000,
+        lineDiscountsMxnCents: [0, 20_000],
+      });
+    }
+  });
+
+  it('never takes a fixed amount above what it covers, nor the order below $10.00', () => {
+    const fixed = coupon({
+      discount_type: 'FIXED_MXN',
+      discount_value: 150_000,
+      scope_product_id: 7,
+    });
+    expect(judgeCoupon(fixed, [TENT, LAMP], 0)).toMatchObject({
+      discountMxnCents: 100_000,
+      clippedToFloor: false,
+    });
+    expect(judgeCoupon(fixed, [TENT], 0)).toMatchObject({
+      discountMxnCents: 99_000,
+      clippedToFloor: true,
+    });
+  });
+
+  it('measures its minimum on what it covers, not on the order', () => {
+    expect(
+      judgeCoupon(
+        coupon({ min_subtotal_mxn_cents: 150_000, scope_product_id: 7 }),
+        [TENT, LAMP],
+        0
+      )
+    ).toEqual({ ok: false, refusal: 'COUPON_MIN_SUBTOTAL_NOT_MET' });
+  });
+
+  it('says the cart has nothing it covers, before any limit of use (G ⊥)', () => {
+    expect(
+      judgeCoupon(
+        coupon({ scope_product_id: 9, max_uses: 1, used_count: 1 }),
+        [TENT],
+        0
+      )
+    ).toEqual({
+      ok: false,
+      refusal: 'COUPON_MIN_SUBTOTAL_NOT_MET',
+      scopeMismatch: true,
+    });
+  });
+
+  it('a coupon for the whole order with nothing to buy answers as before 113 (T0.1)', () => {
+    expect(judgeCoupon(coupon(), [], 0)).toEqual({
+      ok: false,
+      refusal: 'COUPON_MIN_CHARGE_REJECT',
     });
   });
 });
@@ -403,7 +483,11 @@ describe('the lists of the console go by cursor (T2.5)', () => {
       ['PERCENT'],
       [''],
     ]);
-    expect(sql[1].params.slice(3, 5)).toEqual([[''], ['0']]);
+    expect(sql[1].params.slice(3, 5)).toEqual([[''], ['COUPON_STATE_RETIRED']]);
+    // FC 113 T2.3: the four states of the card, judged by the clock of the database.
+    expect(sql[1].text).toContain(
+      "WHEN starts_at > UTC_TIMESTAMP() THEN 'COUPON_STATE_SCHEDULED'"
+    );
   });
 });
 
@@ -566,6 +650,9 @@ const couponStored = (over: Record<string, unknown> = {}) => ({
   ends_at: new Date('2026-12-31T06:00:00Z'),
   is_active: 1,
   created_at: CREATED,
+  scope_product_id: null,
+  scope_product_sku: null,
+  scope_discipline: null,
   ...over,
 });
 const COUPON = {
@@ -582,6 +669,9 @@ const COUPON = {
   endsAt: '2026-12-31T06:00:00.000Z',
   isActive: true,
   createdAt: '2026-12-02T18:00:00.000Z',
+  scopeProductId: null,
+  scopeProductSku: null,
+  scopeDiscipline: null,
 };
 const NEW_COUPON = {
   code: 'VERANO10',
@@ -646,6 +736,8 @@ describe('the coupons of the console', () => {
       new Date('2026-12-05T06:00:00Z'),
       new Date('2026-12-31T06:00:00Z'),
       'staff',
+      null,
+      null,
     ]);
     expect(audits()[0].params.slice(1, 4)).toEqual([
       'COUPON_CREATED',
@@ -692,7 +784,120 @@ describe('the coupons of the console', () => {
     expect(
       retired.sql
         .find(({ text }) => text.startsWith('UPDATE coupons'))
-        ?.params.at(-2)
+        ?.params.at(-4)
     ).toBe(0);
+  });
+});
+
+describe('the scope of a coupon is judged when it is written (FC 113 T1.1, T2.1)', () => {
+  const stored = (over: Record<string, unknown> = {}) =>
+    ['SELECT id, code', () => [couponStored(over)]] as [string, () => unknown];
+  const product = (isActive: number | null) =>
+    [
+      'SELECT is_active FROM products',
+      () => (isActive === null ? [] : [{ is_active: isActive }]),
+    ] as [string, () => unknown];
+  const discipline = (isActive: number | null) =>
+    [
+      'SELECT is_active FROM categories',
+      () => (isActive === null ? [] : [{ is_active: isActive }]),
+    ] as [string, () => unknown];
+  const saved = ['INSERT INTO coupons', () => ({ insertId: 5 })] as [
+    string,
+    () => unknown,
+  ];
+
+  it('creates a coupon for one active product, locked before the coupon, and audits it', async () => {
+    const scope = { scope_product_id: '7', scope_product_sku: 'YEK-MOCH-01' };
+    const { tx, sql, audits } = scripted([product(1), saved, stored(scope)]);
+    expect(
+      await createCoupon(tx, { ...NEW_COUPON, scopeProductId: 7 }, ACTOR)
+    ).toEqual({ ...COUPON, scopeProductId: 7, scopeProductSku: 'YEK-MOCH-01' });
+    expect(sql[0].text).toBe(
+      'SELECT is_active FROM products WHERE id = ? FOR UPDATE'
+    );
+    expect(sql[1].text).toContain('FROM coupons WHERE code = ? FOR UPDATE');
+    expect(sql[2].params.slice(-2)).toEqual([7, null]);
+    expect(JSON.stringify(audits()[0].params)).toContain('YEK-MOCH-01');
+  });
+
+  it('creates a coupon for one active discipline, stored by its id', async () => {
+    const { tx, sql } = scripted([
+      discipline(1),
+      saved,
+      stored({ scope_discipline: 'campismo' }),
+    ]);
+    expect(
+      await createCoupon(
+        tx,
+        { ...NEW_COUPON, scopeDiscipline: 'campismo' },
+        ACTOR
+      )
+    ).toEqual({ ...COUPON, scopeDiscipline: 'campismo' });
+    expect(sql[2].text).toContain(
+      '(SELECT c.id FROM categories c WHERE c.slug = ?)'
+    );
+    expect(sql[2].params.slice(-2)).toEqual([null, 'campismo']);
+  });
+
+  it('refuses both at once, and what does not exist or is retired, writing nothing', async () => {
+    const attempt = async (
+      scope: { scopeProductId?: number; scopeDiscipline?: string },
+      answers: [string, () => unknown][]
+    ) => {
+      const { tx, sql } = scripted(answers);
+      const outcome = await createCoupon(
+        tx,
+        { ...NEW_COUPON, ...scope },
+        ACTOR
+      );
+      expect(sql.some(({ text }) => text.startsWith('INSERT'))).toBe(false);
+      return outcome;
+    };
+    expect(
+      await attempt({ scopeProductId: 7, scopeDiscipline: 'campismo' }, [
+        product(1),
+        discipline(1),
+      ])
+    ).toBe('COUPON_SCOPE_CONFLICT');
+    const missing = [0, null].flatMap((state) => [
+      attempt({ scopeProductId: 7 }, [product(state)]),
+      attempt({ scopeDiscipline: 'campismo' }, [discipline(state)]),
+    ]);
+    expect(new Set(await Promise.all(missing))).toEqual(
+      new Set(['COUPON_SCOPE_TARGET_INVALID'])
+    );
+  });
+
+  it('changes the scope after judging it, and refuses one that is not valid', async () => {
+    const changed = scripted([product(1), stored()]);
+    await patchCoupon(changed.tx, 5, { scopeProductId: 7 }, ACTOR);
+    expect(
+      changed.sql
+        .find(({ text }) => text.startsWith('UPDATE coupons'))
+        ?.params.slice(-3)
+    ).toEqual([7, null, 5]);
+    const before = { scope_product_id: 7, scope_product_sku: 'YEK-MOCH-01' };
+    expect(
+      await patchCoupon(
+        scripted([discipline(1), stored(before)]).tx,
+        5,
+        { scopeDiscipline: 'campismo' },
+        ACTOR
+      )
+    ).toBe('COUPON_SCOPE_CONFLICT');
+  });
+
+  it('retires or moves the dates of a coupon whose product was retired, without judging its scope', async () => {
+    const before = { scope_product_id: 7, scope_product_sku: 'YEK-MOCH-01' };
+    const retired = scripted([product(0), stored(before)]);
+    expect(
+      await patchCoupon(
+        retired.tx,
+        5,
+        { isActive: false, scopeProductId: 7, scopeDiscipline: null },
+        ACTOR
+      )
+    ).toMatchObject({ scopeProductId: 7 });
   });
 });

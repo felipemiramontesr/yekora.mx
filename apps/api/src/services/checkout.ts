@@ -327,18 +327,32 @@ interface NewOrder {
   locale: 'es-MX' | 'en';
 }
 
+/** A product of the order as its lock reads it: what a coupon may cover (FC 113). */
+interface LockedProduct {
+  id: number;
+  sku: string;
+  category_id: number;
+}
+
 /**
  * FC 085 T2.3: the coupon of a checkout, judged again under lock after the products, so two
  * buyers racing for its last use cannot both have it. The discount must be the one quoted;
- * otherwise the total changed under the buyer and the checkout is refused.
+ * otherwise the total changed under the buyer and the checkout is refused. What the coupon covers
+ * is judged on the products as they are under lock (FC 113 T2.2).
  *
- * @returns The coupon to reserve, or null without one.
+ * @returns The coupon to reserve with the discount of each line, or null without one.
  */
 async function lockedCoupon(
   tx: TxQuery,
   quote: Quote,
+  products: ReadonlyMap<string, LockedProduct>,
   emailHmacHex: string
-): Promise<{ couponId: number; code: string; discount: number } | null> {
+): Promise<{
+  couponId: number;
+  code: string;
+  discount: number;
+  lineDiscounts: number[];
+} | null> {
   const quoted = quote.summary.coupon;
   if (quoted === undefined) return null;
   // A quoted coupon carries its discount, and a coupon is never erased (T2.4): the code that
@@ -351,14 +365,27 @@ async function lockedCoupon(
   )) as NonNullable<Awaited<ReturnType<typeof lockCoupon>>>;
   const judgment = judgeCoupon(
     locked.row,
-    quote.summary.itemsTotalMxnCents + discount,
+    quote.items.map((item) => {
+      // Every line of a quote that reached here can be bought, so it has its product and its total.
+      const product = products.get(item.sku) as LockedProduct;
+      return {
+        productId: Number(product.id),
+        categoryId: Number(product.category_id),
+        totalMxnCents: item.lineTotalMxnCents as number,
+      };
+    }),
     locked.customerUses
   );
   if (!judgment.ok) throw new CouponRefused(judgment.refusal);
   if (judgment.discountMxnCents !== discount) {
     throw new CouponRefused('PRICE_CHANGED');
   }
-  return { couponId: judgment.couponId, code: judgment.code, discount };
+  return {
+    couponId: judgment.couponId,
+    code: judgment.code,
+    discount,
+    lineDiscounts: judgment.lineDiscountsMxnCents,
+  };
 }
 
 /** T1.2 I and the order itself, in one transaction: every line reserved, or nothing kept. */
@@ -377,14 +404,20 @@ async function persist(
   try {
     return await deps.db.transaction(async (tx) => {
       // FC 085 T2.3: with a coupon, the products are locked first, in one fixed order.
-      if (summary.coupon !== undefined) {
-        await tx.query(
-          'SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
-          [request.items.map((line) => line.sku)]
-        );
-      }
+      const locked =
+        summary.coupon === undefined
+          ? []
+          : await tx.query<LockedProduct>(
+              'SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
+              [request.items.map((line) => line.sku)]
+            );
       const productIds = await reserveLines(tx, request.items);
-      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString('hex'));
+      const coupon = await lockedCoupon(
+        tx,
+        quote,
+        new Map(locked.map((product) => [product.sku, product])),
+        buyerHmac.toString('hex')
+      );
       const inserted = await tx.query(
         'INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?',
         [
@@ -440,10 +473,11 @@ async function persist(
         );
       }
       // One multi-row insert: mysql2 expands `VALUES ?` from the nested array, escaping each value.
+      // FC 113 T2.4: each line keeps the discount it took, so a refund never has to guess it.
       await tx.query(
-        'INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES ?',
+        'INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents, discount_mxn_cents) VALUES ?',
         [
-          quote.items.map((item) => [
+          quote.items.map((item, index) => [
             id,
             productIds.get(item.sku),
             item.sku,
@@ -452,6 +486,7 @@ async function persist(
             item.lineBaseMxnCents,
             item.lineTaxMxnCents,
             item.lineTotalMxnCents,
+            coupon?.lineDiscounts[index] ?? 0,
           ]),
         ]
       );

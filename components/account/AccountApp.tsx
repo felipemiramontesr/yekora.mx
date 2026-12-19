@@ -244,6 +244,7 @@ const InventoryConsole = dynamic<{
  */
 const PricingConsole = dynamic<{
   texts: Messages['account']['pricing'];
+  disciplines: Messages['account']['catalog']['products']['disciplineNames'];
   pager: Messages['account']['cursorPager'];
   exampleLabel: string;
   loading: string;
@@ -1109,6 +1110,7 @@ function Dashboard({
       {tab === 'pricing' && (
         <PricingConsole
           texts={texts.account.pricing}
+          disciplines={texts.account.catalog.products.disciplineNames}
           pager={texts.account.cursorPager}
           exampleLabel={texts.account.catalog.exampleLabel}
           loading={texts.account.catalog.loading}

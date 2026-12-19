@@ -2021,13 +2021,15 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
     method: 'POST',
     path: '/v1/admin/pricing/coupons',
-    summary: 'Create a discount coupon with a unique code (audited)',
+    summary:
+      'Create a discount coupon with a unique code, for the whole order, one product or one discipline (audited)',
     permission: 'pricing:write',
     request: { headers: mutationHeaders, body: couponCreateSchema },
     responses: {
       201: couponSchema,
       400: problemSchema,
       409: problemSchema,
+      ...UNPROCESSABLE,
       ...SIGNED_IN_REFUSALS,
     },
   },
@@ -2046,6 +2048,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       200: couponSchema,
       400: problemSchema,
       404: problemSchema,
+      ...UNPROCESSABLE,
       ...SIGNED_IN_REFUSALS,
     },
   },

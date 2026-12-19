@@ -55,6 +55,9 @@ const coupon = (patch: Partial<Coupon> = {}): Coupon => ({
   endsAt: '2027-01-01T05:59:00.000Z',
   isActive: true,
   createdAt: '2026-12-02T18:00:00.000Z',
+  scopeProductId: null,
+  scopeProductSku: null,
+  scopeDiscipline: null,
   ...patch,
 });
 const page = <T,>(items: T[], nextCursor: string | null = null) => ({
@@ -72,6 +75,7 @@ function show(canWrite = true, locale: Locale = 'es-MX') {
       exampleLabel={words.catalog.exampleLabel}
       loading={words.catalog.loading}
       locale={locale}
+      disciplines={words.catalog.products.disciplineNames}
       canWrite={canWrite}
     />
   );
@@ -87,12 +91,18 @@ const window = (startsAt: string, endsAt: string) => {
 };
 
 beforeEach(() => {
+  // The state of a coupon depends on the clock: it stands inside the window of the fixtures.
+  vi.useFakeTimers({
+    toFake: ['Date'],
+    now: Date.parse('2026-12-10T18:00:00Z'),
+  });
   api.listPromotions.mockResolvedValue(page([offer()]));
   api.listCoupons.mockResolvedValue(page([coupon()]));
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
 
@@ -370,7 +380,10 @@ describe('the coupons', () => {
   });
 
   it('creates a coupon with its code normalized and its amounts in cents', async () => {
-    api.createCoupon.mockResolvedValue({ ok: true, data: coupon() });
+    api.createCoupon.mockResolvedValue({
+      ok: true,
+      data: coupon({ code: 'BIENVENIDA10' }),
+    });
     await open();
     press(t.newCoupon);
     type(t.codeLabel, ' bienvenida10 ');
@@ -394,6 +407,8 @@ describe('the coupons', () => {
         maxUsesPerCustomer: null,
         startsAt: '2026-12-05T06:00:00.000Z',
         endsAt: '2027-01-01T05:59:00.000Z',
+        scopeProductId: null,
+        scopeDiscipline: null,
       },
       expect.any(String)
     );
@@ -443,6 +458,134 @@ describe('the coupons', () => {
       { isActive: false },
       expect.any(String)
     );
+  });
+});
+
+describe('the state and the scope of a coupon (FC 113)', () => {
+  const open = async (...rows: Coupon[]) => {
+    api.listCoupons.mockResolvedValue(page(rows));
+    show();
+    await screen.findByText(/YEK-MOCH-01/);
+    fireEvent.click(screen.getByRole('tab', { name: t.tabs.coupons }));
+    await screen.findByText(rows[0].code);
+  };
+  const fillTerms = () => {
+    type(t.codeLabel, 'CAMPO10');
+    type(t.valueLabel, '10');
+    window('2026-12-05T00:00', '2026-12-31T23:59');
+  };
+  const stockRow = {
+    productId: 7,
+    sku: 'YEK-MOCH-01',
+    nameEs: 'x',
+    nameEn: 'x',
+    stock: 1,
+    reservedStock: 0,
+    isActive: true,
+  };
+
+  it('never shows as active a coupon that has not started, ended or was retired (A2, T1.2)', async () => {
+    await open(
+      coupon({ id: 1, code: 'VIGENTE' }),
+      coupon({
+        id: 2,
+        code: 'FUTURO',
+        startsAt: '2026-12-20T06:00:00.000Z',
+      }),
+      coupon({ id: 3, code: 'PASADO', endsAt: '2026-12-06T06:00:00.000Z' }),
+      coupon({ id: 4, code: 'FUERA', isActive: false })
+    );
+    expect(screen.getAllByText('Activo')).toHaveLength(1);
+    expect(
+      screen.getByText('Programado (empieza el 2026-12-20 00:00)')
+    ).toBeTruthy();
+    expect(screen.getByText('Vencido')).toBeTruthy();
+    expect(screen.getByText('Retirado')).toBeTruthy();
+  });
+
+  it('says on each card what the coupon covers', async () => {
+    await open(
+      coupon({ id: 1, code: 'TODO' }),
+      coupon({
+        id: 2,
+        code: 'UNO',
+        scopeProductId: 7,
+        scopeProductSku: 'YEK-TIENDA-02',
+      }),
+      coupon({ id: 3, code: 'CAMPO', scopeDiscipline: 'campismo' }),
+      coupon({ id: 4, code: 'NUEVA', scopeDiscipline: 'kayak' })
+    );
+    expect(screen.getByText(t.scopeOrder)).toBeTruthy();
+    expect(screen.getByText('SKU YEK-TIENDA-02')).toBeTruthy();
+    expect(screen.getByText('Campismo')).toBeTruthy();
+    // A discipline this build does not know yet is named by its slug, never left blank.
+    expect(screen.getByText('kayak')).toBeTruthy();
+  });
+
+  it('creates a coupon for one product by its SKU, and warns that it has not started', async () => {
+    stock.listStock
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([stockRow]));
+    api.createCoupon.mockResolvedValue({
+      ok: true,
+      data: coupon({ code: 'CAMPO10', startsAt: '2026-12-20T06:00:00.000Z' }),
+    });
+    await open(coupon());
+    press(t.newCoupon);
+    fillTerms();
+    type(t.scopeLabel, 'PRODUCT');
+    const save = screen.getByRole('button', { name: t.save });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    type(t.scopeSkuLabel, ' YEK-MOCH-01 ');
+    press(t.save);
+    expect(await screen.findByText(t.errors.PRODUCT_NOT_FOUND)).toBeTruthy();
+    expect(api.createCoupon).not.toHaveBeenCalled();
+    press(t.save);
+    expect(
+      await screen.findByText(
+        'Listo. El cupón CAMPO10 quedó guardado, pero aún no se puede usar: empieza el 2026-12-20 00:00 (hora de México).'
+      )
+    ).toBeTruthy();
+    expect(api.createCoupon.mock.calls[0][0]).toMatchObject({
+      scopeProductId: 7,
+      scopeDiscipline: null,
+    });
+  });
+
+  it('moves a coupon from one product to one discipline, clearing the product', async () => {
+    api.patchCoupon.mockResolvedValue({ ok: true, data: coupon() });
+    await open(coupon({ scopeProductId: 7, scopeProductSku: 'YEK-MOCH-01' }));
+    press(t.edit);
+    type(t.scopeLabel, 'DISCIPLINE');
+    expect(screen.queryByLabelText(t.scopeSkuLabel)).toBeNull();
+    type(t.scopeDisciplineLabel, 'campismo');
+    press(t.save);
+    await screen.findByText('Listo. El cupón VERANO10 quedó guardado.');
+    expect(api.patchCoupon.mock.calls[0][1]).toMatchObject({
+      scopeProductId: null,
+      scopeDiscipline: 'campismo',
+    });
+  });
+
+  it('keeps the product of a coupon without looking it up again, so a retired one can still change', async () => {
+    api.patchCoupon.mockResolvedValue({ ok: true, data: coupon() });
+    await open(coupon({ scopeProductId: 7, scopeProductSku: 'YEK-MOCH-01' }));
+    press(t.edit);
+    press(t.save);
+    await screen.findByText('Listo. El cupón VERANO10 quedó guardado.');
+    expect(stock.listStock).not.toHaveBeenCalled();
+    expect(api.patchCoupon.mock.calls[0][1]).toMatchObject({
+      scopeProductId: 7,
+      scopeDiscipline: null,
+    });
+  });
+
+  it('opens a coupon of one discipline with it chosen', async () => {
+    await open(coupon({ scopeDiscipline: 'campismo' }));
+    press(t.edit);
+    expect(
+      (screen.getByLabelText(t.scopeDisciplineLabel) as HTMLSelectElement).value
+    ).toBe('campismo');
   });
 });
 
@@ -528,6 +671,9 @@ describe('what the forms take', () => {
       maxDiscount: '',
       maxUses: '',
       maxUsesPerCustomer: '1',
+      scope: 'ORDER' as const,
+      scopeSku: '',
+      scopeDiscipline: '',
     };
     expect(couponTermsOf(draft)).toEqual({
       discountType: 'PERCENT',
@@ -543,6 +689,8 @@ describe('what the forms take', () => {
       { maxDiscount: 'x' },
       { maxUses: 'x' },
       { maxUses: '0' },
+      { scope: 'PRODUCT' as const, scopeSku: ' ' },
+      { scope: 'DISCIPLINE' as const },
     ]) {
       expect(couponTermsOf({ ...draft, ...patch })).toBeNull();
     }

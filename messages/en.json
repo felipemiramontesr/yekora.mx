@@ -696,6 +696,7 @@
       "applied": "Coupon {code} applied (-{discount})",
       "discountLine": "Discount ({code})",
       "clippedNote": "Adjusted to keep the $10.00 MXN minimum charge.",
+      "scopeMismatch": "Your backpack does not include the product or discipline of this coupon.",
       "errors": {
         "COUPON_NOT_FOUND": "That coupon code does not exist.",
         "COUPON_INACTIVE": "That coupon is no longer active.",
@@ -3167,8 +3168,10 @@
           "0": "Retired"
         },
         "coupon": {
-          "1": "Active",
-          "0": "Retired"
+          "COUPON_STATE_ACTIVE": "Active",
+          "COUPON_STATE_SCHEDULED": "Scheduled",
+          "COUPON_STATE_EXPIRED": "Expired",
+          "COUPON_STATE_RETIRED": "Retired"
         }
       },
       "searchPromotions": {
@@ -3217,6 +3220,20 @@
       "valueLabel": "Discount value",
       "valueDescription": "Whole percentage (1–90) or MXN pesos, by type.",
       "valueExample": "10",
+      "scopeLabel": "Applies to",
+      "scopeDescription": "The whole order, a single product or a discipline. The discount only touches what you choose.",
+      "scopeExample": "One product (SKU)",
+      "scopeOrder": "The whole order",
+      "scopeProduct": "One product (SKU)",
+      "scopeDiscipline": "One discipline",
+      "scopeSkuLabel": "SKU of the coupon’s product",
+      "scopeSkuDescription": "Exact SKU code of the only discounted product.",
+      "scopeSkuExample": "YEK-MOCH-01",
+      "scopeDisciplineLabel": "Discipline of the coupon",
+      "scopeDisciplineDescription": "Only the products of this discipline are discounted.",
+      "scopeDisciplineExample": "Hiking",
+      "scopeDisciplineChoose": "Choose a discipline",
+      "scheduledState": "Scheduled (starts {date})",
       "minSubtotalLabel": "Minimum item purchase (MXN)",
       "minSubtotalDescription": "0 if no minimum is required.",
       "minSubtotalExample": "500",
@@ -3235,6 +3252,8 @@
         "PROMO_OVERLAP_REJECT": "Another active offer for this product overlaps those dates.",
         "INVALID_WINDOW": "The end must be later than the start.",
         "COUPON_CODE_EXISTS": "A coupon with that code already exists.",
+        "COUPON_SCOPE_CONFLICT": "A coupon covers a product or a discipline, not both.",
+        "COUPON_SCOPE_TARGET_INVALID": "That product or discipline does not exist or is not active. Choose another one.",
         "PRODUCT_NOT_FOUND": "No product has that SKU.",
         "INVALID_CURSOR": "The pagination cursor is invalid. Returned to the first page.",
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
@@ -3247,6 +3266,7 @@
       "promoReactivated": "Done. The offer of {sku} is active again.",
       "couponSaving": "Saving coupon {code}…",
       "couponSaved": "Done. Coupon {code} was saved.",
+      "couponScheduled": "Done. Coupon {code} was saved, but it cannot be used yet: it starts on {date} (Mexico City time).",
       "couponRetired": "Done. Coupon {code} was retired.",
       "couponReactivated": "Done. Coupon {code} is active again.",
       "toggling": "Saving the change…"
@@ -3543,6 +3563,7 @@
         "ctaLabelEnLabel": "Button text (English, optional)",
         "ctaLabelEnDescription": "Required when a link is set (up to 60 characters).",
         "ctaLabelEnExample": "Browse catalog",
+        "audienceExplained": "Only customers with an account who agreed to receive promotional emails count. If it shows 0, nobody in that group has agreed yet.",
         "previewAudience": "Estimate audience",
         "audienceResult": "Current eligible audience: {count} opted-in customers.",
         "saveDraft": "Save draft",

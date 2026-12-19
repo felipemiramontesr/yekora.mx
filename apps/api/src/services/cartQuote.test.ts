@@ -471,7 +471,13 @@ describe('quoteCartToDestination (FC 011 · T1.1 in order V → D → R)', () =>
 
 describe('offers and coupons in the quote (FC 085)', () => {
   /** A catalog whose products may be on offer, and one coupon behind its code. */
-  function withPricing(rows: (Row & { regular_price_mxn_cents?: number })[]) {
+  function withPricing(
+    rows: (Row & {
+      regular_price_mxn_cents?: number;
+      product_id?: number;
+    })[],
+    scope: number | null = null
+  ) {
     const query = vi.fn(
       async (sql: string, params: readonly unknown[] = []) => {
         if (sql.startsWith('SELECT id, code')) {
@@ -489,6 +495,8 @@ describe('offers and coupons in the quote (FC 085)', () => {
                   used_count: 0,
                   is_active: 1,
                   in_window: 1,
+                  scope_product_id: scope,
+                  scope_category_id: null,
                 },
               ]
             : [];
@@ -579,6 +587,42 @@ describe('offers and coupons in the quote (FC 085)', () => {
     );
     expect(odd.summary.coupon?.refusal).toBe('COUPON_NOT_FOUND');
     expect(query.mock.calls.length - before).toBe(1);
+  });
+
+  it('discounts only the product of the coupon, and says when the cart does not have it (FC 113 T1.3)', async () => {
+    const rows = [
+      { ...product('A', 100000, 5), product_id: 7 },
+      { ...product('B', 100000, 5), product_id: 8 },
+    ];
+    const lines = [
+      { sku: 'A', quantity: 1 },
+      { sku: 'B', quantity: 1 },
+    ];
+    const { db, query } = withPricing(rows, 7);
+    const covered = await quoteCart(db, lines, null, 'es-MX', 'VERANO10');
+    expect(covered.summary).toMatchObject({
+      discountMxnCents: 10000,
+      itemsTotalMxnCents: 190000,
+    });
+    expect(covered.summary.coupon).not.toHaveProperty('scopeMismatch');
+    expect(query.mock.calls[0][0]).toContain(
+      'p.id AS product_id, p.category_id'
+    );
+    const other = await quoteCart(
+      db,
+      [{ sku: 'B', quantity: 1 }],
+      null,
+      'es-MX',
+      'VERANO10'
+    );
+    expect(other.summary).toMatchObject({
+      itemsTotalMxnCents: 100000,
+      coupon: {
+        refusal: 'COUPON_MIN_SUBTOTAL_NOT_MET',
+        discountMxnCents: 0,
+        scopeMismatch: true,
+      },
+    });
   });
 
   it('judges free shipping on the items after the coupon', async () => {

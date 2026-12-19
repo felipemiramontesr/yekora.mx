@@ -32,7 +32,12 @@ import {
 import { splitVat, usdCents } from '../lib/money';
 import type { Db } from './db';
 import type { CurrentRate } from './exchangeRate';
-import { type CouponRow, judgeCoupon, readCoupon } from './pricing';
+import {
+  type CouponLine,
+  type CouponRow,
+  judgeCoupon,
+  readCoupon,
+} from './pricing';
 import type { ShippingRateProvider } from './shippingPort';
 
 /** Stock below this is reported as low (FC 009 T1.2). */
@@ -48,6 +53,9 @@ type StockStatus = 'available' | 'low_stock' | 'out_of_stock' | 'unavailable';
 
 /** A product as the quote reads it. */
 interface QuoteRow {
+  /** What a coupon may cover (FC 113): the product itself, or its discipline. */
+  product_id: number;
+  category_id: number;
   sku: string;
   slug: string;
   name_es: string;
@@ -148,7 +156,7 @@ function quoteLine(
   quoted: QuotedLine;
   warning?: QuoteWarningCode;
   /** Amounts that count toward the totals: only for a line that can be bought now. */
-  counted?: { base: number; tax: number; total: number };
+  counted?: { base: number; tax: number; total: number; line: CouponLine };
 } {
   if (!row) {
     return {
@@ -194,7 +202,18 @@ function quoteLine(
       purchasable,
     },
     warning,
-    counted: purchasable ? { base, tax, total } : undefined,
+    counted: purchasable
+      ? {
+          base,
+          tax,
+          total,
+          line: {
+            productId: Number(row.product_id),
+            categoryId: Number(row.category_id),
+            totalMxnCents: total,
+          },
+        }
+      : undefined,
   };
 }
 
@@ -206,17 +225,19 @@ interface TypedCoupon {
 
 /**
  * The items after a coupon (FC 085 T1.2, T1.3, T0.1): the discount comes off the items total,
- * which is split again with the same VAT rule, so base + tax still equals the total.
+ * which is split again with the same VAT rule, so base + tax still equals the total. What the
+ * coupon covers is judged on the lines that can be bought (FC 113 T1.3).
  */
 function withCoupon(
   items: { base: number; tax: number; total: number },
+  lines: readonly CouponLine[],
   coupon: TypedCoupon | undefined
 ): {
   items: { base: number; tax: number; total: number };
   applied?: AppliedCoupon;
 } {
   if (coupon === undefined) return { items };
-  const judgment = judgeCoupon(coupon.row, items.total, null);
+  const judgment = judgeCoupon(coupon.row, lines, null);
   if (!judgment.ok) {
     return {
       items,
@@ -225,6 +246,7 @@ function withCoupon(
         refusal: judgment.refusal,
         discountMxnCents: 0,
         clippedToFloor: false,
+        ...(judgment.scopeMismatch && { scopeMismatch: true }),
       },
     };
   }
@@ -262,6 +284,7 @@ function buildQuote(
   const bySku = new Map(rows.map((row) => [row.sku, row]));
   const items: QuotedLine[] = [];
   const warnings: CartQuote['warnings'] = [];
+  const bought: CouponLine[] = [];
   const summary = {
     subtotalMxnCents: 0,
     taxMxnCents: 0,
@@ -281,6 +304,7 @@ function buildQuote(
       summary.taxMxnCents += counted.tax;
       summary.totalMxnCents += counted.total;
       summary.totalItems += quoted.quantity;
+      bought.push(counted.line);
     }
   }
   const { items: net, applied } = withCoupon(
@@ -289,6 +313,7 @@ function buildQuote(
       tax: summary.taxMxnCents,
       total: summary.totalMxnCents,
     },
+    bought,
     coupon
   );
   const totalMxnCents = net.total + (shipping?.total ?? 0);
@@ -330,7 +355,7 @@ async function readProducts(
 ): Promise<QuoteRow[]> {
   if (lines.length === 0) return [];
   return db.query<QuoteRow>(
-    'SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
+    'SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
     [lines.map((line) => line.sku)]
   );
 }

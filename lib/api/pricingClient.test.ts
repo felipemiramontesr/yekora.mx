@@ -45,6 +45,9 @@ const COUPON = {
   endsAt: '2026-12-31T06:00:00.000Z',
   isActive: true,
   createdAt: '2026-12-02T18:00:00.000Z',
+  scopeProductId: null,
+  scopeProductSku: null,
+  scopeDiscipline: null,
 };
 const addressOf = (fetchImpl: ReturnType<typeof answering>) =>
   String(fetchImpl.mock.calls[0][0]).replace(/^https?:\/\/[^/]+/, '');
@@ -159,4 +162,21 @@ describe('the writes', () => {
     });
     expect(addressOf(changed)).toBe('/v1/admin/pricing/coupons/5');
   });
+
+  it.each([
+    [400, 'COUPON_SCOPE_CONFLICT'],
+    [422, 'COUPON_SCOPE_TARGET_INVALID'],
+  ] as const)(
+    'names why a scope was refused: %i %s (FC 113)',
+    async (status, reason) => {
+      await expect(
+        patchCoupon(
+          5,
+          { scopeProductId: 7 },
+          undefined,
+          answering(status, { detail: reason })
+        )
+      ).resolves.toEqual({ ok: false, reason });
+    }
+  );
 });

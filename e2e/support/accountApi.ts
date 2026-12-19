@@ -1906,6 +1906,8 @@ function answerPricing(route: Route, pricing: Pricing) {
     usedCount: 0,
     isActive: true,
     createdAt: new Date().toISOString(),
+    // The store answers the SKU of the product it was given by id (FC 113).
+    scopeProductSku: body.scopeProductId ? 'E2E-0001' : null,
   };
   pricing.coupons.push(coupon);
   pricing.answered.set(key, coupon);

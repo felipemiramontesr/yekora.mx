@@ -64,6 +64,9 @@ const COUPON_ROW = {
   ends_at: new Date('2026-12-31T06:00:00Z'),
   is_active: 1,
   created_at: NOW,
+  scope_product_id: null,
+  scope_product_sku: null,
+  scope_discipline: null,
 };
 
 const store = {
@@ -140,6 +143,11 @@ const HANDLERS: [string, Handler][] = [
       return [PROMOTION_ROW];
     },
   ],
+  [
+    'SELECT is_active FROM products',
+    () => (store.product ? [{ is_active: 1 }] : []),
+  ],
+  ['SELECT is_active FROM categories', () => [{ is_active: 1 }]],
   ['SELECT id FROM coupons', () => (store.codeTaken ? [{ id: 1 }] : [])],
   [
     'INSERT INTO coupons',
@@ -404,6 +412,28 @@ describe('the writes of coupons', () => {
       expect(res.statusCode).toBe(400);
       expect(res.json().detail).toBe('PRICING_VALIDATION_ERROR');
     }
+  });
+
+  it('refuses a scope that names two things (400) or something that is not there (422) (FC 113 T1.1)', async () => {
+    const both = await send('POST', '/v1/admin/pricing/coupons', {
+      ...COUPON,
+      scopeProductId: 7,
+      scopeDiscipline: 'campismo',
+    });
+    expect([both.statusCode, both.json().detail]).toEqual([
+      400,
+      'COUPON_SCOPE_CONFLICT',
+    ]);
+    store.product = false;
+    const gone = await send('POST', '/v1/admin/pricing/coupons', {
+      ...COUPON,
+      scopeProductId: 7,
+    });
+    expect([gone.statusCode, gone.json().detail]).toEqual([
+      422,
+      'COUPON_SCOPE_TARGET_INVALID',
+    ]);
+    expect(store.coupons).toEqual([]);
   });
 
   it('changes a coupon but never its code', async () => {

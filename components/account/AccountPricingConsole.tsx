@@ -29,7 +29,10 @@ import {
 } from '@/lib/api/pricingClient';
 import { mexicoToUtc, utcToMexico } from '@/lib/account/mexicoTime';
 import {
+  COUPON_SCOPES,
   type CouponDraft,
+  type CouponScopeChoice,
+  couponStateAt,
   couponTermsOf,
   pesosToCents,
 } from '@/lib/account/pricingForm';
@@ -67,6 +70,8 @@ interface Words {
   exampleLabel: string;
   loading: string;
   locale: Locale;
+  /** The name of each discipline, by its slug (FC 113). */
+  disciplines: Messages['account']['catalog']['products']['disciplineNames'];
 }
 
 /** The words of a refusal: by name, the network and the permission; the rest generic. */
@@ -109,7 +114,10 @@ function Guided({
     | 'minSubtotal'
     | 'maxDiscount'
     | 'maxUses'
-    | 'maxUsesPerCustomer';
+    | 'maxUsesPerCustomer'
+    | 'scope'
+    | 'scopeSku'
+    | 'scopeDiscipline';
   children: Parameters<typeof Field>[0]['children'];
 }>) {
   const base = useId();
@@ -318,6 +326,21 @@ function PromotionForm({
   );
 }
 
+/** The words of each choice of scope. */
+const scopeNames = (
+  texts: PricingTexts
+): Readonly<Record<CouponScopeChoice, string>> => ({
+  ORDER: texts.scopeOrder,
+  PRODUCT: texts.scopeProduct,
+  DISCIPLINE: texts.scopeDiscipline,
+});
+
+/** The choice of scope of a coupon that exists. */
+function scopeOf(current: Coupon): CouponScopeChoice {
+  if (current.scopeProductId !== null) return 'PRODUCT';
+  return current.scopeDiscipline === null ? 'ORDER' : 'DISCIPLINE';
+}
+
 /** The draft of a coupon that exists, or of a new one. */
 function draftOf(current: Coupon | null): CouponDraft {
   if (current === null) {
@@ -329,6 +352,9 @@ function draftOf(current: Coupon | null): CouponDraft {
       maxDiscount: '',
       maxUses: '',
       maxUsesPerCustomer: '',
+      scope: 'ORDER',
+      scopeSku: '',
+      scopeDiscipline: '',
     };
   }
   const pesos = (cents: number | null) =>
@@ -347,7 +373,117 @@ function draftOf(current: Coupon | null): CouponDraft {
       current.maxUsesPerCustomer === null
         ? ''
         : String(current.maxUsesPerCustomer),
+    scope: scopeOf(current),
+    scopeSku: current.scopeProductSku ?? '',
+    scopeDiscipline: current.scopeDiscipline ?? '',
   };
+}
+
+/**
+ * The scope of a draft as the API takes it, or null when no product has the SKU typed. Both
+ * fields always travel, so choosing one clears the other. The SKU the coupon already had is not
+ * looked up again: its product may be gone from the list and the coupon still be changed.
+ */
+async function scopeBodyOf(draft: CouponDraft, current: Coupon | null) {
+  if (draft.scope !== 'PRODUCT') {
+    return {
+      scopeProductId: null,
+      scopeDiscipline:
+        draft.scope === 'DISCIPLINE' ? draft.scopeDiscipline : null,
+    };
+  }
+  const sku = draft.scopeSku.trim();
+  const scopeProductId =
+    current !== null && sku === current.scopeProductSku
+      ? current.scopeProductId
+      : await productIdOf(sku);
+  return scopeProductId === null
+    ? null
+    : { scopeProductId, scopeDiscipline: null };
+}
+
+/** What a saved coupon says: that it is ready, or that it has not started yet (FC 113 A2). */
+function savedText(texts: PricingTexts, coupon: Coupon): string {
+  return couponStateAt(coupon, Date.now()) === 'COUPON_STATE_SCHEDULED'
+    ? fill(texts.couponScheduled, {
+        code: coupon.code,
+        date: shownTime(coupon.startsAt),
+      })
+    : fill(texts.couponSaved, { code: coupon.code });
+}
+
+/**
+ * What a coupon covers (FC 113 T1.1): the whole order, one product by its SKU or one discipline.
+ * Only the field of the choice is shown.
+ */
+function ScopeFields({
+  words,
+  draft,
+  onChange,
+}: Readonly<{
+  words: Words;
+  draft: CouponDraft;
+  onChange: (
+    field: 'scope' | 'scopeSku' | 'scopeDiscipline',
+    value: string
+  ) => void;
+}>) {
+  const { texts, disciplines } = words;
+  const names = scopeNames(texts);
+  return (
+    <>
+      <Guided words={words} name="scope">
+        {(control) => (
+          <select
+            {...control}
+            value={draft.scope}
+            onChange={(event) => onChange('scope', event.target.value)}
+            className={FIELD}
+          >
+            {COUPON_SCOPES.map((scope) => (
+              <option key={scope} value={scope}>
+                {names[scope]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Guided>
+      {draft.scope === 'PRODUCT' && (
+        <Guided words={words} name="scopeSku">
+          {(control) => (
+            <input
+              {...control}
+              value={draft.scopeSku}
+              maxLength={64}
+              onChange={(event) => onChange('scopeSku', event.target.value)}
+              className={FIELD}
+            />
+          )}
+        </Guided>
+      )}
+      {draft.scope === 'DISCIPLINE' && (
+        <Guided words={words} name="scopeDiscipline">
+          {(control) => (
+            <select
+              {...control}
+              value={draft.scopeDiscipline}
+              onChange={(event) =>
+                onChange('scopeDiscipline', event.target.value)
+              }
+              className={FIELD}
+            >
+              <option value="">{texts.scopeDisciplineChoose}</option>
+              {Object.entries(disciplines).map(([slug, name]) => (
+                <option key={slug} value={slug}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Guided>
+      )}
+    </>
+  );
 }
 
 /** The form of a coupon, new or changed: every term, and the code only while it is new. */
@@ -385,8 +521,14 @@ function CouponForm({
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    const scope = await scopeBodyOf(draft, current);
+    if (scope === null) {
+      write.fail(texts.errors.PRODUCT_NOT_FOUND);
+      return;
+    }
     const body = {
       ...(terms as NonNullable<typeof terms>),
+      ...scope,
       startsAt: startsAt as string,
       endsAt: endsAt as string,
     };
@@ -395,7 +537,7 @@ function CouponForm({
         ? createCoupon({ code, ...body }, key)
         : patchCoupon(current.id, body, key)
     );
-    if (saved !== null) onSaved(fill(texts.couponSaved, { code }));
+    if (saved !== null) onSaved(savedText(texts, saved));
   }
 
   const text = (
@@ -457,6 +599,7 @@ function CouponForm({
           </select>
         )}
       </Guided>
+      <ScopeFields words={words} draft={draft} onChange={set} />
       {text('value')}
       {text('minSubtotal')}
       {text('maxDiscount')}
@@ -783,9 +926,29 @@ function PromotionFacts({
   );
 }
 
+/** What a coupon covers, as its card says it. */
+function scopeText({ texts, disciplines }: Words, row: Coupon): string {
+  if (row.scopeProductSku !== null) return `SKU ${row.scopeProductSku}`;
+  if (row.scopeDiscipline === null) return texts.scopeOrder;
+  // A discipline added to the store after this build has no name here yet: its slug stands in.
+  return (
+    (disciplines as Readonly<Record<string, string>>)[row.scopeDiscipline] ??
+    row.scopeDiscipline
+  );
+}
+
+/** The state of a coupon as its card says it: a scheduled one says when it starts. */
+function stateText(texts: PricingTexts, row: Coupon, now: number): string {
+  const state = couponStateAt(row, now);
+  return state === 'COUPON_STATE_SCHEDULED'
+    ? fill(texts.scheduledState, { date: shownTime(row.startsAt) })
+    : texts.states.coupon[state];
+}
+
 /** The facts of a coupon's card: its code, its discount, its limits, its uses and its window. */
 function CouponFacts({ words, row }: Readonly<{ words: Words; row: Coupon }>) {
   const { texts, locale } = words;
+  const [now] = useState(() => Date.now());
   const money = (cents: number | null) => amountOf(locale, cents);
   return (
     <>
@@ -798,6 +961,7 @@ function CouponFacts({ words, row }: Readonly<{ words: Words; row: Coupon }>) {
             : `${money(row.discountValue)} · ${texts.typeFixed}`
         }
       />
+      <Fact name={texts.scopeLabel} value={scopeText(words, row)} />
       <Fact
         name={texts.minSubtotalLabel}
         value={money(row.minSubtotalMxnCents)}
@@ -816,10 +980,7 @@ function CouponFacts({ words, row }: Readonly<{ words: Words; row: Coupon }>) {
       />
       <Fact name={texts.startsAtLabel} value={shownTime(row.startsAt)} />
       <Fact name={texts.endsAtLabel} value={shownTime(row.endsAt)} />
-      <Fact
-        name={texts.stateLabel}
-        value={texts.states.coupon[row.isActive ? '1' : '0']}
-      />
+      <Fact name={texts.stateLabel} value={stateText(texts, row, now)} />
     </>
   );
 }

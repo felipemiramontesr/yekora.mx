@@ -34,6 +34,29 @@ async function catalogWithOffer(page: Page) {
   });
 }
 
+/** The pricing console of the owner, with every coupon it sends to the API. */
+async function openConsole(page: Page) {
+  await mockAccountApi(page, { signedIn: 'owner' });
+  const sent: Record<string, unknown>[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith('/v1/admin/pricing/coupons')
+    ) {
+      sent.push(request.postDataJSON() as Record<string, unknown>);
+    }
+  });
+  await page.goto('/cuenta/');
+  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
+  await page.evaluate(() =>
+    globalThis.history.pushState(null, '', '/cuenta/promociones/')
+  );
+  await page.evaluate(() =>
+    globalThis.dispatchEvent(new PopStateEvent('popstate'))
+  );
+  return { main: page.getByRole('main'), sent };
+}
+
 test('a product page shows the offer in force from the API, the regular price struck through (FC 085 T2.10)', async ({
   page,
 }) => {
@@ -59,25 +82,7 @@ test('the catalog grid shows the offer in force on its card (FC 085 T2.10)', asy
 test('the owner creates a coupon, its window typed in Mexico City time and sent in UTC (FC 085 T2.7, T2.11)', async ({
   page,
 }) => {
-  await mockAccountApi(page, { signedIn: 'owner' });
-  const sent: Record<string, unknown>[] = [];
-  page.on('request', (request) => {
-    if (
-      request.method() === 'POST' &&
-      request.url().endsWith('/v1/admin/pricing/coupons')
-    ) {
-      sent.push(request.postDataJSON() as Record<string, unknown>);
-    }
-  });
-  await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() =>
-    globalThis.history.pushState(null, '', '/cuenta/promociones/')
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
-  const main = page.getByRole('main');
+  const { main, sent } = await openConsole(page);
   await expect(
     main.getByRole('heading', { name: 'Precios y promociones' })
   ).toBeVisible();
@@ -106,6 +111,36 @@ test('the owner creates a coupon, its window typed in Mexico City time and sent 
     maxUsesPerCustomer: 1,
     startsAt: '2026-12-05T06:00:00.000Z',
     endsAt: '2027-01-01T05:59:00.000Z',
+  });
+});
+
+test('the owner creates a coupon for one discipline that starts later, and the card says so (FC 113 T1.2)', async ({
+  page,
+}) => {
+  const { main, sent } = await openConsole(page);
+  await main.getByRole('tab', { name: 'Cupones' }).click();
+  await main.getByRole('button', { name: 'Nuevo cupón' }).click();
+  await main.getByLabel('Código del cupón').fill('CAMPO10');
+  await main.getByLabel('Aplica a').selectOption('DISCIPLINE');
+  await main.getByLabel('Disciplina del cupón').selectOption('campismo');
+  await main.getByLabel('Valor del descuento').fill('10');
+  await main
+    .getByLabel('Inicio de vigencia (hora de México)')
+    .fill('2098-01-01T00:00');
+  await main
+    .getByLabel('Fin de vigencia (hora de México)')
+    .fill('2099-01-01T00:00');
+  await main.getByRole('button', { name: 'Guardar' }).click();
+  await expect(
+    main.getByText(/CAMPO10 quedó guardado, pero aún no se puede usar/)
+  ).toBeVisible();
+  await expect(
+    main.getByText('Programado (empieza el 2098-01-01 00:00)')
+  ).toBeVisible();
+  await expect(main.getByText('Aplica a: Campismo')).toBeVisible();
+  expect(sent[0]).toMatchObject({
+    scopeProductId: null,
+    scopeDiscipline: 'campismo',
   });
 });
 

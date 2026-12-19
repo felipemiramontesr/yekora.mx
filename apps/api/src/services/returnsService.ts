@@ -152,24 +152,59 @@ interface ReturnRow {
   processor_code?: OrderProcessor | null;
 }
 
+/** A line of a request, with what its sale kept for the refund (FC 113 T2.4). */
+interface ReturnedLine {
+  return_id: number;
+  sku: string;
+  /** Units this request gives back. */
+  quantity: number;
+  unit_price_mxn_cents: number;
+  /** Units of the line that were sold. */
+  sold_quantity: number;
+  /** The discount the line took, or null for an order placed before the copy existed. */
+  item_discount_mxn_cents: number | null;
+  /** Units of the same line in earlier requests that were not rejected. */
+  prior_quantity: number;
+}
+
 /**
- * What the units of a request cost the buyer (FC 085 T2.8): their price, less their share of the
- * order's coupon, prorated by value. Null for an order without a coupon, whose units cost their
- * price.
+ * The share of a line's discount that some of its units carry (FC 113 T2.4): the difference
+ * between the share up to these units and the share up to the earlier ones. The differences of
+ * any number of partial returns add up to the discount exactly; rounding each part on its own
+ * would lose or repeat cents.
+ */
+function discountOf(line: ReturnedLine, lineDiscount: number): number {
+  const sold = Number(line.sold_quantity);
+  const prior = Number(line.prior_quantity);
+  const upTo = (units: number) => Math.round((lineDiscount * units) / sold);
+  return upTo(prior + Number(line.quantity)) - upTo(prior);
+}
+
+/**
+ * What the units of a request cost the buyer (FC 085 T2.8, FC 113 T2.4): their price minus the
+ * discount each line took when it was sold, so a coupon that covered one product is given back
+ * only for that product. An order from before that copy is prorated over the whole order, as it
+ * always was. It is a suggestion: a person decides the amount.
+ *
+ * @returns The cents, or null without a coupon or without lines.
  */
 function suggestedNet(
   row: ReturnRow,
-  lines: readonly { unit_price_mxn_cents: number; quantity: number }[]
+  lines: readonly ReturnedLine[]
 ): number | null {
   const discount = Number(row.discount_mxn_cents ?? 0);
   // A late payment's refund has no lines (FC 086): it gives back the whole payment.
   if (discount === 0 || lines.length === 0) return null;
+  let gross = 0;
+  let taken = 0;
+  let copied = true;
+  for (const line of lines) {
+    gross += Number(line.unit_price_mxn_cents) * Number(line.quantity);
+    if (line.item_discount_mxn_cents === null) copied = false;
+    else taken += discountOf(line, Number(line.item_discount_mxn_cents));
+  }
+  if (copied) return gross - taken;
   const paid = Number(row.items_total_mxn_cents);
-  const gross = lines.reduce(
-    (sum, line) =>
-      sum + Number(line.unit_price_mxn_cents) * Number(line.quantity),
-    0
-  );
   return Math.round((gross * paid) / (paid + discount));
 }
 
@@ -179,13 +214,8 @@ async function withLines(
   rows: readonly ReturnRow[]
 ): Promise<ReturnView[]> {
   if (rows.length === 0) return [];
-  const lines = await db.query<{
-    return_id: number;
-    sku: string;
-    quantity: number;
-    unit_price_mxn_cents: number;
-  }>(
-    'SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id',
+  const lines = await db.query<ReturnedLine>(
+    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
     [rows.map((row) => row.id)]
   );
   return rows.map((row) => {

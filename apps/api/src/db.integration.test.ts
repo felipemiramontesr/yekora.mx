@@ -192,6 +192,7 @@ import {
   createPromotion,
   listCoupons,
   listPromotions,
+  patchCoupon,
   patchPromotion,
 } from './services/pricing';
 import { crmCustomerDetailSchema } from '../../../lib/account/crmTypes';
@@ -4422,6 +4423,165 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
     expect(await coupons('Fixed', 'en')).not.toContain(id);
     expect(await coupons('activo', 'es-MX')).toContain(id);
     expect(await coupons('retirado', 'es-MX')).not.toContain(id);
+  });
+
+  it('keeps what a coupon covers, finds it by the state its card shows and lets a retired product go (FC 113 T2.1, T2.3)', async () => {
+    const who = { userId: actor, ip: null };
+    const made = await db.transaction((tx) =>
+      createCoupon(
+        tx,
+        {
+          ...coupon('ITESTALCANCE', null),
+          startsAt: '2099-01-01T00:00:00.000Z',
+          scopeProductId: productId,
+        },
+        who
+      )
+    );
+    expect(made).toMatchObject({
+      scopeProductId: productId,
+      scopeProductSku: 'ITEST-PRICE',
+      scopeDiscipline: null,
+    });
+    const id = (made as { id: number }).id;
+    const change = (patch: Parameters<typeof patchCoupon>[2]) =>
+      db.transaction((tx) => patchCoupon(tx, id, patch, who));
+    const found = async (q: string) =>
+      (
+        await listCoupons(db, {
+          activeOnly: false,
+          q,
+          lang: 'es-MX',
+          limit: 100,
+          cursor: null,
+        })
+      ).items.some((item) => item.id === id);
+    expect(await Promise.all(['programado', 'activo'].map(found))).toEqual([
+      true,
+      false,
+    ]);
+    await change({
+      startsAt: '2000-01-01T00:00:00.000Z',
+      endsAt: '2001-01-01T00:00:00.000Z',
+    });
+    expect(await Promise.all(['vencido', 'activo'].map(found))).toEqual([
+      true,
+      false,
+    ]);
+    const [{ slug }] = await db.query<{ slug: string }>(
+      'SELECT c.slug FROM categories c JOIN products p ON p.category_id = c.id WHERE p.id = ?',
+      [productId]
+    );
+    expect(await change({ scopeDiscipline: slug })).toBe(
+      'COUPON_SCOPE_CONFLICT'
+    );
+    expect(
+      await change({ scopeProductId: null, scopeDiscipline: slug })
+    ).toMatchObject({ scopeProductId: null, scopeDiscipline: slug });
+    expect(await change({ scopeDiscipline: 'no-existe' })).toBe(
+      'COUPON_SCOPE_TARGET_INVALID'
+    );
+    await change({ scopeProductId: productId, scopeDiscipline: null });
+    await db.query('UPDATE products SET is_active = 0 WHERE id = ?', [
+      productId,
+    ]);
+    expect(await change({ isActive: false })).toMatchObject({
+      isActive: false,
+      scopeProductSku: 'ITEST-PRICE',
+    });
+    await db.query('UPDATE products SET is_active = 1 WHERE id = ?', [
+      productId,
+    ]);
+    expect(await found('retirado')).toBe(true);
+  });
+
+  it('sells two products with a coupon for one: each line keeps its discount and each return suggests what was paid (FC 113 T2.4)', async () => {
+    const who = { userId: actor, ip: null };
+    await addProduct('ITEST-LAMP113', 'itest-lamp113', 5);
+    await db.transaction((tx) =>
+      createCoupon(
+        tx,
+        { ...coupon('ITESTUNSKU', null), scopeProductId: productId },
+        who
+      )
+    );
+    const [lamp] = await db.query<{ price_mxn_cents: number }>(
+      "SELECT price_mxn_cents FROM products WHERE sku = 'ITEST-LAMP113'"
+    );
+    const lampPrice = Number(lamp.price_mxn_cents);
+    const request = body('ITEST-PRICE', 1, 0);
+    const quote = await quoteCart(
+      db,
+      [
+        { sku: 'ITEST-LAMP113', quantity: 1 },
+        { sku: 'ITEST-PRICE', quantity: 1 },
+      ],
+      null,
+      'es-MX',
+      'ITESTUNSKU'
+    );
+    expect(quote.summary.discountMxnCents).toBe(18500);
+    const outcome = await createCheckout(
+      deps(),
+      {
+        ...request,
+        items: [
+          { sku: 'ITEST-LAMP113', quantity: 1 },
+          { sku: 'ITEST-PRICE', quantity: 1 },
+        ],
+        couponCode: 'ITESTUNSKU',
+        expectedTotalMxnCents: quote.summary.itemsTotalMxnCents + 15000,
+      },
+      'es-MX'
+    );
+    expect(outcome).toMatchObject({ ok: true });
+    const orderNumber = (outcome as { session: { orderNumber: string } })
+      .session.orderNumber;
+    const sold = await db.query<{
+      id: number;
+      order_id: number;
+      sku: string;
+      discount_mxn_cents: number;
+    }>(
+      'SELECT i.id, i.order_id, i.sku, i.discount_mxn_cents FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ? ORDER BY i.sku',
+      [orderNumber]
+    );
+    expect(
+      sold.map((row) => [row.sku, Number(row.discount_mxn_cents)])
+    ).toEqual([
+      ['ITEST-LAMP113', 0],
+      ['ITEST-PRICE', 18500],
+    ]);
+    const askReturn = async (row: (typeof sold)[number]) => {
+      const made = await db.query(
+        "INSERT INTO order_returns (order_id, status, reason, requested_by) VALUES (?, 'REQUESTED', 'CHANGED_MIND', ?)",
+        [row.order_id, actor]
+      );
+      const returnId = (made as unknown as { insertId: number }).insertId;
+      await db.query(
+        'INSERT INTO order_return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)',
+        [returnId, row.id]
+      );
+      return returnId;
+    };
+    const ids = await Promise.all(sold.map(askReturn));
+    const board = await listReturns(db, {
+      status: 'REQUESTED',
+      includeBlocked: false,
+      channel: null,
+      limit: 100,
+      cursor: null,
+    });
+    expect(
+      ids.map(
+        (one) =>
+          board.items.find((item) => item.id === one)?.suggestedNetMxnCents
+      )
+    ).toEqual([lampPrice, 166500]);
+    await db.query('DELETE FROM order_return_items WHERE return_id IN (?)', [
+      ids,
+    ]);
+    await db.query('DELETE FROM order_returns WHERE id IN (?)', [ids]);
   });
 
   it('reserves a use with the order, refuses the use past the limit and gives it back on expiry (T2.3)', async () => {

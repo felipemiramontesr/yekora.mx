@@ -65,6 +65,8 @@ interface CouponState {
   used_count: number;
   is_active: number;
   in_window: number;
+  scope_product_id: number | null;
+  scope_category_id: number | null;
 }
 
 interface State {
@@ -202,6 +204,8 @@ function memoryDb(
             width_mm: 100,
             height_mm: 100,
             shipping_class_id: 1,
+            product_id: x.id,
+            category_id: 2,
           })),
     ],
     [
@@ -347,10 +351,12 @@ function memoryDb(
       () => [{ n: String(state.customerUses) }],
     ],
     [
-      'SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
+      'SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
       (p) => {
         state.productLocks.push(p);
-        return [];
+        return state.products
+          .filter((x) => (p[0] as string[]).includes(x.sku))
+          .map((x) => ({ id: x.id, sku: x.sku, category_id: 2 }));
       },
     ],
     [
@@ -725,7 +731,8 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
     // No plain personal data anywhere in the row.
     expect(JSON.stringify(p)).not.toMatch(/Ana|Barones|4929421780/);
     expect(state().items.map((i) => i.params)).toEqual([
-      [1, 1, 'TENT', 1, 185000, 159483, 25517, 185000],
+      // FC 113 T2.4: without a coupon the line keeps a discount of 0, not an unknown one.
+      [1, 1, 'TENT', 1, 185000, 159483, 25517, 185000, 0],
     ]);
     expect(state().products[0].reserved).toBe(1);
     expect(stripe.requests).toEqual([
@@ -1126,6 +1133,8 @@ describe('a checkout with a coupon (FC 085 T1.2, T1.3, T2.3)', () => {
     used_count: 0,
     is_active: 1,
     in_window: 1,
+    scope_product_id: null,
+    scope_category_id: null,
     ...over,
   });
   // 10 % of the tent (18 500) off the items, shipping unchanged: 166 500 + 15 000.
@@ -1149,6 +1158,35 @@ describe('a checkout with a coupon (FC 085 T1.2, T1.3, T2.3)', () => {
     expect(state().redemptions).toEqual([
       [5, 1, expect.stringMatching(/^[0-9a-f]{64}$/), 18500],
     ]);
+  });
+
+  it('each line keeps the discount it took: the product of the coupon all of it, the other none (FC 113 T2.4)', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO({ scope_product_id: 1 }) });
+    const outcome = await createCheckout(
+      deps(db),
+      withCoupon({
+        items: [
+          { sku: 'LAMP', quantity: 1 },
+          { sku: 'TENT', quantity: 1 },
+        ],
+        expectedTotalMxnCents: 35000 + 166500 + 15000,
+      }),
+      'es-MX'
+    );
+    expect(outcome.ok).toBe(true);
+    expect(state().items.map(({ params }) => [params[2], params[8]])).toEqual([
+      ['LAMP', 0],
+      ['TENT', 18500],
+    ]);
+  });
+
+  it('refuses with 409 a coupon for something that is not in the cart, creating no order (FC 113 T2.2)', async () => {
+    const { db, state } = memoryDb({ coupon: VERANO({ scope_product_id: 2 }) });
+    expect(await createCheckout(deps(db), withCoupon(), 'es-MX')).toEqual(
+      refused(409, 'COUPON_MIN_SUBTOTAL_NOT_MET')
+    );
+    expect(state().orders).toEqual([]);
+    expect(state().products[0].reserved).toBe(0);
   });
 
   it('refuses a coupon that does not apply with its reason, reserving nothing', async () => {

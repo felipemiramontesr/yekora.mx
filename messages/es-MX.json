@@ -696,6 +696,7 @@
       "applied": "Cupón {code} aplicado (-{discount})",
       "discountLine": "Descuento ({code})",
       "clippedNote": "Ajustado para respetar el cobro mínimo de $10.00 MXN.",
+      "scopeMismatch": "Tu mochila no incluye el producto o la disciplina de este cupón.",
       "errors": {
         "COUPON_NOT_FOUND": "Ese código de cupón no existe.",
         "COUPON_INACTIVE": "Ese cupón ya no está activo.",
@@ -3167,8 +3168,10 @@
           "0": "Retirada"
         },
         "coupon": {
-          "1": "Activo",
-          "0": "Retirado"
+          "COUPON_STATE_ACTIVE": "Activo",
+          "COUPON_STATE_SCHEDULED": "Programado",
+          "COUPON_STATE_EXPIRED": "Vencido",
+          "COUPON_STATE_RETIRED": "Retirado"
         }
       },
       "searchPromotions": {
@@ -3217,6 +3220,20 @@
       "valueLabel": "Valor del descuento",
       "valueDescription": "Porcentaje entero (1–90) o pesos MXN según el tipo.",
       "valueExample": "10",
+      "scopeLabel": "Aplica a",
+      "scopeDescription": "Todo el pedido, un solo producto o una disciplina. El descuento solo toca lo que elijas.",
+      "scopeExample": "Un producto (SKU)",
+      "scopeOrder": "Todo el pedido",
+      "scopeProduct": "Un producto (SKU)",
+      "scopeDiscipline": "Una disciplina",
+      "scopeSkuLabel": "SKU del producto del cupón",
+      "scopeSkuDescription": "Código SKU exacto del único producto con descuento.",
+      "scopeSkuExample": "YEK-MOCH-01",
+      "scopeDisciplineLabel": "Disciplina del cupón",
+      "scopeDisciplineDescription": "Solo los productos de esta disciplina tienen descuento.",
+      "scopeDisciplineExample": "Senderismo",
+      "scopeDisciplineChoose": "Elige una disciplina",
+      "scheduledState": "Programado (empieza el {date})",
       "minSubtotalLabel": "Compra mínima en artículos (MXN)",
       "minSubtotalDescription": "0 si no requiere monto mínimo.",
       "minSubtotalExample": "500",
@@ -3235,6 +3252,8 @@
         "PROMO_OVERLAP_REJECT": "Ya hay otra oferta activa de este producto en esas fechas.",
         "INVALID_WINDOW": "El fin de la vigencia debe ser posterior a su inicio.",
         "COUPON_CODE_EXISTS": "Ya existe un cupón con ese código.",
+        "COUPON_SCOPE_CONFLICT": "Un cupón aplica a un producto o a una disciplina, no a los dos.",
+        "COUPON_SCOPE_TARGET_INVALID": "Ese producto o esa disciplina no existe o está inactivo. Elige otro.",
         "PRODUCT_NOT_FOUND": "No hay un producto con ese SKU.",
         "INVALID_CURSOR": "El cursor de paginación no es válido. Volvimos al inicio de la lista.",
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
@@ -3247,6 +3266,7 @@
       "promoReactivated": "Listo. La oferta de {sku} volvió a estar activa.",
       "couponSaving": "Guardando el cupón {code}…",
       "couponSaved": "Listo. El cupón {code} quedó guardado.",
+      "couponScheduled": "Listo. El cupón {code} quedó guardado, pero aún no se puede usar: empieza el {date} (hora de México).",
       "couponRetired": "Listo. El cupón {code} quedó retirado.",
       "couponReactivated": "Listo. El cupón {code} volvió a estar activo.",
       "toggling": "Guardando el cambio…"
@@ -3543,6 +3563,7 @@
         "ctaLabelEnLabel": "Texto del botón (inglés, opcional)",
         "ctaLabelEnDescription": "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
         "ctaLabelEnExample": "Browse catalog",
+        "audienceExplained": "Solo cuentan los clientes con cuenta que aceptaron recibir correos de promociones. Si sale 0, nadie de ese grupo los ha aceptado todavía.",
         "previewAudience": "Calcular audiencia",
         "audienceResult": "Audiencia elegible actual: {count} clientes con consentimiento.",
         "saveDraft": "Guardar borrador",

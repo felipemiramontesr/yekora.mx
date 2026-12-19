@@ -8,6 +8,7 @@
  *   by cursor (T2.5).
  * - `POST` creates and `PATCH /:id` changes an offer or a coupon, once per UUIDv4
  *   `Idempotency-Key`, audited; an offer by T1.1 in order P → W → L → O.
+ *   A coupon may cover one product or one discipline (FC 113 T1.1).
  * - `DELETE` answers 405 `PRICING_DELETE_FORBIDDEN`: an offer or a coupon is retired with
  *   `isActive: false`, never erased, so every order keeps the terms it was sold under.
  *
@@ -57,6 +58,8 @@ const REFUSALS: Readonly<Record<PricingRefusal, readonly [number, string]>> = {
   PROMO_PRICE_NOT_LOWER: [400, 'Offer not below the regular price'],
   PROMO_OVERLAP_REJECT: [409, 'Overlapping offer'],
   COUPON_CODE_EXISTS: [409, 'Coupon code already exists'],
+  COUPON_SCOPE_CONFLICT: [400, 'Coupon scope names two things'],
+  COUPON_SCOPE_TARGET_INVALID: [422, 'Coupon scope is not active'],
   PRICING_VALIDATION_ERROR: [400, 'Invalid request'],
 };
 

@@ -118,7 +118,8 @@ function useActiveTags(): readonly CrmTag[] {
 
 /**
  * The estimate of the audience: how many opted-in customers the chosen tag and segment reach now.
- * It only reads, so it needs no confirmation.
+ * It only reads, so it needs no confirmation. It says who counts before anyone asks, because a
+ * zero reads as a fault when it only means that nobody accepted promotional mail (FC 113 B6).
  */
 function AudienceEstimate({
   words,
@@ -129,6 +130,7 @@ function AudienceEstimate({
   const [note, setNote] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-1">
+      <p className="text-sm text-petroleo/80">{form.audienceExplained}</p>
       <Button
         icon={Users}
         type="button"

@@ -1420,6 +1420,9 @@
                             },
                             "clippedToFloor": {
                               "type": "boolean"
+                            },
+                            "scopeMismatch": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -27187,6 +27190,24 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "scopeProductId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scopeProductSku": {
+                            "type": ["string", "null"]
+                          },
+                          "scopeDiscipline": {
+                            "type": ["string", "null"]
                           }
                         },
                         "required": [
@@ -27202,7 +27223,10 @@
                           "startsAt",
                           "endsAt",
                           "isActive",
-                          "createdAt"
+                          "createdAt",
+                          "scopeProductId",
+                          "scopeProductSku",
+                          "scopeDiscipline"
                         ],
                         "additionalProperties": false
                       }
@@ -27343,7 +27367,7 @@
         }
       },
       "post": {
-        "summary": "Create a discount coupon with a unique code (audited)",
+        "summary": "Create a discount coupon with a unique code, for the whole order, one product or one discipline (audited)",
         "x-permission": "pricing:write",
         "parameters": [
           {
@@ -27425,6 +27449,30 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "scopeProductId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scopeDiscipline": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -27525,6 +27573,24 @@
                     },
                     "createdAt": {
                       "type": "string"
+                    },
+                    "scopeProductId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scopeProductSku": {
+                      "type": ["string", "null"]
+                    },
+                    "scopeDiscipline": {
+                      "type": ["string", "null"]
                     }
                   },
                   "required": [
@@ -27540,7 +27606,10 @@
                     "startsAt",
                     "endsAt",
                     "isActive",
-                    "createdAt"
+                    "createdAt",
+                    "scopeProductId",
+                    "scopeProductSku",
+                    "scopeDiscipline"
                   ],
                   "additionalProperties": false
                 }
@@ -27633,6 +27702,34 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Answer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -28149,6 +28246,30 @@
                   },
                   "isActive": {
                     "type": "boolean"
+                  },
+                  "scopeProductId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scopeDiscipline": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -28238,6 +28359,24 @@
                     },
                     "createdAt": {
                       "type": "string"
+                    },
+                    "scopeProductId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scopeProductSku": {
+                      "type": ["string", "null"]
+                    },
+                    "scopeDiscipline": {
+                      "type": ["string", "null"]
                     }
                   },
                   "required": [
@@ -28253,7 +28392,10 @@
                     "startsAt",
                     "endsAt",
                     "isActive",
-                    "createdAt"
+                    "createdAt",
+                    "scopeProductId",
+                    "scopeProductSku",
+                    "scopeDiscipline"
                   ],
                   "additionalProperties": false
                 }
@@ -28346,6 +28488,34 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Answer",
             "content": {
               "application/problem+json": {
                 "schema": {
