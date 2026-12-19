@@ -102611,6 +102611,10 @@ var promotionQuerySchema = external_exports.strictObject({
   productId: external_exports.coerce.number().int().positive().optional(),
   activeOnly: external_exports.enum(["true", "false"]).optional()
 });
+var couponScope = {
+  scopeProductId: external_exports.number().int().positive().nullable().optional(),
+  scopeDiscipline: external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(40).nullable().optional()
+};
 var optionalLimit = external_exports.number().int().positive().nullable();
 var couponCreateSchema = external_exports.strictObject({
   code: external_exports.string().transform(normalizeCouponCode).pipe(external_exports.string().regex(COUPON_CODE_PATTERN)),
@@ -102621,7 +102625,8 @@ var couponCreateSchema = external_exports.strictObject({
   maxUses: optionalLimit,
   maxUsesPerCustomer: optionalLimit,
   startsAt: zonedInstant,
-  endsAt: zonedInstant
+  endsAt: zonedInstant,
+  ...couponScope
 }).refine((coupon) => discountFits(coupon.discountType, coupon.discountValue));
 var couponPatchSchema = external_exports.strictObject({
   discountType: external_exports.enum(DISCOUNT_TYPES).optional(),
@@ -102632,7 +102637,8 @@ var couponPatchSchema = external_exports.strictObject({
   maxUsesPerCustomer: optionalLimit.optional(),
   startsAt: zonedInstant.optional(),
   endsAt: zonedInstant.optional(),
-  isActive: external_exports.boolean().optional()
+  isActive: external_exports.boolean().optional(),
+  ...couponScope
 }).refine((patch) => Object.keys(patch).length > 0);
 function discountFits(type, value) {
   return type === "PERCENT" ? value >= 1 && value <= 90 : value >= 100 && value <= 1e7;
@@ -102650,7 +102656,12 @@ var couponSchema = external_exports.object({
   startsAt: external_exports.string(),
   endsAt: external_exports.string(),
   isActive: external_exports.boolean(),
-  createdAt: external_exports.string()
+  createdAt: external_exports.string(),
+  /** FC 113: the only product it covers, with its SKU to show; null when it is not by product. */
+  scopeProductId: external_exports.number().int().positive().nullable(),
+  scopeProductSku: external_exports.string().nullable(),
+  /** FC 113: the slug of the only discipline it covers; null when it is not by discipline. */
+  scopeDiscipline: external_exports.string().nullable()
 });
 var couponPageSchema = cursorPage(couponSchema);
 var couponQuerySchema = external_exports.strictObject({
@@ -102664,8 +102675,46 @@ var appliedCouponSchema = external_exports.object({
   refusal: external_exports.enum(COUPON_REFUSALS).nullable(),
   discountMxnCents: external_exports.number().int().nonnegative(),
   /** True when the discount was lowered so the items keep the minimum charge. */
-  clippedToFloor: external_exports.boolean()
+  clippedToFloor: external_exports.boolean(),
+  /**
+   * FC 113 T1.3: true when the refusal is because nothing in the cart is covered by the coupon.
+   * It is a flag and not one more refusal, so a client of the closed list never breaks (T0.1).
+   */
+  scopeMismatch: external_exports.boolean().optional()
 });
+function validateCouponScope(exclusive, targetActive) {
+  if (!exclusive) return "COUPON_SCOPE_CONFLICT";
+  return targetActive ? "COUPON_SCOPE_ACCEPTED" : "COUPON_SCOPE_TARGET_INVALID";
+}
+function decideScopedCouponAmount(covers2, minimumMet, discounts) {
+  if (!covers2 || !minimumMet) {
+    return { effect: "COUPON_MIN_SUBTOTAL_NOT_MET", scopeMismatch: !covers2 };
+  }
+  return {
+    effect: discounts ? "COUPON_DISCOUNT_APPLIED" : "COUPON_MIN_CHARGE_REJECT",
+    scopeMismatch: false
+  };
+}
+function allocateLineDiscounts(lines, discountMxnCents) {
+  const weights = lines.map((line) => line.eligible ? line.totalMxnCents : 0);
+  const base2 = weights.reduce((sum, weight) => sum + weight, 0);
+  if (base2 === 0 || discountMxnCents === 0) return lines.map(() => 0);
+  const shares = weights.map((weight, index) => {
+    const product2 = BigInt(weight) * BigInt(discountMxnCents);
+    return {
+      index,
+      cents: Number(product2 / BigInt(base2)),
+      rest: Number(product2 % BigInt(base2))
+    };
+  });
+  const left = discountMxnCents - shares.reduce((sum, share) => sum + share.cents, 0);
+  const rounded = new Set(
+    shares.toSorted((a, b) => b.rest - a.rest || a.index - b.index).slice(0, left).map((share) => share.index)
+  );
+  return shares.map(
+    (share) => share.cents + (rounded.has(share.index) ? 1 : 0)
+  );
+}
 
 // ../../lib/cart/cartTypes.ts
 var MAX_LINES = 50;
@@ -104800,6 +104849,7 @@ var en_default2 = {
       applied: "Coupon {code} applied (-{discount})",
       discountLine: "Discount ({code})",
       clippedNote: "Adjusted to keep the $10.00 MXN minimum charge.",
+      scopeMismatch: "Your backpack does not include the product or discipline of this coupon.",
       errors: {
         COUPON_NOT_FOUND: "That coupon code does not exist.",
         COUPON_INACTIVE: "That coupon is no longer active.",
@@ -107271,8 +107321,10 @@ var en_default2 = {
           "0": "Retired"
         },
         coupon: {
-          "1": "Active",
-          "0": "Retired"
+          COUPON_STATE_ACTIVE: "Active",
+          COUPON_STATE_SCHEDULED: "Scheduled",
+          COUPON_STATE_EXPIRED: "Expired",
+          COUPON_STATE_RETIRED: "Retired"
         }
       },
       searchPromotions: {
@@ -107321,6 +107373,20 @@ var en_default2 = {
       valueLabel: "Discount value",
       valueDescription: "Whole percentage (1\u201390) or MXN pesos, by type.",
       valueExample: "10",
+      scopeLabel: "Applies to",
+      scopeDescription: "The whole order, a single product or a discipline. The discount only touches what you choose.",
+      scopeExample: "One product (SKU)",
+      scopeOrder: "The whole order",
+      scopeProduct: "One product (SKU)",
+      scopeDiscipline: "One discipline",
+      scopeSkuLabel: "SKU of the coupon\u2019s product",
+      scopeSkuDescription: "Exact SKU code of the only discounted product.",
+      scopeSkuExample: "YEK-MOCH-01",
+      scopeDisciplineLabel: "Discipline of the coupon",
+      scopeDisciplineDescription: "Only the products of this discipline are discounted.",
+      scopeDisciplineExample: "Hiking",
+      scopeDisciplineChoose: "Choose a discipline",
+      scheduledState: "Scheduled (starts {date})",
       minSubtotalLabel: "Minimum item purchase (MXN)",
       minSubtotalDescription: "0 if no minimum is required.",
       minSubtotalExample: "500",
@@ -107339,6 +107405,8 @@ var en_default2 = {
         PROMO_OVERLAP_REJECT: "Another active offer for this product overlaps those dates.",
         INVALID_WINDOW: "The end must be later than the start.",
         COUPON_CODE_EXISTS: "A coupon with that code already exists.",
+        COUPON_SCOPE_CONFLICT: "A coupon covers a product or a discipline, not both.",
+        COUPON_SCOPE_TARGET_INVALID: "That product or discipline does not exist or is not active. Choose another one.",
         PRODUCT_NOT_FOUND: "No product has that SKU.",
         INVALID_CURSOR: "The pagination cursor is invalid. Returned to the first page.",
         NETWORK: "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
@@ -107351,6 +107419,7 @@ var en_default2 = {
       promoReactivated: "Done. The offer of {sku} is active again.",
       couponSaving: "Saving coupon {code}\u2026",
       couponSaved: "Done. Coupon {code} was saved.",
+      couponScheduled: "Done. Coupon {code} was saved, but it cannot be used yet: it starts on {date} (Mexico City time).",
       couponRetired: "Done. Coupon {code} was retired.",
       couponReactivated: "Done. Coupon {code} is active again.",
       toggling: "Saving the change\u2026"
@@ -107647,6 +107716,7 @@ var en_default2 = {
         ctaLabelEnLabel: "Button text (English, optional)",
         ctaLabelEnDescription: "Required when a link is set (up to 60 characters).",
         ctaLabelEnExample: "Browse catalog",
+        audienceExplained: "Only customers with an account who agreed to receive promotional emails count. If it shows 0, nobody in that group has agreed yet.",
         previewAudience: "Estimate audience",
         audienceResult: "Current eligible audience: {count} opted-in customers.",
         saveDraft: "Save draft",
@@ -108929,6 +108999,7 @@ var es_MX_default = {
       applied: "Cup\xF3n {code} aplicado (-{discount})",
       discountLine: "Descuento ({code})",
       clippedNote: "Ajustado para respetar el cobro m\xEDnimo de $10.00 MXN.",
+      scopeMismatch: "Tu mochila no incluye el producto o la disciplina de este cup\xF3n.",
       errors: {
         COUPON_NOT_FOUND: "Ese c\xF3digo de cup\xF3n no existe.",
         COUPON_INACTIVE: "Ese cup\xF3n ya no est\xE1 activo.",
@@ -111400,8 +111471,10 @@ var es_MX_default = {
           "0": "Retirada"
         },
         coupon: {
-          "1": "Activo",
-          "0": "Retirado"
+          COUPON_STATE_ACTIVE: "Activo",
+          COUPON_STATE_SCHEDULED: "Programado",
+          COUPON_STATE_EXPIRED: "Vencido",
+          COUPON_STATE_RETIRED: "Retirado"
         }
       },
       searchPromotions: {
@@ -111450,6 +111523,20 @@ var es_MX_default = {
       valueLabel: "Valor del descuento",
       valueDescription: "Porcentaje entero (1\u201390) o pesos MXN seg\xFAn el tipo.",
       valueExample: "10",
+      scopeLabel: "Aplica a",
+      scopeDescription: "Todo el pedido, un solo producto o una disciplina. El descuento solo toca lo que elijas.",
+      scopeExample: "Un producto (SKU)",
+      scopeOrder: "Todo el pedido",
+      scopeProduct: "Un producto (SKU)",
+      scopeDiscipline: "Una disciplina",
+      scopeSkuLabel: "SKU del producto del cup\xF3n",
+      scopeSkuDescription: "C\xF3digo SKU exacto del \xFAnico producto con descuento.",
+      scopeSkuExample: "YEK-MOCH-01",
+      scopeDisciplineLabel: "Disciplina del cup\xF3n",
+      scopeDisciplineDescription: "Solo los productos de esta disciplina tienen descuento.",
+      scopeDisciplineExample: "Senderismo",
+      scopeDisciplineChoose: "Elige una disciplina",
+      scheduledState: "Programado (empieza el {date})",
       minSubtotalLabel: "Compra m\xEDnima en art\xEDculos (MXN)",
       minSubtotalDescription: "0 si no requiere monto m\xEDnimo.",
       minSubtotalExample: "500",
@@ -111468,6 +111555,8 @@ var es_MX_default = {
         PROMO_OVERLAP_REJECT: "Ya hay otra oferta activa de este producto en esas fechas.",
         INVALID_WINDOW: "El fin de la vigencia debe ser posterior a su inicio.",
         COUPON_CODE_EXISTS: "Ya existe un cup\xF3n con ese c\xF3digo.",
+        COUPON_SCOPE_CONFLICT: "Un cup\xF3n aplica a un producto o a una disciplina, no a los dos.",
+        COUPON_SCOPE_TARGET_INVALID: "Ese producto o esa disciplina no existe o est\xE1 inactivo. Elige otro.",
         PRODUCT_NOT_FOUND: "No hay un producto con ese SKU.",
         INVALID_CURSOR: "El cursor de paginaci\xF3n no es v\xE1lido. Volvimos al inicio de la lista.",
         NETWORK: "No se pudo confirmar la conexi\xF3n. Reintenta sin cambiar los datos para evitar duplicados.",
@@ -111480,6 +111569,7 @@ var es_MX_default = {
       promoReactivated: "Listo. La oferta de {sku} volvi\xF3 a estar activa.",
       couponSaving: "Guardando el cup\xF3n {code}\u2026",
       couponSaved: "Listo. El cup\xF3n {code} qued\xF3 guardado.",
+      couponScheduled: "Listo. El cup\xF3n {code} qued\xF3 guardado, pero a\xFAn no se puede usar: empieza el {date} (hora de M\xE9xico).",
       couponRetired: "Listo. El cup\xF3n {code} qued\xF3 retirado.",
       couponReactivated: "Listo. El cup\xF3n {code} volvi\xF3 a estar activo.",
       toggling: "Guardando el cambio\u2026"
@@ -111776,6 +111866,7 @@ var es_MX_default = {
         ctaLabelEnLabel: "Texto del bot\xF3n (ingl\xE9s, opcional)",
         ctaLabelEnDescription: "Obligatorio si pusiste un enlace (hasta 60 caracteres).",
         ctaLabelEnExample: "Browse catalog",
+        audienceExplained: "Solo cuentan los clientes con cuenta que aceptaron recibir correos de promociones. Si sale 0, nadie de ese grupo los ha aceptado todav\xEDa.",
         previewAudience: "Calcular audiencia",
         audienceResult: "Audiencia elegible actual: {count} clientes con consentimiento.",
         saveDraft: "Guardar borrador",
@@ -112457,31 +112548,70 @@ function auditTrail(db) {
 }
 
 // src/services/pricing.ts
-function judgeCoupon(row5, itemsBeforeCoupon, customerUses) {
+function covers(row5, line) {
+  if (row5.scope_product_id !== null) {
+    return line.productId === Number(row5.scope_product_id);
+  }
+  return row5.scope_category_id === null || line.categoryId === Number(row5.scope_category_id);
+}
+var totalOf = (lines) => lines.reduce((sum, line) => sum + line.totalMxnCents, 0);
+function judgeCoupon(row5, lines, customerUses) {
   if (row5 === void 0) return { ok: false, refusal: "COUPON_NOT_FOUND" };
-  const refusal2 = eligibility(row5, itemsBeforeCoupon, customerUses);
-  if (refusal2 !== null) return { ok: false, refusal: refusal2 };
-  const raw = row5.discount_type === "PERCENT" ? Math.round(itemsBeforeCoupon * Number(row5.discount_value) / 100) : Number(row5.discount_value);
-  const ceiling = row5.max_discount_mxn_cents === null ? raw : Math.min(raw, Number(row5.max_discount_mxn_cents));
+  if (Number(row5.is_active) !== 1) {
+    return { ok: false, refusal: "COUPON_INACTIVE" };
+  }
+  if (Number(row5.in_window) !== 1) {
+    return { ok: false, refusal: "COUPON_EXPIRED_OR_NOT_STARTED" };
+  }
+  const covered = lines.filter((line) => covers(row5, line));
+  const eligible = totalOf(covered);
+  const ceiling = ceilingOf(row5, eligible);
   const discount = Math.min(
     ceiling,
-    Math.max(0, itemsBeforeCoupon - MIN_CHARGE_MXN_CENTS)
+    Math.max(0, totalOf(lines) - MIN_CHARGE_MXN_CENTS)
   );
-  if (discount === 0) return { ok: false, refusal: "COUPON_MIN_CHARGE_REJECT" };
+  const wholeOrder = row5.scope_product_id === null && row5.scope_category_id === null;
+  const { effect, scopeMismatch } = decideScopedCouponAmount(
+    wholeOrder || eligible > 0,
+    eligible >= Number(row5.min_subtotal_mxn_cents),
+    discount > 0
+  );
+  if (effect === "COUPON_MIN_SUBTOTAL_NOT_MET") {
+    return {
+      ok: false,
+      refusal: effect,
+      ...scopeMismatch && { scopeMismatch }
+    };
+  }
+  const spent = spentLimit(row5, customerUses);
+  if (spent !== null) return { ok: false, refusal: spent };
+  if (effect === "COUPON_MIN_CHARGE_REJECT") {
+    return { ok: false, refusal: effect };
+  }
   return {
     ok: true,
     couponId: Number(row5.id),
     code: row5.code,
     discountMxnCents: discount,
-    clippedToFloor: discount < ceiling
+    clippedToFloor: discount < ceiling,
+    lineDiscountsMxnCents: allocateLineDiscounts(
+      lines.map((line) => ({
+        totalMxnCents: line.totalMxnCents,
+        eligible: covers(row5, line)
+      })),
+      discount
+    )
   };
 }
-function eligibility(row5, itemsBeforeCoupon, customerUses) {
-  if (Number(row5.is_active) !== 1) return "COUPON_INACTIVE";
-  if (Number(row5.in_window) !== 1) return "COUPON_EXPIRED_OR_NOT_STARTED";
-  if (itemsBeforeCoupon < Number(row5.min_subtotal_mxn_cents)) {
-    return "COUPON_MIN_SUBTOTAL_NOT_MET";
-  }
+function ceilingOf(row5, eligible) {
+  const raw = row5.discount_type === "PERCENT" ? Math.round(eligible * Number(row5.discount_value) / 100) : Number(row5.discount_value);
+  return Math.min(
+    raw,
+    eligible,
+    row5.max_discount_mxn_cents === null ? raw : Number(row5.max_discount_mxn_cents)
+  );
+}
+function spentLimit(row5, customerUses) {
   if (row5.max_uses !== null && Number(row5.used_count) >= Number(row5.max_uses)) {
     return "COUPON_USAGE_LIMIT_REACHED";
   }
@@ -112492,14 +112622,14 @@ function eligibility(row5, itemsBeforeCoupon, customerUses) {
 }
 async function readCoupon(db, code2) {
   const [row5] = await db.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ?",
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window, scope_product_id, scope_category_id FROM coupons WHERE code = ?",
     [code2]
   );
   return row5;
 }
 async function lockCoupon(tx, code2, emailHmacHex) {
   const [row5] = await tx.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window FROM coupons WHERE code = ? FOR UPDATE",
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, is_active, (starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()) AS in_window, scope_product_id, scope_category_id FROM coupons WHERE code = ? FOR UPDATE",
     [code2]
   );
   if (row5 === void 0) return void 0;
@@ -112732,7 +112862,10 @@ function couponOf(row5) {
     startsAt: iso(row5.starts_at),
     endsAt: iso(row5.ends_at),
     isActive: Number(row5.is_active) === 1,
-    createdAt: iso(row5.created_at)
+    createdAt: iso(row5.created_at),
+    scopeProductId: orNull(row5.scope_product_id),
+    scopeProductSku: row5.scope_product_sku,
+    scopeDiscipline: row5.scope_discipline
   };
 }
 async function listCoupons(db, query) {
@@ -112749,7 +112882,7 @@ async function listCoupons(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
-    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
+    String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CASE WHEN is_active = 0 THEN 'COUPON_STATE_RETIRED' WHEN starts_at > UTC_TIMESTAMP() THEN 'COUPON_STATE_SCHEDULED' WHEN ends_at <= UTC_TIMESTAMP() THEN 'COUPON_STATE_EXPIRED' ELSE 'COUPON_STATE_ACTIVE' END IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
     [
       query.activeOnly ? 1 : 0,
       like,
@@ -112771,7 +112904,7 @@ async function listCoupons(db, query) {
 }
 async function readStoredCoupon(tx, id) {
   const [row5] = await tx.query(
-    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at FROM coupons WHERE id = ? FOR UPDATE",
+    "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE id = ? FOR UPDATE",
     [id]
   );
   return row5 === void 0 ? void 0 : couponOf(row5);
@@ -112788,20 +112921,54 @@ function termsOfCoupon(coupon) {
     usedCount: coupon.usedCount,
     startsAt: coupon.startsAt,
     endsAt: coupon.endsAt,
-    isActive: coupon.isActive
+    isActive: coupon.isActive,
+    scopeProductId: coupon.scopeProductId,
+    scopeProductSku: coupon.scopeProductSku,
+    scopeDiscipline: coupon.scopeDiscipline
   };
+}
+async function productActive(tx, id) {
+  const [product2] = await tx.query(
+    "SELECT is_active FROM products WHERE id = ? FOR UPDATE",
+    [id]
+  );
+  return Number(product2?.is_active) === 1;
+}
+async function disciplineActive(tx, slug3) {
+  const [category] = await tx.query(
+    "SELECT is_active FROM categories WHERE slug = ?",
+    [slug3]
+  );
+  return Number(category?.is_active) === 1;
+}
+async function refusedScope(scope, productIsActive, tx) {
+  const verdict = validateCouponScope(
+    scope.scopeProductId === null || scope.scopeDiscipline === null,
+    (scope.scopeProductId === null || productIsActive) && (scope.scopeDiscipline === null || await disciplineActive(tx, scope.scopeDiscipline))
+  );
+  return verdict === "COUPON_SCOPE_ACCEPTED" ? null : verdict;
 }
 async function createCoupon(tx, body, actor) {
   const startsAt = new Date(body.startsAt);
   const endsAt = new Date(body.endsAt);
   if (endsAt.getTime() <= startsAt.getTime()) return "INVALID_WINDOW";
+  const scope = {
+    scopeProductId: body.scopeProductId ?? null,
+    scopeDiscipline: body.scopeDiscipline ?? null
+  };
+  const refused3 = await refusedScope(
+    scope,
+    scope.scopeProductId !== null && await productActive(tx, scope.scopeProductId),
+    tx
+  );
+  if (refused3 !== null) return refused3;
   const [taken] = await tx.query(
     "SELECT id FROM coupons WHERE code = ? FOR UPDATE",
     [body.code]
   );
   if (taken !== void 0) return "COUPON_CODE_EXISTS";
   const inserted = await tx.query(
-    "INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO coupons (code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, starts_at, ends_at, created_by, scope_product_id, scope_category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT c.id FROM categories c WHERE c.slug = ?))",
     [
       body.code,
       body.discountType,
@@ -112812,7 +112979,9 @@ async function createCoupon(tx, body, actor) {
       body.maxUsesPerCustomer,
       startsAt,
       endsAt,
-      actor.userId
+      actor.userId,
+      scope.scopeProductId,
+      scope.scopeDiscipline
     ]
   );
   const id = inserted.insertId;
@@ -112829,6 +112998,7 @@ async function createCoupon(tx, body, actor) {
   return coupon;
 }
 async function patchCoupon(tx, id, patch, actor) {
+  const productIsActive = typeof patch.scopeProductId === "number" && await productActive(tx, patch.scopeProductId);
   const before = await readStoredCoupon(tx, id);
   if (before === void 0) return "COUPON_NOT_FOUND";
   const merged = { ...before, ...patch };
@@ -112838,8 +113008,12 @@ async function patchCoupon(tx, id, patch, actor) {
   if (!discountFits(merged.discountType, merged.discountValue) || merged.maxUses !== null && merged.maxUses < before.usedCount) {
     return "PRICING_VALIDATION_ERROR";
   }
+  if (merged.scopeProductId !== before.scopeProductId || merged.scopeDiscipline !== before.scopeDiscipline) {
+    const refused3 = await refusedScope(merged, productIsActive, tx);
+    if (refused3 !== null) return refused3;
+  }
   await tx.query(
-    "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
+    "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ?, scope_product_id = ?, scope_category_id = (SELECT c.id FROM categories c WHERE c.slug = ?) WHERE id = ?",
     [
       merged.discountType,
       merged.discountValue,
@@ -112850,6 +113024,8 @@ async function patchCoupon(tx, id, patch, actor) {
       new Date(merged.startsAt),
       new Date(merged.endsAt),
       merged.isActive ? 1 : 0,
+      merged.scopeProductId,
+      merged.scopeDiscipline,
       id
     ]
   );
@@ -112918,12 +113094,21 @@ function quoteLine(line, row5, lang) {
       purchasable
     },
     warning,
-    counted: purchasable ? { base: base2, tax, total } : void 0
+    counted: purchasable ? {
+      base: base2,
+      tax,
+      total,
+      line: {
+        productId: Number(row5.product_id),
+        categoryId: Number(row5.category_id),
+        totalMxnCents: total
+      }
+    } : void 0
   };
 }
-function withCoupon(items, coupon) {
+function withCoupon(items, lines, coupon) {
   if (coupon === void 0) return { items };
-  const judgment = judgeCoupon(coupon.row, items.total, null);
+  const judgment = judgeCoupon(coupon.row, lines, null);
   if (!judgment.ok) {
     return {
       items,
@@ -112931,7 +113116,8 @@ function withCoupon(items, coupon) {
         code: coupon.code,
         refusal: judgment.refusal,
         discountMxnCents: 0,
-        clippedToFloor: false
+        clippedToFloor: false,
+        ...judgment.scopeMismatch && { scopeMismatch: true }
       }
     };
   }
@@ -112950,6 +113136,7 @@ function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
   const bySku = new Map(rows.map((row5) => [row5.sku, row5]));
   const items = [];
   const warnings = [];
+  const bought = [];
   const summary2 = {
     subtotalMxnCents: 0,
     taxMxnCents: 0,
@@ -112969,6 +113156,7 @@ function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
       summary2.taxMxnCents += counted.tax;
       summary2.totalMxnCents += counted.total;
       summary2.totalItems += quoted.quantity;
+      bought.push(counted.line);
     }
   }
   const { items: net8, applied } = withCoupon(
@@ -112977,6 +113165,7 @@ function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
       tax: summary2.taxMxnCents,
       total: summary2.totalMxnCents
     },
+    bought,
     coupon
   );
   const totalMxnCents = net8.total + (shipping?.total ?? 0);
@@ -113011,7 +113200,7 @@ function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
 async function readProducts(db, lines) {
   if (lines.length === 0) return [];
   return db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
     [lines.map((line) => line.sku)]
   );
 }
@@ -114370,7 +114559,7 @@ async function price(deps, request2, lang) {
   }
   return quoted.quote;
 }
-async function lockedCoupon(tx, quote, emailHmacHex) {
+async function lockedCoupon(tx, quote, products, emailHmacHex) {
   const quoted = quote.summary.coupon;
   if (quoted === void 0) return null;
   const discount = quote.summary.discountMxnCents;
@@ -114381,14 +114570,26 @@ async function lockedCoupon(tx, quote, emailHmacHex) {
   );
   const judgment = judgeCoupon(
     locked.row,
-    quote.summary.itemsTotalMxnCents + discount,
+    quote.items.map((item) => {
+      const product2 = products.get(item.sku);
+      return {
+        productId: Number(product2.id),
+        categoryId: Number(product2.category_id),
+        totalMxnCents: item.lineTotalMxnCents
+      };
+    }),
     locked.customerUses
   );
   if (!judgment.ok) throw new CouponRefused(judgment.refusal);
   if (judgment.discountMxnCents !== discount) {
     throw new CouponRefused("PRICE_CHANGED");
   }
-  return { couponId: judgment.couponId, code: judgment.code, discount };
+  return {
+    couponId: judgment.couponId,
+    code: judgment.code,
+    discount,
+    lineDiscounts: judgment.lineDiscountsMxnCents
+  };
 }
 async function persist(deps, admitted, quote, order2) {
   const { request: request2, secrets } = admitted;
@@ -114398,14 +114599,17 @@ async function persist(deps, admitted, quote, order2) {
   const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
   try {
     return await deps.db.transaction(async (tx) => {
-      if (summary2.coupon !== void 0) {
-        await tx.query(
-          "SELECT id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
-          [request2.items.map((line) => line.sku)]
-        );
-      }
+      const locked = summary2.coupon === void 0 ? [] : await tx.query(
+        "SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
+        [request2.items.map((line) => line.sku)]
+      );
       const productIds = await reserveLines(tx, request2.items);
-      const coupon = await lockedCoupon(tx, quote, buyerHmac.toString("hex"));
+      const coupon = await lockedCoupon(
+        tx,
+        quote,
+        new Map(locked.map((product2) => [product2.sku, product2])),
+        buyerHmac.toString("hex")
+      );
       const inserted = await tx.query(
         "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
         [
@@ -114454,9 +114658,9 @@ async function persist(deps, admitted, quote, order2) {
         );
       }
       await tx.query(
-        "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents) VALUES ?",
+        "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents, discount_mxn_cents) VALUES ?",
         [
-          quote.items.map((item) => [
+          quote.items.map((item, index) => [
             id,
             productIds.get(item.sku),
             item.sku,
@@ -114464,7 +114668,8 @@ async function persist(deps, admitted, quote, order2) {
             item.unitPriceMxnCents,
             item.lineBaseMxnCents,
             item.lineTaxMxnCents,
-            item.lineTotalMxnCents
+            item.lineTotalMxnCents,
+            coupon?.lineDiscounts[index] ?? 0
           ])
         ]
       );
@@ -116415,13 +116620,14 @@ var ROUTE_CONTRACTS = [
   {
     method: "POST",
     path: "/v1/admin/pricing/coupons",
-    summary: "Create a discount coupon with a unique code (audited)",
+    summary: "Create a discount coupon with a unique code, for the whole order, one product or one discipline (audited)",
     permission: "pricing:write",
     request: { headers: mutationHeaders, body: couponCreateSchema },
     responses: {
       201: couponSchema,
       400: problemSchema,
       409: problemSchema,
+      ...UNPROCESSABLE,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -116439,6 +116645,7 @@ var ROUTE_CONTRACTS = [
       200: couponSchema,
       400: problemSchema,
       404: problemSchema,
+      ...UNPROCESSABLE,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -125934,20 +126141,31 @@ var RETURN_REFUSALS = {
 var REFUNDED_ORDER = 5;
 var SETTLED_BY_REFUND = /* @__PURE__ */ new Set([2, 6, 7, 8, 9]);
 var iso6 = (date5) => date5 === null ? null : new Date(date5).toISOString();
+function discountOf(line, lineDiscount) {
+  const sold = Number(line.sold_quantity);
+  const prior = Number(line.prior_quantity);
+  const upTo = (units) => Math.round(lineDiscount * units / sold);
+  return upTo(prior + Number(line.quantity)) - upTo(prior);
+}
 function suggestedNet(row5, lines) {
   const discount = Number(row5.discount_mxn_cents ?? 0);
   if (discount === 0 || lines.length === 0) return null;
+  let gross = 0;
+  let taken = 0;
+  let copied = true;
+  for (const line of lines) {
+    gross += Number(line.unit_price_mxn_cents) * Number(line.quantity);
+    if (line.item_discount_mxn_cents === null) copied = false;
+    else taken += discountOf(line, Number(line.item_discount_mxn_cents));
+  }
+  if (copied) return gross - taken;
   const paid = Number(row5.items_total_mxn_cents);
-  const gross = lines.reduce(
-    (sum, line) => sum + Number(line.unit_price_mxn_cents) * Number(line.quantity),
-    0
-  );
   return Math.round(gross * paid / (paid + discount));
 }
 async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
-    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
+    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
     [rows.map((row5) => row5.id)]
   );
   return rows.map((row5) => {
@@ -128465,6 +128683,8 @@ var REFUSALS11 = {
   PROMO_PRICE_NOT_LOWER: [400, "Offer not below the regular price"],
   PROMO_OVERLAP_REJECT: [409, "Overlapping offer"],
   COUPON_CODE_EXISTS: [409, "Coupon code already exists"],
+  COUPON_SCOPE_CONFLICT: [400, "Coupon scope names two things"],
+  COUPON_SCOPE_TARGET_INVALID: [422, "Coupon scope is not active"],
   PRICING_VALIDATION_ERROR: [400, "Invalid request"]
 };
 var UNDELETABLE_PATHS2 = [
@@ -148561,7 +148781,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "77c3e849a654d1dd8a2e7b9436050aae93e52ddc" : void 0;
+var sha = true ? "5107360adab85f56ad351151e900818cc61f4faa" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
