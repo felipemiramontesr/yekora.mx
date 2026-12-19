@@ -3,6 +3,7 @@ import {
   readShippingAdmin,
   saveShippingConfig,
   saveShippingRules,
+  saveShippingWeightRules,
 } from './shippingAdminClient';
 
 const VIEW = {
@@ -88,7 +89,54 @@ describe('shipping console client (FC 061 F1)', () => {
     });
   });
 
+  it('saves the weight brackets with a PUT to /weight-rules under a fresh key, and reads them back (FC 110)', async () => {
+    const rules = [
+      { minWeightGrams: 0, maxWeightGrams: 2000, rateMxnCents: 22800 },
+      { minWeightGrams: 2000, maxWeightGrams: null, rateMxnCents: 29400 },
+    ];
+    const fetchImpl = answering(200, { ...VIEW, weightRules: rules });
+    await expect(
+      saveShippingWeightRules({ rules }, fetchImpl)
+    ).resolves.toMatchObject({ ok: true, data: { weightRules: rules } });
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/shipping/weight-rules'
+    );
+    const init = fetchImpl.mock.calls[0][1] as RequestInit;
+    expect(init).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify({ rules }),
+    });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toMatch(
+      /^[0-9a-f-]{36}$/
+    );
+  });
+
   it.each([
+    [
+      409,
+      { detail: 'SHIPPING_STRATEGY_UNSUPPORTED' },
+      'SHIPPING_STRATEGY_UNSUPPORTED',
+    ],
+    [
+      400,
+      { detail: 'WEIGHT_BRACKETS_COUNT_REJECT' },
+      'WEIGHT_BRACKETS_COUNT_REJECT',
+    ],
+    [
+      400,
+      { detail: 'WEIGHT_BRACKET_RANGE_REJECT' },
+      'WEIGHT_BRACKET_RANGE_REJECT',
+    ],
+    [
+      400,
+      { detail: 'WEIGHT_BRACKETS_START_REJECT' },
+      'WEIGHT_BRACKETS_START_REJECT',
+    ],
+    [
+      400,
+      { detail: 'WEIGHT_BRACKETS_CONTIGUITY_REJECT' },
+      'WEIGHT_BRACKETS_CONTIGUITY_REJECT',
+    ],
     [403, { detail: 'PERMISSION_DENIED' }, 'PERMISSION_DENIED'],
     [403, { detail: 'SECOND_FACTOR_REQUIRED' }, 'SECOND_FACTOR_REQUIRED'],
     [
@@ -135,7 +183,8 @@ describe('shipping console client (FC 061 F1)', () => {
       freeShippingThresholdMxnCents: null,
     });
     await saveShippingRules({ rules: [] });
-    expect(spy).toHaveBeenCalledTimes(3);
+    await saveShippingWeightRules({ rules: [] });
+    expect(spy).toHaveBeenCalledTimes(4);
     spy.mockRestore();
   });
 });

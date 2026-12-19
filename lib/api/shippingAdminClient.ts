@@ -15,6 +15,7 @@ import {
   type ShippingConfigRequest,
   type ShippingRulesRequest,
   shippingAdminViewSchema,
+  type ShippingWeightRulesRequest,
 } from '@/lib/account/shippingAdminTypes';
 import { sessionRequest, type TransportFailure } from './http';
 
@@ -24,7 +25,12 @@ const TIMEOUT_MS = 25_000;
 /** Refusals the console explains by name. */
 const CODES = [
   'SHIPPING_STRATEGY_UNAVAILABLE',
+  'SHIPPING_STRATEGY_UNSUPPORTED',
   'SHIPPING_ZONE_UNKNOWN',
+  'WEIGHT_BRACKETS_COUNT_REJECT',
+  'WEIGHT_BRACKET_RANGE_REJECT',
+  'WEIGHT_BRACKETS_START_REJECT',
+  'WEIGHT_BRACKETS_CONTIGUITY_REJECT',
   'PERMISSION_DENIED',
   'SECOND_FACTOR_REQUIRED',
   'INVALID_REQUEST',
@@ -100,4 +106,18 @@ export function saveShippingRules(
   fetchImpl: typeof fetch = fetch
 ) {
   return request('/v1/admin/shipping/rules', 'PUT', input, fetchImpl);
+}
+
+/**
+ * Replaces the brackets of chargeable weight, the same for all of Mexico (FC 110).
+ *
+ * @param input - The brackets, from 0 g and contiguous.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The view after the change, or why it was refused.
+ */
+export function saveShippingWeightRules(
+  input: ShippingWeightRulesRequest,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request('/v1/admin/shipping/weight-rules', 'PUT', input, fetchImpl);
 }

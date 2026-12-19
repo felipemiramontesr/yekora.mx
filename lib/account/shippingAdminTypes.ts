@@ -25,7 +25,7 @@ export const ADMINISTRABLE_STRATEGY_IDS = [
 ] as const;
 
 /** The most brackets a weight table may hold (FC 110 T1.1 N). */
-const MAX_WEIGHT_BRACKETS = 20;
+export const MAX_WEIGHT_BRACKETS = 20;
 
 /** The highest bound of a bracket: 1 000 kg, a typing guard. */
 const MAX_WEIGHT_GRAMS = 1_000_000;
@@ -70,7 +70,7 @@ export const shippingRulesRequestSchema = z.strictObject({
 });
 
 /** One bracket of chargeable weight: `[min, max)` grams, `max` null for «and up». */
-const weightRuleSchema = z.strictObject({
+export const weightRuleSchema = z.strictObject({
   minWeightGrams: z.number().int().min(0).max(MAX_WEIGHT_GRAMS),
   maxWeightGrams: z.number().int().min(1).max(MAX_WEIGHT_GRAMS).nullable(),
   rateMxnCents: cents,

@@ -10,6 +10,7 @@ import {
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { numberFormat } from '@/lib/i18n/intlCache';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { DataTable, useServerSearch } from '../../ui/DataTable';
@@ -19,10 +20,44 @@ import { ProductForm } from './ProductForm';
 import { WithThumb } from '../../catalog/ProductThumb';
 import { Button } from '../../ui/Button';
 
+/** Grams in a kilogram, and millimetres in a centimetre. */
+const GRAMS_PER_KG = 1000;
+const MM_PER_CM = 10;
+
+/**
+ * The weight and size of a product as the list shows them (FC 110 B2): the weight in g below a
+ * kilogram and in kg from one up, the size in cm. Nothing is rounded away: a gram is the third
+ * decimal of a kilogram and a millimetre the first of a centimetre.
+ *
+ * @param product - The product, with its weight in g and its size in mm.
+ * @param template - `account.catalog.products.physicalValue`.
+ * @param locale - Language of the page, for the decimal mark.
+ * @returns E.g. `1.25 kg · 50 × 30 × 20.5 cm`.
+ */
+function physicalOf(
+  product: AdminProduct,
+  template: string,
+  locale: Locale
+): string {
+  const number = numberFormat(locale, { maximumFractionDigits: 3 });
+  const cm = (mm: number) => number.format(mm / MM_PER_CM);
+  const weight =
+    product.weightGrams < GRAMS_PER_KG
+      ? `${number.format(product.weightGrams)} g`
+      : `${number.format(product.weightGrams / GRAMS_PER_KG)} kg`;
+  return fill(template, {
+    weight,
+    length: cm(product.lengthMm),
+    width: cm(product.widthMm),
+    height: cm(product.heightMm),
+  });
+}
+
 /**
  * Products of the catalog (FC 029 F2b2, F3): every product, active or retired, page by page; a
  * form to create one; per product, editing it and retiring or reactivating it. Nothing is
- * deleted: retiring is `isActive: false` (T2.3c). The gallery is arranged in the media section.
+ * deleted: retiring is `isActive: false` (T2.3c). Each row shows the weight and size the shipping
+ * quote reads (FC 110 B2). The gallery is arranged in the media section.
  * Each change says what it saves while it runs and names the product once the API answered
  * (FC 100 F2).
  *
@@ -154,6 +189,7 @@ export function ProductsPanel({
             t.name,
             { label: t.price, align: 'end' },
             { label: t.stock, align: 'end' },
+            t.physical,
             t.status,
             t.actions,
           ]}
@@ -172,6 +208,7 @@ export function ProductsPanel({
                 {product.reservedStock > 0 &&
                   ` · ${fill(t.reserved, { n: String(product.reservedStock) })}`}
               </>,
+              physicalOf(product, t.physicalValue, locale),
               <>
                 {product.isActive ? t.active : t.retired}
                 {product.isTest && ` · ${t.test}`}

@@ -8,11 +8,13 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages, type Locale } from '@/app/i18n';
+import { fill } from '@/lib/catalog/format';
 import type { ShippingAdminView } from '@/lib/account/shippingAdminTypes';
 import {
   readShippingAdmin,
   saveShippingConfig,
   saveShippingRules,
+  saveShippingWeightRules,
 } from '@/lib/api/shippingAdminClient';
 import { ShippingAdminConsole } from './ShippingAdminConsole';
 
@@ -20,12 +22,14 @@ vi.mock('@/lib/api/shippingAdminClient', () => ({
   readShippingAdmin: vi.fn(),
   saveShippingConfig: vi.fn(),
   saveShippingRules: vi.fn(),
+  saveShippingWeightRules: vi.fn(),
 }));
 
 const api = {
   read: vi.mocked(readShippingAdmin),
   config: vi.mocked(saveShippingConfig),
   rules: vi.mocked(saveShippingRules),
+  weight: vi.mocked(saveShippingWeightRules),
 };
 
 const t = getMessages('es-MX').account.shipping;
@@ -252,7 +256,8 @@ describe('shipping console (FC 061 F1)', () => {
     api.rules.mockReturnValue(pending.promise);
     fireEvent.click(screen.getByRole('button', { name: t.saveRates }));
     await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: t.saving })).toHaveLength(2)
+      // The strategy, free shipping, the rates by state and the weight brackets.
+      expect(screen.getAllByRole('button', { name: t.saving })).toHaveLength(4)
     );
     expect(
       screen.getByText('Guardando las tarifas de 2 estados…')
@@ -288,5 +293,231 @@ describe('shipping console (FC 061 F1)', () => {
     pending.resolve(ok(view()));
     await Promise.resolve();
     expect(screen.queryByText(t.ratesTitle)).toBeNull();
+  });
+});
+
+describe('the rate by weight in the console (FC 110 F1)', () => {
+  /** The catalog with CHARGEABLE_WEIGHT administrable, and the brackets saved. */
+  const weighted = (
+    weightRules: ShippingAdminView['weightRules'] = [],
+    config: Partial<ShippingAdminView['config']> = {}
+  ): ShippingAdminView => {
+    const data = view(config);
+    data.strategies = [
+      ...data.strategies,
+      {
+        id: 4,
+        code: 'CHARGEABLE_WEIGHT',
+        nameEs: 'Peso cobrable',
+        nameEn: 'Chargeable weight',
+        administrable: true,
+      },
+    ];
+    data.weightRules = weightRules;
+    return data;
+  };
+  const DHL = [
+    { minWeightGrams: 0, maxWeightGrams: 2000, rateMxnCents: 22800 },
+    { minWeightGrams: 2000, maxWeightGrams: 5000, rateMxnCents: 29400 },
+  ];
+  const cell = (label: string, n: number) =>
+    screen.getByLabelText(fill(label, { n })) as HTMLInputElement;
+  const type = (label: string, n: number, value: string) =>
+    fireEvent.change(cell(label, n), { target: { value } });
+  const saveWeight = () =>
+    fireEvent.click(screen.getByRole('button', { name: t.saveWeight }));
+  const choose = (strategyId: number) => {
+    fireEvent.change(screen.getByLabelText(t.strategyLabel), {
+      target: { value: String(strategyId) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: t.saveStrategy }));
+  };
+
+  it('offers only the strategies it administers, and shows the saved brackets in grams and pesos', async () => {
+    await open(
+      'es-MX',
+      weighted([...DHL.slice(0, 1), { ...DHL[1], maxWeightGrams: null }])
+    );
+    const select = screen.getByLabelText(t.strategyLabel) as HTMLSelectElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'Tarifa por estado',
+      'Peso cobrable',
+    ]);
+    expect(cell(t.weightFromFor, 1).value).toBe('0');
+    expect(cell(t.weightToFor, 1).value).toBe('2000');
+    expect(cell(t.weightRateFor, 1).value).toBe('228.00');
+    expect(cell(t.weightToFor, 2).value).toBe('');
+    expect(cell(t.weightRateFor, 2).value).toBe('294.00');
+  });
+
+  it('says a strategy needs its rates first (T1.2 H), and sends nothing', async () => {
+    await open('es-MX', weighted());
+    choose(4);
+    expect(
+      await screen.findByText(
+        'Antes de usar «Peso cobrable», guarda sus tarifas más abajo.'
+      )
+    ).toBeTruthy();
+    expect(api.config).not.toHaveBeenCalled();
+  });
+
+  it('takes a view without brackets as none (an API before FC 110)', async () => {
+    const data = weighted();
+    delete data.weightRules;
+    await open('es-MX', data);
+    choose(4);
+    expect(
+      await screen.findByText(
+        'Antes de usar «Peso cobrable», guarda sus tarifas más abajo.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('says the same of the rate by state when it has no rates', async () => {
+    const data = weighted(DHL, { strategyId: 4 });
+    data.rules = [];
+    await open('es-MX', data);
+    choose(2);
+    expect(
+      await screen.findByText(
+        'Antes de usar «Tarifa por estado», guarda sus tarifas más abajo.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('switches to the rate by weight keeping free shipping as it is saved', async () => {
+    const data = weighted(DHL, {
+      isFreeShippingActive: true,
+      freeShippingThresholdMxnCents: 150000,
+    });
+    await open('es-MX', data);
+    api.config.mockResolvedValue(
+      ok({ ...data, config: { ...data.config, strategyId: 4 } })
+    );
+    choose(4);
+    expect(
+      await screen.findByText(
+        'Listo. El envío ahora se cobra con «Peso cobrable».'
+      )
+    ).toBeTruthy();
+    expect(api.config).toHaveBeenCalledWith({
+      strategyId: 4,
+      isFreeShippingActive: true,
+      freeShippingThresholdMxnCents: 150000,
+    });
+    expect(screen.getByText('Estrategia activa: Peso cobrable.')).toBeTruthy();
+  });
+
+  it('refuses a saved free shipping that no longer holds (T1.2 A) before sending', async () => {
+    await open(
+      'es-MX',
+      weighted(DHL, {
+        isFreeShippingActive: true,
+        freeShippingThresholdMxnCents: null,
+      })
+    );
+    choose(4);
+    expect(await screen.findByText(t.errors.INVALID_REQUEST)).toBeTruthy();
+    expect(api.config).not.toHaveBeenCalled();
+  });
+
+  it('captures the DHL table from nothing: each new row starts where the last one ends', async () => {
+    await open('es-MX', weighted());
+    expect(screen.getByText(t.weightEmpty)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t.addBracket }));
+    expect(cell(t.weightFromFor, 1).value).toBe('0');
+    type(t.weightToFor, 1, '2000');
+    type(t.weightRateFor, 1, '228');
+    fireEvent.click(screen.getByRole('button', { name: t.addBracket }));
+    expect(cell(t.weightFromFor, 2).value).toBe('2000');
+    type(t.weightToFor, 2, ' 5000 ');
+    type(t.weightRateFor, 2, '294');
+    api.weight.mockResolvedValue(ok(weighted(DHL)));
+    saveWeight();
+    expect(
+      await screen.findByText('Listo. Quedaron guardados 2 tramos de peso.')
+    ).toBeTruthy();
+    expect(api.weight).toHaveBeenCalledWith({ rules: DHL });
+  });
+
+  it.each([
+    ['a weight that is not whole grams', 'to', '2000.5', t.invalidWeight],
+    ['a rate that is not an amount', 'rate', 'gratis', t.invalidWeight],
+    ['a bound above 1 000 kg', 'to', '1000001', t.invalidWeight],
+    [
+      'an empty «To» before the last bracket',
+      'to',
+      '',
+      t.errors.WEIGHT_BRACKET_RANGE_REJECT,
+    ],
+    ['a gap', 'to', '1500', t.errors.WEIGHT_BRACKETS_CONTIGUITY_REJECT],
+  ])(
+    'refuses %s in the first bracket before sending (T1.1)',
+    async (_name, field, value, message) => {
+      await open('es-MX', weighted(DHL));
+      const label = { to: t.weightToFor, rate: t.weightRateFor }[
+        field
+      ] as string;
+      type(label, 1, value);
+      saveWeight();
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(api.weight).not.toHaveBeenCalled();
+    }
+  );
+
+  it('refuses a table that does not start at 0 g', async () => {
+    await open('es-MX', weighted(DHL));
+    type(t.weightFromFor, 1, '100');
+    saveWeight();
+    expect(
+      await screen.findByText(t.errors.WEIGHT_BRACKETS_START_REJECT)
+    ).toBeTruthy();
+  });
+
+  it('removes a bracket, and refuses to save none', async () => {
+    await open('es-MX', weighted(DHL.slice(0, 1)));
+    fireEvent.click(
+      screen.getByRole('button', { name: fill(t.removeBracket, { n: 1 }) })
+    );
+    expect(screen.getByText(t.weightEmpty)).toBeTruthy();
+    saveWeight();
+    expect(
+      await screen.findByText(t.errors.WEIGHT_BRACKETS_COUNT_REJECT)
+    ).toBeTruthy();
+  });
+
+  it('stops adding at 20 brackets', async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => ({
+      minWeightGrams: i * 100,
+      maxWeightGrams: (i + 1) * 100,
+      rateMxnCents: 100,
+    }));
+    await open('es-MX', weighted(twenty));
+    expect(
+      (screen.getByRole('button', { name: t.addBracket }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+  });
+
+  it('names the refusal of the API, and shows brackets when the view has none to read', async () => {
+    const data = weighted(DHL);
+    await open('es-MX', data);
+    api.weight.mockResolvedValue(no('WEIGHT_BRACKETS_CONTIGUITY_REJECT'));
+    saveWeight();
+    expect(
+      await screen.findByText(t.errors.WEIGHT_BRACKETS_CONTIGUITY_REJECT)
+    ).toBeTruthy();
+    cleanup();
+    const old = view();
+    delete old.weightRules;
+    await open('es-MX', old);
+    expect(screen.getByText(t.weightEmpty)).toBeTruthy();
+  });
+
+  it('speaks English', async () => {
+    await open('en', weighted(DHL));
+    const en = getMessages('en').account.shipping;
+    expect(screen.getByRole('heading', { name: en.weightTitle })).toBeTruthy();
+    expect(screen.getByLabelText('Rate of bracket 2')).toBeTruthy();
   });
 });

@@ -791,6 +791,23 @@ describe('products (FC 029 F3c)', () => {
     expect(within(rows[2]).getByText(`${p.retired} · ${p.test}`)).toBeTruthy();
   });
 
+  it('shows the weight in g or kg and the size in cm, exactly as saved (FC 110 T2.3)', async () => {
+    const heavy = {
+      ...OLD_TEST,
+      weightGrams: 1250,
+      lengthMm: 505,
+      widthMm: 300,
+      heightMm: 205,
+    };
+    await openProducts(TRAIL, heavy);
+    const rows = await screen.findAllByRole('row');
+    expect(within(rows[0]).getByText(p.physical)).toBeTruthy();
+    expect(within(rows[1]).getByText('800 g · 30 × 20 × 12 cm')).toBeTruthy();
+    expect(
+      within(rows[2]).getByText('1.25 kg · 50.5 × 30 × 20.5 cm')
+    ).toBeTruthy();
+  });
+
   it('says so when there are no products, or when the list fails', async () => {
     await openProducts();
     expect(screen.getByText(p.empty)).toBeTruthy();

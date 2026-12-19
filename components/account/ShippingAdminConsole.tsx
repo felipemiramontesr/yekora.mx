@@ -1,17 +1,32 @@
 'use client';
 
-import { Save } from 'lucide-react';
-import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
+import { Plus, Save, Trash2 } from 'lucide-react';
+import {
+  type SubmitEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
+  CHARGEABLE_WEIGHT_STRATEGY_ID,
+  decideStrategyActivation,
+  isFreeShippingValid,
   MAX_CENTS,
+  MAX_WEIGHT_BRACKETS,
   type ShippingAdminView,
+  type ShippingWeightRulesRequest,
+  validateWeightBrackets,
+  weightRuleSchema,
 } from '@/lib/account/shippingAdminTypes';
 import {
   readShippingAdmin,
   type ShippingAdminFailure,
   saveShippingConfig,
   saveShippingRules,
+  saveShippingWeightRules,
 } from '@/lib/api/shippingAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
@@ -53,6 +68,51 @@ function centsOf(text: string): number | null {
   return cents <= MAX_CENTS ? cents : null;
 }
 
+/** Whole grams as typed. */
+const GRAMS = /^\d+$/;
+
+/** One bracket of chargeable weight, as the API takes it. */
+type WeightRule = ShippingWeightRulesRequest['rules'][number];
+
+/** One bracket as it is typed: grams and pesos, with a key that outlives its place. */
+interface BracketDraft {
+  key: number;
+  from: string;
+  to: string;
+  rate: string;
+}
+
+/**
+ * The bracket a typed row means.
+ *
+ * @param draft - The row as typed; an empty «To» is an open bracket.
+ * @returns The bracket, or null when a value is not whole grams or an amount within the guards.
+ */
+function ruleOf(draft: BracketDraft): WeightRule | null {
+  const to = draft.to.trim();
+  const from = draft.from.trim();
+  const cents = centsOf(draft.rate);
+  if (!GRAMS.test(from) || (to !== '' && !GRAMS.test(to)) || cents === null) {
+    return null;
+  }
+  const parsed = weightRuleSchema.safeParse({
+    minWeightGrams: Number(from),
+    maxWeightGrams: to === '' ? null : Number(to),
+    rateMxnCents: cents,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+/** What a run of a write needs from the console. */
+type Run = (
+  write: () => ReturnType<typeof saveShippingConfig>,
+  saving: string,
+  saved: (next: ShippingAdminView) => string
+) => void;
+
+/** Says an error before anything is sent. */
+type Say = (text: string) => void;
+
 /** The drafts a view starts from: the typed rate of each state. */
 function draftsOf(view: ShippingAdminView): Record<number, string> {
   return Object.fromEntries(
@@ -61,10 +121,261 @@ function draftsOf(view: ShippingAdminView): Record<number, string> {
 }
 
 /**
+ * The strategy the store charges with (FC 110 F1): one of those the console administers. Before
+ * sending, T1.2 is asked with what the console already knows, so a strategy without rates says
+ * so at once instead of waiting for the API's 409.
+ *
+ * @param texts - `account.shipping` texts.
+ * @param view - The saved view.
+ * @param locale - Language of the page, for the names of the strategies.
+ * @param busy - Whether a write runs.
+ * @param run - Runs a write.
+ * @param say - Says an error.
+ */
+function StrategyForm({
+  texts,
+  view,
+  locale,
+  busy,
+  run,
+  say,
+}: Readonly<{
+  texts: ShippingAdminTexts;
+  view: ShippingAdminView;
+  locale: Locale;
+  busy: boolean;
+  run: Run;
+  say: Say;
+}>) {
+  const id = useId();
+  const [chosen, setChosen] = useState(view.config.strategyId);
+  const nameOf = (strategyId: number) => {
+    const entry = view.strategies.find((item) => item.id === strategyId);
+    return (locale === 'en' ? entry?.nameEn : entry?.nameEs) ?? '';
+  };
+
+  function save(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = nameOf(chosen);
+    const body = { ...view.config, strategyId: chosen };
+    const hasRules =
+      chosen === CHARGEABLE_WEIGHT_STRATEGY_ID
+        ? (view.weightRules ?? []).length > 0
+        : view.rules.length > 0;
+    const decision = decideStrategyActivation(
+      true,
+      isFreeShippingValid(body),
+      hasRules
+    );
+    if (decision === 'SHIPPING_STRATEGY_UNAVAILABLE') {
+      say(fill(texts.strategyNeedsRules, { name }));
+      return;
+    }
+    if (decision !== 'SHIPPING_CONFIG_ACCEPTED') {
+      say(texts.errors[decision]);
+      return;
+    }
+    run(
+      () =>
+        saveShippingConfig({
+          strategyId: body.strategyId,
+          isFreeShippingActive: body.isFreeShippingActive,
+          freeShippingThresholdMxnCents: body.freeShippingThresholdMxnCents,
+        }),
+      fill(texts.savingStrategy, { name }),
+      () => fill(texts.savedStrategy, { name })
+    );
+  }
+
+  return (
+    <form
+      onSubmit={save}
+      className="flex max-w-2xl flex-col gap-3"
+      aria-label={texts.strategyTitle}
+    >
+      <h2 className="text-lg font-semibold">{texts.strategyTitle}</h2>
+      <p>
+        {fill(texts.strategyActive, { name: nameOf(view.config.strategyId) })}
+      </p>
+      <p className="text-sm text-petroleo/80">{texts.strategyNote}</p>
+      <label htmlFor={id} className="font-semibold">
+        {texts.strategyLabel}
+      </label>
+      <select
+        id={id}
+        value={chosen}
+        onChange={(event) => setChosen(Number(event.target.value))}
+        className={`${FIELD} self-start`}
+      >
+        {view.strategies
+          .filter((entry) => entry.administrable)
+          .map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {nameOf(entry.id)}
+            </option>
+          ))}
+      </select>
+      <Button
+        icon={Save}
+        type="submit"
+        disabled={busy}
+        variant="primary"
+        className="self-start"
+      >
+        {busy ? texts.saving : texts.saveStrategy}
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * The brackets of chargeable weight, the same for all of Mexico (FC 110 F1): rows of «From»,
+ * «To» and rate that can be added and removed, judged by T1.1 before they are sent and saved as a
+ * whole. A new row starts where the last one ends.
+ *
+ * @param texts - `account.shipping` texts.
+ * @param view - The saved view.
+ * @param busy - Whether a write runs.
+ * @param run - Runs a write.
+ * @param say - Says an error.
+ */
+function WeightBracketsForm({
+  texts,
+  view,
+  busy,
+  run,
+  say,
+}: Readonly<{
+  texts: ShippingAdminTexts;
+  view: ShippingAdminView;
+  busy: boolean;
+  run: Run;
+  say: Say;
+}>) {
+  const next = useRef(0);
+  const keyed = (draft: Omit<BracketDraft, 'key'>): BracketDraft => {
+    next.current += 1;
+    return { ...draft, key: next.current };
+  };
+  const [drafts, setDrafts] = useState<BracketDraft[]>(() =>
+    (view.weightRules ?? []).map((rule) =>
+      keyed({
+        from: String(rule.minWeightGrams),
+        to: rule.maxWeightGrams === null ? '' : String(rule.maxWeightGrams),
+        rate: pesosOf(rule.rateMxnCents),
+      })
+    )
+  );
+
+  const change = (key: number, field: 'from' | 'to' | 'rate', value: string) =>
+    setDrafts((current) =>
+      current.map((draft) =>
+        draft.key === key ? { ...draft, [field]: value } : draft
+      )
+    );
+
+  function add() {
+    setDrafts((current) => [
+      ...current,
+      keyed({ from: current.at(-1)?.to ?? '0', to: '', rate: '' }),
+    ]);
+  }
+
+  function save(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const rules = drafts.map(ruleOf);
+    if (rules.includes(null)) {
+      say(texts.invalidWeight);
+      return;
+    }
+    const typed = rules as WeightRule[];
+    const verdict = validateWeightBrackets(typed);
+    if (verdict !== 'WEIGHT_BRACKETS_ACCEPTED') {
+      say(texts.errors[verdict]);
+      return;
+    }
+    const count = { count: typed.length };
+    run(
+      () => saveShippingWeightRules({ rules: typed }),
+      fill(texts.savingWeight, count),
+      () => fill(texts.savedWeight, count)
+    );
+  }
+
+  return (
+    <form
+      onSubmit={save}
+      className="flex flex-col gap-3"
+      aria-label={texts.weightTitle}
+    >
+      <h2 className="text-lg font-semibold">{texts.weightTitle}</h2>
+      <p className="max-w-2xl text-sm">{texts.weightIntro}</p>
+      <DataTable
+        caption={texts.weightCaption}
+        columns={[
+          texts.weightFrom,
+          texts.weightTo,
+          texts.weightRate,
+          { label: texts.weightActions },
+        ]}
+        empty={texts.weightEmpty}
+        rows={drafts.map((draft, index) => {
+          const n = { n: index + 1 };
+          const input = (field: 'from' | 'to' | 'rate', label: string) => (
+            <input
+              key={field}
+              inputMode={field === 'rate' ? 'decimal' : 'numeric'}
+              autoComplete="off"
+              aria-label={fill(label, n)}
+              value={draft[field]}
+              onChange={(event) => change(draft.key, field, event.target.value)}
+              className={`${FIELD} w-32`}
+            />
+          );
+          return {
+            key: draft.key,
+            cells: [
+              input('from', texts.weightFromFor),
+              input('to', texts.weightToFor),
+              input('rate', texts.weightRateFor),
+              <Button
+                key="remove"
+                icon={Trash2}
+                variant="ghost"
+                onClick={() =>
+                  setDrafts((current) =>
+                    current.filter((item) => item.key !== draft.key)
+                  )
+                }
+              >
+                {fill(texts.removeBracket, n)}
+              </Button>,
+            ],
+          };
+        })}
+      />
+      <div className="flex flex-wrap gap-3">
+        <Button
+          icon={Plus}
+          onClick={add}
+          disabled={drafts.length >= MAX_WEIGHT_BRACKETS}
+        >
+          {texts.addBracket}
+        </Button>
+        <Button icon={Save} type="submit" disabled={busy} variant="primary">
+          {busy ? texts.saving : texts.saveWeight}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
  * The shipping console of `{area}envios/` (FC 061 F1): shown only to an account with
  * `shipping:manage`, and only as a convenience, since the API refuses everyone else. It shows the
- * active strategy, lets the administrator switch free shipping on or off with its threshold, and
- * edit the rate of each of the 32 states. Amounts are typed in pesos and travel as whole cents.
+ * active strategy and lets the administrator choose it between the rate by state and the rate by
+ * weight (FC 110), switch free shipping on or off with its threshold, edit the rate of each of the
+ * 32 states, and the brackets of chargeable weight. Amounts are typed in pesos and travel as whole cents.
  * While a write runs the console says what it saves; once the API answered, it says what the
  * saved view now holds: the threshold of free shipping, or how many rates (FC 100 F1).
  *
@@ -81,11 +392,14 @@ export function ShippingAdminConsole({
   const [rates, setRates] = useState<Record<number, string>>({});
   const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  /** Grows with each view shown, so the forms with drafts of their own start again from it. */
+  const [generation, setGeneration] = useState(0);
   const search = useLocalSearch(texts.search);
 
   /** Shows a view: its drafts replace what was typed. */
   const show = useCallback((next: ShippingAdminView) => {
     setView(next);
+    setGeneration((current) => current + 1);
     setFreeOn(next.config.isFreeShippingActive);
     setThreshold(
       next.config.freeShippingThresholdMxnCents === null
@@ -146,10 +460,10 @@ export function ShippingAdminConsole({
     );
   }
 
-  const strategy = view.strategies.find(
-    (entry) => entry.id === view.config.strategyId
-  );
-  const strategyName = locale === 'en' ? strategy?.nameEn : strategy?.nameEs;
+  const say: Say = (text) => setNote({ tone: 'error', text });
+  const runWrite: Run = (write, saving, saved) => {
+    void run(write, saving, saved);
+  };
 
   function saveFree(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -205,11 +519,15 @@ export function ShippingAdminConsole({
           onDismiss={() => setNote(null)}
         />
       )}
-      <div className="flex max-w-2xl flex-col gap-2">
-        <h2 className="text-lg font-semibold">{texts.strategyTitle}</h2>
-        <p>{fill(texts.strategyActive, { name: strategyName ?? '' })}</p>
-        <p className="text-sm text-petroleo/80">{texts.strategyNote}</p>
-      </div>
+      <StrategyForm
+        key={`strategy-${generation}`}
+        texts={texts}
+        view={view}
+        locale={locale}
+        busy={busy}
+        run={runWrite}
+        say={say}
+      />
       <form
         onSubmit={saveFree}
         className="flex max-w-xl flex-col gap-3"
@@ -303,6 +621,14 @@ export function ShippingAdminConsole({
           {busy ? texts.saving : texts.saveRates}
         </Button>
       </form>
+      <WeightBracketsForm
+        key={`weight-${generation}`}
+        texts={texts}
+        view={view}
+        busy={busy}
+        run={runWrite}
+        say={say}
+      />
     </section>
   );
 }
