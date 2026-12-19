@@ -228,6 +228,40 @@ function StrategyForm({
   );
 }
 
+/** A typed value of a bracket. */
+type BracketField = 'from' | 'to' | 'rate';
+
+/**
+ * One typed value of a bracket: grams take whole numbers, the rate an amount.
+ *
+ * @param field - Which value.
+ * @param label - Its name, with the number of the bracket.
+ * @param value - What is typed.
+ * @param onChange - Receives what is typed.
+ */
+function BracketInput({
+  field,
+  label,
+  value,
+  onChange,
+}: Readonly<{
+  field: BracketField;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}>) {
+  return (
+    <input
+      inputMode={field === 'rate' ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={`${FIELD} w-32`}
+    />
+  );
+}
+
 /**
  * The brackets of chargeable weight, the same for all of Mexico (FC 110 F1): rows of «From»,
  * «To» and rate that can be added and removed, judged by T1.1 before they are sent and saved as a
@@ -267,7 +301,7 @@ function WeightBracketsForm({
     )
   );
 
-  const change = (key: number, field: 'from' | 'to' | 'rate', value: string) =>
+  const change = (key: number, field: BracketField, value: string) =>
     setDrafts((current) =>
       current.map((draft) =>
         draft.key === key ? { ...draft, [field]: value } : draft
@@ -321,36 +355,38 @@ function WeightBracketsForm({
         empty={texts.weightEmpty}
         rows={drafts.map((draft, index) => {
           const n = { n: index + 1 };
-          const input = (field: 'from' | 'to' | 'rate', label: string) => (
-            <input
-              key={field}
-              inputMode={field === 'rate' ? 'decimal' : 'numeric'}
-              autoComplete="off"
-              aria-label={fill(label, n)}
-              value={draft[field]}
-              onChange={(event) => change(draft.key, field, event.target.value)}
-              className={`${FIELD} w-32`}
-            />
-          );
           return {
             key: draft.key,
-            cells: [
-              input('from', texts.weightFromFor),
-              input('to', texts.weightToFor),
-              input('rate', texts.weightRateFor),
-              <Button
-                key="remove"
-                icon={Trash2}
-                variant="ghost"
-                onClick={() =>
-                  setDrafts((current) =>
-                    current.filter((item) => item.key !== draft.key)
-                  )
-                }
-              >
-                {fill(texts.removeBracket, n)}
-              </Button>,
-            ],
+            cells: (
+              [
+                ['from', texts.weightFromFor],
+                ['to', texts.weightToFor],
+                ['rate', texts.weightRateFor],
+              ] as const
+            )
+              .map(([field, label]) => (
+                <BracketInput
+                  key={field}
+                  field={field}
+                  label={fill(label, n)}
+                  value={draft[field]}
+                  onChange={(value) => change(draft.key, field, value)}
+                />
+              ))
+              .concat(
+                <Button
+                  key="remove"
+                  icon={Trash2}
+                  variant="ghost"
+                  onClick={() =>
+                    setDrafts((current) =>
+                      current.filter((item) => item.key !== draft.key)
+                    )
+                  }
+                >
+                  {fill(texts.removeBracket, n)}
+                </Button>
+              ),
           };
         })}
       />
