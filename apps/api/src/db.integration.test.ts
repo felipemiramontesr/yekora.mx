@@ -1460,6 +1460,53 @@ describe('unified catalog, media and idempotency of migration 006 (FC 029 F0)', 
     ).rejects.toThrow('fk_media_blob');
   });
 
+  it('keeps the two other versions of a photo, nullable, and each blob while a version uses it (FC 117 F0, migration 037)', async () => {
+    const [{ id: productId }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-PACK'"
+    );
+    for (const [hash, side] of [
+      [sha('7'), 800],
+      [sha('3'), 300],
+      [sha('2'), 2000],
+    ] as const) {
+      await db.query(
+        'INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES (?, ?, ?, ?, 4, ?)',
+        [hash, 'image/webp', side, side, Buffer.from('webp')]
+      );
+    }
+    // A photo from before 037 has neither version, and that is valid.
+    const [{ count: before }] = await db.query<{ count: number }>(
+      'SELECT COUNT(*) AS count FROM product_media WHERE thumb_sha256 IS NOT NULL OR zoom_sha256 IS NOT NULL'
+    );
+    expect(Number(before)).toBe(0);
+    await db.query(
+      'INSERT INTO product_media (product_id, media_sha256, thumb_sha256, zoom_sha256, sort_order, is_primary) VALUES (?, ?, ?, ?, 7, 0)',
+      [productId, sha('7'), sha('3'), sha('2')]
+    );
+    await expect(
+      db.query(
+        'INSERT INTO product_media (product_id, media_sha256, thumb_sha256, sort_order, is_primary) VALUES (?, ?, ?, 8, 0)',
+        [productId, sha('7'), sha('9')]
+      )
+    ).rejects.toThrow('fk_media_thumb');
+    await expect(
+      db.query('DELETE FROM media_blobs WHERE sha256 = ?', [sha('3')])
+    ).rejects.toThrow('fk_media_thumb');
+    await expect(
+      db.query('DELETE FROM media_blobs WHERE sha256 = ?', [sha('2')])
+    ).rejects.toThrow('fk_media_zoom');
+    // Once no photo uses them, the versions go like any blob; the next tests read this gallery.
+    await db.query(
+      'DELETE FROM product_media WHERE product_id = ? AND sort_order = 7',
+      [productId]
+    );
+    await db.query('DELETE FROM media_blobs WHERE sha256 IN (?, ?, ?)', [
+      sha('7'),
+      sha('3'),
+      sha('2'),
+    ]);
+  });
+
   it('keeps one idempotency row per key, for an existing user', async () => {
     await expect(
       db.query(

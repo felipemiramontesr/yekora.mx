@@ -679,3 +679,47 @@ describe('036, the disciplines of a product (FC 114 F0, T2.1)', () => {
     expect(down.trim()).toBe('DROP TABLE IF EXISTS product_categories;');
   });
 });
+
+describe('037, the versions of each product photo (FC 117 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('037_V')
+  );
+  const sql = readFileSync(`migrations/${file}`, 'utf8').replace(
+    /^--.*$/gm,
+    ''
+  );
+
+  it('adds two nullable versions to product_media that cannot be deleted while in use', () => {
+    expect(file).toBe(
+      '037_V0.157.0_FC117-F0_20261220_product_media_variants.sql'
+    );
+    expect(sql).toContain('ALTER TABLE product_media');
+    for (const column of ['thumb_sha256', 'zoom_sha256']) {
+      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${column} CHAR(64) NULL`);
+      expect(sql).toMatch(
+        new RegExp(
+          `FOREIGN KEY IF NOT EXISTS \\(${column}\\)\\s+REFERENCES media_blobs \\(sha256\\) ON DELETE RESTRICT ON UPDATE RESTRICT`
+        )
+      );
+    }
+    expect(sql).toContain('ADD KEY IF NOT EXISTS ix_product_media_thumb');
+    expect(sql).toContain('ADD KEY IF NOT EXISTS ix_product_media_zoom');
+    expect(sql).not.toMatch(
+      /ENUM|\bSET\b|CASCADE|NOT NULL|UPDATE product_media|DELETE FROM/i
+    );
+  });
+
+  it('takes away only those columns, their keys and indexes on the way down', () => {
+    const down = readFileSync('migrations/037_down.sql', 'utf8').replace(
+      /^--.*$/gm,
+      ''
+    );
+    expect(down.trim()).toMatch(
+      /^ALTER TABLE product_media\s+DROP FOREIGN KEY/
+    );
+    expect(down.match(/DROP (FOREIGN KEY|KEY|COLUMN) IF EXISTS/g)).toHaveLength(
+      6
+    );
+    expect(down).not.toMatch(/DROP TABLE|media_sha256/);
+  });
+});
