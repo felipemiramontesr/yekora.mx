@@ -278,24 +278,69 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     const broken = sync(fetchImpl, {
       rows: [{ ...row(1), price_mxn_cents: 0, effective_price_mxn_cents: 0 }],
     });
-    await expect(broken.syncSnapshot()).resolves.toBe('SNAPSHOT_PUSH_FAILED');
+    await expect(broken.syncSnapshot()).resolves.toMatchObject({
+      outcome: 'SNAPSHOT_PUSH_FAILED',
+    });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('a later run asks GitHub nothing while the catalog stays the same', async () => {
     const { fetchImpl } = github('{}\n');
     const linked = sync(fetchImpl);
-    await expect(linked.syncSnapshot()).resolves.toBe('SNAPSHOT_PUSHED');
+    await expect(linked.syncSnapshot()).resolves.toMatchObject({
+      outcome: 'SNAPSHOT_PUSHED',
+    });
     const asked = fetchImpl.mock.calls.length;
-    await expect(linked.syncSnapshot()).resolves.toBe('SNAPSHOT_UNCHANGED');
+    await expect(linked.syncSnapshot()).resolves.toMatchObject({
+      outcome: 'SNAPSHOT_UNCHANGED',
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(asked);
+  });
+
+  it('takes the moment before it reads the catalog, so a change saved meanwhile stays pending (FC 116 T2.3)', async () => {
+    const { fetchImpl } = github('{}\n');
+    const catalog = deps([row(1)]);
+    const first = new Date('2026-12-20T18:26:44.848Z');
+    let clock = first.getTime();
+    const linked = createCatalogSync({
+      catalog: {
+        ...catalog,
+        db: {
+          ...catalog.db,
+          query(text, params) {
+            clock += 1000;
+            return catalog.db.query(text, params);
+          },
+        },
+      },
+      token: async () => 'ghs_token',
+      repository: 'owner/repo',
+      sha: SHA,
+      version: '0.9.0',
+      now: () => new Date(clock),
+      fetchImpl,
+    });
+    await expect(linked.syncSnapshot()).resolves.toEqual({
+      outcome: 'SNAPSHOT_PUSHED',
+      capturedAt: first,
+    });
+    expect(clock).toBeGreaterThan(first.getTime());
+    const put = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PUT');
+    const { content } = JSON.parse(String(put?.[1]?.body));
+    expect(
+      JSON.parse(Buffer.from(content, 'base64').toString()).publishedAt
+    ).toBe(first.toISOString());
   });
 
   it('tries again on the next run after a failure', async () => {
     const { fetchImpl } = github('{}\n', 500);
     const linked = sync(fetchImpl);
-    await expect(linked.syncSnapshot()).resolves.toBe('SNAPSHOT_PUSH_FAILED');
-    await expect(linked.syncSnapshot()).resolves.toBe('SNAPSHOT_PUSH_FAILED');
+    await expect(linked.syncSnapshot()).resolves.toMatchObject({
+      outcome: 'SNAPSHOT_PUSH_FAILED',
+    });
+    await expect(linked.syncSnapshot()).resolves.toMatchObject({
+      outcome: 'SNAPSHOT_PUSH_FAILED',
+    });
     expect(
       fetchImpl.mock.calls.filter(([, init]) => init?.method === 'PUT')
     ).toHaveLength(2);

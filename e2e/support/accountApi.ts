@@ -2571,12 +2571,52 @@ const CATALOG_PRODUCT = {
   gallery: [] as object[],
 };
 
+/** The publication of the emulated catalog: how many saves wait, and when one started. */
+interface E2ePublication {
+  pending: number;
+  startedAt: string | null;
+}
+
+/** The state of the publication with nothing under way: clean, or with changes waiting. */
+const publishStateOf = (pending: number) => (pending > 0 ? 'pending' : 'clean');
+
+/** Answers the state of the publication, or starts one (FC 116). */
+function answerPublication(
+  route: Route,
+  path: string,
+  publication: E2ePublication
+): Promise<void> {
+  if (path.endsWith('/catalog/publish')) {
+    publication.startedAt = new Date().toISOString();
+    publication.pending = 0;
+    return json(route, 202, {
+      code: 'CAT_PUBLISH_REQUESTED',
+      workflow: 'deploy.yml',
+      ref: 'main',
+      requestedAt: publication.startedAt,
+    });
+  }
+  const { pending, startedAt } = publication;
+  return json(route, 200, {
+    state: startedAt === null ? publishStateOf(pending) : 'publishing',
+    pendingCount: pending,
+    oldestPendingAt: pending > 0 ? new Date().toISOString() : null,
+    staleReminder: false,
+    lastPublishedAt: '2026-12-20T10:00:00.000Z',
+    activeStartedAt: startedAt,
+    lastFailureAt: null,
+    failureReason: null,
+    postPublishWarning: false,
+  });
+}
+
 /**
  * Intercepts the catalog backoffice (FC 029 F3d): the product list, the image upload and the
  * gallery of a product. Playwright's WebKit cannot read a Blob body from a request, so the
  * uploads are recorded inside the page instead: a wrapper of `fetch` decodes each image sent to
  * the media route and keeps its type and size. The interceptor judges the type as the API does
- * and answers without decoding.
+ * and answers without decoding. The publication (FC 116) counts each saved product and runs once
+ * asked for.
  *
  * @param page - The page under test.
  * @returns A function that reads the uploads the page has sent so far, in order.
@@ -2605,6 +2645,8 @@ export async function mockCatalogApi(
     };
   });
   const product = { ...CATALOG_PRODUCT };
+  // FC 116: each save waits to be published, and a publication runs until the test ends.
+  const publication: E2ePublication = { pending: 0, startedAt: null };
   await page.route(
     'https://apiv1.yekora.mx/v1/admin/catalog/**',
     withCors(async (route) => {
@@ -2622,6 +2664,7 @@ export async function mockCatalogApi(
       }
       if (/\/products\/\d+$/.test(path) && request.method() === 'PATCH') {
         Object.assign(product, request.postDataJSON());
+        publication.pending += 1;
         return json(route, 200, product);
       }
       // FC 115: a link of «prohibido» is refused, a product page offers two photos, and anything
@@ -2667,6 +2710,17 @@ export async function mockCatalogApi(
       }
       return problem(route, 404, 'CAT_NOT_FOUND');
     })
+  );
+  // Registered last, so it answers first.
+  await page.route(
+    'https://apiv1.yekora.mx/v1/admin/catalog/publish**',
+    withCors((route) =>
+      answerPublication(
+        route,
+        new URL(route.request().url()).pathname,
+        publication
+      )
+    )
   );
   return () =>
     page.evaluate(

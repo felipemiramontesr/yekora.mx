@@ -15,7 +15,7 @@
  *
  * @module
  */
-import { parseDocument } from 'yaml';
+import { parse, parseDocument } from 'yaml';
 import { SSH_NETWORK_PATTERN, SSH_REFUSAL_PATTERN } from './sshConnectGate';
 
 /**
@@ -513,10 +513,11 @@ const CERTIFIED_JOBS = [
 
 /** What each E2E job may wait for (FC 026 T2): never the Frontend job. */
 const E2E_NEEDS: Readonly<Record<string, string>> = {
-  'e2e-build': '',
+  // FC 116: publish-mode says first whether the run is a full one.
+  'e2e-build': 'publish-mode',
   'e2e-validation': 'e2e-build',
   'seo-lighthouse': 'e2e-build',
-  'e2e-stack-validation': '',
+  'e2e-stack-validation': 'publish-mode',
 };
 
 /** One stage-one job: present, switched on, on GitHub's Ubuntu and running its commands. */
@@ -594,6 +595,8 @@ function stageOneViolations(workflow: string): string[] {
  */
 /** FC 026 Enmienda 9: the exact ceiling of every job of deploy.yml (GitHub's default is 360). */
 const DEPLOY_TIMEOUTS: Readonly<Record<string, number>> = {
+  'publish-mode': 5,
+  'catalog-lighthouse': 15,
   'static-analysis': 15,
   'dependency-audit': 15,
   'frontend-validation': 15,
@@ -828,9 +831,9 @@ function smokeProbeViolations(release: readonly string[]): string[] {
 function siteGateViolations(block: readonly string[]): string[] {
   const violations: string[] = [];
   const needs = jobNeeds(block).join(', ');
-  if (needs !== 'global-certification, site-build') {
+  if (needs !== 'publish-mode, global-certification, site-build') {
     violations.push(
-      `the hostinger-deployment job must wait for global-certification and site-build only, found: ${needs || 'nothing'}`
+      `the hostinger-deployment job must wait for publish-mode, global-certification and site-build only, found: ${needs || 'nothing'}`
     );
   }
   const code = codeOf(block);
@@ -2108,5 +2111,180 @@ export function hostingerSshResilienceViolations(deploy: string): string[] {
       'hostinger-deployment must open the SSH connection, then run the A1 probe, then the rsync'
     );
   }
+  return violations;
+}
+
+/** A job of a parsed workflow, as far as rule s) reads it. */
+interface ParsedJob {
+  needs?: string | string[];
+  if?: unknown;
+  permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
+  'continue-on-error'?: unknown;
+  steps?: {
+    id?: string;
+    name?: string;
+    if?: unknown;
+    run?: string;
+    'continue-on-error'?: unknown;
+  }[];
+}
+
+/** FC 116: the jobs that test code, skipped only when publish-mode says this commit passed them. */
+const FULL_RUN_JOBS = [
+  'static-analysis',
+  'dependency-audit',
+  'frontend-validation',
+  'tooling-validation',
+  'backend-validation',
+  'database-validation',
+  'security-scan',
+  'e2e-build',
+  'e2e-stack-validation',
+  'sonar-scan',
+];
+
+/** FC 116: the run may be judged for the fast lane only from a dispatch on main that asks for it. */
+const CATALOG_DISPATCH_IF =
+  "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.catalog_only == true && inputs.maintenance_window != true";
+
+const FULL_RUN_IF = "needs.publish-mode.outputs.fast_track != 'true'";
+const RELEASING_IF =
+  "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'";
+
+/**
+ * FC 116 T2.1: the exact condition of every job after the certification. The last two name
+ * `!cancelled()`: GitHub adds `success()` to a condition without a status function, and a skipped
+ * certification would then skip the deploy in silence. `always()` would publish a cancelled run.
+ */
+const FAST_LANE_IFS: Readonly<Record<string, string>> = {
+  'global-certification': `always() && ${FULL_RUN_IF}`,
+  'api-release': `${RELEASING_IF} && ${FULL_RUN_IF} && needs.global-certification.result == 'success'`,
+  'hostinger-deployment': `\${{ !cancelled() && ${RELEASING_IF} && needs.publish-mode.result == 'success' && needs.site-build.result == 'success' && (needs.global-certification.result == 'success' || (needs.publish-mode.outputs.fast_track == 'true' && needs.global-certification.result == 'skipped')) }}`,
+  'catalog-lighthouse':
+    "${{ !cancelled() && needs.publish-mode.result == 'success' && needs.publish-mode.outputs.fast_track == 'true' && needs.site-build.result == 'success' && needs.hostinger-deployment.result == 'success' }}",
+};
+
+/** FC 116: publish-mode only reads. */
+const PUBLISH_MODE_PERMISSIONS = {
+  contents: 'read',
+  checks: 'read',
+  statuses: 'read',
+  actions: 'read',
+};
+
+/** The decision of publish-mode: read only, its output false without a verdict, its step guarded. */
+function publishModeViolations(job: ParsedJob | undefined): string[] {
+  if (job === undefined) return ['the publish-mode job is missing'];
+  const violations: string[] = [];
+  const granted = Object.entries(job.permissions ?? {});
+  const expected = Object.entries(PUBLISH_MODE_PERMISSIONS);
+  if (
+    granted.length !== expected.length ||
+    granted.some(
+      ([scope, level]) =>
+        !expected.some(([name, read]) => name === scope && read === level)
+    )
+  ) {
+    violations.push('publish-mode must hold read permissions only');
+  }
+  if (
+    job.outputs?.fast_track !==
+    "${{ steps.decide.outputs.fast_track || 'false' }}"
+  ) {
+    violations.push('publish-mode must answer false without a verdict');
+  }
+  const decide = job.steps?.find((step) => step.id === 'decide');
+  if (
+    decide?.if !== CATALOG_DISPATCH_IF ||
+    decide.run !== 'bun scripts/decideCatalogFastTrack.ts'
+  ) {
+    violations.push(
+      'publish-mode must run decideCatalogFastTrack.ts only for a catalog_only dispatch on main outside a maintenance window'
+    );
+  }
+  return violations;
+}
+
+/** What the fast lane still checks: SEO before the upload, Lighthouse after the deploy. */
+function fastLaneCheckViolations(
+  jobs: Readonly<Record<string, ParsedJob | undefined>>
+): string[] {
+  const violations: string[] = [];
+  const build = jobs['site-build']?.steps ?? [];
+  const seo = build.findIndex(
+    (step) => step.run === 'bun scripts/verifySeoOut.ts out'
+  );
+  const upload = build.findIndex(
+    (step) => step.name === 'Upload the production site'
+  );
+  if (seo === -1 || seo > upload) {
+    violations.push(
+      'site-build must run verifySeoOut.ts on out/ before it uploads the site'
+    );
+  }
+  const after = jobs['catalog-lighthouse'];
+  const measured = after?.steps?.some(
+    (step) =>
+      step.run ===
+      'bun scripts/runSeoLighthouse.ts http://localhost:3100 --production-out out'
+  );
+  const forgiven = [after, ...(after?.steps ?? [])].some(
+    (part) => part?.['continue-on-error'] !== undefined
+  );
+  if (!measured || forgiven) {
+    violations.push(
+      'catalog-lighthouse must measure the published site and never hide a failure'
+    );
+  }
+  return violations;
+}
+
+/**
+ * FC 116 (A08 s): the fast lane of the catalog never lowers a gate. (1) `catalog_only` is off
+ * unless asked; (2) publish-mode only reads, answers false without a verdict and judges only a
+ * dispatch on main; (3) every job that tests code is skipped on that answer alone, so a push, a
+ * pull request or a maintenance window always runs them; (4) the certification, the API release,
+ * the deploy and the check after it hold their exact conditions ({@link FAST_LANE_IFS}); and (5)
+ * the SEO of the real site is checked before the upload and its speed after the deploy.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function catalogFastTrackViolations(deploy: string): string[] {
+  const workflow = parse(deploy) as {
+    on?: { workflow_dispatch?: { inputs?: Record<string, unknown> } };
+    jobs: Record<string, ParsedJob | undefined>;
+  };
+  const { jobs } = workflow;
+  const violations: string[] = [];
+  const input = workflow.on?.workflow_dispatch?.inputs?.catalog_only as
+    { type?: string; default?: unknown } | undefined;
+  if (input?.type !== 'boolean' || input.default !== false) {
+    violations.push(
+      'the catalog_only dispatch input must be a boolean that defaults to false'
+    );
+  }
+  violations.push(...publishModeViolations(jobs['publish-mode']));
+  for (const name of FULL_RUN_JOBS) {
+    const job = jobs[name];
+    if (
+      [job?.needs].flat().join() !== 'publish-mode' ||
+      job?.if !== FULL_RUN_IF
+    ) {
+      violations.push(
+        `the ${name} job must be skipped only by publish-mode: if: ${FULL_RUN_IF}`
+      );
+    }
+  }
+  for (const [name, condition] of Object.entries(FAST_LANE_IFS)) {
+    if (jobs[name]?.if !== condition) {
+      violations.push(`the ${name} job must keep its condition: ${condition}`);
+    }
+    if (![jobs[name]?.needs].flat().includes('publish-mode')) {
+      violations.push(`the ${name} job must wait for publish-mode`);
+    }
+  }
+  violations.push(...fastLaneCheckViolations(jobs));
   return violations;
 }

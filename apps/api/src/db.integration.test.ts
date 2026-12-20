@@ -14,7 +14,15 @@ import {
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import type { PaymentsConfig } from './config';
 import { PERMISSIONS } from './lib/permissions';
 import { createRole, listRoles, patchRole } from './services/adminRoles';
@@ -114,6 +122,7 @@ import {
   uploadInvoice,
 } from './services/invoicesService';
 import { createDb } from './services/db';
+import { createPublishStatus } from './services/publishStatus';
 import {
   listMailTemplates,
   resetMailTemplate,
@@ -7152,5 +7161,127 @@ describe('migration 036, the disciplines of a product, on real SQL (FC 114 F0, T
     await expect(
       db.query('DELETE FROM products WHERE id = ?', [productId])
     ).rejects.toThrow(/foreign key/i);
+  });
+});
+
+describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3)', () => {
+  /** A row of the trail saved at `utc` (whole seconds), in the database's own zone as MariaDB saves it. */
+  async function savedAt(
+    entityType: string,
+    utc: string,
+    after: object | null = null
+  ) {
+    await db.query(
+      "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address, created_at) VALUES (NULL, 'itest', ?, 'itest-116', NULL, ?, NULL, TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP, CURRENT_TIMESTAMP), ?))",
+      [entityType, after === null ? null : JSON.stringify(after), utc]
+    );
+  }
+
+  afterAll(async () => {
+    await db.query("DELETE FROM audit_log WHERE entity_id = 'itest-116'");
+  });
+
+  it('counts the changes since the catalog was read, the second of the read included, and no other entity', async () => {
+    // Far ahead of every other row of the trail, so only these count.
+    await savedAt('publish', '2099-01-01 00:00:05', {
+      workflow: 'deploy.yml',
+      ref: 'main',
+      requestedAt: '2099-01-01T00:00:05.120Z',
+      snapshotCapturedAt: '2099-01-01T00:00:03.900Z',
+    });
+    await savedAt('brands', '2099-01-01 00:00:02');
+    await savedAt('products', '2099-01-01 00:00:03');
+    await savedAt('facet_values', '2099-01-01 00:00:04');
+    await savedAt('facet_groups', '2099-01-01 00:01:00');
+    await savedAt('orders', '2099-01-01 00:02:00');
+    const status = await createPublishStatus({
+      db,
+      port: null,
+      now: () => new Date('2099-01-02T00:01:00.000Z'),
+    }).read();
+    expect(status).toMatchObject({
+      state: 'unavailable',
+      pendingCount: 3,
+      oldestPendingAt: '2099-01-01T00:00:03Z',
+      staleReminder: true,
+    });
+  });
+
+  it('counts from the request of a publication that could not read the catalog', async () => {
+    await savedAt('publish', '2099-01-01 00:03:00', {
+      workflow: 'deploy.yml',
+      ref: 'main',
+      requestedAt: '2099-01-01T00:01:00.500Z',
+      snapshotCapturedAt: null,
+    });
+    const status = await createPublishStatus({
+      db,
+      port: null,
+      now: () => new Date('2099-01-01T00:05:00.000Z'),
+    }).read();
+    expect(status).toMatchObject({
+      pendingCount: 1,
+      oldestPendingAt: '2099-01-01T00:01:00Z',
+      staleReminder: false,
+    });
+  });
+
+  it('takes the newest read a published run already found, and never a request that read nothing', async () => {
+    const DEPLOY = '🚀 Deployment to Hostinger';
+    vi.stubGlobal('fetch', async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith('/deploy.yml/runs'))
+        return Response.json({
+          workflow_runs: [
+            {
+              id: 1,
+              event: 'workflow_dispatch',
+              status: 'completed',
+              conclusion: 'success',
+              run_attempt: 1,
+              created_at: '2099-01-01T00:04:00Z',
+              run_started_at: '2099-01-01T00:04:00Z',
+              updated_at: '2099-01-01T00:08:00Z',
+            },
+          ],
+        });
+      if (url.pathname.endsWith('/jobs'))
+        return Response.json({
+          jobs: [
+            {
+              name: DEPLOY,
+              conclusion: 'success',
+              completed_at: '2099-01-01T00:07:00Z',
+            },
+          ],
+        });
+      if (url.pathname.endsWith('/commits'))
+        return Response.json([
+          {
+            sha: 'c1',
+            commit: { committer: { date: '2098-12-31T00:00:00Z' } },
+          },
+        ]);
+      return Response.json({ publishedAt: '2098-12-31T00:00:00Z' });
+    });
+    try {
+      const status = await createPublishStatus({
+        db,
+        port: {
+          token: async () => 'ghs_x',
+          repository: 'o/r',
+          syncSnapshot: null,
+        },
+        now: () => new Date('2099-01-01T00:10:00.000Z'),
+      }).read();
+      // 00:00:03.900 of the first request; the second one holds null and proves nothing.
+      expect(status).toMatchObject({
+        state: 'pending',
+        pendingCount: 3,
+        lastPublishedAt: '2099-01-01T00:07:00Z',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -9,6 +9,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionNotice, NoticeSlot } from './ActionNotice';
@@ -243,5 +244,32 @@ describe('NoticeSlot (FC 100 F2)', () => {
     });
     expect(onDismiss).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it('offers what may be done next beside a confirmation only, outside its announcement (FC 116)', () => {
+    const onClick = vi.fn();
+    const action = { label: 'Publicar ahora', onClick, disabled: false };
+    const view = render(
+      <NoticeSlot
+        notice={{ tone: 'success', text: 'Listo. Guardamos la marca.' }}
+        dismissLabel={CLOSE}
+        onDismiss={vi.fn()}
+        action={action}
+      />
+    );
+    const scope = within(view.container);
+    const button = scope.getByRole('button', { name: 'Publicar ahora' });
+    expect(scope.getByRole('status').contains(button)).toBe(false);
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <NoticeSlot
+        notice={{ tone: 'error', text: 'No se pudo guardar.' }}
+        dismissLabel={CLOSE}
+        onDismiss={vi.fn()}
+        action={action}
+      />
+    );
+    expect(scope.queryByRole('button', { name: 'Publicar ahora' })).toBeNull();
   });
 });

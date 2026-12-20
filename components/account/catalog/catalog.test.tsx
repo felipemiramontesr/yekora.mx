@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -27,11 +28,13 @@ import {
   type AdminProduct,
   createProduct,
   fetchSupplierMedia,
+  getPublishStatus,
   listBrands,
   listFacets,
   listProducts,
   listSupplierPhotos,
   publishCatalog,
+  type PublishStatus,
   replaceGallery,
   updateBrand,
   updateFacetGroup,
@@ -76,6 +79,7 @@ vi.mock('@/lib/api/catalogAdminClient', () => ({
   listSupplierPhotos: vi.fn(),
   fetchSupplierMedia: vi.fn(),
   publishCatalog: vi.fn(),
+  getPublishStatus: vi.fn(),
 }));
 
 const api = {
@@ -100,6 +104,7 @@ const api = {
   drawSquare: vi.mocked(drawSquare),
   canvasBlob: vi.mocked(canvasBlob),
   publishCatalog: vi.mocked(publishCatalog),
+  getPublishStatus: vi.mocked(getPublishStatus),
 };
 
 const { account, checkout } = getMessages('es-MX');
@@ -170,6 +175,27 @@ async function addPhoto(sha256: string) {
   );
 }
 
+/** The state the API answers: published and with nothing waiting, unless a case says otherwise. */
+const STATUS: PublishStatus = {
+  state: 'clean',
+  pendingCount: 0,
+  oldestPendingAt: null,
+  staleReminder: false,
+  lastPublishedAt: '2026-01-05T18:00:00.000Z',
+  activeStartedAt: null,
+  lastFailureAt: null,
+  failureReason: null,
+  postPublishWarning: false,
+};
+const status = (change: Partial<PublishStatus>) =>
+  ok({ ...STATUS, ...change } as PublishStatus);
+const REQUESTED = ok({
+  code: 'CAT_PUBLISH_REQUESTED',
+  workflow: 'deploy.yml',
+  ref: 'main',
+  requestedAt: '2026-11-07T19:30:00.000Z',
+} as const);
+
 /** jsdom has no <dialog> methods: showModal only has to open it, as the browser does. */
 const showModal = vi.fn(function (this: HTMLDialogElement) {
   this.setAttribute('open', '');
@@ -181,6 +207,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   api.listBrands.mockResolvedValue(ok([CUMBRE]));
+  api.getPublishStatus.mockResolvedValue(status({}));
   api.listOrders.mockResolvedValue(
     ok({ items: [], total: 0, page: 1, pageSize: 20 }) as never
   );
@@ -419,35 +446,275 @@ describe('brands (FC 029 F3a)', () => {
   });
 });
 
-describe('publish (FC 029 T2.5)', () => {
-  it('asks for a publication and says when it was requested', async () => {
-    api.publishCatalog.mockResolvedValue(
-      ok({
-        code: 'CAT_PUBLISH_REQUESTED',
-        workflow: 'deploy.yml',
-        ref: 'main',
-        requestedAt: '2026-11-07T19:30:00.000Z',
-      } as const)
-    );
-    renderConsole();
+describe('publish (FC 029 T2.5, FC 116)', () => {
+  const p = t.publish;
+  const bar = () => screen.queryByRole('region', { name: p.barLabel });
+  const inBar = () => within(bar() as HTMLElement);
+  const openPublish = () =>
     fireEvent.click(screen.getByRole('tab', { name: t.sections.publish }));
-    expect(screen.getByText(t.publish.explain)).toBeTruthy();
-    press(t.publish.button);
-    expect(
-      await screen.findByText(/Pedimos la publicación a las/)
-    ).toBeTruthy();
+
+  it('shows no bar while the store is up to date, on the centre or a tab', async () => {
+    render(
+      <CatalogConsole
+        texts={t}
+        locale="es-MX"
+        open={null}
+        pager={getMessages('es-MX').account.cursorPager}
+        inventoryHref={null}
+        hrefOf={(section) => `/cuenta/catalogo/${section}/`}
+        onOpen={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(api.getPublishStatus).toHaveBeenCalled());
+    expect(bar()).toBeNull();
+    cleanup();
+    api.getPublishStatus.mockResolvedValue(
+      status({ state: 'pending', pendingCount: 1 })
+    );
+    render(
+      <CatalogConsole
+        texts={t}
+        locale="es-MX"
+        open={null}
+        pager={getMessages('es-MX').account.cursorPager}
+        inventoryHref={null}
+        hrefOf={(section) => `/cuenta/catalogo/${section}/`}
+        onOpen={vi.fn()}
+      />
+    );
+    expect(await screen.findByText(p.pendingOne)).toBeTruthy();
   });
 
-  it('explains a refused publication', async () => {
+  it('counts what waits over every tab and publishes it from the bar', async () => {
+    api.getPublishStatus.mockResolvedValue(
+      status({ state: 'pending', pendingCount: 3, staleReminder: true })
+    );
+    api.publishCatalog.mockResolvedValue(REQUESTED);
+    renderConsole();
+    expect(
+      await screen.findByText(fill(p.pendingMany, { n: '3' }))
+    ).toBeTruthy();
+    expect(inBar().getByText(p.stale)).toBeTruthy();
+    expect(inBar().getByText(p.livePrices)).toBeTruthy();
+    api.getPublishStatus.mockResolvedValue(
+      status({
+        state: 'publishing',
+        pendingCount: 0,
+        activeStartedAt: '2026-11-07T19:30:00.000Z',
+      })
+    );
+    fireEvent.click(inBar().getByRole('button', { name: p.now }));
+    expect(await screen.findByText(p.underWay)).toBeTruthy();
+    expect(api.publishCatalog).toHaveBeenCalledOnce();
+    expect(inBar().getByText(p.underWayDetail)).toBeTruthy();
+    expect(inBar().queryByText(p.savedMeanwhile)).toBeNull();
+    // While it runs there is nothing to press, so nobody starts a second one over it.
+    expect(inBar().queryByRole('button')).toBeNull();
+    // On «Publicar cambios» the bar is the page itself.
+    openPublish();
+    expect(bar()).toBeNull();
+    expect(screen.getByText(p.underWay)).toBeTruthy();
+  });
+
+  it('says «Enviando…» while the request travels', async () => {
+    api.getPublishStatus.mockResolvedValue(
+      status({ state: 'pending', pendingCount: 1 })
+    );
+    const answers: ((value: typeof REQUESTED) => void)[] = [];
+    api.publishCatalog.mockReturnValue(
+      new Promise((resolve) => {
+        answers.push(resolve);
+      })
+    );
+    renderConsole();
+    await screen.findByText(p.pendingOne);
+    fireEvent.click(inBar().getByRole('button', { name: p.now }));
+    const sending = await screen.findByRole('button', { name: p.publishing });
+    expect((sending as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => answers[0](REQUESTED));
+    expect(await inBar().findByRole('button', { name: p.now })).toBeTruthy();
+  });
+
+  it('asks again every 15 s only while it publishes and the tab is in view, and says when it went online', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const hidden = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      api.getPublishStatus.mockResolvedValue(
+        status({ state: 'publishing', pendingCount: 1 })
+      );
+      renderConsole();
+      expect(await screen.findByText(p.savedMeanwhile)).toBeTruthy();
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(1);
+      hidden.mockReturnValue('hidden');
+      await act(async () => vi.advanceTimersByTime(15_000));
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(15_000));
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(1);
+      // Back in view it asks at once, then on each turn of the clock.
+      hidden.mockReturnValue('visible');
+      api.getPublishStatus.mockResolvedValue(
+        status({ state: 'publishing', pendingCount: 1 })
+      );
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(2);
+      const now = new Date().toISOString();
+      api.getPublishStatus.mockResolvedValue(
+        status({ state: 'pending', pendingCount: 1, lastPublishedAt: now })
+      );
+      await act(async () => vi.advanceTimersByTime(15_000));
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(3);
+      // Online, with the change saved meanwhile still waiting: both are said.
+      const time = new Date(now).toLocaleString('es-MX', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      expect(
+        await screen.findByText(fill(p.publishedAt, { time }))
+      ).toBeTruthy();
+      expect(inBar().getByText(p.pendingOne)).toBeTruthy();
+      // Not publishing any more: the clock stops.
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(api.getPublishStatus).toHaveBeenCalledTimes(3);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the bar once a publication ended well, with its day when it was not today', async () => {
+    api.getPublishStatus.mockResolvedValue(status({ state: 'publishing' }));
+    renderConsole();
+    await screen.findByText(p.underWay);
+    api.getPublishStatus.mockResolvedValue(status({}));
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const time = new Date(STATUS.lastPublishedAt as string).toLocaleString(
+      'es-MX',
+      { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }
+    );
+    expect(await screen.findByText(fill(p.publishedAt, { time }))).toBeTruthy();
+  });
+
+  it('says the store is up to date without a known hour, and warns when the check after it failed', async () => {
+    api.getPublishStatus.mockResolvedValue(
+      status({ lastPublishedAt: null, postPublishWarning: true })
+    );
+    renderConsole();
+    expect(await screen.findByText(p.upToDate)).toBeTruthy();
+    expect(inBar().getByText(p.checkFailed)).toBeTruthy();
+  });
+
+  it('offers «Publicar de nuevo» only once the failure is final, and keeps what waits', async () => {
+    api.getPublishStatus.mockResolvedValue(
+      status({
+        state: 'publishing',
+        failureReason: null,
+        lastFailureAt: '2026-11-07T19:40:00.000Z',
+      })
+    );
+    renderConsole();
+    await screen.findByText(p.underWay);
+    api.getPublishStatus.mockResolvedValue(
+      status({
+        state: 'failed',
+        pendingCount: 2,
+        failureReason: 'PUBLISH_FAILURE_RETRIES_EXHAUSTED',
+      })
+    );
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(await screen.findByText(p.failed)).toBeTruthy();
+    expect(inBar().getByText(fill(p.pendingMany, { n: '2' }))).toBeTruthy();
+    expect(inBar().queryByText(said(p.publishedAt))).toBeNull();
+    api.publishCatalog.mockResolvedValue(no('CAT_PUBLISH_FAILED'));
+    fireEvent.click(inBar().getByRole('button', { name: p.again }));
+    expect(await inBar().findByText(t.errors.CAT_PUBLISH_FAILED)).toBeTruthy();
+    fireEvent.click(inBar().getByRole('button', { name: t.dismiss }));
+    expect(screen.queryByText(t.errors.CAT_PUBLISH_FAILED)).toBeNull();
+  });
+
+  it('explains what publishing does, and publishes while the state cannot be read', async () => {
+    api.getPublishStatus.mockResolvedValue(no('NETWORK_ERROR'));
     api.publishCatalog.mockResolvedValue(no('CAT_PUBLISH_UNAVAILABLE'));
     renderConsole();
-    fireEvent.click(screen.getByRole('tab', { name: t.sections.publish }));
-    press(t.publish.button);
+    await waitFor(() => expect(api.getPublishStatus).toHaveBeenCalled());
+    expect(bar()).toBeNull();
+    openPublish();
+    expect(screen.getByText(p.explain)).toBeTruthy();
+    expect(screen.getByText(p.livePrices)).toBeTruthy();
+    expect(screen.getByText(p.prepare)).toBeTruthy();
+    press(p.button);
     expect(
       await screen.findByText(t.errors.CAT_PUBLISH_UNAVAILABLE)
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
     expect(screen.queryByText(t.errors.CAT_PUBLISH_UNAVAILABLE)).toBeNull();
+  });
+
+  it('says when GitHub could not be asked, and still lets the API decide', async () => {
+    api.getPublishStatus.mockResolvedValue(
+      status({
+        state: 'unavailable',
+        pendingCount: 1,
+        failureReason: 'github_unreachable',
+      })
+    );
+    api.publishCatalog.mockResolvedValue(REQUESTED);
+    renderConsole();
+    await waitFor(() => expect(api.getPublishStatus).toHaveBeenCalled());
+    expect(bar()).toBeNull();
+    openPublish();
+    expect(await screen.findByText(p.unavailable)).toBeTruthy();
+    expect(screen.getByText(p.pendingOne)).toBeTruthy();
+    press(p.button);
+    await waitFor(() => expect(api.getPublishStatus).toHaveBeenCalledTimes(2));
+    expect(api.publishCatalog).toHaveBeenCalledOnce();
+  });
+
+  it('says so, with nothing to press, when the server has no way to publish', async () => {
+    api.getPublishStatus.mockResolvedValue(status({ state: 'unavailable' }));
+    renderConsole();
+    openPublish();
+    expect(
+      await screen.findByText(t.errors.CAT_PUBLISH_UNAVAILABLE)
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: p.button })).toBeNull();
+  });
+
+  it('offers «Publicar ahora» beside a saved change, and counts it in the bar', async () => {
+    api.createBrand.mockResolvedValue(ok(CUMBRE));
+    api.publishCatalog.mockResolvedValue(REQUESTED);
+    renderConsole();
+    await screen.findByText('Cumbre');
+    const form = screen
+      .getByRole('heading', { name: t.brands.new })
+      .closest('form') as HTMLFormElement;
+    fireEvent.change(within(form).getByLabelText(t.brands.name), {
+      target: { value: 'Cumbre' },
+    });
+    api.getPublishStatus.mockResolvedValue(
+      status({ state: 'pending', pendingCount: 1 })
+    );
+    fireEvent.submit(form);
+    await screen.findByText(said(t.brands.created));
+    expect(await screen.findByText(p.pendingOne)).toBeTruthy();
+    const [beside] = screen
+      .getAllByRole('button', { name: p.now })
+      .filter((button) => !bar()?.contains(button));
+    api.getPublishStatus.mockResolvedValue(status({ state: 'publishing' }));
+    fireEvent.click(beside);
+    expect(await screen.findByText(p.underWay)).toBeTruthy();
+    expect(api.publishCatalog).toHaveBeenCalledOnce();
+    // While it publishes, a new save offers nothing to press.
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.createBrand).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: p.now })).toBeNull()
+    );
   });
 });
 
@@ -1856,7 +2123,9 @@ describe('the English halves of the bilingual fields (FC 078 F3, T1.3, T2.7)', (
     expect(disclosureOf(t.products.nameEn).open).toBe(true);
     expect(disclosureOf(t.products.descriptionEn).open).toBe(false);
     cleanup();
-    const { container } = render(<BrandsPanel texts={t} />);
+    const { container } = render(
+      <BrandsPanel texts={t} onCatalogSaved={vi.fn()} />
+    );
     await waitFor(() => expect(api.listBrands).toHaveBeenCalled());
     expect(container.querySelector('details')).toBeNull();
   });

@@ -64,6 +64,10 @@ const db: Db & Transactional = {
       });
     }
     if (text.startsWith('INSERT INTO audit_log')) audit.push([...p]);
+    if (text.startsWith('SELECT COUNT(*) AS pending_count'))
+      return [
+        { pending_count: 2, oldest_pending_at: '2026-11-07T19:00:00Z' },
+      ] as Row[];
     return [] as Row[];
   },
   ping: async () => undefined,
@@ -220,14 +224,15 @@ describe('POST /v1/admin/catalog/publish (FC 029 T2.5)', () => {
 
 describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', () => {
   const order: string[] = [];
+  const CAPTURED = new Date('2026-11-07T19:29:58.500Z');
   const sync = (
-    snapshot: Awaited<ReturnType<CatalogSync['syncSnapshot']>>
+    snapshot: Awaited<ReturnType<CatalogSync['syncSnapshot']>>['outcome']
   ): CatalogSync => ({
     token: async () => 'ghs_app',
     repository: 'owner/app-repo',
     syncSnapshot: async () => {
       order.push('snapshot');
-      return snapshot;
+      return { outcome: snapshot, capturedAt: CAPTURED };
     },
     startup: async () => ({
       snapshot: 'SNAPSHOT_PUSHED',
@@ -249,6 +254,20 @@ describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', 
     await app.close();
     expect(res.statusCode).toBe(202);
     expect(order).toEqual(['snapshot', 'dispatch']);
+    // FC 116: the run may take the fast lane, and the trail keeps when the catalog was read; the
+    // answer keeps its shape.
+    expect(JSON.parse(String(github.mock.calls[0][1]?.body))).toEqual({
+      ref: 'main',
+      inputs: { catalog_only: 'true' },
+    });
+    const [entry] = audit.filter((row) => row[2] === 'publish');
+    expect(JSON.parse(String(entry[5]))).toEqual({
+      workflow: 'deploy.yml',
+      ref: 'main',
+      requestedAt: NOW.toISOString(),
+      snapshotCapturedAt: CAPTURED.toISOString(),
+    });
+    expect(res.json()).not.toHaveProperty('snapshotCapturedAt');
     expect(String(github.mock.calls[0][0])).toContain('/repos/owner/app-repo/');
     expect(github.mock.calls[0][1]?.headers).toMatchObject({
       Authorization: 'Bearer ghs_app',
@@ -263,5 +282,49 @@ describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', 
     expect(res.json()).toMatchObject({ detail: 'CAT_PUBLISH_FAILED' });
     expect(order).toEqual(['snapshot']);
     expect(keys.size).toBe(0);
+  });
+});
+
+describe('GET /v1/admin/catalog/publish/status (FC 116 T2.2)', () => {
+  const status = (app: FastifyInstance, cookie: string | null = SESSION) =>
+    app.inject({
+      method: 'GET',
+      url: '/v1/admin/catalog/publish/status',
+      headers: cookie === null ? {} : { cookie },
+    });
+
+  it('is a 200 in its contract, also without a way to GitHub', async () => {
+    const res = await status(withoutToken);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      state: 'unavailable',
+      pendingCount: 2,
+      failureReason: null,
+    });
+    const contract = ROUTE_CONTRACTS.find(
+      (r) => r.path === '/v1/admin/catalog/publish/status'
+    );
+    expect(contract?.responses[200].safeParse(res.json()).success).toBe(true);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it('is closed without a session', async () => {
+    expect((await status(withToken, null)).statusCode).toBe(401);
+  });
+
+  it('asks GitHub again after a publication, whatever it remembered', async () => {
+    github.mockImplementation(async (_url, init) =>
+      init?.method === 'POST'
+        ? new Response(null, { status: 204 })
+        : new Response('{}', { status: 500 })
+    );
+    expect((await status(withToken)).json()).toMatchObject({
+      failureReason: 'github_unreachable',
+    });
+    await status(withToken);
+    expect(github).toHaveBeenCalledTimes(1);
+    await publish(withToken);
+    await status(withToken);
+    expect(github).toHaveBeenCalledTimes(3);
   });
 });

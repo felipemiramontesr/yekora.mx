@@ -12,7 +12,11 @@ import {
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { numberFormat } from '@/lib/i18n/intlCache';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
-import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import {
+  type NoticeAction,
+  type NoticeState,
+  NoticeSlot,
+} from '../../ui/ActionNotice';
 import { DataTable, useServerSearch } from '../../ui/DataTable';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { GalleryEditor } from './GalleryEditor';
@@ -65,17 +69,23 @@ function physicalOf(
  * @param locale - Language of the page, for the prices.
  * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
  * @param inventoryHref - Address of the inventory, offered while editing a product.
+ * @param onCatalogSaved - Called after each change the API saved, so the bar counts it (FC 116).
+ * @param publishAction - «Publicar ahora», offered in the notice of a save.
  */
 export function ProductsPanel({
   texts,
   locale,
   pager,
   inventoryHref,
+  onCatalogSaved,
+  publishAction,
 }: Readonly<{
   texts: CatalogTexts;
   locale: Locale;
   pager: Messages['account']['cursorPager'];
   inventoryHref?: string | null;
+  onCatalogSaved: () => void;
+  publishAction?: NoticeAction;
 }>) {
   const t = texts.products;
   const stack = useCursorStack();
@@ -125,6 +135,7 @@ export function ProductsPanel({
       tone: 'success',
       text: fill(product.isActive ? t.retiredDone : t.reactivatedDone, sku),
     });
+    onCatalogSaved();
     await load();
   }
 
@@ -137,6 +148,7 @@ export function ProductsPanel({
         onSaved={(message) => {
           setGallery(null);
           setNote({ tone: 'success', text: message });
+          onCatalogSaved();
           void load();
         }}
       />
@@ -153,6 +165,7 @@ export function ProductsPanel({
         onSaved={(message) => {
           setForm(null);
           setNote({ tone: 'success', text: message });
+          onCatalogSaved();
           void load();
         }}
       />
@@ -165,6 +178,7 @@ export function ProductsPanel({
         notice={note}
         dismissLabel={texts.dismiss}
         onDismiss={() => setNote(null)}
+        action={publishAction}
       />
       <Button
         icon={Plus}

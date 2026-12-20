@@ -129,7 +129,9 @@ if (import.meta.main) {
     dispatch:
       process.argv.includes('--dry-run') || !token || !repository
         ? null
-        : () => dispatchDeploy(token, repository),
+        : () =>
+            // FC 116: only the catalog changed; deploy.yml decides whether the fast lane applies.
+            dispatchDeploy(token, repository, fetch, { catalogOnly: true }),
     sleep,
     log: (line) => console.log(line),
   });

@@ -1,6 +1,12 @@
 'use client';
 
-import { CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
+import {
+  CircleAlert,
+  CircleCheck,
+  LoaderCircle,
+  Rocket,
+  X,
+} from 'lucide-react';
 import { type FocusEvent, useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 
@@ -9,6 +15,16 @@ type NoticeTone = 'pending' | 'success' | 'error';
 
 /** What a console keeps to show after an action: its tone and its words. */
 export type NoticeState = { tone: NoticeTone; text: string } | null;
+
+/** What may be done next from a notice, beside closing it (FC 116). */
+export interface NoticeAction {
+  /** The words of the button. */
+  label: string;
+  /** What it does. */
+  onClick: () => void;
+  /** It cannot run right now. */
+  disabled?: boolean;
+}
 
 /** The least time a confirmation stays on screen before it closes itself (FC 100 T2.2). */
 const SUCCESS_DISMISS_MS = 8000;
@@ -28,6 +44,8 @@ interface ActionNoticeProps {
    * closes it (a folio or an order number to copy). Errors never close by themselves.
    */
   autoDismissMs?: number | null;
+  /** What may be done next, offered only with a confirmation and outside the live region. */
+  action?: NoticeAction;
 }
 
 const TONES = {
@@ -92,6 +110,7 @@ function reveal(node: HTMLElement | null, fromPending: boolean): void {
  * @param dismissLabel - Accessible name of the close button.
  * @param onDismiss - Closes the notice.
  * @param autoDismissMs - How long a confirmation stays; `null` keeps it until it is closed.
+ * @param action - What may be done next, offered beside a confirmation.
  */
 export function ActionNotice({
   tone,
@@ -99,6 +118,7 @@ export function ActionNotice({
   dismissLabel,
   onDismiss,
   autoDismissMs = SUCCESS_DISMISS_MS,
+  action,
 }: Readonly<ActionNoticeProps>) {
   const box = useRef<HTMLDivElement>(null);
   // FC 103 T1.2: the tone the notice had before, so only a result of `pending` is brought into view.
@@ -140,6 +160,18 @@ export function ActionNotice({
       ) : (
         <output className="block flex-1 font-medium">{message}</output>
       )}
+      {tone === 'success' && action && (
+        <Button
+          icon={Rocket}
+          type="button"
+          onClick={action.onClick}
+          disabled={action.disabled}
+          size="sm"
+          className="-my-2"
+        >
+          {action.label}
+        </Button>
+      )}
       {tone !== 'pending' && (
         <Button
           type="button"
@@ -164,12 +196,14 @@ export function ActionNotice({
  * @param dismissLabel - Accessible name of the close button.
  * @param onDismiss - Closes the notice.
  * @param autoDismissMs - How long a confirmation stays; `null` keeps it until it is closed.
+ * @param action - What may be done next, offered beside a confirmation.
  */
 export function NoticeSlot({
   notice,
   dismissLabel,
   onDismiss,
   autoDismissMs,
+  action,
 }: Readonly<
   { notice: NoticeState } & Omit<ActionNoticeProps, 'tone' | 'message'>
 >) {
@@ -180,6 +214,7 @@ export function NoticeSlot({
       message={notice.text}
       dismissLabel={dismissLabel}
       onDismiss={onDismiss}
+      action={action}
       {...(autoDismissMs === undefined ? {} : { autoDismissMs })}
     />
   );

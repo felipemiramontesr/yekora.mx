@@ -5,8 +5,10 @@
  * `evaluatePerformanceBudget` and `evaluateMediaBudget`, printing the spread of TBT. It also
  * names the heaviest JavaScript chunk of `out/` (FC 103 T2.4), so a growing bundle shows in the log.
  *
- * Usage: bun scripts/runSeoLighthouse.ts [baseUrl]   (default: http://localhost:3100)
- * The build must be the E2E one
+ * Usage: bun scripts/runSeoLighthouse.ts [baseUrl] [--production-out <dir>]
+ * (default: http://localhost:3100). With `--production-out` (FC 116) it measures the pages of that
+ * production build, found on disk, without expecting their photos: they live in the API, which is
+ * blocked here. Without it the build must be the E2E one
  * (`CATALOG_FIXTURE=e2e/fixtures/catalog.json NEXT_PUBLIC_MEDIA_ORIGIN= bun run build`),
  * served by Apache as in CI. Chrome is the one Playwright installed. The production API is
  * blocked, so the page is measured as built, with no request leaving the runner (the live price
@@ -26,6 +28,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 import {
   budgetOf,
@@ -46,19 +49,27 @@ import {
   PERF_MAX_TBT_MS,
   PERF_TBT_TARGET_MS,
 } from '../lib/seo/seoGate';
+import { productionPages } from './lib/productionPages';
 
 /**
  * The pages the budget covers, in the language of the site's root (E2E fixture). The product page
  * shows the fixture's photo, served by the site (FC 105 F3b): it must load (T1.6 P).
  */
-const PAGES = [
+const E2E_PAGES = [
   { path: '/' },
   { path: '/catalogo/' },
   { path: '/disciplina/escalada/' },
   { path: '/catalogo/e2e-arnes-alpino/', expectsPhoto: true },
 ];
 
-const baseUrl = (process.argv[2] ?? 'http://localhost:3100').replace(/\/$/, '');
+const { values, positionals } = parseArgs({
+  options: { 'production-out': { type: 'string' } },
+  allowPositionals: true,
+});
+const productionOut = values['production-out'];
+const PAGES: readonly { path: string; expectsPhoto?: boolean }[] =
+  productionOut === undefined ? E2E_PAGES : productionPages(productionOut);
+const baseUrl = (positionals[0] ?? 'http://localhost:3100').replace(/\/$/, '');
 const lighthouseCli = join(
   process.cwd(),
   'node_modules',

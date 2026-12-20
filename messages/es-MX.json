@@ -1580,11 +1580,25 @@
       },
       "publish": {
         "title": "Publicar cambios",
-        "explain": "Los cambios del catálogo se guardan al momento, pero la tienda los muestra hasta que publicas. Al publicar, el sistema revisa todo y vuelve a armar la tienda; tarda de 15 a 20 minutos.",
+        "explain": "Lo que guardas en el catálogo se ve en la tienda cuando publicas. Publicar suele tardar unos 3 minutos; si falla la red, el sistema lo intenta de nuevo y puede tardar más.",
+        "livePrices": "Los precios y las ofertas ya se actualizan al instante, sin publicar.",
+        "prepare": "Si preparas un producto y todavía no quieres mostrarlo, déjalo retirado: lo que guardas puede salir antes, junto con otra actualización de la tienda.",
         "button": "Publicar cambios",
         "publishing": "Enviando…",
-        "requested": "Listo. Pedimos la publicación a las {time}. La tienda se actualizará en 15 a 20 minutos.",
-        "publishingNotice": "Pidiendo la publicación del catálogo…"
+        "barLabel": "Estado de la publicación",
+        "now": "Publicar ahora",
+        "again": "Publicar de nuevo",
+        "pendingOne": "1 cambio sin publicar",
+        "pendingMany": "{n} cambios sin publicar",
+        "stale": "Hay cambios guardados desde hace más de un día sin publicar en la tienda.",
+        "underWay": "Publicando cambios…",
+        "underWayDetail": "Puedes seguir trabajando. Si falla la red, el sistema lo intenta de nuevo por su cuenta.",
+        "savedMeanwhile": "Lo que guardaste después de publicar queda pendiente para la siguiente vez.",
+        "failed": "No se pudo publicar. La tienda sigue como estaba.",
+        "publishedAt": "Tienda publicada: {time}",
+        "upToDate": "La tienda está al día.",
+        "unavailable": "No pudimos consultar el estado de la publicación.",
+        "checkFailed": "La tienda está publicada, pero falló la revisión de velocidad y buscadores que se hace después."
       },
       "errors": {
         "CAT_VALIDATION_ERROR": "Revisa los datos: hay un campo vacío o con un formato no válido.",

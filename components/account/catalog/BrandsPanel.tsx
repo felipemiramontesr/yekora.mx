@@ -15,7 +15,11 @@ import {
   updateBrand,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
-import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import {
+  type NoticeAction,
+  type NoticeState,
+  NoticeSlot,
+} from '../../ui/ActionNotice';
 import { DataTable, EmptyList, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
@@ -31,8 +35,18 @@ const websiteOf = (data: FormData) => textOf(data, 'website') || null;
  * fixed once created, because published pages may name it.
  *
  * @param texts - `account.catalog` texts.
+ * @param onCatalogSaved - Called after each change the API saved, so the bar counts it (FC 116).
+ * @param publishAction - «Publicar ahora», offered in the notice of a save.
  */
-export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
+export function BrandsPanel({
+  texts,
+  onCatalogSaved,
+  publishAction,
+}: Readonly<{
+  texts: CatalogTexts;
+  onCatalogSaved: () => void;
+  publishAction?: NoticeAction;
+}>) {
   const t = texts.brands;
   const base = useId();
   const [brands, setBrands] = useState<Brand[] | null>(null);
@@ -76,6 +90,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
       return false;
     }
     setNote({ tone: 'success', text: fill(done, named) });
+    onCatalogSaved();
     setEditing(null);
     await load();
     return true;
@@ -118,6 +133,7 @@ export function BrandsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
         notice={note}
         dismissLabel={texts.dismiss}
         onDismiss={() => setNote(null)}
+        action={publishAction}
       />
       {brands === null ? (
         <output className="block">{texts.loading}</output>

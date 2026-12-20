@@ -68,6 +68,15 @@ describe('dispatchDeploy (FC 029 T2.5, FC 107)', () => {
     expect(fetchImpl.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('says that only the catalog changed when asked to (FC 116 T1.1)', async () => {
+    const fetchImpl = answers(new Response(null, { status: 204 }));
+    await dispatchDeploy('ghs_x', REPO, fetchImpl, { catalogOnly: true });
+    expect(callOf(fetchImpl, 0).body).toEqual({
+      ref: 'main',
+      inputs: { catalog_only: 'true' },
+    });
+  });
+
   it.each([401, 403, 404, 422, 500])(
     'names a %i answer CAT_PUBLISH_FAILED',
     async (status) => {
@@ -370,7 +379,8 @@ describe('emitApiReleaseStatus (FC 107 C2)', () => {
   });
 });
 
-describe('publishCatalog (FC 107 T2.3)', () => {
+describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
+  const CAPTURED = new Date('2026-12-20T18:26:44.848Z');
   const dispatched = () => answers(new Response(null, { status: 204 }));
 
   it('publishes the snapshot first, then dispatches the run', async () => {
@@ -386,12 +396,15 @@ describe('publishCatalog (FC 107 T2.3)', () => {
           repository: REPO,
           syncSnapshot: async () => {
             order.push('snapshot');
-            return 'SNAPSHOT_PUSHED';
+            return { outcome: 'SNAPSHOT_PUSHED', capturedAt: CAPTURED };
           },
         },
         fetchImpl
       )
-    ).resolves.toBe('CAT_PUBLISH_REQUESTED');
+    ).resolves.toEqual({
+      outcome: 'CAT_PUBLISH_REQUESTED',
+      snapshotCapturedAt: CAPTURED,
+    });
     expect(order).toEqual(['snapshot', 'dispatch']);
   });
 
@@ -401,11 +414,17 @@ describe('publishCatalog (FC 107 T2.3)', () => {
         {
           token,
           repository: REPO,
-          syncSnapshot: async () => 'SNAPSHOT_UNCHANGED',
+          syncSnapshot: async () => ({
+            outcome: 'SNAPSHOT_UNCHANGED',
+            capturedAt: CAPTURED,
+          }),
         },
         dispatched()
       )
-    ).resolves.toBe('CAT_PUBLISH_REQUESTED');
+    ).resolves.toEqual({
+      outcome: 'CAT_PUBLISH_REQUESTED',
+      snapshotCapturedAt: CAPTURED,
+    });
   });
 
   it('dispatches with the legacy token, which has no snapshot to publish', async () => {
@@ -419,7 +438,10 @@ describe('publishCatalog (FC 107 T2.3)', () => {
         },
         fetchImpl
       )
-    ).resolves.toBe('CAT_PUBLISH_REQUESTED');
+    ).resolves.toEqual({
+      outcome: 'CAT_PUBLISH_REQUESTED',
+      snapshotCapturedAt: null,
+    });
     expect(callOf(fetchImpl, 0).headers.Authorization).toBe(
       'Bearer github_pat_x'
     );
@@ -432,11 +454,14 @@ describe('publishCatalog (FC 107 T2.3)', () => {
         {
           token,
           repository: REPO,
-          syncSnapshot: async () => 'SNAPSHOT_PUSH_FAILED',
+          syncSnapshot: async () => ({
+            outcome: 'SNAPSHOT_PUSH_FAILED',
+            capturedAt: CAPTURED,
+          }),
         },
         fetchImpl
       )
-    ).resolves.toBe('CAT_PUBLISH_FAILED');
+    ).resolves.toMatchObject({ outcome: 'CAT_PUBLISH_FAILED' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -452,7 +477,7 @@ describe('publishCatalog (FC 107 T2.3)', () => {
         },
         dispatched()
       )
-    ).resolves.toBe('CAT_PUBLISH_FAILED');
+    ).resolves.toMatchObject({ outcome: 'CAT_PUBLISH_FAILED' });
   });
 
   it('uses the real fetch by default', async () => {
@@ -461,7 +486,10 @@ describe('publishCatalog (FC 107 T2.3)', () => {
       .mockResolvedValue(new Response(null, { status: 204 }));
     await expect(
       publishCatalog({ token, repository: REPO, syncSnapshot: null })
-    ).resolves.toBe('CAT_PUBLISH_REQUESTED');
+    ).resolves.toEqual({
+      outcome: 'CAT_PUBLISH_REQUESTED',
+      snapshotCapturedAt: null,
+    });
     spy.mockRestore();
   });
 });

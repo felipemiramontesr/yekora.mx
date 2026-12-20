@@ -114,8 +114,8 @@ export async function start(
     timer = setInterval(() => {
       void catalogSync
         .syncSnapshot()
-        .then((snapshot) =>
-          app.log.info({ catalogSync: { snapshot } }, 'FC 107 C1')
+        .then(({ outcome }) =>
+          app.log.info({ catalogSync: { snapshot: outcome } }, 'FC 107 C1')
         );
     }, CATALOG_SYNC_INTERVAL_MS);
     timer.unref();

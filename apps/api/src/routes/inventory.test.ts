@@ -206,6 +206,8 @@ const INVENTORY = [
   '│   └── /:id (GET, HEAD, PATCH)',
   '│       └── /media (PATCH)',
   '├── /v1/admin/catalog/publish (POST)',
+  // FC 116: the real state of the publication.
+  '│   └── /status (GET, HEAD)',
   '├── * (OPTIONS)',
   // FC 099 F1: whether the store is in maintenance, public and never cached.
   '├── /v1/status (GET, HEAD)',

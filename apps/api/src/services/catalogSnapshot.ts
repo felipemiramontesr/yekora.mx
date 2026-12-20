@@ -26,6 +26,7 @@ import {
   pushCatalogSnapshot,
   type ReleaseStatusOutcome,
   type SnapshotPushOutcome,
+  type SnapshotSync,
 } from './publish';
 import { API_RELEASE_CONTEXT } from './publishGates';
 
@@ -62,7 +63,7 @@ export interface CatalogSync {
   /** `owner/name`. */
   repository: string;
   /** C1: assembles the catalog and publishes it when it changed. */
-  syncSnapshot: () => Promise<SnapshotPushOutcome>;
+  syncSnapshot: () => Promise<SnapshotSync>;
   /** C1 then C2, once the API listens. */
   startup: () => Promise<StartupSync>;
 }
@@ -78,18 +79,15 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
   let published: string | null = null;
   const fetchImpl = deps.fetchImpl ?? fetch;
 
-  async function envelope(): Promise<SnapshotEnvelope> {
-    return envelopeOf(
-      await assembleCatalogSnapshot(deps.catalog),
-      deps.now(),
-      deps.sha
-    );
-  }
-
-  async function syncSnapshot(): Promise<SnapshotPushOutcome> {
+  /** C1 over a catalog read from `capturedAt` on. */
+  async function pushFrom(capturedAt: Date): Promise<SnapshotPushOutcome> {
     let next: SnapshotEnvelope;
     try {
-      next = await envelope();
+      next = envelopeOf(
+        await assembleCatalogSnapshot(deps.catalog),
+        capturedAt,
+        deps.sha
+      );
     } catch {
       return 'SNAPSHOT_PUSH_FAILED';
     }
@@ -106,13 +104,19 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
     return outcome;
   }
 
+  async function syncSnapshot(): Promise<SnapshotSync> {
+    // FC 116 T2.3: taken before the catalog is read, so a change saved meanwhile stays pending.
+    const capturedAt = deps.now();
+    return { outcome: await pushFrom(capturedAt), capturedAt };
+  }
+
   async function startup(): Promise<StartupSync> {
     const dbConnected = await deps.catalog.db.ping().then(
       () => true,
       () => false
     );
     const snapshot = dbConnected
-      ? await syncSnapshot()
+      ? (await syncSnapshot()).outcome
       : 'SNAPSHOT_PUSH_FAILED';
     const status = await emitApiReleaseStatus(
       deps.token,

@@ -27,6 +27,7 @@ import {
   type productCreate,
   type productPatch,
   publishRequestedSchema,
+  publishStatusSchema,
   SAFE_IMAGE_TYPES,
 } from '@/lib/catalog/adminTypes';
 import {
@@ -34,6 +35,8 @@ import {
   supplierPhotosResponseSchema,
 } from '@/lib/catalog/supplierMediaTypes';
 import { sessionRequest, type TransportFailure } from './http';
+
+export type { PublishStatus } from '@/lib/catalog/adminTypes';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -439,6 +442,22 @@ export async function fetchSupplierMedia(
     }
   );
   return result.ok ? { ok: true, data: photo } : result;
+}
+
+/**
+ * Reads the real state of the publication (FC 116 T2.2), the same for every session.
+ *
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The state, or why it could not be read.
+ */
+export function getPublishStatus(fetchImpl: typeof fetch = fetch) {
+  return request(
+    '/v1/admin/catalog/publish/status',
+    publishStatusSchema,
+    'GET',
+    undefined,
+    fetchImpl
+  );
 }
 
 /**

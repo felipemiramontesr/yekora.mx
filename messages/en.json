@@ -1580,11 +1580,25 @@
       },
       "publish": {
         "title": "Publish changes",
-        "explain": "Catalog changes are saved right away, but the store shows them only after you publish. Publishing checks everything and rebuilds the store; it takes 15 to 20 minutes.",
+        "explain": "What you save in the catalog shows in the store when you publish. Publishing usually takes about 3 minutes; if the network fails, the system tries again and it may take longer.",
+        "livePrices": "Prices and offers already update right away, without publishing.",
+        "prepare": "If you are preparing a product and do not want to show it yet, leave it retired: what you save may go out earlier, along with another update of the store.",
         "button": "Publish changes",
         "publishing": "Sending…",
-        "requested": "Done. We requested the publication at {time}. The store will update in 15 to 20 minutes.",
-        "publishingNotice": "Asking for the catalog to be published…"
+        "barLabel": "Publication status",
+        "now": "Publish now",
+        "again": "Publish again",
+        "pendingOne": "1 unpublished change",
+        "pendingMany": "{n} unpublished changes",
+        "stale": "Some changes were saved more than a day ago and are not in the store yet.",
+        "underWay": "Publishing changes…",
+        "underWayDetail": "You can keep working. If the network fails, the system tries again by itself.",
+        "savedMeanwhile": "What you saved after publishing waits for the next time.",
+        "failed": "The store could not be published. It stays as it was.",
+        "publishedAt": "Store published: {time}",
+        "upToDate": "The store is up to date.",
+        "unavailable": "We could not check the status of the publication.",
+        "checkFailed": "The store is published, but the speed and search check that runs afterwards failed."
       },
       "errors": {
         "CAT_VALIDATION_ERROR": "Check the data: a field is empty or has an invalid format.",

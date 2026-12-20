@@ -29,9 +29,17 @@ const violations = async (page: Page) =>
     targets: found.nodes.slice(0, 3).map((node) => node.target.join(' ')),
   }));
 
-/** The notice that holds the text, by its tone. */
+/**
+ * The notice that says the text, by its tone. The words are those of its live region: beside a
+ * confirmation the notice may offer what to do next (FC 116), which is not part of what it says.
+ */
 const notice = (scope: Page | Locator, tone: string, text: string | RegExp) =>
-  scope.locator(`[data-notice="${tone}"]`).filter({ hasText: text });
+  scope.locator(`[data-notice="${tone}"]`).filter({
+    // A locator inside `has` is matched within the notice, so it starts from the page.
+    has: ('page' in scope ? scope.page() : scope)
+      .locator('output, [role="alert"]')
+      .filter({ hasText: text }),
+  });
 
 /**
  * Checks a notice on screen: its tone and words, its live region, a clean axe report and the

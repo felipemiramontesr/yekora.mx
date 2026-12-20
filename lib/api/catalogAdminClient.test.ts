@@ -9,6 +9,7 @@ import {
   listFacets,
   listProducts,
   listSupplierPhotos,
+  getPublishStatus,
   publishCatalog,
   replaceGallery,
   updateBrand,
@@ -100,6 +101,28 @@ describe('catalog console client (FC 029 F3)', () => {
     );
   });
 
+  it('reads the state of the publication (FC 116 T2.2)', async () => {
+    const read = answering(200, {
+      state: 'pending',
+      pendingCount: 2,
+      oldestPendingAt: '2026-12-20T10:30:00.000Z',
+      staleReminder: false,
+      lastPublishedAt: '2026-12-20T10:00:00.000Z',
+      activeStartedAt: null,
+      lastFailureAt: null,
+      failureReason: null,
+      postPublishWarning: false,
+    });
+    await expect(getPublishStatus(read)).resolves.toMatchObject({
+      ok: true,
+      data: { state: 'pending', pendingCount: 2 },
+    });
+    expect(read.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/catalog/publish/status'
+    );
+    expect(read.mock.calls[0][1]?.method).toBe('GET');
+  });
+
   it.each([
     [409, { detail: 'CAT_CONFLICT' }, 'CAT_CONFLICT'],
     [403, { detail: 'CAT_FORBIDDEN' }, 'CAT_FORBIDDEN'],
@@ -133,7 +156,8 @@ describe('catalog console client (FC 029 F3)', () => {
     await createBrand({ slug: 'a', name: 'A' }).catch(() => undefined);
     await updateBrand(1, {}).catch(() => undefined);
     await publishCatalog().catch(() => undefined);
-    expect(spy).toHaveBeenCalledTimes(4);
+    await getPublishStatus().catch(() => undefined);
+    expect(spy).toHaveBeenCalledTimes(5);
     spy.mockRestore();
   });
 });

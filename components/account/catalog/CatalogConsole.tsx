@@ -8,7 +8,9 @@ import type { CatalogSection } from '@/lib/account/accountPaths';
 import { FacetsPanel } from './FacetsPanel';
 import type { CatalogTexts } from './catalogTexts';
 import { ProductsPanel } from './ProductsPanel';
+import { CatalogPublishBar } from './CatalogPublishBar';
 import { PublishPanel } from './PublishPanel';
+import { usePublishStatus } from './usePublishStatus';
 import { ConsoleTabs } from '../consoleParts';
 
 /** Sections of the console, in order, with the address each one has (FC 052). */
@@ -60,7 +62,8 @@ function CatalogCentre({
 /**
  * The catalog console of `/cuenta/catalogo` (FC 029 F3, ADR 0011): shown only to an account
  * with `catalog:write`, and only as a convenience, since the API refuses every write without it.
- * Changes are saved at once; «Publicar cambios» rebuilds the store with them.
+ * Changes are saved at once; «Publicar cambios» rebuilds the store with them. The bar of the
+ * publication is over every section and the centre, with one state for all of them (FC 116).
  *
  * Its own address shows the centre, four cards (FC 078 T2.4). Each section has an address of its
  * own (`/cuenta/catalogo/productos/`, …) and carries the tabs to move between them; the way back to
@@ -91,13 +94,42 @@ export function CatalogConsole({
   hrefOf: (section: CatalogSection) => string;
   onOpen: (section: CatalogSection) => void;
 }>) {
+  const publication = usePublishStatus(texts);
+  const { status, busy, publish, reload } = publication;
+  const bar = (
+    <CatalogPublishBar
+      texts={texts}
+      publication={publication}
+      locale={locale}
+    />
+  );
   const current = SECTIONS.find(([, address]) => address === open);
   if (current === undefined) {
-    return <CatalogCentre texts={texts} hrefOf={hrefOf} onOpen={onOpen} />;
+    return (
+      <div className="flex flex-col gap-6">
+        {bar}
+        <CatalogCentre texts={texts} hrefOf={hrefOf} onOpen={onOpen} />
+      </div>
+    );
   }
   const [section, address] = current;
+  const offered =
+    status !== null &&
+    status.state !== 'publishing' &&
+    status.state !== 'unavailable';
+  const saving = {
+    onCatalogSaved: () => void reload(),
+    publishAction: offered
+      ? {
+          label: texts.publish.now,
+          onClick: () => void publish(),
+          disabled: busy,
+        }
+      : undefined,
+  };
   return (
     <div className="flex flex-col gap-6">
+      {section !== 'publish' && bar}
       <ConsoleTabs
         label={texts.sectionsLabel}
         prefix="catalog"
@@ -105,17 +137,24 @@ export function CatalogConsole({
         open={address}
         onOpen={onOpen}
       >
-        {section === 'brands' && <BrandsPanel texts={texts} />}
-        {section === 'facets' && <FacetsPanel texts={texts} />}
+        {section === 'brands' && <BrandsPanel texts={texts} {...saving} />}
+        {section === 'facets' && <FacetsPanel texts={texts} {...saving} />}
         {section === 'products' && (
           <ProductsPanel
             texts={texts}
             locale={locale}
             pager={pager}
             inventoryHref={inventoryHref}
+            {...saving}
           />
         )}
-        {section === 'publish' && <PublishPanel texts={texts} />}
+        {section === 'publish' && (
+          <PublishPanel
+            texts={texts}
+            publication={publication}
+            locale={locale}
+          />
+        )}
       </ConsoleTabs>
     </div>
   );

@@ -348,3 +348,38 @@ export const publishRequestedSchema = z.object({
   ref: z.literal('main'),
   requestedAt: z.iso.datetime(),
 });
+
+/**
+ * Answer of `GET /v1/admin/catalog/publish/status` (FC 116 T2.2): the real state of the
+ * publication, worked out by the server and the same for everyone.
+ */
+export const publishStatusSchema = z.object({
+  /**
+   * `clean`, the store shows everything; `pending`, saved changes wait; `publishing`, a run is
+   * under way or GitHub may still retry it; `failed`, it ended without publishing; `unavailable`,
+   * GitHub could not be asked.
+   */
+  state: z.enum(['clean', 'pending', 'publishing', 'failed', 'unavailable']),
+  /** Changes not published yet; while publishing, only those the publication does not carry. */
+  pendingCount: z.number().int().min(0),
+  oldestPendingAt: z.iso.datetime().nullable(),
+  /** The oldest unpublished change was saved a day ago or more. */
+  staleReminder: z.boolean(),
+  lastPublishedAt: z.iso.datetime().nullable(),
+  activeStartedAt: z.iso.datetime().nullable(),
+  lastFailureAt: z.iso.datetime().nullable(),
+  failureReason: z
+    .enum([
+      'PUBLISH_FAILURE_FINAL_SCOPE',
+      'PUBLISH_FAILURE_RETRIES_EXHAUSTED',
+      'PUBLISH_FAILURE_NON_NETWORK',
+      'PUBLISH_FAILURE_RETRY_DECLINED',
+      'github_unreachable',
+    ])
+    .nullable(),
+  /** The store is online, but the check of speed and SEO after it failed. */
+  postPublishWarning: z.boolean(),
+});
+
+/** The state of the publication, as the API answers it. */
+export type PublishStatus = z.infer<typeof publishStatusSchema>;

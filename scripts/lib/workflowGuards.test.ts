@@ -4,6 +4,7 @@ import { SSH_NETWORK_PATTERN, SSH_REFUSAL_PATTERN } from './sshConnectGate';
 import {
   apiReleaseDeployKeyViolations,
   catalogDataIsolationViolations,
+  catalogFastTrackViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -209,8 +210,8 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
       'the Database job moved off GitHub Ubuntu',
       (w: string) =>
         w.replace(
-          '  database-validation:\n    name: 🏛️ Database (SQL) Verification\n    runs-on: ubuntu-24.04',
-          '  database-validation:\n    name: 🏛️ Database (SQL) Verification\n    runs-on: ubuntu-22.04'
+          /( {2}database-validation:\n(?: {4}(?!runs-on).*\n)*) {4}runs-on: ubuntu-24\.04/,
+          '$1    runs-on: ubuntu-22.04'
         ),
       ['the database-validation job must run on ubuntu-24.04'],
     ],
@@ -296,11 +297,11 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
       'the real-stack lane waiting for the Frontend job',
       (w: string) =>
         w.replace(
-          '    name: 🧪 E2E · Real Stack (Site + API + MariaDB 11.8.9)\n',
+          '    name: 🧪 E2E · Real Stack (Site + API + MariaDB 11.8.9)\n    needs: [publish-mode]\n',
           '    name: 🧪 E2E · Real Stack (Site + API + MariaDB 11.8.9)\n    needs: [frontend-validation]\n'
         ),
       [
-        'the e2e-stack-validation job must wait for nothing, found: frontend-validation',
+        'the e2e-stack-validation job must wait for publish-mode, found: frontend-validation',
       ],
     ],
     [
@@ -355,7 +356,11 @@ describe('deployWorkflowViolations (FC 025 · FC 026: one job per piece of work)
     [
       'an SEO gate without the static check of out/',
       (w: string) =>
-        w.replace('bun scripts/verifySeoOut.ts out', 'echo skipped'),
+        // The first check of the file is site-build's, under rule s).
+        w.replace(
+          /( {2}seo-lighthouse:\n[\s\S]*?)bun scripts\/verifySeoOut\.ts out/,
+          '$1echo skipped'
+        ),
       ['the seo-lighthouse job must run: bun scripts/verifySeoOut.ts out'],
     ],
     [
@@ -1157,11 +1162,11 @@ describe('FC 026 Enmienda 9 · time limits and a fast, bounded deploy', () => {
       // The release job has the same needs line: only the deploy job's is changed.
       (w: string) =>
         w.replace(
-          /( {2}hostinger-deployment:\n(?:.*\n)*?) {4}needs: \[global-certification, site-build\]/,
-          '$1    needs: [global-certification, site-build, api-release]'
+          /( {2}hostinger-deployment:\n(?:.*\n)*?) {4}needs: \[publish-mode, global-certification, site-build\]/,
+          '$1    needs: [publish-mode, global-certification, site-build, api-release]'
         ),
       [
-        'the hostinger-deployment job must wait for global-certification and site-build only, found: global-certification, site-build, api-release',
+        'the hostinger-deployment job must wait for publish-mode, global-certification and site-build only, found: publish-mode, global-certification, site-build, api-release',
       ],
     ],
     [
@@ -2493,6 +2498,150 @@ describe('hostingerSshResilienceViolations (A08 r, FC 108)', () => {
     );
     expect(hostingerSshResilienceViolations(gone)).toContain(
       'hostinger-deployment must open the SSH connection, then run the A1 probe, then the rsync'
+    );
+  });
+});
+
+describe('catalogFastTrackViolations (A08 s, FC 116 T2.1)', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const NOT_FAST = "needs.publish-mode.outputs.fast_track != 'true'";
+  const ONLY_CATALOG =
+    'publish-mode must run decideCatalogFastTrack.ts only for a catalog_only dispatch on main outside a maintenance window';
+  /** Changes the text from one job on. */
+  const inJob =
+    (job: string, from: string | RegExp, to: string) => (w: string) => {
+      const start = w.indexOf(`\n  ${job}:\n`);
+      return w.slice(0, start) + w.slice(start).replace(from, to);
+    };
+  const condition = (job: string) => `the ${job} job must keep its condition: `;
+
+  it('accepts the committed workflow', () => {
+    expect(catalogFastTrackViolations(lf)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'catalog_only on by default',
+      inJob(
+        'workflow_dispatch',
+        /(catalog_only:\n.*\n.*\n\s+default: )false/,
+        '$1true'
+      ),
+      'the catalog_only dispatch input must be a boolean that defaults to false',
+    ],
+    [
+      'a publish-mode that may write',
+      inJob('publish-mode', 'checks: read', 'checks: write'),
+      'publish-mode must hold read permissions only',
+    ],
+    [
+      'a publish-mode with one permission more',
+      inJob(
+        'publish-mode',
+        'actions: read',
+        'actions: read\n      packages: read'
+      ),
+      'publish-mode must hold read permissions only',
+    ],
+    [
+      'a publish-mode that says nothing without a verdict',
+      inJob('publish-mode', " || 'false' }}", ' }}'),
+      'publish-mode must answer false without a verdict',
+    ],
+    [
+      'a decision inside a maintenance window',
+      inJob(
+        'publish-mode',
+        /(id: decide\n\s+if: .*) && inputs\.maintenance_window != true/,
+        '$1'
+      ),
+      ONLY_CATALOG,
+    ],
+    [
+      'a decision written by hand',
+      inJob(
+        'publish-mode',
+        'run: bun scripts/decideCatalogFastTrack.ts',
+        'run: echo "fast_track=true"'
+      ),
+      ONLY_CATALOG,
+    ],
+    [
+      'SonarQube skipped on a push',
+      inJob('sonar-scan', `if: ${NOT_FAST}`, "if: github.event_name != 'push'"),
+      `the sonar-scan job must be skipped only by publish-mode: if: ${NOT_FAST}`,
+    ],
+    [
+      'a certification skipped by anything else',
+      inJob(
+        'global-certification',
+        `if: always() && ${NOT_FAST}`,
+        'if: always() && inputs.catalog_only != true'
+      ),
+      condition('global-certification'),
+    ],
+    [
+      'a deploy whose condition names no status, skipped with the certification',
+      inJob('hostinger-deployment', '!cancelled() && ', ''),
+      condition('hostinger-deployment'),
+    ],
+    [
+      'a deploy that runs always',
+      inJob('hostinger-deployment', '${{ !cancelled()', '${{ always()'),
+      condition('hostinger-deployment'),
+    ],
+    [
+      'a deploy that does not ask whether publish-mode passed',
+      inJob(
+        'hostinger-deployment',
+        "needs.publish-mode.result == 'success' && ",
+        ''
+      ),
+      condition('hostinger-deployment'),
+    ],
+    [
+      'a measurement skipped with the certification',
+      inJob('catalog-lighthouse', '!cancelled() && ', ''),
+      condition('catalog-lighthouse'),
+    ],
+    [
+      'an API release that does not wait for publish-mode',
+      inJob('api-release', 'needs: [publish-mode, ', 'needs: ['),
+      'the api-release job must wait for publish-mode',
+    ],
+    [
+      'a site uploaded without its SEO check',
+      inJob('site-build', 'run: bun scripts/verifySeoOut.ts out', 'run: true'),
+      'site-build must run verifySeoOut.ts on out/ before it uploads the site',
+    ],
+    [
+      'a measurement that may fail in silence',
+      inJob(
+        'catalog-lighthouse',
+        '    runs-on:',
+        '    continue-on-error: true\n    runs-on:'
+      ),
+      'catalog-lighthouse must measure the published site and never hide a failure',
+    ],
+    [
+      'a measurement of the E2E fixture',
+      inJob('catalog-lighthouse', ' --production-out out', ''),
+      'catalog-lighthouse must measure the published site and never hide a failure',
+    ],
+  ])('flags %s', (_case, tamper, expected) => {
+    const tampered = tamper(lf);
+    expect(tampered).not.toBe(lf);
+    const violations = catalogFastTrackViolations(tampered);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(expected);
+  });
+
+  it('flags a workflow without any of it', () => {
+    const violations = catalogFastTrackViolations('jobs:\n  other: {}\n');
+    expect(violations).toContain('the publish-mode job is missing');
+    expect(violations.length).toBeGreaterThan(15);
+    expect(catalogFastTrackViolations('jobs:\n  publish-mode: {}\n')).toContain(
+      'publish-mode must hold read permissions only'
     );
   });
 });

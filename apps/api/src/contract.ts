@@ -33,6 +33,7 @@ import {
   productListQuery,
   productPatch,
   publishRequestedSchema,
+  publishStatusSchema,
   SAFE_IMAGE_TYPES,
 } from '../../../lib/catalog/adminTypes';
 import {
@@ -2533,6 +2534,15 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       references: true,
     }
   ),
+  {
+    method: 'GET',
+    path: '/v1/admin/catalog/publish/status',
+    summary:
+      'The real state of the publication: changes waiting, under way, online or failed (FC 116 T2.2)',
+    permission: 'catalog:write',
+    request: {},
+    responses: { 200: publishStatusSchema, ...SIGNED_IN_REFUSALS },
+  },
   {
     method: 'POST',
     path: '/v1/admin/catalog/publish',

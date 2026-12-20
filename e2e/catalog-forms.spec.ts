@@ -129,3 +129,32 @@ test('a photo is brought from a product page or a direct link, cropped and added
   await panel.getByRole('button', { name: 'Usar esta foto' }).click();
   await expect(page.locator('ol img')).toHaveCount(1);
 });
+
+/**
+ * FC 116 · Publishing by hand and at hand: a saved product waits in the bar over the screen, the
+ * notice of the save offers «Publicar ahora», and while it publishes there is nothing to press.
+ */
+test('a saved product waits in the bar and is published from the notice of its save (FC 116 T2.6)', async ({
+  page,
+}) => {
+  const form = await openProductForm(page);
+  const bar = page.getByRole('region', { name: 'Estado de la publicación' });
+  await expect(bar).toHaveCount(0);
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(bar.getByText('1 cambio sin publicar')).toBeVisible();
+  await expect(
+    bar.getByText('Los precios y las ofertas ya se actualizan al instante')
+  ).toBeVisible();
+  await page
+    .locator('[data-notice="success"]')
+    .getByRole('button', { name: 'Publicar ahora' })
+    .click();
+  await expect(bar.getByText('Publicando cambios…')).toBeVisible();
+  await expect(bar.getByRole('button')).toHaveCount(0);
+  await page.getByRole('main').getByRole('tab', { name: 'Publicar' }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(
+    page.getByText('déjalo retirado', { exact: false })
+  ).toBeVisible();
+  await expect(page.getByText('Publicando cambios…')).toBeVisible();
+});

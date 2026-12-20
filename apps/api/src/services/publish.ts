@@ -39,7 +39,23 @@ export interface PublishPort {
   /** `owner/name`, already validated. */
   repository: string;
   /** C1 before the dispatch; null with the legacy token, which cannot write catalog-data. */
-  syncSnapshot: (() => Promise<SnapshotPushOutcome>) | null;
+  syncSnapshot: (() => Promise<SnapshotSync>) | null;
+}
+
+/** One sync of the snapshot: how it went and the moment its catalog was read (FC 116 T2.3). */
+export interface SnapshotSync {
+  /** What happened to the push. */
+  outcome: SnapshotPushOutcome;
+  /** Taken before MariaDB is read: a change saved after it may not be in the snapshot. */
+  capturedAt: Date;
+}
+
+/** What «Publicar cambios» did. */
+interface Publication {
+  /** Whether GitHub queued the run. */
+  outcome: DispatchOutcome;
+  /** When the published catalog was read; null with the legacy token, which syncs nothing. */
+  snapshotCapturedAt: Date | null;
 }
 
 /** What happened to a snapshot push. */
@@ -52,8 +68,15 @@ export type SnapshotPushOutcome =
 /** What happened to a commit status. */
 export type ReleaseStatusOutcome = ReleaseStatusEffect | 'STATUS_POST_FAILED';
 
-/** A call to the GitHub REST API with a token, bounded in time. */
-function github(
+/**
+ * A call to the GitHub REST API with a token, bounded in time.
+ *
+ * @param fetchImpl - `fetch`.
+ * @param token - The bearer token; never logged.
+ * @param path - Path under {@link GITHUB_API}, built from the validated repository.
+ * @param init - Method (GET by default), media type and JSON body.
+ */
+export function github(
   fetchImpl: typeof fetch,
   token: string,
   path: string,
@@ -80,20 +103,30 @@ function github(
  * @param token - An installation token of the App, or the legacy fine-grained token.
  * @param repository - `owner/name`, already validated.
  * @param fetchImpl - `fetch`, injectable for tests.
+ * @param options - `catalogOnly`: only the catalog changed, so the run may take the fast lane
+ *   when its commit is already certified (FC 116 T1.1; deploy.yml decides, never this call).
  * @returns CAT_PUBLISH_REQUESTED when GitHub queued the run (204); CAT_PUBLISH_FAILED on any
  *   other answer, a timeout or a network error.
  */
 export async function dispatchDeploy(
   token: string,
   repository: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  options: { catalogOnly?: boolean } = {}
 ): Promise<DispatchOutcome> {
   try {
     const answer = await github(
       fetchImpl,
       token,
       `/repos/${repository}/actions/workflows/deploy.yml/dispatches`,
-      { method: 'POST', body: { ref: 'main' } }
+      {
+        method: 'POST',
+        body: {
+          ref: 'main',
+          // GitHub takes the inputs of a dispatch as text, also a boolean one.
+          ...(options.catalogOnly && { inputs: { catalog_only: 'true' } }),
+        },
+      }
     );
     return answer.status === 204
       ? 'CAT_PUBLISH_REQUESTED'
@@ -109,26 +142,33 @@ export async function dispatchDeploy(
  *
  * @param port - Token, repository and C1.
  * @param fetchImpl - `fetch`, injectable for tests.
- * @returns CAT_PUBLISH_REQUESTED when the snapshot is in place and the run is queued;
- *   CAT_PUBLISH_FAILED when either did not happen.
+ * @returns CAT_PUBLISH_REQUESTED when the snapshot is in place and the run is queued, with the
+ *   moment the catalog was read; CAT_PUBLISH_FAILED when either did not happen.
  */
 export async function publishCatalog(
   port: PublishPort,
   fetchImpl: typeof fetch = fetch
-): Promise<DispatchOutcome> {
+): Promise<Publication> {
+  let snapshotCapturedAt: Date | null = null;
   if (port.syncSnapshot) {
-    const pushed = await port.syncSnapshot();
-    if (pushed !== 'SNAPSHOT_PUSHED' && pushed !== 'SNAPSHOT_UNCHANGED') {
-      return 'CAT_PUBLISH_FAILED';
+    const { outcome, capturedAt } = await port.syncSnapshot();
+    snapshotCapturedAt = capturedAt;
+    if (outcome !== 'SNAPSHOT_PUSHED' && outcome !== 'SNAPSHOT_UNCHANGED') {
+      return { outcome: 'CAT_PUBLISH_FAILED', snapshotCapturedAt };
     }
   }
   let token: string;
   try {
     token = await port.token();
   } catch {
-    return 'CAT_PUBLISH_FAILED';
+    return { outcome: 'CAT_PUBLISH_FAILED', snapshotCapturedAt };
   }
-  return dispatchDeploy(token, port.repository, fetchImpl);
+  return {
+    outcome: await dispatchDeploy(token, port.repository, fetchImpl, {
+      catalogOnly: true,
+    }),
+    snapshotCapturedAt,
+  };
 }
 
 /** The stored snapshot as text (raw, so a file over 1 MB is not cut), or null when absent. */

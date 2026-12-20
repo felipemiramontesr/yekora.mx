@@ -19,7 +19,11 @@ import {
   updateFacetValue,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
-import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
+import {
+  type NoticeAction,
+  type NoticeState,
+  NoticeSlot,
+} from '../../ui/ActionNotice';
 import { DataTable, EmptyList, useLocalSearch } from '../../ui/DataTable';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
@@ -106,8 +110,18 @@ function valueFieldsOf(form: HTMLFormElement) {
  * or a value is fixed once created, because published pages may name it. No group is locked.
  *
  * @param texts - `account.catalog` texts.
+ * @param onCatalogSaved - Called after each change the API saved, so the bar counts it (FC 116).
+ * @param publishAction - «Publicar ahora», offered in the notice of a save.
  */
-export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
+export function FacetsPanel({
+  texts,
+  onCatalogSaved,
+  publishAction,
+}: Readonly<{
+  texts: CatalogTexts;
+  onCatalogSaved: () => void;
+  publishAction?: NoticeAction;
+}>) {
   const t: Texts = {
     ...texts.facets,
     exampleLabel: texts.exampleLabel,
@@ -155,6 +169,7 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
       return false;
     }
     setNote({ tone: 'success', text: fill(done, names) });
+    onCatalogSaved();
     setEditingGroup(null);
     setEditingValue(null);
     await load();
@@ -180,6 +195,7 @@ export function FacetsPanel({ texts }: Readonly<{ texts: CatalogTexts }>) {
         notice={note}
         dismissLabel={texts.dismiss}
         onDismiss={() => setNote(null)}
+        action={publishAction}
       />
       {groups === null && <output className="block">{texts.loading}</output>}
       {groups?.length === 0 && (
