@@ -101926,6 +101926,16 @@ var text = (max) => external_exports.string().trim().min(1).max(max);
 var positive = external_exports.number().int().positive().max(1e8);
 var quantity = external_exports.number().int().min(0).max(1e6);
 var facetIds = external_exports.array(external_exports.number().int().positive()).max(50);
+var MAX_DISCIPLINES = 20;
+function validateProductDisciplines(inRange2, unique, primaryConsistent, allActive) {
+  if (!inRange2 || !unique || !primaryConsistent) return "CAT_VALIDATION_ERROR";
+  return allActive ? "PRODUCT_DISCIPLINES_ACCEPTED" : "CAT_REFERENCE_INVALID";
+}
+function reconcilePrimaryDiscipline(chosen, previous) {
+  return previous.find((slug3) => chosen.includes(slug3)) ?? chosen[0];
+}
+var disciplineSlug = productSlug(40);
+var disciplineList = external_exports.array(disciplineSlug).min(1).max(MAX_DISCIPLINES);
 var fields = {
   nameEs: text(200),
   nameEn: text(200),
@@ -101933,7 +101943,7 @@ var fields = {
   descriptionEn: external_exports.string().max(1e4),
   priceMxnCents: positive,
   stock: quantity,
-  discipline: productSlug(40),
+  discipline: disciplineSlug,
   brandId: external_exports.number().int().positive().nullable(),
   shippingClass: productSlug(40),
   weightGrams: positive,
@@ -101959,6 +101969,9 @@ var productCreate = external_exports.strictObject({
   sku: external_exports.string().regex(/^[A-Z0-9][A-Z0-9-]{0,63}$/).max(64),
   slug: productSlug(160),
   ...fields,
+  // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
+  discipline: fields.discipline.optional(),
+  disciplines: disciplineList.optional(),
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
   facetValueIds: facetIds.default([]),
@@ -101968,6 +101981,7 @@ var productPatch = external_exports.strictObject({
   ...Object.fromEntries(
     Object.entries(fields).map(([key, schema2]) => [key, schema2.optional()])
   ),
+  disciplines: disciplineList.optional(),
   isActive: external_exports.boolean().optional(),
   facetValueIds: facetIds.optional()
 });
@@ -101987,7 +102001,10 @@ var adminProductSchema = external_exports.object({
   priceMxnCents: external_exports.number().int().positive(),
   stock: external_exports.number().int().nonnegative(),
   reservedStock: external_exports.number().int().nonnegative(),
+  /** The main one, the one its address and its breadcrumbs name. */
   discipline: external_exports.string(),
+  /** Every one, the main first (FC 114); an API from before them sends none. */
+  disciplines: external_exports.array(external_exports.string()).optional(),
   brandId: external_exports.number().int().positive().nullable(),
   shippingClass: external_exports.string(),
   weightGrams: external_exports.number().int().positive(),
@@ -102136,6 +102153,12 @@ var itemSchema = external_exports.object({
   description: external_exports.string(),
   discipline: slug,
   disciplineName: external_exports.string().min(1),
+  /**
+   * Every discipline it belongs to and their names in the language of the read, the main one first
+   * (FC 114); a snapshot or an API from before has neither: it belongs to `discipline` alone.
+   */
+  disciplines: external_exports.array(external_exports.string()).optional(),
+  disciplineNames: external_exports.array(external_exports.string()).optional(),
   /** Its active brand (FC 047), or null; a snapshot made before this field existed has none. */
   brand: slug.nullable().default(null),
   brandName: external_exports.string().min(1).nullable().default(null),
@@ -105550,7 +105573,7 @@ var en_default2 = {
         },
         stockField: "Stock",
         reservedNote: "Reserved by pending orders: {n}. Stock cannot drop below it.",
-        discipline: "Discipline",
+        discipline: "Disciplines",
         brand: "Brand",
         noBrand: "No brand",
         shippingClass: "Shipping class",
@@ -105600,8 +105623,8 @@ var en_default2 = {
             example: "10"
           },
           discipline: {
-            description: "The activity the product belongs to. Choose it from the list.",
-            example: "Hiking"
+            description: "The activities the product is for: check one or more. The main one is the one its page and its card show.",
+            example: "Climbing and Mountaineering, with Climbing as the main one"
           },
           brand: {
             description: "The product\u2019s brand. If it has none, leave \u201CNo brand\u201D.",
@@ -105632,7 +105655,9 @@ var en_default2 = {
             example: "Ticked"
           }
         },
-        chooseDiscipline: "Choose a discipline",
+        chooseDiscipline: "Choose at least one discipline.",
+        mainDiscipline: "Main",
+        mainDisciplineOf: "Main: {name}",
         chooseShippingClass: "Choose a shipping class",
         disciplineNames: {
           senderismo: "Hiking",
@@ -109711,7 +109736,7 @@ var es_MX_default = {
         },
         stockField: "Existencias",
         reservedNote: "Apartadas por pedidos pendientes: {n}. Las existencias no pueden quedar por debajo.",
-        discipline: "Disciplina",
+        discipline: "Disciplinas",
         brand: "Marca",
         noBrand: "Sin marca",
         shippingClass: "Clase de env\xEDo",
@@ -109761,8 +109786,8 @@ var es_MX_default = {
             example: "10"
           },
           discipline: {
-            description: "La actividad a la que pertenece el producto. El\xEDgela de la lista.",
-            example: "Senderismo"
+            description: "Las actividades para las que sirve el producto: marca una o varias. La principal es la que aparece en su p\xE1gina y en su tarjeta.",
+            example: "Escalada y Monta\xF1a, con Escalada como principal"
           },
           brand: {
             description: "La marca del producto. Si no tiene marca, deja \xABSin marca\xBB.",
@@ -109793,7 +109818,9 @@ var es_MX_default = {
             example: "Marcada"
           }
         },
-        chooseDiscipline: "Elige una disciplina",
+        chooseDiscipline: "Elige al menos una disciplina.",
+        mainDiscipline: "Principal",
+        mainDisciplineOf: "Principal: {name}",
         chooseShippingClass: "Elige una clase de env\xEDo",
         disciplineNames: {
           senderismo: "Senderismo",
@@ -112574,7 +112601,7 @@ function covers(row5, line) {
   if (row5.scope_product_id !== null) {
     return line.productId === Number(row5.scope_product_id);
   }
-  return row5.scope_category_id === null || line.categoryId === Number(row5.scope_category_id);
+  return row5.scope_category_id === null || line.categoryId === Number(row5.scope_category_id) || line.linkedToScope === true;
 }
 var totalOf = (lines) => lines.reduce((sum, line) => sum + line.totalMxnCents, 0);
 function judgeCoupon(row5, lines, customerUses) {
@@ -112648,6 +112675,15 @@ async function readCoupon(db, code2) {
     [code2]
   );
   return row5;
+}
+async function linkedToScope(db, row5, productIds) {
+  const scope = row5?.scope_category_id ?? null;
+  if (scope === null || productIds.length === 0) return /* @__PURE__ */ new Set();
+  const links = await db.query(
+    "SELECT product_id FROM product_categories WHERE category_id = ? AND product_id IN (?)",
+    [scope, productIds]
+  );
+  return new Set(links.map((link) => Number(link.product_id)));
 }
 async function lockCoupon(tx, code2, emailHmacHex) {
   const [row5] = await tx.query(
@@ -113130,7 +113166,14 @@ function quoteLine(line, row5, lang) {
 }
 function withCoupon(items, lines, coupon) {
   if (coupon === void 0) return { items };
-  const judgment = judgeCoupon(coupon.row, lines, null);
+  const judgment = judgeCoupon(
+    coupon.row,
+    lines.map((line) => ({
+      ...line,
+      linkedToScope: coupon.linked.has(line.productId)
+    })),
+    null
+  );
   if (!judgment.ok) {
     return {
       items,
@@ -113226,27 +113269,21 @@ async function readProducts(db, lines) {
     [lines.map((line) => line.sku)]
   );
 }
-async function typedCoupon(db, typed) {
+async function typedCoupon(db, typed, products) {
   if (typed === void 0) return void 0;
   const code2 = normalizeCouponCode(typed);
-  return {
-    code: code2,
-    row: COUPON_CODE_PATTERN.test(code2) ? await readCoupon(db, code2) : void 0
-  };
+  const row5 = COUPON_CODE_PATTERN.test(code2) ? await readCoupon(db, code2) : void 0;
+  const ids = products.map((product2) => Number(product2.product_id));
+  return { code: code2, row: row5, linked: await linkedToScope(db, row5, ids) };
 }
 async function quoteCart(db, lines, rate, lang, couponCode) {
-  return buildQuote(
-    lines,
-    await readProducts(db, lines),
-    rate,
-    lang,
-    null,
-    await typedCoupon(db, couponCode)
-  );
+  const rows = await readProducts(db, lines);
+  const coupon = await typedCoupon(db, couponCode, rows);
+  return buildQuote(lines, rows, rate, lang, null, coupon);
 }
 async function quoteCartToDestination(db, lines, rate, lang, destination, provider, couponCode) {
   const rows = await readProducts(db, lines);
-  const coupon = await typedCoupon(db, couponCode);
+  const coupon = await typedCoupon(db, couponCode, rows);
   const products = buildQuote(lines, rows, rate, lang, null, coupon);
   if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {
     return { ok: false, code: "EMPTY_OR_UNAVAILABLE_CART" };
@@ -113348,13 +113385,13 @@ function registerCartRoutes(app, deps) {
 // src/services/catalog.ts
 var SORTS = ["name", "price_asc", "price_desc"];
 async function listProducts(db, query) {
-  const filters = [query.discipline, query.discipline];
+  const filters = [query.discipline, query.discipline, query.discipline];
   const [{ total }] = await db.query(
-    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?)",
+    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?))",
     filters
   );
   const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -113369,6 +113406,12 @@ async function listProducts(db, query) {
 function findProductMedia(db, slug3) {
   return db.query(
     "SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
+    [slug3]
+  );
+}
+function findProductDisciplines(db, slug3) {
+  return db.query(
+    "SELECT c.slug, c.name_es, c.name_en FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC",
     [slug3]
   );
 }
@@ -113763,7 +113806,21 @@ function priceOf(row5, fix) {
     promoEndsAt: onOffer ? new Date(row5.promo_ends_at).toISOString() : null
   };
 }
-function present(row5, language, fix, properties) {
+function disciplinesOf(row5, linked, english) {
+  const all = [
+    {
+      slug: row5.discipline,
+      name_es: row5.discipline_name_es,
+      name_en: row5.discipline_name_en
+    },
+    ...linked.filter(({ slug: slug3 }) => slug3 !== row5.discipline)
+  ];
+  return {
+    disciplines: all.map(({ slug: slug3 }) => slug3),
+    disciplineNames: all.map((one) => english ? one.name_en : one.name_es)
+  };
+}
+function present(row5, language, fix, properties, linked) {
   const english = language === "en";
   return {
     sku: row5.sku,
@@ -113772,6 +113829,7 @@ function present(row5, language, fix, properties) {
     description: english ? row5.description_en : row5.description_es,
     discipline: row5.discipline,
     disciplineName: english ? row5.discipline_name_en : row5.discipline_name_es,
+    ...disciplinesOf(row5, linked, english),
     brand: row5.brand,
     brandName: row5.brand_name,
     properties: presentProperties(properties, language),
@@ -113789,12 +113847,13 @@ async function catalogPage(deps, query) {
     deps.rate()
   ]);
   const fix = rate ? Number(rate.rate) : null;
-  const properties = await Promise.all(
-    items.map((row5) => findProductProperties(deps.db, row5.slug))
-  );
+  const [properties, linked] = await Promise.all([
+    Promise.all(items.map((row5) => findProductProperties(deps.db, row5.slug))),
+    Promise.all(items.map((row5) => findProductDisciplines(deps.db, row5.slug)))
+  ]);
   return {
     items: items.map(
-      (row5, index) => present(row5, query.lang, fix, properties[index])
+      (row5, index) => present(row5, query.lang, fix, properties[index], linked[index])
     ),
     page: query.page,
     pageSize: query.pageSize,
@@ -113803,10 +113862,11 @@ async function catalogPage(deps, query) {
   };
 }
 async function catalogProduct(deps, slug3, language) {
-  const [found, media, properties, rate, reviews] = await Promise.all([
+  const [found, media, properties, linked, rate, reviews] = await Promise.all([
     findProduct(deps.db, slug3),
     findProductMedia(deps.db, slug3),
     findProductProperties(deps.db, slug3),
+    findProductDisciplines(deps.db, slug3),
     deps.rate(),
     productReviewBlock(deps.db, slug3)
   ]);
@@ -113815,7 +113875,8 @@ async function catalogProduct(deps, slug3, language) {
     found,
     language,
     rate ? Number(rate.rate) : null,
-    properties
+    properties,
+    linked
   );
   const english = language === "en";
   return {
@@ -114590,6 +114651,11 @@ async function lockedCoupon(tx, quote, products, emailHmacHex) {
     quoted.code,
     emailHmacHex
   );
+  const linked = await linkedToScope(
+    tx,
+    locked.row,
+    [...products.values()].map((product2) => Number(product2.id))
+  );
   const judgment = judgeCoupon(
     locked.row,
     quote.items.map((item) => {
@@ -114597,6 +114663,7 @@ async function lockedCoupon(tx, quote, products, emailHmacHex) {
       return {
         productId: Number(product2.id),
         categoryId: Number(product2.category_id),
+        linkedToScope: linked.has(Number(product2.id)),
         totalMxnCents: item.lineTotalMxnCents
       };
     }),
@@ -129458,7 +129525,7 @@ function registerCatalogEntityRoutes(app, deps) {
 }
 
 // src/services/catalogProducts.ts
-var productOf = (row5, facetValueIds = [], gallery = []) => ({
+var productOf = (row5, linked, facetValueIds, gallery) => ({
   id: Number(row5.id),
   sku: row5.sku,
   slug: row5.slug,
@@ -129470,6 +129537,10 @@ var productOf = (row5, facetValueIds = [], gallery = []) => ({
   stock: Number(row5.stock),
   reservedStock: Number(row5.reserved_stock),
   discipline: row5.discipline,
+  disciplines: [
+    row5.discipline,
+    ...linked.filter((slug3) => slug3 !== row5.discipline)
+  ],
   brandId: row5.brand_id === null ? null : Number(row5.brand_id),
   shippingClass: row5.shipping_class,
   weightGrams: Number(row5.weight_grams),
@@ -129500,13 +129571,14 @@ async function listAdminProducts(db, paging3, search = {}) {
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
       pattern,
       pattern,
       pattern,
+      found?.disciplines ?? [""],
       found?.disciplines ?? [""],
       found?.states ?? [""],
       name2,
@@ -129544,6 +129616,10 @@ var galleryOf = (images) => images.map((image) => ({
   isPrimary: Number(image.is_primary) === 1
 }));
 async function fullProduct(tx, row5) {
+  const linked = await tx.query(
+    "SELECT c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC",
+    [row5.id]
+  );
   const values = await tx.query(
     "SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC",
     [row5.id]
@@ -129554,6 +129630,7 @@ async function fullProduct(tx, row5) {
   );
   return productOf(
     row5,
+    linked.map(({ slug: slug3 }) => slug3),
     values.map((value) => Number(value.value_id)),
     galleryOf(images)
   );
@@ -129561,7 +129638,11 @@ async function fullProduct(tx, row5) {
 async function fullProducts(db, rows) {
   if (rows.length === 0) return [];
   const ids = rows.map((row5) => row5.id);
-  const [values, images] = await Promise.all([
+  const [linked, values, images] = await Promise.all([
+    db.query(
+      "SELECT pc.product_id, c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC",
+      [ids]
+    ),
     db.query(
       "SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC",
       [ids]
@@ -129574,6 +129655,7 @@ async function fullProducts(db, rows) {
   return rows.map(
     (row5) => productOf(
       row5,
+      linked.filter((link) => Number(link.product_id) === Number(row5.id)).map(({ slug: slug3 }) => slug3),
       values.filter((value) => Number(value.product_id) === Number(row5.id)).map((value) => Number(value.value_id)),
       galleryOf(
         images.filter((image) => Number(image.product_id) === Number(row5.id))
@@ -129586,10 +129668,6 @@ async function readAdminProduct(db, id) {
   return row5 ? fullProduct(db, row5) : null;
 }
 async function references(tx, fields2) {
-  const [category] = await tx.query(
-    "SELECT id FROM categories WHERE slug = ? AND is_active = 1",
-    [fields2.discipline]
-  );
   const [shipping] = await tx.query(
     "SELECT id FROM shipping_classes WHERE slug = ? AND is_active = 1",
     [fields2.shippingClass]
@@ -129598,8 +129676,51 @@ async function references(tx, fields2) {
     "SELECT id FROM brands WHERE id = ? AND is_active = 1",
     [fields2.brandId]
   )).length === 1;
-  if (!category || !shipping || !brandOk) return null;
-  return { category: category.id, shipping: shipping.id };
+  if (!shipping || !brandOk) return null;
+  return { shipping: shipping.id };
+}
+async function chosenDisciplines(tx, asked, previous) {
+  const main = asked.discipline === void 0 ? previous.slice(0, 1) : [asked.discipline];
+  const chosen = asked.disciplines ?? main;
+  const found = await Promise.all(
+    chosen.map(async (slug3) => {
+      const [category] = await tx.query(
+        "SELECT id FROM categories WHERE slug = ? AND is_active = 1",
+        [slug3]
+      );
+      return category;
+    })
+  );
+  const ids = found.filter((category) => category !== void 0);
+  const verdict = validateProductDisciplines(
+    chosen.length >= 1 && chosen.length <= MAX_DISCIPLINES,
+    new Set(chosen).size === chosen.length,
+    asked.discipline === void 0 || chosen.includes(asked.discipline),
+    ids.length === chosen.length
+  );
+  if (verdict !== "PRODUCT_DISCIPLINES_ACCEPTED") return verdict;
+  const primary = asked.discipline ?? reconcilePrimaryDiscipline(chosen, previous);
+  const first = ids[chosen.indexOf(primary)].id;
+  return [first, ...ids.map(({ id }) => id).filter((id) => id !== first)];
+}
+async function relinkDisciplines(tx, productId, ids) {
+  await tx.query("DELETE FROM product_categories WHERE product_id = ?", [
+    productId
+  ]);
+  await Promise.all(
+    ids.map(
+      (id, index) => tx.query(
+        "INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)",
+        [productId, id, index]
+      )
+    )
+  );
+}
+async function repairMainDiscipline(tx, productId) {
+  await tx.query(
+    "INSERT IGNORE INTO product_categories (product_id, category_id, sort_order) SELECT id, category_id, 0 FROM products WHERE id = ?",
+    [productId]
+  );
 }
 async function checkedFacets(tx, ids) {
   const unique = [...new Set(ids)];
@@ -129632,6 +129753,8 @@ async function relinkFacets(tx, productId, ids) {
 async function createProduct(tx, input2, userId) {
   const facets = await checkedFacets(tx, input2.facetValueIds);
   if (facets === "CAT_REFERENCE_INVALID") return facets;
+  const disciplines = await chosenDisciplines(tx, input2, []);
+  if (typeof disciplines === "string") return disciplines;
   const refs = await references(tx, input2);
   if (refs === null || !await checkedBlobs(tx, input2.images))
     return "CAT_REFERENCE_INVALID";
@@ -129640,7 +129763,7 @@ async function createProduct(tx, input2, userId) {
     [
       input2.sku,
       input2.slug,
-      refs.category,
+      disciplines[0],
       input2.brandId,
       input2.nameEs,
       input2.nameEn,
@@ -129661,6 +129784,7 @@ async function createProduct(tx, input2, userId) {
     [input2.sku]
   );
   await recordInitialStock(tx, id, input2.stock, userId);
+  await relinkDisciplines(tx, id, disciplines);
   await relinkFacets(tx, id, facets);
   await Promise.all(
     input2.images.map((image, index) => placeImage(tx, id, image, index))
@@ -129674,19 +129798,22 @@ async function updateProduct(tx, id, patch) {
   const before = await fullProduct(tx, row5);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
   if (facets === "CAT_REFERENCE_INVALID") return facets;
-  const { facetValueIds, isActive, ...fields2 } = patch;
+  const { facetValueIds, isActive, discipline, disciplines, ...fields2 } = patch;
   const next = {
     ...before,
     ...fields2,
     isActive: isActive ?? before.isActive
   };
   if (next.stock !== before.stock) return "INV_DIRECT_STOCK_EDIT_FORBIDDEN";
+  const asked = { discipline, disciplines };
+  const chosen = await chosenDisciplines(tx, asked, before.disciplines);
+  if (typeof chosen === "string") return chosen;
   const refs = await references(tx, next);
   if (refs === null) return "CAT_REFERENCE_INVALID";
   await tx.query(
     "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?",
     [
-      refs.category,
+      chosen[0],
       next.brandId,
       next.nameEs,
       next.nameEn,
@@ -129703,6 +129830,11 @@ async function updateProduct(tx, id, patch) {
       id
     ]
   );
+  if (discipline === void 0 && disciplines === void 0) {
+    await repairMainDiscipline(tx, id);
+  } else {
+    await relinkDisciplines(tx, id, chosen);
+  }
   if (facetValueIds !== void 0) await relinkFacets(tx, id, facets);
   const after = await fullProduct(tx, await productRow(tx, id));
   return { before, after };
@@ -129748,6 +129880,7 @@ async function replaceGallery(tx, id, images) {
   await Promise.all(
     images.map((image, index) => placeImage(tx, id, image, index))
   );
+  await repairMainDiscipline(tx, id);
   return { before, after: await fullProduct(tx, row5) };
 }
 
@@ -148803,7 +148936,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "027f9721039a5a6eb5f2642601b76e1bebc43988" : void 0;
+var sha = true ? "9836b9f991d652fac513b372ea2718021fcb953f" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
