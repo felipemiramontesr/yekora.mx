@@ -2556,6 +2556,7 @@ const CATALOG_PRODUCT = {
   stock: 10,
   reservedStock: 0,
   discipline: 'trail-running',
+  disciplines: ['trail-running'],
   brandId: null,
   shippingClass: 'estandar',
   weightGrams: 800,
@@ -2617,6 +2618,10 @@ export async function mockCatalogApi(
           hasMore: false,
           limit: 50,
         });
+      }
+      if (/\/products\/\d+$/.test(path) && request.method() === 'PATCH') {
+        Object.assign(product, request.postDataJSON());
+        return json(route, 200, product);
       }
       if (path.endsWith('/catalog/media')) {
         const type = String(request.headers()['content-type']);

@@ -77,6 +77,12 @@ function catalogDb(
       if (sql.startsWith('SELECT COUNT'))
         return [{ total: products.length }] as Row[];
       if (sql.startsWith('SELECT m.media_sha256')) return media as Row[];
+      // FC 114: the tent has its main discipline and another one.
+      if (sql.includes('FROM products p JOIN product_categories'))
+        return [
+          { slug: 'campismo', name_es: 'Campismo', name_en: 'Camping' },
+          { slug: 'montana', name_es: 'Montaña', name_en: 'Mountaineering' },
+        ] as Row[];
       if (sql.includes('FROM products p JOIN product_facet_links'))
         return (params[0] === tent.slug ? properties : []) as Row[];
       if (sql.includes('WHERE p.slug = ?')) {
@@ -198,6 +204,8 @@ describe('GET /v1/catalog', () => {
           description: 'Cuatro estaciones.',
           discipline: 'montana',
           disciplineName: 'Montaña',
+          disciplines: ['montana', 'campismo'],
+          disciplineNames: ['Montaña', 'Campismo'],
           brand: 'cumbre',
           brandName: 'Cumbre',
           properties: [

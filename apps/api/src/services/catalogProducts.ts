@@ -8,6 +8,10 @@
  * - Discipline, shipping class and brand must exist and be active (CAT_REFERENCE_INVALID); the
  *   stock of an existing product is changed only by an inventory movement (FC 084:
  *   INV_DIRECT_STOCK_EDIT_FORBIDDEN), and creating one with units opens its ledger.
+ * - A product belongs to 1 to 20 disciplines (FC 114), one of them the main one, which
+ *   `products.category_id` names and `product_categories` holds with `sort_order` 0. Reads put the
+ *   main one first from that column, so a product whose row is missing (created between migration
+ *   036 and FC 114) still shows it, and every write here puts the row back.
  * - A product's properties are the values of the groups it is linked to; each must belong to an
  *   active group (CAT_REFERENCE_INVALID). There is no level (FC 048): it is not a field, nor a
  *   group of its own.
@@ -19,6 +23,11 @@
  *
  * @module
  */
+import {
+  MAX_DISCIPLINES,
+  reconcilePrimaryDiscipline,
+  validateProductDisciplines,
+} from '../../../../lib/catalog/adminTypes';
 import type { CatalogRefusal, Change } from './catalogAdmin';
 import type { Db, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
@@ -62,6 +71,8 @@ interface AdminProduct {
   stock: number;
   reservedStock: number;
   discipline: string;
+  /** Every discipline it belongs to, the main one first (FC 114). */
+  disciplines: string[];
   brandId: number | null;
   shippingClass: string;
   weightGrams: number;
@@ -84,7 +95,6 @@ interface ProductFields {
   descriptionEn: string;
   priceMxnCents: number;
   stock: number;
-  discipline: string;
   brandId: number | null;
   shippingClass: string;
   weightGrams: number;
@@ -94,19 +104,27 @@ interface ProductFields {
   allowsReturn: boolean;
 }
 
+/** The disciplines a write asks for (FC 114): the main one, all of them, both or neither. */
+interface AskedDisciplines {
+  discipline?: string;
+  disciplines?: string[];
+}
+
 /** What creating a product takes. */
-type ProductCreate = ProductFields & {
-  sku: string;
-  slug: string;
-  facetValueIds: number[];
-  images: readonly GalleryInput[];
-};
+type ProductCreate = ProductFields &
+  AskedDisciplines & {
+    sku: string;
+    slug: string;
+    facetValueIds: number[];
+    images: readonly GalleryInput[];
+  };
 
 /** What editing a product may change. */
-type ProductPatch = Partial<ProductFields> & {
-  isActive?: boolean;
-  facetValueIds?: number[];
-};
+type ProductPatch = Partial<ProductFields> &
+  AskedDisciplines & {
+    isActive?: boolean;
+    facetValueIds?: number[];
+  };
 
 interface ProductRow {
   id: number;
@@ -133,8 +151,9 @@ interface ProductRow {
 
 const productOf = (
   row: ProductRow,
-  facetValueIds: number[] = [],
-  gallery: GalleryImage[] = []
+  linked: readonly string[],
+  facetValueIds: number[],
+  gallery: GalleryImage[]
 ): AdminProduct => ({
   id: Number(row.id),
   sku: row.sku,
@@ -147,6 +166,10 @@ const productOf = (
   stock: Number(row.stock),
   reservedStock: Number(row.reserved_stock),
   discipline: row.discipline,
+  disciplines: [
+    row.discipline,
+    ...linked.filter((slug) => slug !== row.discipline),
+  ],
   brandId: row.brand_id === null ? null : Number(row.brand_id),
   shippingClass: row.shipping_class,
   weightGrams: Number(row.weight_grams),
@@ -204,13 +227,14 @@ export async function listAdminProducts(
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query<ProductRow>(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
       pattern,
       pattern,
       pattern,
+      found?.disciplines ?? [''],
       found?.disciplines ?? [''],
       found?.states ?? [''],
       name,
@@ -269,11 +293,15 @@ const galleryOf = (images: readonly ImageRow[]): GalleryImage[] =>
     isPrimary: Number(image.is_primary) === 1,
   }));
 
-/** The product with its property values and its active gallery. */
+/** The product with its disciplines, its property values and its active gallery. */
 async function fullProduct(
   tx: TxQuery,
   row: ProductRow
 ): Promise<AdminProduct> {
+  const linked = await tx.query<{ slug: string }>(
+    'SELECT c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC',
+    [row.id]
+  );
   const values = await tx.query<{ value_id: number }>(
     'SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC',
     [row.id]
@@ -284,14 +312,15 @@ async function fullProduct(
   );
   return productOf(
     row,
+    linked.map(({ slug }) => slug),
     values.map((value) => Number(value.value_id)),
     galleryOf(images)
   );
 }
 
 /**
- * The products of a page with their property values and galleries, two statements for all of
- * them instead of two for each (FC 084 T2.6).
+ * The products of a page with their disciplines, property values and galleries, three statements
+ * for all of them instead of three for each (FC 084 T2.6).
  */
 async function fullProducts(
   db: Db,
@@ -299,7 +328,11 @@ async function fullProducts(
 ): Promise<AdminProduct[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [values, images] = await Promise.all([
+  const [linked, values, images] = await Promise.all([
+    db.query<{ product_id: number; slug: string }>(
+      'SELECT pc.product_id, c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC',
+      [ids]
+    ),
     db.query<{ product_id: number; value_id: number }>(
       'SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC',
       [ids]
@@ -312,6 +345,9 @@ async function fullProducts(
   return rows.map((row) =>
     productOf(
       row,
+      linked
+        .filter((link) => Number(link.product_id) === Number(row.id))
+        .map(({ slug }) => slug),
       values
         .filter((value) => Number(value.product_id) === Number(row.id))
         .map((value) => Number(value.value_id)),
@@ -340,12 +376,8 @@ export async function readAdminProduct(
 /** Ids of the active references a product points to, or null when one is missing or retired. */
 async function references(
   tx: TxQuery,
-  fields: Pick<ProductFields, 'discipline' | 'shippingClass' | 'brandId'>
-): Promise<{ category: number; shipping: number } | null> {
-  const [category] = await tx.query<{ id: number }>(
-    'SELECT id FROM categories WHERE slug = ? AND is_active = 1',
-    [fields.discipline]
-  );
+  fields: Pick<ProductFields, 'shippingClass' | 'brandId'>
+): Promise<{ shipping: number } | null> {
   const [shipping] = await tx.query<{ id: number }>(
     'SELECT id FROM shipping_classes WHERE slug = ? AND is_active = 1',
     [fields.shippingClass]
@@ -358,8 +390,83 @@ async function references(
         [fields.brandId]
       )
     ).length === 1;
-  if (!category || !shipping || !brandOk) return null;
-  return { category: category.id, shipping: shipping.id };
+  if (!shipping || !brandOk) return null;
+  return { shipping: shipping.id };
+}
+
+/**
+ * The ids of the disciplines a write leaves the product with, the main one first, or the refusal
+ * of T1.1 (FC 114). A request that names only the main one, as the form did before, means that
+ * one alone; a request that names none judges the main one the product has, which must still be
+ * active, as it always had to be.
+ *
+ * @param tx - The transaction of the request.
+ * @param asked - What the request says of the disciplines.
+ * @param previous - The disciplines the product has, the main one first; none for a new one.
+ */
+async function chosenDisciplines(
+  tx: TxQuery,
+  asked: AskedDisciplines,
+  previous: readonly string[]
+): Promise<number[] | 'CAT_VALIDATION_ERROR' | 'CAT_REFERENCE_INVALID'> {
+  const main =
+    asked.discipline === undefined ? previous.slice(0, 1) : [asked.discipline];
+  const chosen = asked.disciplines ?? main;
+  const found = await Promise.all(
+    chosen.map(async (slug) => {
+      const [category] = await tx.query<{ id: number }>(
+        'SELECT id FROM categories WHERE slug = ? AND is_active = 1',
+        [slug]
+      );
+      return category;
+    })
+  );
+  const ids = found.filter((category) => category !== undefined);
+  const verdict = validateProductDisciplines(
+    chosen.length >= 1 && chosen.length <= MAX_DISCIPLINES,
+    new Set(chosen).size === chosen.length,
+    asked.discipline === undefined || chosen.includes(asked.discipline),
+    ids.length === chosen.length
+  );
+  if (verdict !== 'PRODUCT_DISCIPLINES_ACCEPTED') return verdict;
+  const primary =
+    asked.discipline ?? reconcilePrimaryDiscipline(chosen, previous);
+  const first = ids[chosen.indexOf(primary)].id;
+  return [first, ...ids.map(({ id }) => id).filter((id) => id !== first)];
+}
+
+/** The product's disciplines are exactly `ids`, the main one first (FC 114 T2.1). */
+async function relinkDisciplines(
+  tx: TxQuery,
+  productId: number,
+  ids: readonly number[]
+): Promise<void> {
+  await tx.query('DELETE FROM product_categories WHERE product_id = ?', [
+    productId,
+  ]);
+  // One connection runs these in order; Promise.all only stops waiting between them.
+  await Promise.all(
+    ids.map((id, index) =>
+      tx.query(
+        'INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)',
+        [productId, id, index]
+      )
+    )
+  );
+}
+
+/**
+ * Puts back the row of the main discipline when it is missing, and touches no other (FC 114
+ * Amendment 1): a product created or moved between migration 036 and FC 114 has none.
+ */
+async function repairMainDiscipline(
+  tx: TxQuery,
+  productId: number
+): Promise<void> {
+  await tx.query(
+    'INSERT IGNORE INTO product_categories (product_id, category_id, sort_order) SELECT id, category_id, 0 FROM products WHERE id = ?',
+    [productId]
+  );
 }
 
 /** The property values asked for, once each; every one must belong to an active group. */
@@ -419,6 +526,8 @@ export async function createProduct(
 ): Promise<Change<AdminProduct> | ProductRefusal> {
   const facets = await checkedFacets(tx, input.facetValueIds);
   if (facets === 'CAT_REFERENCE_INVALID') return facets;
+  const disciplines = await chosenDisciplines(tx, input, []);
+  if (typeof disciplines === 'string') return disciplines;
   const refs = await references(tx, input);
   if (refs === null || !(await checkedBlobs(tx, input.images)))
     return 'CAT_REFERENCE_INVALID';
@@ -427,7 +536,7 @@ export async function createProduct(
     [
       input.sku,
       input.slug,
-      refs.category,
+      disciplines[0],
       input.brandId,
       input.nameEs,
       input.nameEn,
@@ -448,6 +557,7 @@ export async function createProduct(
     [input.sku]
   );
   await recordInitialStock(tx, id, input.stock, userId);
+  await relinkDisciplines(tx, id, disciplines);
   await relinkFacets(tx, id, facets);
   await Promise.all(
     input.images.map((image, index) => placeImage(tx, id, image, index))
@@ -457,8 +567,8 @@ export async function createProduct(
 }
 
 /**
- * Edits or retires a product; the SKU and the slug stay. A list of property values replaces the
- * product's own.
+ * Edits or retires a product; the SKU and the slug stay. A list of property values, or of
+ * disciplines (FC 114), replaces the product's own.
  *
  * @param tx - The transaction of the request.
  * @param id - The product.
@@ -475,7 +585,7 @@ export async function updateProduct(
   const before = await fullProduct(tx, row);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
   if (facets === 'CAT_REFERENCE_INVALID') return facets;
-  const { facetValueIds, isActive, ...fields } = patch;
+  const { facetValueIds, isActive, discipline, disciplines, ...fields } = patch;
   const next = {
     ...before,
     ...fields,
@@ -483,12 +593,15 @@ export async function updateProduct(
   };
   // FC 084 T2.1: the stock of an existing product moves only through the inventory ledger.
   if (next.stock !== before.stock) return 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
+  const asked = { discipline, disciplines };
+  const chosen = await chosenDisciplines(tx, asked, before.disciplines);
+  if (typeof chosen === 'string') return chosen;
   const refs = await references(tx, next);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   await tx.query(
     'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?',
     [
-      refs.category,
+      chosen[0],
       next.brandId,
       next.nameEs,
       next.nameEn,
@@ -505,6 +618,11 @@ export async function updateProduct(
       id,
     ]
   );
+  if (discipline === undefined && disciplines === undefined) {
+    await repairMainDiscipline(tx, id);
+  } else {
+    await relinkDisciplines(tx, id, chosen);
+  }
   if (facetValueIds !== undefined) await relinkFacets(tx, id, facets);
   const after = await fullProduct(tx, (await productRow(tx, id)) as ProductRow);
   return { before, after };
@@ -579,5 +697,6 @@ export async function replaceGallery(
   await Promise.all(
     images.map((image, index) => placeImage(tx, id, image, index))
   );
+  await repairMainDiscipline(tx, id);
   return { before, after: await fullProduct(tx, row) };
 }

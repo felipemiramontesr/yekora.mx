@@ -69,13 +69,15 @@ export async function listProducts(
   db: Db,
   query: CatalogQuery
 ): Promise<{ items: ProductRow[]; total: number }> {
-  const filters = [query.discipline, query.discipline];
+  // FC 114 T2.2: the main discipline or any other linked one. It is a condition on the product,
+  // not a join, so a product never counts nor shows twice.
+  const filters = [query.discipline, query.discipline, query.discipline];
   const [{ total }] = await db.query<{ total: number }>(
-    'SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?)',
+    'SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?))',
     filters
   );
   const items = await db.query<ProductRow>(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ?) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -108,6 +110,31 @@ interface MediaRow {
 export function findProductMedia(db: Db, slug: string): Promise<MediaRow[]> {
   return db.query<MediaRow>(
     'SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
+    [slug]
+  );
+}
+
+/** One discipline a product belongs to, with both languages. */
+export interface DisciplineRow {
+  slug: string;
+  name_es: string;
+  name_en: string;
+}
+
+/**
+ * The active disciplines linked to a product (FC 114), in their order. The main one is in the
+ * product's own row: it may be missing here, so the reader puts it first.
+ *
+ * @param db - Database port.
+ * @param slug - Product slug (already validated by the route).
+ * @returns The linked disciplines, possibly none.
+ */
+export function findProductDisciplines(
+  db: Db,
+  slug: string
+): Promise<DisciplineRow[]> {
+  return db.query<DisciplineRow>(
+    'SELECT c.slug, c.name_es, c.name_en FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC',
     [slug]
   );
 }

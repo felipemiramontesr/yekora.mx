@@ -771,6 +771,22 @@ describe('products (FC 029 F3c)', () => {
     fireEvent.change(screen.getByLabelText(label, { exact: false }), {
       target: { value },
     });
+  /** The box of one discipline, and the choice that makes it the main one (FC 114). */
+  const box = (name: string) =>
+    screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const mainChoice = (name: string) =>
+    screen.queryByRole('radio', {
+      name: fill(p.mainDisciplineOf, { name }),
+    }) as HTMLInputElement | null;
+  const pick = (name: string) => fireEvent.click(box(name));
+  async function editProduct(product: AdminProduct) {
+    api.updateProduct.mockResolvedValue(ok(product));
+    await openProducts(product);
+    fireEvent.click(
+      screen.getByRole('button', { name: `${p.edit}: Tenis trail` })
+    );
+    return screen.findByRole('form', { name: p.titleEdit });
+  }
 
   async function openProducts(...items: AdminProduct[]) {
     api.listProducts.mockResolvedValue(pageOf(items));
@@ -927,7 +943,7 @@ describe('products (FC 029 F3c)', () => {
     type(p.descriptionEs, 'Para correr.');
     type(p.priceMxn, '4850.10');
     type(p.stockField, '10');
-    type(p.discipline, 'trail-running');
+    pick('Trail running');
     type(p.brand, '1');
     type(p.shippingClass, 'estandar');
     type(p.weight, '800');
@@ -950,6 +966,7 @@ describe('products (FC 029 F3c)', () => {
       priceMxnCents: 485010,
       stock: 10,
       discipline: 'trail-running',
+      disciplines: ['trail-running'],
       brandId: 1,
       shippingClass: 'estandar',
       weightGrams: 800,
@@ -973,8 +990,15 @@ describe('products (FC 029 F3c)', () => {
     const create = screen.getByRole('button', {
       name: p.create,
     }) as HTMLButtonElement;
+    pick('Escalada');
     expect(create.disabled).toBe(true);
     await addPhoto('a'.repeat(64));
+    expect(create.disabled).toBe(false);
+    // FC 114 T2.4: a product belongs to at least one discipline.
+    pick('Escalada');
+    expect(create.disabled).toBe(true);
+    expect(screen.getByText(p.chooseDiscipline)).toBeTruthy();
+    pick('Escalada');
     expect(create.disabled).toBe(false);
     // Up to five, and then no more.
     for (const letter of ['b', 'c', 'd', 'e'])
@@ -1006,7 +1030,7 @@ describe('products (FC 029 F3c)', () => {
     expect(screen.queryByText(p.photos.title)).toBeNull();
   });
 
-  it('offers the discipline and the shipping class as guided lists, with names and what each means (FC 048 T2.3)', async () => {
+  it('offers the disciplines as boxes and the shipping class as a guided list, with names and what each means (FC 048 T2.3, FC 114 T2.4)', async () => {
     await openProducts();
     fireEvent.click(screen.getByRole('button', { name: p.new }));
     await screen.findByRole('form', { name: p.titleNew });
@@ -1015,8 +1039,11 @@ describe('products (FC 029 F3c)', () => {
         ...(screen.getByLabelText(label, { exact: false }) as HTMLSelectElement)
           .options,
       ].map((option) => [option.value, option.textContent]);
-    expect(options(p.discipline)).toEqual([
-      ['', p.chooseDiscipline],
+    const group = screen.getByRole('group', { name: p.discipline });
+    const boxes = within(group).getAllByRole('checkbox') as HTMLInputElement[];
+    expect(
+      boxes.map((one) => [one.value, one.closest('label')?.textContent])
+    ).toEqual([
       ['senderismo', 'Senderismo'],
       ['montana', 'Montaña'],
       ['escalada', 'Escalada'],
@@ -1030,13 +1057,50 @@ describe('products (FC 029 F3c)', () => {
       ['estandar', p.shippingClassNames.estandar],
       ['voluminoso', p.shippingClassNames.voluminoso],
     ]);
-    expect(
-      (
-        screen.getByLabelText(p.discipline, {
-          exact: false,
-        }) as HTMLSelectElement
-      ).required
-    ).toBe(true);
+    expect(boxes.some((one) => one.checked)).toBe(false);
+    expect(within(group).queryAllByRole('radio')).toEqual([]);
+  });
+
+  it('marks one of the chosen disciplines as the main one and sends both (FC 114 T2.4)', async () => {
+    const form = await editProduct({
+      ...TRAIL,
+      disciplines: ['trail-running', 'montana'],
+    });
+    expect(box('Trail running').checked).toBe(true);
+    expect(box('Montaña').checked).toBe(true);
+    expect(mainChoice('Trail running')?.checked).toBe(true);
+    expect(mainChoice('Escalada')).toBeNull();
+    // Checking another one never moves the main one: only choosing it does.
+    pick('Escalada');
+    expect(mainChoice('Trail running')?.checked).toBe(true);
+    fireEvent.click(mainChoice('Escalada') as HTMLInputElement);
+    expect(mainChoice('Trail running')?.checked).toBe(false);
+    fireEvent.submit(form);
+    await screen.findByText(said(p.saved));
+    expect(api.updateProduct).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        discipline: 'escalada',
+        disciplines: ['trail-running', 'montana', 'escalada'],
+      })
+    );
+  });
+
+  it('passes the main one to the next when its box is unchecked, and keeps Save off with none (FC 114 T0.1)', async () => {
+    const form = await editProduct({
+      ...TRAIL,
+      disciplines: ['trail-running', 'montana'],
+    });
+    pick('Trail running');
+    expect(mainChoice('Montaña')?.checked).toBe(true);
+    pick('Montaña');
+    const save = within(form).getByRole('button', {
+      name: p.save,
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    pick('Campismo');
+    expect(save.disabled).toBe(false);
+    expect(mainChoice('Campismo')?.checked).toBe(true);
   });
 
   it('keeps offering the reference a product already has when the store added it, so saving never changes it', async () => {
@@ -1049,10 +1113,9 @@ describe('products (FC 029 F3c)', () => {
       screen.getByRole('button', { name: `${p.edit}: Tenis trail` })
     );
     await screen.findByRole('form', { name: p.titleEdit });
-    for (const [label, slug] of [
-      [p.discipline, 'buceo'],
-      [p.shippingClass, 'flete'],
-    ]) {
+    expect(box('buceo').checked).toBe(true);
+    expect(mainChoice('buceo')?.checked).toBe(true);
+    for (const [label, slug] of [[p.shippingClass, 'flete']]) {
       const select = screen.getByLabelText(label, {
         exact: false,
       }) as HTMLSelectElement;
@@ -1072,7 +1135,6 @@ describe('products (FC 029 F3c)', () => {
       [p.nameEs, 'X'],
       [p.nameEn, 'X'],
       [p.priceMxn, '10'],
-      [p.discipline, 'escalada'],
       [p.shippingClass, 'estandar'],
       [p.weight, '1'],
       [p.length, '1'],
@@ -1081,6 +1143,7 @@ describe('products (FC 029 F3c)', () => {
     ]) {
       type(label, value);
     }
+    pick('Escalada');
     await addPhoto('b'.repeat(64));
     fireEvent.submit(screen.getByRole('form', { name: p.titleNew }));
     await screen.findByText(said(p.created));
@@ -1145,7 +1208,7 @@ describe('products (FC 029 F3c)', () => {
     type(p.nameEn, 'Trail shoes');
     type(p.priceMxn, '4850.10');
     type(p.stockField, '10');
-    type(p.discipline, 'trail-running');
+    pick('Trail running');
     type(p.shippingClass, 'estandar');
     type(p.weight, '800');
     type(p.length, '300');
@@ -1579,6 +1642,7 @@ describe('the English halves of the bilingual fields (FC 078 F3, T1.3, T2.7)', (
             nameEn: 'Shoe',
             descriptionEs: '',
             descriptionEn: '',
+            discipline: 'montana',
             facetValueIds: [],
           } as never
         }

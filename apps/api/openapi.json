@@ -355,6 +355,18 @@
                             "type": "string",
                             "minLength": 1
                           },
+                          "disciplines": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "disciplineNames": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "brand": {
                             "default": null,
                             "anyOf": [
@@ -679,6 +691,18 @@
                     "disciplineName": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "disciplines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "disciplineNames": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "brand": {
                       "default": null,
@@ -36632,6 +36656,12 @@
                           "discipline": {
                             "type": "string"
                           },
+                          "disciplines": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "brandId": {
                             "anyOf": [
                               {
@@ -36987,6 +37017,16 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "disciplines": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                    }
+                  },
                   "facetValueIds": {
                     "default": [],
                     "maxItems": 50,
@@ -37047,7 +37087,6 @@
                   "descriptionEn",
                   "priceMxnCents",
                   "stock",
-                  "discipline",
                   "shippingClass",
                   "weightGrams",
                   "lengthMm",
@@ -37108,6 +37147,12 @@
                     },
                     "discipline": {
                       "type": "string"
+                    },
+                    "disciplines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "brandId": {
                       "anyOf": [
@@ -37489,6 +37534,12 @@
                     "discipline": {
                       "type": "string"
                     },
+                    "disciplines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "brandId": {
                       "anyOf": [
                         {
@@ -37851,6 +37902,16 @@
                   "allowsReturn": {
                     "type": "boolean"
                   },
+                  "disciplines": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                    }
+                  },
                   "isActive": {
                     "type": "boolean"
                   },
@@ -37917,6 +37978,12 @@
                     },
                     "discipline": {
                       "type": "string"
+                    },
+                    "disciplines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "brandId": {
                       "anyOf": [
@@ -38360,6 +38427,12 @@
                     },
                     "discipline": {
                       "type": "string"
+                    },
+                    "disciplines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "brandId": {
                       "anyOf": [

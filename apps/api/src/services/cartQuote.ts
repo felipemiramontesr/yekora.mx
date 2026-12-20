@@ -36,6 +36,7 @@ import {
   type CouponLine,
   type CouponRow,
   judgeCoupon,
+  linkedToScope,
   readCoupon,
 } from './pricing';
 import type { ShippingRateProvider } from './shippingPort';
@@ -221,6 +222,8 @@ function quoteLine(
 interface TypedCoupon {
   code: string;
   row: CouponRow | undefined;
+  /** The products read that belong to the discipline it covers (FC 114 T2.3). */
+  linked: ReadonlySet<number>;
 }
 
 /**
@@ -237,7 +240,14 @@ function withCoupon(
   applied?: AppliedCoupon;
 } {
   if (coupon === undefined) return { items };
-  const judgment = judgeCoupon(coupon.row, lines, null);
+  const judgment = judgeCoupon(
+    coupon.row,
+    lines.map((line) => ({
+      ...line,
+      linkedToScope: coupon.linked.has(line.productId),
+    })),
+    null
+  );
   if (!judgment.ok) {
     return {
       items,
@@ -366,20 +376,21 @@ async function readProducts(
  *
  * @param db - Database port.
  * @param typed - The code as typed, or undefined.
+ * @param products - The products of the cart, to know which ones its discipline covers.
  * @returns The coupon and its row, or undefined without a code.
  */
 async function typedCoupon(
   db: Pick<Db, 'query'>,
-  typed: string | undefined
+  typed: string | undefined,
+  products: readonly QuoteRow[]
 ): Promise<TypedCoupon | undefined> {
   if (typed === undefined) return undefined;
   const code = normalizeCouponCode(typed);
-  return {
-    code,
-    row: COUPON_CODE_PATTERN.test(code)
-      ? await readCoupon(db, code)
-      : undefined,
-  };
+  const row = COUPON_CODE_PATTERN.test(code)
+    ? await readCoupon(db, code)
+    : undefined;
+  const ids = products.map((product) => Number(product.product_id));
+  return { code, row, linked: await linkedToScope(db, row, ids) };
 }
 
 /**
@@ -400,14 +411,9 @@ export async function quoteCart(
   lang: 'es-MX' | 'en',
   couponCode?: string
 ): Promise<CartQuote> {
-  return buildQuote(
-    lines,
-    await readProducts(db, lines),
-    rate,
-    lang,
-    null,
-    await typedCoupon(db, couponCode)
-  );
+  const rows = await readProducts(db, lines);
+  const coupon = await typedCoupon(db, couponCode, rows);
+  return buildQuote(lines, rows, rate, lang, null, coupon);
 }
 
 /** Why a quote with a destination is refused (T1.1 rows with HTTP 400). */
@@ -440,7 +446,7 @@ export async function quoteCartToDestination(
   { ok: true; quote: CartQuote } | { ok: false; code: DestinationRejection }
 > {
   const rows = await readProducts(db, lines);
-  const coupon = await typedCoupon(db, couponCode);
+  const coupon = await typedCoupon(db, couponCode, rows);
   const products = buildQuote(lines, rows, rate, lang, null, coupon);
   // V: at least one line and every line purchasable now; checked before the destination.
   if (lines.length === 0 || products.items.some((item) => !item.purchasable)) {

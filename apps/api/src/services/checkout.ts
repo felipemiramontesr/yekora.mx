@@ -47,6 +47,7 @@ import { enqueueMail } from './outbox';
 import type { PaymentMethodCode, PaymentProcessorPort } from './paymentPort';
 import {
   judgeCoupon,
+  linkedToScope,
   lockCoupon,
   releaseCoupons,
   reserveCoupon,
@@ -363,6 +364,12 @@ async function lockedCoupon(
     quoted.code,
     emailHmacHex
   )) as NonNullable<Awaited<ReturnType<typeof lockCoupon>>>;
+  // Read after the lock of the products: whoever edits their disciplines locks them first.
+  const linked = await linkedToScope(
+    tx,
+    locked.row,
+    [...products.values()].map((product) => Number(product.id))
+  );
   const judgment = judgeCoupon(
     locked.row,
     quote.items.map((item) => {
@@ -371,6 +378,7 @@ async function lockedCoupon(
       return {
         productId: Number(product.id),
         categoryId: Number(product.category_id),
+        linkedToScope: linked.has(Number(product.id)),
         totalMxnCents: item.lineTotalMxnCents as number,
       };
     }),

@@ -19,6 +19,7 @@ import {
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
 import type { Locale } from '@/app/i18n';
+import { reconcilePrimaryDiscipline } from '@/lib/catalog/adminTypes';
 import { fill } from '@/lib/catalog/format';
 import { Field } from '../../ui/Field';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
@@ -42,10 +43,9 @@ const DISCIPLINES = [
 const SHIPPING_CLASSES = ['estandar', 'voluminoso'];
 
 /**
- * A guided list of references by slug (FC 048 T2.3): the ones the store has, each with its name
- * and, for the shipping classes, what it means. The reference the product already has is always
- * offered, even when it is not among them (a discipline added in the database), so saving never
- * changes it by surprise.
+ * The shipping class as a guided list (FC 048 T2.3): the ones the store has, each with what it
+ * means. The one the product already has is always offered, even when it is not among them (added in
+ * the database), so saving never changes it by surprise.
  */
 function SlugSelect({
   control,
@@ -81,6 +81,104 @@ function SlugSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/** The disciplines chosen in the form: all of them, and which one is the main. */
+interface ChosenDisciplines {
+  /** In the order the product keeps them; a new one goes last. */
+  all: readonly string[];
+  /** The main one; empty while none is chosen. */
+  main: string;
+}
+
+/**
+ * The disciplines after a box is checked or unchecked (FC 114 T0.1). Checking one never moves the
+ * main one; unchecking the main one passes it to the next chosen, as the API does.
+ */
+function toggled(
+  { all, main }: ChosenDisciplines,
+  slug: string
+): ChosenDisciplines {
+  const next = all.includes(slug)
+    ? all.filter((one) => one !== slug)
+    : [...all, slug];
+  return {
+    all: next,
+    main:
+      next.length === 0 ? '' : reconcilePrimaryDiscipline(next, [main, ...all]),
+  };
+}
+
+/**
+ * The disciplines of a product (FC 114, K-117): one box per discipline and, next to each one
+ * checked, a «Principal» choice: the main one, which names the address and the breadcrumbs. A
+ * discipline the product has that is not among the seven (added in the database) is offered too,
+ * so saving never drops it by surprise.
+ */
+function DisciplineChoices({
+  texts,
+  chosen,
+  onChange,
+}: Readonly<{
+  texts: CatalogTexts;
+  chosen: ChosenDisciplines;
+  onChange: (next: ChosenDisciplines) => void;
+}>) {
+  const t = texts.products;
+  const { description, example } = t.fields.discipline;
+  const names: Readonly<Record<string, string>> = t.disciplineNames;
+  const extra = chosen.all.filter((slug) => !DISCIPLINES.includes(slug));
+  return (
+    <fieldset
+      aria-describedby="product-discipline-hint"
+      className="flex flex-col gap-1"
+    >
+      <legend>{t.discipline}</legend>
+      {[...DISCIPLINES, ...extra].map((slug) => {
+        const name = names[slug] ?? slug;
+        const checked = chosen.all.includes(slug);
+        return (
+          <div
+            key={slug}
+            className="flex min-h-11 flex-wrap items-center gap-x-6"
+          >
+            <label className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                name="disciplines"
+                value={slug}
+                checked={checked}
+                onChange={() => onChange(toggled(chosen, slug))}
+                className="size-6"
+              />
+              {name}
+            </label>
+            {checked && (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="discipline"
+                  value={slug}
+                  checked={chosen.main === slug}
+                  onChange={() => onChange({ ...chosen, main: slug })}
+                  aria-label={fill(t.mainDisciplineOf, { name })}
+                  className="size-5"
+                />
+                {t.mainDiscipline}
+              </label>
+            )}
+          </div>
+        );
+      })}
+      <p id="product-discipline-hint" className="text-sm">
+        {description}{' '}
+        <span className="font-medium">{`${texts.exampleLabel}: ${example}`}</span>
+      </p>
+      {chosen.all.length === 0 && (
+        <p className="text-sm font-medium">{t.chooseDiscipline}</p>
+      )}
+    </fieldset>
   );
 }
 
@@ -123,7 +221,7 @@ function StockNote({
   );
 }
 
-/** What a product form carries besides SKU, slug and stock, read from its fields. */
+/** What a product form carries besides SKU, slug, stock and disciplines, read from its fields. */
 function fieldsOf(data: FormData) {
   const brand = textOf(data, 'brandId');
   return {
@@ -133,7 +231,6 @@ function fieldsOf(data: FormData) {
     descriptionEn: textOf(data, 'descriptionEn'),
     // Pesos with cents as typed (4850.10), kept in whole cents like the API.
     priceMxnCents: Math.round(Number(textOf(data, 'price')) * 100),
-    discipline: textOf(data, 'discipline'),
     brandId: brand === '' ? null : Number(brand),
     shippingClass: textOf(data, 'shippingClass'),
     weightGrams: Number(textOf(data, 'weightGrams')),
@@ -178,6 +275,7 @@ function guided(
  * The price is typed in pesos and sent in cents; the properties are the values of the groups of
  * product properties. A new product is created with its photos (FC 049 T2.3): from 1 to 5,
  * cropped and uploaded here; an existing one keeps arranging them in its gallery editor.
+ * It belongs to one or more disciplines, one of them the main one (FC 114).
  * A new product states its units; an existing one only shows them (FC 084).
  *
  * @param texts - `account.catalog` texts.
@@ -211,6 +309,11 @@ export function ProductForm({
   const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [disciplines, setDisciplines] = useState<ChosenDisciplines>({
+    // An API from before FC 114 tells the main one alone.
+    all: product === null ? [] : (product.disciplines ?? [product.discipline]),
+    main: product?.discipline ?? '',
+  });
 
   useEffect(() => {
     void Promise.all([listBrands(), listFacets()]).then(([brands, facets]) => {
@@ -225,7 +328,11 @@ export function ProductForm({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const fields = fieldsOf(data);
+    const fields = {
+      ...fieldsOf(data),
+      discipline: disciplines.main,
+      disciplines: [...disciplines.all],
+    };
     const step =
       product === null
         ? {
@@ -398,16 +505,11 @@ export function ProductForm({
               inventoryHref={inventoryHref}
             />
           )}
-          {guided(texts, 'discipline', t.discipline, (control) => (
-            <SlugSelect
-              control={control}
-              name="discipline"
-              placeholder={t.chooseDiscipline}
-              slugs={DISCIPLINES}
-              labels={t.disciplineNames}
-              current={product?.discipline}
-            />
-          ))}
+          <DisciplineChoices
+            texts={texts}
+            chosen={disciplines}
+            onChange={setDisciplines}
+          />
           {guided(texts, 'brand', t.brand, (control) => (
             <select
               {...control}
@@ -495,7 +597,11 @@ export function ProductForm({
           <Button
             icon={Save}
             type="submit"
-            disabled={busy || (product === null && !photosInRange(photos))}
+            disabled={
+              busy ||
+              disciplines.all.length === 0 ||
+              (product === null && !photosInRange(photos))
+            }
             variant="primary"
             className="self-start"
           >

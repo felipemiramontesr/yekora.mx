@@ -1397,7 +1397,7 @@
         },
         "stockField": "Stock",
         "reservedNote": "Reserved by pending orders: {n}. Stock cannot drop below it.",
-        "discipline": "Discipline",
+        "discipline": "Disciplines",
         "brand": "Brand",
         "noBrand": "No brand",
         "shippingClass": "Shipping class",
@@ -1447,8 +1447,8 @@
             "example": "10"
           },
           "discipline": {
-            "description": "The activity the product belongs to. Choose it from the list.",
-            "example": "Hiking"
+            "description": "The activities the product is for: check one or more. The main one is the one its page and its card show.",
+            "example": "Climbing and Mountaineering, with Climbing as the main one"
           },
           "brand": {
             "description": "The product’s brand. If it has none, leave “No brand”.",
@@ -1479,7 +1479,9 @@
             "example": "Ticked"
           }
         },
-        "chooseDiscipline": "Choose a discipline",
+        "chooseDiscipline": "Choose at least one discipline.",
+        "mainDiscipline": "Main",
+        "mainDisciplineOf": "Main: {name}",
         "chooseShippingClass": "Choose a shipping class",
         "disciplineNames": {
           "senderismo": "Hiking",

@@ -4,7 +4,8 @@
  * audit); a product is born with 1 to 5 photos or not at all (FC 049 T1.1, T1.2, T2.1, T2.2);
  * a product has no level (FC 048) and its property values are exactly the list given (T2.6);
  * nothing is deleted (T2.3c); the stock never drops below the reserved units; every reference
- * must exist and be active.
+ * must exist and be active; a product belongs to 1 to 20 disciplines, one of them the main one
+ * (FC 114 T1.1, T2.1).
  *
  * The database is a small in-memory model answering each statement by its text, so the real
  * guard, routes and services run unchanged.
@@ -24,7 +25,12 @@ const sha = (letter: string) => letter.repeat(64);
 
 /* ---------- the in-memory model ---------- */
 
-const CATEGORIES: Record<string, number> = { montana: 1, retirada: 9 };
+const CATEGORIES: Record<string, number> = {
+  montana: 1,
+  escalada: 2,
+  campismo: 3,
+  retirada: 9,
+};
 const SHIPPING: Record<string, number> = { estandar: 1 };
 const BRANDS: Record<number, number> = { 5: 1, 6: 0 };
 /** Property values: id → [code, groupActive]. */
@@ -54,6 +60,8 @@ const model = {
   products: [] as Row[],
   movements: [] as unknown[][],
   links: [] as [number, number][],
+  /** product_categories: product, discipline and sort_order. */
+  categories: [] as [number, number, number][],
   media: [] as {
     id: number;
     product_id: number;
@@ -95,6 +103,13 @@ const rowOut = (row: Row) => {
     is_test: 0,
   };
 };
+
+/** The disciplines linked to some products, in their order. */
+const linkedTo = (ids: readonly unknown[]) =>
+  model.categories
+    .filter(([pid]) => ids.includes(pid))
+    .sort((a, b) => a[2] - b[2] || a[1] - b[1])
+    .map(([pid, cid]) => ({ product_id: pid, slug: slugOf(CATEGORIES, cid) }));
 
 type Handler = (p: readonly unknown[]) => unknown[];
 const HANDLERS: [string, Handler][] = [
@@ -260,6 +275,38 @@ const HANDLERS: [string, Handler][] = [
       return [];
     },
   ],
+  ['SELECT c.slug FROM product_categories', (p) => linkedTo(p)],
+  [
+    'SELECT pc.product_id, c.slug FROM product_categories',
+    (p) => linkedTo(p[0] as number[]),
+  ],
+  [
+    'DELETE FROM product_categories WHERE product_id = ?',
+    (p) => {
+      model.categories = model.categories.filter(([pid]) => pid !== p[0]);
+      return [];
+    },
+  ],
+  [
+    'INSERT INTO product_categories',
+    (p) => {
+      model.categories.push(p as [number, number, number]);
+      return [];
+    },
+  ],
+  [
+    'INSERT IGNORE INTO product_categories',
+    (p) => {
+      const row = model.products.find((r) => r.id === p[0]) as Row;
+      if (
+        !model.categories.some(
+          ([pid, cid]) => pid === row.id && cid === row.category_id
+        )
+      )
+        model.categories.push([row.id, row.category_id, 0]);
+      return [];
+    },
+  ],
   [
     'SELECT value_id FROM product_facet_links',
     (p) =>
@@ -392,6 +439,7 @@ beforeEach(() => {
   model.products.length = 0;
   model.movements.length = 0;
   model.links = [];
+  model.categories = [];
   model.media.length = 0;
   model.blobs = new Set([sha('a'), sha('b'), sha('c')]);
   model.keys.clear();
@@ -834,6 +882,148 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       ran('FROM products p'),
       ran('product_facet_links'),
       ran('product_media'),
-    ]).toEqual([1, 1, 1]);
+      ran('SELECT pc.product_id, c.slug FROM product_categories'),
+    ]).toEqual([1, 1, 1, 1]);
+  });
+
+  describe('its disciplines (FC 114)', () => {
+    const edit = (patch: Record<string, unknown>) =>
+      write('PATCH', '/v1/admin/catalog/products/1', patch);
+    const SEVERAL = {
+      discipline: 'montana',
+      disciplines: ['campismo', 'montana', 'escalada'],
+    };
+
+    it('creates it in several, the named one first whatever the order of the list (T0.1, T2.1)', async () => {
+      const res = await create(SEVERAL);
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({
+        discipline: 'montana',
+        disciplines: ['montana', 'campismo', 'escalada'],
+      });
+      expect(model.products[0].category_id).toBe(1);
+      expect(model.categories).toEqual([
+        [1, 1, 0],
+        [1, 3, 1],
+        [1, 2, 2],
+      ]);
+    });
+
+    it('takes the first of the list when a new product names no main one, and the only one as a list', async () => {
+      const list = await create({
+        discipline: undefined,
+        disciplines: ['escalada', 'montana'],
+      });
+      expect(list.json()).toMatchObject({
+        discipline: 'escalada',
+        disciplines: ['escalada', 'montana'],
+      });
+      const alone = await create({ sku: 'PACK-40', slug: 'mochila-40' });
+      expect(alone.json().disciplines).toEqual(['montana']);
+    });
+
+    it.each([
+      ['none at all', { discipline: undefined }],
+      ['an empty list', { disciplines: [] }],
+      ['one twice', { disciplines: ['montana', 'montana'] }],
+      ['a main one out of the list', { disciplines: ['escalada'] }],
+    ])(
+      'refuses %s with 400 and creates nothing (T1.1)',
+      async (_case, body) => {
+        const res = await create(body);
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+        expect(model.products).toEqual([]);
+        expect(model.categories).toEqual([]);
+      }
+    );
+
+    it('refuses a retired one among several with 422 (T1.1 A)', async () => {
+      const res = await create({ disciplines: ['montana', 'retirada'] });
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({ detail: 'CAT_REFERENCE_INVALID' });
+      expect(model.products).toEqual([]);
+    });
+
+    it('keeps the main one when an edit reorders the list without naming it (T2.1)', async () => {
+      await create(SEVERAL);
+      const res = await edit({ disciplines: ['escalada', 'montana'] });
+      expect(res.json()).toMatchObject({
+        discipline: 'montana',
+        disciplines: ['montana', 'escalada'],
+      });
+      expect(model.products[0].category_id).toBe(1);
+    });
+
+    it('passes the main one to the next the product had when it leaves the list (T0.1)', async () => {
+      await create(SEVERAL);
+      const res = await edit({ disciplines: ['escalada', 'campismo'] });
+      expect(res.json()).toMatchObject({
+        discipline: 'campismo',
+        disciplines: ['campismo', 'escalada'],
+      });
+      expect(model.products[0].category_id).toBe(3);
+    });
+
+    it('moves the main one when the edit names it, and a main one alone is the whole list', async () => {
+      await create(SEVERAL);
+      const moved = await edit({ ...SEVERAL, discipline: 'escalada' });
+      expect(moved.json().disciplines).toEqual([
+        'escalada',
+        'campismo',
+        'montana',
+      ]);
+      const alone = await edit({ discipline: 'campismo' });
+      expect(alone.json().disciplines).toEqual(['campismo']);
+    });
+
+    it('refuses an edit whose main one is not in the list, changing nothing (T2.1)', async () => {
+      await create(SEVERAL);
+      const before = [...model.categories];
+      const res = await edit({
+        discipline: 'campismo',
+        disciplines: ['montana'],
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+      expect(model.categories).toEqual(before);
+    });
+
+    it('shows the main one of a product without its row, and any save puts the row back (Amendment 1)', async () => {
+      await create();
+      const others: [number, number, number] = [1, 2, 1];
+      model.categories = [others];
+      const read1 = await read('/v1/admin/catalog/products/1');
+      expect(read1.json().disciplines).toEqual(['montana', 'escalada']);
+      const listed = await read('/v1/admin/catalog/products');
+      expect(listed.json().items[0].disciplines).toEqual([
+        'montana',
+        'escalada',
+      ]);
+      await edit({ priceMxnCents: 99000 });
+      expect(model.categories).toEqual([others, [1, 1, 0]]);
+      await edit({ priceMxnCents: 98000 });
+      expect(model.categories).toHaveLength(2);
+      model.categories = [];
+      await write('PATCH', '/v1/admin/catalog/products/1/media', {
+        images: [{ sha256: sha('b') }],
+      });
+      expect(model.categories).toEqual([[1, 1, 0]]);
+    });
+
+    it('searches the list by any discipline of a product, the main one or not (T2.2)', async () => {
+      statements.length = 0;
+      await read('/v1/admin/catalog/products?q=escalada&lang=es-MX');
+      const listing = statements.find((text) => text.includes('LIMIT ?'));
+      expect(listing).toContain(
+        'OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2'
+      );
+      expect((listing as string).split('?').length - 1).toBe(lastPage.length);
+      expect(
+        lastPage.filter(
+          (value) => Array.isArray(value) && value.includes('escalada')
+        )
+      ).toHaveLength(2);
+    });
   });
 });

@@ -76,18 +76,25 @@ type CouponJudgment =
 /** A line that can be bought, as the judgment reads it: what it is and what it adds up to. */
 export interface CouponLine {
   productId: number;
+  /** Its main discipline. */
   categoryId: number;
+  /** Whether it also belongs to the discipline the coupon covers (FC 114 T2.3). */
+  linkedToScope?: boolean;
   totalMxnCents: number;
 }
 
-/** Whether a coupon covers a line (FC 113): its product, its discipline, or the whole order. */
+/**
+ * Whether a coupon covers a line (FC 113): its product, any of its disciplines (FC 114 T2.3), or
+ * the whole order.
+ */
 function covers(row: CouponRow, line: CouponLine): boolean {
   if (row.scope_product_id !== null) {
     return line.productId === Number(row.scope_product_id);
   }
   return (
     row.scope_category_id === null ||
-    line.categoryId === Number(row.scope_category_id)
+    line.categoryId === Number(row.scope_category_id) ||
+    line.linkedToScope === true
   );
 }
 
@@ -216,6 +223,30 @@ export async function readCoupon(
     [code]
   );
   return row;
+}
+
+/**
+ * Which of some products are linked to the discipline a coupon covers (FC 114 T2.3). With the main
+ * discipline of each line this is `category_id = scope OR EXISTS (product_categories)`; only a
+ * coupon by discipline reads anything.
+ *
+ * @param db - Database port, or the checkout's transaction once it has locked the products.
+ * @param row - The coupon, or undefined when the code does not exist.
+ * @param productIds - The products of the cart.
+ * @returns The ids of the linked ones.
+ */
+export async function linkedToScope(
+  db: Pick<Db, 'query'>,
+  row: CouponRow | undefined,
+  productIds: readonly number[]
+): Promise<ReadonlySet<number>> {
+  const scope = row?.scope_category_id ?? null;
+  if (scope === null || productIds.length === 0) return new Set();
+  const links = await db.query<{ product_id: number }>(
+    'SELECT product_id FROM product_categories WHERE category_id = ? AND product_id IN (?)',
+    [scope, productIds]
+  );
+  return new Set(links.map((link) => Number(link.product_id)));
 }
 
 /**

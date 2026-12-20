@@ -44,6 +44,29 @@ describe('discipline pages (FC 091 T2.4)', () => {
     );
   });
 
+  it('shows a product in the page of each of its disciplines, also one only of the database (FC 114 T2.2)', () => {
+    const [harness] = snapshot.products['es-MX'];
+    const pages = disciplinePages(
+      withProducts([
+        {
+          ...harness,
+          disciplines: ['escalada', 'montana', 'buceo'],
+          disciplineNames: ['Escalada', 'Montaña', 'Buceo'],
+        },
+      ]),
+      'es-MX'
+    );
+    expect(
+      pages
+        .filter(isIndexableDiscipline)
+        .map(({ slug, name, products }) => [slug, name, products.length])
+    ).toEqual([
+      ['montana', 'Montaña', 1],
+      ['escalada', 'Escalada', 1],
+      ['buceo', 'Buceo', 1],
+    ]);
+  });
+
   it('adds a discipline of the database after the seven, sorted by name (ADR 0007)', () => {
     const [harness] = snapshot.products['es-MX'];
     const pages = disciplinePages(

@@ -273,7 +273,8 @@ const ROUTES: Route[] = [
     'GET /v1/admin/catalog/products',
     3,
     (probe, cursor: NameCursor | null) =>
-      listAdminProducts(probe, { limit: LIMIT, cursor })
+      listAdminProducts(probe, { limit: LIMIT, cursor }),
+    4
   ),
   route('GET /v1/admin/returns', 5, (probe, cursor: Cursor | null) =>
     listReturns(probe, {
@@ -361,8 +362,8 @@ function keepTheBudget(routes: Route[]): void {
           expect(sql).not.toMatch(/\bOFFSET\b/i);
           expect(sql).not.toMatch(/\bLIMIT\s+\?\s*,/i);
         }
-        // A fixed number of statements a page (T2.6): for a product, the page, its facets and its
-        // photos.
+        // A fixed number of statements a page (T2.6): for a product, the page, its
+        // disciplines (FC 114), its facets and its photos.
         expect(log.length).toBeLessThanOrEqual(2 * route.perPage);
       });
     }
@@ -385,10 +386,10 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
 
   keepTheBudget(ROUTES);
 
-  it('reads a product page in three statements, not two for each product (T2.6)', async () => {
+  it('reads a product page in four statements, not three for each product (T2.6, FC 114)', async () => {
     const { probe, log } = recording();
     await listAdminProducts(probe, { limit: LIMIT, cursor: null });
-    expect(log.length).toBeLessThanOrEqual(3);
+    expect(log.length).toBeLessThanOrEqual(4);
   });
 
   it.each([

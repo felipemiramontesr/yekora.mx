@@ -1,7 +1,8 @@
 /**
  * The discipline pages of the storefront (FC 091 F2, T2.4): one page per discipline at
  * `/disciplina/<slug>/` and `/en/discipline/<slug>/`, with its own title, description and
- * introduction, listing the products of the snapshot that belong to it.
+ * introduction, listing the products of the snapshot that belong to it, as their main discipline or
+ * as any other (FC 114 T2.2), each one once.
  *
  * The seven disciplines of the menu always have a page, in menu order; a discipline the database
  * adds later (ADR 0007) gets one as soon as a product of it is published, after the seven. A page
@@ -14,6 +15,7 @@ import { getMessages } from '@/app/i18n';
 import { disciplines, isDiscipline, type Locale } from '@/lib/i18n/localeSet';
 import type { Product } from '@/lib/api/catalogClient';
 import { fill } from '@/lib/catalog/format';
+import { disciplinesOf } from '@/lib/catalog/gridItem';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 import { clampDescription } from '@/lib/seo/metaDescription';
 
@@ -41,11 +43,12 @@ export function disciplinePages(
   const names = getMessages(locale).disciplines;
   const products = snapshot.products[locale];
   const productsOf = (slug: string) =>
-    products.filter((product) => product.discipline === slug);
+    products.filter((product) =>
+      disciplinesOf(product).some((discipline) => discipline.slug === slug)
+    );
   const others = new Map<string, string>();
-  for (const product of products) {
-    if (!isDiscipline(product.discipline))
-      others.set(product.discipline, product.disciplineName);
+  for (const { slug, name } of products.flatMap(disciplinesOf)) {
+    if (!isDiscipline(slug)) others.set(slug, name);
   }
   return [
     ...disciplines.map((slug) => ({

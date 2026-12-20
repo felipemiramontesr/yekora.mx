@@ -15,7 +15,7 @@ import {
 import type { Messages } from '@/app/i18n';
 import { isDiscipline, type Locale } from '@/lib/i18n/localeSet';
 import { fill } from '@/lib/catalog/format';
-import type { GridItem } from '@/lib/catalog/gridItem';
+import { disciplinesOf, type GridItem } from '@/lib/catalog/gridItem';
 import { matchEntries } from '@/lib/catalog/search';
 import { ProductCard, useLiveItems } from './ProductCards';
 import { collator, pluralRules } from '@/lib/i18n/intlCache';
@@ -75,14 +75,18 @@ interface CatalogGridProps {
 
 type Sort = 'name' | 'price_asc' | 'price_desc';
 
-/** Distinct values of a reference across the items, sorted by their localized name. */
-function optionsOf(
+/** Whether a product belongs to a discipline, the main one or any other (FC 114 T2.2). */
+const belongsTo = (item: GridItem, slug: string) =>
+  disciplinesOf(item).some((discipline) => discipline.slug === slug);
+
+/** Every discipline some product belongs to, once, sorted by its localized name. */
+function disciplinesIn(
   items: readonly GridItem[],
-  slugOf: (item: GridItem) => string,
-  nameOf: (item: GridItem) => string,
   locale: Locale
 ): { slug: string; name: string }[] {
-  const names = new Map(items.map((item) => [slugOf(item), nameOf(item)]));
+  const names = new Map(
+    items.flatMap(disciplinesOf).map(({ slug, name }) => [slug, name])
+  );
   return [...names]
     .map(([slug, name]) => ({ slug, name }))
     .sort((a, b) => collator(locale).compare(a.name, b.name));
@@ -185,12 +189,7 @@ export function CatalogGrid({
   const { filters } = messages;
 
   const disciplineOptions = useMemo(() => {
-    const options = optionsOf(
-      items,
-      (item) => item.discipline,
-      (item) => item.disciplineName,
-      locale
-    );
+    const options = disciplinesIn(items, locale);
     // A discipline the address asks for, with no products yet, stays in the list so the select
     // shows what is filtered (FC 052 T1.2).
     return isDiscipline(discipline) &&
@@ -201,7 +200,7 @@ export function CatalogGrid({
   /** The discipline asked for when the catalog holds no product of it (FC 052 T1.2). */
   const noneOf =
     isDiscipline(discipline) &&
-    !items.some((item) => item.discipline === discipline)
+    !items.some((item) => belongsTo(item, discipline))
       ? discipline
       : null;
   const propertyFilterList = useMemo(
@@ -221,7 +220,7 @@ export function CatalogGrid({
       items
         .filter(
           (item) =>
-            (discipline === '' || item.discipline === discipline) &&
+            (discipline === '' || belongsTo(item, discipline)) &&
             Object.entries(chosen).every(
               ([group, value]) =>
                 value === '' ||

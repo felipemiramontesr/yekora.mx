@@ -163,6 +163,12 @@ const itemSchema = z.object({
   description: z.string(),
   discipline: slug,
   disciplineName: z.string().min(1),
+  /**
+   * Every discipline it belongs to and their names in the language of the read, the main one first
+   * (FC 114); a snapshot or an API from before has neither: it belongs to `discipline` alone.
+   */
+  disciplines: z.array(z.string()).optional(),
+  disciplineNames: z.array(z.string()).optional(),
   /** Its active brand (FC 047), or null; a snapshot made before this field existed has none. */
   brand: slug.nullable().default(null),
   brandName: z.string().min(1).nullable().default(null),

@@ -80,6 +80,8 @@ interface State {
   coupon: CouponState | null;
   /** Uses of the coupon by the buyer not released yet. */
   customerUses: number;
+  /** Products linked to the discipline of the coupon (FC 114). */
+  linked: number[];
   /** coupon_redemptions inserted: their parameters. */
   redemptions: unknown[][];
   /** Statements that locked the products of a checkout in one fixed order (FC 085 T2.3). */
@@ -131,6 +133,7 @@ function memoryDb(
     released: [],
     coupon: null,
     customerUses: 0,
+    linked: [],
     redemptions: [],
     productLocks: [],
     items: [],
@@ -187,6 +190,10 @@ function memoryDb(
 
   /** Each statement the service sends (by its opening words) and what it does here. */
   const handlers: [string, (p: unknown[]) => unknown][] = [
+    [
+      'SELECT product_id FROM product_categories',
+      () => state.linked.map((id) => ({ product_id: id })),
+    ],
     [
       'SELECT p.sku, p.slug',
       ([skus]) =>
@@ -1178,6 +1185,17 @@ describe('a checkout with a coupon (FC 085 T1.2, T1.3, T2.3)', () => {
       ['LAMP', 0],
       ['TENT', 18500],
     ]);
+  });
+
+  it('a coupon by discipline covers a product that has it as a second one, judged under lock (FC 114 T2.3)', async () => {
+    // Every product here has discipline 2 as its main one; the coupon covers discipline 3.
+    const { db, state } = memoryDb({
+      coupon: VERANO({ scope_category_id: 3 }),
+      linked: [1],
+    });
+    const outcome = await createCheckout(deps(db), withCoupon(), 'es-MX');
+    expect(outcome.ok).toBe(true);
+    expect(state().items[0].params[8]).toBe(18500);
   });
 
   it('refuses with 409 a coupon for something that is not in the cart, creating no order (FC 113 T2.2)', async () => {

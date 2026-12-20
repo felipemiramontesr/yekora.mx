@@ -476,10 +476,14 @@ describe('offers and coupons in the quote (FC 085)', () => {
       regular_price_mxn_cents?: number;
       product_id?: number;
     })[],
-    scope: number | null = null
+    scope: number | null = null,
+    discipline: { scope: number; linked: number[] } | null = null
   ) {
     const query = vi.fn(
       async (sql: string, params: readonly unknown[] = []) => {
+        if (sql.startsWith('SELECT product_id FROM product_categories')) {
+          return discipline?.linked.map((id) => ({ product_id: id }));
+        }
         if (sql.startsWith('SELECT id, code')) {
           return params[0] === 'VERANO10'
             ? [
@@ -496,7 +500,7 @@ describe('offers and coupons in the quote (FC 085)', () => {
                   is_active: 1,
                   in_window: 1,
                   scope_product_id: scope,
-                  scope_category_id: null,
+                  scope_category_id: discipline?.scope ?? null,
                 },
               ]
             : [];
@@ -623,6 +627,28 @@ describe('offers and coupons in the quote (FC 085)', () => {
         scopeMismatch: true,
       },
     });
+  });
+
+  it('discounts every product of the discipline of the coupon, its main one or not, with or without its row (FC 114 T2.3)', async () => {
+    const rows = [
+      { ...product('A', 100000, 5), product_id: 7, category_id: 2 },
+      { ...product('B', 100000, 5), product_id: 8, category_id: 3 },
+      { ...product('C', 100000, 5), product_id: 9, category_id: 3 },
+    ];
+    // A has no row yet, B is linked as a second discipline, C does not belong to it.
+    const { db, query } = withPricing(rows, null, { scope: 2, linked: [8] });
+    const result = await quoteCart(
+      db,
+      ['A', 'B', 'C'].map((sku) => ({ sku, quantity: 1 })),
+      null,
+      'es-MX',
+      'VERANO10'
+    );
+    expect(result.summary).toMatchObject({
+      discountMxnCents: 20000,
+      itemsTotalMxnCents: 280000,
+    });
+    expect(query.mock.calls.at(-1)?.[1]).toEqual([2, [7, 8, 9]]);
   });
 
   it('judges free shipping on the items after the coupon', async () => {

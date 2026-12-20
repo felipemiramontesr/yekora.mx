@@ -11,6 +11,7 @@ import {
   createCoupon,
   createPromotion,
   judgeCoupon,
+  linkedToScope,
   listCoupons,
   listPromotions,
   lockCoupon,
@@ -173,6 +174,38 @@ describe('a coupon that covers one product or one discipline (FC 113 T1.3, T2.2)
         lineDiscountsMxnCents: [0, 20_000],
       });
     }
+  });
+
+  it('covers a product linked to its discipline that has another as the main one (FC 114 T2.3)', () => {
+    expect(
+      judgeCoupon(
+        coupon({ discount_value: 20, scope_category_id: 2 }),
+        [
+          { ...LAMP, linkedToScope: true },
+          { ...line(100_000, 9, 4), linkedToScope: false },
+        ],
+        0
+      )
+    ).toMatchObject({
+      discountMxnCents: 20_000,
+      lineDiscountsMxnCents: [20_000, 0],
+    });
+  });
+
+  it('asks which products are linked only for a coupon by discipline and a cart with something (FC 114 T2.3)', async () => {
+    const { tx, sql } = scripted([
+      [
+        'SELECT product_id FROM product_categories',
+        () => [{ product_id: '8' }],
+      ],
+    ]);
+    const byDiscipline = coupon({ scope_category_id: 2 });
+    expect(await linkedToScope(tx, undefined, [7])).toEqual(new Set());
+    expect(await linkedToScope(tx, coupon({}), [7])).toEqual(new Set());
+    expect(await linkedToScope(tx, byDiscipline, [])).toEqual(new Set());
+    expect(sql).toEqual([]);
+    expect(await linkedToScope(tx, byDiscipline, [7, 8])).toEqual(new Set([8]));
+    expect(sql[0].params).toEqual([2, [7, 8]]);
   });
 
   it('never takes a fixed amount above what it covers, nor the order below $10.00', () => {

@@ -9,7 +9,7 @@ import { catalogSha256 } from '../../../../lib/catalog/snapshotEnvelope';
 import { snapshotFrom } from '../../../../lib/catalog/snapshot';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
-import type { ProductRow } from './catalog';
+import type { DisciplineRow, ProductRow } from './catalog';
 import { assembleCatalogSnapshot } from './catalogAssembly';
 import { createCatalogSync } from './catalogSnapshot';
 import type { Db, Transactional } from './db';
@@ -39,7 +39,8 @@ const row = (index: number): ProductRow => ({
 /** A database with these products; `retired` vanish between the listing and their detail. */
 function catalogDb(
   rows: ProductRow[],
-  retired: readonly string[] = []
+  retired: readonly string[] = [],
+  linked: readonly DisciplineRow[] = []
 ): Db & Transactional {
   return {
     async query<Row>(text: string, params: readonly unknown[] = []) {
@@ -56,6 +57,7 @@ function catalogDb(
           (product) => product.slug === slug && !retired.includes(slug)
         ) as Row[];
       }
+      if (text.startsWith('SELECT c.slug, c.name_es')) return linked as Row[];
       if (text.startsWith('SELECT m.media_sha256')) {
         return [
           { sha256: 'd'.repeat(64), alt_text_es: null, alt_text_en: 'Photo' },
@@ -71,8 +73,12 @@ function catalogDb(
   };
 }
 
-const deps = (rows: ProductRow[], retired: readonly string[] = []) => ({
-  db: catalogDb(rows, retired),
+const deps = (
+  rows: ProductRow[],
+  retired: readonly string[] = [],
+  linked: readonly DisciplineRow[] = []
+) => ({
+  db: catalogDb(rows, retired, linked),
   rate: async () => RATE,
 });
 
@@ -121,6 +127,26 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
       deps([row(1), row(2)], ['product-2'])
     );
     expect(snapshot.products.en.map(({ slug }) => slug)).toEqual(['product-1']);
+  });
+
+  it('carries every discipline of a product in each language, the main one first and once, even without its row (FC 114 T2.1)', async () => {
+    const surf = { slug: 'surf', name_es: 'Surf', name_en: 'Surfing' };
+    const main = {
+      slug: 'equitation',
+      name_es: 'Equitación',
+      name_en: 'Equitation',
+    };
+    for (const linked of [[surf], [surf, main], [main, surf]]) {
+      const { products } = await assembleCatalogSnapshot(
+        deps([row(1)], [], linked)
+      );
+      expect(products['es-MX'][0]).toMatchObject({
+        discipline: 'equitation',
+        disciplines: ['equitation', 'surf'],
+        disciplineNames: ['Equitación', 'Surf'],
+      });
+      expect(products.en[0].disciplineNames).toEqual(['Equitation', 'Surfing']);
+    }
   });
 
   it('is an empty catalog when there are no products', async () => {

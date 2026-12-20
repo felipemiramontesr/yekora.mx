@@ -37,6 +37,7 @@ import {
 } from './services/catalogAdmin';
 import {
   findProduct,
+  findProductDisciplines,
   findProductMedia,
   listProducts,
 } from './services/catalog';
@@ -190,6 +191,7 @@ import {
   commitCoupon,
   createCoupon,
   createPromotion,
+  linkedToScope,
   listCoupons,
   listPromotions,
   patchCoupon,
@@ -1809,6 +1811,95 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
       sku: 'ITEST-ARNES',
     });
     await expect(readAdminProduct(db, 999_999)).resolves.toBeNull();
+  });
+
+  it('belongs to several disciplines: found once by each, discounted by a coupon of any, its main row repaired on save (FC 114)', async () => {
+    const actor = await anyUserId();
+    const created = await db.transaction((tx) =>
+      createProduct(
+        tx,
+        {
+          ...fields,
+          disciplines: ['campismo', 'escalada', 'montana'],
+          sku: 'ITEST-VARIAS',
+          slug: 'itest-varias',
+          facetValueIds: [],
+          images: [{ sha256: sha('a'), altEs: null, altEn: null }],
+        },
+        actor
+      )
+    );
+    if (typeof created === 'string') throw new Error(created);
+    const id = created.after.id;
+    expect(created.after).toMatchObject({
+      discipline: 'escalada',
+      disciplines: ['escalada', 'campismo', 'montana'],
+    });
+    const shownIn = async (discipline: string | null) => {
+      const { items, total } = await listProducts(db, {
+        discipline,
+        sort: 'name',
+        lang: 'es-MX',
+        page: 1,
+        pageSize: 100,
+      });
+      expect(items).toHaveLength(total);
+      return items.filter(({ sku }) => sku === 'ITEST-VARIAS').length;
+    };
+    expect([
+      await shownIn(null),
+      await shownIn('escalada'),
+      await shownIn('campismo'),
+      await shownIn('montana'),
+      await shownIn('senderismo'),
+    ]).toEqual([1, 1, 1, 1, 0]);
+    expect(
+      (await findProductDisciplines(db, 'itest-varias')).map(({ slug }) => slug)
+    ).toEqual(['escalada', 'campismo', 'montana']);
+
+    const [{ id: camping }] = await db.query<{ id: number }>(
+      "SELECT id FROM categories WHERE slug = 'campismo'"
+    );
+    const coupon = {
+      scope_category_id: camping,
+    } as Parameters<typeof linkedToScope>[1];
+    expect(await linkedToScope(db, coupon, [id, 999_999])).toEqual(
+      new Set([id])
+    );
+
+    // Without its main row (a product of the moment of the migration) it is still complete…
+    await db.query(
+      'DELETE FROM product_categories WHERE product_id = ? AND sort_order = 0',
+      [id]
+    );
+    expect(await shownIn('escalada')).toBe(1);
+    await expect(readAdminProduct(db, id)).resolves.toMatchObject({
+      disciplines: ['escalada', 'campismo', 'montana'],
+    });
+    // …and any save puts the row back, as the first one.
+    await db.transaction((tx) => updateProduct(tx, id, { nameEs: 'Arnés 2' }));
+    expect(
+      (await findProductDisciplines(db, 'itest-varias')).map(({ slug }) => slug)
+    ).toEqual(['escalada', 'campismo', 'montana']);
+
+    const moved = await db.transaction((tx) =>
+      updateProduct(tx, id, { disciplines: ['montana', 'campismo'] })
+    );
+    expect(moved).toMatchObject({
+      after: { discipline: 'campismo', disciplines: ['campismo', 'montana'] },
+    });
+    expect(await shownIn('escalada')).toBe(0);
+    await expect(
+      db.transaction((tx) =>
+        updateProduct(tx, id, { disciplines: ['montana', 'no-existe'] })
+      )
+    ).resolves.toBe('CAT_REFERENCE_INVALID');
+    const found = await listAdminProducts(
+      db,
+      { limit: 100, cursor: null },
+      { q: 'Montaña', lang: 'es-MX' }
+    );
+    expect(found.items.filter((item) => item.id === id)).toHaveLength(1);
   });
 
   it('replaces a gallery in order, retiring what leaves and reviving what returns', async () => {

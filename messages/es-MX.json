@@ -1397,7 +1397,7 @@
         },
         "stockField": "Existencias",
         "reservedNote": "Apartadas por pedidos pendientes: {n}. Las existencias no pueden quedar por debajo.",
-        "discipline": "Disciplina",
+        "discipline": "Disciplinas",
         "brand": "Marca",
         "noBrand": "Sin marca",
         "shippingClass": "Clase de envío",
@@ -1447,8 +1447,8 @@
             "example": "10"
           },
           "discipline": {
-            "description": "La actividad a la que pertenece el producto. Elígela de la lista.",
-            "example": "Senderismo"
+            "description": "Las actividades para las que sirve el producto: marca una o varias. La principal es la que aparece en su página y en su tarjeta.",
+            "example": "Escalada y Montaña, con Escalada como principal"
           },
           "brand": {
             "description": "La marca del producto. Si no tiene marca, deja «Sin marca».",
@@ -1479,7 +1479,9 @@
             "example": "Marcada"
           }
         },
-        "chooseDiscipline": "Elige una disciplina",
+        "chooseDiscipline": "Elige al menos una disciplina.",
+        "mainDiscipline": "Principal",
+        "mainDisciplineOf": "Principal: {name}",
         "chooseShippingClass": "Elige una clase de envío",
         "disciplineNames": {
           "senderismo": "Senderismo",

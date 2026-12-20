@@ -46,6 +46,11 @@ const db: Db & Transactional = {
         { sha256: 'a'.repeat(64), alt_text_es: 'Mochila', alt_text_en: 'Pack' },
       ] as Row[];
     }
+    if (sql.includes('FROM products p JOIN product_categories')) {
+      return [
+        { slug: 'montana', name_es: 'Montaña', name_en: 'Mountaineering' },
+      ] as Row[];
+    }
     if (sql.includes('FROM products p JOIN product_facet_links')) {
       return [
         {

@@ -16,10 +16,12 @@ import { problem, PROBLEM_TYPE } from '../lib/problem';
 import {
   findProduct,
   findProductMedia,
+  findProductDisciplines,
   findProductProperties,
   type PropertyRow,
   listProducts,
   SORTS,
+  type DisciplineRow,
   type ProductRow,
 } from '../services/catalog';
 import type { Db } from '../services/db';
@@ -84,12 +86,36 @@ function priceOf(row: ProductRow, fix: number | null) {
   };
 }
 
+/**
+ * Every discipline of a product, in one language (FC 114): the main one first, from the product
+ * itself, then the other linked ones, none twice.
+ */
+function disciplinesOf(
+  row: ProductRow,
+  linked: readonly DisciplineRow[],
+  english: boolean
+) {
+  const all = [
+    {
+      slug: row.discipline,
+      name_es: row.discipline_name_es,
+      name_en: row.discipline_name_en,
+    },
+    ...linked.filter(({ slug }) => slug !== row.discipline),
+  ];
+  return {
+    disciplines: all.map(({ slug }) => slug),
+    disciplineNames: all.map((one) => (english ? one.name_en : one.name_es)),
+  };
+}
+
 /** Product as the API returns it, in one language. */
 function present(
   row: ProductRow,
   language: 'es-MX' | 'en',
   fix: number | null,
-  properties: readonly PropertyRow[]
+  properties: readonly PropertyRow[],
+  linked: readonly DisciplineRow[]
 ) {
   const english = language === 'en';
   return {
@@ -99,6 +125,7 @@ function present(
     description: english ? row.description_en : row.description_es,
     discipline: row.discipline,
     disciplineName: english ? row.discipline_name_en : row.discipline_name_es,
+    ...disciplinesOf(row, linked, english),
     brand: row.brand,
     brandName: row.brand_name,
     properties: presentProperties(properties, language),
@@ -128,13 +155,14 @@ export async function catalogPage(
     deps.rate(),
   ]);
   const fix = rate ? Number(rate.rate) : null;
-  // One short statement per product of the page (at most 48): no `IN (…)` is ever built (A03).
-  const properties = await Promise.all(
-    items.map((row) => findProductProperties(deps.db, row.slug))
-  );
+  // Two short statements per product of the page (at most 48): no `IN (…)` is ever built (A03).
+  const [properties, linked] = await Promise.all([
+    Promise.all(items.map((row) => findProductProperties(deps.db, row.slug))),
+    Promise.all(items.map((row) => findProductDisciplines(deps.db, row.slug))),
+  ]);
   return {
     items: items.map((row, index) =>
-      present(row, query.lang, fix, properties[index])
+      present(row, query.lang, fix, properties[index], linked[index])
     ),
     page: query.page,
     pageSize: query.pageSize,
@@ -157,10 +185,11 @@ export async function catalogProduct(
   slug: string,
   language: 'es-MX' | 'en'
 ) {
-  const [found, media, properties, rate, reviews] = await Promise.all([
+  const [found, media, properties, linked, rate, reviews] = await Promise.all([
     findProduct(deps.db, slug),
     findProductMedia(deps.db, slug),
     findProductProperties(deps.db, slug),
+    findProductDisciplines(deps.db, slug),
     deps.rate(),
     productReviewBlock(deps.db, slug),
   ]);
@@ -169,7 +198,8 @@ export async function catalogProduct(
     found,
     language,
     rate ? Number(rate.rate) : null,
-    properties
+    properties,
+    linked
   );
   const english = language === 'en';
   return {

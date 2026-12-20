@@ -164,6 +164,55 @@ const positive = z.number().int().positive().max(100_000_000);
 const quantity = z.number().int().min(0).max(1_000_000);
 const facetIds = z.array(z.number().int().positive()).max(50);
 
+/** Most disciplines a product belongs to (FC 114 T1.1 N). */
+export const MAX_DISCIPLINES = 20;
+
+/** Verdict on the disciplines of a product, one per effect of T1.1. */
+type ProductDisciplinesVerdict =
+  | 'PRODUCT_DISCIPLINES_ACCEPTED'
+  | 'CAT_REFERENCE_INVALID'
+  | 'CAT_VALIDATION_ERROR';
+
+/**
+ * T1.1 of FC 114 · ProductDisciplinesValidGate(N, U, P, A), mirrored by the Lean proof of the FC:
+ * the list is accepted only when the four hold. A malformed list is a validation error; a well
+ * formed one that names a discipline the store does not have is a reference error.
+ *
+ * @param inRange - N: it has from 1 to 20 disciplines.
+ * @param unique - U: none is repeated.
+ * @param primaryConsistent - P: the main discipline, when named, is one of them.
+ * @param allActive - A: every one exists and is active.
+ * @returns The effect of the row.
+ */
+export function validateProductDisciplines(
+  inRange: boolean,
+  unique: boolean,
+  primaryConsistent: boolean,
+  allActive: boolean
+): ProductDisciplinesVerdict {
+  if (!inRange || !unique || !primaryConsistent) return 'CAT_VALIDATION_ERROR';
+  return allActive ? 'PRODUCT_DISCIPLINES_ACCEPTED' : 'CAT_REFERENCE_INVALID';
+}
+
+/**
+ * The main discipline of a product when nobody names it (FC 114 T0.1), the same in the API and in
+ * the form: the one it had while it is still chosen, else the first of its previous ones that is,
+ * else the first of the list. The order of a list that still holds the main one never moves it.
+ *
+ * @param chosen - The disciplines chosen, at least one.
+ * @param previous - The ones it had, the main one first; empty for a new product.
+ */
+export function reconcilePrimaryDiscipline(
+  chosen: readonly string[],
+  previous: readonly string[]
+): string {
+  return previous.find((slug) => chosen.includes(slug)) ?? chosen[0];
+}
+
+const disciplineSlug = productSlug(40);
+/** Every discipline of a product (FC 114); which one is the main is told by `discipline`. */
+const disciplineList = z.array(disciplineSlug).min(1).max(MAX_DISCIPLINES);
+
 /** The editable fields of a product, all required on create. */
 const fields = {
   nameEs: text(200),
@@ -172,7 +221,7 @@ const fields = {
   descriptionEn: z.string().max(10_000),
   priceMxnCents: positive,
   stock: quantity,
-  discipline: productSlug(40),
+  discipline: disciplineSlug,
   brandId: z.number().int().positive().nullable(),
   shippingClass: productSlug(40),
   weightGrams: positive,
@@ -216,6 +265,9 @@ export const productCreate = z.strictObject({
     .max(64),
   slug: productSlug(160),
   ...fields,
+  // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
+  discipline: fields.discipline.optional(),
+  disciplines: disciplineList.optional(),
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
   facetValueIds: facetIds.default([]),
@@ -227,10 +279,12 @@ export const productPatch = z.strictObject({
   ...Object.fromEntries(
     Object.entries(fields).map(([key, schema]) => [key, schema.optional()])
   ),
+  disciplines: disciplineList.optional(),
   isActive: z.boolean().optional(),
   facetValueIds: facetIds.optional(),
 }) as z.ZodType<
   Partial<{ [K in keyof typeof fields]: z.infer<(typeof fields)[K]> }> & {
+    disciplines?: string[];
     isActive?: boolean;
     facetValueIds?: number[];
   }
@@ -257,7 +311,10 @@ export const adminProductSchema = z.object({
   priceMxnCents: z.number().int().positive(),
   stock: z.number().int().nonnegative(),
   reservedStock: z.number().int().nonnegative(),
+  /** The main one, the one its address and its breadcrumbs name. */
   discipline: z.string(),
+  /** Every one, the main first (FC 114); an API from before them sends none. */
+  disciplines: z.array(z.string()).optional(),
   brandId: z.number().int().positive().nullable(),
   shippingClass: z.string(),
   weightGrams: z.number().int().positive(),

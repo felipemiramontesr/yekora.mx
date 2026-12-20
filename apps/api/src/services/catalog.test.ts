@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   findProduct,
+  findProductDisciplines,
   findProductMedia,
   findProductProperties,
   listProducts,
@@ -52,8 +53,9 @@ describe('listProducts', () => {
       pageSize: 2,
     });
     expect(page).toEqual({ items: [tent], total: 7 });
-    expect(calls[0].params).toEqual(['montana', 'montana']);
+    expect(calls[0].params).toEqual(['montana', 'montana', 'montana']);
     expect(calls[1].params).toEqual([
+      'montana',
       'montana',
       'montana',
       'price_desc',
@@ -71,6 +73,12 @@ describe('listProducts', () => {
       expect(sql).not.toContain('montana');
       expect(sql).toContain('p.is_active = 1 AND c.is_active = 1');
       expect(sql).not.toContain('experience_levels');
+      // FC 114 T2.2: the main discipline or any other linked one, as a condition: a product that
+      // has several is never counted nor shown twice, and one without its row still shows.
+      expect(sql).toContain(
+        'OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc'
+      );
+      expect(sql).not.toContain('DISTINCT');
     }
   });
 
@@ -116,6 +124,23 @@ describe('findProduct', () => {
     const { db, calls } = scriptedDb([]);
     await expect(findProduct(db, 'no-existe')).resolves.toBeNull();
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('findProductDisciplines (FC 114)', () => {
+  it('reads the active disciplines of the product in their order, slug bound as a parameter', async () => {
+    const row = {
+      slug: 'montana',
+      name_es: 'Montaña',
+      name_en: 'Mountaineering',
+    };
+    const { db, calls } = scriptedDb([row]);
+    await expect(
+      findProductDisciplines(db, 'tienda-expedicion')
+    ).resolves.toEqual([row]);
+    expect(calls[0].params).toEqual(['tienda-expedicion']);
+    expect(calls[0].sql).toContain('c.is_active = 1');
+    expect(calls[0].sql).toContain('ORDER BY pc.sort_order ASC, c.id ASC');
   });
 });
 

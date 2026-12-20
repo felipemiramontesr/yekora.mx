@@ -128,6 +128,32 @@ describe('CatalogGrid', () => {
     expect(names()).toEqual(['Shoes']);
   });
 
+  it('finds a product by any of its disciplines, once in the whole catalog (FC 114 T2.2)', () => {
+    const [harness, backpack] = ITEMS;
+    show('en', [
+      {
+        ...harness,
+        disciplines: ['escalada', 'montana', 'senderismo'],
+        disciplineNames: ['Climbing', 'Mountaineering', 'Hiking'],
+      },
+      backpack,
+    ]);
+    expect(names()).toEqual(['Backpack', 'Harness']);
+    const options = [
+      ...screen.getByLabelText('Discipline').querySelectorAll('option'),
+    ].map((option) => option.textContent);
+    expect(options).toEqual([
+      'All disciplines',
+      'Climbing',
+      'Hiking',
+      'Mountaineering',
+    ]);
+    choose('Discipline', 'montana');
+    expect(names()).toEqual(['Harness']);
+    choose('Discipline', 'senderismo');
+    expect(names()).toEqual(['Backpack', 'Harness']);
+  });
+
   it('sorts by price both ways and back by name', () => {
     show();
     choose('Sort by', 'price_asc');

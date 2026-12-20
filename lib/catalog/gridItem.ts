@@ -27,9 +27,12 @@ export interface GridItem {
   href: string;
   /** Product name. */
   name: string;
-  /** Discipline slug (filter value) and its localized name. */
+  /** Its main discipline: slug and localized name. */
   discipline: string;
   disciplineName: string;
+  /** Every discipline it belongs to and their names (FC 114); see {@link disciplinesOf}. */
+  disciplines?: readonly string[];
+  disciplineNames?: readonly string[];
   /** Name of its brand, or null: the search finds a product by it too. */
   brandName: string | null;
   /** Its properties (FC 048): the filterable ones become filters of the grid. */
@@ -45,6 +48,26 @@ export interface GridItem {
 }
 
 /**
+ * The disciplines of a product with their names, the main one first, none twice (FC 114 T2.2). One
+ * from before they were a list belongs to its main discipline alone.
+ *
+ * @param item - A card, or a product of the snapshot.
+ */
+export function disciplinesOf(
+  item: Pick<
+    GridItem,
+    'discipline' | 'disciplineName' | 'disciplines' | 'disciplineNames'
+  >
+): { slug: string; name: string }[] {
+  const names = new Map([[item.discipline, item.disciplineName]]);
+  for (const [index, slug] of (item.disciplines ?? []).entries()) {
+    if (!names.has(slug))
+      names.set(slug, item.disciplineNames?.[index] ?? slug);
+  }
+  return [...names].map(([slug, name]) => ({ slug, name }));
+}
+
+/**
  * The card of a product of the snapshot.
  *
  * @param product - The product, in the language of the page.
@@ -57,6 +80,8 @@ export function gridItem(product: Product, locale: Locale): GridItem {
     name: product.name,
     discipline: product.discipline,
     disciplineName: product.disciplineName,
+    disciplines: product.disciplines,
+    disciplineNames: product.disciplineNames,
     brandName: product.brandName,
     properties: product.properties,
     priceMxnCents: product.priceMxnCents,
