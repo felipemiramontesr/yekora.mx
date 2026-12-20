@@ -302,6 +302,20 @@ function admit<T>(size: number, maxBytes: number, read: T | null): T {
   return read as T;
 }
 
+/** The result of a link refused before any network. */
+function refused(
+  rawUrl: string,
+  code: 'MEDIA_SUPPLIER_URL_INVALID' | 'MEDIA_SUPPLIER_HOST_FORBIDDEN'
+) {
+  const host =
+    code === 'MEDIA_SUPPLIER_HOST_FORBIDDEN' ? new URL(rawUrl).hostname : null;
+  return {
+    ok: false as const,
+    code,
+    trace: { host, outcome: outcomeOf(code), bytes: 0 },
+  };
+}
+
 /**
  * Builds the service: one per process, since it holds the count of downloads in progress.
  *
@@ -388,22 +402,6 @@ export function createSupplierMedia(ports: SupplierPorts = {}): SupplierMedia {
     } finally {
       running -= 1;
     }
-  }
-
-  /** The result of a link refused before any network. */
-  function refused(
-    rawUrl: string,
-    code: 'MEDIA_SUPPLIER_URL_INVALID' | 'MEDIA_SUPPLIER_HOST_FORBIDDEN'
-  ) {
-    const host =
-      code === 'MEDIA_SUPPLIER_HOST_FORBIDDEN'
-        ? new URL(rawUrl).hostname
-        : null;
-    return {
-      ok: false as const,
-      code,
-      trace: { host, outcome: outcomeOf(code), bytes: 0 },
-    };
   }
 
   return {
