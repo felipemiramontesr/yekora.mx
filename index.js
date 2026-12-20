@@ -102033,6 +102033,145 @@ var publishRequestedSchema = external_exports.object({
   requestedAt: external_exports.iso.datetime()
 });
 
+// ../../lib/catalog/supplierMediaTypes.ts
+var MAX_URL_LENGTH = 2048;
+var MAX_SUPPLIER_PHOTOS = 10;
+var MAX_SUPPLIER_BYTES = 10485760;
+var SUPPLIER_THUMBNAIL_WIDTH = 300;
+var linkField = external_exports.string().trim().min(1).max(MAX_URL_LENGTH);
+var supplierPhotosRequestSchema = external_exports.strictObject({ url: linkField });
+var supplierPhotosResponseSchema = external_exports.object({
+  photos: external_exports.array(external_exports.object({ url: external_exports.string(), alt: external_exports.string().nullable() })).min(1).max(MAX_SUPPLIER_PHOTOS)
+});
+var supplierMediaFetchSchema = external_exports.strictObject({
+  url: linkField,
+  width: external_exports.literal(SUPPLIER_THUMBNAIL_WIDTH).optional()
+});
+var UNSAFE_TEXT = /[\s\p{Cc}\\]|(?:\.|%2e){2}/iu;
+var HANDLE = /^[a-z0-9-]{1,255}$/;
+var IMAGE_FILE = /\.(?:jpe?g|png|webp)$/i;
+var DOTTED_IPV4 = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/;
+var MAPPED_IPV4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+var FORBIDDEN_DOMAINS = [
+  "yekora.mx",
+  "localhost",
+  "local",
+  "internal"
+];
+function bareHost(hostname3) {
+  let host = hostname3.trim().toLowerCase();
+  while (host.endsWith(".")) host = host.slice(0, -1);
+  return host;
+}
+function isForbiddenHost(hostname3) {
+  const host = bareHost(hostname3);
+  return !host.includes(".") || FORBIDDEN_DOMAINS.some(
+    (domain2) => host === domain2 || host.endsWith(`.${domain2}`)
+  );
+}
+function strictUrl(raw, base2) {
+  const text4 = raw.trim();
+  if (text4 === "" || text4.length > MAX_URL_LENGTH || UNSAFE_TEXT.test(text4))
+    return null;
+  if (!URL.canParse(text4, base2)) return null;
+  const url2 = new URL(text4, base2);
+  const strict = url2.protocol === "https:" && url2.port === "" && url2.username === "" && url2.password === "" && !url2.hostname.startsWith("[") && !DOTTED_IPV4.test(url2.hostname);
+  if (!strict) return null;
+  url2.hash = "";
+  url2.hostname = bareHost(url2.hostname);
+  return url2;
+}
+function productHandle(url2) {
+  const parts = url2.pathname.split("/").filter(Boolean);
+  const page = parts.length === 2 && parts[0] === "products" || parts.length === 4 && parts[0] === "collections" && parts[2] === "products";
+  const last = parts.at(-1);
+  if (!page || last === void 0 || IMAGE_FILE.test(last)) return void 0;
+  const name2 = last.toLowerCase();
+  return name2.endsWith(".json") ? name2.slice(0, -5) : name2;
+}
+function judgeSupplierUrl(raw, base2) {
+  const url2 = strictUrl(raw, base2);
+  if (url2 === null) return { ok: false, code: "MEDIA_SUPPLIER_URL_INVALID" };
+  const handle = productHandle(url2);
+  const allowed = !isForbiddenHost(url2.hostname) && (handle === void 0 || HANDLE.test(handle));
+  return allowed ? { ok: true, url: url2 } : { ok: false, code: "MEDIA_SUPPLIER_HOST_FORBIDDEN" };
+}
+function parseSupplierInputUrl(raw) {
+  const verdict = judgeSupplierUrl(raw);
+  if (!verdict.ok) return verdict;
+  const handle = productHandle(verdict.url);
+  return handle === void 0 ? { ok: true, kind: "image", url: verdict.url } : {
+    ok: true,
+    kind: "product",
+    url: new URL(`/products/${handle}.json`, verdict.url)
+  };
+}
+function shouldAppendShopifyWidth(url2) {
+  return url2.hostname === "cdn.shopify.com" || url2.pathname.startsWith("/cdn/shop/");
+}
+function canonicalIpv6(address) {
+  const literal2 = `https://[${address.split("%")[0]}]/`;
+  return URL.canParse(literal2) ? new URL(literal2).hostname.slice(1, -1) : null;
+}
+function canonicalizeIp(address) {
+  if (DOTTED_IPV4.test(address))
+    return URL.canParse(`https://${address}/`) ? address : null;
+  const ipv63 = canonicalIpv6(address);
+  const mapped = ipv63 === null ? null : MAPPED_IPV4.exec(ipv63);
+  if (!mapped) return ipv63;
+  return mapped.slice(1).map((half) => Number.parseInt(half, 16)).flatMap((half) => [half >> 8, half & 255]).join(".");
+}
+var ipv4Number = (address) => address.split(".").reduce((total, part2) => total * 256 + Number(part2), 0);
+var CLOSED_IPV4 = [
+  [0, 0, 0, 8],
+  [10, 0, 0, 8],
+  [100, 64, 0, 10],
+  [127, 0, 0, 8],
+  [169, 254, 0, 16],
+  [172, 16, 0, 12],
+  [192, 0, 0, 24],
+  [192, 0, 2, 24],
+  [192, 88, 99, 24],
+  [192, 168, 0, 16],
+  [198, 18, 0, 15],
+  [198, 51, 100, 24],
+  [203, 0, 113, 24],
+  [224, 0, 0, 4],
+  [240, 0, 0, 4]
+].map(([a, b, c, prefix]) => ({
+  first: ipv4Number(`${a}.${b}.${c}.0`),
+  size: 2 ** (32 - prefix)
+}));
+function isPublicIpv6(address) {
+  const [first, second] = address.split(":").map((group) => Number.parseInt(group || "0", 16));
+  if (first < 8192 || first > 16383 || first === 8194) return false;
+  if (first === 8193) return second >= 512 && second !== 3512;
+  return first !== 16383 || second >= 4096;
+}
+function isPublicIp(address) {
+  const canonical = canonicalizeIp(address);
+  if (canonical === null) return false;
+  if (canonical.includes(":")) return isPublicIpv6(canonical);
+  const value = ipv4Number(canonical);
+  return !CLOSED_IPV4.some(
+    ({ first, size }) => value >= first && value < first + size
+  );
+}
+function validateSupplierUrlTarget(url2, resolvedIps, ownIps) {
+  const verdict = judgeSupplierUrl(url2);
+  if (!verdict.ok) return verdict.code;
+  const own2 = new Set(ownIps.map(canonicalizeIp));
+  const open2 = resolvedIps.length > 0 && resolvedIps.every(
+    (address) => isPublicIp(address) && !own2.has(canonicalizeIp(address))
+  );
+  return open2 ? "MEDIA_SUPPLIER_TARGET_OK" : "MEDIA_SUPPLIER_FETCH_FAILED";
+}
+function judgeSupplierMediaResponse(ok, sizeBytes, probed, maxBytes = MAX_SUPPLIER_BYTES) {
+  if (!ok) return "MEDIA_SUPPLIER_FETCH_FAILED";
+  if (sizeBytes < 1 || sizeBytes > maxBytes) return "MEDIA_SUPPLIER_TOO_LARGE";
+  return probed ? "MEDIA_SUPPLIER_FETCHED" : "MEDIA_UNSAFE_TYPE";
+}
+
 // ../../lib/account/reviewTypes.ts
 var REVIEW_STATUSES = [
   "PENDING",
@@ -105722,7 +105861,19 @@ var en_default2 = {
         upload: "Use this photo",
         uploading: "Uploading\u2026",
         cancel: "Cancel",
+        link: {
+          label: "Bring from a link",
+          bring: "Bring photo",
+          bringing: "Bringing\u2026",
+          choose: "Choose one of the product photos",
+          photo: "Photo {number}",
+          notPhoto: "That link is not a photo. Open the page, right-click the photo (on a phone, press and hold it), choose \u201CCopy image address\u201D and paste that link here."
+        },
         fields: {
+          link: {
+            description: "Paste the direct link of an image from any site, or the link of a product of a Shopify store. Only use photos you are allowed to publish.",
+            example: "https://store.com/products/carabiner"
+          },
           altEn: {
             description: "Describe the photo, in English, for those who cannot see it.",
             example: "Blue backpack, front view"
@@ -105765,7 +105916,11 @@ var en_default2 = {
         CAT_REFERENCE_INVALID: "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
         MEDIA_UNSAFE_TYPE: "That image type is not accepted. Use a JPG, PNG or WebP photo.",
         MEDIA_SIZE_EXCEEDED: "The photo is over 2 MB. Choose a smaller size.",
-        MEDIA_DIMENSIONS_INVALID: "The photo dimensions are not valid."
+        MEDIA_DIMENSIONS_INVALID: "The photo dimensions are not valid.",
+        MEDIA_SUPPLIER_URL_INVALID: "That link is not valid. Copy all of it, starting with https://.",
+        MEDIA_SUPPLIER_HOST_FORBIDDEN: "Photos cannot be brought from that link. Use the one of the supplier\u2019s page.",
+        MEDIA_SUPPLIER_TOO_LARGE: "The photo of that link is over 10 MB. Choose another one.",
+        MEDIA_SUPPLIER_FETCH_FAILED: "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here."
       },
       exampleLabel: "Example",
       center: {
@@ -109885,7 +110040,19 @@ var es_MX_default = {
         upload: "Usar esta foto",
         uploading: "Subiendo\u2026",
         cancel: "Cancelar",
+        link: {
+          label: "Traer desde un enlace",
+          bring: "Traer foto",
+          bringing: "Trayendo\u2026",
+          choose: "Elige una de las fotos del producto",
+          photo: "Foto {number}",
+          notPhoto: "Ese enlace no es una foto. Abre la p\xE1gina, haz clic derecho sobre la foto (en el celular, d\xE9jala presionada), elige \xABCopiar direcci\xF3n de imagen\xBB y pega aqu\xED ese enlace."
+        },
         fields: {
+          link: {
+            description: "Pega el enlace directo de una imagen de cualquier sitio, o el de un producto de una tienda Shopify. Usa solo fotos que tengas permiso de publicar.",
+            example: "https://tienda.com/products/mosqueton"
+          },
           altEs: {
             description: "Describe la foto, en espa\xF1ol, para quien no puede verla.",
             example: "Mochila azul vista de frente"
@@ -109928,7 +110095,11 @@ var es_MX_default = {
         CAT_REFERENCE_INVALID: "La disciplina, la clase de env\xEDo, la marca, una propiedad o una foto no existen o est\xE1n retiradas.",
         MEDIA_UNSAFE_TYPE: "Ese tipo de imagen no se acepta. Usa una foto JPG, PNG o WebP.",
         MEDIA_SIZE_EXCEEDED: "La foto pesa m\xE1s de 2 MB. Elige un tama\xF1o menor.",
-        MEDIA_DIMENSIONS_INVALID: "Las dimensiones de la foto no son v\xE1lidas."
+        MEDIA_DIMENSIONS_INVALID: "Las dimensiones de la foto no son v\xE1lidas.",
+        MEDIA_SUPPLIER_URL_INVALID: "Ese enlace no es v\xE1lido. C\xF3pialo completo, empezando con https://.",
+        MEDIA_SUPPLIER_HOST_FORBIDDEN: "De ese enlace no se pueden traer fotos. Usa el de la p\xE1gina del proveedor.",
+        MEDIA_SUPPLIER_TOO_LARGE: "La foto de ese enlace pesa m\xE1s de 10 MB. Elige otra.",
+        MEDIA_SUPPLIER_FETCH_FAILED: "No se pudo traer nada de ese enlace. Rev\xEDsalo, o copia la direcci\xF3n de la imagen y p\xE9gala aqu\xED."
       },
       exampleLabel: "Ejemplo",
       center: {
@@ -113014,12 +113185,12 @@ async function createCoupon(tx, body, actor) {
     scopeProductId: body.scopeProductId ?? null,
     scopeDiscipline: body.scopeDiscipline ?? null
   };
-  const refused3 = await refusedScope(
+  const refused4 = await refusedScope(
     scope,
     scope.scopeProductId !== null && await productActive(tx, scope.scopeProductId),
     tx
   );
-  if (refused3 !== null) return refused3;
+  if (refused4 !== null) return refused4;
   const [taken] = await tx.query(
     "SELECT id FROM coupons WHERE code = ? FOR UPDATE",
     [body.code]
@@ -113067,8 +113238,8 @@ async function patchCoupon(tx, id, patch, actor) {
     return "PRICING_VALIDATION_ERROR";
   }
   if (merged.scopeProductId !== before.scopeProductId || merged.scopeDiscipline !== before.scopeDiscipline) {
-    const refused3 = await refusedScope(merged, productIsActive, tx);
-    if (refused3 !== null) return refused3;
+    const refused4 = await refusedScope(merged, productIsActive, tx);
+    if (refused4 !== null) return refused4;
   }
   await tx.query(
     "UPDATE coupons SET discount_type = ?, discount_value = ?, min_subtotal_mxn_cents = ?, max_discount_mxn_cents = ?, max_uses = ?, max_uses_per_customer = ?, starts_at = ?, ends_at = ?, is_active = ?, scope_product_id = ?, scope_category_id = (SELECT c.id FROM categories c WHERE c.slug = ?) WHERE id = ?",
@@ -115195,6 +115366,14 @@ var SIGNED_IN_REFUSALS = {
   403: problemSchema,
   503: problemSchema
 };
+var SUPPLIER_REFUSALS = {
+  ...SIGNED_IN_REFUSALS,
+  400: problemSchema,
+  413: problemSchema,
+  415: problemSchema,
+  429: problemSchema,
+  502: problemSchema
+};
 var UNPROCESSABLE = {
   422: problemSchema
 };
@@ -117060,6 +117239,24 @@ var ROUTE_CONTRACTS = [
       ...SIGNED_IN_REFUSALS
     }
   },
+  // FC 115: two reads of a supplier's link. They store nothing, so they take no Idempotency-Key.
+  {
+    method: "POST",
+    path: "/v1/admin/catalog/media/supplier-photos",
+    summary: "The photos a link offers: itself when it is an image, or those of a Shopify product",
+    permission: "catalog:write",
+    request: { body: supplierPhotosRequestSchema },
+    responses: { 200: supplierPhotosResponseSchema, ...SUPPLIER_REFUSALS }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/catalog/media/fetch-supplier",
+    summary: "One photo of a supplier, to crop it; nothing is stored",
+    permission: "catalog:write",
+    request: { body: supplierMediaFetchSchema },
+    responses: { 200: binarySchema, ...SUPPLIER_REFUSALS },
+    binary: SAFE_IMAGE_TYPES
+  },
   {
     method: "DELETE",
     path: "/v1/admin/catalog/*",
@@ -117837,8 +118034,8 @@ async function recordManualMovement(tx, request2, actor) {
   if (!product2) return "INV_PRODUCT_NOT_FOUND";
   const stockBefore = Number(product2.stock);
   const stockAfter = stockBefore + request2.quantityDelta;
-  const refused3 = balanceRefusal(stockAfter, Number(product2.reserved_stock));
-  if (refused3 !== null) return refused3;
+  const refused4 = balanceRefusal(stockAfter, Number(product2.reserved_stock));
+  if (refused4 !== null) return refused4;
   const reason = request2.reason.trim();
   await tx.query("UPDATE products SET stock = ? WHERE id = ?", [
     stockAfter,
@@ -118215,8 +118412,8 @@ async function closing(close2) {
     await close2();
     return "CANCELLED";
   } catch (error63) {
-    const refused3 = error63 instanceof PaymentProcessorError && error63.status !== null && error63.status < 500;
-    if (refused3) return "CANNOT_CANCEL";
+    const refused4 = error63 instanceof PaymentProcessorError && error63.status !== null && error63.status < 500;
+    if (refused4) return "CANNOT_CANCEL";
     throw error63;
   }
 }
@@ -118686,10 +118883,10 @@ function registerAccountRoutes(app, deps) {
       }
       await expireOverdueOrders(deps.db, deps.now());
       const userId = request2.user.userId;
-      const refused3 = await closeBuyerPayment(deps, orderNumber, userId);
-      if (refused3 !== null) {
-        const [status2, title] = ORDER_EXIT_REFUSALS[refused3];
-        return refuse(reply, status2, title, refused3);
+      const refused4 = await closeBuyerPayment(deps, orderNumber, userId);
+      if (refused4 !== null) {
+        const [status2, title] = ORDER_EXIT_REFUSALS[refused4];
+        return refuse(reply, status2, title, refused4);
       }
       return runOnce(deps, request2, reply, key.key, async (tx, actorId) => {
         const outcome = await cancelBuyerOrder(tx, orderNumber, {
@@ -119898,7 +120095,7 @@ function registerAccountSecurityRoutes(app, deps) {
     const params = sessionParams.safeParse(request2.params);
     if (!params.success) return refusalOf2(reply, "SESSION_NOT_FOUND");
     const { userId, sessionId } = userOf2(request2);
-    const refused3 = await deps.db.transaction(async (tx) => {
+    const refused4 = await deps.db.transaction(async (tx) => {
       const why = await closeOneSession(tx, {
         id: params.data.id,
         userId,
@@ -119908,7 +120105,7 @@ function registerAccountSecurityRoutes(app, deps) {
       if (why === null) await audit2(tx, request2, "SESSION_REVOKED");
       return why;
     });
-    return refused3 === null ? DONE : refusalOf2(reply, refused3);
+    return refused4 === null ? DONE : refusalOf2(reply, refused4);
   });
   app.delete("/v1/account/sessions", async (request2) => {
     const { userId, sessionId } = userOf2(request2);
@@ -119960,7 +120157,7 @@ function registerAccountSecurityRoutes(app, deps) {
   app.delete("/v1/account/devices/:id", async (request2, reply) => {
     const params = deviceParams.safeParse(request2.params);
     if (!params.success) return refusalOf2(reply, "DEVICE_NOT_FOUND");
-    const refused3 = await deps.db.transaction(async (tx) => {
+    const refused4 = await deps.db.transaction(async (tx) => {
       const why = await forgetOneDevice(
         tx,
         params.data.id,
@@ -119969,7 +120166,7 @@ function registerAccountSecurityRoutes(app, deps) {
       if (why === null) await audit2(tx, request2, "DEVICE_FORGOTTEN");
       return why;
     });
-    return refused3 === null ? DONE : refusalOf2(reply, refused3);
+    return refused4 === null ? DONE : refusalOf2(reply, refused4);
   });
   app.delete("/v1/account/devices", async (request2) => {
     await deps.db.transaction(async (tx) => {
@@ -120017,8 +120214,8 @@ async function judgeBlockedAccess(db, request2, asked, entityId) {
 }
 async function judgeBlockedReading(db, request2, asked, entityId) {
   if (asked.includeBlocked !== "1") return { include: false, refused: null };
-  const refused3 = await judgeBlockedAccess(db, request2, asked, entityId);
-  return { include: refused3 === null, refused: refused3 };
+  const refused4 = await judgeBlockedAccess(db, request2, asked, entityId);
+  return { include: refused4 === null, refused: refused4 };
 }
 
 // src/services/invoiceRequests.ts
@@ -124963,14 +125160,14 @@ function registerAdminRoutes(app, deps) {
     }
     const wantsBlocked = query.filters.includeBlocked === "1";
     if (wantsBlocked) {
-      const refused3 = await judgeBlockedAccess(
+      const refused4 = await judgeBlockedAccess(
         deps.db,
         request2,
         query.filters,
         "*"
       );
-      if (refused3 !== null) {
-        return reply.code(refused3[0]).type(PROBLEM_TYPE).send(problem(refused3[0], refused3[1], refused3[2]));
+      if (refused4 !== null) {
+        return reply.code(refused4[0]).type(PROBLEM_TYPE).send(problem(refused4[0], refused4[1], refused4[2]));
       }
     }
     await expireOverdueOrders(deps.db, deps.now());
@@ -125015,16 +125212,16 @@ function registerAdminRoutes(app, deps) {
       return reply.code(404).type(PROBLEM_TYPE).send(problem(404, "Not found"));
     }
     if (found.blocked) {
-      const refused3 = await judgeBlockedAccess(
+      const refused4 = await judgeBlockedAccess(
         deps.db,
         request2,
         asked.data,
         orderNumber
       );
-      if (refused3 !== null) {
-        const hidden = refused3[0] === 403;
-        return reply.code(hidden ? 404 : refused3[0]).type(PROBLEM_TYPE).send(
-          hidden ? problem(404, "Not found") : problem(refused3[0], refused3[1], refused3[2])
+      if (refused4 !== null) {
+        const hidden = refused4[0] === 403;
+        return reply.code(hidden ? 404 : refused4[0]).type(PROBLEM_TYPE).send(
+          hidden ? problem(404, "Not found") : problem(refused4[0], refused4[1], refused4[2])
         );
       }
     }
@@ -126615,8 +126812,8 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
   if (row5.status !== "REFUNDING") return viewOf2(tx, intent.returnId);
   const counter = intent.processor === "LOCAL";
   if (counter && reference.refundMethod === "CASH") {
-    const refused3 = await payFromDrawer(tx, intent, confirmer.userId);
-    if (refused3 !== null) return refused3;
+    const refused4 = await payFromDrawer(tx, intent, confirmer.userId);
+    if (refused4 !== null) return refused4;
   }
   await tx.query(
     "UPDATE order_returns SET status = 'REFUNDED', processor_refund_id = ?, manual_reference = ?, refund_method = ? WHERE id = ?",
@@ -130317,6 +130514,75 @@ var MEDIA_REFUSALS = {
   MEDIA_SIZE_EXCEEDED: [413, "Image too large"],
   MEDIA_DIMENSIONS_INVALID: [422, "Image dimensions not allowed"]
 };
+var SUPPLIER_REFUSALS2 = {
+  MEDIA_SUPPLIER_URL_INVALID: [400, "Invalid link"],
+  MEDIA_SUPPLIER_HOST_FORBIDDEN: [403, "Link not allowed"],
+  MEDIA_SUPPLIER_TOO_LARGE: [413, "Photo too large"],
+  MEDIA_UNSAFE_TYPE: [415, "The link is not a photo"],
+  MEDIA_SUPPLIER_BUSY: [429, "Too many downloads at once"],
+  MEDIA_SUPPLIER_FETCH_FAILED: [502, "The link could not be read"]
+};
+var NOT_A_LINK = {
+  ok: false,
+  code: "MEDIA_SUPPLIER_URL_INVALID",
+  trace: { host: null, outcome: "url_invalid", bytes: 0 }
+};
+var SUPPLIER_IMAGE_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+  "cross-origin-resource-policy": "same-site",
+  "content-security-policy": "default-src 'none'; sandbox"
+};
+var perMinute = (max) => ({
+  config: { rateLimit: { max, timeWindow: "1 minute" } }
+});
+function registerSupplierRoutes(app, { db, supplierMedia }) {
+  async function settle3(request2, reply, action, result, send) {
+    await recordAudit(db, {
+      // The guard set the user: no catalog route is public.
+      userId: request2.user.userId,
+      action,
+      entityType: "media",
+      entityId: "*",
+      before: null,
+      after: result.trace,
+      ip: request2.ip
+    });
+    if (result.ok) return send(result.data);
+    const [status2, title] = SUPPLIER_REFUSALS2[result.code];
+    return refuse(reply, status2, title, result.code);
+  }
+  app.post(
+    "/v1/admin/catalog/media/supplier-photos",
+    perMinute(20),
+    async (request2, reply) => {
+      const body = supplierPhotosRequestSchema.safeParse(request2.body);
+      const result = body.success ? await supplierMedia.listSupplierPhotos(body.data.url) : NOT_A_LINK;
+      return settle3(
+        request2,
+        reply,
+        "MEDIA_SUPPLIER_PHOTOS",
+        result,
+        (photos) => reply.send({ photos })
+      );
+    }
+  );
+  app.post(
+    "/v1/admin/catalog/media/fetch-supplier",
+    perMinute(60),
+    async (request2, reply) => {
+      const body = supplierMediaFetchSchema.safeParse(request2.body);
+      const result = body.success ? await supplierMedia.fetchSupplierImage(body.data.url, body.data.width) : NOT_A_LINK;
+      return settle3(
+        request2,
+        reply,
+        "MEDIA_SUPPLIER_FETCH",
+        result,
+        ({ type, bytes }) => reply.type(type).headers(SUPPLIER_IMAGE_HEADERS).send(bytes)
+      );
+    }
+  );
+}
 function registerCatalogAdminRoutes(app, deps) {
   app.addContentTypeParser(
     /^image\/[a-z0-9.+-]+$/,
@@ -130365,6 +130631,7 @@ function registerCatalogAdminRoutes(app, deps) {
       });
     }
   );
+  registerSupplierRoutes(app, deps);
   registerCatalogEntityRoutes(app, deps);
   registerCatalogProductRoutes(app, deps);
   registerCatalogPublishRoute(app, deps);
@@ -147766,11 +148033,252 @@ function createTableRateProvider(db) {
   };
 }
 
+// src/services/supplierMedia.ts
+var import_promises3 = require("node:dns/promises");
+var import_node_https2 = require("node:https");
+var MAX_CONCURRENT_SUPPLIER_FETCHES = 4;
+var MAX_REDIRECTS2 = 2;
+var TIMEOUT_MS2 = 8e3;
+var MAX_JSON_BYTES = 524288;
+var MAX_PHOTOS_READ = 50;
+var MAX_SIDE_PX = 8e3;
+var OWN_IPS_TTL_MS = 6e4;
+var OWN_HOSTS = ["yekora.mx", "apiv1.yekora.mx"];
+var USER_AGENT = "YekoraCatalogFetcher/1.0";
+var shopifyProduct = external_exports.object({
+  product: external_exports.object({
+    images: external_exports.array(external_exports.object({ src: external_exports.string(), alt: external_exports.string().nullish() }))
+  })
+});
+var SupplierFailure = class extends Error {
+  constructor(code2, outcome, bytes = 0) {
+    super(code2);
+    this.code = code2;
+    this.outcome = outcome;
+    this.bytes = bytes;
+  }
+};
+var unreachable = (outcome) => new SupplierFailure("MEDIA_SUPPLIER_FETCH_FAILED", outcome);
+var outcomeOf = (code2) => code2.replace(/^MEDIA_(?:SUPPLIER_)?/, "").toLowerCase();
+var systemLookup = async (hostname3) => (await (0, import_promises3.lookup)(hostname3, { all: true })).map(({ address }) => address);
+var pinnedGet = ({
+  url: url2,
+  address,
+  family,
+  accept,
+  maxBytes,
+  signal
+}) => new Promise((resolve3, reject) => {
+  const outgoing = (0, import_node_https2.request)(
+    {
+      host: url2.hostname,
+      servername: url2.hostname,
+      port: 443,
+      path: `${url2.pathname}${url2.search}`,
+      headers: { Accept: accept, "User-Agent": USER_AGENT },
+      // The judged address, whatever the resolver would say now (DNS rebinding).
+      lookup: (_hostname, options, done) => {
+        if (options.all) done(null, [{ address, family }]);
+        else done(null, address, family);
+      },
+      rejectUnauthorized: true,
+      agent: false,
+      signal
+    },
+    (incoming) => {
+      const status2 = Number(incoming.statusCode);
+      const location = incoming.headers.location ?? null;
+      const chunks = [];
+      let size = 0;
+      const settle3 = (bytes) => resolve3({ status: status2, location, size, bytes });
+      incoming.on("error", reject);
+      if (status2 !== 200) {
+        incoming.destroy();
+        settle3(Buffer.alloc(0));
+        return;
+      }
+      incoming.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > maxBytes) {
+          incoming.destroy();
+          settle3(Buffer.alloc(0));
+        } else chunks.push(chunk);
+      });
+      incoming.on("end", () => settle3(Buffer.concat(chunks)));
+    }
+  );
+  outgoing.on("error", reject);
+  outgoing.end();
+});
+async function withDeadline(work) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(unreachable("timeout"));
+      controller.abort();
+    }, TIMEOUT_MS2);
+  });
+  try {
+    return await Promise.race([work(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function photosOf(bytes, base2) {
+  let body;
+  try {
+    body = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return [];
+  }
+  const parsed = shopifyProduct.safeParse(body);
+  if (!parsed.success) return [];
+  const photos = /* @__PURE__ */ new Map();
+  for (const { src, alt } of parsed.data.product.images.slice(
+    0,
+    MAX_PHOTOS_READ
+  )) {
+    const verdict = judgeSupplierUrl(src, base2);
+    if (!verdict.ok) continue;
+    const url2 = verdict.url.href;
+    photos.set(url2, { url: url2, alt: alt ?? null });
+  }
+  return [...photos.values()].slice(0, MAX_SUPPLIER_PHOTOS);
+}
+function imageOf(bytes) {
+  const probe2 = probeImage(bytes);
+  if (!probe2) return null;
+  const { type, width, height } = probe2;
+  const fits = [width, height].every(
+    (side) => side >= 1 && side <= MAX_SIDE_PX
+  );
+  return fits ? { type, bytes } : null;
+}
+function admit2(size, maxBytes, read2) {
+  const code2 = judgeSupplierMediaResponse(true, size, read2 !== null, maxBytes);
+  if (code2 !== "MEDIA_SUPPLIER_FETCHED")
+    throw new SupplierFailure(code2, outcomeOf(code2), size);
+  return read2;
+}
+function refused3(rawUrl, code2) {
+  const host = code2 === "MEDIA_SUPPLIER_HOST_FORBIDDEN" ? new URL(rawUrl).hostname : null;
+  return {
+    ok: false,
+    code: code2,
+    trace: { host, outcome: outcomeOf(code2), bytes: 0 }
+  };
+}
+function createSupplierMedia(ports = {}) {
+  const { lookup: lookup2 = systemLookup, get = pinnedGet, now = Date.now } = ports;
+  let running = 0;
+  let own2 = null;
+  async function resolveHost(hostname3, outcome) {
+    const ips = await lookup2(hostname3).catch(() => []);
+    if (ips.length === 0) throw unreachable(outcome);
+    return ips;
+  }
+  async function ownIps() {
+    if (own2 && now() < own2.until) return own2.ips;
+    const ips = await Promise.all(
+      OWN_HOSTS.map((host) => resolveHost(host, "own_dns_failed"))
+    );
+    own2 = { ips: ips.flat(), until: now() + OWN_IPS_TTL_MS };
+    return own2.ips;
+  }
+  async function follow(url2, ask, redirects = 0) {
+    const [ips, ours] = await Promise.all([
+      resolveHost(url2.hostname, "dns_failed"),
+      ownIps()
+    ]);
+    if (validateSupplierUrlTarget(url2.href, ips, ours) !== "MEDIA_SUPPLIER_TARGET_OK")
+      throw unreachable("ip_blocked");
+    const judged = ips.map((ip) => String(canonicalizeIp(ip)));
+    const address = judged.find((ip) => !ip.includes(":")) ?? judged[0];
+    const answer = await get({
+      ...ask,
+      url: url2,
+      address,
+      family: address.includes(":") ? 6 : 4
+    }).catch(() => {
+      throw unreachable("upstream_error");
+    });
+    if (answer.status === 200) return answer;
+    if (answer.status < 300 || answer.status > 399 || answer.location === null)
+      throw unreachable("bad_status");
+    if (redirects === MAX_REDIRECTS2) throw unreachable("too_many_redirects");
+    const next = judgeSupplierUrl(answer.location, url2);
+    if (!next.ok)
+      throw new SupplierFailure(next.code, `redirect_${outcomeOf(next.code)}`);
+    return follow(next.url, ask, redirects + 1);
+  }
+  async function bring(host, work) {
+    if (running >= MAX_CONCURRENT_SUPPLIER_FETCHES)
+      return {
+        ok: false,
+        code: "MEDIA_SUPPLIER_BUSY",
+        trace: { host, outcome: "busy", bytes: 0 }
+      };
+    running += 1;
+    try {
+      const { data, bytes } = await withDeadline(work);
+      return { ok: true, data, trace: { host, outcome: "fetched", bytes } };
+    } catch (error63) {
+      if (!(error63 instanceof SupplierFailure)) throw error63;
+      const { code: code2, outcome, bytes } = error63;
+      return { ok: false, code: code2, trace: { host, outcome, bytes } };
+    } finally {
+      running -= 1;
+    }
+  }
+  return {
+    async listSupplierPhotos(rawUrl) {
+      const input2 = parseSupplierInputUrl(rawUrl);
+      if (!input2.ok) return refused3(rawUrl, input2.code);
+      const { kind, url: url2 } = input2;
+      if (kind === "image")
+        return {
+          ok: true,
+          data: [{ url: url2.href, alt: null }],
+          trace: { host: url2.hostname, outcome: "direct_link", bytes: 0 }
+        };
+      return bring(url2.hostname, async (signal) => {
+        const { size, bytes } = await follow(url2, {
+          accept: "application/json",
+          maxBytes: MAX_JSON_BYTES,
+          signal
+        });
+        const photos = photosOf(bytes, url2);
+        const read2 = photos.length > 0 ? photos : null;
+        return { data: admit2(size, MAX_JSON_BYTES, read2), bytes: size };
+      });
+    },
+    async fetchSupplierImage(rawUrl, width) {
+      const verdict = judgeSupplierUrl(rawUrl);
+      if (!verdict.ok) return refused3(rawUrl, verdict.code);
+      const { url: url2 } = verdict;
+      if (width !== void 0 && shouldAppendShopifyWidth(url2))
+        url2.searchParams.set("width", String(width));
+      return bring(url2.hostname, async (signal) => {
+        const { size, bytes } = await follow(url2, {
+          accept: "image/webp,image/jpeg,image/png;q=0.9",
+          maxBytes: MAX_SUPPLIER_BYTES,
+          signal
+        });
+        return {
+          data: admit2(size, MAX_SUPPLIER_BYTES, imageOf(bytes)),
+          bytes: size
+        };
+      });
+    }
+  };
+}
+
 // src/services/stripeAdapter.ts
 var import_node_crypto30 = require("node:crypto");
 var STRIPE_API = "https://api.stripe.com/v1";
 var STRIPE_VERSION = "2026-03-25.dahlia";
-var TIMEOUT_MS2 = 1e4;
+var TIMEOUT_MS3 = 1e4;
 var MIN_SESSION_MS = 30 * 60 * 1e3;
 var MAX_SESSION_MS = 24 * 60 * 60 * 1e3;
 var SIGNATURE_TOLERANCE_S = 300;
@@ -147861,7 +148369,7 @@ async function stripeCall(secrets, fetchImpl, path3, init) {
       "Stripe-Version": STRIPE_VERSION,
       ...init.headers
     },
-    signal: AbortSignal.timeout(TIMEOUT_MS2)
+    signal: AbortSignal.timeout(TIMEOUT_MS3)
   });
   if (!answer.ok) {
     const { words, detail } = await refusalReason(answer);
@@ -148404,7 +148912,8 @@ async function buildApp(deps) {
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
-    publish: publishPortOf(deps.config, deps.catalogSync ?? null)
+    publish: publishPortOf(deps.config, deps.catalogSync ?? null),
+    supplierMedia: deps.supplierMedia ?? createSupplierMedia()
   });
   registerOrderWriteRefusals(app);
   app.addHook("onResponse", auditTrail(deps.db));
@@ -148936,7 +149445,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9836b9f991d652fac513b372ea2718021fcb953f" : void 0;
+var sha = true ? "355c156444a734e0ae54b3937936c5ac3e36cd75" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
