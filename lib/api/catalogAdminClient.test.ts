@@ -4,9 +4,11 @@ import {
   createFacetGroup,
   createFacetValue,
   createProduct,
+  fetchSupplierMedia,
   listBrands,
   listFacets,
   listProducts,
+  listSupplierPhotos,
   publishCatalog,
   replaceGallery,
   updateBrand,
@@ -15,6 +17,7 @@ import {
   updateProduct,
   uploadMedia,
 } from './catalogAdminClient';
+import { onSessionExpired } from './http';
 
 const BRAND = {
   id: 1,
@@ -384,6 +387,78 @@ describe('media console client (FC 029 F3d)', () => {
     ).resolves.toEqual({ ok: false, reason: code });
   });
 
+  it("asks the API for the photos of a supplier's link (FC 115)", async () => {
+    const photos = [{ url: 'https://example.com/a.jpg', alt: null }];
+    const fetchImpl = answering(200, { photos });
+    await expect(
+      listSupplierPhotos('https://example.com/a.jpg', fetchImpl)
+    ).resolves.toEqual({ ok: true, data: { photos } });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(
+      'https://apiv1.yekora.mx/v1/admin/catalog/media/supplier-photos'
+    );
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'include',
+      body: '{"url":"https://example.com/a.jpg"}',
+    });
+  });
+
+  it('brings a photo of a supplier as a Blob, small when it is a thumbnail (FC 115)', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response('bytes', { headers: { 'Content-Type': 'image/webp' } })
+    );
+    const link = 'https://example.com/a.webp';
+    const whole = await fetchSupplierMedia(link, false, fetchImpl);
+    expect(whole.ok && whole.data.type).toBe('image/webp');
+    expect(whole.ok && (await whole.data.text())).toBe('bytes');
+    await fetchSupplierMedia(link, true, fetchImpl);
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.body)).toEqual([
+      JSON.stringify({ url: link }),
+      JSON.stringify({ url: link, width: 300 }),
+    ]);
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/catalog/media/fetch-supplier'
+    );
+  });
+
+  it('takes nothing but a photo for a photo (FC 115)', async () => {
+    await expect(
+      fetchSupplierMedia('https://example.com/', false, answering(200, {}))
+    ).resolves.toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it.each([
+    [400, 'MEDIA_SUPPLIER_URL_INVALID', 'MEDIA_SUPPLIER_URL_INVALID'],
+    [403, 'MEDIA_SUPPLIER_HOST_FORBIDDEN', 'MEDIA_SUPPLIER_HOST_FORBIDDEN'],
+    [413, 'MEDIA_SUPPLIER_TOO_LARGE', 'MEDIA_SUPPLIER_TOO_LARGE'],
+    [415, 'MEDIA_UNSAFE_TYPE', 'MEDIA_UNSAFE_TYPE'],
+    [429, 'MEDIA_SUPPLIER_BUSY', 'rate_limited'],
+    [502, 'MEDIA_SUPPLIER_FETCH_FAILED', 'MEDIA_SUPPLIER_FETCH_FAILED'],
+  ])(
+    'names a %i %s of a link as %s (FC 115)',
+    async (status, detail, reason) => {
+      const refused = answering(status, { detail });
+      await expect(
+        fetchSupplierMedia('https://example.com/', false, refused)
+      ).resolves.toEqual({ ok: false, reason });
+    }
+  );
+
+  it('says that the session is gone while a photo was being brought (FC 101, FC 115)', async () => {
+    const gone = vi.fn();
+    const stop = onSessionExpired(gone);
+    const detail = 'SESSION_INVALID_OR_EXPIRED';
+    await fetchSupplierMedia(
+      'https://a.mx/',
+      false,
+      answering(401, { detail })
+    );
+    stop();
+    expect(gone).toHaveBeenCalledTimes(1);
+  });
+
   it('replaces the gallery of a product with the digests in order', async () => {
     const fetchImpl = answering(200, {
       id: 7,
@@ -430,7 +505,9 @@ describe('media console client (FC 029 F3d)', () => {
       .mockResolvedValue(new Response('{}', { status: 200 }));
     await uploadMedia(new Blob(['x'], { type: 'image/png' }));
     await replaceGallery(1, { images: [] });
-    expect(spy).toHaveBeenCalledTimes(2);
+    await listSupplierPhotos('https://example.com/');
+    await fetchSupplierMedia('https://example.com/');
+    expect(spy).toHaveBeenCalledTimes(4);
     spy.mockRestore();
   });
 });

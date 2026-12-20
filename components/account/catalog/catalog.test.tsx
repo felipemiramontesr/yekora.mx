@@ -26,9 +26,11 @@ import {
   createFacetValue,
   type AdminProduct,
   createProduct,
+  fetchSupplierMedia,
   listBrands,
   listFacets,
   listProducts,
+  listSupplierPhotos,
   publishCatalog,
   replaceGallery,
   updateBrand,
@@ -71,6 +73,8 @@ vi.mock('@/lib/api/catalogAdminClient', () => ({
   updateProduct: vi.fn(),
   replaceGallery: vi.fn(),
   uploadMedia: vi.fn(),
+  listSupplierPhotos: vi.fn(),
+  fetchSupplierMedia: vi.fn(),
   publishCatalog: vi.fn(),
 }));
 
@@ -90,6 +94,8 @@ const api = {
   updateProduct: vi.mocked(updateProduct),
   replaceGallery: vi.mocked(replaceGallery),
   uploadMedia: vi.mocked(uploadMedia),
+  listSupplierPhotos: vi.mocked(listSupplierPhotos),
+  fetchSupplierMedia: vi.mocked(fetchSupplierMedia),
   openImage: vi.mocked(openImage),
   drawSquare: vi.mocked(drawSquare),
   canvasBlob: vi.mocked(canvasBlob),
@@ -1532,6 +1538,202 @@ describe('product gallery (FC 029 F3d)', () => {
     expect(await screen.findByText(t.errors.MEDIA_SIZE_EXCEEDED)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: g.cancel }));
     expect(screen.queryByRole('dialog', { name: g.cropTitle })).toBeNull();
+  });
+
+  describe('«Traer desde un enlace» (FC 115)', () => {
+    const link = g.link;
+    const numbered = (number: number) => fill(link.photo, { number });
+    const linkOf = (number: number) => `https://cdn.example.com/${number}.jpg`;
+    const PAGE = 'https://shop.example.com/products/mosqueton';
+    const blob = new Blob(['photo'], { type: 'image/jpeg' });
+    const objectUrls = {
+      create: vi.fn<(photo: Blob) => string>(() => 'blob:thumbnail'),
+      revoke: vi.fn(),
+    };
+
+    /** A product with that many photos; the first one has a text of the supplier. */
+    const product = (count: number) =>
+      ok({
+        photos: Array.from({ length: count }, (_, index) => ({
+          url: linkOf(index + 1),
+          alt: index === 0 ? 'Frente' : null,
+        })),
+      });
+
+    /** Opens the panel and pastes a link. */
+    async function paste(value: string) {
+      await openGallery(TRAIL);
+      fireEvent.click(screen.getByRole('button', { name: g.addPhoto }));
+      const input = screen.getByLabelText(link.label) as HTMLInputElement;
+      fireEvent.change(input, { target: { value } });
+      return input;
+    }
+    const bring = () =>
+      fireEvent.click(screen.getByRole('button', { name: link.bring }));
+    const thumbnails = () =>
+      document.querySelectorAll('img[src="blob:thumbnail"]').length;
+    /** The requests for a photo so far, as [link, thumbnail]. */
+    const asked = () =>
+      api.fetchSupplierMedia.mock.calls.map(([url, small]) => [
+        url,
+        small ?? false,
+      ]);
+
+    beforeEach(() => {
+      objectUrls.create.mockClear();
+      objectUrls.revoke.mockClear();
+      vi.stubGlobal(
+        'URL',
+        Object.assign(class extends URL {}, {
+          createObjectURL: objectUrls.create,
+          revokeObjectURL: objectUrls.revoke,
+        })
+      );
+      api.openImage.mockResolvedValue(BITMAP);
+      api.drawSquare.mockReturnValue(true);
+    });
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('opens the only photo of a link at once, ready to crop', async () => {
+      api.listSupplierPhotos.mockResolvedValue(product(1));
+      api.fetchSupplierMedia.mockResolvedValue(ok(blob));
+      const input = await paste('  ');
+      const button = screen.getByRole('button', {
+        name: link.bring,
+      }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      // Enter with nothing pasted does nothing, and no other key brings anything.
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.change(input, { target: { value: ` ${linkOf(1)} ` } });
+      fireEvent.keyDown(input, { key: 'a' });
+      expect(api.listSupplierPhotos).not.toHaveBeenCalled();
+      // Enter brings the photo, and never submits the form of the product under the panel.
+      expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+      expect(await screen.findByText(g.preview)).toBeTruthy();
+      expect(api.listSupplierPhotos).toHaveBeenCalledWith(linkOf(1));
+      expect(asked()).toEqual([[linkOf(1), false]]);
+      expect(api.openImage).toHaveBeenCalledWith(blob);
+      expect(screen.queryByText(link.choose)).toBeNull();
+    });
+
+    it('shows the photos of a product, two thumbnails at a time, and opens the chosen one', async () => {
+      const waiting: (() => void)[] = [];
+      api.listSupplierPhotos.mockResolvedValue(product(5));
+      api.fetchSupplierMedia.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            waiting.push(() => resolve(ok(blob)));
+          })
+      );
+      await paste(PAGE);
+      bring();
+      expect(await screen.findByText(link.choose)).toBeTruthy();
+      for (const sent of [2, 3, 4, 5]) {
+        await waitFor(() => expect(waiting).toHaveLength(sent));
+        waiting[sent - 2]();
+      }
+      waiting[4]();
+      await waitFor(() => expect(thumbnails()).toBe(5));
+      expect(asked()).toEqual([1, 2, 3, 4, 5].map((n) => [linkOf(n), true]));
+      const first = screen.getByRole('button', {
+        name: `${numbered(1)}: Frente`,
+      });
+      fireEvent.click(first);
+      expect((first as HTMLButtonElement).disabled).toBe(true);
+      await waitFor(() => expect(waiting).toHaveLength(6));
+      waiting[5]();
+      expect(await screen.findByText(g.preview)).toBeTruthy();
+      expect(asked().at(-1)).toEqual([linkOf(1), false]);
+      // The others stay, to choose again; closing the panel frees them.
+      expect(thumbnails()).toBe(5);
+      fireEvent.click(screen.getByRole('button', { name: g.cancel }));
+      expect(objectUrls.revoke).toHaveBeenCalledTimes(5);
+    });
+
+    it('asks once more for a thumbnail when the API is busy, and then leaves its number', async () => {
+      api.listSupplierPhotos.mockResolvedValue(product(2));
+      let busyOnce = true;
+      api.fetchSupplierMedia.mockImplementation(async (url) => {
+        if (url === linkOf(1) && !busyOnce) return ok(blob);
+        if (url === linkOf(1)) busyOnce = false;
+        return no('rate_limited');
+      });
+      await paste(PAGE);
+      bring();
+      await waitFor(() => expect(thumbnails()).toBe(1), { timeout: 3000 });
+      await waitFor(() => expect(asked()).toHaveLength(4));
+      const second = screen.getByRole('button', { name: numbered(2) });
+      expect(second.textContent).toBe(numbered(2));
+      // It can still be chosen, and a refusal of the whole photo is told.
+      fireEvent.click(second);
+      expect(await screen.findByText(t.errors.rate_limited)).toBeTruthy();
+      expect((second as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('drops the search when the link changes: nothing late is shown', async () => {
+      const late: (() => void)[] = [];
+      const later = <T,>(value: T) =>
+        new Promise<T>((resolve) => {
+          late.push(() => resolve(value));
+        });
+      /** Lets the late answers arrive. */
+      const arrive = async () => {
+        for (const one of late.splice(0)) one();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      const input = await paste(PAGE);
+      const retype = (value: string) =>
+        fireEvent.change(input, { target: { value } });
+      // While the list is on its way.
+      api.listSupplierPhotos.mockImplementationOnce(() => later(product(3)));
+      bring();
+      expect(screen.getByRole('button', { name: link.bringing })).toBeTruthy();
+      retype(`${PAGE}-2`);
+      await arrive();
+      expect(screen.queryByText(link.choose)).toBeNull();
+      // While the thumbnails are.
+      api.listSupplierPhotos.mockResolvedValue(product(4));
+      api.fetchSupplierMedia.mockImplementation(() => later(ok(blob)));
+      bring();
+      await waitFor(() => expect(late).toHaveLength(2));
+      retype(`${PAGE}-3`);
+      await arrive();
+      expect(screen.queryByText(link.choose)).toBeNull();
+      expect(objectUrls.create).not.toHaveBeenCalled();
+      expect(asked()).toHaveLength(2);
+      // While the whole photo is.
+      api.listSupplierPhotos.mockResolvedValue(product(1));
+      bring();
+      await waitFor(() => expect(late).toHaveLength(1));
+      retype(linkOf(9));
+      await arrive();
+      expect(api.openImage).not.toHaveBeenCalled();
+    });
+
+    it('says what to do with a link that gives no photo', async () => {
+      await paste('https://example.com/mosqueton');
+      api.listSupplierPhotos.mockResolvedValue(
+        no('MEDIA_SUPPLIER_HOST_FORBIDDEN')
+      );
+      bring();
+      expect(
+        await screen.findByText(t.errors.MEDIA_SUPPLIER_HOST_FORBIDDEN)
+      ).toBeTruthy();
+      // A page that is not a photo: how to copy the address of one.
+      api.listSupplierPhotos.mockResolvedValue(product(1));
+      api.fetchSupplierMedia.mockResolvedValue(no('MEDIA_UNSAFE_TYPE'));
+      bring();
+      expect(await screen.findByText(link.notPhoto)).toBeTruthy();
+      // A photo the browser cannot read.
+      api.fetchSupplierMedia.mockResolvedValue(ok(blob));
+      api.openImage.mockResolvedValue(null);
+      bring();
+      expect(await screen.findByText(g.invalid)).toBeTruthy();
+    });
   });
 
   it('keeps the last photo, and Save off while the gallery has none (FC 049 T2.4)', async () => {

@@ -83,6 +83,10 @@ import { type DnsPort, senderDomain, systemDns } from './services/mailAuthDns';
 import { breachVerdict } from './services/pwnedPasswords';
 import { createTableRateProvider } from './services/shippingRates';
 import {
+  createSupplierMedia,
+  type SupplierMedia,
+} from './services/supplierMedia';
+import {
   createStripeAdapter,
   createStripeCards,
   type StripeCardsPort,
@@ -114,6 +118,8 @@ interface AppDeps {
   dns?: DnsPort;
   /** The GitHub App's link to catalog-data (FC 107), built by index.ts; none by default. */
   catalogSync?: CatalogSync | null;
+  /** Reads suppliers' links (FC 115); over the network by default (tests inject a double). */
+  supplierMedia?: SupplierMedia;
 }
 
 /**
@@ -434,6 +440,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     db: deps.db,
     now,
     publish: publishPortOf(deps.config, deps.catalogSync ?? null),
+    supplierMedia: deps.supplierMedia ?? createSupplierMedia(),
   });
   registerOrderWriteRefusals(app);
   app.addHook('onResponse', auditTrail(deps.db));

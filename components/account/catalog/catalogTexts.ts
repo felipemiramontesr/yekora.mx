@@ -19,3 +19,20 @@ export function catalogFailureText(
     ? texts.errors[reason as keyof CatalogTexts['errors']]
     : texts.errors.unknown;
 }
+
+/**
+ * The message of a link that gave no photo (FC 115): a page that is not a photo says how to copy
+ * the address of one, and the rest reads as any other refusal.
+ *
+ * @param texts - `account.catalog` texts.
+ * @param reason - Why the API gave no photo.
+ * @returns The sentence to show.
+ */
+export function linkFailureText(
+  texts: CatalogTexts,
+  reason: CatalogFailure
+): string {
+  return reason === 'MEDIA_UNSAFE_TYPE'
+    ? texts.media.link.notPhoto
+    : catalogFailureText(texts, reason);
+}

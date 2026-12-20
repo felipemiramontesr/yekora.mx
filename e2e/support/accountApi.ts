@@ -7,6 +7,7 @@ import {
 } from '../../lib/account/passwordPolicy';
 import type { ReturnView } from '../../lib/account/returnTypes';
 import { withinAuthority } from '../../lib/account/staffTypes';
+import { solidPng } from './imageFixtures';
 
 /**
  * The account API as the E2E suites see it (FC 028 F2): `/v1/auth/*` and `/v1/account/*`,
@@ -2623,6 +2624,24 @@ export async function mockCatalogApi(
         Object.assign(product, request.postDataJSON());
         return json(route, 200, product);
       }
+      // FC 115: a link of «prohibido» is refused, a product page offers two photos, and anything
+      // else is a direct link. The photo is a real one, so the browser can open it.
+      if (path.endsWith('/media/supplier-photos')) {
+        const { url } = request.postDataJSON() as { url: string };
+        if (url.includes('prohibido'))
+          return problem(route, 403, 'MEDIA_SUPPLIER_HOST_FORBIDDEN');
+        const names = url.includes('/products/') ? ['1', '2'] : [''];
+        return json(route, 200, {
+          photos: names.map((name) => ({ url: `${url}${name}`, alt: null })),
+        });
+      }
+      if (path.endsWith('/media/fetch-supplier'))
+        return route.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          headers: CORS,
+          body: solidPng(40, 20),
+        });
       if (path.endsWith('/catalog/media')) {
         const type = String(request.headers()['content-type']);
         if (!/^image\/(webp|jpeg)$/.test(type))

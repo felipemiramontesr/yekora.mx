@@ -9,12 +9,21 @@
  * real guard, routes and services run unchanged.
  */
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { tokenHash } from '../services/authCrypto';
 import type { Db, Transactional } from '../services/db';
 import { ROUTE_CONTRACTS } from '../contract';
+import type { SupplierMedia } from '../services/supplierMedia';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const NOW = new Date('2026-11-07T18:00:00Z');
@@ -216,6 +225,12 @@ const db: Db & Transactional = {
 
 let app: FastifyInstance;
 
+/** The reader of suppliers' links, a double: no test touches the network (FC 115). */
+const supplierMedia = {
+  listSupplierPhotos: vi.fn<SupplierMedia['listSupplierPhotos']>(),
+  fetchSupplierImage: vi.fn<SupplierMedia['fetchSupplierImage']>(),
+};
+
 /** Lets the onResponse audit hook, which runs after the answer has left, finish. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -235,6 +250,7 @@ beforeAll(async () => {
     rate: async () => null,
     logger: false,
     now: () => NOW,
+    supplierMedia,
   });
   await app.ready();
 }, 30_000);
@@ -268,6 +284,160 @@ const upload = (
     },
     payload: body,
   });
+
+describe("a photo from a supplier's link (FC 115)", () => {
+  const PHOTOS = '/v1/admin/catalog/media/supplier-photos';
+  const FETCH = '/v1/admin/catalog/media/fetch-supplier';
+  const LINK = 'https://photos.example.com/a.png?token=x';
+  const trace = {
+    host: 'photos.example.com',
+    outcome: 'fetched',
+    bytes: 33,
+  };
+
+  /** Asks one of the two routes; each test has its own client, so the limits do not add up. */
+  const ask = (
+    url: string,
+    payload: object,
+    { who = 'e', from = 'client-1' } = {}
+  ) =>
+    app.inject({
+      method: 'POST',
+      url,
+      headers: { cookie: session(who) },
+      remoteAddress: from,
+      payload,
+    });
+
+  beforeEach(() => {
+    supplierMedia.listSupplierPhotos.mockReset();
+    supplierMedia.fetchSupplierImage.mockReset();
+  });
+
+  it('T2.3: lists the photos of a link, and the trail keeps no link', async () => {
+    const photos = [{ url: LINK, alt: null }];
+    supplierMedia.listSupplierPhotos.mockResolvedValue({
+      ok: true,
+      data: photos,
+      trace,
+    });
+    const res = await ask(PHOTOS, { url: ` ${LINK} ` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ photos });
+    expect(supplierMedia.listSupplierPhotos).toHaveBeenCalledWith(LINK);
+    const [[userId, action, , entityId, before, after]] = mediaAudit();
+    expect([userId, action, entityId, before]).toEqual([
+      EDITOR.id,
+      'MEDIA_SUPPLIER_PHOTOS',
+      '*',
+      null,
+    ]);
+    expect(JSON.parse(after as string)).toEqual(trace);
+    await settle();
+    expect(JSON.stringify(tables.audit)).not.toContain('token');
+  });
+
+  it('T2.2: answers the bytes of a photo with strict headers, and stores none', async () => {
+    const bytes = png(600, 400);
+    supplierMedia.fetchSupplierImage.mockResolvedValue({
+      ok: true,
+      data: { type: 'image/png', bytes },
+      trace,
+    });
+    const res = await ask(FETCH, { url: LINK, width: 300 });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload).toEqual(bytes);
+    expect(res.headers).toMatchObject({
+      'content-type': 'image/png',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+      'cross-origin-resource-policy': 'same-site',
+      'content-security-policy': "default-src 'none'; sandbox",
+    });
+    expect(supplierMedia.fetchSupplierImage).toHaveBeenCalledWith(LINK, 300);
+    expect(mediaAudit()[0][1]).toBe('MEDIA_SUPPLIER_FETCH');
+    expect(tables.blobs.size).toBe(0);
+  });
+
+  it.each([
+    [400, 'MEDIA_SUPPLIER_URL_INVALID'],
+    [403, 'MEDIA_SUPPLIER_HOST_FORBIDDEN'],
+    [413, 'MEDIA_SUPPLIER_TOO_LARGE'],
+    [415, 'MEDIA_UNSAFE_TYPE'],
+    [429, 'MEDIA_SUPPLIER_BUSY'],
+    [502, 'MEDIA_SUPPLIER_FETCH_FAILED'],
+  ] as const)(
+    'answers %i %s, and only the trail knows why',
+    async (status, code) => {
+      const refusal = {
+        ok: false as const,
+        code,
+        trace: { ...trace, outcome: 'ip_blocked' },
+      };
+      supplierMedia.listSupplierPhotos.mockResolvedValue(refusal);
+      supplierMedia.fetchSupplierImage.mockResolvedValue(refusal);
+      for (const res of [
+        await ask(PHOTOS, { url: LINK }, { from: 'client-2' }),
+        await ask(FETCH, { url: LINK }, { from: 'client-2' }),
+      ]) {
+        expect(res.statusCode).toBe(status);
+        expect(res.headers['content-type']).toContain(
+          'application/problem+json'
+        );
+        expect(res.json()).toMatchObject({ detail: code });
+        expect(res.body).not.toContain('ip_blocked');
+      }
+      expect(mediaAudit().map((row) => JSON.parse(row[5] as string))).toEqual([
+        refusal.trace,
+        refusal.trace,
+      ]);
+    }
+  );
+
+  it.each([
+    [PHOTOS, {}],
+    [PHOTOS, { url: LINK, width: 300 }],
+    [FETCH, { url: '' }],
+    [FETCH, { url: LINK, width: 1200 }],
+  ])('refuses on %s the body %j before reading anything', async (url, body) => {
+    const res = await ask(url, body, { from: 'client-3' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ detail: 'MEDIA_SUPPLIER_URL_INVALID' });
+    expect(supplierMedia.listSupplierPhotos).not.toHaveBeenCalled();
+    expect(supplierMedia.fetchSupplierImage).not.toHaveBeenCalled();
+    expect(JSON.parse(mediaAudit()[0][5] as string)).toEqual({
+      host: null,
+      outcome: 'url_invalid',
+      bytes: 0,
+    });
+  });
+
+  it.each([
+    ['o', 403],
+    ['x', 401],
+  ])('T1.1 P: refuses the session %s with %i', async (who, status) => {
+    for (const url of [PHOTOS, FETCH]) {
+      const res = await ask(url, { url: LINK }, { who, from: 'client-4' });
+      expect(res.statusCode).toBe(status);
+    }
+    expect(supplierMedia.listSupplierPhotos).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [PHOTOS, 20],
+    [FETCH, 60],
+  ])('T2.3: %s takes %i requests a minute', async (url, limit) => {
+    const from = 'client-5';
+    const statuses = await Promise.all(
+      Array.from(
+        { length: limit + 1 },
+        async () => (await ask(url, {}, { from })).statusCode
+      )
+    );
+    expect(statuses.filter((status) => status === 400)).toHaveLength(limit);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+  });
+});
 
 describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
   it('T2.2a, T2.3a, T2.4: stores an accepted image once, with its audit entry, and answers 201', async () => {

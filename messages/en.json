@@ -1546,7 +1546,19 @@
         "upload": "Use this photo",
         "uploading": "Uploading…",
         "cancel": "Cancel",
+        "link": {
+          "label": "Bring from a link",
+          "bring": "Bring photo",
+          "bringing": "Bringing…",
+          "choose": "Choose one of the product photos",
+          "photo": "Photo {number}",
+          "notPhoto": "That link is not a photo. Open the page, right-click the photo (on a phone, press and hold it), choose “Copy image address” and paste that link here."
+        },
         "fields": {
+          "link": {
+            "description": "Paste the direct link of an image from any site, or the link of a product of a Shopify store. Only use photos you are allowed to publish.",
+            "example": "https://store.com/products/carabiner"
+          },
           "altEn": {
             "description": "Describe the photo, in English, for those who cannot see it.",
             "example": "Blue backpack, front view"
@@ -1589,7 +1601,11 @@
         "CAT_REFERENCE_INVALID": "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
         "MEDIA_UNSAFE_TYPE": "That image type is not accepted. Use a JPG, PNG or WebP photo.",
         "MEDIA_SIZE_EXCEEDED": "The photo is over 2 MB. Choose a smaller size.",
-        "MEDIA_DIMENSIONS_INVALID": "The photo dimensions are not valid."
+        "MEDIA_DIMENSIONS_INVALID": "The photo dimensions are not valid.",
+        "MEDIA_SUPPLIER_URL_INVALID": "That link is not valid. Copy all of it, starting with https://.",
+        "MEDIA_SUPPLIER_HOST_FORBIDDEN": "Photos cannot be brought from that link. Use the one of the supplier’s page.",
+        "MEDIA_SUPPLIER_TOO_LARGE": "The photo of that link is over 10 MB. Choose another one.",
+        "MEDIA_SUPPLIER_FETCH_FAILED": "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here."
       },
       "exampleLabel": "Example",
       "center": {

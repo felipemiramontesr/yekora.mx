@@ -76,6 +76,9 @@ describe('image crop (FC 029 F3, T1.2 D)', () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap));
     const file = new File(['x'], 'foto.png', { type: 'image/png' });
     await expect(openImage(file)).resolves.toBe(bitmap);
+    // FC 115: a photo brought from a link is a Blob, not a File.
+    const brought = new Blob(['x'], { type: 'image/webp' });
+    await expect(openImage(brought)).resolves.toBe(bitmap);
     vi.stubGlobal(
       'createImageBitmap',
       vi.fn().mockRejectedValue(new Error('x'))

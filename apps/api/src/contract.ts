@@ -36,6 +36,11 @@ import {
   SAFE_IMAGE_TYPES,
 } from '../../../lib/catalog/adminTypes';
 import {
+  supplierMediaFetchSchema,
+  supplierPhotosRequestSchema,
+  supplierPhotosResponseSchema,
+} from '../../../lib/catalog/supplierMediaTypes';
+import {
   exchangeRateSchema,
   productSchema,
 } from '../../../lib/api/catalogClient';
@@ -365,6 +370,16 @@ const SIGNED_IN_REFUSALS = {
   401: problemSchema,
   403: problemSchema,
   503: problemSchema,
+} as const;
+
+/** Why a supplier's link gives nothing (FC 115). */
+const SUPPLIER_REFUSALS = {
+  ...SIGNED_IN_REFUSALS,
+  400: problemSchema,
+  413: problemSchema,
+  415: problemSchema,
+  429: problemSchema,
+  502: problemSchema,
 } as const;
 
 /** The 422 of a write that names other rows (FC 029 F2b2: an unknown or retired reference). */
@@ -2389,6 +2404,25 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       422: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
+  },
+  // FC 115: two reads of a supplier's link. They store nothing, so they take no Idempotency-Key.
+  {
+    method: 'POST',
+    path: '/v1/admin/catalog/media/supplier-photos',
+    summary:
+      'The photos a link offers: itself when it is an image, or those of a Shopify product',
+    permission: 'catalog:write',
+    request: { body: supplierPhotosRequestSchema },
+    responses: { 200: supplierPhotosResponseSchema, ...SUPPLIER_REFUSALS },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/catalog/media/fetch-supplier',
+    summary: 'One photo of a supplier, to crop it; nothing is stored',
+    permission: 'catalog:write',
+    request: { body: supplierMediaFetchSchema },
+    responses: { 200: binarySchema, ...SUPPLIER_REFUSALS },
+    binary: SAFE_IMAGE_TYPES,
   },
   {
     method: 'DELETE',

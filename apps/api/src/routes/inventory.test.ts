@@ -192,6 +192,9 @@ const INVENTORY = [
   // FC 029 F2: the catalog backoffice (catalog:write). Its DELETE /v1/admin/catalog/* refusal
   // is a wildcard this view does not print; routes/catalogAdmin.test.ts proves its 405.
   '├── /v1/admin/catalog/media (POST)',
+  // FC 115: a photo from a supplier's link, read through the API.
+  '│   ├── /supplier-photos (POST)',
+  '│   └── /fetch-supplier (POST)',
   '├── /v1/admin/catalog/brands (GET, HEAD, POST)',
   '│   └── /:id (PATCH)',
   '├── /v1/admin/catalog/facets (GET, HEAD)',

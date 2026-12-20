@@ -11,16 +11,24 @@
  *
  * F2a: images. `POST /v1/admin/catalog/media` takes the raw bytes of the Canvas crop with their
  * type as Content-Type and stores them once per digest (T1.2, T2.2a, T2.2b).
+ * FC 115: `media/supplier-photos` and `media/fetch-supplier` bring a photo from a supplier's link
+ * to the cropper. They are POST so the link never lands in a log, and need no Idempotency-Key:
+ * they store nothing but their trace, with the host, the cause and the size only.
  * F2b: brands, facets and products (routes/catalogEntities.ts, routes/catalogProducts.ts),
  * through routes/catalogMutation.ts. F2c: «Publicar cambios» (routes/catalogPublish.ts).
  *
  * @module
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SAFE_IMAGE_TYPES } from '../../../../lib/catalog/adminTypes';
+import {
+  supplierMediaFetchSchema,
+  supplierPhotosRequestSchema,
+} from '../../../../lib/catalog/supplierMediaTypes';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import { recordAudit } from '../services/audit';
 import { checkIdempotencyKey } from '../services/idempotency';
+import type { SessionUser } from '../services/identity';
 import { inspectMedia, storeMedia } from '../services/media';
 import { registerCatalogEntityRoutes } from './catalogEntities';
 import { registerCatalogProductRoutes } from './catalogProducts';
@@ -36,6 +44,108 @@ const MEDIA_REFUSALS = {
   MEDIA_SIZE_EXCEEDED: [413, 'Image too large'],
   MEDIA_DIMENSIONS_INVALID: [422, 'Image dimensions not allowed'],
 } as const;
+
+/** Status and title of each refusal of a supplier's link (FC 115 T1.1, T1.2). */
+const SUPPLIER_REFUSALS = {
+  MEDIA_SUPPLIER_URL_INVALID: [400, 'Invalid link'],
+  MEDIA_SUPPLIER_HOST_FORBIDDEN: [403, 'Link not allowed'],
+  MEDIA_SUPPLIER_TOO_LARGE: [413, 'Photo too large'],
+  MEDIA_UNSAFE_TYPE: [415, 'The link is not a photo'],
+  MEDIA_SUPPLIER_BUSY: [429, 'Too many downloads at once'],
+  MEDIA_SUPPLIER_FETCH_FAILED: [502, 'The link could not be read'],
+} as const;
+
+/** What the service answers when the body is not even a link. */
+const NOT_A_LINK = {
+  ok: false,
+  code: 'MEDIA_SUPPLIER_URL_INVALID',
+  trace: { host: null, outcome: 'url_invalid', bytes: 0 },
+} as const;
+
+/** Headers of a photo of another site: never kept, never read as anything but an image. */
+const SUPPLIER_IMAGE_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+  'cross-origin-resource-policy': 'same-site',
+  'content-security-policy': "default-src 'none'; sandbox",
+} as const;
+
+/** The limit of a route, per minute and per client. */
+const perMinute = (max: number) => ({
+  config: { rateLimit: { max, timeWindow: '1 minute' } },
+});
+
+/**
+ * Registers the two routes that read a supplier's link (FC 115).
+ *
+ * @param app - Fastify instance.
+ * @param deps - Database and the service that reads links.
+ */
+function registerSupplierRoutes(
+  app: FastifyInstance,
+  { db, supplierMedia }: CatalogAdminDeps
+): void {
+  /** Writes the trace, then sends the data or the refusal. */
+  async function settle<T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    action: string,
+    result:
+      | typeof NOT_A_LINK
+      | ((
+          | { ok: true; data: T }
+          | { ok: false; code: keyof typeof SUPPLIER_REFUSALS }
+        ) & { trace: object }),
+    send: (data: T) => FastifyReply
+  ) {
+    await recordAudit(db, {
+      // The guard set the user: no catalog route is public.
+      userId: (request.user as SessionUser).userId,
+      action,
+      entityType: 'media',
+      entityId: '*',
+      before: null,
+      after: result.trace,
+      ip: request.ip,
+    });
+    if (result.ok) return send(result.data);
+    const [status, title] = SUPPLIER_REFUSALS[result.code];
+    return refuse(reply, status, title, result.code);
+  }
+
+  app.post(
+    '/v1/admin/catalog/media/supplier-photos',
+    perMinute(20),
+    async (request, reply) => {
+      const body = supplierPhotosRequestSchema.safeParse(request.body);
+      const result = body.success
+        ? await supplierMedia.listSupplierPhotos(body.data.url)
+        : NOT_A_LINK;
+      return settle(request, reply, 'MEDIA_SUPPLIER_PHOTOS', result, (photos) =>
+        reply.send({ photos })
+      );
+    }
+  );
+
+  app.post(
+    '/v1/admin/catalog/media/fetch-supplier',
+    perMinute(60),
+    async (request, reply) => {
+      const body = supplierMediaFetchSchema.safeParse(request.body);
+      const result = body.success
+        ? await supplierMedia.fetchSupplierImage(body.data.url, body.data.width)
+        : NOT_A_LINK;
+      return settle(
+        request,
+        reply,
+        'MEDIA_SUPPLIER_FETCH',
+        result,
+        ({ type, bytes }) =>
+          reply.type(type).headers(SUPPLIER_IMAGE_HEADERS).send(bytes)
+      );
+    }
+  );
+}
 
 /**
  * Registers the catalog backoffice.
@@ -103,6 +213,7 @@ export function registerCatalogAdminRoutes(
     }
   );
 
+  registerSupplierRoutes(app, deps);
   registerCatalogEntityRoutes(app, deps);
   registerCatalogProductRoutes(app, deps);
   registerCatalogPublishRoute(app, deps);

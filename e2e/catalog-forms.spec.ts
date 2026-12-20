@@ -6,8 +6,8 @@ import {
   openAccountMenu,
 } from './support/accountApi';
 
-/** Opens the one product of the emulated catalog in its form, as the owner does. */
-async function openProductForm(page: Page): Promise<Locator> {
+/** Goes to the list of products of the emulated catalog, as the owner does. */
+async function openProductList(page: Page): Promise<Locator> {
   await mockAccountApi(page, { signedIn: 'owner' });
   await mockCatalogApi(page);
   await page.goto('/cuenta/');
@@ -19,11 +19,25 @@ async function openProductForm(page: Page): Promise<Locator> {
   const main = page.getByRole('main');
   await main.getByRole('link', { name: /^Productos/ }).click();
   await main.getByRole('link', { name: /^Catálogo de productos/ }).click();
+  return main;
+}
+
+/** Opens the one product of that list in its form. */
+async function openProductForm(page: Page): Promise<Locator> {
+  const main = await openProductList(page);
   await main
     .getByRole('button', { name: /^Editar/ })
     .first()
     .click();
   return page.getByRole('form', { name: 'Editar producto' });
+}
+
+/** Opens the gallery of the one product and its panel to add a photo. */
+async function openPhotoPanel(page: Page): Promise<Locator> {
+  const main = await openProductList(page);
+  await main.getByRole('button', { name: 'Galería: Tenis trail E2E' }).click();
+  await page.getByRole('button', { name: 'Agregar foto' }).click();
+  return page.getByRole('dialog', { name: 'Nueva foto' });
 }
 
 /**
@@ -78,4 +92,40 @@ test('a product is put in a second discipline, which becomes its main one, and i
   await expect(main('Montaña')).toBeChecked();
   await disciplines.getByRole('checkbox', { name: 'Montaña' }).uncheck();
   await expect(main('Trail running')).toBeChecked();
+});
+
+/**
+ * FC 115 · A photo comes from a supplier's link: a product offers its photos to choose from, a
+ * direct link opens at once, and a forbidden one says so. Only the crop is uploaded.
+ */
+test('a photo is brought from a product page or a direct link, cropped and added (FC 115 T2.3)', async ({
+  page,
+}) => {
+  const panel = await openPhotoPanel(page);
+  const link = panel.getByLabel('Traer desde un enlace');
+  const bring = panel.getByRole('button', { name: 'Traer foto' });
+  const preview = panel.getByText('Vista previa del recorte cuadrado');
+  await link.fill('https://prohibido.example.com/a.png');
+  await bring.click();
+  await expect(
+    panel.getByText(/^De ese enlace no se pueden traer fotos/)
+  ).toBeVisible();
+  await link.fill('https://tienda.example.com/products/mosqueton');
+  await bring.click();
+  const photos = panel.getByRole('group', {
+    name: 'Elige una de las fotos del producto',
+  });
+  // Both thumbnails come through the API as blobs, which the CSP of the site allows.
+  await expect(photos.locator('img[src^="blob:"]')).toHaveCount(2);
+  await expect(preview).toBeHidden();
+  await photos.getByRole('button', { name: 'Foto 2' }).click();
+  await expect(preview).toBeVisible();
+  // Another link drops the photos of the previous one.
+  await link.fill('https://fotos.example.com/a.png');
+  await expect(photos).toHaveCount(0);
+  await link.press('Enter');
+  await expect(bring).toBeEnabled();
+  await expect(preview).toBeVisible();
+  await panel.getByRole('button', { name: 'Usar esta foto' }).click();
+  await expect(page.locator('ol img')).toHaveCount(1);
 });

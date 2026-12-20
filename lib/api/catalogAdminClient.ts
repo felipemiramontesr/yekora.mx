@@ -27,7 +27,12 @@ import {
   type productCreate,
   type productPatch,
   publishRequestedSchema,
+  SAFE_IMAGE_TYPES,
 } from '@/lib/catalog/adminTypes';
+import {
+  SUPPLIER_THUMBNAIL_WIDTH,
+  supplierPhotosResponseSchema,
+} from '@/lib/catalog/supplierMediaTypes';
 import { sessionRequest, type TransportFailure } from './http';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
@@ -43,6 +48,10 @@ const CODES = [
   'MEDIA_UNSAFE_TYPE',
   'MEDIA_SIZE_EXCEEDED',
   'MEDIA_DIMENSIONS_INVALID',
+  'MEDIA_SUPPLIER_URL_INVALID',
+  'MEDIA_SUPPLIER_HOST_FORBIDDEN',
+  'MEDIA_SUPPLIER_TOO_LARGE',
+  'MEDIA_SUPPLIER_FETCH_FAILED',
   'CAT_PUBLISH_UNAVAILABLE',
   'CAT_PUBLISH_FAILED',
   'SESSION_INVALID_OR_EXPIRED',
@@ -375,6 +384,61 @@ export function uploadMedia(image: Blob, fetchImpl: typeof fetch = fetch) {
     mediaUploadedSchema,
     refusal
   );
+}
+
+/**
+ * The photos a link offers (FC 115): the link itself when it is an image, or those of a Shopify
+ * product. The API reads the link; the browser never asks another site for anything.
+ *
+ * @param url - What the administrator pasted.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns One to ten photos, or why there are none.
+ */
+export function listSupplierPhotos(
+  url: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    '/v1/admin/catalog/media/supplier-photos',
+    supplierPhotosResponseSchema,
+    'POST',
+    { url },
+    fetchImpl
+  );
+}
+
+/** A photo as the session transport sees it: only its type, since its bytes are not JSON. */
+const supplierImageSchema = z.object({ type: z.enum(SAFE_IMAGE_TYPES) });
+
+/**
+ * Brings one photo of a supplier through the API (FC 115), to crop it. The bytes of a 200 are
+ * kept aside and the shared transport reads their type, so the timeout, the refusals and the
+ * notice of an expired session are the same as in every other request.
+ *
+ * @param url - The address of the photo, as {@link listSupplierPhotos} gave it.
+ * @param thumbnail - Asks for the small version, where the supplier's server can make one.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The photo, or why it could not be brought.
+ */
+export async function fetchSupplierMedia(
+  url: string,
+  thumbnail = false,
+  fetchImpl: typeof fetch = fetch
+): Promise<CatalogResult<Blob>> {
+  let photo = new Blob();
+  const result = await request(
+    '/v1/admin/catalog/media/fetch-supplier',
+    supplierImageSchema,
+    'POST',
+    { url, ...(thumbnail && { width: SUPPLIER_THUMBNAIL_WIDTH }) },
+    async (input, init) => {
+      const answer = await fetchImpl(input, init);
+      if (!answer.ok) return answer;
+      photo = await answer.blob();
+      return Response.json({ type: photo.type });
+    }
+  );
+  return result.ok ? { ok: true, data: photo } : result;
 }
 
 /**

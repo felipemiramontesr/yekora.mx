@@ -43,12 +43,13 @@ function squareOf(
 }
 
 /**
- * Reads a file as an image. The file is not trusted: anything the browser cannot decode is null.
+ * Reads a file, or a photo brought from a link (FC 115), as an image. Neither is trusted: anything
+ * the browser cannot decode is null.
  *
  * @param file - What the administrator chose.
  * @returns The decoded image, or null.
  */
-export async function openImage(file: File): Promise<ImageBitmap | null> {
+export async function openImage(file: Blob): Promise<ImageBitmap | null> {
   try {
     return await createImageBitmap(file);
   } catch {

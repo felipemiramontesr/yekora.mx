@@ -28,6 +28,7 @@ import {
   runIdempotent,
 } from '../services/idempotency';
 import type { PublishPort } from '../services/publish';
+import type { SupplierMedia } from '../services/supplierMedia';
 
 /** Dependencies of the catalog backoffice. */
 export interface CatalogAdminDeps {
@@ -37,6 +38,8 @@ export interface CatalogAdminDeps {
   now: () => Date;
   /** How «Publicar cambios» reaches GitHub (FC 029 T2.5, FC 107); null keeps it closed. */
   publish: PublishPort | null;
+  /** Brings photos from suppliers' links (FC 115). */
+  supplierMedia: SupplierMedia;
 }
 
 /** Headers every catalog mutation reads (T1.3); the contract documents them. */
