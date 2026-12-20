@@ -102032,6 +102032,31 @@ var publishRequestedSchema = external_exports.object({
   ref: external_exports.literal("main"),
   requestedAt: external_exports.iso.datetime()
 });
+var publishStatusSchema = external_exports.object({
+  /**
+   * `clean`, the store shows everything; `pending`, saved changes wait; `publishing`, a run is
+   * under way or GitHub may still retry it; `failed`, it ended without publishing; `unavailable`,
+   * GitHub could not be asked.
+   */
+  state: external_exports.enum(["clean", "pending", "publishing", "failed", "unavailable"]),
+  /** Changes not published yet; while publishing, only those the publication does not carry. */
+  pendingCount: external_exports.number().int().min(0),
+  oldestPendingAt: external_exports.iso.datetime().nullable(),
+  /** The oldest unpublished change was saved a day ago or more. */
+  staleReminder: external_exports.boolean(),
+  lastPublishedAt: external_exports.iso.datetime().nullable(),
+  activeStartedAt: external_exports.iso.datetime().nullable(),
+  lastFailureAt: external_exports.iso.datetime().nullable(),
+  failureReason: external_exports.enum([
+    "PUBLISH_FAILURE_FINAL_SCOPE",
+    "PUBLISH_FAILURE_RETRIES_EXHAUSTED",
+    "PUBLISH_FAILURE_NON_NETWORK",
+    "PUBLISH_FAILURE_RETRY_DECLINED",
+    "github_unreachable"
+  ]).nullable(),
+  /** The store is online, but the check of speed and SEO after it failed. */
+  postPublishWarning: external_exports.boolean()
+});
 
 // ../../lib/catalog/supplierMediaTypes.ts
 var MAX_URL_LENGTH = 2048;
@@ -105895,11 +105920,25 @@ var en_default2 = {
       },
       publish: {
         title: "Publish changes",
-        explain: "Catalog changes are saved right away, but the store shows them only after you publish. Publishing checks everything and rebuilds the store; it takes 15 to 20 minutes.",
+        explain: "What you save in the catalog shows in the store when you publish. Publishing usually takes about 3 minutes; if the network fails, the system tries again and it may take longer.",
+        livePrices: "Prices and offers already update right away, without publishing.",
+        prepare: "If you are preparing a product and do not want to show it yet, leave it retired: what you save may go out earlier, along with another update of the store.",
         button: "Publish changes",
         publishing: "Sending\u2026",
-        requested: "Done. We requested the publication at {time}. The store will update in 15 to 20 minutes.",
-        publishingNotice: "Asking for the catalog to be published\u2026"
+        barLabel: "Publication status",
+        now: "Publish now",
+        again: "Publish again",
+        pendingOne: "1 unpublished change",
+        pendingMany: "{n} unpublished changes",
+        stale: "Some changes were saved more than a day ago and are not in the store yet.",
+        underWay: "Publishing changes\u2026",
+        underWayDetail: "You can keep working. If the network fails, the system tries again by itself.",
+        savedMeanwhile: "What you saved after publishing waits for the next time.",
+        failed: "The store could not be published. It stays as it was.",
+        publishedAt: "Store published: {time}",
+        upToDate: "The store is up to date.",
+        unavailable: "We could not check the status of the publication.",
+        checkFailed: "The store is published, but the speed and search check that runs afterwards failed."
       },
       errors: {
         CAT_VALIDATION_ERROR: "Check the data: a field is empty or has an invalid format.",
@@ -110074,11 +110113,25 @@ var es_MX_default = {
       },
       publish: {
         title: "Publicar cambios",
-        explain: "Los cambios del cat\xE1logo se guardan al momento, pero la tienda los muestra hasta que publicas. Al publicar, el sistema revisa todo y vuelve a armar la tienda; tarda de 15 a 20 minutos.",
+        explain: "Lo que guardas en el cat\xE1logo se ve en la tienda cuando publicas. Publicar suele tardar unos 3 minutos; si falla la red, el sistema lo intenta de nuevo y puede tardar m\xE1s.",
+        livePrices: "Los precios y las ofertas ya se actualizan al instante, sin publicar.",
+        prepare: "Si preparas un producto y todav\xEDa no quieres mostrarlo, d\xE9jalo retirado: lo que guardas puede salir antes, junto con otra actualizaci\xF3n de la tienda.",
         button: "Publicar cambios",
         publishing: "Enviando\u2026",
-        requested: "Listo. Pedimos la publicaci\xF3n a las {time}. La tienda se actualizar\xE1 en 15 a 20 minutos.",
-        publishingNotice: "Pidiendo la publicaci\xF3n del cat\xE1logo\u2026"
+        barLabel: "Estado de la publicaci\xF3n",
+        now: "Publicar ahora",
+        again: "Publicar de nuevo",
+        pendingOne: "1 cambio sin publicar",
+        pendingMany: "{n} cambios sin publicar",
+        stale: "Hay cambios guardados desde hace m\xE1s de un d\xEDa sin publicar en la tienda.",
+        underWay: "Publicando cambios\u2026",
+        underWayDetail: "Puedes seguir trabajando. Si falla la red, el sistema lo intenta de nuevo por su cuenta.",
+        savedMeanwhile: "Lo que guardaste despu\xE9s de publicar queda pendiente para la siguiente vez.",
+        failed: "No se pudo publicar. La tienda sigue como estaba.",
+        publishedAt: "Tienda publicada: {time}",
+        upToDate: "La tienda est\xE1 al d\xEDa.",
+        unavailable: "No pudimos consultar el estado de la publicaci\xF3n.",
+        checkFailed: "La tienda est\xE1 publicada, pero fall\xF3 la revisi\xF3n de velocidad y buscadores que se hace despu\xE9s."
       },
       errors: {
         CAT_VALIDATION_ERROR: "Revisa los datos: hay un campo vac\xEDo o con un formato no v\xE1lido.",
@@ -117365,6 +117418,14 @@ var ROUTE_CONTRACTS = [
       references: true
     }
   ),
+  {
+    method: "GET",
+    path: "/v1/admin/catalog/publish/status",
+    summary: "The real state of the publication: changes waiting, under way, online or failed (FC 116 T2.2)",
+    permission: "catalog:write",
+    request: {},
+    responses: { 200: publishStatusSchema, ...SIGNED_IN_REFUSALS }
+  },
   {
     method: "POST",
     path: "/v1/admin/catalog/publish",
@@ -130345,13 +130406,20 @@ function github(fetchImpl, token, path3, init = {}) {
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS)
   });
 }
-async function dispatchDeploy(token, repository, fetchImpl = fetch) {
+async function dispatchDeploy(token, repository, fetchImpl = fetch, options = {}) {
   try {
     const answer = await github(
       fetchImpl,
       token,
       `/repos/${repository}/actions/workflows/deploy.yml/dispatches`,
-      { method: "POST", body: { ref: "main" } }
+      {
+        method: "POST",
+        body: {
+          ref: "main",
+          // GitHub takes the inputs of a dispatch as text, also a boolean one.
+          ...options.catalogOnly && { inputs: { catalog_only: "true" } }
+        }
+      }
     );
     return answer.status === 204 ? "CAT_PUBLISH_REQUESTED" : "CAT_PUBLISH_FAILED";
   } catch {
@@ -130359,19 +130427,26 @@ async function dispatchDeploy(token, repository, fetchImpl = fetch) {
   }
 }
 async function publishCatalog(port, fetchImpl = fetch) {
+  let snapshotCapturedAt = null;
   if (port.syncSnapshot) {
-    const pushed = await port.syncSnapshot();
-    if (pushed !== "SNAPSHOT_PUSHED" && pushed !== "SNAPSHOT_UNCHANGED") {
-      return "CAT_PUBLISH_FAILED";
+    const { outcome, capturedAt } = await port.syncSnapshot();
+    snapshotCapturedAt = capturedAt;
+    if (outcome !== "SNAPSHOT_PUSHED" && outcome !== "SNAPSHOT_UNCHANGED") {
+      return { outcome: "CAT_PUBLISH_FAILED", snapshotCapturedAt };
     }
   }
   let token;
   try {
     token = await port.token();
   } catch {
-    return "CAT_PUBLISH_FAILED";
+    return { outcome: "CAT_PUBLISH_FAILED", snapshotCapturedAt };
   }
-  return dispatchDeploy(token, port.repository, fetchImpl);
+  return {
+    outcome: await dispatchDeploy(token, port.repository, fetchImpl, {
+      catalogOnly: true
+    }),
+    snapshotCapturedAt
+  };
 }
 async function readStored(fetchImpl, token, repository) {
   const answer = await github(
@@ -130460,8 +130535,250 @@ async function emitApiReleaseStatus(token, repository, input2, description, fetc
   }
 }
 
+// ../../lib/catalog/publishStatusGate.ts
+var STALE_PENDING_THRESHOLD_MS = 24 * 60 * 60 * 1e3;
+var DISPATCH_APPEARANCE_GRACE_MS = 9e4;
+var RETRY_DECISION_GRACE_MS = 6e4;
+var PUBLISH_STATUS_GITHUB_CACHE_MS = 1e4;
+var SITE_DEPLOY_JOB = "\u{1F680} Deployment to Hostinger";
+var RETRYABLE_JOB_NAMES = /* @__PURE__ */ new Set([
+  "\u{1F4E6} API release (apiv1.yekora.mx)",
+  SITE_DEPLOY_JOB
+]);
+var LAST_RETRIED_ATTEMPT = 2;
+function decidePublishRetryPending(facts) {
+  if (!facts.eligibleFailure) return "PUBLISH_FAILURE_FINAL_SCOPE";
+  if (!facts.attemptsLeft) return "PUBLISH_FAILURE_RETRIES_EXHAUSTED";
+  if (!facts.onlyNetworkJobs) return "PUBLISH_FAILURE_NON_NETWORK";
+  if (!facts.retryWindowActive) return "PUBLISH_FAILURE_RETRY_DECLINED";
+  return "PUBLISH_RETRY_IN_PROGRESS";
+}
+function stateOf(facts) {
+  if (facts.run === "publishing" || facts.run === "unavailable")
+    return facts.run;
+  const pending = facts.pendingCount > 0;
+  if (facts.run === "failed" && (pending || facts.dispatched)) return "failed";
+  return pending ? "pending" : "clean";
+}
+function computePublishStatus(facts, now) {
+  const state = stateOf(facts);
+  const failed = state === "failed";
+  return {
+    state,
+    pendingCount: facts.pendingCount,
+    oldestPendingAt: facts.oldestPendingAt,
+    staleReminder: state !== "publishing" && facts.oldestPendingAt !== null && now.getTime() - Date.parse(facts.oldestPendingAt) >= STALE_PENDING_THRESHOLD_MS,
+    lastPublishedAt: facts.lastPublishedAt,
+    activeStartedAt: state === "publishing" ? facts.activeStartedAt : null,
+    lastFailureAt: failed ? facts.lastFailureAt : null,
+    failureReason: failed || state === "unavailable" ? facts.failureReason : null,
+    postPublishWarning: facts.postPublishWarning
+  };
+}
+
+// src/services/publishStatus.ts
+var RUNS_READ = 10;
+var FAILED = /* @__PURE__ */ new Set(["failure", "cancelled", "timed_out"]);
+var DEPLOYING_EVENTS = /* @__PURE__ */ new Set(["push", "workflow_dispatch"]);
+var EPOCH = (/* @__PURE__ */ new Date(0)).toISOString();
+function later(a, b) {
+  return b !== null && Date.parse(b) > Date.parse(a) ? b : a;
+}
+function gitHubReader(port, now) {
+  const cuts = /* @__PURE__ */ new Map();
+  async function get(path3, accept) {
+    const answer = await github(
+      fetch,
+      await port.token(),
+      `/repos/${port.repository}${path3}`,
+      accept === void 0 ? {} : { accept }
+    );
+    if (answer.status !== 200) {
+      throw new Error(`GitHub answered ${answer.status}`);
+    }
+    return answer.json();
+  }
+  async function runsOf(workflow, query) {
+    const { workflow_runs: runs } = await get(
+      `/actions/workflows/${workflow}/runs?${query}`
+    );
+    return runs;
+  }
+  async function jobsOf(run) {
+    const { jobs } = await get(
+      `/actions/runs/${run.id}/jobs?filter=latest&per_page=100`
+    );
+    return jobs;
+  }
+  async function snapshotCut(run) {
+    const [head] = await get(
+      `/commits?sha=${CATALOG_DATA_BRANCH}&until=${run.created_at}&per_page=1`
+    );
+    const known = cuts.get(head.sha);
+    if (known !== void 0) return known;
+    const { publishedAt } = await get(
+      `/contents/${CATALOG_DATA_FILE}?ref=${head.sha}`,
+      "application/vnd.github.raw+json"
+    );
+    const { date: date5 } = head.commit.committer;
+    const cut = publishedAt !== void 0 && Date.parse(publishedAt) < Date.parse(date5) ? publishedAt : date5;
+    cuts.set(head.sha, cut);
+    return cut;
+  }
+  const deployedAt = (jobs) => jobs.find(
+    (job) => job.name === SITE_DEPLOY_JOB && job.conclusion === "success"
+  )?.completed_at ?? null;
+  async function newestPublished(runs) {
+    if (runs.length === 0) throw new Error("no published run");
+    const [run, ...older] = runs;
+    const publishedAt = deployedAt(await jobsOf(run));
+    if (publishedAt === null) return newestPublished(older);
+    return { run, publishedAt, snapshotCut: await snapshotCut(run) };
+  }
+  async function retryWindowActive(run) {
+    const runs = await runsOf("deploy-retry.yml", "per_page=5");
+    const answer = runs.find(
+      (retry) => Date.parse(retry.created_at) >= Date.parse(run.run_started_at)
+    );
+    const age = (iso9) => now().getTime() - Date.parse(iso9);
+    if (answer === void 0) {
+      return age(run.updated_at) < RETRY_DECISION_GRACE_MS;
+    }
+    return answer.status !== "completed" || age(answer.updated_at) < PUBLISH_STATUS_GITHUB_CACHE_MS;
+  }
+  async function retryOf(run, jobs) {
+    const failed = jobs.filter((job) => FAILED.has(job.conclusion ?? ""));
+    const facts = {
+      eligibleFailure: run.conclusion === "failure",
+      attemptsLeft: run.run_attempt <= LAST_RETRIED_ATTEMPT,
+      onlyNetworkJobs: failed.length > 0 && failed.every((job) => RETRYABLE_JOB_NAMES.has(job.name))
+    };
+    return decidePublishRetryPending({
+      ...facts,
+      retryWindowActive: Object.values(facts).every(Boolean) && await retryWindowActive(run)
+    });
+  }
+  return async function read2() {
+    const runs = (await runsOf("deploy.yml", `branch=main&per_page=${RUNS_READ}`)).filter((run) => DEPLOYING_EVENTS.has(run.event));
+    if (runs.length === 0) throw new Error("no run of deploy.yml");
+    const [latest, ...older] = runs;
+    const jobs = await jobsOf(latest);
+    const online = deployedAt(jobs);
+    const latestDeployed = online !== null;
+    const latestCut = await snapshotCut(latest);
+    return {
+      latest,
+      latestDeployed,
+      latestFailedJob: jobs.some((job) => FAILED.has(job.conclusion ?? "")),
+      retry: latest.status === "completed" && !latestDeployed ? await retryOf(latest, jobs) : null,
+      latestCut,
+      published: online === null ? await newestPublished(older) : { run: latest, publishedAt: online, snapshotCut: latestCut }
+    };
+  };
+}
+async function lastRequest(db) {
+  const [row5] = await db.query(
+    "SELECT JSON_VALUE(after_state, '$.requestedAt') AS requested, JSON_VALUE(after_state, '$.snapshotCapturedAt') AS captured FROM audit_log WHERE entity_type = 'publish' ORDER BY id DESC LIMIT 1"
+  );
+  return row5 ?? null;
+}
+async function auditCut(db, createdAt) {
+  const [row5] = await db.query(
+    "SELECT MAX(captured) AS captured FROM (SELECT CASE WHEN JSON_EXISTS(after_state, '$.snapshotCapturedAt') THEN JSON_VALUE(after_state, '$.snapshotCapturedAt') ELSE JSON_VALUE(after_state, '$.requestedAt') END AS captured FROM audit_log WHERE entity_type = 'publish') AS requests WHERE captured <= ?",
+    [createdAt]
+  );
+  return row5?.captured ?? null;
+}
+async function changesSince(db, cut) {
+  const since = new Date(Math.floor(Date.parse(cut) / 1e3) * 1e3);
+  const [row5] = await db.query(
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'products')) AS changes WHERE saved_at >= ?",
+    [since]
+  );
+  return {
+    pendingCount: Number(row5.pending_count),
+    oldestPendingAt: row5.oldest_pending_at
+  };
+}
+function awaitingItsRun(asked, latest, now) {
+  if (asked?.requested == null) return false;
+  const age = now.getTime() - Date.parse(asked.requested);
+  const from = Date.parse(asked.captured ?? asked.requested);
+  return age < DISPATCH_APPEARANCE_GRACE_MS && Date.parse(latest.created_at) < Math.floor(from / 1e3) * 1e3;
+}
+function runStateOf(facts) {
+  if (facts.latestDeployed) return "published";
+  if (facts.latest.status !== "completed") return "publishing";
+  return facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? "publishing" : "failed";
+}
+async function withoutGitHub({ db, now }, failureReason) {
+  const asked = await lastRequest(db);
+  return computePublishStatus(
+    {
+      run: "unavailable",
+      dispatched: false,
+      ...await changesSince(db, asked?.captured ?? asked?.requested ?? EPOCH),
+      lastPublishedAt: null,
+      activeStartedAt: null,
+      lastFailureAt: null,
+      failureReason,
+      postPublishWarning: false
+    },
+    now()
+  );
+}
+async function withGitHub({ db, now }, facts) {
+  const { latest, published } = facts;
+  const asked = await lastRequest(db);
+  const waiting = awaitingItsRun(asked, latest, now());
+  const run = waiting ? "publishing" : runStateOf(facts);
+  const base2 = run === "publishing" ? { createdAt: latest.created_at, cut: facts.latestCut } : { createdAt: published.run.created_at, cut: published.snapshotCut };
+  const cut = waiting ? asked.captured ?? asked.requested : later(base2.cut, await auditCut(db, base2.createdAt));
+  return computePublishStatus(
+    {
+      run,
+      dispatched: latest.event === "workflow_dispatch",
+      ...await changesSince(db, cut),
+      lastPublishedAt: published.publishedAt,
+      activeStartedAt: waiting ? asked.requested : latest.created_at,
+      lastFailureAt: latest.updated_at,
+      failureReason: facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? null : facts.retry,
+      postPublishWarning: facts.latestDeployed && facts.latestFailedJob
+    },
+    now()
+  );
+}
+function createPublishStatus(deps) {
+  const { port, now } = deps;
+  const readGitHub = port === null ? null : gitHubReader(port, now);
+  let kept = null;
+  function facts(read2) {
+    const at = now().getTime();
+    if (kept === null || at - kept.at >= PUBLISH_STATUS_GITHUB_CACHE_MS) {
+      kept = { at, facts: read2().catch(() => null) };
+    }
+    return kept.facts;
+  }
+  return {
+    async read() {
+      if (readGitHub === null) return withoutGitHub(deps, null);
+      const known = await facts(readGitHub);
+      return known === null ? withoutGitHub(deps, "github_unreachable") : withGitHub(deps, known);
+    },
+    forget() {
+      kept = null;
+    }
+  };
+}
+
 // src/routes/catalogPublish.ts
 function registerCatalogPublishRoute(app, deps) {
+  const status2 = createPublishStatus({
+    db: deps.db,
+    port: deps.publish,
+    now: deps.now
+  });
+  app.get("/v1/admin/catalog/publish/status", () => status2.read());
   app.post(
     "/v1/admin/catalog/publish",
     { config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } },
@@ -130479,30 +130796,46 @@ function registerCatalogPublishRoute(app, deps) {
           "CAT_PUBLISH_UNAVAILABLE"
         );
       }
-      return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
-        const outcome = await publishCatalog(port);
-        if (outcome === "CAT_PUBLISH_FAILED") {
-          return {
-            status: 502,
-            body: problem(502, "GitHub did not queue the publication", outcome)
+      const answer = await runOnce(
+        deps,
+        request2,
+        reply,
+        key.key,
+        async (tx, userId) => {
+          const { outcome, snapshotCapturedAt } = await publishCatalog(port);
+          if (outcome === "CAT_PUBLISH_FAILED") {
+            return {
+              status: 502,
+              body: problem(
+                502,
+                "GitHub did not queue the publication",
+                outcome
+              )
+            };
+          }
+          const published = {
+            workflow: "deploy.yml",
+            ref: "main",
+            requestedAt: deps.now().toISOString()
           };
+          await recordAudit(tx, {
+            userId,
+            action: "POST /v1/admin/catalog/publish",
+            entityType: "publish",
+            entityId: "deploy.yml",
+            before: null,
+            // The trail's redaction walks plain objects only: the moment goes as text.
+            after: {
+              ...published,
+              snapshotCapturedAt: snapshotCapturedAt?.toISOString() ?? null
+            },
+            ip: request2.ip
+          });
+          return { status: 202, body: { code: outcome, ...published } };
         }
-        const published = {
-          workflow: "deploy.yml",
-          ref: "main",
-          requestedAt: deps.now().toISOString()
-        };
-        await recordAudit(tx, {
-          userId,
-          action: "POST /v1/admin/catalog/publish",
-          entityType: "publish",
-          entityId: "deploy.yml",
-          before: null,
-          after: published,
-          ip: request2.ip
-        });
-        return { status: 202, body: { code: outcome, ...published } };
-      });
+      );
+      status2.forget();
+      return answer;
     }
   );
 }
@@ -133193,7 +133526,7 @@ async function rowOf(tx, kind, locale) {
   );
   return row5;
 }
-function stateOf(row5) {
+function stateOf2(row5) {
   if (row5 === void 0) return null;
   return {
     subject: row5.subject,
@@ -133232,8 +133565,8 @@ async function saveMailTemplate(tx, eventType, locale, draft, actor) {
     action: "MAIL_TEMPLATE_UPDATED",
     entityType: "mail_templates",
     entityId: `${kind}|${checked.locale}`,
-    before: stateOf(before),
-    after: stateOf(after),
+    before: stateOf2(before),
+    after: stateOf2(after),
     ip: actor.ip
   });
   return templateOf(kind, checked.locale, after && savedOf(after));
@@ -133252,7 +133585,7 @@ async function resetMailTemplate(tx, eventType, locale, actor) {
       action: "MAIL_TEMPLATE_RESET",
       entityType: "mail_templates",
       entityId: `${key.kind}|${key.locale}`,
-      before: stateOf(before),
+      before: stateOf2(before),
       after: null,
       ip: actor.ip
     });
@@ -149196,17 +149529,14 @@ async function assembleCatalogSnapshot(deps) {
 function createCatalogSync(deps) {
   let published = null;
   const fetchImpl = deps.fetchImpl ?? fetch;
-  async function envelope() {
-    return envelopeOf(
-      await assembleCatalogSnapshot(deps.catalog),
-      deps.now(),
-      deps.sha
-    );
-  }
-  async function syncSnapshot() {
+  async function pushFrom(capturedAt) {
     let next;
     try {
-      next = await envelope();
+      next = envelopeOf(
+        await assembleCatalogSnapshot(deps.catalog),
+        capturedAt,
+        deps.sha
+      );
     } catch {
       return "SNAPSHOT_PUSH_FAILED";
     }
@@ -149222,12 +149552,16 @@ function createCatalogSync(deps) {
     }
     return outcome;
   }
+  async function syncSnapshot() {
+    const capturedAt = deps.now();
+    return { outcome: await pushFrom(capturedAt), capturedAt };
+  }
   async function startup() {
     const dbConnected = await deps.catalog.db.ping().then(
       () => true,
       () => false
     );
-    const snapshot = dbConnected ? await syncSnapshot() : "SNAPSHOT_PUSH_FAILED";
+    const snapshot = dbConnected ? (await syncSnapshot()).outcome : "SNAPSHOT_PUSH_FAILED";
     const status2 = await emitApiReleaseStatus(
       deps.token,
       deps.repository,
@@ -149429,7 +149763,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
     );
     timer = setInterval(() => {
       void catalogSync.syncSnapshot().then(
-        (snapshot) => app.log.info({ catalogSync: { snapshot } }, "FC 107 C1")
+        ({ outcome }) => app.log.info({ catalogSync: { snapshot: outcome } }, "FC 107 C1")
       );
     }, CATALOG_SYNC_INTERVAL_MS);
     timer.unref();
@@ -149445,7 +149779,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "355c156444a734e0ae54b3937936c5ac3e36cd75" : void 0;
+var sha = true ? "49657d4cc9ed3124014ead64ffebdf7ed22b3b48" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
