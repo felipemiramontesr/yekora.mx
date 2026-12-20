@@ -31,7 +31,7 @@ import { imagesOf, type Photo, PhotoList, photosInRange } from './PhotoList';
 import { Button } from '../../ui/Button';
 
 /** Disciplines and shipping classes seeded by migrations 001 and 002: what the lists offer. */
-const DISCIPLINES = [
+const DISCIPLINES: ReadonlySet<string> = new Set([
   'senderismo',
   'montana',
   'escalada',
@@ -39,7 +39,7 @@ const DISCIPLINES = [
   'trail-running',
   'campismo',
   'preparacionismo',
-];
+]);
 const SHIPPING_CLASSES = ['estandar', 'voluminoso'];
 
 /**
@@ -128,7 +128,7 @@ function DisciplineChoices({
   const t = texts.products;
   const { description, example } = t.fields.discipline;
   const names: Readonly<Record<string, string>> = t.disciplineNames;
-  const extra = chosen.all.filter((slug) => !DISCIPLINES.includes(slug));
+  const extra = chosen.all.filter((slug) => !DISCIPLINES.has(slug));
   return (
     <fieldset
       aria-describedby="product-discipline-hint"
