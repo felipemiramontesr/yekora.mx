@@ -688,7 +688,7 @@ async function checkedGallery(
   const before = new Set(shown.map((row) => row.media_sha256));
   const sideOf = (digest: string | null) =>
     digest === null ? null : (sides.get(digest) ?? Number.NaN);
-  const refusals = images
+  const refusal = images
     .map((image) =>
       judgeGalleryItemVariants({
         stored: digestsOf([image]).every((digest) => sides.has(digest)),
@@ -698,8 +698,8 @@ async function checkedGallery(
         zoomSide: sideOf(image.zoomSha256),
       })
     )
-    .filter((verdict) => verdict !== 'GALLERY_VARIANTS_ACCEPTED');
-  return refusals[0] ?? null;
+    .find((verdict) => verdict !== 'GALLERY_VARIANTS_ACCEPTED');
+  return refusal ?? null;
 }
 
 /**

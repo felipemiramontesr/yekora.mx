@@ -334,9 +334,10 @@ export function PhotoCropper({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preview = useRef<HTMLCanvasElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useCropGestures({
-    view: preview,
+    view: frame,
     photo: image,
     setCrop,
     onTap: centerOnTap(setCrop),
@@ -418,15 +419,21 @@ export function PhotoCropper({
       {image && (
         <>
           <figure className="flex flex-col gap-2">
-            <canvas
-              ref={preview}
-              width={PREVIEW_SIDE}
-              height={PREVIEW_SIDE}
+            {/* The frame takes the gestures and the keys; the canvas inside only draws. */}
+            <div
+              ref={frame}
               role="application"
               aria-label={t.frame}
               aria-describedby={`${base}-help`}
               className="aspect-square w-full max-w-80 cursor-grab touch-none rounded-md border border-petroleo/30 active:cursor-grabbing"
-            />
+            >
+              <canvas
+                ref={preview}
+                width={PREVIEW_SIDE}
+                height={PREVIEW_SIDE}
+                className="size-full rounded-md"
+              />
+            </div>
             <figcaption id={`${base}-help`} className="text-sm">
               {t.cropHelp}
             </figcaption>

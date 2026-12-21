@@ -123,6 +123,9 @@ export function panCrop(
   });
 }
 
+/** The middle of the view, where {@link zoomCrop} zooms when no point is given. */
+const VIEW_MIDDLE: Readonly<{ fx: number; fy: number }> = { fx: 0.5, fy: 0.5 };
+
 /**
  * Zooms the frame by a factor around a point of the view, which stays under the pointer.
  *
@@ -136,7 +139,7 @@ export function zoomCrop(
   crop: Crop,
   factor: number,
   photo: PhotoSize,
-  focus: { fx: number; fy: number } = { fx: 0.5, fy: 0.5 }
+  focus: Readonly<{ fx: number; fy: number }> = VIEW_MIDDLE
 ): Crop {
   const { sx, sy, side } = squareOf(photo, crop);
   const zoom = within(
