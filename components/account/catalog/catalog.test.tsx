@@ -594,9 +594,19 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
   });
 
   it('keeps the bar once a publication ended well, with its day when it was not today', async () => {
+    const listen = vi.spyOn(document, 'addEventListener');
     api.getPublishStatus.mockResolvedValue(status({ state: 'publishing' }));
     renderConsole();
     await screen.findByText(p.underWay);
+    // The listener comes with the effect that follows «publishing»: on a busy machine the event
+    // could otherwise be sent before it and be lost until the next 15 s poll.
+    await waitFor(() =>
+      expect(listen).toHaveBeenCalledWith(
+        'visibilitychange',
+        expect.any(Function)
+      )
+    );
+    listen.mockRestore();
     api.getPublishStatus.mockResolvedValue(status({}));
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
