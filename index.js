@@ -130688,7 +130688,7 @@ var RETRYABLE_JOB_NAMES = /* @__PURE__ */ new Set([
   "\u{1F4E6} API release (apiv1.yekora.mx)",
   SITE_DEPLOY_JOB
 ]);
-var LAST_RETRIED_ATTEMPT = 2;
+var LAST_RETRIED_ATTEMPT = 5;
 function decidePublishRetryPending(facts) {
   if (!facts.eligibleFailure) return "PUBLISH_FAILURE_FINAL_SCOPE";
   if (!facts.attemptsLeft) return "PUBLISH_FAILURE_RETRIES_EXHAUSTED";
@@ -149922,7 +149922,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c187a9ecb565ec1bd2b489369d8bbb48a7c451d7" : void 0;
+var sha = true ? "65ce83b0280b3dc33341ad0a67cbb8279df26769" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
