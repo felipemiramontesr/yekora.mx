@@ -29,6 +29,7 @@ import {
   EMPTY_FISCAL,
   FiscalFields,
   type FiscalForm,
+  fiscalRefusalText,
   type FiscalTexts,
   invoiceFailureText,
   InvoiceFiles,
@@ -335,7 +336,11 @@ function StaffRequest({
     const values = normalized(form);
     const verdict = fiscalDataVerdict(values);
     if (verdict !== 'FISCAL_DATA_ACCEPTED') {
-      setNote({ tone: 'error', text: fiscal.errors[verdict] });
+      // FC 120 T1.1: the exact reason a refused RFC fails, as the buyer's own forms say it.
+      setNote({
+        tone: 'error',
+        text: fiscalRefusalText(fiscal, verdict, values.rfc),
+      });
       return;
     }
     const asked = {

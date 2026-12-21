@@ -29,6 +29,8 @@ const indexSchema = z.array(
     discipline: z.string(),
     disciplineName: z.string(),
     brandName: z.string().nullable(),
+    // FC 120 T1.2: kept so a secondary discipline finds the product; an older index has none.
+    disciplineNames: z.array(z.string()).optional(),
   })
 );
 

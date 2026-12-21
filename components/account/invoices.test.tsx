@@ -463,9 +463,21 @@ describe('the queue of the staff', () => {
     show();
     click(t.askForBuyer);
     const form = screen.getByRole('form', { name: t.askForBuyer });
+    // FC 120 T1.1, D ∧ R: the exact reason of the RFC, as the buyer's forms give it.
     submit(t.askForBuyer);
-    expect(screen.getByText(fiscal.errors.INVALID_RFC_REJECT)).toBeTruthy();
-    dismiss(fiscal.errors.INVALID_RFC_REJECT);
+    expect(screen.getByText(fiscal.rfcReasons.EMPTY)).toBeTruthy();
+    dismiss(fiscal.rfcReasons.EMPTY);
+    type(fiscal.fields.rfc.label, 'XAXX-011301-000', form);
+    submit(t.askForBuyer);
+    expect(screen.getByText(fiscal.rfcReasons.DATE)).toBeTruthy();
+    dismiss(fiscal.rfcReasons.DATE);
+    // D ∧ ¬R: a sound RFC lets the error of the next field through.
+    type(fiscal.fields.rfc.label, 'XAXX010101000', form);
+    submit(t.askForBuyer);
+    expect(
+      screen.getByText(fiscal.errors.INVALID_LEGAL_NAME_REJECT)
+    ).toBeTruthy();
+    dismiss(fiscal.errors.INVALID_LEGAL_NAME_REJECT);
     fillFiscal(form);
     type(t.fields.orderNumber.label, ` ${NUMBER.toLowerCase()} `);
     type(fiscal.fields.email.label, ' ana@example.test ', form);

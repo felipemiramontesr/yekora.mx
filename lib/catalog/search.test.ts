@@ -51,8 +51,21 @@ describe('product search (FC 047 T0.2, T1.2)', () => {
         discipline: 'd',
         disciplineName: 'D',
         brandName: 'B',
+        disciplineNames: ['D'],
       },
     ]);
+  });
+
+  it('lists every discipline name once, the main one first (FC 120 T1.2)', () => {
+    const product = {
+      slug: 'x',
+      name: 'X',
+      discipline: 'd',
+      disciplineName: 'D',
+      disciplineNames: ['D', 'S', 'S'],
+      brandName: null,
+    } as unknown as Product;
+    expect(searchIndexOf([product])[0].disciplineNames).toEqual(['D', 'S']);
   });
 
   it('compares without accents or capitals', () => {
@@ -131,6 +144,44 @@ describe('product search (FC 047 T0.2, T1.2)', () => {
       'c',
     ]);
     expect(matchEntries(ENTRIES, 'null')).toEqual([]);
+  });
+
+  describe('secondary disciplines (FC 120 T1.2)', () => {
+    const WITH_SECONDARY = [
+      ...ENTRIES,
+      {
+        slug: 'e',
+        name: 'Cuerda dinámica',
+        discipline: 'escalada',
+        disciplineName: 'Escalada',
+        brandName: 'Beal',
+        disciplineNames: ['Escalada', 'Cañonismo'],
+      },
+      {
+        slug: 'f',
+        name: 'Cañonismo guía',
+        discipline: 'canonismo',
+        disciplineName: 'Cañonismo',
+        brandName: null,
+      },
+    ];
+    const slugs = (query: string) =>
+      matchEntries(WITH_SECONDARY, query).map((e) => e.slug);
+
+    // Q P S: the query has words; they match the main fields; they match with the secondaries.
+    it.each([
+      ['⊤ ⊤ ⊤', 'escalada', ['a', 'e']],
+      ['⊤ ⊤ ⊥', 'arnes', ['a']],
+      ['⊤ ⊥ ⊤', 'canonismo beal', ['e']],
+      ['⊤ ⊥ ⊥', 'buceo', []],
+      ['⊥ · ·', '   ', []],
+    ])('row %s: «%s»', (_row, query, expected) => {
+      expect(slugs(query)).toEqual(expected);
+    });
+
+    it('finds by a secondary discipline without accents or capitals, below a name that starts with the query', () => {
+      expect(slugs('CAÑONISMO')).toEqual(['f', 'e']);
+    });
   });
 
   it('gives nothing for an empty query and respects the limit', () => {

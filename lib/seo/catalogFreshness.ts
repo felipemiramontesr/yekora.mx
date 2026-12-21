@@ -62,6 +62,11 @@ const itemSchema = z.object({
   inStock: z.boolean(),
   allowsReturn: z.boolean(),
   discipline: z.string().min(1),
+  /**
+   * Present only while the product also belongs to secondary disciplines (FC 120 T1.3): the main
+   * one, then the others sorted and once each, so a fingerprint from before keeps its shape.
+   */
+  disciplines: z.array(z.string().min(1)).optional(),
   /** Present only while the product has published reviews (FC 094): what its JSON-LD states. */
   reviews: z
     .object({
@@ -85,8 +90,21 @@ const fingerprintSchema = z.object({
 export type CatalogFingerprint = z.infer<typeof fingerprintSchema>;
 
 /**
+ * The secondary disciplines of a product, sorted and once each: the order or a repeat in
+ * `product_categories` never moves the hash, only adding, removing or changing one does.
+ *
+ * @param product - A product of the catalog; one from before FC 114 has no list.
+ */
+function secondaryDisciplinesOf(product: Product): string[] {
+  return [...new Set(product.disciplines ?? [])]
+    .filter((slug) => slug !== product.discipline)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
  * Fingerprint of a catalog: price, regular price, end of offer, stock, return policy and
- * discipline of each product, and the rating and latest reviews while it has any, sorted by SKU so the order of the API never matters.
+ * discipline of each product, its secondary disciplines while it has any (FC 120), and the rating
+ * and latest reviews while it has any, sorted by SKU so the order of the API never matters.
  *
  * @param products - The active products in one language (prices are the same in both).
  */
@@ -94,26 +112,33 @@ export function catalogFingerprint(
   products: readonly Product[]
 ): CatalogFingerprint {
   const items = products
-    .map((product): FingerprintItem => ({
-      sku: product.sku,
-      priceMxnCents: product.priceMxnCents,
-      regularPriceMxnCents: product.regularPriceMxnCents ?? null,
-      promoEndsAt: product.promoEndsAt ?? null,
-      inStock: product.inStock,
-      allowsReturn: product.allowsReturn,
-      discipline: product.discipline,
-      ...(product.reviewSummary === undefined
-        ? {}
-        : {
-            reviews: {
-              averageRating: product.reviewSummary.averageRating,
-              reviewCount: product.reviewSummary.reviewCount,
-              recentIds: product.reviewSummary.recentReviews.map(
-                ({ id }) => id
-              ),
-            },
-          }),
-    }))
+    .map((product): FingerprintItem => {
+      const secondary = secondaryDisciplinesOf(product);
+      return {
+        sku: product.sku,
+        priceMxnCents: product.priceMxnCents,
+        regularPriceMxnCents: product.regularPriceMxnCents ?? null,
+        promoEndsAt: product.promoEndsAt ?? null,
+        inStock: product.inStock,
+        allowsReturn: product.allowsReturn,
+        discipline: product.discipline,
+        // Only a product with secondary disciplines gains the field: the others keep their hash.
+        ...(secondary.length === 0
+          ? {}
+          : { disciplines: [product.discipline, ...secondary] }),
+        ...(product.reviewSummary === undefined
+          ? {}
+          : {
+              reviews: {
+                averageRating: product.reviewSummary.averageRating,
+                reviewCount: product.reviewSummary.reviewCount,
+                recentIds: product.reviewSummary.recentReviews.map(
+                  ({ id }) => id
+                ),
+              },
+            }),
+      };
+    })
     .sort((a, b) => a.sku.localeCompare(b.sku));
   const sha256 = createHash('sha256')
     .update(JSON.stringify(items))

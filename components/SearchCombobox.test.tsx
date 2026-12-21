@@ -38,6 +38,7 @@ const INDEX = [
     discipline: 'senderismo',
     disciplineName: 'Senderismo',
     brandName: null,
+    disciplineNames: ['Senderismo', 'Alpinismo'],
   },
 ];
 const fetchIndex = vi.fn();
@@ -243,6 +244,16 @@ describe('header search combobox (FC 047 T1.2, T2.2)', () => {
       expect(screen.getByRole('status').textContent).toBe(messages.loadFailed)
     );
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('suggests a product by a secondary discipline, still showing its main one, beside entries of an older index (FC 120 T1.2)', async () => {
+    const box = renderBox();
+    fireEvent.focus(box);
+    typeInto(box, 'ALPINISMO');
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Mochila ligeraSenderismo',
+    ]);
   });
 
   it('treats an index of another shape as unavailable', async () => {
