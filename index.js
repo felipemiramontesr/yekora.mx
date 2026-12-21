@@ -101830,6 +101830,11 @@ var SAFE_IMAGE_TYPES = [
   "image/jpeg",
   "image/png"
 ];
+var MEDIA_MIN_SIDE = 300;
+var MEDIA_THUMB_SIDE = 300;
+var MEDIA_DISPLAY_SIDE = 800;
+var MEDIA_MAX_SIDE = 2e3;
+var MAX_MEDIA_BYTES = 2097152;
 var mediaUploadedSchema = external_exports.object({
   code: external_exports.literal("MEDIA_ACCEPTED"),
   created: external_exports.boolean(),
@@ -101954,10 +101959,15 @@ var fields = {
   allowsReturn: external_exports.boolean()
 };
 var altText = external_exports.string().trim().max(255).nullable().default(null);
+var versionDigest = external_exports.string().regex(SHA256_HEX).nullable().default(null);
 var MAX_GALLERY_PHOTOS = 5;
 var galleryImages = external_exports.array(
   external_exports.strictObject({
     sha256: external_exports.string().regex(SHA256_HEX),
+    /** The 300 px thumbnail (FC 117); null for a photo saved before it, or as small. */
+    thumbSha256: versionDigest,
+    /** The version of the viewer, up to 2000 px; null when the crop gave no more than `sha256`. */
+    zoomSha256: versionDigest,
     altEs: altText,
     altEn: altText
   })
@@ -102018,6 +102028,12 @@ var adminProductSchema = external_exports.object({
   gallery: external_exports.array(
     external_exports.object({
       sha256: external_exports.string().regex(SHA256_HEX),
+      /** FC 117: the other versions; an API from before them sends neither. */
+      thumbSha256: external_exports.string().regex(SHA256_HEX).nullable().optional(),
+      zoomSha256: external_exports.string().regex(SHA256_HEX).nullable().optional(),
+      /** The largest version's side, for the notice of a small photo (FC 117 T2.2). */
+      width: external_exports.number().int().positive().optional(),
+      height: external_exports.number().int().positive().optional(),
       altEs: external_exports.string().nullable(),
       altEn: external_exports.string().nullable(),
       sortOrder: external_exports.number().int(),
@@ -102025,6 +102041,15 @@ var adminProductSchema = external_exports.object({
     })
   )
 });
+function judgeGalleryItemVariants(facts) {
+  const { stored, isNew, mainSide, thumbSide, zoomSide } = facts;
+  if (!stored) return "CAT_REFERENCE_INVALID";
+  const withVersions = mainSide <= MEDIA_DISPLAY_SIDE && (mainSide <= MEDIA_THUMB_SIDE || thumbSide !== null);
+  if (isNew && !withVersions) return "CAT_MEDIA_VARIANTS_REQUIRED";
+  const thumbFits = thumbSide === null || thumbSide <= MEDIA_THUMB_SIDE && thumbSide <= mainSide;
+  const zoomFits = zoomSide === null || zoomSide >= mainSide && zoomSide <= MEDIA_MAX_SIDE;
+  return thumbFits && zoomFits ? "GALLERY_VARIANTS_ACCEPTED" : "CAT_VALIDATION_ERROR";
+}
 var adminProductPageSchema = cursorPage(adminProductSchema);
 var publishRequestedSchema = external_exports.object({
   code: external_exports.literal("CAT_PUBLISH_REQUESTED"),
@@ -102351,10 +102376,16 @@ var itemSchema = external_exports.object({
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: external_exports.boolean().default(true)
 });
+var mediaPath = external_exports.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/);
 var productSchema = itemSchema.extend({
   images: external_exports.array(
     external_exports.object({
-      path: external_exports.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/),
+      /** The page photo, up to 800 px a side (FC 117). */
+      path: mediaPath,
+      /** Its 300 px thumbnail, for cards and the strip; absent when the photo itself is that small. */
+      thumbPath: mediaPath.optional(),
+      /** Its zoom, up to 2000 px, loaded only by the viewer; absent when the photo has none larger. */
+      zoomPath: mediaPath.optional(),
       alt: external_exports.string()
     })
   ),
@@ -104948,7 +104979,19 @@ var en_default2 = {
       returnable: "Accepts returns within 60 calendar days of delivery.",
       finalSale: "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       sku: "SKU",
-      brand: "Brand"
+      brand: "Brand",
+      gallery: {
+        previous: "Previous photo",
+        next: "Next photo",
+        counter: "{current} / {total}",
+        show: "Show photo {number}",
+        open: "Enlarge the photo",
+        viewer: "Photos of {name}",
+        close: "Close",
+        zoomIn: "Zoom in",
+        zoomOut: "Zoom out",
+        reset: "Reset"
+      }
     },
     price: {
       vatIncluded: "VAT included",
@@ -105873,16 +105916,16 @@ var en_default2 = {
         choose: "Choose a photo (JPG, PNG or WebP)",
         invalid: "That image could not be read. Use a JPG, PNG or WebP photo.",
         prepare: "The photo could not be prepared. Try another one.",
-        zoom: "Zoom",
-        horizontal: "Horizontal position",
-        vertical: "Vertical position",
-        size: "Photo size",
-        sizes: {
-          "300": "Thumbnail (300 px)",
-          "600": "Catalog (600 px)",
-          "1200": "Large (1200 px)"
-        },
-        preview: "Preview of the square crop",
+        zoomIn: "Zoom in",
+        zoomOut: "Zoom out",
+        center: "Center",
+        frame: "Framing of the photo",
+        cropHelp: "Drag the photo to frame it and pinch or use the wheel to zoom in; a tap centers that point. With the keyboard: arrows to move, + and \u2212 to zoom in or out, 0 to go back to the whole photo. Without zooming in, the photo only moves lengthwise.",
+        tooSmall: "This crop is {side} px a side and the minimum is 300. Zoom out or choose a larger photo.",
+        lowResolution: "This crop is {side} px a side: it will look fine on the product page, but the viewer will not be able to enlarge it. 1200 px or more is ideal.",
+        photoLowResolution: "This photo is {side} px a side; 1200 px or more is ideal.",
+        makePrimary: "Make primary",
+        drag: "Drag photo {number} to change its place",
         upload: "Use this photo",
         uploading: "Uploading\u2026",
         cancel: "Cancel",
@@ -105908,12 +105951,8 @@ var en_default2 = {
             example: "Mochila azul vista de frente"
           },
           choose: {
-            description: "An image from your device; in the next step you crop it to a square.",
+            description: "An image from your device; in the next step you frame it as a square and the store keeps its three sizes.",
             example: "backpack.jpg"
-          },
-          size: {
-            description: "Larger looks sharper but weighs more. 600 px is enough for the catalog.",
-            example: "Catalog (600 px)"
           }
         },
         savingNotice: "Saving the gallery of {sku}\u2026"
@@ -105955,7 +105994,8 @@ var en_default2 = {
         CAT_REFERENCE_INVALID: "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
         MEDIA_UNSAFE_TYPE: "That image type is not accepted. Use a JPG, PNG or WebP photo.",
         MEDIA_SIZE_EXCEEDED: "The photo is over 2 MB. Choose a smaller size.",
-        MEDIA_DIMENSIONS_INVALID: "The photo dimensions are not valid.",
+        MEDIA_DIMENSIONS_INVALID: "The photo must be square, 300 to 2000 pixels a side.",
+        CAT_MEDIA_VARIANTS_REQUIRED: "A new photo needs its versions for the store. Add it again with \xABAdd photo\xBB.",
         MEDIA_SUPPLIER_URL_INVALID: "That link is not valid. Copy all of it, starting with https://.",
         MEDIA_SUPPLIER_HOST_FORBIDDEN: "Photos cannot be brought from that link. Use the one of the supplier\u2019s page.",
         MEDIA_SUPPLIER_TOO_LARGE: "The photo of that link is over 10 MB. Choose another one.",
@@ -109141,7 +109181,19 @@ var es_MX_default = {
       returnable: "Acepta devoluci\xF3n dentro de 60 d\xEDas naturales desde la entrega.",
       finalSale: "Venta final: no admite cambio ni devoluci\xF3n voluntaria (tu garant\xEDa por defecto de f\xE1brica se conserva).",
       sku: "SKU",
-      brand: "Marca"
+      brand: "Marca",
+      gallery: {
+        previous: "Foto anterior",
+        next: "Foto siguiente",
+        counter: "{current} / {total}",
+        show: "Ver la foto {number}",
+        open: "Ampliar la foto",
+        viewer: "Fotos de {name}",
+        close: "Cerrar",
+        zoomIn: "Acercar",
+        zoomOut: "Alejar",
+        reset: "Restablecer"
+      }
     },
     price: {
       vatIncluded: "IVA incluido",
@@ -110066,16 +110118,16 @@ var es_MX_default = {
         choose: "Elige una foto (JPG, PNG o WebP)",
         invalid: "No se pudo leer esa imagen. Usa una foto JPG, PNG o WebP.",
         prepare: "No se pudo preparar la foto. Prueba con otra.",
-        zoom: "Acercamiento",
-        horizontal: "Posici\xF3n horizontal",
-        vertical: "Posici\xF3n vertical",
-        size: "Tama\xF1o de la foto",
-        sizes: {
-          "300": "Miniatura (300 px)",
-          "600": "Cat\xE1logo (600 px)",
-          "1200": "Grande (1200 px)"
-        },
-        preview: "Vista previa del recorte cuadrado",
+        zoomIn: "Acercar",
+        zoomOut: "Alejar",
+        center: "Centrar",
+        frame: "Encuadre de la foto",
+        cropHelp: "Arrastra la foto para encuadrarla y pellizca o usa la rueda para acercarla; un toque centra ese punto. Con el teclado: flechas para mover, + y \u2212 para acercar o alejar, 0 para volver a la foto entera. Sin acercar, la foto solo se mueve a lo largo.",
+        tooSmall: "Este recorte mide {side} px por lado y el m\xEDnimo es 300. Aleja la foto o elige una m\xE1s grande.",
+        lowResolution: "Este recorte mide {side} px por lado: se ver\xE1 bien en la ficha, pero el visor no podr\xE1 ampliarla. Lo ideal son 1200 px o m\xE1s.",
+        photoLowResolution: "Esta foto mide {side} px por lado; lo ideal son 1200 px o m\xE1s.",
+        makePrimary: "Hacer principal",
+        drag: "Arrastrar la foto {number} para cambiar su lugar",
         upload: "Usar esta foto",
         uploading: "Subiendo\u2026",
         cancel: "Cancelar",
@@ -110101,12 +110153,8 @@ var es_MX_default = {
             example: "Blue backpack, front view"
           },
           choose: {
-            description: "Una imagen de tu equipo; en el paso siguiente la recortas en cuadrado.",
+            description: "Una imagen de tu equipo; en el paso siguiente la encuadras en cuadrado y la tienda guarda sus tres tama\xF1os.",
             example: "mochila.jpg"
-          },
-          size: {
-            description: "M\xE1s grande se ve m\xE1s n\xEDtida, pero pesa m\xE1s. Para el cat\xE1logo basta con 600 px.",
-            example: "Cat\xE1logo (600 px)"
           }
         },
         savingNotice: "Guardando la galer\xEDa de {sku}\u2026"
@@ -110148,7 +110196,8 @@ var es_MX_default = {
         CAT_REFERENCE_INVALID: "La disciplina, la clase de env\xEDo, la marca, una propiedad o una foto no existen o est\xE1n retiradas.",
         MEDIA_UNSAFE_TYPE: "Ese tipo de imagen no se acepta. Usa una foto JPG, PNG o WebP.",
         MEDIA_SIZE_EXCEEDED: "La foto pesa m\xE1s de 2 MB. Elige un tama\xF1o menor.",
-        MEDIA_DIMENSIONS_INVALID: "Las dimensiones de la foto no son v\xE1lidas.",
+        MEDIA_DIMENSIONS_INVALID: "La foto debe ser cuadrada, de 300 a 2000 p\xEDxeles por lado.",
+        CAT_MEDIA_VARIANTS_REQUIRED: "Una foto nueva necesita sus versiones para la tienda. Vuelve a agregarla desde \xABAgregar foto\xBB.",
         MEDIA_SUPPLIER_URL_INVALID: "Ese enlace no es v\xE1lido. C\xF3pialo completo, empezando con https://.",
         MEDIA_SUPPLIER_HOST_FORBIDDEN: "De ese enlace no se pueden traer fotos. Usa el de la p\xE1gina del proveedor.",
         MEDIA_SUPPLIER_TOO_LARGE: "La foto de ese enlace pesa m\xE1s de 10 MB. Elige otra.",
@@ -113629,7 +113678,7 @@ async function listProducts(db, query) {
 }
 function findProductMedia(db, slug3) {
   return db.query(
-    "SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
+    "SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
     [slug3]
   );
 }
@@ -114107,8 +114156,11 @@ async function catalogProduct(deps, slug3, language) {
     ...product2,
     // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
     // an alt text in this language is named after the product, never left unlabeled.
+    // FC 117: a version the photo lacks is left out, so the site falls back to the photo itself.
     images: media.map((image) => ({
       path: `/v1/media/${image.sha256}`,
+      ...image.thumb_sha256 === null ? {} : { thumbPath: `/v1/media/${image.thumb_sha256}` },
+      ...image.zoom_sha256 === null ? {} : { zoomPath: `/v1/media/${image.zoom_sha256}` },
       alt: (english ? image.alt_text_en : image.alt_text_es) ?? product2.name
     })),
     exchangeRate: rate,
@@ -114206,6 +114258,10 @@ var REFUSALS = {
   CAT_NOT_FOUND: [404, "Not found"],
   CAT_VALIDATION_ERROR: [400, "Invalid catalog data"],
   CAT_REFERENCE_INVALID: [422, "Unknown or retired reference"],
+  CAT_MEDIA_VARIANTS_REQUIRED: [
+    422,
+    "A new photo needs its versions (page up to 800 px, thumbnail)"
+  ],
   INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
     409,
     "Stock changes through inventory movements"
@@ -114362,14 +114418,11 @@ function probeImage(bytes) {
 }
 
 // src/services/media.ts
-var MAX_MEDIA_BYTES = 2097152;
-var CANONICAL_WIDTHS = /* @__PURE__ */ new Set([1200, 600, 300]);
-var MAX_HEIGHT = 1200;
 function inspectMedia(bytes, declaredType) {
   const probe2 = probeImage(bytes);
   if (probe2?.type !== declaredType) return { code: "MEDIA_UNSAFE_TYPE" };
   if (bytes.length > MAX_MEDIA_BYTES) return { code: "MEDIA_SIZE_EXCEEDED" };
-  if (!CANONICAL_WIDTHS.has(probe2.width) || probe2.height < 1 || probe2.height > MAX_HEIGHT) {
+  if (probe2.width !== probe2.height || probe2.width < MEDIA_MIN_SIDE || probe2.width > MEDIA_MAX_SIDE) {
     return { code: "MEDIA_DIMENSIONS_INVALID" };
   }
   return {
@@ -129868,6 +129921,10 @@ async function lockedProduct(tx, id) {
 }
 var galleryOf = (images) => images.map((image) => ({
   sha256: image.media_sha256,
+  thumbSha256: image.thumb_sha256,
+  zoomSha256: image.zoom_sha256,
+  width: Number(image.width),
+  height: Number(image.height),
   altEs: image.alt_text_es,
   altEn: image.alt_text_en,
   sortOrder: Number(image.sort_order),
@@ -129883,7 +129940,7 @@ async function fullProduct(tx, row5) {
     [row5.id]
   );
   const images = await tx.query(
-    "SELECT media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id = ? AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC",
+    "SELECT m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
     [row5.id]
   );
   return productOf(
@@ -129906,7 +129963,7 @@ async function fullProducts(db, rows) {
       [ids]
     ),
     db.query(
-      "SELECT product_id, media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id IN (?) AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC",
+      "SELECT m.product_id, m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id IN (?) AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
       [ids]
     )
   ]);
@@ -130014,8 +130071,9 @@ async function createProduct(tx, input2, userId) {
   const disciplines = await chosenDisciplines(tx, input2, []);
   if (typeof disciplines === "string") return disciplines;
   const refs = await references(tx, input2);
-  if (refs === null || !await checkedBlobs(tx, input2.images))
-    return "CAT_REFERENCE_INVALID";
+  if (refs === null) return "CAT_REFERENCE_INVALID";
+  const photos = await checkedGallery(tx, null, input2.images);
+  if (photos !== null) return photos;
   await tx.query(
     "INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
@@ -130097,31 +130155,60 @@ async function updateProduct(tx, id, patch) {
   const after = await fullProduct(tx, await productRow(tx, id));
   return { before, after };
 }
-async function checkedBlobs(tx, images) {
-  const blobs = await Promise.all(
-    images.map(
-      (image) => tx.query(
-        "SELECT sha256 FROM media_blobs WHERE sha256 = ?",
-        [image.sha256]
+var digestsOf = (images) => [
+  ...new Set(
+    images.flatMap(
+      (image) => [image.sha256, image.thumbSha256, image.zoomSha256].filter(
+        (digest2) => digest2 !== null
       )
     )
+  )
+];
+async function checkedGallery(tx, productId, images) {
+  const blobs = await tx.query(
+    "SELECT sha256, width FROM media_blobs WHERE sha256 IN (?)",
+    [digestsOf(images)]
   );
-  return blobs.every((rows) => rows.length > 0);
+  const shown = productId === null ? [] : await tx.query(
+    "SELECT media_sha256 FROM product_media WHERE product_id = ? AND is_active = 1 AND thumb_sha256 IS NULL AND zoom_sha256 IS NULL",
+    [productId]
+  );
+  const sides = new Map(blobs.map((blob) => [blob.sha256, Number(blob.width)]));
+  const before = new Set(shown.map((row5) => row5.media_sha256));
+  const sideOf = (digest2) => digest2 === null ? null : sides.get(digest2) ?? Number.NaN;
+  const refusal2 = images.map(
+    (image) => judgeGalleryItemVariants({
+      stored: digestsOf([image]).every((digest2) => sides.has(digest2)),
+      isNew: !before.has(image.sha256),
+      mainSide: sides.get(image.sha256) ?? Number.NaN,
+      thumbSide: sideOf(image.thumbSha256),
+      zoomSide: sideOf(image.zoomSha256)
+    })
+  ).find((verdict) => verdict !== "GALLERY_VARIANTS_ACCEPTED");
+  return refusal2 ?? null;
 }
 async function placeImage(tx, productId, image, index) {
-  const values = [image.altEs, image.altEn, index, index === 0 ? 1 : 0];
+  const versionOf = (digest2) => digest2 === image.sha256 ? null : digest2;
+  const values = [
+    versionOf(image.thumbSha256),
+    versionOf(image.zoomSha256),
+    image.altEs,
+    image.altEn,
+    index,
+    index === 0 ? 1 : 0
+  ];
   const [existing] = await tx.query(
     "SELECT id FROM product_media WHERE product_id = ? AND media_sha256 = ? ORDER BY id ASC LIMIT 1",
     [productId, image.sha256]
   );
   if (existing) {
     await tx.query(
-      "UPDATE product_media SET alt_text_es = ?, alt_text_en = ?, sort_order = ?, is_primary = ?, is_active = 1 WHERE id = ?",
+      "UPDATE product_media SET thumb_sha256 = ?, zoom_sha256 = ?, alt_text_es = ?, alt_text_en = ?, sort_order = ?, is_primary = ?, is_active = 1 WHERE id = ?",
       [...values, existing.id]
     );
   } else {
     await tx.query(
-      "INSERT INTO product_media (alt_text_es, alt_text_en, sort_order, is_primary, product_id, media_sha256) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO product_media (thumb_sha256, zoom_sha256, alt_text_es, alt_text_en, sort_order, is_primary, product_id, media_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [...values, productId, image.sha256]
     );
   }
@@ -130129,7 +130216,8 @@ async function placeImage(tx, productId, image, index) {
 async function replaceGallery(tx, id, images) {
   const row5 = await lockedProduct(tx, id);
   if (!row5) return "CAT_NOT_FOUND";
-  if (!await checkedBlobs(tx, images)) return "CAT_REFERENCE_INVALID";
+  const photos = await checkedGallery(tx, id, images);
+  if (photos !== null) return photos;
   const before = await fullProduct(tx, row5);
   await tx.query(
     "UPDATE product_media SET is_active = 0, is_primary = 0 WHERE product_id = ?",
@@ -149779,7 +149867,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "4567ee00bdc42daffed844afe400fffa80ba3d4a" : void 0;
+var sha = true ? "8649f80cc4c68d0e92157857819c2b203032ff6e" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
