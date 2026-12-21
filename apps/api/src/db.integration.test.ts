@@ -1568,7 +1568,7 @@ describe('catalog backoffice on real SQL (FC 029 F1 and F2a)', () => {
     const userId = String(
       (await findUserByEmail(db, 'catalog@example.test'))?.id
     );
-    const image = png(600, 400);
+    const image = png(600, 600);
     const verdict = inspectMedia(image, 'image/png');
     if (verdict.code !== 'MEDIA_ACCEPTED') throw new Error(verdict.code);
     const request = {
@@ -1762,8 +1762,20 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
           slug: 'itest-arnes',
           facetValueIds: [nylon.after.id],
           images: [
-            { sha256: sha('a'), altEs: 'Frente', altEn: null },
-            { sha256: sha('b'), altEs: null, altEn: null },
+            {
+              thumbSha256: null,
+              zoomSha256: null,
+              sha256: sha('a'),
+              altEs: 'Frente',
+              altEn: null,
+            },
+            {
+              thumbSha256: null,
+              zoomSha256: null,
+              sha256: sha('b'),
+              altEs: null,
+              altEn: null,
+            },
           ],
         },
         actor
@@ -1792,8 +1804,20 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
             slug: 'itest-sinfoto',
             facetValueIds: [],
             images: [
-              { sha256: sha('a'), altEs: null, altEn: null },
-              { sha256: sha('e'), altEs: null, altEn: null },
+              {
+                thumbSha256: null,
+                zoomSha256: null,
+                sha256: sha('a'),
+                altEs: null,
+                altEn: null,
+              },
+              {
+                thumbSha256: null,
+                zoomSha256: null,
+                sha256: sha('e'),
+                altEs: null,
+                altEn: null,
+              },
             ],
           },
           actor
@@ -1830,7 +1854,15 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
             sku: 'ITEST-ARNES',
             slug: 'otro',
             facetValueIds: [],
-            images: [{ sha256: sha('a'), altEs: null, altEn: null }],
+            images: [
+              {
+                thumbSha256: null,
+                zoomSha256: null,
+                sha256: sha('a'),
+                altEs: null,
+                altEn: null,
+              },
+            ],
           },
           actor
         )
@@ -1880,7 +1912,15 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
           sku: 'ITEST-VARIAS',
           slug: 'itest-varias',
           facetValueIds: [],
-          images: [{ sha256: sha('a'), altEs: null, altEn: null }],
+          images: [
+            {
+              thumbSha256: null,
+              zoomSha256: null,
+              sha256: sha('a'),
+              altEs: null,
+              altEn: null,
+            },
+          ],
         },
         actor
       )
@@ -1969,6 +2009,8 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
           id,
           images.map((letter) => ({
             sha256: sha(letter),
+            thumbSha256: null,
+            zoomSha256: null,
             altEs: null,
             altEn: null,
           }))
@@ -1992,6 +2034,80 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     );
     expect([Number(rows.n), Number(rows.active)]).toEqual([2, 2]);
     await expect(gallery(['e'])).resolves.toBe('CAT_REFERENCE_INVALID');
+  });
+
+  it('keeps the versions of a photo, reads its largest side and refuses a new photo without them (FC 117 F1)', async () => {
+    const [{ id }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-LAST'"
+    );
+    const versions = [
+      [sha('7'), 800],
+      [sha('3'), 300],
+      [sha('2'), 2000],
+      [sha('4'), 1200],
+    ] as const;
+    for (const [hash, side] of versions) {
+      await db.query(
+        'INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES (?, ?, ?, ?, 4, ?)',
+        [hash, 'image/webp', side, side, Buffer.from('webp')]
+      );
+    }
+    const photo = (
+      main: string,
+      thumb: string | null,
+      zoom: string | null
+    ) => ({
+      sha256: sha(main),
+      thumbSha256: thumb && sha(thumb),
+      zoomSha256: zoom && sha(zoom),
+      altEs: null,
+      altEn: null,
+    });
+    const save = (...images: ReturnType<typeof photo>[]) =>
+      db.transaction((tx) => replaceGallery(tx, id, images));
+    // The page photo of 800 with its thumbnail and its zoom of 2000: the list reads 2000.
+    await expect(
+      save(photo('7', '3', '2'), photo('a', 'a', null))
+    ).resolves.toMatchObject({
+      after: {
+        gallery: [
+          {
+            sha256: sha('7'),
+            thumbSha256: sha('3'),
+            zoomSha256: sha('2'),
+            width: 2000,
+            height: 2000,
+          },
+          // A version equal to the photo itself is stored as none.
+          { sha256: sha('a'), thumbSha256: null, zoomSha256: null, width: 300 },
+        ],
+      },
+    });
+    // A new photo larger than the page, or a page photo without its thumbnail, is refused.
+    await expect(save(photo('4', '3', null))).resolves.toBe(
+      'CAT_MEDIA_VARIANTS_REQUIRED'
+    );
+    // Taking the versions away from a photo that has them is refused as well.
+    await expect(save(photo('7', null, null))).resolves.toBe(
+      'CAT_MEDIA_VARIANTS_REQUIRED'
+    );
+    // A thumbnail larger than 300 px, or a zoom smaller than the photo, is malformed.
+    await expect(save(photo('7', '7', '2'))).resolves.toBe(
+      'CAT_VALIDATION_ERROR'
+    );
+    await expect(save(photo('7', '3', 'a'))).resolves.toBe(
+      'CAT_VALIDATION_ERROR'
+    );
+    // Back to the gallery the next tests read; the versions go once no row names them.
+    await save(photo('a', null, null), photo('b', null, null));
+    await db.query(
+      'DELETE FROM product_media WHERE product_id = ? AND media_sha256 = ?',
+      [id, sha('7')]
+    );
+    await db.query(
+      'DELETE FROM media_blobs WHERE sha256 IN (?, ?, ?, ?)',
+      versions.map(([hash]) => hash)
+    );
   });
 });
 

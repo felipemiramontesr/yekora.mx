@@ -250,12 +250,11 @@ test('the catalog: a gallery saved, by product and photos (FC 100 F2 · catalog)
   await page.getByLabel('Elige una foto (JPG, PNG o WebP)').setInputFiles({
     name: 'foto.png',
     mimeType: 'image/png',
-    buffer: solidPng(40, 20),
+    buffer: solidPng(600, 400),
   });
   await expect(
-    page.getByText('Vista previa del recorte cuadrado')
+    page.getByRole('application', { name: 'Encuadre de la foto' })
   ).toBeVisible();
-  await page.getByLabel('Tamaño de la foto').selectOption('600');
   await page.getByRole('button', { name: 'Usar esta foto' }).click();
   await expect(page.locator('ol img')).toHaveCount(1);
   await page.getByLabel('Texto alternativo en español').fill('Tenis de frente');

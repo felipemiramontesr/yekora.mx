@@ -66,13 +66,16 @@ const model = {
     id: number;
     product_id: number;
     media_sha256: string;
+    thumb_sha256: string | null;
+    zoom_sha256: string | null;
     alt_text_es: string | null;
     alt_text_en: string | null;
     sort_order: number;
     is_primary: number;
     is_active: number;
   }[],
-  blobs: new Set<string>(),
+  /** media_blobs: digest → side of the square (FC 117). */
+  blobs: new Map<string, number>(),
   keys: new Map<string, Record<string, unknown>>(),
   audit: [] as unknown[][],
 };
@@ -110,6 +113,16 @@ const linkedTo = (ids: readonly unknown[]) =>
     .filter(([pid]) => ids.includes(pid))
     .sort((a, b) => a[2] - b[2] || a[1] - b[1])
     .map(([pid, cid]) => ({ product_id: pid, slug: slugOf(CATEGORIES, cid) }));
+
+/** The active gallery rows of some products as the service reads them, with the side of each. */
+const galleryOf = (picked: (m: (typeof model.media)[number]) => boolean) =>
+  model.media
+    .filter((m) => picked(m) && m.is_active === 1)
+    .sort((a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order)
+    .map((m) => {
+      const side = model.blobs.get(m.zoom_sha256 ?? m.media_sha256) ?? 0;
+      return { ...m, width: side, height: side };
+    });
 
 type Handler = (p: readonly unknown[]) => unknown[];
 const HANDLERS: [string, Handler][] = [
@@ -314,15 +327,7 @@ const HANDLERS: [string, Handler][] = [
         .filter(([pid]) => pid === p[0])
         .map(([, vid]) => ({ value_id: vid })),
   ],
-  [
-    'SELECT media_sha256',
-    (p) =>
-      model.media
-        .filter((m) => m.product_id === p[0] && m.is_active === 1)
-        .sort(
-          (a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order
-        ),
-  ],
+  ['SELECT m.media_sha256', (p) => galleryOf((m) => m.product_id === p[0])],
   [
     // The facets and the gallery of a whole page, in one statement each (FC 084 T2.6).
     'SELECT product_id, value_id FROM product_facet_links',
@@ -332,19 +337,27 @@ const HANDLERS: [string, Handler][] = [
         .map(([pid, vid]) => ({ product_id: pid, value_id: vid })),
   ],
   [
-    'SELECT product_id, media_sha256',
-    (p) =>
-      model.media
-        .filter(
-          (m) => (p[0] as number[]).includes(m.product_id) && m.is_active === 1
-        )
-        .sort(
-          (a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order
-        ),
+    'SELECT m.product_id',
+    (p) => galleryOf((m) => (p[0] as number[]).includes(m.product_id)),
   ],
   [
-    'SELECT sha256 FROM media_blobs',
-    (p) => (model.blobs.has(p[0] as string) ? [{ sha256: p[0] }] : []),
+    'SELECT sha256, width FROM media_blobs',
+    (p) =>
+      (p[0] as string[])
+        .filter((digest) => model.blobs.has(digest))
+        .map((digest) => ({ sha256: digest, width: model.blobs.get(digest) })),
+  ],
+  [
+    // The photos a product shows without versions, saved before FC 117.
+    'SELECT media_sha256 FROM product_media',
+    (p) =>
+      model.media.filter(
+        (m) =>
+          m.product_id === p[0] &&
+          m.is_active === 1 &&
+          m.thumb_sha256 === null &&
+          m.zoom_sha256 === null
+      ),
   ],
   [
     'UPDATE product_media SET is_active = 0',
@@ -363,14 +376,16 @@ const HANDLERS: [string, Handler][] = [
         .map((m) => ({ id: m.id })),
   ],
   [
-    'UPDATE product_media SET alt_text_es',
+    'UPDATE product_media SET thumb_sha256',
     (p) => {
-      const m = model.media.find((row) => row.id === p[4]);
+      const m = model.media.find((row) => row.id === p[6]);
       Object.assign(m ?? {}, {
-        alt_text_es: p[0],
-        alt_text_en: p[1],
-        sort_order: p[2],
-        is_primary: p[3],
+        thumb_sha256: p[0],
+        zoom_sha256: p[1],
+        alt_text_es: p[2],
+        alt_text_en: p[3],
+        sort_order: p[4],
+        is_primary: p[5],
         is_active: 1,
       });
       return [];
@@ -381,12 +396,14 @@ const HANDLERS: [string, Handler][] = [
     (p) => {
       model.media.push({
         id: model.media.length + 1,
-        alt_text_es: p[0] as string | null,
-        alt_text_en: p[1] as string | null,
-        sort_order: p[2] as number,
-        is_primary: p[3] as number,
-        product_id: p[4] as number,
-        media_sha256: p[5] as string,
+        thumb_sha256: p[0] as string | null,
+        zoom_sha256: p[1] as string | null,
+        alt_text_es: p[2] as string | null,
+        alt_text_en: p[3] as string | null,
+        sort_order: p[4] as number,
+        is_primary: p[5] as number,
+        product_id: p[6] as number,
+        media_sha256: p[7] as string,
         is_active: 1,
       });
       return [];
@@ -441,7 +458,11 @@ beforeEach(() => {
   model.links = [];
   model.categories = [];
   model.media.length = 0;
-  model.blobs = new Set([sha('a'), sha('b'), sha('c')]);
+  model.blobs = new Map([
+    [sha('a'), 300],
+    [sha('b'), 300],
+    [sha('c'), 300],
+  ]);
   model.keys.clear();
   model.audit.length = 0;
 });
@@ -706,6 +727,10 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     expect(first.json().gallery).toEqual([
       {
         sha256: sha('a'),
+        thumbSha256: null,
+        zoomSha256: null,
+        width: 300,
+        height: 300,
         altEs: 'Frente',
         altEn: null,
         sortOrder: 0,
@@ -713,6 +738,10 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       },
       {
         sha256: sha('b'),
+        thumbSha256: null,
+        zoomSha256: null,
+        width: 300,
+        height: 300,
         altEs: null,
         altEn: null,
         sortOrder: 1,
@@ -744,6 +773,106 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       images: [{ sha256: sha('a') }, { sha256: sha('a') }],
     });
     expect(twice.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+  });
+
+  describe('FC 117 T1.4: every new photo comes with its versions', () => {
+    const big = sha('1');
+    const thumb = sha('2');
+    const zoom = sha('3');
+    beforeEach(() => {
+      model.blobs.set(big, 800);
+      model.blobs.set(thumb, 300);
+      model.blobs.set(zoom, 2000);
+      model.blobs.set(sha('4'), 1200);
+    });
+
+    it('keeps the versions of a photo and answers its largest side', async () => {
+      await create();
+      const res = await write('PATCH', '/v1/admin/catalog/products/1/media', {
+        images: [
+          { sha256: big, thumbSha256: thumb, zoomSha256: zoom },
+          { sha256: sha('b'), thumbSha256: sha('b'), zoomSha256: sha('b') },
+        ],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().gallery).toMatchObject([
+        { sha256: big, thumbSha256: thumb, zoomSha256: zoom, width: 2000 },
+        // A version equal to the photo itself is no other version.
+        { sha256: sha('b'), thumbSha256: null, zoomSha256: null, width: 300 },
+      ]);
+    });
+
+    it.each([
+      [
+        'a page photo without its thumbnail',
+        { sha256: big },
+        422,
+        'CAT_MEDIA_VARIANTS_REQUIRED',
+      ],
+      [
+        'a photo larger than the page',
+        { sha256: sha('4'), thumbSha256: thumb },
+        422,
+        'CAT_MEDIA_VARIANTS_REQUIRED',
+      ],
+      [
+        'a thumbnail larger than 300 px',
+        { sha256: big, thumbSha256: big },
+        400,
+        'CAT_VALIDATION_ERROR',
+      ],
+      [
+        'a zoom smaller than the photo',
+        { sha256: big, thumbSha256: thumb, zoomSha256: thumb },
+        400,
+        'CAT_VALIDATION_ERROR',
+      ],
+      [
+        'a version never uploaded',
+        { sha256: big, thumbSha256: sha('f') },
+        422,
+        'CAT_REFERENCE_INVALID',
+      ],
+    ])('refuses %s (%i %s)', async (_case, image, status, detail) => {
+      await create();
+      const res = await write('PATCH', '/v1/admin/catalog/products/1/media', {
+        images: [image],
+      });
+      expect(res.statusCode).toBe(status);
+      expect(res.json()).toMatchObject({ detail });
+    });
+
+    it('refuses a new product whose photo lacks its versions, and creates nothing', async () => {
+      const res = await create({ images: [{ sha256: big }] });
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({
+        detail: 'CAT_MEDIA_VARIANTS_REQUIRED',
+      });
+    });
+
+    it('lets a photo saved before FC 117 stay as it is when the gallery is reordered', async () => {
+      await create();
+      model.media.push({
+        id: 99,
+        product_id: 1,
+        media_sha256: sha('4'),
+        thumb_sha256: null,
+        zoom_sha256: null,
+        alt_text_es: null,
+        alt_text_en: null,
+        sort_order: 1,
+        is_primary: 0,
+        is_active: 1,
+      });
+      const res = await write('PATCH', '/v1/admin/catalog/products/1/media', {
+        images: [{ sha256: sha('4') }, { sha256: sha('a') }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().gallery[0]).toMatchObject({
+        sha256: sha('4'),
+        width: 1200,
+      });
+    });
   });
 
   it.each([

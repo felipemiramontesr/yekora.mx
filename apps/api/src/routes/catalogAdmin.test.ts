@@ -338,7 +338,7 @@ describe("a photo from a supplier's link (FC 115)", () => {
   });
 
   it('T2.2: answers the bytes of a photo with strict headers, and stores none', async () => {
-    const bytes = png(600, 400);
+    const bytes = png(600, 600);
     supplierMedia.fetchSupplierImage.mockResolvedValue({
       ok: true,
       data: { type: 'image/png', bytes },
@@ -441,7 +441,7 @@ describe("a photo from a supplier's link (FC 115)", () => {
 
 describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
   it('T2.2a, T2.3a, T2.4: stores an accepted image once, with its audit entry, and answers 201', async () => {
-    const image = png(600, 400);
+    const image = png(600, 600);
     const res = await upload(image);
     expect(res.statusCode).toBe(201);
     expect(res.headers['idempotency-status']).toBe('IDEMP_FIRST_EXECUTION');
@@ -451,7 +451,7 @@ describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
       created: true,
       mimeType: 'image/png',
       width: 600,
-      height: 400,
+      height: 600,
       sizeBytes: image.length,
     });
     expect(tables.blobs.get(body.sha256)?.[5]).toEqual(image);
@@ -485,7 +485,7 @@ describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
   });
 
   it('T2.2a: keeps one blob when the same bytes come under a new key', async () => {
-    const image = png(1200, 800);
+    const image = png(1200, 1200);
     await upload(image, { key: 'k-1' });
     const res = await upload(image, { key: 'k-2' });
     expect(res.json()).toMatchObject({ created: false });
@@ -519,7 +519,7 @@ describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
     ],
     [
       'a PNG declared as WebP',
-      png(600, 400),
+      png(600, 600),
       'image/webp',
       415,
       'MEDIA_UNSAFE_TYPE',
@@ -553,8 +553,15 @@ describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
       'MEDIA_UNSAFE_TYPE',
     ],
     [
-      'a width outside 1200, 600, 300',
+      'a photo that is not a square (FC 117 T1.1)',
       png(800, 600),
+      'image/png',
+      422,
+      'MEDIA_DIMENSIONS_INVALID',
+    ],
+    [
+      'a square over 2000 px (FC 117 T1.1)',
+      png(2001, 2001),
       'image/png',
       422,
       'MEDIA_DIMENSIONS_INVALID',
@@ -578,14 +585,14 @@ describe('POST /v1/admin/catalog/media (FC 029 F2a)', () => {
   });
 
   it('T1.1 P: refuses staff without catalog:write with 403 CAT_FORBIDDEN', async () => {
-    const res = await upload(png(600, 400), { who: 'o' });
+    const res = await upload(png(600, 600), { who: 'o' });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ detail: 'CAT_FORBIDDEN' });
     expect(tables.blobs.size).toBe(0);
   });
 
   it('refuses without a session with 401', async () => {
-    const res = await upload(png(600, 400), { who: 'x' });
+    const res = await upload(png(600, 600), { who: 'x' });
     expect(res.statusCode).toBe(401);
   });
 });

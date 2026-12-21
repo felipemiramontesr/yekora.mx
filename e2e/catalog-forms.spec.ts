@@ -104,7 +104,9 @@ test('a photo is brought from a product page or a direct link, cropped and added
   const panel = await openPhotoPanel(page);
   const link = panel.getByLabel('Traer desde un enlace');
   const bring = panel.getByRole('button', { name: 'Traer foto' });
-  const preview = panel.getByText('Vista previa del recorte cuadrado');
+  const preview = panel.getByRole('application', {
+    name: 'Encuadre de la foto',
+  });
   await link.fill('https://prohibido.example.com/a.png');
   await bring.click();
   await expect(
@@ -128,6 +130,21 @@ test('a photo is brought from a product page or a direct link, cropped and added
   await expect(preview).toBeVisible();
   await panel.getByRole('button', { name: 'Usar esta foto' }).click();
   await expect(page.locator('ol img')).toHaveCount(1);
+  // FC 117: a second photo, made primary at once, goes first.
+  await page.getByRole('button', { name: 'Agregar foto' }).click();
+  await panel
+    .getByLabel('Traer desde un enlace')
+    .fill('https://fotos.example.com/b.png');
+  await panel.getByRole('button', { name: 'Traer foto' }).click();
+  await expect(preview).toBeVisible();
+  await panel.getByRole('button', { name: 'Usar esta foto' }).click();
+  await expect(page.locator('ol img')).toHaveCount(2);
+  const second = await page.locator('ol img').nth(1).getAttribute('src');
+  await page.getByRole('button', { name: 'Hacer principal' }).click();
+  await expect(page.locator('ol img').first()).toHaveAttribute(
+    'src',
+    second as string
+  );
 });
 
 /**

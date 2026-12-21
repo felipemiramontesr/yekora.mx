@@ -1,6 +1,14 @@
 'use client';
 
-import { Image, Link2, Upload, X } from 'lucide-react';
+import {
+  Crosshair,
+  Image,
+  Link2,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react';
 import {
   fetchSupplierMedia,
@@ -8,13 +16,26 @@ import {
   uploadMedia,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
+import { MEDIA_THUMB_SIDE } from '@/lib/catalog/adminTypes';
 import {
-  canvasBlob,
   type Crop,
+  cropSourceSide,
+  type CropVariantPlan,
+  cropVariantPlan,
   drawSquare,
+  judgeCropOutput,
   openImage,
-  OUTPUT_WIDTHS,
+  renderSquare,
+  renderZoom,
+  WHOLE_CROP,
+  zoomCrop,
+  zoomSteps,
 } from '@/lib/catalog/imageCrop';
+import {
+  centerOnTap,
+  useCropGestures,
+  ZOOM_STEP,
+} from '../../catalog/useCropGestures';
 import { Field } from '../../ui/Field';
 import {
   type CatalogTexts,
@@ -23,11 +44,8 @@ import {
 } from './catalogTexts';
 import { Button } from '../../ui/Button';
 
-/** Side of the live preview, in pixels. */
-const PREVIEW_SIDE = 240;
-
-/** The whole photo, centred, with no zoom. */
-const WHOLE: Crop = { zoom: 1, x: 0.5, y: 0.5 };
+/** Side of the frame, in pixels: the canvas never grows past it (T2.3). */
+const PREVIEW_SIDE = 320;
 
 /** Pause before asking again for a thumbnail the API had no room for. */
 const RETRY_MS = 400;
@@ -225,15 +243,79 @@ function PhotoFromLink({
   );
 }
 
+/** A photo as the crop panel hands it over: its digests and the side of its largest version. */
+export interface UploadedPhoto {
+  sha256: string;
+  thumbSha256: string | null;
+  zoomSha256: string | null;
+  /** Side of the largest version: the zoom, else the page photo (T2.2). */
+  width: number;
+}
+
+/** The versions of a frame, encoded: the page photo, and the thumbnail and zoom when the plan has them. */
+interface Rendered {
+  display: Blob | null;
+  thumb: Blob | null;
+  zoom: { blob: Blob; side: number } | null;
+}
+
+/** Draws every version a plan asks for, from the same frame (FC 117 B1). */
+async function renderPlan(
+  image: ImageBitmap,
+  crop: Crop,
+  plan: CropVariantPlan
+): Promise<Rendered> {
+  const [display, thumb, zoom] = await Promise.all([
+    renderSquare(image, crop, plan.displaySide),
+    plan.thumbSide === null ? null : renderSquare(image, crop, plan.thumbSide),
+    plan.zoomSide === null
+      ? null
+      : renderZoom(image, crop, zoomSteps(plan.zoomSide, plan.displaySide)),
+  ]);
+  return { display, thumb, zoom };
+}
+
 /**
- * The modal that crops and uploads one photo (FC 029 F3, T1.2 D): the administrator chooses a
- * file, or brings a photo from a link (FC 115), picks a square with a zoom and a position, sees it in a preview, picks one of the three
- * widths and uploads it. The Canvas does the resize in the browser; the API checks the type, the
- * size and the width again. Sliders and a select, not dragging, so the keyboard reaches
- * everything.
+ * Uploads the versions of a frame, all at once. A version equal to the page photo is not drawn
+ * (the plan leaves it out), so a small photo makes one or two uploads, a large one three.
+ *
+ * @returns The photo, or the reason of the first upload refused; null when one could not be drawn.
+ */
+async function uploadPlan(rendered: Rendered, plan: CropVariantPlan) {
+  const { display, thumb, zoom } = rendered;
+  if (display === null || (plan.thumbSide !== null && thumb === null))
+    return null;
+  const [main, small, large] = await Promise.all([
+    uploadMedia(display),
+    thumb === null ? null : uploadMedia(thumb),
+    zoom === null ? null : uploadMedia(zoom.blob),
+  ]);
+  const refused = [main, small, large].find(
+    (result) => result !== null && !result.ok
+  );
+  if (refused && !refused.ok)
+    return { ok: false as const, reason: refused.reason };
+  const digest = (result: typeof main | null) =>
+    result?.ok ? result.data.sha256 : null;
+  const photo: UploadedPhoto = {
+    sha256: digest(main) as string,
+    thumbSha256: digest(small),
+    zoomSha256: digest(large),
+    width: zoom?.side ?? plan.displaySide,
+  };
+  return { ok: true as const, photo };
+}
+
+/**
+ * The modal that frames and uploads one photo (FC 029 F3; FC 117): the administrator chooses a
+ * file, or brings a photo from a link (FC 115), and frames a square by dragging it, pinching it,
+ * with the wheel, a tap that centres, the keyboard or the buttons «Acercar», «Alejar» and
+ * «Centrar» (WCAG 2.2 AA). From that one frame the Canvas draws the thumbnail, the page photo and
+ * the zoom of the viewer, never larger than the frame (T1.2), and uploads them; the API checks
+ * each again. A frame under 300 px cannot be used; one under 1200 px can, with a notice.
  *
  * @param texts - `account.catalog` texts.
- * @param onUploaded - Called with the digest the API stored the photo under.
+ * @param onUploaded - Called with the digests the API stored the versions under.
  * @param onCancel - Called to close the panel without a photo.
  */
 export function PhotoCropper({
@@ -242,18 +324,23 @@ export function PhotoCropper({
   onCancel,
 }: Readonly<{
   texts: CatalogTexts;
-  onUploaded: (sha256: string) => void;
+  onUploaded: (photo: UploadedPhoto) => void;
   onCancel: () => void;
 }>) {
   const t = texts.media;
   const base = useId();
   const [image, setImage] = useState<ImageBitmap | null>(null);
-  const [crop, setCrop] = useState<Crop>(WHOLE);
-  const [width, setWidth] = useState<(typeof OUTPUT_WIDTHS)[number]>(1200);
+  const [crop, setCrop] = useState<Crop>(WHOLE_CROP);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preview = useRef<HTMLCanvasElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  useCropGestures({
+    view: preview,
+    photo: image,
+    setCrop,
+    onTap: centerOnTap(setCrop),
+  });
 
   // A native modal: the browser traps the focus inside, dims and blocks the page behind it, and
   // closes it with Escape (the `cancel` event below).
@@ -275,46 +362,34 @@ export function PhotoCropper({
   async function show(file: Blob) {
     const opened = await openImage(file);
     setError(opened ? null : t.invalid);
-    setCrop(WHOLE);
+    setCrop(WHOLE_CROP);
     setImage(opened);
   }
 
-  async function upload(photo: ImageBitmap) {
+  async function upload(photo: ImageBitmap, plan: CropVariantPlan) {
     setBusy(true);
     setError(null);
-    const canvas = document.createElement('canvas');
-    const drawn = drawSquare(canvas, photo, crop, width);
-    const blob = drawn ? await canvasBlob(canvas) : null;
-    const result = blob ? await uploadMedia(blob) : null;
+    const result = await uploadPlan(await renderPlan(photo, crop, plan), plan);
     setBusy(false);
-    if (result?.ok) onUploaded(result.data.sha256);
+    if (result?.ok) onUploaded(result.photo);
     else
       setError(result ? catalogFailureText(texts, result.reason) : t.prepare);
   }
 
-  /** One slider of the crop. */
-  const slider = (
-    label: string,
-    field: keyof Crop,
-    min: number,
-    max: number,
-    step: number
-  ) => (
-    <label className="flex flex-col gap-1">
-      {label}
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={crop[field]}
-        onChange={(event) =>
-          setCrop({ ...crop, [field]: Number(event.target.value) })
-        }
-      />
-    </label>
-  );
-
+  const plan = image ? cropVariantPlan(image, crop) : null;
+  // T1.2 M on the smallest version: a frame under 300 px gives no version at all.
+  const belowMin =
+    image !== null &&
+    judgeCropOutput({
+      photoWidth: image.width,
+      photoHeight: image.height,
+      zoom: crop.zoom,
+      profileMax: MEDIA_THUMB_SIDE,
+      outputSide: MEDIA_THUMB_SIDE,
+    }) === 'CROP_BELOW_MIN_SIDE';
+  const side = image ? String(Math.floor(cropSourceSide(image, crop))) : '';
+  const zoomBy = (factor: number) => () =>
+    image && setCrop((current) => zoomCrop(current, factor, image));
   return (
     <dialog
       ref={dialog}
@@ -342,46 +417,64 @@ export function PhotoCropper({
       {error && <output className="block text-red-800">{error}</output>}
       {image && (
         <>
-          <figure className="flex flex-col gap-1">
+          <figure className="flex flex-col gap-2">
             <canvas
               ref={preview}
               width={PREVIEW_SIDE}
               height={PREVIEW_SIDE}
-              className="size-60 rounded-md border border-petroleo/30"
+              role="application"
+              aria-label={t.frame}
+              aria-describedby={`${base}-help`}
+              className="aspect-square w-full max-w-80 cursor-grab touch-none rounded-md border border-petroleo/30 active:cursor-grabbing"
             />
-            <figcaption className="text-sm">{t.preview}</figcaption>
+            <figcaption id={`${base}-help`} className="text-sm">
+              {t.cropHelp}
+            </figcaption>
           </figure>
-          {slider(t.zoom, 'zoom', 1, 4, 0.05)}
-          {slider(t.horizontal, 'x', 0, 1, 0.01)}
-          {slider(t.vertical, 'y', 0, 1, 0.01)}
-          <Field
-            id={`${base}-size`}
-            label={t.size}
-            {...t.fields.size}
-            exampleLabel={texts.exampleLabel}
-          >
-            {(control) => (
-              <select
-                {...control}
-                value={width}
-                onChange={(event) =>
-                  setWidth(Number(event.target.value) as typeof width)
-                }
-                className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
-              >
-                {OUTPUT_WIDTHS.map((option) => (
-                  <option key={option} value={option}>
-                    {t.sizes[String(option) as keyof typeof t.sizes]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              icon={ZoomIn}
+              type="button"
+              size="sm"
+              onClick={zoomBy(ZOOM_STEP)}
+              variant="secondary"
+            >
+              {t.zoomIn}
+            </Button>
+            <Button
+              icon={ZoomOut}
+              type="button"
+              size="sm"
+              onClick={zoomBy(1 / ZOOM_STEP)}
+              variant="secondary"
+            >
+              {t.zoomOut}
+            </Button>
+            <Button
+              icon={Crosshair}
+              type="button"
+              size="sm"
+              onClick={() =>
+                setCrop((current) => ({ ...current, x: 0.5, y: 0.5 }))
+              }
+              variant="secondary"
+            >
+              {t.center}
+            </Button>
+          </div>
+          {belowMin && (
+            <output className="block text-red-800">
+              {fill(t.tooSmall, { side })}
+            </output>
+          )}
+          {plan?.lowResolution && (
+            <output className="block">{fill(t.lowResolution, { side })}</output>
+          )}
           <Button
             icon={Upload}
             type="button"
-            disabled={busy}
-            onClick={() => void upload(image)}
+            disabled={busy || plan === null}
+            onClick={() => plan && void upload(image, plan)}
             variant="primary"
             className="self-start"
           >

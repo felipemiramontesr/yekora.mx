@@ -40,6 +40,22 @@ describe('buildThumbIndex', () => {
       'B-2': { path: null, discipline: 'campismo', slug: 'b-2' },
     });
   });
+
+  it('points at the 300 px version of the first photo when it has one (FC 117)', () => {
+    const snapshot = {
+      exchangeRate: null,
+      products: {
+        'es-MX': [
+          {
+            ...product('A-1', []),
+            images: [{ path: PHOTO, thumbPath: SECOND, alt: '' }],
+          },
+        ],
+        en: [],
+      },
+    } as unknown as CatalogSnapshot;
+    expect(buildThumbIndex(snapshot)['A-1'].path).toBe(SECOND);
+  });
 });
 
 describe('thumbOf (FC 105 F3)', () => {

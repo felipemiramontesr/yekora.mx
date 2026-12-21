@@ -2683,7 +2683,7 @@ export async function mockCatalogApi(
           status: 200,
           contentType: 'image/png',
           headers: CORS,
-          body: solidPng(40, 20),
+          body: solidPng(900, 600),
         });
       if (path.endsWith('/catalog/media')) {
         const type = String(request.headers()['content-type']);

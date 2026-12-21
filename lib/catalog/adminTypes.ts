@@ -24,6 +24,24 @@ export type SafeImageType = (typeof SAFE_IMAGE_TYPES)[number];
 
 /* ---------- images ---------- */
 
+/** Smallest side of any version of a photo (FC 117 T1.1 D, T1.2 M). */
+export const MEDIA_MIN_SIDE = 300;
+
+/** Side of the thumbnail of cards, `thumbs.json` and the strip of the gallery (FC 117 B1). */
+export const MEDIA_THUMB_SIDE = 300;
+
+/** Largest side of the photo of the product page (FC 117 B1, T1.4 V). */
+export const MEDIA_DISPLAY_SIDE = 800;
+
+/** Side under which a photo is called small, though accepted (FC 117 T2.2). */
+export const MEDIA_RECOMMENDED_SIDE = 1200;
+
+/** Largest side of any version: the one of the viewer (FC 117 T1.1 D, T1.2 N). */
+export const MEDIA_MAX_SIDE = 2000;
+
+/** Largest upload: 2 MB (CHECK `ck_media_blobs_size`). */
+export const MAX_MEDIA_BYTES = 2_097_152;
+
 /** Answer of an accepted upload: the digest the image is served under and what was probed. */
 export const mediaUploadedSchema = z.object({
   code: z.literal('MEDIA_ACCEPTED'),
@@ -234,6 +252,9 @@ const fields = {
 
 const altText = z.string().trim().max(255).nullable().default(null);
 
+/** The digest of another version of a photo, or null when it has none (FC 117 B1). */
+const versionDigest = z.string().regex(SHA256_HEX).nullable().default(null);
+
 /** Most photos a product's gallery holds (FC 049). */
 export const MAX_GALLERY_PHOTOS = 5;
 
@@ -245,6 +266,10 @@ const galleryImages = z
   .array(
     z.strictObject({
       sha256: z.string().regex(SHA256_HEX),
+      /** The 300 px thumbnail (FC 117); null for a photo saved before it, or as small. */
+      thumbSha256: versionDigest,
+      /** The version of the viewer, up to 2000 px; null when the crop gave no more than `sha256`. */
+      zoomSha256: versionDigest,
       altEs: altText,
       altEn: altText,
     })
@@ -328,6 +353,12 @@ export const adminProductSchema = z.object({
   gallery: z.array(
     z.object({
       sha256: z.string().regex(SHA256_HEX),
+      /** FC 117: the other versions; an API from before them sends neither. */
+      thumbSha256: z.string().regex(SHA256_HEX).nullable().optional(),
+      zoomSha256: z.string().regex(SHA256_HEX).nullable().optional(),
+      /** The largest version's side, for the notice of a small photo (FC 117 T2.2). */
+      width: z.number().int().positive().optional(),
+      height: z.number().int().positive().optional(),
       altEs: z.string().nullable(),
       altEn: z.string().nullable(),
       sortOrder: z.number().int(),
@@ -335,6 +366,61 @@ export const adminProductSchema = z.object({
     })
   ),
 });
+
+/** What T1.4 reads of one photo of a gallery being saved, its versions measured in `media_blobs`. */
+interface GalleryItemFacts {
+  /** E: every digest it names is a stored blob. */
+  stored: boolean;
+  /**
+   * Whether it is new to the gallery: not active in it before, or active with versions (so none
+   * may be taken away). A photo from before FC 117, active and sent again without versions, is not.
+   */
+  isNew: boolean;
+  /** Side of the photo of the page (`sha256`). */
+  mainSide: number;
+  /** Side of the thumbnail, or null without one. */
+  thumbSide: number | null;
+  /** Side of the version of the viewer, or null without one. */
+  zoomSide: number | null;
+}
+
+/** Outcome of T1.4, in the order of its table. */
+type GalleryVariantsVerdict =
+  | 'GALLERY_VARIANTS_ACCEPTED'
+  | 'CAT_REFERENCE_INVALID'
+  | 'CAT_MEDIA_VARIANTS_REQUIRED'
+  | 'CAT_VALIDATION_ERROR';
+
+/**
+ * FC 117 T1.4 · GalleryVariantsGate(E, V, O): GalleryVariantsAccepted ⟺ E ∧ V ∧ O, read in that
+ * order. E, every digest is stored (`CAT_REFERENCE_INVALID`); V, a new photo is at most
+ * {@link MEDIA_DISPLAY_SIDE} and has its thumbnail when larger than {@link MEDIA_THUMB_SIDE}
+ * (`CAT_MEDIA_VARIANTS_REQUIRED`), so the store never serves a large file where a small one is
+ * shown; O, a thumbnail is at most {@link MEDIA_THUMB_SIDE} and no larger than the photo, and the
+ * version of the viewer is no smaller than the photo and at most {@link MEDIA_MAX_SIDE}
+ * (`CAT_VALIDATION_ERROR`).
+ *
+ * @param facts - E, and what V and O read.
+ * @returns The verdict of the photo.
+ */
+export function judgeGalleryItemVariants(
+  facts: GalleryItemFacts
+): GalleryVariantsVerdict {
+  const { stored, isNew, mainSide, thumbSide, zoomSide } = facts;
+  if (!stored) return 'CAT_REFERENCE_INVALID';
+  const withVersions =
+    mainSide <= MEDIA_DISPLAY_SIDE &&
+    (mainSide <= MEDIA_THUMB_SIDE || thumbSide !== null);
+  if (isNew && !withVersions) return 'CAT_MEDIA_VARIANTS_REQUIRED';
+  const thumbFits =
+    thumbSide === null ||
+    (thumbSide <= MEDIA_THUMB_SIDE && thumbSide <= mainSide);
+  const zoomFits =
+    zoomSide === null || (zoomSide >= mainSide && zoomSide <= MEDIA_MAX_SIDE);
+  return thumbFits && zoomFits
+    ? 'GALLERY_VARIANTS_ACCEPTED'
+    : 'CAT_VALIDATION_ERROR';
+}
 
 /** One page of the product list, by Spanish name, continued by cursor (FC 084). */
 export const adminProductPageSchema = cursorPage(adminProductSchema);

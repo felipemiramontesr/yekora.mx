@@ -608,7 +608,19 @@
       "returnable": "Acepta devolución dentro de 60 días naturales desde la entrega.",
       "finalSale": "Venta final: no admite cambio ni devolución voluntaria (tu garantía por defecto de fábrica se conserva).",
       "sku": "SKU",
-      "brand": "Marca"
+      "brand": "Marca",
+      "gallery": {
+        "previous": "Foto anterior",
+        "next": "Foto siguiente",
+        "counter": "{current} / {total}",
+        "show": "Ver la foto {number}",
+        "open": "Ampliar la foto",
+        "viewer": "Fotos de {name}",
+        "close": "Cerrar",
+        "zoomIn": "Acercar",
+        "zoomOut": "Alejar",
+        "reset": "Restablecer"
+      }
     },
     "price": {
       "vatIncluded": "IVA incluido",
@@ -1533,16 +1545,16 @@
         "choose": "Elige una foto (JPG, PNG o WebP)",
         "invalid": "No se pudo leer esa imagen. Usa una foto JPG, PNG o WebP.",
         "prepare": "No se pudo preparar la foto. Prueba con otra.",
-        "zoom": "Acercamiento",
-        "horizontal": "Posición horizontal",
-        "vertical": "Posición vertical",
-        "size": "Tamaño de la foto",
-        "sizes": {
-          "300": "Miniatura (300 px)",
-          "600": "Catálogo (600 px)",
-          "1200": "Grande (1200 px)"
-        },
-        "preview": "Vista previa del recorte cuadrado",
+        "zoomIn": "Acercar",
+        "zoomOut": "Alejar",
+        "center": "Centrar",
+        "frame": "Encuadre de la foto",
+        "cropHelp": "Arrastra la foto para encuadrarla y pellizca o usa la rueda para acercarla; un toque centra ese punto. Con el teclado: flechas para mover, + y − para acercar o alejar, 0 para volver a la foto entera. Sin acercar, la foto solo se mueve a lo largo.",
+        "tooSmall": "Este recorte mide {side} px por lado y el mínimo es 300. Aleja la foto o elige una más grande.",
+        "lowResolution": "Este recorte mide {side} px por lado: se verá bien en la ficha, pero el visor no podrá ampliarla. Lo ideal son 1200 px o más.",
+        "photoLowResolution": "Esta foto mide {side} px por lado; lo ideal son 1200 px o más.",
+        "makePrimary": "Hacer principal",
+        "drag": "Arrastrar la foto {number} para cambiar su lugar",
         "upload": "Usar esta foto",
         "uploading": "Subiendo…",
         "cancel": "Cancelar",
@@ -1568,12 +1580,8 @@
             "example": "Blue backpack, front view"
           },
           "choose": {
-            "description": "Una imagen de tu equipo; en el paso siguiente la recortas en cuadrado.",
+            "description": "Una imagen de tu equipo; en el paso siguiente la encuadras en cuadrado y la tienda guarda sus tres tamaños.",
             "example": "mochila.jpg"
-          },
-          "size": {
-            "description": "Más grande se ve más nítida, pero pesa más. Para el catálogo basta con 600 px.",
-            "example": "Catálogo (600 px)"
           }
         },
         "savingNotice": "Guardando la galería de {sku}…"
@@ -1615,7 +1623,8 @@
         "CAT_REFERENCE_INVALID": "La disciplina, la clase de envío, la marca, una propiedad o una foto no existen o están retiradas.",
         "MEDIA_UNSAFE_TYPE": "Ese tipo de imagen no se acepta. Usa una foto JPG, PNG o WebP.",
         "MEDIA_SIZE_EXCEEDED": "La foto pesa más de 2 MB. Elige un tamaño menor.",
-        "MEDIA_DIMENSIONS_INVALID": "Las dimensiones de la foto no son válidas.",
+        "MEDIA_DIMENSIONS_INVALID": "La foto debe ser cuadrada, de 300 a 2000 píxeles por lado.",
+        "CAT_MEDIA_VARIANTS_REQUIRED": "Una foto nueva necesita sus versiones para la tienda. Vuelve a agregarla desde «Agregar foto».",
         "MEDIA_SUPPLIER_URL_INVALID": "Ese enlace no es válido. Cópialo completo, empezando con https://.",
         "MEDIA_SUPPLIER_HOST_FORBIDDEN": "De ese enlace no se pueden traer fotos. Usa el de la página del proveedor.",
         "MEDIA_SUPPLIER_TOO_LARGE": "La foto de ese enlace pesa más de 10 MB. Elige otra.",

@@ -1,12 +1,13 @@
 import { Mountain } from 'lucide-react';
 import { isDiscipline } from '@/lib/i18n/localeSet';
 import { MEDIA_ORIGIN } from '@/lib/api/http';
+import { MEDIA_DISPLAY_SIDE, MEDIA_THUMB_SIDE } from '@/lib/catalog/adminTypes';
 import { DisciplineIcon } from '../icons/DisciplineIcon';
 
 /** Props of {@link ProductVisual}. */
 interface ProductVisualProps {
   /** Product photo (`/v1/media/<sha256>` at `MEDIA_ORIGIN`), or null when it has none. */
-  image: { path: string; alt: string } | null;
+  image: { path: string; alt: string; thumbPath?: string } | null;
   /** Discipline slug: picks the pictogram shown when there is no photo. */
   discipline: string;
   /**
@@ -30,6 +31,18 @@ export function ProductVisual({
     return (
       <img
         src={`${MEDIA_ORIGIN}${image.path}`}
+        // FC 117 F1: with the 300 px thumbnail at hand the browser picks the version that fits
+        // the box (half the page from md up, the whole width below), instead of always the 800.
+        srcSet={
+          image.thumbPath === undefined
+            ? undefined
+            : `${MEDIA_ORIGIN}${image.thumbPath} ${MEDIA_THUMB_SIDE}w, ${MEDIA_ORIGIN}${image.path} ${MEDIA_DISPLAY_SIDE}w`
+        }
+        sizes={
+          image.thumbPath === undefined
+            ? undefined
+            : '(min-width: 768px) 50vw, 100vw'
+        }
         alt={image.alt}
         width={800}
         height={800}

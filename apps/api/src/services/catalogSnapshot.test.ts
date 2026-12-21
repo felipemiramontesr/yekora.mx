@@ -60,7 +60,13 @@ function catalogDb(
       if (text.startsWith('SELECT c.slug, c.name_es')) return linked as Row[];
       if (text.startsWith('SELECT m.media_sha256')) {
         return [
-          { sha256: 'd'.repeat(64), alt_text_es: null, alt_text_en: 'Photo' },
+          {
+            sha256: 'd'.repeat(64),
+            thumb_sha256: null,
+            zoom_sha256: 'e'.repeat(64),
+            alt_text_es: null,
+            alt_text_en: 'Photo',
+          },
         ] as Row[];
       }
       return [] as Row[];
@@ -115,8 +121,16 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
     expect(snapshot.products['es-MX']).toHaveLength(50);
     expect(snapshot.products.en[0]).toMatchObject({
       name: 'Product 001',
-      images: [{ path: `/v1/media/${'d'.repeat(64)}`, alt: 'Photo' }],
+      // FC 117: the zoom travels into the snapshot; a thumbnail the photo lacks stays out.
+      images: [
+        {
+          path: `/v1/media/${'d'.repeat(64)}`,
+          zoomPath: `/v1/media/${'e'.repeat(64)}`,
+          alt: 'Photo',
+        },
+      ],
     });
+    expect(snapshot.products.en[0].images[0]).not.toHaveProperty('thumbPath');
     expect(snapshot.products['es-MX'][0].images[0].alt).toBe('Producto 001');
     expect(snapshot.exchangeRate).toEqual(RATE);
     expect(catalogSha256(snapshot)).toBe(catalogSha256(read));

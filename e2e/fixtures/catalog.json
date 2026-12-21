@@ -18,8 +18,34 @@
         "inStock": true,
         "images": [
           {
-            "path": "/v1/media/be91c003297e551eb82a8f06141afb09dd80ff096b2466885b7a4cf536f528fc",
+            "path": "/v1/media/b8f28bd4525a88e508ab17044ece900ce75d6de29c871af6447ddfbb54031117",
+            "thumbPath": "/v1/media/23192771e721b0fe810b7e56c248e08a619731d2683aee6dd6db72e84cd5429f",
+            "zoomPath": "/v1/media/b105e39ac68d863d0d35bb4c60c7fbfac4f6ec6f0076af32a9bb8bb360a4bf10",
             "alt": "Arnés alpino de frente"
+          },
+          {
+            "path": "/v1/media/6540dc1ba2a119956cd8b63e411b6b6529af242b129f8f30907912c133024b91",
+            "thumbPath": "/v1/media/c7a0d96c89b2b185fe724052dcdfffbd0641f96decef85d2746538ee03d67d48",
+            "zoomPath": "/v1/media/aaa04b0dc832139839d2fa5b57aa09f9465cf81124c29b9acec39a06bc788b97",
+            "alt": "Arnés alpino de costado"
+          },
+          {
+            "path": "/v1/media/59cfc45e36a93d6f799dd1b4dca741bd2e2b4f0d32f4b0f952f6134c135d4de1",
+            "thumbPath": "/v1/media/58cfb5f243630d6513429de78ec1b1b0c29c71dddbe4bfa8d2a161e58e7a691f",
+            "zoomPath": "/v1/media/cb2e7430e5ce88c74d3e5fbe404a0b96e55dcbebec42268dbf951bf4a152356d",
+            "alt": "Arnés alpino por detrás"
+          },
+          {
+            "path": "/v1/media/70dec60df2430aec16ecfbc911f67464fdb46ef4b9d2b66951b5b4be9c7153ed",
+            "thumbPath": "/v1/media/b46ddde8de2567c1bb2d281a5179f4b7038bc4dbac57140d47b9341de8f2a27d",
+            "zoomPath": "/v1/media/f591108de2486da0b4032727f029e8cc31a9c416c8b324b28660b1d06f365924",
+            "alt": "Hebilla del arnés alpino"
+          },
+          {
+            "path": "/v1/media/89457802ab0c632b7c9ad653a6b3490d726c6d8702e0b03ab96339ca30dae7be",
+            "thumbPath": "/v1/media/fce2127beb92dc6beb7be38db1ff4323312973badd040e1e4f968d13906131d3",
+            "zoomPath": "/v1/media/80b60c82b71664051aadf52ac78300bc0a40fdb27010e8b4330bb8d896c8e272",
+            "alt": "Arnés alpino en uso"
           }
         ],
         "properties": [
@@ -137,8 +163,34 @@
         "inStock": true,
         "images": [
           {
-            "path": "/v1/media/be91c003297e551eb82a8f06141afb09dd80ff096b2466885b7a4cf536f528fc",
+            "path": "/v1/media/b8f28bd4525a88e508ab17044ece900ce75d6de29c871af6447ddfbb54031117",
+            "thumbPath": "/v1/media/23192771e721b0fe810b7e56c248e08a619731d2683aee6dd6db72e84cd5429f",
+            "zoomPath": "/v1/media/b105e39ac68d863d0d35bb4c60c7fbfac4f6ec6f0076af32a9bb8bb360a4bf10",
             "alt": "Alpine harness, front view"
+          },
+          {
+            "path": "/v1/media/6540dc1ba2a119956cd8b63e411b6b6529af242b129f8f30907912c133024b91",
+            "thumbPath": "/v1/media/c7a0d96c89b2b185fe724052dcdfffbd0641f96decef85d2746538ee03d67d48",
+            "zoomPath": "/v1/media/aaa04b0dc832139839d2fa5b57aa09f9465cf81124c29b9acec39a06bc788b97",
+            "alt": "Alpine harness, side view"
+          },
+          {
+            "path": "/v1/media/59cfc45e36a93d6f799dd1b4dca741bd2e2b4f0d32f4b0f952f6134c135d4de1",
+            "thumbPath": "/v1/media/58cfb5f243630d6513429de78ec1b1b0c29c71dddbe4bfa8d2a161e58e7a691f",
+            "zoomPath": "/v1/media/cb2e7430e5ce88c74d3e5fbe404a0b96e55dcbebec42268dbf951bf4a152356d",
+            "alt": "Alpine harness, back view"
+          },
+          {
+            "path": "/v1/media/70dec60df2430aec16ecfbc911f67464fdb46ef4b9d2b66951b5b4be9c7153ed",
+            "thumbPath": "/v1/media/b46ddde8de2567c1bb2d281a5179f4b7038bc4dbac57140d47b9341de8f2a27d",
+            "zoomPath": "/v1/media/f591108de2486da0b4032727f029e8cc31a9c416c8b324b28660b1d06f365924",
+            "alt": "Buckle of the alpine harness"
+          },
+          {
+            "path": "/v1/media/89457802ab0c632b7c9ad653a6b3490d726c6d8702e0b03ab96339ca30dae7be",
+            "thumbPath": "/v1/media/fce2127beb92dc6beb7be38db1ff4323312973badd040e1e4f968d13906131d3",
+            "zoomPath": "/v1/media/80b60c82b71664051aadf52ac78300bc0a40fdb27010e8b4330bb8d896c8e272",
+            "alt": "Alpine harness in use"
           }
         ],
         "properties": [

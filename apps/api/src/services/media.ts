@@ -3,25 +3,22 @@
  * addressed by the SHA-256 of its bytes.
  *
  * F1 reads (`GET /v1/media/:sha256`). F2 ingests (T1.2, T2.2a, T2.2b): the signature in the
- * bytes must be a WebP, JPEG or PNG equal to the declared type (never SVG), at most 2 MB, with a
- * canonical width of 1200, 600 or 300 px from the browser's Canvas crop; the blob is stored once
- * per digest, whoever uploads it again.
+ * bytes must be a WebP, JPEG or PNG equal to the declared type (never SVG), at most 2 MB, and a
+ * square of 300 to 2000 px (FC 117 T1.1): each version the browser cuts from one crop, the 300 px
+ * thumbnail, the photo of the page up to 800 and the one of the viewer up to 2000, is judged on its
+ * own. The blob is stored once per digest, whoever uploads it again.
  *
  * @module
  */
 import { createHash } from 'node:crypto';
 import type { Db, TxQuery } from './db';
-import type { SafeImageType } from '../../../../lib/catalog/adminTypes';
+import {
+  MAX_MEDIA_BYTES,
+  MEDIA_MAX_SIDE,
+  MEDIA_MIN_SIDE,
+  type SafeImageType,
+} from '../../../../lib/catalog/adminTypes';
 import { probeImage } from './imageProbe';
-
-/** Largest image the store accepts: 2 MB (T1.2 S, CHECK `ck_media_blobs_size`). */
-const MAX_MEDIA_BYTES = 2_097_152;
-
-/** Widths of the browser's Canvas crop: large, catalog, thumbnail (T1.2 D). */
-const CANONICAL_WIDTHS = new Set([1200, 600, 300]);
-
-/** Tallest image accepted: the large width, so a crop never becomes a banner of any length. */
-const MAX_HEIGHT = 1200;
 
 /** Outcome of an upload, as T1.2 names it. */
 type MediaVerdict =
@@ -41,8 +38,10 @@ type MediaVerdict =
     };
 
 /**
- * Judges an upload without storing it (T1.2): Ingested ⟺ M ∧ S ∧ D, and the code of a refusal
- * follows the table's priority, the type first, then the size, then the dimensions.
+ * Judges an upload without storing it (FC 029 T1.2, FC 117 T1.1 · MediaSquareUploadGate):
+ * Ingested ⟺ M ∧ S ∧ D, and the code of a refusal follows the table's priority, the type first,
+ * then the size, then the dimensions. D is a square side of {@link MEDIA_MIN_SIDE} to
+ * {@link MEDIA_MAX_SIDE}: a photo saved before FC 117 (300, 600 or 1200 px) still passes.
  *
  * @param bytes - The uploaded bytes.
  * @param declaredType - The Content-Type the client sent.
@@ -56,9 +55,9 @@ export function inspectMedia(
   if (probe?.type !== declaredType) return { code: 'MEDIA_UNSAFE_TYPE' };
   if (bytes.length > MAX_MEDIA_BYTES) return { code: 'MEDIA_SIZE_EXCEEDED' };
   if (
-    !CANONICAL_WIDTHS.has(probe.width) ||
-    probe.height < 1 ||
-    probe.height > MAX_HEIGHT
+    probe.width !== probe.height ||
+    probe.width < MEDIA_MIN_SIDE ||
+    probe.width > MEDIA_MAX_SIDE
   ) {
     return { code: 'MEDIA_DIMENSIONS_INVALID' };
   }

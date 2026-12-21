@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminProductSchema,
+  galleryPatch,
+  judgeGalleryItemVariants,
   productCreate,
   productPatch,
   reconcilePrimaryDiscipline,
@@ -49,6 +51,110 @@ const PRODUCT = {
   facetValueIds: [],
   gallery: [],
 };
+
+describe('T1.4 · GalleryVariantsGate(E, V, O), its 8 rows (FC 117)', () => {
+  // E: every digest stored; V: a new photo comes with its versions; O: each version in bounds.
+  // Only E ∧ V ∧ O accepts; without E the reference is invalid, without V the versions are
+  // required, without O the request is malformed.
+  const ACCEPT = 'GALLERY_VARIANTS_ACCEPTED';
+  const rows = [
+    [
+      true,
+      true,
+      true,
+      { mainSide: 800, thumbSide: 300, zoomSide: 2000 },
+      ACCEPT,
+    ],
+    [
+      true,
+      true,
+      false,
+      { mainSide: 800, thumbSide: 300, zoomSide: 600 },
+      'CAT_VALIDATION_ERROR',
+    ],
+    [
+      true,
+      false,
+      true,
+      { mainSide: 1200, thumbSide: 300, zoomSide: 2000 },
+      'CAT_MEDIA_VARIANTS_REQUIRED',
+    ],
+    [
+      true,
+      false,
+      false,
+      { mainSide: 800, thumbSide: null, zoomSide: 600 },
+      'CAT_MEDIA_VARIANTS_REQUIRED',
+    ],
+    [
+      false,
+      true,
+      true,
+      { mainSide: 800, thumbSide: 300, zoomSide: 2000 },
+      'CAT_REFERENCE_INVALID',
+    ],
+    [
+      false,
+      true,
+      false,
+      { mainSide: 800, thumbSide: 400, zoomSide: 2000 },
+      'CAT_REFERENCE_INVALID',
+    ],
+    [
+      false,
+      false,
+      true,
+      { mainSide: 1200, thumbSide: null, zoomSide: null },
+      'CAT_REFERENCE_INVALID',
+    ],
+    [
+      false,
+      false,
+      false,
+      { mainSide: 1200, thumbSide: 400, zoomSide: null },
+      'CAT_REFERENCE_INVALID',
+    ],
+  ] as const;
+  it.each(rows)('E=%s V=%s O=%s → %s', (stored, _v, _o, sides, verdict) => {
+    expect(judgeGalleryItemVariants({ stored, isNew: true, ...sides })).toBe(
+      verdict
+    );
+  });
+
+  it('takes a photo of 300 px alone, and one of 600 px with its thumbnail and no zoom', () => {
+    const facts = { stored: true, isNew: true, zoomSide: null };
+    expect(
+      judgeGalleryItemVariants({ ...facts, mainSide: 300, thumbSide: null })
+    ).toBe(ACCEPT);
+    expect(
+      judgeGalleryItemVariants({ ...facts, mainSide: 600, thumbSide: 300 })
+    ).toBe(ACCEPT);
+    expect(
+      judgeGalleryItemVariants({ ...facts, mainSide: 600, thumbSide: null })
+    ).toBe('CAT_MEDIA_VARIANTS_REQUIRED');
+  });
+
+  it('lets a photo saved before FC 117 stay without versions, but never out of bounds', () => {
+    const old = { stored: true, isNew: false, mainSide: 1200 };
+    expect(
+      judgeGalleryItemVariants({ ...old, thumbSide: null, zoomSide: null })
+    ).toBe(ACCEPT);
+    expect(
+      judgeGalleryItemVariants({ ...old, thumbSide: 600, zoomSide: null })
+    ).toBe('CAT_VALIDATION_ERROR');
+  });
+
+  it('reads a missing version as none, and refuses a digest that is not one', () => {
+    const digest = 'a'.repeat(64);
+    expect(
+      galleryPatch.parse({ images: [{ sha256: digest }] }).images[0]
+    ).toMatchObject({ sha256: digest, thumbSha256: null, zoomSha256: null });
+    expect(
+      galleryPatch.safeParse({ images: [{ sha256: digest, zoomSha256: 'x' }] })
+        .success
+    ).toBe(false);
+  });
+});
 
 describe('T1.1 · ProductDisciplinesValidGate(N, U, P, A), its 16 rows (FC 114)', () => {
   const VALID = 'PRODUCT_DISCIPLINES_ACCEPTED';

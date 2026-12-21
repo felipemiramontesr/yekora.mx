@@ -50,6 +50,35 @@ describe('the photos of the E2E catalog (FC 105 F3b)', () => {
     );
   });
 
+  it('publishes the thumbnail and the zoom of a photo too (FC 117)', () => {
+    const thumb = Buffer.from('RIFF....WEBPVP8 a thumbnail');
+    const zoom = Buffer.from('RIFF....WEBPVP8 a zoom');
+    const [thumbDigest, zoomDigest] = [thumb, zoom].map((bytes) => {
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      writeFileSync(join(dirs.from, `${digest}.webp`), bytes);
+      return digest;
+    });
+    const snapshot = {
+      products: {
+        'es-MX': [
+          {
+            images: [
+              {
+                path: `/v1/media/${DIGEST}`,
+                thumbPath: `/v1/media/${thumbDigest}`,
+                zoomPath: `/v1/media/${zoomDigest}`,
+                alt: 'Foto',
+              },
+            ],
+          },
+        ],
+        en: [],
+      },
+    } as unknown as CatalogSnapshot;
+    expect(publishFixtureMedia(snapshot, dirs)).toBe(3);
+    expect(readFileSync(join(dirs.to, zoomDigest))).toEqual(zoom);
+  });
+
   it('refuses a photo that does not match its digest', () => {
     writeFileSync(join(dirs.from, `${DIGEST}.webp`), 'tampered');
     expect(() =>

@@ -10,7 +10,7 @@ import type { Crumb } from '@/lib/ui/breadcrumbsGate';
 import { AddToCartButton } from '../cart/AddToCartButton';
 import { LiveProductPrice } from '../catalog/OfferPrice';
 import { ProductReviews } from '../catalog/ProductReviews';
-import { ProductVisual } from '../catalog/ProductVisual';
+import { ProductGallery } from '../catalog/ProductGallery';
 import { StockAlertButton } from '../catalog/StockAlertButton';
 import { WishlistButton } from '../catalog/WishlistButton';
 import { PageTrail } from '../PageTrail';
@@ -27,8 +27,8 @@ interface ProductViewProps {
 }
 
 /**
- * Product page body, shared by `/catalogo/<slug>/` and `/en/catalog/<slug>/`: gallery (or the
- * discipline pictogram), name, discipline, brand and properties, price in MXN (plus the USD reference in
+ * Product page body, shared by `/catalogo/<slug>/` and `/en/catalog/<slug>/`: gallery with its
+ * thumbnails and viewer (FC 117; or the discipline pictogram), name, discipline, brand and properties, price in MXN (plus the USD reference in
  * English, and the offer in force, FC 085), availability and description.
  */
 export function ProductView({
@@ -37,7 +37,6 @@ export function ProductView({
   exchangeRate,
 }: Readonly<ProductViewProps>) {
   const { catalog, breadcrumbs } = getMessages(locale);
-  const gallery = product.images.length > 0 ? product.images : [null];
   const steps: Crumb[] = [
     { label: breadcrumbs.catalog, href: routeFor('catalog', locale) },
     {
@@ -61,16 +60,12 @@ export function ProductView({
         {catalog.product.back}
       </Link>
       <div className="mt-6 grid gap-10 md:grid-cols-2">
-        <div className="flex flex-col gap-4">
-          {gallery.map((image, index) => (
-            <ProductVisual
-              key={image?.path ?? 'pictogram'}
-              image={image}
-              discipline={product.discipline}
-              loading={index === 0 ? 'eager' : 'lazy'}
-            />
-          ))}
-        </div>
+        <ProductGallery
+          images={product.images}
+          discipline={product.discipline}
+          name={product.name}
+          texts={catalog.product.gallery}
+        />
         <div>
           <div className="flex items-start justify-between gap-4">
             <h1 className="text-3xl font-semibold md:text-4xl">

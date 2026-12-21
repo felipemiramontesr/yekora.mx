@@ -68,6 +68,16 @@ export function disciplinesOf(
 }
 
 /**
+ * The photo of a card: the 300 px version of the first photo (FC 117), or the photo itself when
+ * it has none; null without photos.
+ */
+function cardImageOf(
+  image: Product['images'][number] | undefined
+): GridItem['image'] {
+  return image ? { path: image.thumbPath ?? image.path, alt: image.alt } : null;
+}
+
+/**
  * The card of a product of the snapshot.
  *
  * @param product - The product, in the language of the page.
@@ -87,6 +97,6 @@ export function gridItem(product: Product, locale: Locale): GridItem {
     priceMxnCents: product.priceMxnCents,
     shown: shownPriceOf(product),
     inStock: product.inStock,
-    image: product.images[0] ?? null,
+    image: cardImageOf(product.images[0]),
   };
 }

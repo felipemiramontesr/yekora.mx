@@ -90,9 +90,14 @@ export async function listProducts(
   return { items, total: Number(total) };
 }
 
-/** One image of a product's gallery: the digest it is served under and its alt texts. */
+/**
+ * One image of a product's gallery: the digest it is served under, the digests of its thumbnail
+ * and zoom versions (FC 117, null when it has none) and its alt texts.
+ */
 interface MediaRow {
   sha256: string;
+  thumb_sha256: string | null;
+  zoom_sha256: string | null;
   alt_text_es: string | null;
   alt_text_en: string | null;
 }
@@ -109,7 +114,7 @@ interface MediaRow {
  */
 export function findProductMedia(db: Db, slug: string): Promise<MediaRow[]> {
   return db.query<MediaRow>(
-    'SELECT m.media_sha256 AS sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
+    'SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
     [slug]
   );
 }

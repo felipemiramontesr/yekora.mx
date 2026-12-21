@@ -608,7 +608,19 @@
       "returnable": "Accepts returns within 60 calendar days of delivery.",
       "finalSale": "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       "sku": "SKU",
-      "brand": "Brand"
+      "brand": "Brand",
+      "gallery": {
+        "previous": "Previous photo",
+        "next": "Next photo",
+        "counter": "{current} / {total}",
+        "show": "Show photo {number}",
+        "open": "Enlarge the photo",
+        "viewer": "Photos of {name}",
+        "close": "Close",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "reset": "Reset"
+      }
     },
     "price": {
       "vatIncluded": "VAT included",
@@ -1533,16 +1545,16 @@
         "choose": "Choose a photo (JPG, PNG or WebP)",
         "invalid": "That image could not be read. Use a JPG, PNG or WebP photo.",
         "prepare": "The photo could not be prepared. Try another one.",
-        "zoom": "Zoom",
-        "horizontal": "Horizontal position",
-        "vertical": "Vertical position",
-        "size": "Photo size",
-        "sizes": {
-          "300": "Thumbnail (300 px)",
-          "600": "Catalog (600 px)",
-          "1200": "Large (1200 px)"
-        },
-        "preview": "Preview of the square crop",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "center": "Center",
+        "frame": "Framing of the photo",
+        "cropHelp": "Drag the photo to frame it and pinch or use the wheel to zoom in; a tap centers that point. With the keyboard: arrows to move, + and − to zoom in or out, 0 to go back to the whole photo. Without zooming in, the photo only moves lengthwise.",
+        "tooSmall": "This crop is {side} px a side and the minimum is 300. Zoom out or choose a larger photo.",
+        "lowResolution": "This crop is {side} px a side: it will look fine on the product page, but the viewer will not be able to enlarge it. 1200 px or more is ideal.",
+        "photoLowResolution": "This photo is {side} px a side; 1200 px or more is ideal.",
+        "makePrimary": "Make primary",
+        "drag": "Drag photo {number} to change its place",
         "upload": "Use this photo",
         "uploading": "Uploading…",
         "cancel": "Cancel",
@@ -1568,12 +1580,8 @@
             "example": "Mochila azul vista de frente"
           },
           "choose": {
-            "description": "An image from your device; in the next step you crop it to a square.",
+            "description": "An image from your device; in the next step you frame it as a square and the store keeps its three sizes.",
             "example": "backpack.jpg"
-          },
-          "size": {
-            "description": "Larger looks sharper but weighs more. 600 px is enough for the catalog.",
-            "example": "Catalog (600 px)"
           }
         },
         "savingNotice": "Saving the gallery of {sku}…"
@@ -1615,7 +1623,8 @@
         "CAT_REFERENCE_INVALID": "The discipline, the shipping class, the brand, a property or a photo does not exist or is retired.",
         "MEDIA_UNSAFE_TYPE": "That image type is not accepted. Use a JPG, PNG or WebP photo.",
         "MEDIA_SIZE_EXCEEDED": "The photo is over 2 MB. Choose a smaller size.",
-        "MEDIA_DIMENSIONS_INVALID": "The photo dimensions are not valid.",
+        "MEDIA_DIMENSIONS_INVALID": "The photo must be square, 300 to 2000 pixels a side.",
+        "CAT_MEDIA_VARIANTS_REQUIRED": "A new photo needs its versions for the store. Add it again with «Add photo».",
         "MEDIA_SUPPLIER_URL_INVALID": "That link is not valid. Copy all of it, starting with https://.",
         "MEDIA_SUPPLIER_HOST_FORBIDDEN": "Photos cannot be brought from that link. Use the one of the supplier’s page.",
         "MEDIA_SUPPLIER_TOO_LARGE": "The photo of that link is over 10 MB. Choose another one.",

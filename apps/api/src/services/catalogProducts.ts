@@ -17,6 +17,9 @@
  *   group of its own.
  * - A product is born with its gallery (FC 049): 1 to 5 photos, already uploaded, in the same
  *   transaction as the product; one that is not in `media_blobs` refuses the whole creation.
+ * - Each photo has up to three versions cut from one crop (FC 117 B1): `media_sha256` for the page
+ *   (up to 800 px), `thumb_sha256` (300 px) and `zoom_sha256` (up to 2000 px, the viewer). T1.4
+ *   requires them of every photo new to a gallery; one saved before them keeps working as it is.
  *
  * Every statement is static SQL with `?` placeholders (A03); lists of ids are walked one
  * statement at a time instead of building an `IN (…)`.
@@ -24,6 +27,7 @@
  * @module
  */
 import {
+  judgeGalleryItemVariants,
   MAX_DISCIPLINES,
   reconcilePrimaryDiscipline,
   validateProductDisciplines,
@@ -40,11 +44,14 @@ export type ProductRefusal =
   | CatalogRefusal
   | 'CAT_VALIDATION_ERROR'
   | 'CAT_REFERENCE_INVALID'
+  | 'CAT_MEDIA_VARIANTS_REQUIRED'
   | 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
 
-/** One image to place in a gallery: an uploaded digest and its alt texts. */
+/** One image to place in a gallery: uploaded digests of its versions and its alt texts. */
 interface GalleryInput {
   sha256: string;
+  thumbSha256: string | null;
+  zoomSha256: string | null;
   altEs: string | null;
   altEn: string | null;
 }
@@ -52,6 +59,11 @@ interface GalleryInput {
 /** One image of a gallery. */
 interface GalleryImage {
   sha256: string;
+  thumbSha256: string | null;
+  zoomSha256: string | null;
+  /** Side of its largest version (FC 117 T2.2: the notice of a small photo reads it). */
+  width: number;
+  height: number;
   altEs: string | null;
   altEn: string | null;
   sortOrder: number;
@@ -275,9 +287,13 @@ async function lockedProduct(
   return found ? productRow(tx, id) : undefined;
 }
 
-/** A row of `product_media` as the gallery reads it. */
+/** A row of `product_media` as the gallery reads it, with its largest version's size. */
 interface ImageRow {
   media_sha256: string;
+  thumb_sha256: string | null;
+  zoom_sha256: string | null;
+  width: number;
+  height: number;
   alt_text_es: string | null;
   alt_text_en: string | null;
   sort_order: number;
@@ -287,6 +303,10 @@ interface ImageRow {
 const galleryOf = (images: readonly ImageRow[]): GalleryImage[] =>
   images.map((image) => ({
     sha256: image.media_sha256,
+    thumbSha256: image.thumb_sha256,
+    zoomSha256: image.zoom_sha256,
+    width: Number(image.width),
+    height: Number(image.height),
     altEs: image.alt_text_es,
     altEn: image.alt_text_en,
     sortOrder: Number(image.sort_order),
@@ -307,7 +327,7 @@ async function fullProduct(
     [row.id]
   );
   const images = await tx.query<ImageRow>(
-    'SELECT media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id = ? AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC',
+    'SELECT m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
     [row.id]
   );
   return productOf(
@@ -338,7 +358,7 @@ async function fullProducts(
       [ids]
     ),
     db.query<ImageRow & { product_id: number }>(
-      'SELECT product_id, media_sha256, alt_text_es, alt_text_en, sort_order, is_primary FROM product_media WHERE product_id IN (?) AND is_active = 1 ORDER BY is_primary DESC, sort_order ASC, id ASC',
+      'SELECT m.product_id, m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id IN (?) AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
       [ids]
     ),
   ]);
@@ -529,8 +549,9 @@ export async function createProduct(
   const disciplines = await chosenDisciplines(tx, input, []);
   if (typeof disciplines === 'string') return disciplines;
   const refs = await references(tx, input);
-  if (refs === null || !(await checkedBlobs(tx, input.images)))
-    return 'CAT_REFERENCE_INVALID';
+  if (refs === null) return 'CAT_REFERENCE_INVALID';
+  const photos = await checkedGallery(tx, null, input.images);
+  if (photos !== null) return photos;
   await tx.query(
     'INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
@@ -628,20 +649,57 @@ export async function updateProduct(
   return { before, after };
 }
 
-/** Whether every image of a gallery was uploaded (its digest is in `media_blobs`). */
-async function checkedBlobs(
-  tx: TxQuery,
-  images: readonly GalleryInput[]
-): Promise<boolean> {
-  const blobs = await Promise.all(
-    images.map((image) =>
-      tx.query<{ sha256: string }>(
-        'SELECT sha256 FROM media_blobs WHERE sha256 = ?',
-        [image.sha256]
+/** The digests a gallery names: each photo and its versions. */
+const digestsOf = (images: readonly GalleryInput[]): string[] => [
+  ...new Set(
+    images.flatMap((image) =>
+      [image.sha256, image.thumbSha256, image.zoomSha256].filter(
+        (digest): digest is string => digest !== null
       )
     )
+  ),
+];
+
+/**
+ * FC 117 T1.4 over a gallery about to be saved: every digest uploaded, every photo new to it with
+ * its versions, every version within its bounds. A photo the product already shows without
+ * versions (saved before FC 117) is not new, and passes as it is when reordered.
+ *
+ * @returns Null when every photo passes, else the refusal of the first that does not.
+ */
+async function checkedGallery(
+  tx: TxQuery,
+  productId: number | null,
+  images: readonly GalleryInput[]
+): Promise<ProductRefusal | null> {
+  // Never empty: `galleryImages` takes 1 to MAX_GALLERY_PHOTOS photos, so `IN (?)` always has one.
+  const blobs = await tx.query<{ sha256: string; width: number }>(
+    'SELECT sha256, width FROM media_blobs WHERE sha256 IN (?)',
+    [digestsOf(images)]
   );
-  return blobs.every((rows) => rows.length > 0);
+  const shown =
+    productId === null
+      ? []
+      : await tx.query<{ media_sha256: string }>(
+          'SELECT media_sha256 FROM product_media WHERE product_id = ? AND is_active = 1 AND thumb_sha256 IS NULL AND zoom_sha256 IS NULL',
+          [productId]
+        );
+  const sides = new Map(blobs.map((blob) => [blob.sha256, Number(blob.width)]));
+  const before = new Set(shown.map((row) => row.media_sha256));
+  const sideOf = (digest: string | null) =>
+    digest === null ? null : (sides.get(digest) ?? Number.NaN);
+  const refusals = images
+    .map((image) =>
+      judgeGalleryItemVariants({
+        stored: digestsOf([image]).every((digest) => sides.has(digest)),
+        isNew: !before.has(image.sha256),
+        mainSide: sides.get(image.sha256) ?? Number.NaN,
+        thumbSide: sideOf(image.thumbSha256),
+        zoomSide: sideOf(image.zoomSha256),
+      })
+    )
+    .filter((verdict) => verdict !== 'GALLERY_VARIANTS_ACCEPTED');
+  return refusals[0] ?? null;
 }
 
 /**
@@ -654,19 +712,29 @@ async function placeImage(
   image: GalleryInput,
   index: number
 ): Promise<void> {
-  const values = [image.altEs, image.altEn, index, index === 0 ? 1 : 0];
+  // A version equal to the photo itself is no other version.
+  const versionOf = (digest: string | null) =>
+    digest === image.sha256 ? null : digest;
+  const values = [
+    versionOf(image.thumbSha256),
+    versionOf(image.zoomSha256),
+    image.altEs,
+    image.altEn,
+    index,
+    index === 0 ? 1 : 0,
+  ];
   const [existing] = await tx.query<{ id: number }>(
     'SELECT id FROM product_media WHERE product_id = ? AND media_sha256 = ? ORDER BY id ASC LIMIT 1',
     [productId, image.sha256]
   );
   if (existing) {
     await tx.query(
-      'UPDATE product_media SET alt_text_es = ?, alt_text_en = ?, sort_order = ?, is_primary = ?, is_active = 1 WHERE id = ?',
+      'UPDATE product_media SET thumb_sha256 = ?, zoom_sha256 = ?, alt_text_es = ?, alt_text_en = ?, sort_order = ?, is_primary = ?, is_active = 1 WHERE id = ?',
       [...values, existing.id]
     );
   } else {
     await tx.query(
-      'INSERT INTO product_media (alt_text_es, alt_text_en, sort_order, is_primary, product_id, media_sha256) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO product_media (thumb_sha256, zoom_sha256, alt_text_es, alt_text_en, sort_order, is_primary, product_id, media_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [...values, productId, image.sha256]
     );
   }
@@ -688,7 +756,8 @@ export async function replaceGallery(
 ): Promise<Change<AdminProduct> | ProductRefusal> {
   const row = await lockedProduct(tx, id);
   if (!row) return 'CAT_NOT_FOUND';
-  if (!(await checkedBlobs(tx, images))) return 'CAT_REFERENCE_INVALID';
+  const photos = await checkedGallery(tx, id, images);
+  if (photos !== null) return photos;
   const before = await fullProduct(tx, row);
   await tx.query(
     'UPDATE product_media SET is_active = 0, is_primary = 0 WHERE product_id = ?',

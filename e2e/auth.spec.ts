@@ -363,7 +363,7 @@ test('the panel of users and roles has its own address in English, and only who 
  * `createImageBitmap`, the 2D context and `toBlob` actually run, in WebKit too, which cannot
  * encode WebP and answers with another type: the console must then fall back to JPEG.
  */
-test('the owner crops a photo in the browser Canvas and uploads it at the chosen width (FC 029 T1.2 D)', async ({
+test('the owner frames a photo and the browser Canvas uploads its three versions, never enlarged (FC 117 T1.2)', async ({
   page,
 }) => {
   await mockAccountApi(page, { signedIn: 'owner' });
@@ -395,20 +395,33 @@ test('the owner crops a photo in the browser Canvas and uploads it at the chosen
   await page.getByLabel('Elige una foto (JPG, PNG o WebP)').setInputFiles({
     name: 'foto.png',
     mimeType: 'image/png',
-    buffer: solidPng(40, 20),
+    buffer: solidPng(2400, 1600),
   });
-  await expect(
-    page.getByText('Vista previa del recorte cuadrado')
-  ).toBeVisible();
-  await page.getByLabel('Acercamiento').fill('2');
-  await page.getByLabel('Tamaño de la foto').selectOption('600');
+  // The frame takes the keyboard: «=» (the key of «+») zooms in, twice, so it holds
+  // 1600 / 1.25² = 1024 px, under the 1200 px it warns of.
+  const frame = page.getByRole('application', { name: 'Encuadre de la foto' });
+  // «0» goes back to the whole photo first, so a retry never zooms further.
+  await expect(async () => {
+    await frame.press('0');
+    await frame.press('=');
+    await frame.press('=');
+    await expect(
+      page.getByText(/^Este recorte mide 1024 px por lado/)
+    ).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await page.getByRole('button', { name: 'Usar esta foto' }).click();
   await expect(page.locator('ol img')).toHaveCount(1);
-  // The Canvas produced a square at the width asked, as WebP or, where it cannot, as JPEG.
+  // The Canvas produced three squares from that frame: the thumbnail, the page photo and the
+  // zoom, which is the frame itself and never more; as WebP or, where it cannot, as JPEG.
+  await expect.poll(async () => (await uploadsSoFar()).length).toBe(3);
   const uploads = await uploadsSoFar();
-  expect(uploads).toHaveLength(1);
-  expect(uploads[0]).toMatchObject({ width: 600, height: 600 });
-  expect(uploads[0].type).toMatch(/^image\/(webp|jpeg)$/);
+  expect(uploads.map((upload) => upload.width).sort((a, b) => a - b)).toEqual([
+    300, 800, 1024,
+  ]);
+  for (const upload of uploads) {
+    expect(upload.width).toBe(upload.height);
+    expect(upload.type).toMatch(/^image\/(webp|jpeg)$/);
+  }
   await page.getByLabel('Texto alternativo en español').fill('Tenis de frente');
   await page.getByRole('button', { name: 'Guardar galería' }).click();
   await expect(

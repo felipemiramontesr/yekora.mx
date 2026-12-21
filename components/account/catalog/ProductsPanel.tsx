@@ -10,6 +10,7 @@ import {
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
+import { decideProductActionReady } from '@/lib/catalog/productListGuard';
 import { numberFormat } from '@/lib/i18n/intlCache';
 import { CursorPager, useCursorStack } from '../../ui/CursorPager';
 import {
@@ -63,7 +64,8 @@ function physicalOf(
  * deleted: retiring is `isActive: false` (T2.3c). Each row shows the weight and size the shipping
  * quote reads (FC 110 B2). The gallery is arranged in the media section.
  * Each change says what it saves while it runs and names the product once the API answered
- * (FC 100 F2).
+ * (FC 100 F2). Every action waits for the list to reload after a save (FC 117 T1.3), so a
+ * product is never opened as it was before.
  *
  * @param texts - `account.catalog` texts.
  * @param locale - Language of the page, for the prices.
@@ -139,6 +141,13 @@ export function ProductsPanel({
     await load();
   }
 
+  const ready =
+    decideProductActionReady({
+      listReady: !loading && data !== null,
+      idle: !busy,
+      closed: form === null && gallery === null,
+    }) === 'PRODUCT_ACTION_ALLOWED';
+
   if (gallery) {
     return (
       <GalleryEditor
@@ -183,6 +192,7 @@ export function ProductsPanel({
       <Button
         icon={Plus}
         type="button"
+        disabled={!ready}
         onClick={() => setForm({ product: null })}
         variant="primary"
         className="self-start"
@@ -232,6 +242,7 @@ export function ProductsPanel({
                   icon={Pencil}
                   type="button"
                   aria-label={`${t.edit}: ${product.nameEs}`}
+                  disabled={!ready}
                   onClick={() => setForm({ product })}
                   variant="link"
                 >
@@ -241,6 +252,7 @@ export function ProductsPanel({
                   icon={Images}
                   type="button"
                   aria-label={`${t.gallery}: ${product.nameEs}`}
+                  disabled={!ready}
                   onClick={() => setGallery(product)}
                   variant="link"
                 >
@@ -249,7 +261,7 @@ export function ProductsPanel({
                 <Button
                   icon={product.isActive ? Archive : ArchiveRestore}
                   type="button"
-                  disabled={busy}
+                  disabled={!ready}
                   aria-label={`${product.isActive ? t.retire : t.reactivate}: ${product.nameEs}`}
                   onClick={() => void toggle(product)}
                   variant="link"

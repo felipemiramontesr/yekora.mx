@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { isolatedContext, test } from './support/test';
 
 /**
@@ -151,6 +152,52 @@ test('a card opens its product page, which switches language and leads back', as
 
   await page.getByRole('link', { name: 'Back to the catalog' }).click();
   await expect(page).toHaveURL(/\/en\/catalog\/$/);
+});
+
+test('the product page shows its gallery: the page photo, thumbnails, and the zoom only in the viewer (FC 117)', async ({
+  page,
+}) => {
+  const fixture = JSON.parse(
+    readFileSync('e2e/fixtures/catalog.json', 'utf8')
+  ) as { products: { 'es-MX': { images: { zoomPath: string }[] }[] } };
+  const [harness] = fixture.products['es-MX'];
+  const requested: string[] = [];
+  page.on('request', (request) => requested.push(request.url()));
+  await page.goto('/catalogo/e2e-arnes-alpino/');
+  const thumbs = page.getByRole('button', { name: /^Ver la foto \d$/ });
+  await expect(thumbs).toHaveCount(5);
+  const counter = page.getByRole('status').filter({ hasText: '/ 5' });
+  await expect(counter).toHaveText('1 / 5');
+  // The buttons answer once React hydrates the gallery.
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Foto siguiente' }).click();
+    await expect(counter).toHaveText('2 / 5', { timeout: 1_000 });
+  }).toPass();
+  await thumbs.nth(4).click();
+  await expect(counter).toHaveText('5 / 5');
+  await expect(thumbs.nth(4)).toHaveAttribute('aria-current', 'true');
+  // WebKit does not focus a button on click: the key goes to the thumbnail itself.
+  await thumbs.nth(4).press('ArrowRight');
+  await expect(counter).toHaveText('1 / 5');
+  // No zoom is asked for before the viewer opens; opening it asks for the first one.
+  const zooms = harness.images.map((image) => image.zoomPath);
+  expect(
+    requested.filter((url) => zooms.some((zoom) => url.endsWith(zoom)))
+  ).toEqual([]);
+  const zoomed = page.waitForRequest((request) =>
+    request.url().endsWith(zooms[0])
+  );
+  await page.getByRole('button', { name: 'Ampliar la foto' }).click();
+  const viewer = page.getByRole('dialog', { name: /^Fotos de Arnés alpino/ });
+  await expect(viewer).toBeVisible();
+  await zoomed;
+  await viewer.getByRole('button', { name: 'Acercar' }).click();
+  await expect(viewer.locator('img')).toHaveAttribute(
+    'style',
+    /scale\(1\.25\)/
+  );
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
 });
 
 test('the header searches the catalog of each language (FC 047 T1.2)', async ({

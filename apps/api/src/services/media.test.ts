@@ -70,54 +70,93 @@ function png(width: number, height: number, padding = 0): Buffer {
   return bytes;
 }
 
-describe('inspectMedia (T1.2: Ingested ⟺ M ∧ S ∧ D)', () => {
-  it('accepts a PNG of a canonical width, declared as PNG, and names its digest', () => {
-    const image = png(600, 400);
+describe('inspectMedia (FC 117 T1.1: MediaUploadAccepted ⟺ M ∧ S ∧ D)', () => {
+  it('accepts a square PNG, declared as PNG, and names its digest', () => {
+    const image = png(800, 800);
     expect(inspectMedia(image, 'image/png')).toEqual({
       code: 'MEDIA_ACCEPTED',
       sha256: createHash('sha256').update(image).digest('hex'),
       mimeType: 'image/png',
-      width: 600,
-      height: 400,
+      width: 800,
+      height: 800,
       sizeBytes: image.length,
     });
   });
 
-  it('refuses SVG, an unknown signature or a type other than declared (M = ⊥)', () => {
+  // The eight rows of T1.1: only M ∧ S ∧ D is accepted, and the first false input names the code.
+  const BIG = 2_097_152;
+  it.each([
+    [true, true, true, png(800, 800), 'image/png', 'MEDIA_ACCEPTED'],
+    [true, true, false, png(800, 600), 'image/png', 'MEDIA_DIMENSIONS_INVALID'],
+    [
+      true,
+      false,
+      true,
+      png(1200, 1200, BIG),
+      'image/png',
+      'MEDIA_SIZE_EXCEEDED',
+    ],
+    [
+      true,
+      false,
+      false,
+      png(1000, 1200, BIG),
+      'image/png',
+      'MEDIA_SIZE_EXCEEDED',
+    ],
+    [false, true, true, png(800, 800), 'image/webp', 'MEDIA_UNSAFE_TYPE'],
+    [false, true, false, png(800, 600), 'image/webp', 'MEDIA_UNSAFE_TYPE'],
+    [
+      false,
+      false,
+      true,
+      png(1200, 1200, BIG),
+      'image/webp',
+      'MEDIA_UNSAFE_TYPE',
+    ],
+    [
+      false,
+      false,
+      false,
+      png(1000, 1200, BIG),
+      'image/webp',
+      'MEDIA_UNSAFE_TYPE',
+    ],
+  ])('M=%s S=%s D=%s → %s', (_m, _s, _d, bytes, declared, code) => {
+    expect(inspectMedia(bytes, declared as string).code).toBe(code);
+  });
+
+  it('refuses SVG and an unknown signature, whatever is declared', () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     expect(inspectMedia(svg, 'image/svg+xml').code).toBe('MEDIA_UNSAFE_TYPE');
     expect(inspectMedia(svg, 'image/png').code).toBe('MEDIA_UNSAFE_TYPE');
-    expect(inspectMedia(png(600, 400), 'image/webp').code).toBe(
-      'MEDIA_UNSAFE_TYPE'
-    );
-  });
-
-  it('names the type first when both the type and the size are wrong', () => {
-    const huge = Buffer.alloc(2_097_153, 0x20);
+    const huge = Buffer.alloc(BIG + 1, 0x20);
     expect(inspectMedia(huge, 'image/png').code).toBe('MEDIA_UNSAFE_TYPE');
   });
 
-  it('refuses more than 2 MB, even with valid dimensions (S = ⊥)', () => {
-    expect(inspectMedia(png(1200, 1200, 2_097_152), 'image/png').code).toBe(
+  it('takes exactly 2 MB and refuses one byte more (S)', () => {
+    expect(inspectMedia(png(1200, 1200, BIG - 33), 'image/png').code).toBe(
+      'MEDIA_ACCEPTED'
+    );
+    expect(inspectMedia(png(1200, 1200, BIG - 32), 'image/png').code).toBe(
       'MEDIA_SIZE_EXCEEDED'
     );
-    expect(
-      inspectMedia(png(1200, 1200, 2_097_152 - 33), 'image/png').code
-    ).toBe('MEDIA_ACCEPTED');
   });
 
-  it('names the size before the dimensions when both are wrong', () => {
-    expect(inspectMedia(png(1000, 1200, 2_097_152), 'image/png').code).toBe(
-      'MEDIA_SIZE_EXCEEDED'
+  it.each([300, 2000])('accepts a square of %i px, an edge of D', (side) => {
+    expect(inspectMedia(png(side, side), 'image/png').code).toBe(
+      'MEDIA_ACCEPTED'
     );
   });
 
   it.each([
-    [1000, 600],
-    [1200, 0],
-    [300, 1201],
+    [299, 299],
+    [2001, 2001],
+    [0, 0],
+    [600, 400],
+    [1200, 1199],
   ])(
-    'refuses %i × %i px: only widths 1200, 600 or 300 and heights up to 1200 (D = ⊥)',
+    'refuses %i × %i px: only squares of 300 to 2000 px (D = ⊥)',
     (width, height) => {
       expect(inspectMedia(png(width, height), 'image/png').code).toBe(
         'MEDIA_DIMENSIONS_INVALID'

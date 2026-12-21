@@ -39,6 +39,9 @@ export function GalleryEditor({
   const [photos, setPhotos] = useState<Photo[]>(() =>
     product.gallery.map((image) => ({
       sha256: image.sha256,
+      thumbSha256: image.thumbSha256 ?? null,
+      zoomSha256: image.zoomSha256 ?? null,
+      width: image.width,
       altEs: image.altEs ?? '',
       altEn: image.altEn ?? '',
     }))

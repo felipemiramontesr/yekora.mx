@@ -200,6 +200,9 @@ const itemSchema = z.object({
   allowsReturn: z.boolean().default(true),
 });
 
+/** The path of one image on the API: its digest (FC 029 F1). */
+const mediaPath = z.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/);
+
 /**
  * A product with its gallery, as the detail route returns it. Each image is addressed by the
  * SHA-256 of its bytes on the API (FC 029 F1); the page loads it from the API origin.
@@ -207,7 +210,12 @@ const itemSchema = z.object({
 export const productSchema = itemSchema.extend({
   images: z.array(
     z.object({
-      path: z.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/),
+      /** The page photo, up to 800 px a side (FC 117). */
+      path: mediaPath,
+      /** Its 300 px thumbnail, for cards and the strip; absent when the photo itself is that small. */
+      thumbPath: mediaPath.optional(),
+      /** Its zoom, up to 2000 px, loaded only by the viewer; absent when the photo has none larger. */
+      zoomPath: mediaPath.optional(),
       alt: z.string(),
     })
   ),

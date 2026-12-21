@@ -55,6 +55,10 @@ const REFUSALS: Readonly<Record<ProductRefusal, readonly [number, string]>> = {
   CAT_NOT_FOUND: [404, 'Not found'],
   CAT_VALIDATION_ERROR: [400, 'Invalid catalog data'],
   CAT_REFERENCE_INVALID: [422, 'Unknown or retired reference'],
+  CAT_MEDIA_VARIANTS_REQUIRED: [
+    422,
+    'A new photo needs its versions (page up to 800 px, thumbnail)',
+  ],
   INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
     409,
     'Stock changes through inventory movements',

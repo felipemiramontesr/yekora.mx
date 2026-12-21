@@ -32,10 +32,14 @@ describe('ProductView', () => {
     expect(html).toContain('href="/en/catalog/"');
     // FC 091 F2: the discipline step of the trail is its page.
     expect(html).toContain('href="/en/discipline/escalada/"');
-    // FC 105 F3: the fixture gives the harness a photo, fetched first as the largest paint.
+    // FC 105 F3: the fixture gives the harness a photo, fetched first as the largest paint; the
+    // page photo of FC 117 or its thumbnail, as the box asks, never its zoom, which only the
+    // viewer asks for.
+    const [first] = harness.images;
     expect(html).toContain(
-      'href="https://apiv1.yekora.mx/v1/media/be91c003297e551eb82a8f06141afb09dd80ff096b2466885b7a4cf536f528fc"'
+      `<link rel="preload" as="image" imageSrcSet="https://apiv1.yekora.mx${first.thumbPath} 300w, https://apiv1.yekora.mx${first.path} 800w"`
     );
+    expect(html).not.toContain(first.zoomPath);
     expect(html).toContain('alt="Alpine harness, front view"');
     // No photo: the discipline pictogram stands in.
     expect(
@@ -73,7 +77,7 @@ describe('ProductView', () => {
     );
   });
 
-  it('shows the gallery in order, the first photo eager and the rest lazy', () => {
+  it('shows the first photo eager and the strip of the rest lazy, in order (FC 117)', () => {
     const html = renderToStaticMarkup(
       <ProductView
         locale="en"
@@ -86,6 +90,8 @@ describe('ProductView', () => {
             },
             {
               path: '/v1/media/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+              thumbPath:
+                '/v1/media/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
               alt: 'Sole',
             },
           ],
@@ -102,8 +108,13 @@ describe('ProductView', () => {
         'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
       )
     );
+    // The page photo once, eager; the strip of thumbnails lazy, the second by its 300 px version.
     expect(html.match(/loading="eager"/g)).toHaveLength(1);
-    expect(html.match(/loading="lazy"/g)).toHaveLength(1);
+    expect(html.match(/loading="lazy"/g)).toHaveLength(2);
+    expect(html).toContain(
+      'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
+    );
+    expect(html).toContain('1 / 2');
     expect(html).toContain('Out of stock');
     expect(html).toContain('Prices in Mexican pesos (MXN).');
   });

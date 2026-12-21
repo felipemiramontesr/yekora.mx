@@ -37,10 +37,25 @@ const tent: ProductRow = {
 };
 const SIDE = 'a'.repeat(64);
 const SOLE = 'b'.repeat(64);
+/** The 300 px and 2000 px versions of the side photo (FC 117); the sole one has none. */
+const SIDE_THUMB = 'c'.repeat(64);
+const SIDE_ZOOM = 'd'.repeat(64);
 /** Gallery of the tent: one image with alt texts, one without (FC 029 F1). */
 const gallery = [
-  { sha256: SIDE, alt_text_es: 'Costado', alt_text_en: 'Side' },
-  { sha256: SOLE, alt_text_es: null, alt_text_en: null },
+  {
+    sha256: SIDE,
+    thumb_sha256: SIDE_THUMB as string | null,
+    zoom_sha256: SIDE_ZOOM as string | null,
+    alt_text_es: 'Costado',
+    alt_text_en: 'Side',
+  },
+  {
+    sha256: SOLE,
+    thumb_sha256: null,
+    zoom_sha256: null,
+    alt_text_es: null,
+    alt_text_en: null,
+  },
 ];
 
 /** A property of the tent: one value of an active group (FC 048). */
@@ -314,12 +329,18 @@ describe('GET /v1/catalog/:slug', () => {
     expect(res.json()).toMatchObject({
       name: 'Tienda de expedición',
       priceUsdCents: 26216,
-      images: [
-        { path: `/v1/media/${SIDE}`, alt: 'Costado' },
-        { path: `/v1/media/${SOLE}`, alt: 'Tienda de expedición' },
-      ],
       exchangeRate: FIX,
     });
+    // FC 117: each version by its digest, and none named when the photo has none.
+    expect(res.json().images).toEqual([
+      {
+        path: `/v1/media/${SIDE}`,
+        thumbPath: `/v1/media/${SIDE_THUMB}`,
+        zoomPath: `/v1/media/${SIDE_ZOOM}`,
+        alt: 'Costado',
+      },
+      { path: `/v1/media/${SOLE}`, alt: 'Tienda de expedición' },
+    ]);
   });
 
   it('returns the product in English, in MXN only without a FIX', async () => {

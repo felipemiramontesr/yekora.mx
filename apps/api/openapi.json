@@ -812,6 +812,14 @@
                             "type": "string",
                             "pattern": "^\\/v1\\/media\\/[0-9a-f]{64}$"
                           },
+                          "thumbPath": {
+                            "type": "string",
+                            "pattern": "^\\/v1\\/media\\/[0-9a-f]{64}$"
+                          },
+                          "zoomPath": {
+                            "type": "string",
+                            "pattern": "^\\/v1\\/media\\/[0-9a-f]{64}$"
+                          },
                           "alt": {
                             "type": "string"
                           }
@@ -37286,6 +37294,38 @@
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{64}$"
                                 },
+                                "thumbSha256": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "zoomSha256": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "width": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "height": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
                                 "altEs": {
                                   "type": ["string", "null"]
                                 },
@@ -37611,6 +37651,30 @@
                           "type": "string",
                           "pattern": "^[0-9a-f]{64}$"
                         },
+                        "thumbSha256": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "zoomSha256": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "altEs": {
                           "default": null,
                           "anyOf": [
@@ -37777,6 +37841,38 @@
                           "sha256": {
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "thumbSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "zoomSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "width": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "height": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
                           },
                           "altEs": {
                             "type": ["string", "null"]
@@ -38163,6 +38259,38 @@
                           "sha256": {
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "thumbSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "zoomSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "width": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "height": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
                           },
                           "altEs": {
                             "type": ["string", "null"]
@@ -38609,6 +38737,38 @@
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$"
                           },
+                          "thumbSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "zoomSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "width": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "height": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
                           "altEs": {
                             "type": ["string", "null"]
                           },
@@ -38906,6 +39066,30 @@
                           "type": "string",
                           "pattern": "^[0-9a-f]{64}$"
                         },
+                        "thumbSha256": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "zoomSha256": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "altEs": {
                           "default": null,
                           "anyOf": [
@@ -39057,6 +39241,38 @@
                           "sha256": {
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "thumbSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "zoomSha256": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "width": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "height": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
                           },
                           "altEs": {
                             "type": ["string", "null"]

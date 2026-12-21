@@ -206,8 +206,15 @@ export async function catalogProduct(
     ...product,
     // FC 029 F1: each image by its digest; the site prefixes the API origin. An image without
     // an alt text in this language is named after the product, never left unlabeled.
+    // FC 117: a version the photo lacks is left out, so the site falls back to the photo itself.
     images: media.map((image) => ({
       path: `/v1/media/${image.sha256}`,
+      ...(image.thumb_sha256 === null
+        ? {}
+        : { thumbPath: `/v1/media/${image.thumb_sha256}` }),
+      ...(image.zoom_sha256 === null
+        ? {}
+        : { zoomPath: `/v1/media/${image.zoom_sha256}` }),
       alt: (english ? image.alt_text_en : image.alt_text_es) ?? product.name,
     })),
     exchangeRate: rate,

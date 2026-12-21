@@ -43,7 +43,13 @@ const db: Db & Transactional = {
     if (sql.startsWith('SELECT COUNT')) return [{ total: 1 }] as Row[];
     if (sql.startsWith('SELECT m.media_sha256')) {
       return [
-        { sha256: 'a'.repeat(64), alt_text_es: 'Mochila', alt_text_en: 'Pack' },
+        {
+          sha256: 'a'.repeat(64),
+          thumb_sha256: 'b'.repeat(64),
+          zoom_sha256: null,
+          alt_text_es: 'Mochila',
+          alt_text_en: 'Pack',
+        },
       ] as Row[];
     }
     if (sql.includes('FROM products p JOIN product_categories')) {

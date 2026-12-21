@@ -43,7 +43,12 @@ import {
   uploadMedia,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
-import { canvasBlob, drawSquare, openImage } from '@/lib/catalog/imageCrop';
+import {
+  drawSquare,
+  openImage,
+  renderSquare,
+  renderZoom,
+} from '@/lib/catalog/imageCrop';
 import { AccountApp } from '../AccountApp';
 import { BrandsPanel } from './BrandsPanel';
 import { CatalogConsole } from './CatalogConsole';
@@ -60,7 +65,8 @@ vi.mock('@/lib/catalog/imageCrop', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/catalog/imageCrop')>()),
   openImage: vi.fn(),
   drawSquare: vi.fn(),
-  canvasBlob: vi.fn(),
+  renderSquare: vi.fn(),
+  renderZoom: vi.fn(),
 }));
 vi.mock('@/lib/api/catalogAdminClient', () => ({
   listBrands: vi.fn(),
@@ -102,7 +108,8 @@ const api = {
   fetchSupplierMedia: vi.mocked(fetchSupplierMedia),
   openImage: vi.mocked(openImage),
   drawSquare: vi.mocked(drawSquare),
-  canvasBlob: vi.mocked(canvasBlob),
+  renderSquare: vi.mocked(renderSquare),
+  renderZoom: vi.mocked(renderZoom),
   publishCatalog: vi.mocked(publishCatalog),
   getPublishStatus: vi.mocked(getPublishStatus),
 };
@@ -148,11 +155,14 @@ const renderConsole = () => render(<Console />);
 const press = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name }));
 
-/** Crops and uploads one photo through the crop panel; the API answers with `sha256`. */
+/**
+ * Crops and uploads one photo through the crop panel; the API answers with `sha256`. A photo of
+ * 300 px makes one version only (FC 117), so the panel uploads once.
+ */
 async function addPhoto(sha256: string) {
-  api.openImage.mockResolvedValue({ width: 2000, height: 1000 } as ImageBitmap);
+  api.openImage.mockResolvedValue({ width: 300, height: 300 } as ImageBitmap);
   api.drawSquare.mockReturnValue(true);
-  api.canvasBlob.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
+  api.renderSquare.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
   api.uploadMedia.mockResolvedValue(
     ok({
       code: 'MEDIA_ACCEPTED',
@@ -168,7 +178,7 @@ async function addPhoto(sha256: string) {
   fireEvent.change(screen.getByLabelText(t.media.choose), {
     target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] },
   });
-  await screen.findByText(t.media.preview);
+  await screen.findByRole('application', { name: t.media.frame });
   fireEvent.click(screen.getByRole('button', { name: t.media.upload }));
   await waitFor(() =>
     expect(document.querySelector(`ol img[src$="${sha256}"]`)).not.toBeNull()
@@ -1248,7 +1258,15 @@ describe('products (FC 029 F3c)', () => {
       heightMm: 120,
       allowsReturn: true,
       facetValueIds: [10],
-      images: [{ sha256: 'a'.repeat(64), altEs: null, altEn: null }],
+      images: [
+        {
+          sha256: 'a'.repeat(64),
+          thumbSha256: null,
+          zoomSha256: null,
+          altEs: null,
+          altEn: null,
+        },
+      ],
     });
     expect(api.listProducts).toHaveBeenCalledTimes(2);
   });
@@ -1596,7 +1614,7 @@ describe('product gallery (FC 029 F3d)', () => {
     fireEvent.click(screen.getByRole('button', { name: g.addPhoto }));
     const input = screen.getByLabelText(g.choose) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [PHOTO] } });
-    await screen.findByText(g.preview);
+    await screen.findByRole('application', { name: g.frame });
   }
 
   it('shows the photos in order, the first one primary, with their alt texts', async () => {
@@ -1639,6 +1657,80 @@ describe('product gallery (FC 029 F3d)', () => {
     expect(srcs()).toEqual([`https://apiv1.yekora.mx/v1/media/${SHA_B}`]);
   });
 
+  it('makes a photo primary at once, and reorders by dragging its handle (FC 117 T2.4)', async () => {
+    await openGallery({
+      ...WITH_PHOTOS,
+      gallery: [
+        ...WITH_PHOTOS.gallery,
+        {
+          sha256: SHA_NEW,
+          thumbSha256: 'd'.repeat(64),
+          zoomSha256: null,
+          width: 800,
+          altEs: null,
+          altEn: null,
+          sortOrder: 2,
+          isPrimary: false,
+        },
+      ],
+    });
+    // A photo with a thumbnail shows it; one of 800 px says it is small.
+    expect(srcs()[2]).toContain('d'.repeat(64));
+    expect(
+      screen.getByText(fill(g.photoLowResolution, { side: '800' }))
+    ).toBeTruthy();
+    // The primary one has no «Hacer principal»; the others do.
+    const primary = screen.getAllByRole('button', { name: g.makePrimary });
+    expect(primary).toHaveLength(2);
+    fireEvent.click(primary[1]);
+    expect(srcs()[0]).toContain('d'.repeat(64));
+    // Drag the last photo onto the first place.
+    const handle = (number: number) =>
+      screen.getByRole('img', {
+        name: fill(g.drag, { number: String(number) }),
+      });
+    const place = (number: number) =>
+      handle(number).closest('li') as HTMLElement;
+    const dataTransfer = { effectAllowed: '', setData: vi.fn() };
+    fireEvent.dragStart(handle(3), { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', '2');
+    fireEvent.dragOver(place(1));
+    expect(place(1).className).toContain('border-dashed');
+    fireEvent.dragLeave(place(1));
+    expect(place(1).className).not.toContain('border-dashed');
+    fireEvent.drop(place(1));
+    expect(srcs()[0]).toContain(SHA_B);
+    // A drop on its own place, or with nothing dragged, changes nothing.
+    fireEvent.dragStart(handle(1), { dataTransfer });
+    fireEvent.drop(place(1));
+    fireEvent.drop(place(2));
+    fireEvent.dragStart(handle(2), { dataTransfer });
+    fireEvent.dragEnd(handle(2));
+    expect(srcs()[0]).toContain(SHA_B);
+  });
+
+  it('keeps every action of the list off until it reloads after a save (FC 117 T1.3)', async () => {
+    api.replaceGallery.mockResolvedValue(ok(WITH_PHOTOS));
+    await openGallery(WITH_PHOTOS);
+    let reload: (value: unknown) => void = (value) => value;
+    api.listProducts.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reload = resolve;
+      }) as never
+    );
+    fireEvent.click(screen.getByRole('button', { name: g.save }));
+    const again = (await screen.findByRole('button', {
+      name: `${t.products.gallery}: ${WITH_PHOTOS.nameEs}`,
+    })) as HTMLButtonElement;
+    const create = screen.getByRole('button', {
+      name: t.products.new,
+    }) as HTMLButtonElement;
+    expect([again.disabled, create.disabled]).toEqual([true, true]);
+    reload(pageOf([WITH_PHOTOS]));
+    await waitFor(() => expect(again.disabled).toBe(false));
+    expect(create.disabled).toBe(false);
+  });
+
   it('saves the gallery in order with the alt texts, empty ones as null, and returns to the list', async () => {
     api.replaceGallery.mockResolvedValue(ok(WITH_PHOTOS));
     await openGallery(WITH_PHOTOS);
@@ -1652,8 +1744,20 @@ describe('product gallery (FC 029 F3d)', () => {
     expect(await screen.findByText(said(g.saved))).toBeTruthy();
     expect(api.replaceGallery).toHaveBeenCalledWith(7, {
       images: [
-        { sha256: SHA_A, altEs: 'Frente', altEn: 'Front' },
-        { sha256: SHA_B, altEs: 'Lateral', altEn: 'Side' },
+        {
+          sha256: SHA_A,
+          thumbSha256: null,
+          zoomSha256: null,
+          altEs: 'Frente',
+          altEn: 'Front',
+        },
+        {
+          sha256: SHA_B,
+          thumbSha256: null,
+          zoomSha256: null,
+          altEs: 'Lateral',
+          altEn: 'Side',
+        },
       ],
     });
     expect(
@@ -1676,65 +1780,115 @@ describe('product gallery (FC 029 F3d)', () => {
     ).toBeTruthy();
   });
 
-  it('crops, resizes and uploads a photo, then adds it to the gallery', async () => {
+  it('draws the three versions from one frame, uploads them, and keeps their digests (FC 117)', async () => {
     api.drawSquare.mockReturnValue(true);
-    const blob = new Blob(['webp'], { type: 'image/webp' });
-    api.canvasBlob.mockResolvedValue(blob);
-    api.uploadMedia.mockResolvedValue(
+    const sides = new Map<Blob, number>();
+    api.renderSquare.mockImplementation(async (_image, _crop, side) => {
+      const blob = new Blob([String(side)], { type: 'image/webp' });
+      sides.set(blob, side);
+      return blob;
+    });
+    const zoomBlob = new Blob(['zoom'], { type: 'image/webp' });
+    sides.set(zoomBlob, 1000);
+    api.renderZoom.mockResolvedValue({ blob: zoomBlob, side: 1000 });
+    const digestOf = (side: number) =>
+      ({ 300: 'd', 800: 'c', 1000: 'e' })[side as 300 | 800 | 1000].repeat(64);
+    api.uploadMedia.mockImplementation(async (blob) =>
       ok({
         code: 'MEDIA_ACCEPTED',
         created: true,
-        sha256: SHA_NEW,
+        sha256: digestOf(sides.get(blob) as number),
         mimeType: 'image/webp',
-        width: 600,
-        height: 600,
+        width: 300,
+        height: 300,
         sizeBytes: 4,
       } as const)
     );
     await openGallery(WITH_PHOTOS);
     await choosePhoto();
-    // The preview follows the sliders and the chosen width reaches the upload canvas.
-    fireEvent.change(screen.getByLabelText(g.zoom), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText(g.horizontal), {
-      target: { value: '0.25' },
-    });
-    fireEvent.change(screen.getByLabelText(g.vertical), {
-      target: { value: '0.75' },
-    });
-    await waitFor(() =>
-      expect(api.drawSquare).toHaveBeenLastCalledWith(
-        expect.anything(),
-        BITMAP,
-        { zoom: 2, x: 0.25, y: 0.75 },
-        240
-      )
-    );
-    fireEvent.change(screen.getByLabelText(g.size), {
-      target: { value: '600' },
-    });
+    // The frame of a 2000 × 1000 photo holds 1000 px: a page photo of 800, a thumbnail and a zoom
+    // of 1000, never larger; under 1200 px it says so, and lets it be used.
+    expect(
+      screen.getByText(fill(g.lowResolution, { side: '1000' }))
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: g.upload }));
     await waitFor(() =>
-      expect(srcs()).toContain(`https://apiv1.yekora.mx/v1/media/${SHA_NEW}`)
+      expect(srcs()).toContain(
+        `https://apiv1.yekora.mx/v1/media/${'d'.repeat(64)}`
+      )
     );
-    expect(api.drawSquare).toHaveBeenLastCalledWith(
-      expect.anything(),
+    expect(api.renderSquare.mock.calls.map((call) => call[2])).toEqual([
+      800, 300,
+    ]);
+    expect(api.renderZoom).toHaveBeenCalledWith(
       BITMAP,
-      { zoom: 2, x: 0.25, y: 0.75 },
-      600
+      expect.anything(),
+      [1000]
     );
-    expect(api.uploadMedia).toHaveBeenCalledWith(blob);
+    expect(api.uploadMedia).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('dialog', { name: g.cropTitle })).toBeNull();
-    // The new photo is last, with empty alt texts, and goes to the API when the gallery is saved.
+    // The new photo is last, with empty alt texts and its versions, and says it is small.
+    expect(
+      screen.getByText(fill(g.photoLowResolution, { side: '1000' }))
+    ).toBeTruthy();
     api.replaceGallery.mockResolvedValue(ok(WITH_PHOTOS));
     fireEvent.click(screen.getByRole('button', { name: g.save }));
     await waitFor(() =>
       expect(api.replaceGallery).toHaveBeenCalledWith(7, {
         images: expect.arrayContaining([
-          { sha256: SHA_NEW, altEs: null, altEn: null },
+          {
+            sha256: SHA_NEW,
+            thumbSha256: 'd'.repeat(64),
+            zoomSha256: 'e'.repeat(64),
+            altEs: null,
+            altEn: null,
+          },
         ]),
       })
     );
   });
+
+  it('frames with the keys and the buttons, and refuses a frame under 300 px (FC 117 T2.3)', async () => {
+    api.drawSquare.mockReturnValue(true);
+    await openGallery(WITH_PHOTOS);
+    await choosePhoto();
+    const frame = screen.getByRole('application', { name: g.frame });
+    const last = () => api.drawSquare.mock.lastCall?.[2];
+    fireEvent.keyDown(frame, { key: '+' });
+    await waitFor(() => expect(last()).toMatchObject({ zoom: 1.25 }));
+    fireEvent.keyDown(frame, { key: 'ArrowLeft' });
+    await waitFor(() =>
+      expect(last()).toMatchObject({ x: 0.5 - 0.1 * (800 / 1200) })
+    );
+    fireEvent.keyDown(frame, { key: 'a' });
+    // A tap centres the frame on that point (WCAG 2.5.7).
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 320,
+      height: 320,
+    } as DOMRect);
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: 0, clientY: 160 });
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 0, clientY: 160 });
+    await waitFor(() => expect(last()?.x).toBeCloseTo(0.1));
+    fireEvent.click(screen.getByRole('button', { name: g.center }));
+    await waitFor(() => expect(last()).toEqual({ zoom: 1.25, x: 0.5, y: 0.5 }));
+    fireEvent.click(screen.getByRole('button', { name: g.zoomOut }));
+    await waitFor(() => expect(last()).toMatchObject({ zoom: 1 }));
+    for (let step = 0; step < 7; step += 1)
+      fireEvent.click(screen.getByRole('button', { name: g.zoomIn }));
+    // 1000 px at zoom 4 is a frame of 250 px: it cannot be used.
+    expect(
+      await screen.findByText(fill(g.tooSmall, { side: '250' }))
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: g.upload }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    fireEvent.keyDown(frame, { key: '0' });
+    await waitFor(() => expect(last()).toEqual({ zoom: 1, x: 0.5, y: 0.5 }));
+  }, 30_000);
 
   it('opens the crop as a native modal and closes it with Escape or Cancel', async () => {
     await openGallery(TRAIL);
@@ -1754,7 +1908,8 @@ describe('product gallery (FC 029 F3d)', () => {
 
   it('does not add a photo twice, and tells it', async () => {
     api.drawSquare.mockReturnValue(true);
-    api.canvasBlob.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
+    api.renderSquare.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
+    api.renderZoom.mockResolvedValue(null);
     api.uploadMedia.mockResolvedValue(
       ok({
         code: 'MEDIA_ACCEPTED',
@@ -1785,22 +1940,36 @@ describe('product gallery (FC 029 F3d)', () => {
     expect(screen.getByText(g.invalid)).toBeTruthy();
     api.openImage.mockResolvedValue(BITMAP);
     fireEvent.change(input, { target: { files: [PHOTO] } });
-    await screen.findByText(g.preview);
+    await screen.findByRole('application', { name: g.frame });
     expect(screen.queryByText(g.invalid)).toBeNull();
-    // The browser gives no canvas, then cannot encode, then the API refuses the size.
-    let uploadDraws = false;
-    api.drawSquare.mockImplementation(
-      (_canvas, _image, _crop, size) => size === 240 || uploadDraws
+    // The browser cannot draw the page photo, then the thumbnail, then the API refuses the size.
+    api.renderZoom.mockResolvedValue(null);
+    api.renderSquare.mockResolvedValueOnce(null);
+    api.renderSquare.mockResolvedValueOnce(
+      new Blob(['t'], { type: 'image/webp' })
     );
     fireEvent.click(screen.getByRole('button', { name: g.upload }));
     expect(await screen.findByText(g.prepare)).toBeTruthy();
-    uploadDraws = true;
-    api.canvasBlob.mockResolvedValueOnce(null);
+    api.renderSquare.mockResolvedValueOnce(
+      new Blob(['d'], { type: 'image/webp' })
+    );
+    api.renderSquare.mockResolvedValueOnce(null);
     fireEvent.click(screen.getByRole('button', { name: g.upload }));
-    await waitFor(() => expect(api.canvasBlob).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.renderSquare).toHaveBeenCalledTimes(4));
     expect(await screen.findByText(g.prepare)).toBeTruthy();
-    api.canvasBlob.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
-    api.uploadMedia.mockResolvedValue(no('MEDIA_SIZE_EXCEEDED'));
+    api.renderSquare.mockResolvedValue(new Blob(['w'], { type: 'image/webp' }));
+    api.uploadMedia.mockResolvedValueOnce(
+      ok({
+        code: 'MEDIA_ACCEPTED',
+        created: true,
+        sha256: SHA_NEW,
+        mimeType: 'image/webp',
+        width: 800,
+        height: 800,
+        sizeBytes: 4,
+      } as const)
+    );
+    api.uploadMedia.mockResolvedValueOnce(no('MEDIA_SIZE_EXCEEDED'));
     fireEvent.click(screen.getByRole('button', { name: g.upload }));
     expect(await screen.findByText(t.errors.MEDIA_SIZE_EXCEEDED)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: g.cancel }));
@@ -1880,7 +2049,9 @@ describe('product gallery (FC 029 F3d)', () => {
       expect(api.listSupplierPhotos).not.toHaveBeenCalled();
       // Enter brings the photo, and never submits the form of the product under the panel.
       expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
-      expect(await screen.findByText(g.preview)).toBeTruthy();
+      expect(
+        await screen.findByRole('application', { name: g.frame })
+      ).toBeTruthy();
       expect(api.listSupplierPhotos).toHaveBeenCalledWith(linkOf(1));
       expect(asked()).toEqual([[linkOf(1), false]]);
       expect(api.openImage).toHaveBeenCalledWith(blob);
@@ -1913,7 +2084,9 @@ describe('product gallery (FC 029 F3d)', () => {
       expect((first as HTMLButtonElement).disabled).toBe(true);
       await waitFor(() => expect(waiting).toHaveLength(6));
       waiting[5]();
-      expect(await screen.findByText(g.preview)).toBeTruthy();
+      expect(
+        await screen.findByRole('application', { name: g.frame })
+      ).toBeTruthy();
       expect(asked().at(-1)).toEqual([linkOf(1), false]);
       // The others stay, to choose again; closing the panel frees them.
       expect(thumbnails()).toBe(5);

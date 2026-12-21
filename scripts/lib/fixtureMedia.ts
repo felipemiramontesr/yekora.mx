@@ -45,7 +45,8 @@ const MEDIA_PATH = /^\/v1\/media\/([0-9a-f]{64})$/;
 const FORCE_TYPE = 'ForceType image/webp\n';
 
 /**
- * Publishes the photos a fixture's products name, or removes any published before.
+ * Publishes the photos a fixture's products name, with their versions (FC 117), or removes any
+ * published before.
  *
  * @param snapshot - The fixture's catalog, or null for a build of the real one.
  * @param dirs - Where the photos are kept and where they go; the real folders by default.
@@ -63,8 +64,11 @@ export function publishFixtureMedia(
   const digests = new Set(
     [...snapshot.products['es-MX'], ...snapshot.products.en].flatMap(
       (product) =>
-        product.images.flatMap(
-          (image) => MEDIA_PATH.exec(image.path)?.slice(1) ?? []
+        // FC 117: each photo with its thumbnail and its zoom, when it has them.
+        product.images.flatMap((image) =>
+          [image.path, image.thumbPath, image.zoomPath].flatMap(
+            (path) => (path && MEDIA_PATH.exec(path)?.slice(1)) || []
+          )
         )
     )
   );

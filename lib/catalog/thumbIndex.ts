@@ -45,7 +45,8 @@ export function buildThumbIndex(snapshot: CatalogSnapshot): ThumbIndex {
     snapshot.products['es-MX'].map((product) => [
       product.sku,
       {
-        path: product.images[0]?.path ?? null,
+        // FC 117: the 300 px version, or the photo itself when it is that small.
+        path: product.images[0]?.thumbPath ?? product.images[0]?.path ?? null,
         discipline: product.discipline,
         slug: product.slug,
       },
