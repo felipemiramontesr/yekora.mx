@@ -8291,6 +8291,7 @@ var require_content_type = __commonJS({
       #subtype = "";
       #parameters = /* @__PURE__ */ new Map();
       #string;
+      #mediaType;
       /**
        * The shared cache of ContentType instances. The cache is used to avoid
        * creating multiple instances of ContentType for the same header value.
@@ -8302,10 +8303,12 @@ var require_content_type = __commonJS({
       /**
        * Create a ContentType instance from a header value. If the value has been
        * previously parsed, the cached instance will be returned.
-       * @param {string} headerValue
+       * @param {string | undefined} headerValue the header value, or undefined
+       *   when the header is not set
        * @returns {ContentType | undefined}
        */
       static from(headerValue) {
+        if (headerValue === void 0) return emptyContentType;
         let contentType = cache.get(headerValue);
         if (contentType !== void 0) return contentType;
         contentType = new _ContentType(headerValue);
@@ -8380,7 +8383,8 @@ var require_content_type = __commonJS({
       }
       get mediaType() {
         if (this.#valid === false) return void 0;
-        return `${this.#type}/${this.#subtype}`;
+        this.#mediaType ??= `${this.#type}/${this.#subtype}`;
+        return this.#mediaType;
       }
       get type() {
         return this.#type;
@@ -8406,6 +8410,7 @@ var require_content_type = __commonJS({
         return this.#string;
       }
     };
+    var emptyContentType = new ContentType(void 0);
     module2.exports = ContentType;
   }
 });
@@ -15142,7 +15147,7 @@ var require_schemas = __commonJS({
             for (let i = 0; i < keys.length; i++) {
               const contentType = keys[i];
               const contentSchema = contentProperty[contentType].schema;
-              if (!contentSchema) {
+              if (!contentSchema && contentSchema !== false) {
                 throw new FST_ERR_SCH_CONTENT_MISSING_SCHEMA(contentType);
               }
             }
@@ -16336,20 +16341,24 @@ var require_reply = __commonJS({
       if (typeof payload !== "string" && !Buffer.isBuffer(payload)) {
         throw new FST_ERR_REP_INVALID_PAYLOAD_TYPE(typeof payload);
       }
+      let byteLength;
       if (reply[kReplyTrailers] === null) {
         const contentLength = reply[kReplyHeaders]["content-length"];
-        if (!contentLength || req.raw.method !== "HEAD" && Number(contentLength) !== Buffer.byteLength(payload)) {
-          reply[kReplyHeaders]["content-length"] = "" + Buffer.byteLength(payload);
+        if (!contentLength || req.raw.method !== "HEAD") {
+          byteLength = Buffer.byteLength(payload);
+          if (!contentLength || Number(contentLength) !== byteLength) {
+            reply[kReplyHeaders]["content-length"] = "" + byteLength;
+          }
         }
       }
       safeWriteHead(reply, statusCode);
-      writePayload(payload, res, reply);
+      writePayload(payload, res, reply, byteLength);
     }
     function isHttp2Reply(reply) {
       return reply.request.raw?.httpVersionMajor === 2;
     }
-    function writePayload(payload, res, reply) {
-      if (!isHttp2Reply(reply) || Buffer.byteLength(payload) <= HTTP2_WRITE_CHUNK_SIZE) {
+    function writePayload(payload, res, reply, byteLength) {
+      if (!isHttp2Reply(reply) || (byteLength ?? Buffer.byteLength(payload)) <= HTTP2_WRITE_CHUNK_SIZE) {
         if (reply[kReplyTrailers] === null) {
           res.end(payload, null, null);
           return;
@@ -16385,6 +16394,20 @@ var require_reply = __commonJS({
     function logStreamError(err, reply, res) {
       reply.server[kLogController].streamError(err, reply.request, reply);
     }
+    function isHttp2ResponseClosed(res) {
+      return res.stream !== void 0 && res.stream.closed === true;
+    }
+    function releaseStreamPayload(payload, reply) {
+      if (typeof payload.destroy === "function") {
+        payload.destroy();
+      } else if (typeof payload.close === "function") {
+        payload.close(noop);
+      } else if (typeof payload.abort === "function") {
+        payload.abort();
+      } else {
+        reply.server[kLogController].streamPayloadNotClosable(reply.request, reply);
+      }
+    }
     function sendWebStream(payload, res, reply) {
       if (payload.locked) {
         throw new FST_ERR_REP_READABLE_STREAM_LOCKED();
@@ -16402,6 +16425,11 @@ var require_reply = __commonJS({
           reader.cancel().catch(noop);
         }
       });
+      if (isHttp2ResponseClosed(res)) {
+        sourceOpen = false;
+        reader.cancel().catch(noop);
+        return;
+      }
       if (!res.headersSent) {
         for (const key in reply[kReplyHeaders]) {
           res.setHeader(key, reply[kReplyHeaders][key]);
@@ -16476,17 +16504,14 @@ var require_reply = __commonJS({
             errorLogged = true;
             logStreamError(err, reply, res);
           }
-          if (typeof payload.destroy === "function") {
-            payload.destroy();
-          } else if (typeof payload.close === "function") {
-            payload.close(noop);
-          } else if (typeof payload.abort === "function") {
-            payload.abort();
-          } else {
-            reply.server[kLogController].streamPayloadNotClosable(reply.request, reply);
-          }
+          releaseStreamPayload(payload, reply);
         }
       });
+      if (isHttp2ResponseClosed(res)) {
+        sourceOpen = false;
+        releaseStreamPayload(payload, reply);
+        return;
+      }
       if (!res.headersSent) {
         for (const key in reply[kReplyHeaders]) {
           res.setHeader(key, reply[kReplyHeaders][key]);
@@ -17903,10 +17928,12 @@ var require_request = __commonJS({
       },
       hostname: {
         get() {
-          if (this.host[0] === "[") {
-            return this.host.slice(0, this.host.indexOf("]") + 1);
+          const host = this.host;
+          if (host[0] === "[") {
+            return host.slice(0, host.indexOf("]") + 1);
           }
-          return this.host.split(":", 1)[0];
+          const portIndex = host.indexOf(":");
+          return portIndex === -1 ? host : host.slice(0, portIndex);
         }
       },
       port: {
@@ -18037,7 +18064,12 @@ var require_context = __commonJS({
       kRouteByFastify,
       kRequestCacheValidateFns,
       kReplyCacheSerializeFns,
-      kHandlerTimeout
+      kHandlerTimeout,
+      kSchemaHeaders,
+      kSchemaParams,
+      kSchemaQuerystring,
+      kSchemaBody,
+      kSchemaResponse
     } = require_symbols2();
     function Context({
       schema: schema2,
@@ -18065,6 +18097,8 @@ var require_context = __commonJS({
       this.Request = server[kRequest];
       this.contentTypeParser = server[kContentTypeParser];
       this.onRequest = null;
+      this.preParsing = null;
+      this.preValidation = null;
       this.onSend = null;
       this.onError = null;
       this.onTimeout = null;
@@ -18090,6 +18124,11 @@ var require_context = __commonJS({
       this[kRouteByFastify] = isFastify;
       this[kRequestCacheValidateFns] = null;
       this[kReplyCacheSerializeFns] = null;
+      this[kSchemaHeaders] = void 0;
+      this[kSchemaParams] = void 0;
+      this[kSchemaQuerystring] = void 0;
+      this[kSchemaBody] = void 0;
+      this[kSchemaResponse] = void 0;
       this.validatorCompiler = validatorCompiler || null;
       this.serializerCompiler = serializerCompiler || null;
       this.handlerTimeout = handlerTimeout || server[kHandlerTimeout] || 0;
@@ -53077,7 +53116,7 @@ var require_route = __commonJS({
     ];
     function buildRouting(options) {
       const router = FindMyWay(options);
-      let avvio;
+      let onPreReady;
       let fourOhFour;
       let logger;
       let hasLogger;
@@ -53088,6 +53127,7 @@ var require_route = __commonJS({
       let return503OnClosing;
       let globalExposeHeadRoutes;
       let keepAliveConnections;
+      let trackKeepAliveConnections = false;
       let closing2 = false;
       return {
         /**
@@ -53095,7 +53135,7 @@ var require_route = __commonJS({
          * @param {*} fastifyArgs
          */
         setup(options2, fastifyArgs) {
-          avvio = fastifyArgs.avvio;
+          onPreReady = fastifyArgs.onPreReady;
           fourOhFour = fastifyArgs.fourOhFour;
           logger = options2.logger;
           hasLogger = fastifyArgs.hasLogger;
@@ -53106,6 +53146,7 @@ var require_route = __commonJS({
           ignoreDuplicateSlashes = options2.routerOptions.ignoreDuplicateSlashes;
           return503OnClosing = Object.hasOwn(options2, "return503OnClosing") ? options2.return503OnClosing : true;
           keepAliveConnections = fastifyArgs.keepAliveConnections;
+          trackKeepAliveConnections = keepAliveConnections instanceof Set;
         },
         // router func to find the right handler to call, not bound because
         // router.compile() replaces router.lookup
@@ -53331,7 +53372,7 @@ var require_route = __commonJS({
             context.attachValidation = opts.attachValidation;
             context[kReplySerializerDefault] = this[kReplySerializerDefault];
             context.schemaErrorFormatter = opts.schemaErrorFormatter || this[kSchemaErrorFormatter] || context.schemaErrorFormatter;
-            avvio.once("preReady", () => {
+            onPreReady(() => {
               for (const hook of lifecycleHooks) {
                 const toSet = this[kHooks][hook].concat(opts[hook] || []).map((h) => h.bind(this));
                 context[hook] = toSet.length ? toSet : null;
@@ -53408,16 +53449,19 @@ var require_route = __commonJS({
             return;
           }
         }
-        const connHeader = String.prototype.toLowerCase.call(req.headers.connection || "");
-        if (connHeader === "keep-alive") {
-          if (keepAliveConnections.has(req.socket) === false) {
-            keepAliveConnections.add(req.socket);
-            req.socket.on("close", removeTrackedSocket.bind({ keepAliveConnections, socket: req.socket }));
+        if (trackKeepAliveConnections === true) {
+          const connHeader = String.prototype.toLowerCase.call(req.headers.connection || "");
+          if (connHeader === "keep-alive") {
+            if (keepAliveConnections.has(req.socket) === false) {
+              keepAliveConnections.add(req.socket);
+              req.socket.on("close", removeTrackedSocket.bind({ keepAliveConnections, socket: req.socket }));
+            }
           }
         }
-        if (req.headers[kRequestAcceptVersion] !== void 0) {
-          req.headers["accept-version"] = req.headers[kRequestAcceptVersion];
-          req.headers[kRequestAcceptVersion] = void 0;
+        const acceptVersion = req[kRequestAcceptVersion];
+        if (acceptVersion !== void 0) {
+          req.headers["accept-version"] = acceptVersion;
+          req[kRequestAcceptVersion] = void 0;
         }
         const request2 = new context.Request(id, params, req, query, childLogger, context);
         const reply = new context.Reply(res, request2, childLogger);
@@ -53652,7 +53696,7 @@ var require_four_oh_four = __commonJS({
         _404Context.onSend = context.onSend;
         context[kFourOhFourContext] = _404Context;
       }
-      function setNotFoundHandler(opts, handler, avvio, routeHandler) {
+      function setNotFoundHandler(opts, handler, onPreReady, routeHandler) {
         if (this[kCanSetNotFoundHandler] === void 0) {
           this[kCanSetNotFoundHandler] = true;
         }
@@ -53692,18 +53736,18 @@ var require_four_oh_four = __commonJS({
           handler = basic404;
         }
         this.after((notHandledErr, done) => {
-          _setNotFoundHandler.call(this, prefix, opts, handler, avvio, routeHandler);
+          _setNotFoundHandler.call(this, prefix, opts, handler, onPreReady, routeHandler);
           done(notHandledErr);
         });
       }
-      function _setNotFoundHandler(prefix, opts, handler, avvio, routeHandler) {
+      function _setNotFoundHandler(prefix, opts, handler, onPreReady, routeHandler) {
         const context = new Context({
           schema: opts.schema,
           handler,
           config: opts.config || {},
           server: this
         });
-        avvio.once("preReady", () => {
+        onPreReady(() => {
           const context2 = this[kFourOhFourContext];
           for (const hook of lifecycleHooks) {
             const toSet = this[kHooks][hook].concat(opts[hook] || []).map((h) => h.bind(this));
@@ -56133,7 +56177,7 @@ var require_light_my_request = __commonJS({
 var require_fastify = __commonJS({
   "../../node_modules/fastify/fastify.js"(exports2, module2) {
     "use strict";
-    var VERSION = "5.12.9";
+    var VERSION = "5.12.10";
     var Avvio = require_avvio();
     var http2 = require("node:http");
     var diagnostics = require("node:diagnostics_channel");
@@ -56539,6 +56583,17 @@ var require_fastify = __commonJS({
           });
         });
       });
+      const preReadyCallbacks = [];
+      function onPreReady(callback) {
+        preReadyCallbacks.push(callback);
+      }
+      avvio.once("preReady", () => {
+        try {
+          for (const callback of preReadyCallbacks) callback();
+        } finally {
+          preReadyCallbacks.length = 0;
+        }
+      });
       const routeEventContext = new Context({
         server: fastify2,
         config: {}
@@ -56546,7 +56601,7 @@ var require_fastify = __commonJS({
       fastify2.setNotFoundHandler();
       fourOhFour.arrange404(fastify2);
       router.setup(options, {
-        avvio,
+        onPreReady,
         fourOhFour,
         hasLogger,
         setupResponseListeners,
@@ -56698,7 +56753,7 @@ var require_fastify = __commonJS({
       }
       function defaultRoute(req, res) {
         if (req.headers["accept-version"] !== void 0) {
-          req.headers[kRequestAcceptVersion] = req.headers["accept-version"];
+          req[kRequestAcceptVersion] = req.headers["accept-version"];
           req.headers["accept-version"] = void 0;
         }
         fourOhFour.router.lookup(req, res);
@@ -56768,7 +56823,7 @@ var require_fastify = __commonJS({
       }
       function setNotFoundHandler(opts, handler) {
         throwIfAlreadyStarted('Cannot call "setNotFoundHandler"!');
-        fourOhFour.setNotFoundHandler.call(this, opts, handler, avvio, router.routeHandler);
+        fourOhFour.setNotFoundHandler.call(this, opts, handler, onPreReady, router.routeHandler);
         return this;
       }
       function setValidatorCompiler(validatorCompiler) {
@@ -149867,7 +149922,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "8649f80cc4c68d0e92157857819c2b203032ff6e" : void 0;
+var sha = true ? "ea3aafb0e1530075cc58c47acbef8b24573ad898" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
