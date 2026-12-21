@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { budgetOf, imageAuditNotes, LIGHTHOUSE_RUNS } from './lighthouseBudget';
 
+/** The lead photo of the measured page, and the thumbnail its gallery strip downloads. */
+const PHOTO = '/v1/media/photo';
+const THUMB = '/v1/media/thumb';
+
+/** One request of a report: by default, the lead photo, downloaded. */
+function request(overrides: Record<string, unknown> = {}) {
+  return {
+    url: `http://localhost:3100${PHOTO}`,
+    finished: true,
+    statusCode: 200,
+    resourceType: 'Image',
+    transferSize: 21_000,
+    ...overrides,
+  };
+}
+
 /** The part of a Lighthouse report the budget reads. */
 function report(
   scores: { seo: number | null; perf: number | null; a11y: number | null },
@@ -33,6 +49,7 @@ function report(
         scoreDisplayMode: 'metricSavings',
       },
       'unsized-images': { score: unsized, scoreDisplayMode: 'metricSavings' },
+      'network-requests': { details: { items: [request()] as unknown[] } },
     },
   };
 }
@@ -46,7 +63,9 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
 
   /** The median of three identical runs: what one report measured. */
   const measured = (lhr: unknown) =>
-    budgetOf([{ path: '/', reports: [lhr, lhr, lhr] }])[0].median;
+    budgetOf([
+      { path: '/', expectedPhotoPaths: [PHOTO], reports: [lhr, lhr, lhr] },
+    ])[0].median;
 
   it('reads the scores in points, and LCP, CLS and TBT as measured', () => {
     expect(measured(good)).toEqual({
@@ -58,6 +77,7 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
       tbtMs: 90,
       imageBytes: 24_000,
       imageAuditFailures: 0,
+      leadPhoto: 1,
     });
   });
 
@@ -152,16 +172,13 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
         {
           path: '/p/',
           expectsPhoto,
+          expectedPhotoPaths: [PHOTO],
           reports: [run(media), run(media), run(media)],
         },
       ])[0];
     expect(page(true, {})).toMatchObject({
       media: 'MEDIA_BUDGET_PASSED',
       certified: true,
-    });
-    expect(page(true, { imageBytes: 0 })).toMatchObject({
-      media: 'MEDIA_PHOTO_NOT_LOADED',
-      certified: false,
     });
     expect(page(false, { imageBytes: 0 }).media).toBe('MEDIA_BUDGET_PASSED');
     expect(page(true, { imageBytes: 512_001 }).media).toBe(
@@ -179,6 +196,87 @@ describe('Lighthouse budget (FC 091 T1.2)', () => {
     expect(budgetOf([{ path: '/', reports: [quiet] }])[0].media).toBe(
       'MEDIA_BUDGET_PASSED'
     );
+  });
+
+  describe('FC 118 T1.1 · P is the request of the lead photo', () => {
+    /** The verdict on a page that expects its photo, from runs with these requests. */
+    const verdict = (
+      runs: (unknown[] | undefined)[],
+      expectedPhotoPaths: string[] = [PHOTO]
+    ) =>
+      budgetOf([
+        {
+          path: '/p/',
+          expectsPhoto: true,
+          expectedPhotoPaths,
+          reports: runs.map((items) => {
+            const lhr = report({ seo: 1, perf: 0.97, a11y: 1 }, 1800, 0);
+            const { 'network-requests': requests, ...audits } = lhr.audits;
+            if (items === undefined) return { ...lhr, audits };
+            requests.details.items = items;
+            return lhr;
+          }),
+        },
+      ])[0];
+
+    it('passes with the photo among other requests', () => {
+      const items = [
+        request({ url: 'http://localhost:3100/icon.svg' }),
+        request({ url: `http://localhost:3100${THUMB}` }),
+        request(),
+      ];
+      expect(verdict([items])).toMatchObject({
+        media: 'MEDIA_BUDGET_PASSED',
+        certified: true,
+      });
+    });
+
+    it.each([
+      ['only the thumbnail of the strip arrived', { url: `https://x${THUMB}` }],
+      ['only an icon arrived', { url: 'https://x/icon.svg' }],
+      ['only its zoom version arrived', { url: 'https://x/v1/media/zoom' }],
+      ['it answered 404', { statusCode: 404 }],
+      ['it never finished', { finished: false }],
+      ['it brought no bytes', { transferSize: 0 }],
+      ['its bytes are unknown', { transferSize: undefined }],
+      ['it was not an image', { resourceType: 'Document' }],
+      ['its kind is unknown', { resourceType: undefined }],
+      ['its address is not one', { url: 'not a url' }],
+    ])('fails when %s, whatever the image bytes', (_case, overrides) => {
+      expect(verdict([[request(overrides)]])).toMatchObject({
+        media: 'MEDIA_PHOTO_NOT_LOADED',
+        certified: false,
+      });
+    });
+
+    it('fails closed without requests, with malformed ones or without a path to look for', () => {
+      expect(verdict([undefined]).media).toBe('MEDIA_PHOTO_NOT_LOADED');
+      expect(verdict([[{ url: 7 }]]).media).toBe('MEDIA_PHOTO_NOT_LOADED');
+      expect(verdict([[request()]], []).media).toBe('MEDIA_PHOTO_NOT_LOADED');
+      expect(
+        budgetOf([{ path: '/p/', expectsPhoto: true, reports: [good] }])[0]
+          .media
+      ).toBe('MEDIA_PHOTO_NOT_LOADED');
+    });
+
+    it('takes the median of the runs, and never averages a failed run away', () => {
+      expect(verdict([[request()], [], [request()]]).media).toBe(
+        'MEDIA_BUDGET_PASSED'
+      );
+      expect(verdict([[request()], [], []]).media).toBe(
+        'MEDIA_PHOTO_NOT_LOADED'
+      );
+      const [page] = budgetOf([
+        {
+          path: '/p/',
+          expectsPhoto: true,
+          expectedPhotoPaths: [PHOTO],
+          reports: [good, null, good],
+        },
+      ]);
+      expect(page.median.leadPhoto).toBeNaN();
+      expect(page.media).toBe('MEDIA_PHOTO_NOT_LOADED');
+    });
   });
 
   it('keeps the spread of TBT of a page, and none when a run failed', () => {

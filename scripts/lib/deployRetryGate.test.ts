@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { NETWORK_JOBS } from './apiHealthPoll';
 import {
   decideDeployRetry,
+  decideDeployRetryAfterWait,
   DEPLOY_WORKFLOW_NAME,
+  type DeployRetryAfterWaitCode,
   type DeployRetryCode,
   markerArtifact,
   MAX_RETRIED_ATTEMPT,
+  RETRY_BACKOFF_SECONDS,
+  retryBackoffMs,
   RETRYABLE_JOBS,
 } from './deployRetryGate';
 
@@ -58,6 +62,35 @@ describe('FC 104 T1.1 · DeployNetworkRetryGate(M, A, S, J, N)', () => {
         networkProven: n,
       })
     ).toBe(expected(m, a, s, j, n));
+  });
+});
+
+describe('FC 118 T1.2 · DeployRetryBackoffGate(E, W, C) — 8 rows', () => {
+  it.each<[boolean, boolean, boolean, DeployRetryAfterWaitCode]>([
+    [true, true, true, 'RERUN_FAILED_JOBS'],
+    [true, true, false, 'RETRY_SUPERSEDED'],
+    [true, false, true, 'RETRY_WAIT_INVALID'],
+    [true, false, false, 'RETRY_WAIT_INVALID'],
+    [false, true, true, 'RETRY_ABORTED_BEFORE_WAIT'],
+    [false, true, false, 'RETRY_ABORTED_BEFORE_WAIT'],
+    [false, false, true, 'RETRY_ABORTED_BEFORE_WAIT'],
+    [false, false, false, 'RETRY_ABORTED_BEFORE_WAIT'],
+  ])('E=%s W=%s C=%s → %s', (e, w, c, code) => {
+    expect(
+      decideDeployRetryAfterWait({
+        eligibleBeforeWait: e,
+        waitCompleted: w,
+        stillCurrent: c,
+      })
+    ).toBe(code);
+  });
+
+  it('waits 2 minutes before the second attempt, 5 before the third, and no other', () => {
+    expect(RETRY_BACKOFF_SECONDS).toEqual({ 1: 120, 2: 300 });
+    expect(retryBackoffMs(1)).toBe(120_000);
+    expect(retryBackoffMs(2)).toBe(300_000);
+    expect(retryBackoffMs(0)).toBeNull();
+    expect(retryBackoffMs(MAX_RETRIED_ATTEMPT + 1)).toBeNull();
   });
 });
 

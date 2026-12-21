@@ -49,17 +49,33 @@ import {
   PERF_MAX_TBT_MS,
   PERF_TBT_TARGET_MS,
 } from '../lib/seo/seoGate';
+import { parseSnapshot } from '../lib/catalog/snapshot';
+import { leadPhotoPaths } from './lib/e2ePhotoPaths';
 import { productionPages } from './lib/productionPages';
+
+/** A page to measure, before it is. */
+type PageToMeasure = Omit<PageRuns, 'reports'>;
+
+/** The catalog of the E2E build. */
+const FIXTURE = join('e2e', 'fixtures', 'catalog.json');
 
 /**
  * The pages the budget covers, in the language of the site's root (E2E fixture). The product page
- * shows the fixture's photo, served by the site (FC 105 F3b): it must load (T1.6 P).
+ * shows the fixture's photo, served by the site (FC 105 F3b): that photo must load (T1.6 P), not
+ * just any image of the page (FC 118 T1.1).
  */
-const E2E_PAGES = [
+const E2E_PAGES: readonly PageToMeasure[] = [
   { path: '/' },
   { path: '/catalogo/' },
   { path: '/disciplina/escalada/' },
-  { path: '/catalogo/e2e-arnes-alpino/', expectsPhoto: true },
+  {
+    path: '/catalogo/e2e-arnes-alpino/',
+    expectsPhoto: true,
+    expectedPhotoPaths: leadPhotoPaths(
+      parseSnapshot(JSON.parse(readFileSync(FIXTURE, 'utf8'))),
+      'e2e-arnes-alpino'
+    ),
+  },
 ];
 
 const { values, positionals } = parseArgs({
@@ -67,7 +83,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
 });
 const productionOut = values['production-out'];
-const PAGES: readonly { path: string; expectsPhoto?: boolean }[] =
+const PAGES: readonly PageToMeasure[] =
   productionOut === undefined ? E2E_PAGES : productionPages(productionOut);
 const baseUrl = (positionals[0] ?? 'http://localhost:3100').replace(/\/$/, '');
 const lighthouseCli = join(
@@ -122,19 +138,25 @@ console.log(
 );
 const measured: PageRuns[] = [];
 // One page after another and one run after another: parallel runs would time each other.
-for (const { path, expectsPhoto } of PAGES) {
+for (const page of PAGES) {
   const reports: unknown[] = [];
   for (let run = 1; run <= LIGHTHOUSE_RUNS; run += 1) {
-    reports.push(runOnce(path, run));
+    reports.push(runOnce(page.path, run));
   }
-  measured.push({ path, expectsPhoto, reports });
+  measured.push({ ...page, reports });
 }
 rmSync(work, { recursive: true, force: true });
 
 const verdicts = budgetOf(measured);
 for (const { path, median, code, performance, media, tbtRange } of verdicts) {
+  // FC 118: said only of a page that must show one; the others have no lead photo to load.
+  const expected = PAGES.some(
+    (page) => page.path === path && page.expectsPhoto
+  );
+  const loaded = median.leadPhoto === 1 ? 'loaded' : 'NOT loaded';
+  const photo = expected ? ` · lead photo ${loaded}` : '';
   console.log(
-    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} · TBT ${Math.round(median.tbtMs)} ms (${Math.round(tbtRange.min)}–${Math.round(tbtRange.max)}) · images ${(median.imageBytes / 1024).toFixed(1)} KiB → ${code} · ${performance} · ${media}`
+    `  ${path} · SEO ${median.seoScore} · perf ${median.performanceScore} · a11y ${median.accessibilityScore} · LCP ${Math.round(median.lcpMs)} ms · CLS ${median.cls.toFixed(3)} · TBT ${Math.round(median.tbtMs)} ms (${Math.round(tbtRange.min)}–${Math.round(tbtRange.max)}) · images ${(median.imageBytes / 1024).toFixed(1)} KiB${photo} → ${code} · ${performance} · ${media}`
   );
 }
 

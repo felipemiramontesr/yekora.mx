@@ -8,7 +8,10 @@
  * - S: its commit is main's HEAD and no newer deploy run is queued, running or green;
  * - J: every failed job is one that reaches apiv1.yekora.mx (FC 107 F2: only api-release);
  * - N: each of them left its network marker for this run and attempt (`gh run download`).
- * Only then it calls `rerun-failed-jobs`, which re-runs the failed jobs and those that depend on
+ * Only then it waits (FC 118 T1.2: 2 minutes before the second attempt, 5 before the third), so
+ * a cut of the network has time to end, and asks again for S and whether the run is still
+ * completed at the same attempt, since somebody may have re-run it by hand meanwhile. If both
+ * hold it calls `rerun-failed-jobs`, which re-runs the failed jobs and those that depend on
  * them, never sonar-scan nor global-certification. A fact after the first one that fails is never
  * asked: the order of T1.1 makes it irrelevant. It prints `[RETRY_DECISION] run=… attempt=…
  * verdict=…` and exits 0; only an unexpected answer from GitHub exits 1.
@@ -21,14 +24,18 @@
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { NET_FAILURE_FILE, netFailureSchema } from './lib/apiHealthPoll';
 import {
   decideDeployRetry,
+  decideDeployRetryAfterWait,
   DEPLOY_WORKFLOW_NAME,
+  type DeployRetryAfterWaitCode,
   type DeployRetryCode,
   type DeployRetryFacts,
   markerArtifact,
   MAX_RETRIED_ATTEMPT,
+  retryBackoffMs,
   RETRYABLE_JOBS,
 } from './lib/deployRetryGate';
 
@@ -57,6 +64,8 @@ export interface RetryDeps {
   api: GitHubApi;
   /** The text of a run's network marker, or `null` when that artifact does not exist. */
   readMarker: (runId: number, artifact: string) => Promise<string | null>;
+  /** Waits that many milliseconds. */
+  sleep: (ms: number) => Promise<void>;
   /** Prints one line. */
   log: (line: string) => void;
 }
@@ -88,6 +97,17 @@ async function isCurrent(
     (other) =>
       other.run_number > run.run_number &&
       (other.status !== 'completed' || other.conclusion === 'success')
+  );
+}
+
+/** Whether the run is still completed at this attempt: re-run by hand, it keeps its number. */
+async function isUntouched(
+  run: WorkflowRun,
+  { api }: RetryDeps
+): Promise<boolean> {
+  const latest = (await api(`/actions/runs/${run.id}`)) as WorkflowRun;
+  return (
+    latest.run_attempt === run.run_attempt && latest.status === 'completed'
   );
 }
 
@@ -152,17 +172,48 @@ async function factsOf(
 }
 
 /**
- * Decides on one completed run and re-runs its failed jobs when T1.1 allows it.
+ * Waits before an allowed re-run and decides again (FC 118 T1.2).
+ *
+ * @param run - A run {@link decideDeployRetry} allows to re-run.
+ * @param deps - GitHub's API, the wait and the log.
+ * @returns The verdict of T1.2. An attempt without a wait asks GitHub nothing.
+ */
+export async function waitAndDecide(
+  run: WorkflowRun,
+  deps: RetryDeps
+): Promise<DeployRetryAfterWaitCode> {
+  const waitMs = retryBackoffMs(run.run_attempt);
+  let stillCurrent = false;
+  if (waitMs !== null) {
+    deps.log(
+      `[RETRY_WAIT] run=${run.id} attempt=${run.run_attempt} waiting=${waitMs / 1000}s`
+    );
+    await deps.sleep(waitMs);
+    stillCurrent =
+      (await isCurrent(run, deps)) && (await isUntouched(run, deps));
+  }
+  return decideDeployRetryAfterWait({
+    eligibleBeforeWait: true,
+    waitCompleted: waitMs !== null,
+    stillCurrent,
+  });
+}
+
+/**
+ * Decides on one completed run and re-runs its failed jobs when FC 104 T1.1 allows it and, after
+ * the wait, FC 118 T1.2 still does. A run that is not eligible never waits.
  *
  * @param run - The `workflow_run` of the event.
- * @param deps - GitHub's API, the marker reader and the log.
- * @returns The verdict of T1.1.
+ * @param deps - GitHub's API, the marker reader, the wait and the log.
+ * @returns The verdict of T1.1, or of T1.2 when T1.1 allowed the re-run.
  */
 export async function decideAndRetry(
   run: WorkflowRun,
   deps: RetryDeps
-): Promise<DeployRetryCode> {
-  const verdict = decideDeployRetry(await factsOf(run, deps));
+): Promise<DeployRetryCode | DeployRetryAfterWaitCode> {
+  const before = decideDeployRetry(await factsOf(run, deps));
+  const verdict =
+    before === 'RERUN_FAILED_JOBS' ? await waitAndDecide(run, deps) : before;
   if (verdict === 'RERUN_FAILED_JOBS') {
     await deps.api(`/actions/runs/${run.id}/rerun-failed-jobs`, {
       method: 'POST',
@@ -263,6 +314,7 @@ if (import.meta.main) {
         GITHUB_REPOSITORY,
         mkdtempSync(join(RUNNER_TEMP ?? '.', 'deploy-retry-'))
       ),
+      sleep: (ms) => sleep(ms),
       log: (line) => console.log(line),
     });
   } catch (error) {

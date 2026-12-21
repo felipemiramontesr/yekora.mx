@@ -1447,8 +1447,8 @@ const RETRY_IF =
 /**
  * FC 104 F1 (A08 p): deploy-retry.yml is triggered only by a completed run of the deploy, runs on
  * ubuntu-24.04 with pinned actions, holds exactly actions: write and contents: read, filters on
- * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts. The job names
- * the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
+ * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts within 12 minutes
+ * (FC 118 T2.3: its longest wait is 5). The job names the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
  *
  * @param workflow - Text of deploy-retry.yml.
  * @param deploy - Text of deploy.yml.
@@ -1504,7 +1504,7 @@ export function deployRetryWorkflowViolations(
   for (const uses of unpinnedActions(workflow)) {
     violations.push(`${uses} is not pinned by full commit SHA`);
   }
-  violations.push(...jobTimeoutViolations(workflow, { decide: 10 }));
+  violations.push(...jobTimeoutViolations(workflow, { decide: 12 }));
   const names = new Set(
     deploy
       .split(/\r?\n/)

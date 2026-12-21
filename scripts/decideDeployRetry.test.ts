@@ -4,6 +4,7 @@ import {
   gitHubApi,
   markerReader,
   type RetryDeps,
+  waitAndDecide,
   type WorkflowRun,
 } from './decideDeployRetry';
 
@@ -39,6 +40,8 @@ interface World {
   runs?: Partial<WorkflowRun>[];
   failed?: { name: string; conclusion: string }[];
   markers?: Record<string, string | null>;
+  /** The run itself, asked again after the wait. */
+  self?: Partial<WorkflowRun>;
 }
 
 /** A GitHub that answers from this world, and records every call. */
@@ -49,6 +52,7 @@ function github({
   markers = {
     'apiv1-net-failure-api-release-attempt-1': marker('api-release'),
   },
+  self = {},
 }: World = {}) {
   const api = vi.fn<RetryDeps['api']>(async (path) => {
     if (path === '/branches/main') return { commit: { sha: head } };
@@ -64,13 +68,15 @@ function github({
         ],
       };
     }
+    if (path === `/actions/runs/${RUN.id}`) return { ...RUN, ...self };
     return null;
   });
   const readMarker = vi.fn<RetryDeps['readMarker']>(
     async (_runId, artifact) => markers[artifact] ?? null
   );
+  const sleep = vi.fn<RetryDeps['sleep']>(async () => undefined);
   const log = vi.fn();
-  return { api, readMarker, log } satisfies RetryDeps;
+  return { api, readMarker, sleep, log } satisfies RetryDeps;
 }
 
 /** Whether the run was re-run. */
@@ -99,6 +105,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
   it('re-runs the second attempt with the markers of that attempt', async () => {
     const run = { ...RUN, run_attempt: 2 };
     const deps = github({
+      self: { run_attempt: 2 },
       markers: {
         'apiv1-net-failure-api-release-attempt-2': marker('api-release', {
           runAttempt: 2,
@@ -107,6 +114,63 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
       },
     });
     await expect(decideAndRetry(run, deps)).resolves.toBe('RERUN_FAILED_JOBS');
+    // FC 118 T1.2: 5 minutes before the third attempt.
+    expect(deps.sleep).toHaveBeenCalledExactlyOnceWith(300_000);
+    expect(deps.log).toHaveBeenCalledWith(
+      `[RETRY_WAIT] run=${RUN.id} attempt=2 waiting=300s`
+    );
+  });
+
+  it('waits 2 minutes before the second attempt, and only then re-runs (FC 118 T1.2)', async () => {
+    const deps = github();
+    deps.sleep.mockImplementation(async () => {
+      expect(reran(deps)).toBe(false);
+    });
+    await expect(decideAndRetry(RUN, deps)).resolves.toBe('RERUN_FAILED_JOBS');
+    expect(deps.sleep).toHaveBeenCalledExactlyOnceWith(120_000);
+    expect(deps.log.mock.calls).toEqual([
+      [`[RETRY_WAIT] run=${RUN.id} attempt=1 waiting=120s`],
+      [`[RETRY_DECISION] run=${RUN.id} attempt=1 verdict=RERUN_FAILED_JOBS`],
+    ]);
+    expect(reran(deps)).toBe(true);
+  });
+
+  it.each<[string, World]>([
+    ['main moved to another commit', { head: 'b'.repeat(40) }],
+    [
+      'a newer run started',
+      { runs: [{ run_number: 901, status: 'queued', conclusion: null }] },
+    ],
+    [
+      'somebody re-ran it by hand and it is running',
+      { self: { run_attempt: 2, status: 'in_progress', conclusion: null } },
+    ],
+    [
+      'somebody re-ran it by hand and it ended',
+      { self: { run_attempt: 2, conclusion: 'success' } },
+    ],
+    [
+      'GitHub has queued it again at the same attempt',
+      { self: { status: 'queued', conclusion: null } },
+    ],
+  ])('leaves the run alone when, during the wait, %s', async (_case, after) => {
+    const deps = github();
+    const later = github(after);
+    deps.sleep.mockImplementation(async () => {
+      deps.api.mockImplementation(later.api);
+    });
+    await expect(decideAndRetry(RUN, deps)).resolves.toBe('RETRY_SUPERSEDED');
+    expect(deps.sleep).toHaveBeenCalledTimes(1);
+    expect(reran(deps)).toBe(false);
+  });
+
+  it('never waits on an attempt that has no wait, and asks GitHub nothing', async () => {
+    const deps = github();
+    await expect(waitAndDecide({ ...RUN, run_attempt: 3 }, deps)).resolves.toBe(
+      'RETRY_WAIT_INVALID'
+    );
+    expect(deps.sleep).not.toHaveBeenCalled();
+    expect(deps.api).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -119,6 +183,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     await expect(decideAndRetry({ ...RUN, ...change }, deps)).resolves.toBe(
       'RETRY_OUT_OF_SCOPE'
     );
+    expect(deps.sleep).not.toHaveBeenCalled();
     expect(deps.api).not.toHaveBeenCalled();
   });
 
@@ -127,6 +192,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     await expect(
       decideAndRetry({ ...RUN, run_attempt: 3 }, deps)
     ).resolves.toBe('RETRY_ATTEMPTS_EXHAUSTED');
+    expect(deps.sleep).not.toHaveBeenCalled();
     expect(deps.api).not.toHaveBeenCalled();
   });
 
@@ -145,6 +211,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
   ])('never brings production back when %s', async (_case, world: World) => {
     const deps = github(world);
     await expect(decideAndRetry(RUN, deps)).resolves.toBe('RETRY_SUPERSEDED');
+    expect(deps.sleep).not.toHaveBeenCalled();
     expect(reran(deps)).toBe(false);
   });
 
@@ -179,6 +246,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
       'NON_NETWORK_JOB_FAILED'
     );
     expect(deps.readMarker).not.toHaveBeenCalled();
+    expect(deps.sleep).not.toHaveBeenCalled();
     expect(reran(deps)).toBe(false);
   });
 
@@ -253,6 +321,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     await expect(decideAndRetry(RUN, deps)).resolves.toBe(
       'REAL_FAILURE_NO_RETRY'
     );
+    expect(deps.sleep).not.toHaveBeenCalled();
     expect(reran(deps)).toBe(false);
   });
 });

@@ -1994,8 +1994,15 @@ describe('FC 104 F1 · A08 p) deploy-retry.yml and the origin road', () => {
     ],
     [
       'no time limit',
-      (w: string) => w.replace('    timeout-minutes: 10\n', ''),
-      ['the decide job must have timeout-minutes: 10, found: none'],
+      (w: string) => w.replace('    timeout-minutes: 12\n', ''),
+      ['the decide job must have timeout-minutes: 12, found: none'],
+    ],
+    [
+      // FC 118 T2.3: the limit from before the wait would leave it without room.
+      'the time limit from before the wait',
+      (w: string) =>
+        w.replace('    timeout-minutes: 12\n', '    timeout-minutes: 10\n'),
+      ['the decide job must have timeout-minutes: 12, found: 10'],
     ],
   ])('flags %s', (_case, tamper, expected) => {
     const tampered = tamper(retry);

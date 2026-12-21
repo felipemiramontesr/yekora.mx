@@ -28,6 +28,8 @@ type Measurement = CoreWebVitalsInputs & {
   imageBytes: number;
   /** How many image audits did not pass. */
   imageAuditFailures: number;
+  /** 1 when the lead photo of the page was downloaded, 0 when it was not (FC 118 T1.1). */
+  leadPhoto: number;
 };
 
 /**
@@ -74,6 +76,53 @@ const reportSchema = z.object({
   }),
 });
 
+/**
+ * The requests of a page. Read apart from {@link reportSchema}: a report without them still
+ * measures everything else, and only a page that expects a photo fails (FC 118 T2.1).
+ */
+const networkRequests = z.object({
+  audits: z.object({
+    'network-requests': z.object({
+      details: z.object({
+        items: z.array(
+          z.object({
+            url: z.string(),
+            finished: z.boolean().optional(),
+            statusCode: z.number().optional(),
+            resourceType: z.string().optional(),
+            transferSize: z.number().optional(),
+          })
+        ),
+      }),
+    }),
+  }),
+});
+
+/**
+ * Whether one of the expected photos was downloaded: a finished image request answered 200, with
+ * bytes, for exactly that path (FC 118 T1.1 P). An icon, a thumbnail, a blocked or failed
+ * request, or a report that lists no requests, is not the photo.
+ *
+ * @param lhr - The parsed JSON report of one run.
+ * @param expectedPhotoPaths - The paths that count as the lead photo.
+ */
+function hasLoadedLeadPhoto(
+  lhr: unknown,
+  expectedPhotoPaths: readonly string[]
+): boolean {
+  const parsed = networkRequests.safeParse(lhr);
+  if (!parsed.success) return false;
+  return parsed.data.audits['network-requests'].details.items.some(
+    ({ url, finished, statusCode, resourceType, transferSize = 0 }) =>
+      finished === true &&
+      statusCode === 200 &&
+      resourceType?.toLowerCase() === 'image' &&
+      transferSize > 0 &&
+      URL.canParse(url) &&
+      expectedPhotoPaths.includes(new URL(url).pathname)
+  );
+}
+
 /** Reads a figure that may be missing: nothing measured is `NaN`, which no budget accepts. */
 function figure(value: number | null | undefined): number {
   return value ?? Number.NaN;
@@ -84,8 +133,12 @@ function figure(value: number | null | undefined): number {
  * changed, or the run failed) measures `NaN` everywhere.
  *
  * @param lhr - The parsed JSON report of one run.
+ * @param expectedPhotoPaths - The paths of the lead photo of the page.
  */
-function measurementOf(lhr: unknown): Measurement {
+function measurementOf(
+  lhr: unknown,
+  expectedPhotoPaths: readonly string[]
+): Measurement {
   const parsed = reportSchema.safeParse(lhr);
   if (!parsed.success) {
     return {
@@ -97,6 +150,7 @@ function measurementOf(lhr: unknown): Measurement {
       tbtMs: Number.NaN,
       imageBytes: Number.NaN,
       imageAuditFailures: Number.NaN,
+      leadPhoto: Number.NaN,
     };
   }
   const { categories, audits } = parsed.data;
@@ -117,6 +171,7 @@ function measurementOf(lhr: unknown): Measurement {
       const { score, scoreDisplayMode } = audits[name];
       return !NOTHING_TO_JUDGE.has(scoreDisplayMode) && score !== 1;
     }).length,
+    leadPhoto: hasLoadedLeadPhoto(lhr, expectedPhotoPaths) ? 1 : 0,
   };
 }
 
@@ -190,6 +245,8 @@ export interface PageRuns {
   path: string;
   /** Whether it shows a product photo, which must then load (T1.6 P). */
   expectsPhoto?: boolean;
+  /** The paths that count as that photo; with none, a page that expects it fails (FC 118). */
+  expectedPhotoPaths?: readonly string[];
   /** The parsed report of each run. */
   reports: readonly unknown[];
 }
@@ -219,8 +276,11 @@ interface PageBudget {
  * @param pages - The reports of each page.
  */
 export function budgetOf(pages: readonly PageRuns[]): PageBudget[] {
-  return pages.map(({ path, expectsPhoto = false, reports }) => {
-    const runs = reports.map(measurementOf);
+  return pages.map((page) => {
+    const { path, expectsPhoto = false, expectedPhotoPaths = [] } = page;
+    const runs = page.reports.map((lhr) =>
+      measurementOf(lhr, expectedPhotoPaths)
+    );
     const median: Measurement = {
       seoScore: medianOf(runs.map((run) => run.seoScore)),
       performanceScore: medianOf(runs.map((run) => run.performanceScore)),
@@ -230,6 +290,7 @@ export function budgetOf(pages: readonly PageRuns[]): PageBudget[] {
       tbtMs: medianOf(runs.map((run) => run.tbtMs)),
       imageBytes: medianOf(runs.map((run) => run.imageBytes)),
       imageAuditFailures: medianOf(runs.map((run) => run.imageAuditFailures)),
+      leadPhoto: medianOf(runs.map((run) => run.leadPhoto)),
     };
     const tbts = runs.map((run) => run.tbtMs);
     const measured = tbts.length > 0 && !tbts.some(Number.isNaN);
@@ -239,7 +300,12 @@ export function budgetOf(pages: readonly PageRuns[]): PageBudget[] {
       cls: median.cls,
       responsiveness: { metric: 'TBT', ms: median.tbtMs },
     });
-    const media = evaluateMediaBudget({ expectsPhoto, ...median });
+    const media = evaluateMediaBudget({
+      expectsPhoto,
+      leadPhotoLoaded: median.leadPhoto === 1,
+      imageBytes: median.imageBytes,
+      imageAuditFailures: median.imageAuditFailures,
+    });
     return {
       path,
       median,

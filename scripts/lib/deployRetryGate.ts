@@ -28,6 +28,27 @@ export const RETRYABLE_JOBS: ReadonlyMap<
 /** The last attempt that may still be re-run: 2 re-runs, 3 attempts in all. */
 export const MAX_RETRIED_ATTEMPT = 2;
 
+/**
+ * Seconds to wait before re-running each attempt (FC 118 T1.2): 2 minutes before the second and
+ * 5 before the third. Without a wait the three attempts of a run were spent in about two
+ * minutes, inside the same cut of the network, and a fourth started by hand passed.
+ */
+export const RETRY_BACKOFF_SECONDS: Readonly<Record<number, number>> = {
+  1: 120,
+  2: 300,
+};
+
+/**
+ * How long to wait before re-running a failed attempt.
+ *
+ * @param attempt - The `run_attempt` that failed.
+ * @returns The wait in milliseconds, or `null` for an attempt that is never re-run.
+ */
+export function retryBackoffMs(attempt: number): number | null {
+  const seconds = RETRY_BACKOFF_SECONDS[attempt];
+  return seconds === undefined ? null : seconds * 1000;
+}
+
 /** How the decision on one failed run ends (FC 104 T1.1). */
 export type DeployRetryCode =
   | 'RERUN_FAILED_JOBS'
@@ -63,6 +84,39 @@ export function decideDeployRetry(facts: DeployRetryFacts): DeployRetryCode {
   if (!facts.current) return 'RETRY_SUPERSEDED';
   if (!facts.onlyNetworkJobs) return 'NON_NETWORK_JOB_FAILED';
   if (!facts.networkProven) return 'REAL_FAILURE_NO_RETRY';
+  return 'RERUN_FAILED_JOBS';
+}
+
+/** How the decision ends once the wait is over (FC 118 T1.2). */
+export type DeployRetryAfterWaitCode =
+  | 'RERUN_FAILED_JOBS'
+  | 'RETRY_ABORTED_BEFORE_WAIT'
+  | 'RETRY_WAIT_INVALID'
+  | 'RETRY_SUPERSEDED';
+
+/** The three facts of FC 118 T1.2, each already judged. */
+export interface DeployRetryAfterWaitFacts {
+  /** E: {@link decideDeployRetry} allowed the re-run before the wait. */
+  eligibleBeforeWait: boolean;
+  /** W: the attempt has a wait, and it was completed. */
+  waitCompleted: boolean;
+  /** C: the run is still the newest of main and nobody re-ran it meanwhile. */
+  stillCurrent: boolean;
+}
+
+/**
+ * Decides, after the wait, whether the run is re-run (FC 118 T1.2 ·
+ * DeployRetryBackoffGate(E, W, C)): DeployRetryExecuteAfterWait ⟺ E ∧ W ∧ C, read in that order.
+ *
+ * @param facts - The three facts.
+ * @returns `RERUN_FAILED_JOBS` when all three hold, otherwise why it is not re-run.
+ */
+export function decideDeployRetryAfterWait(
+  facts: DeployRetryAfterWaitFacts
+): DeployRetryAfterWaitCode {
+  if (!facts.eligibleBeforeWait) return 'RETRY_ABORTED_BEFORE_WAIT';
+  if (!facts.waitCompleted) return 'RETRY_WAIT_INVALID';
+  if (!facts.stillCurrent) return 'RETRY_SUPERSEDED';
   return 'RERUN_FAILED_JOBS';
 }
 

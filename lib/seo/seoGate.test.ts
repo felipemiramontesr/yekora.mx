@@ -199,12 +199,11 @@ describe('FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A) — 8 rows', 
   };
 
   it.each(combinations(3))('P=%s · B=%s · A=%s', (p, b, a) => {
-    // P false: a product page that loaded no image byte, so B cannot fail apart from it.
-    const loaded = b ? MEDIA_MAX_IMAGE_BYTES : MEDIA_MAX_IMAGE_BYTES + 1;
-    const imageBytes = p ? loaded : 0;
+    // FC 118 T1.1: P is the photo itself, so the bytes of other images never stand for it.
     const verdict = evaluateMediaBudget({
       expectsPhoto: true,
-      imageBytes,
+      leadPhotoLoaded: p,
+      imageBytes: b ? MEDIA_MAX_IMAGE_BYTES : MEDIA_MAX_IMAGE_BYTES + 1,
       imageAuditFailures: a ? 0 : 1,
     });
     expect(verdict).toEqual({
@@ -217,6 +216,7 @@ describe('FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A) — 8 rows', 
     expect(
       evaluateMediaBudget({
         expectsPhoto: false,
+        leadPhotoLoaded: false,
         imageBytes: 0,
         imageAuditFailures: 0,
       }).code
@@ -224,6 +224,7 @@ describe('FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A) — 8 rows', 
     expect(
       evaluateMediaBudget({
         expectsPhoto: false,
+        leadPhotoLoaded: false,
         imageBytes: Number.NaN,
         imageAuditFailures: 0,
       }).code
@@ -231,6 +232,7 @@ describe('FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A) — 8 rows', 
     expect(
       evaluateMediaBudget({
         expectsPhoto: true,
+        leadPhotoLoaded: true,
         imageBytes: 1,
         imageAuditFailures: Number.NaN,
       }).code

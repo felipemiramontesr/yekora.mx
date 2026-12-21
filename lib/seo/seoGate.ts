@@ -220,6 +220,8 @@ type MediaBudgetCode =
 interface MediaBudgetInputs {
   /** Whether the page shows a product photo (its first, the largest paint). */
   expectsPhoto: boolean;
+  /** Whether that photo itself was downloaded: no other image stands for it (FC 118 T1.1). */
+  leadPhotoLoaded: boolean;
   /** Bytes of images the page transferred; `NaN` when not measured. */
   imageBytes: number;
   /** How many image audits did not pass; `NaN` when not measured. */
@@ -228,8 +230,9 @@ interface MediaBudgetInputs {
 
 /**
  * FC 105 F3b · T1.6 · LighthouseMediaBudgetGate(P, B, A): MediaBudgetPassed ⟺ P ∧ B ∧ A, read in
- * that order: P, a page that shows a photo loaded image bytes (`MEDIA_PHOTO_NOT_LOADED`
- * otherwise; a page without a photo passes P); B, at most {@link MEDIA_MAX_IMAGE_BYTES}
+ * that order: P, a page that shows a photo downloaded that photo (`MEDIA_PHOTO_NOT_LOADED`
+ * otherwise; a page without a photo passes P). Until FC 118 any image byte passed P, so the
+ * thumbnails of the strip hid a photo that answered 404; B, at most {@link MEDIA_MAX_IMAGE_BYTES}
  * (`MEDIA_BYTES_EXCEEDED`); A, every audit of {@link MEDIA_IMAGE_AUDITS} passed
  * (`MEDIA_AUDITS_FAILED`). A figure that was not measured fails its row.
  *
@@ -238,10 +241,10 @@ interface MediaBudgetInputs {
 export function evaluateMediaBudget(
   inputs: MediaBudgetInputs
 ): GateVerdict<MediaBudgetCode> {
-  const { expectsPhoto, imageBytes, imageAuditFailures } = inputs;
+  const { expectsPhoto, leadPhotoLoaded, imageBytes, imageAuditFailures } =
+    inputs;
   const failed = (code: MediaBudgetCode) => ({ certified: false, code });
-  const loaded = !expectsPhoto || imageBytes > 0;
-  if (!loaded) return failed('MEDIA_PHOTO_NOT_LOADED');
+  if (expectsPhoto && !leadPhotoLoaded) return failed('MEDIA_PHOTO_NOT_LOADED');
   if (Number.isNaN(imageBytes) || imageBytes > MEDIA_MAX_IMAGE_BYTES)
     return failed('MEDIA_BYTES_EXCEEDED');
   if (imageAuditFailures !== 0) return failed('MEDIA_AUDITS_FAILED');
