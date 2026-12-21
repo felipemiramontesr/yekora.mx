@@ -15,6 +15,10 @@ name: 🔁 Deploy Retry (network only)
 # before the third) so a cut of the network can end, then checks again that the run is still the
 # newest and that nobody re-ran it by hand. Any other failure ends at once, without waiting.
 #
+# FC 119 (K-123): when every failed job ran on AWS, whose machines Hostinger drops (1110_AN),
+# the run is re-run at once, up to the sixth attempt; hence `run_attempt <= 5` below. Anywhere
+# else, or when the log does not say, the rules of FC 118 hold and the script stops at the third.
+#
 # GitHub refuses to re-run a run that is still in progress, so this lives outside deploy.yml,
 # which never holds actions: write. The token is this run's own GITHUB_TOKEN (no PAT); the code
 # comes from main, never from the run it judges. Public runner only (A08); every action pinned.
@@ -35,7 +39,7 @@ concurrency:
 jobs:
   decide:
     name: 🔁 Re-run a deploy that failed on the network (T1.1)
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 2
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 5
     runs-on: ubuntu-24.04
     # FC 118: covers the longest wait (5 minutes) plus the checkout, Bun and GitHub's answers.
     timeout-minutes: 12

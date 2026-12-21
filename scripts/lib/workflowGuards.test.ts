@@ -1954,11 +1954,23 @@ describe('FC 104 F1 · A08 p) deploy-retry.yml and the origin road', () => {
       'a third re-run',
       (w: string) =>
         w.replace(
-          '&& github.event.workflow_run.run_attempt <= 2',
-          '&& github.event.workflow_run.run_attempt <= 3'
+          '&& github.event.workflow_run.run_attempt <= 5',
+          '&& github.event.workflow_run.run_attempt <= 6'
         ),
       [
-        "deploy-retry.yml must have: if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 2",
+        "deploy-retry.yml must have: if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 5",
+      ],
+    ],
+    [
+      // FC 119: the cap of FC 118 would leave the re-runs on AWS without their attempts.
+      'the cap from before FC 119',
+      (w: string) =>
+        w.replace(
+          '&& github.event.workflow_run.run_attempt <= 5',
+          '&& github.event.workflow_run.run_attempt <= 2'
+        ),
+      [
+        "deploy-retry.yml must have: if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 5",
       ],
     ],
     [

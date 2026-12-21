@@ -8,7 +8,13 @@ import {
   type DeployRetryAfterWaitCode,
   type DeployRetryCode,
   markerArtifact,
+  decideCloudRetryPolicy,
+  type CloudRetryPolicyCode,
+  MAX_AWS_RETRIED_ATTEMPT,
+  MAX_LOG_HEADER_LINES,
   MAX_RETRIED_ATTEMPT,
+  parseRunnerCloud,
+  summarizeRunnerClouds,
   RETRY_BACKOFF_SECONDS,
   retryBackoffMs,
   RETRYABLE_JOBS,
@@ -91,6 +97,96 @@ describe('FC 118 T1.2 · DeployRetryBackoffGate(E, W, C) — 8 rows', () => {
     expect(retryBackoffMs(2)).toBe(300_000);
     expect(retryBackoffMs(0)).toBeNull();
     expect(retryBackoffMs(MAX_RETRIED_ATTEMPT + 1)).toBeNull();
+  });
+});
+
+describe('FC 119 T1.1 · CloudRetryPolicyGate(C, A_aws, A_std) — 8 rows', () => {
+  it.each<[boolean, boolean, boolean, CloudRetryPolicyCode]>([
+    [true, true, true, 'RETRY_NOW_AWS'],
+    [true, true, false, 'RETRY_NOW_AWS'],
+    [true, false, true, 'RETRY_ATTEMPTS_EXHAUSTED'],
+    [true, false, false, 'RETRY_ATTEMPTS_EXHAUSTED'],
+    [false, true, true, 'RETRY_WITH_BACKOFF'],
+    [false, true, false, 'RETRY_ATTEMPTS_EXHAUSTED'],
+    [false, false, true, 'RETRY_WITH_BACKOFF'],
+    [false, false, false, 'RETRY_ATTEMPTS_EXHAUSTED'],
+  ])('C=%s A_aws=%s A_std=%s → %s', (c, aws, std, code) => {
+    expect(
+      decideCloudRetryPolicy({
+        allFailedOnAws: c,
+        withinAwsCap: aws,
+        withinStandardCap: std,
+      })
+    ).toBe(code);
+  });
+
+  it('allows six attempts on AWS and three elsewhere', () => {
+    expect(MAX_AWS_RETRIED_ATTEMPT).toBe(5);
+    expect(MAX_RETRIED_ATTEMPT).toBe(2);
+  });
+});
+
+describe('FC 119 T2.1 · parseRunnerCloud', () => {
+  const STAMP = '2026-12-21T20:22:39.1234567Z ';
+  /** A log: these lines, each with GitHub's timestamp, and a BOM first. */
+  const log = (...lines: string[]) =>
+    '\uFEFF' + lines.map((line) => STAMP + line).join('\n');
+  const HEAD = ['##[group]Runner Image Provisioner', 'Region: us-east-1'];
+  const RUN_STEP = '##[group]Run actions/checkout@v5';
+
+  it.each([
+    ['AWS', 'aws'],
+    ['Azure', 'azure'],
+  ])('reads Cloud: %s from the header', (cloud, expected) => {
+    expect(parseRunnerCloud(log(...HEAD, `Cloud: ${cloud}`, RUN_STEP))).toBe(
+      expected
+    );
+    // Without BOM, without timestamps, with a carriage return: the same header.
+    expect(
+      parseRunnerCloud(`Region: x\r\nCloud: ${cloud}  \r\n${RUN_STEP}`)
+    ).toBe(expected);
+  });
+
+  it.each([
+    ['no log', null],
+    ['an empty log', ''],
+    ['a header without a cloud', log(...HEAD, RUN_STEP)],
+    ['another cloud', log(...HEAD, 'Cloud: GCP', RUN_STEP)],
+    ['two clouds', log('Cloud: Azure', 'Cloud: AWS', RUN_STEP)],
+    ['a cloud and an unknown one', log('Cloud: AWS', 'Cloud: ?', RUN_STEP)],
+    ['a header that never ends', log(...HEAD, 'Cloud: AWS')],
+    [
+      'a header past the lines it may take',
+      log(
+        ...Array.from({ length: MAX_LOG_HEADER_LINES }, () => 'x'),
+        'Cloud: AWS',
+        RUN_STEP
+      ),
+    ],
+    ['a step that prints a cloud', log(...HEAD, RUN_STEP, 'Cloud: AWS')],
+    [
+      'a post step that prints a cloud',
+      log(...HEAD, '##[group]Post checkout', 'Cloud: AWS'),
+    ],
+    ['a cloud inside a line', log('Region: Cloud: AWS', RUN_STEP)],
+  ])('is unknown with %s', (_case, text) => {
+    expect(parseRunnerCloud(text)).toBe('unknown');
+  });
+
+  it('counts the header line by line, and the step ends it', () => {
+    const atEdge = Array.from({ length: MAX_LOG_HEADER_LINES - 2 }, () => 'x');
+    expect(parseRunnerCloud(log(...atEdge, 'Cloud: AWS', RUN_STEP))).toBe(
+      'aws'
+    );
+    expect(MAX_LOG_HEADER_LINES).toBe(120);
+  });
+
+  it('sums the clouds of the failed jobs up in one word', () => {
+    expect(summarizeRunnerClouds([])).toBe('none');
+    expect(summarizeRunnerClouds(['aws', 'aws'])).toBe('aws');
+    expect(summarizeRunnerClouds(['azure'])).toBe('azure');
+    expect(summarizeRunnerClouds(['unknown'])).toBe('unknown');
+    expect(summarizeRunnerClouds(['aws', 'unknown'])).toBe('mixed');
   });
 });
 

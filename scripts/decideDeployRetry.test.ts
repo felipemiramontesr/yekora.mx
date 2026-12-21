@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decideAndRetry,
   gitHubApi,
+  jobLogReader,
   markerReader,
+  MAX_LOG_HEADER_BYTES,
   type RetryDeps,
   waitAndDecide,
   type WorkflowRun,
@@ -35,6 +37,26 @@ function marker(job: string, overrides: object = {}) {
   });
 }
 
+/** The start of a job's log, as GitHub writes it, for a machine of this cloud. */
+function header(cloud: string, after = '') {
+  const stamp = '2026-12-21T20:22:39.1234567Z ';
+  return `\uFEFF${[
+    "Current runner version: '2.338.2'",
+    '##[group]Runner Image Provisioner',
+    'Hosted Compute Agent',
+    'Region: us-east-1',
+    `Cloud: ${cloud}`,
+    '##[endgroup]',
+    '##[group]Run actions/checkout@v5',
+    after,
+  ]
+    .map((line) => stamp + line)
+    .join('\n')}`;
+}
+
+/** The ids GitHub gives the jobs of the emulated run. */
+const JOB_IDS: Record<string, number> = { [RELEASE]: 71, [HOSTINGER]: 72 };
+
 interface World {
   head?: string;
   runs?: Partial<WorkflowRun>[];
@@ -42,6 +64,8 @@ interface World {
   markers?: Record<string, string | null>;
   /** The run itself, asked again after the wait. */
   self?: Partial<WorkflowRun>;
+  /** The log of each job, by its id; an Azure machine by default. */
+  logs?: Record<number, string | null>;
 }
 
 /** A GitHub that answers from this world, and records every call. */
@@ -53,6 +77,7 @@ function github({
     'apiv1-net-failure-api-release-attempt-1': marker('api-release'),
   },
   self = {},
+  logs = {},
 }: World = {}) {
   const api = vi.fn<RetryDeps['api']>(async (path) => {
     if (path === '/branches/main') return { commit: { sha: head } };
@@ -64,7 +89,7 @@ function github({
         jobs: [
           { name: '🧪 E2E (webkit · 1/4)', conclusion: 'success' },
           { name: '🔍 SonarQube Quality Gate', conclusion: 'success' },
-          ...failed,
+          ...failed.map((job) => ({ id: JOB_IDS[job.name] ?? 99, ...job })),
         ],
       };
     }
@@ -74,9 +99,12 @@ function github({
   const readMarker = vi.fn<RetryDeps['readMarker']>(
     async (_runId, artifact) => markers[artifact] ?? null
   );
+  const readJobLog = vi.fn<RetryDeps['readJobLog']>(async (id) =>
+    id in logs ? logs[id] : header('Azure')
+  );
   const sleep = vi.fn<RetryDeps['sleep']>(async () => undefined);
   const log = vi.fn();
-  return { api, readMarker, sleep, log } satisfies RetryDeps;
+  return { api, readMarker, readJobLog, sleep, log } satisfies RetryDeps;
 }
 
 /** Whether the run was re-run. */
@@ -98,8 +126,9 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
       'apiv1-net-failure-api-release-attempt-1'
     );
     expect(deps.log).toHaveBeenCalledWith(
-      `[RETRY_DECISION] run=${RUN.id} attempt=1 verdict=RERUN_FAILED_JOBS`
+      `[RETRY_DECISION] run=${RUN.id} attempt=1 cloud=azure verdict=RERUN_FAILED_JOBS`
     );
+    expect(deps.readJobLog).toHaveBeenCalledWith(71);
   });
 
   it('re-runs the second attempt with the markers of that attempt', async () => {
@@ -117,7 +146,7 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     // FC 118 T1.2: 5 minutes before the third attempt.
     expect(deps.sleep).toHaveBeenCalledExactlyOnceWith(300_000);
     expect(deps.log).toHaveBeenCalledWith(
-      `[RETRY_WAIT] run=${RUN.id} attempt=2 waiting=300s`
+      `[RETRY_WAIT] run=${RUN.id} attempt=2 cloud=azure waiting=300s`
     );
   });
 
@@ -129,8 +158,10 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     await expect(decideAndRetry(RUN, deps)).resolves.toBe('RERUN_FAILED_JOBS');
     expect(deps.sleep).toHaveBeenCalledExactlyOnceWith(120_000);
     expect(deps.log.mock.calls).toEqual([
-      [`[RETRY_WAIT] run=${RUN.id} attempt=1 waiting=120s`],
-      [`[RETRY_DECISION] run=${RUN.id} attempt=1 verdict=RERUN_FAILED_JOBS`],
+      [`[RETRY_WAIT] run=${RUN.id} attempt=1 cloud=azure waiting=120s`],
+      [
+        `[RETRY_DECISION] run=${RUN.id} attempt=1 cloud=azure verdict=RERUN_FAILED_JOBS`,
+      ],
     ]);
     expect(reran(deps)).toBe(true);
   });
@@ -166,9 +197,9 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
 
   it('never waits on an attempt that has no wait, and asks GitHub nothing', async () => {
     const deps = github();
-    await expect(waitAndDecide({ ...RUN, run_attempt: 3 }, deps)).resolves.toBe(
-      'RETRY_WAIT_INVALID'
-    );
+    await expect(
+      waitAndDecide({ ...RUN, run_attempt: 3 }, deps, null, 'azure')
+    ).resolves.toBe('RETRY_WAIT_INVALID');
     expect(deps.sleep).not.toHaveBeenCalled();
     expect(deps.api).not.toHaveBeenCalled();
   });
@@ -187,11 +218,15 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     expect(deps.api).not.toHaveBeenCalled();
   });
 
-  it('stops after the third attempt', async () => {
+  it('stops after the sixth attempt, reading no log (FC 119)', async () => {
     const deps = github();
     await expect(
-      decideAndRetry({ ...RUN, run_attempt: 3 }, deps)
+      decideAndRetry({ ...RUN, run_attempt: 6 }, deps)
     ).resolves.toBe('RETRY_ATTEMPTS_EXHAUSTED');
+    expect(deps.readJobLog).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith(
+      `[RETRY_DECISION] run=${RUN.id} attempt=6 cloud=n/a verdict=RETRY_ATTEMPTS_EXHAUSTED`
+    );
     expect(deps.sleep).not.toHaveBeenCalled();
     expect(deps.api).not.toHaveBeenCalled();
   });
@@ -323,6 +358,201 @@ describe('decideAndRetry (FC 104 T1.1 · T2.3)', () => {
     );
     expect(deps.sleep).not.toHaveBeenCalled();
     expect(reran(deps)).toBe(false);
+  });
+});
+
+describe('FC 119 · the cloud of the failed jobs', () => {
+  /** The run at this attempt, with its markers, its own state and these logs. */
+  function at(attempt: number, logs: World['logs'], failed?: World['failed']) {
+    const run = { ...RUN, run_attempt: attempt };
+    const keys = (failed ?? [{ name: RELEASE }]).map(({ name }) =>
+      name === RELEASE ? 'api-release' : 'hostinger-deployment'
+    );
+    const deps = github({
+      failed,
+      logs,
+      self: { run_attempt: attempt },
+      markers: Object.fromEntries(
+        keys.map((key) => [
+          `apiv1-net-failure-${key}-attempt-${attempt}`,
+          marker(key, { runAttempt: attempt }),
+        ])
+      ),
+    });
+    return { run, deps };
+  }
+
+  it.each([1, 2, 3, 5])(
+    're-runs at once on AWS at attempt %i, never waiting',
+    async (attempt) => {
+      const { run, deps } = at(attempt, { 71: header('AWS') });
+      await expect(decideAndRetry(run, deps)).resolves.toBe(
+        'RERUN_FAILED_JOBS'
+      );
+      expect(deps.sleep).not.toHaveBeenCalled();
+      expect(reran(deps)).toBe(true);
+      expect(deps.log.mock.calls).toEqual([
+        [
+          `[RETRY_DECISION] run=${RUN.id} attempt=${attempt} cloud=aws verdict=RERUN_FAILED_JOBS`,
+        ],
+      ]);
+    }
+  );
+
+  it('re-runs at once only when every failed job ran on AWS', async () => {
+    const both = [
+      { name: RELEASE, conclusion: 'failure' },
+      { name: HOSTINGER, conclusion: 'failure' },
+    ];
+    const aws = at(1, { 71: header('AWS'), 72: header('AWS') }, both);
+    await expect(decideAndRetry(aws.run, aws.deps)).resolves.toBe(
+      'RERUN_FAILED_JOBS'
+    );
+    expect(aws.deps.sleep).not.toHaveBeenCalled();
+    const mixed = at(1, { 71: header('AWS'), 72: header('Azure') }, both);
+    await expect(decideAndRetry(mixed.run, mixed.deps)).resolves.toBe(
+      'RERUN_FAILED_JOBS'
+    );
+    expect(mixed.deps.sleep).toHaveBeenCalledExactlyOnceWith(120_000);
+    expect(mixed.deps.log).toHaveBeenCalledWith(
+      `[RETRY_WAIT] run=${RUN.id} attempt=1 cloud=mixed waiting=120s`
+    );
+  });
+
+  it.each([
+    ['Azure', header('Azure'), 'azure'],
+    ['a log it could not read', null, 'unknown'],
+    ['a log that names no cloud', header('GCP'), 'unknown'],
+  ])(
+    'keeps the rules of FC 118 on %s: a wait, and no fourth attempt',
+    async (_case, log, cloud) => {
+      const second = at(2, { 71: log });
+      await expect(decideAndRetry(second.run, second.deps)).resolves.toBe(
+        'RERUN_FAILED_JOBS'
+      );
+      expect(second.deps.sleep).toHaveBeenCalledExactlyOnceWith(300_000);
+      const third = at(3, { 71: log });
+      await expect(decideAndRetry(third.run, third.deps)).resolves.toBe(
+        'RETRY_ATTEMPTS_EXHAUSTED'
+      );
+      expect(third.deps.sleep).not.toHaveBeenCalled();
+      expect(reran(third.deps)).toBe(false);
+      expect(third.deps.log).toHaveBeenCalledWith(
+        `[RETRY_DECISION] run=${RUN.id} attempt=3 cloud=${cloud} verdict=RETRY_ATTEMPTS_EXHAUSTED`
+      );
+    }
+  );
+
+  it.each<[string, World]>([
+    ['main moved to another commit', { head: 'b'.repeat(40) }],
+    [
+      'somebody re-ran it by hand',
+      { self: { run_attempt: 5, status: 'in_progress', conclusion: null } },
+    ],
+  ])(
+    'asks again before re-running at once on AWS, and leaves it when %s',
+    async (_case, after) => {
+      const { run, deps } = at(4, { 71: header('AWS') });
+      const later = github(after);
+      deps.readJobLog.mockImplementation(async () => {
+        deps.api.mockImplementation(later.api);
+        return header('AWS');
+      });
+      await expect(decideAndRetry(run, deps)).resolves.toBe('RETRY_SUPERSEDED');
+      expect(deps.sleep).not.toHaveBeenCalled();
+      expect(reran(deps)).toBe(false);
+    }
+  );
+});
+
+describe('jobLogReader (FC 119 T2.1)', () => {
+  const LOGS = 'https://api.github.com/repos/owner/repo/actions/jobs/71/logs';
+  const BLOB = 'https://results.example.net/log.txt?sig=x';
+
+  /** A GitHub that redirects the log to this address, and a storage that serves it. */
+  function serving(location: string | null, body: BodyInit = header('AWS')) {
+    return vi.fn<typeof fetch>(async (input) =>
+      String(input) === LOGS
+        ? new Response(null, {
+            status: 302,
+            headers: location === null ? {} : { Location: location },
+          })
+        : new Response(body)
+    );
+  }
+
+  it('follows the redirect over https without the token, and reads the header', async () => {
+    const fetchImpl = serving(BLOB);
+    const read = jobLogReader('owner/repo', 'token-value', fetchImpl);
+    // TextDecoder drops the BOM; parseRunnerCloud reads the header either way.
+    await expect(read(71)).resolves.toBe(header('AWS').slice(1));
+    const [[first, asked], [second, followed]] = fetchImpl.mock.calls;
+    expect(first).toBe(LOGS);
+    expect(asked).toMatchObject({
+      redirect: 'manual',
+      headers: { Authorization: 'Bearer token-value' },
+    });
+    expect(second).toBe(BLOB);
+    expect(JSON.stringify(followed)).not.toContain('token-value');
+    expect(followed).not.toHaveProperty('headers');
+  });
+
+  it('reads a log GitHub serves itself', async () => {
+    const read = jobLogReader(
+      'owner/repo',
+      'token-value',
+      vi.fn<typeof fetch>(async () => new Response('log'))
+    );
+    await expect(read(71)).resolves.toBe('log');
+  });
+
+  it.each([
+    ['an http redirect', serving('http://results.example.net/log.txt')],
+    ['a redirect without an address', serving(null)],
+    ['a redirect to something that is no address', serving('::')],
+    [
+      'a refusal',
+      vi.fn<typeof fetch>(async () => new Response('no', { status: 403 })),
+    ],
+    [
+      'a storage that fails',
+      vi.fn<typeof fetch>(async (input) =>
+        String(input) === LOGS
+          ? new Response(null, { status: 302, headers: { Location: BLOB } })
+          : new Response('gone', { status: 500 })
+      ),
+    ],
+    [
+      'an answer without a body',
+      vi.fn<typeof fetch>(async () => new Response(null, { status: 200 })),
+    ],
+    [
+      'a network error',
+      vi.fn<typeof fetch>(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    ],
+  ])('reads nothing after %s', async (_case, fetchImpl) => {
+    await expect(
+      jobLogReader('owner/repo', 'token-value', fetchImpl)(71)
+    ).resolves.toBeNull();
+  });
+
+  it('never reads past the first 16 KiB, even from a larger chunk', async () => {
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(10_000).fill(65));
+      },
+    });
+    const text = await jobLogReader(
+      'owner/repo',
+      'token-value',
+      serving(BLOB, endless)
+    )(71);
+    expect(text).toHaveLength(MAX_LOG_HEADER_BYTES);
+    expect(pulled).toBeLessThanOrEqual(3);
   });
 });
 

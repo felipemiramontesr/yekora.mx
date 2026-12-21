@@ -1,10 +1,14 @@
 /** FC 116 T1.2 (16 rows) and the one state the console shows (T2.2, T2.3). */
 import { describe, expect, it } from 'vitest';
-import { RETRYABLE_JOBS } from '@/scripts/lib/deployRetryGate';
+import {
+  MAX_AWS_RETRIED_ATTEMPT,
+  RETRYABLE_JOBS,
+} from '@/scripts/lib/deployRetryGate';
 import { publishStatusSchema } from './adminTypes';
 import {
   computePublishStatus,
   decidePublishRetryPending,
+  LAST_RETRIED_ATTEMPT,
   type PublishFacts,
   RETRYABLE_JOB_NAMES,
 } from './publishStatusGate';
@@ -36,6 +40,10 @@ describe('T1.2 · PublishRetryStillRunningGate(F, A, J, W)', () => {
 
   it('names the jobs deploy-retry.yml re-runs, letter for letter', () => {
     expect(RETRYABLE_JOB_NAMES).toEqual(new Set(RETRYABLE_JOBS.keys()));
+  });
+
+  it('waits for as many attempts as deploy-retry.yml may take (FC 119)', () => {
+    expect(LAST_RETRIED_ATTEMPT).toBe(MAX_AWS_RETRIED_ATTEMPT);
   });
 });
 

@@ -34,8 +34,13 @@ export const RETRYABLE_JOB_NAMES: ReadonlySet<string> = new Set([
   SITE_DEPLOY_JOB,
 ]);
 
-/** The last attempt deploy-retry.yml may still re-run. */
-export const LAST_RETRIED_ATTEMPT = 2;
+/**
+ * The last attempt deploy-retry.yml may still re-run: 5 since FC 119, when the failed jobs ran on
+ * AWS. The API does not read logs to know the cloud: on any other cloud deploy-retry.yml declines
+ * the third attempt within seconds, and W turns false once its answer is older than the cache.
+ * publishStatusGate.test.ts holds it to `MAX_AWS_RETRIED_ATTEMPT` of scripts/lib/deployRetryGate.ts.
+ */
+export const LAST_RETRIED_ATTEMPT = 5;
 
 /** The four facts of T1.2, each already judged. */
 interface PublishRetryFacts {

@@ -178,7 +178,7 @@ describe('what is online (T2.3)', () => {
       run(5, '11:40:00', { event: 'schedule' }),
       run(4, '11:30:00', {
         conclusion: 'failure',
-        run_attempt: 3,
+        run_attempt: 6,
         jobs: [{ name: DEPLOY, conclusion: 'failure' }],
       }),
       run(3, '11:00:00', { jobs: [{ name: DEPLOY, conclusion: 'skipped' }] }),
@@ -315,6 +315,12 @@ describe('when a run fails (T1.2, T2.4)', () => {
     await expect(read()).resolves.toMatchObject({ state: 'publishing' });
   });
 
+  it('is still publishing at the third attempt while deploy-retry.yml decides (FC 119)', async () => {
+    runs = failed({ run_attempt: 3 });
+    retries = [retry({ status: 'in_progress' })];
+    await expect(read()).resolves.toMatchObject({ state: 'publishing' });
+  });
+
   it('gives GitHub a moment to list the run it just started again', async () => {
     runs = failed();
     retries = [retry({ updated_at: at('11:59:55') })];
@@ -339,11 +345,20 @@ describe('when a run fails (T1.2, T2.4)', () => {
       'PUBLISH_FAILURE_RETRY_DECLINED',
     ],
     [
-      'it was the third attempt',
+      'it was the sixth attempt (FC 119)',
       () => {
-        runs = failed({ run_attempt: 3 });
+        runs = failed({ run_attempt: 6 });
       },
       'PUBLISH_FAILURE_RETRIES_EXHAUSTED',
+    ],
+    [
+      // FC 119: off AWS deploy-retry.yml declines the third attempt; the API reads no logs.
+      'deploy-retry.yml declined the third attempt',
+      () => {
+        runs = failed({ run_attempt: 3 });
+        retries = [retry({ updated_at: at('11:59:50') })];
+      },
+      'PUBLISH_FAILURE_RETRY_DECLINED',
     ],
     [
       'a job failed for another reason',
@@ -376,7 +391,7 @@ describe('when a run fails (T1.2, T2.4)', () => {
   });
 
   it('keeps every change since the store last went online', async () => {
-    runs = failed({ run_attempt: 3 });
+    runs = failed({ run_attempt: 6 });
     pending = 4;
     await expect(read()).resolves.toMatchObject({ pendingCount: 4 });
     expect(since()).toEqual([at('09:59:56').replace('Z', '.000Z')]);

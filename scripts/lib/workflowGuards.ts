@@ -1440,14 +1440,14 @@ export function catalogFreshnessViolations(workflow: string): string[] {
   return violations;
 }
 
-/** FC 104 F1: the condition of the retry job, verbatim. */
+/** FC 104 F1: the condition of the retry job, verbatim; FC 119 raised its cap to the 6th attempt. */
 const RETRY_IF =
-  "if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 2";
+  "if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.run_attempt <= 5";
 
 /**
  * FC 104 F1 (A08 p): deploy-retry.yml is triggered only by a completed run of the deploy, runs on
  * ubuntu-24.04 with pinned actions, holds exactly actions: write and contents: read, filters on
- * main, push or dispatch and `run_attempt <= 2`, and runs decideDeployRetry.ts within 12 minutes
+ * main, push or dispatch and `run_attempt <= 5` (FC 119), and runs decideDeployRetry.ts within 12 minutes
  * (FC 118 T2.3: its longest wait is 5). The job names the gate re-runs must be, letter for letter, `name:` lines of deploy.yml.
  *
  * @param workflow - Text of deploy-retry.yml.
