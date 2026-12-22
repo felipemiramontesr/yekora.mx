@@ -104523,7 +104523,7 @@ var en_default2 = {
   },
   legal: {
     updatedLabel: "Last updated",
-    updated: "December 8, 2026",
+    updated: "December 22, 2026",
     privacy: {
       metaTitle: "Privacy notice | Y\u0112KORA",
       title: "Privacy notice and personal data handling",
@@ -104587,15 +104587,6 @@ var en_default2 = {
           ]
         },
         {
-          title: "Your location and the delivery postal code",
-          paragraphs: [
-            "With your consent, which you give in the cookie notice by choosing \u201CI accept\u201D, and with the permission your browser asks for, we use your approximate location only to show the delivery postal code in the header or, if there is none, your state. It is not needed to buy and the site works the same without it.",
-            "To turn your coordinates into a postal code or a state, your browser sends them directly to BigDataCloud (api-bdc.io) and, as a fallback, to OpenStreetMap\u2019s Nominatim (nominatim.openstreetmap.org), reverse-geocoding providers that receive those coordinates and your IP address. The coordinates do not pass through Y\u0112KORA\u2019s servers and are not stored in our database or our logs.",
-            "We keep the resulting postal code or state only in your tab\u2019s session storage, until you close it. You can withdraw your consent at any time by deleting the cookies and site data, or by refusing the permission in your browser. If your account already has a delivery address, we show its code and do not use your location.",
-            "You may also type a postal code in the header yourself, whether or not you allow the use of your location. It is kept only in that tab\u2019s session storage, until you close it; it is not sent to the location services or stored in our database. To quote shipping in your bag we remember only the state code."
-          ]
-        },
-        {
           title: "Saved card, Stripe Link and digital wallets",
           paragraphs: [
             "Y\u0112KORA lets you save at most one card per account to speed up your future purchases: adding a new one replaces the previous one. The store does not store your card details or have access to the full number or the security code: Stripe, Inc. captures and keeps them, and Y\u0112KORA only keeps the opaque identifier of your customer at Stripe.",
@@ -104623,7 +104614,7 @@ var en_default2 = {
         {
           title: "Cookies we use",
           paragraphs: [
-            "We only use first-party technical cookies, needed for the site to work as you expect: three for your browser preferences (cookie notice, location permission and chosen language) and, if you sign in to your account, two secure cookies for your session and trusted device. We use no analytics, advertising or third-party cookies."
+            "We only use first-party technical cookies, needed for the site to work as you expect: two for your browser preferences (cookie notice and chosen language) and, if you sign in to your account, two secure cookies for your session and trusted device. We use no analytics, advertising or third-party cookies."
           ]
         },
         {
@@ -104639,14 +104630,6 @@ var en_default2 = {
           paragraphs: [
             "When you start a payment, the site keeps in that browser tab, in session storage under the name \xAByekora_order_access_v1\xBB, your order number, an access key to its status and the link to the payment page, so it can show you how your order is doing when you come back from the processor.",
             "It is not a cookie, holds none of your contact or payment details and is never sent to third parties: the key only travels to our server to check your order. It is erased when you close the tab."
-          ]
-        },
-        {
-          title: "Your location and the delivery postal code",
-          paragraphs: [
-            "If you choose \u201CI accept\u201D in the cookie notice, the site asks your browser for your approximate location to show the delivery postal code in the header or, if no service knows one in your area, your state abbreviated (for example, \u201CZac.\u201D), as other online stores do. Your browser also asks for its own permission before sharing it, and you can refuse: the site works the same and simply does not show your location.",
-            "Your coordinates travel from your browser to the BigDataCloud service (api-bdc.io) or, if it does not answer, to OpenStreetMap\u2019s Nominatim (nominatim.openstreetmap.org), which turn them into a postal code or a state. They never pass through Y\u0112KORA\u2019s servers and we do not store them.",
-            "The resulting postal code or state is kept only in that tab\u2019s session storage, under the name \u201Cyekora_delivery_place_v1\u201D, and is deleted when you close it. Your permission is remembered with the \u201Cyekora_location_consent\u201D cookie; you can withdraw it by deleting the cookies or the site data in your browser. A postal code you type in the header yourself is kept in that same entry, with or without that permission."
           ]
         },
         {
@@ -104678,11 +104661,6 @@ var en_default2 = {
           {
             name: "yekora_cookie_consent",
             purpose: "Remember that you read the cookie notice.",
-            duration: "1 year"
-          },
-          {
-            name: "yekora_location_consent",
-            purpose: "Remember that you allowed the use of your browser\u2019s location to show your delivery postal code or state.",
             duration: "1 year"
           },
           {
@@ -104745,12 +104723,6 @@ var en_default2 = {
           title: "Consumer rights",
           paragraphs: [
             "Your consumer rights are protected by Mexico's Federal Consumer Protection Law. You can contact the Federal Consumer Protection Agency (PROFECO) with any complaint."
-          ]
-        },
-        {
-          title: "Location and delivery postal code",
-          paragraphs: [
-            "The postal code, or the abbreviated state, shown in the header is a reference: it may come from your account\u2019s default address or, if you allowed it in the cookie notice, from your browser\u2019s approximate location. To get it, your browser sends your coordinates to BigDataCloud and to OpenStreetMap Nominatim, as the Privacy notice explains. It does not set shipping or its cost; both are calculated from the address you enter at checkout."
           ]
         },
         {
@@ -104849,17 +104821,12 @@ var en_default2 = {
     delivery: {
       label: "Deliver to",
       toName: "Deliver to {name}",
-      enter: "Enter postal code",
+      addAddress: "Add your address",
       title: "Where do we deliver?",
       close: "Close",
       saved: "Your addresses",
       current: "Default",
       manage: "Manage my addresses",
-      codeTitle: "Postal code",
-      codeHint: "The 5 digits of where you want to receive. Kept in this tab only.",
-      codeExample: "98612",
-      useCode: "Use this code",
-      invalidCode: "That postal code does not exist. Check the 5 digits.",
       loading: "Loading\u2026",
       failedLoad: "We could not read your addresses. Check your connection.",
       failedSave: "We could not change the delivery to {address}. Try again.",
@@ -104952,11 +104919,10 @@ var en_default2 = {
   },
   cookieBanner: {
     label: "Cookie notice",
-    text: "We use our own technical cookies, with no analytics or third-party cookies. With \u201CAccept\u201D we also use your browser\u2019s location to show your delivery postal code or state; if you decline we do not use your location and only store the cookie of this notice. If you type a postal code in the header, it is kept in that tab only.",
+    text: "We only use our own technical cookies, needed for the site to work, with no analytics, advertising or third-party cookies.",
     privacy: "Privacy notice",
     policy: "Cookie policy",
-    agree: "I accept",
-    disagree: "I do not accept"
+    acknowledge: "Got it"
   },
   languageSwitcher: {
     label: "Language",
@@ -108725,7 +108691,7 @@ var es_MX_default = {
   },
   legal: {
     updatedLabel: "\xDAltima actualizaci\xF3n",
-    updated: "8 de diciembre de 2026",
+    updated: "22 de diciembre de 2026",
     privacy: {
       metaTitle: "Aviso de privacidad | Y\u0112KORA",
       title: "Aviso de privacidad y manejo de datos personales",
@@ -108789,15 +108755,6 @@ var es_MX_default = {
           ]
         },
         {
-          title: "Tu ubicaci\xF3n y el c\xF3digo postal de entrega",
-          paragraphs: [
-            "Con tu consentimiento, que das en el aviso de cookies al elegir \xABAcepto\xBB, y con el permiso que tu navegador te pide, usamos tu ubicaci\xF3n aproximada solo para mostrar en el encabezado el c\xF3digo postal de entrega o, si no hay, tu estado. No es necesaria para comprar y el sitio funciona igual sin ella.",
-            "Para convertir tus coordenadas en un c\xF3digo postal o un estado, tu navegador las env\xEDa directamente a BigDataCloud (api-bdc.io) y, como respaldo, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), proveedores de geocodificaci\xF3n inversa que reciben esas coordenadas y tu direcci\xF3n IP. Las coordenadas no pasan por los servidores de Y\u0112KORA ni se guardan en nuestra base de datos ni en nuestros registros.",
-            "Conservamos el c\xF3digo postal o el estado resultante solo en el almacenamiento de sesi\xF3n de tu pesta\xF1a, hasta que la cierres. Puedes retirar tu consentimiento en cualquier momento borrando las cookies y los datos del sitio, o negando el permiso en tu navegador. Si ya tienes un domicilio de entrega en tu cuenta, mostramos el suyo y no usamos tu ubicaci\xF3n.",
-            "Tambi\xE9n puedes escribir t\xFA un c\xF3digo postal en el encabezado, aceptes o no el uso de tu ubicaci\xF3n. Lo conservamos solo en el almacenamiento de sesi\xF3n de esa pesta\xF1a, hasta que la cierres; no se env\xEDa a los servicios de ubicaci\xF3n ni se guarda en nuestra base de datos. Para calcular el env\xEDo en tu mochila recordamos \xFAnicamente la clave del estado."
-          ]
-        },
-        {
           title: "Tarjeta guardada, Stripe Link y carteras digitales",
           paragraphs: [
             "Y\u0112KORA permite guardar como m\xE1ximo una tarjeta por cuenta para agilizar tus compras futuras: al agregar una nueva, reemplaza a la anterior. La tienda no almacena datos de tu tarjeta ni tiene acceso al n\xFAmero completo ni al c\xF3digo de seguridad: los captura y conserva Stripe, Inc. y Y\u0112KORA solo guarda el identificador opaco de tu cliente en Stripe.",
@@ -108825,7 +108782,7 @@ var es_MX_default = {
         {
           title: "Cookies que usamos",
           paragraphs: [
-            "Solo usamos cookies t\xE9cnicas propias, necesarias para que el sitio funcione como esperas: tres de preferencias en tu navegador (aviso de cookies, permiso de ubicaci\xF3n e idioma elegido) y, si inicias sesi\xF3n en tu cuenta, dos cookies seguras de sesi\xF3n y dispositivo de confianza. No usamos cookies de anal\xEDtica, de publicidad ni de terceros."
+            "Solo usamos cookies t\xE9cnicas propias, necesarias para que el sitio funcione como esperas: dos de preferencias en tu navegador (aviso de cookies e idioma elegido) y, si inicias sesi\xF3n en tu cuenta, dos cookies seguras de sesi\xF3n y dispositivo de confianza. No usamos cookies de anal\xEDtica, de publicidad ni de terceros."
           ]
         },
         {
@@ -108841,14 +108798,6 @@ var es_MX_default = {
           paragraphs: [
             "Al iniciar un pago, el sitio guarda en esa pesta\xF1a de tu navegador, con almacenamiento de sesi\xF3n bajo el nombre \xAByekora_order_access_v1\xBB, el n\xFAmero de tu pedido, una clave de acceso a su estado y el enlace a la p\xE1gina de pago, para mostrarte c\xF3mo va tu pedido cuando vuelves del procesador.",
             "No es una cookie, no contiene tus datos de contacto ni de pago y no se env\xEDa a terceros: la clave solo viaja a nuestro servidor para consultar tu pedido. Se borra sola al cerrar la pesta\xF1a."
-          ]
-        },
-        {
-          title: "Tu ubicaci\xF3n y el c\xF3digo postal de entrega",
-          paragraphs: [
-            "Si eliges \xABAcepto\xBB en el aviso de cookies, el sitio le pide a tu navegador tu ubicaci\xF3n aproximada para mostrar, en el encabezado, el c\xF3digo postal de entrega o, si en tu zona ning\xFAn servicio lo conoce, tu estado abreviado (por ejemplo, \xABZac.\xBB), como lo hacen otras tiendas en l\xEDnea. Tu navegador te pide adem\xE1s su propio permiso antes de compartirla, y puedes negarlo: el sitio funciona igual y simplemente no muestra tu ubicaci\xF3n.",
-            "Tus coordenadas viajan desde tu navegador al servicio BigDataCloud (api-bdc.io) o, si este no responde, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), que las convierten en un c\xF3digo postal o en un estado. Nunca pasan por los servidores de Y\u0112KORA y no las guardamos.",
-            "El c\xF3digo postal o el estado resultante se conserva solo en el almacenamiento de sesi\xF3n de esa pesta\xF1a, bajo el nombre \xAByekora_delivery_place_v1\xBB, y se borra al cerrarla. Tu permiso se recuerda con la cookie \xAByekora_location_consent\xBB; puedes retirarlo borrando las cookies o los datos del sitio en tu navegador. El c\xF3digo postal que escribas t\xFA en el encabezado se guarda en esa misma entrada, con o sin ese permiso."
           ]
         },
         {
@@ -108880,11 +108829,6 @@ var es_MX_default = {
           {
             name: "yekora_cookie_consent",
             purpose: "Recordar que ya le\xEDste el aviso de cookies.",
-            duration: "1 a\xF1o"
-          },
-          {
-            name: "yekora_location_consent",
-            purpose: "Recordar que permitiste usar la ubicaci\xF3n de tu navegador para mostrar tu c\xF3digo postal o tu estado de entrega.",
             duration: "1 a\xF1o"
           },
           {
@@ -108947,12 +108891,6 @@ var es_MX_default = {
           title: "Derechos del consumidor",
           paragraphs: [
             "Tus derechos como consumidor est\xE1n protegidos por la Ley Federal de Protecci\xF3n al Consumidor. Puedes acudir a la Procuradur\xEDa Federal del Consumidor (PROFECO) para cualquier reclamaci\xF3n."
-          ]
-        },
-        {
-          title: "Ubicaci\xF3n y c\xF3digo postal de entrega",
-          paragraphs: [
-            "El c\xF3digo postal, o el estado abreviado, que se muestra en el encabezado es una referencia: puede provenir del domicilio predeterminado de tu cuenta o, si lo permitiste en el aviso de cookies, de la ubicaci\xF3n aproximada de tu navegador. Para obtenerlo, tu navegador env\xEDa tus coordenadas a BigDataCloud y a OpenStreetMap Nominatim, como explica el Aviso de privacidad. No fija el env\xEDo ni el costo; ambos se calculan con el domicilio que captures al pagar."
           ]
         },
         {
@@ -109051,17 +108989,12 @@ var es_MX_default = {
     delivery: {
       label: "Enviar a",
       toName: "Enviar a {name}",
-      enter: "Ingresa tu C.P.",
+      addAddress: "Agrega tu direcci\xF3n",
       title: "\xBFA d\xF3nde enviamos?",
       close: "Cerrar",
       saved: "Tus direcciones",
       current: "Predeterminada",
       manage: "Administrar mis direcciones",
-      codeTitle: "C\xF3digo postal",
-      codeHint: "Los 5 d\xEDgitos de donde quieres recibir. Solo se guarda en esta pesta\xF1a.",
-      codeExample: "98612",
-      useCode: "Usar este c\xF3digo",
-      invalidCode: "Ese c\xF3digo postal no existe. Revisa los 5 d\xEDgitos.",
       loading: "Cargando\u2026",
       failedLoad: "No pudimos leer tus direcciones. Revisa tu conexi\xF3n.",
       failedSave: "No pudimos cambiar la entrega a {address}. Intenta de nuevo.",
@@ -109154,11 +109087,10 @@ var es_MX_default = {
   },
   cookieBanner: {
     label: "Aviso de cookies",
-    text: "Usamos cookies t\xE9cnicas propias, sin anal\xEDtica ni cookies de terceros. Con \xABAcepto\xBB usamos adem\xE1s la ubicaci\xF3n de tu navegador para mostrar tu c\xF3digo postal o estado de entrega; con \xABNo acepto\xBB no usamos tu ubicaci\xF3n y solo guardamos la cookie de este aviso. Si t\xFA escribes un c\xF3digo postal en el encabezado, se conserva solo en esa pesta\xF1a.",
+    text: "Usamos solo cookies t\xE9cnicas propias, necesarias para que el sitio funcione, sin anal\xEDtica, publicidad ni cookies de terceros.",
     privacy: "Aviso de privacidad",
     policy: "Pol\xEDtica de cookies",
-    agree: "Acepto",
-    disagree: "No acepto"
+    acknowledge: "Entendido"
   },
   languageSwitcher: {
     label: "Idioma",
@@ -149922,7 +149854,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "361d53bd0a094c98eae445324ebd3ad2444159eb" : void 0;
+var sha = true ? "1c6d8484b8e18290c89b2e80e7e43c10ba87a0ba" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
