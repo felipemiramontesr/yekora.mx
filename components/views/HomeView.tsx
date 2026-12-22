@@ -143,9 +143,10 @@ interface HomeViewProps {
 }
 
 /**
- * Home page body, shared by `/` and `/en/`: hero with the brand promise, the discipline cards
- * (anchors for the header menu, each a link to its discipline page), the featured products of
- * each discipline, the brand banner and the Mexican-brands section.
+ * Home page body, shared by `/` and `/en/` (FC 123 T1.1): hero with the brand promise, the
+ * featured products of each discipline, then the discipline cards (anchors for the header menu,
+ * each a link to its discipline page) as the way to keep exploring, the brand banner and the
+ * Mexican-brands section. With no featured products the disciplines follow the hero directly.
  */
 export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
   const messages = getMessages(locale);
@@ -201,6 +202,13 @@ export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
         </div>
       </section>
 
+      {/* FC 123: the products first; the disciplines, already in the header menu, close the tour. */}
+      <FeaturedSections
+        locale={locale}
+        snapshot={snapshot}
+        messages={messages}
+      />
+
       <section
         id="disciplinas"
         className="mx-auto max-w-adaptive scroll-mt-24 px-4 py-20"
@@ -223,12 +231,6 @@ export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
           ))}
         </div>
       </section>
-
-      <FeaturedSections
-        locale={locale}
-        snapshot={snapshot}
-        messages={messages}
-      />
 
       <BrandBanner messages={messages.brandBanner} />
 

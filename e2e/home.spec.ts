@@ -80,6 +80,27 @@ test('each discipline of the strip leads to its page, in the current language (F
   ).toHaveCount(0);
 });
 
+test('the featured products come before the disciplines, and the hero button still reaches the disciplines (FC 123 T1.1)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const top = async (selector: string) =>
+    (await page.locator(selector).boundingBox())?.y ?? Number.NaN;
+  const hero = await top('[data-hero]');
+  const featured = await top('#destacados');
+  const disciplines = await top('#disciplinas');
+  expect(hero).toBeLessThan(featured);
+  expect(featured).toBeLessThan(disciplines);
+  await expect(
+    page
+      .locator('#disciplinas')
+      .getByRole('heading', { name: 'Explora por disciplina' })
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Encuentra tu ruta' }).click();
+  await expect(page).toHaveURL(/\/#disciplinas$/);
+  await expect(page.locator('#disciplinas')).toBeInViewport();
+});
+
 test('each discipline card leads to its page, and the featured products to theirs (FC 091 T2.5)', async ({
   page,
 }) => {

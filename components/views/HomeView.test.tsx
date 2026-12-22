@@ -97,6 +97,64 @@ describe('HomeView', () => {
     expect(climbing).toContain('$4,850.00 MXN');
   });
 
+  it.each(['es-MX', 'en'] as const)(
+    'puts the featured products before the disciplines, then the banner and the Mexican brands (FC 123 T1.1, %s)',
+    (locale) => {
+      const html = renderToStaticMarkup(
+        <HomeView locale={locale} snapshot={snapshot} />
+      );
+      const order = [
+        'data-hero="true"',
+        'id="destacados"',
+        'id="disciplinas"',
+        'id="filosofia"',
+        'id="marcas-mexicanas"',
+      ].map((mark) => html.indexOf(mark));
+      expect(order.every((at) => at >= 0)).toBe(true);
+      expect(order).toEqual([...order].sort((left, right) => left - right));
+    }
+  );
+
+  it('follows the hero with the disciplines when there is nothing to feature (FC 123 T1.1)', () => {
+    const html = renderToStaticMarkup(
+      <HomeView locale="es-MX" snapshot={EMPTY_SNAPSHOT} />
+    );
+    const afterHero = html.slice(html.indexOf('data-hero="true"'));
+    const nextSection = /<\/section>\s*<section[^>]*>/u.exec(afterHero)?.[0];
+    expect(nextSection).toContain('id="disciplinas"');
+  });
+
+  it('loads every featured photo lazily, so the hero stays the largest paint (FC 123 T1.1)', () => {
+    const html = renderToStaticMarkup(
+      <HomeView locale="es-MX" snapshot={snapshot} />
+    );
+    const section =
+      /<section id="destacados"[\s\S]*?<section id="disciplinas"/u.exec(
+        html
+      )?.[0] ?? '';
+    const images = section.match(/<img [^>]*>/gu) ?? [];
+    expect(images.length).toBeGreaterThan(0);
+    for (const image of images) expect(image).toContain('loading="lazy"');
+  });
+
+  it.each([
+    ['es-MX', 'Explora por disciplina', '¿Buscas algo más?'],
+    ['en', 'Explore by discipline', 'Looking for something else?'],
+  ] as const)(
+    'closes the tour with the disciplines and keeps the hero button on them (FC 123, %s)',
+    (locale, title, lede) => {
+      const html = renderToStaticMarkup(
+        <HomeView locale={locale} snapshot={snapshot} />
+      );
+      const disciplines =
+        /<section id="disciplinas"[\s\S]*?<\/section>/u.exec(html)?.[0] ?? '';
+      expect(disciplines).toContain(title);
+      expect(disciplines).toContain(lede);
+      const home = locale === 'en' ? '/en/' : '/';
+      expect(html).toContain(`href="${home}#disciplinas"`);
+    }
+  );
+
   it('shows at most three products of a discipline, the ones in stock first', () => {
     const [harness] = snapshot.products['es-MX'];
     const many = (['agotado', 'uno', 'dos', 'tres'] as const).map((slug) => ({
