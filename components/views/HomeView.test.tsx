@@ -26,7 +26,8 @@ describe('HomeView', () => {
     );
     expect(html).toContain('<h1');
     expect(html).toContain('Equipo adecuado. Información clara.');
-    expect(html).toContain('href="/#disciplinas"');
+    expect(html).toContain('href="/catalogo/"');
+    expect(html).not.toContain('href="/#disciplinas"');
     expect(html).toContain('href="/nosotros/"');
   });
 
@@ -66,7 +67,8 @@ describe('HomeView', () => {
     const html = renderToStaticMarkup(
       <HomeView locale="en" snapshot={EMPTY_SNAPSHOT} />
     );
-    expect(html).toContain('href="/en/#disciplinas"');
+    expect(html).toContain('href="/en/catalog/"');
+    expect(html).not.toContain('href="/en/#disciplinas"');
     expect(html).toContain('href="/en/about/"');
     expect(html).toContain('href="/en/discipline/escalada/"');
     expect(html).toContain('id="filosofia"');
@@ -141,7 +143,7 @@ describe('HomeView', () => {
     ['es-MX', 'Explora por disciplina', '¿Buscas algo más?'],
     ['en', 'Explore by discipline', 'Looking for something else?'],
   ] as const)(
-    'closes the tour with the disciplines and keeps the hero button on them (FC 123, %s)',
+    'closes the tour with the disciplines and points the hero button to the catalog (FC 124 T1.1, %s)',
     (locale, title, lede) => {
       const html = renderToStaticMarkup(
         <HomeView locale={locale} snapshot={snapshot} />
@@ -150,8 +152,12 @@ describe('HomeView', () => {
         /<section id="disciplinas"[\s\S]*?<\/section>/u.exec(html)?.[0] ?? '';
       expect(disciplines).toContain(title);
       expect(disciplines).toContain(lede);
-      const home = locale === 'en' ? '/en/' : '/';
-      expect(html).toContain(`href="${home}#disciplinas"`);
+      const catalog = locale === 'en' ? '/en/catalog/' : '/catalogo/';
+      const hero =
+        /<section[^>]*data-hero[\s\S]*?<\/section>/u.exec(html)?.[0] ?? '';
+      expect(hero).toContain(`href="${catalog}"`);
+      expect(hero).not.toContain('#disciplinas');
+      expect(disciplines).toContain('id="disciplinas"');
     }
   );
 

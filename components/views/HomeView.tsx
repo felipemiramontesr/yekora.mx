@@ -143,10 +143,11 @@ interface HomeViewProps {
 }
 
 /**
- * Home page body, shared by `/` and `/en/` (FC 123 T1.1): hero with the brand promise, the
- * featured products of each discipline, then the discipline cards (anchors for the header menu,
- * each a link to its discipline page) as the way to keep exploring, the brand banner and the
- * Mexican-brands section. With no featured products the disciplines follow the hero directly.
+ * Home page body, shared by `/` and `/en/` (FC 123 T1.1): hero with the brand promise (its main
+ * button opens the catalog, FC 124 T1.1), the featured products of each discipline, then the
+ * discipline cards (anchors for the header menu, each a link to its discipline page) as the way
+ * to keep exploring, the brand banner and the Mexican-brands section. With no featured products
+ * the disciplines follow the hero directly.
  */
 export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
   const messages = getMessages(locale);
@@ -175,8 +176,9 @@ export function HomeView({ locale, snapshot }: Readonly<HomeViewProps>) {
             </h1>
             <p className="mt-6 max-w-2xl text-lg text-marfil/90">{hero.lede}</p>
             <div className="mt-10 flex flex-wrap gap-4">
+              {/* FC 124: the hero button opens the whole catalog; the disciplines close the tour. */}
               <Link
-                href={`${routeFor('home', locale)}#disciplinas`}
+                href={routeFor('catalog', locale)}
                 className="inline-flex min-h-11 items-center gap-2 rounded-md bg-marfil px-6 py-3 font-semibold text-petroleo"
               >
                 <Compass aria-hidden="true" size={20} />
