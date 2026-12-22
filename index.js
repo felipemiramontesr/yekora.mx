@@ -104438,8 +104438,8 @@ var en_default2 = {
       secondaryCta: "Meet Y\u0112KORA"
     },
     disciplines: {
-      title: "Disciplines",
-      lede: "Each activity calls for different gear. Start with yours."
+      title: "Explore by discipline",
+      lede: "Looking for something else? Each activity calls for different gear: pick yours."
     },
     mexicanTalent: {
       title: "Mexican talent and craftsmanship",
@@ -108606,8 +108606,8 @@ var es_MX_default = {
       secondaryCta: "Conoce Y\u0112KORA"
     },
     disciplines: {
-      title: "Disciplinas",
-      lede: "Cada actividad pide equipo distinto. Empieza por la tuya."
+      title: "Explora por disciplina",
+      lede: "\xBFBuscas algo m\xE1s? Cada actividad pide equipo distinto: elige la tuya."
     },
     mexicanTalent: {
       title: "Talento y fabricaci\xF3n mexicana",
@@ -149854,7 +149854,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "1c6d8484b8e18290c89b2e80e7e43c10ba87a0ba" : void 0;
+var sha = true ? "af43a2ebcdb99e0e107bf5ff165186b0adec6251" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
