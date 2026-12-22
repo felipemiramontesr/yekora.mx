@@ -185,3 +185,100 @@ test('on a 4K screen the content grows to (w + 1152) / 2 and nothing scrolls sid
     H_SCROLL_TOLERANCE_PX
   );
 });
+
+/**
+ * FC 121 T1.2 · The narrowest phone, 320 × 640, below the canonical matrix: the adaptive pages fit
+ * with 44 px targets, and the header holds with the bag full (one and two digits) and the account
+ * menu closed or open. Bounded to these pages so the 29-route matrix is not run once more.
+ */
+const NARROW = { width: 320, height: 640 };
+
+/** The boxes of the header that must stay on screen: the bar, the account, its panel and the bag. */
+function headerBoxes(page: Page) {
+  return page.evaluate(() => {
+    const header = document.querySelector('header');
+    const account = header?.querySelector('details');
+    const boxes = {
+      header,
+      account: account?.querySelector('summary'),
+      panel: account?.open ? account.querySelector(':scope > div') : null,
+      bag: header?.querySelector(
+        '[aria-label^="Abrir tu mochila, "], [aria-label^="Open your pack, "]'
+      ),
+    };
+    return Object.entries(boxes).flatMap(([name, element]) => {
+      if (!element) return [];
+      const { left, right } = element.getBoundingClientRect();
+      return [{ name, left, right }];
+    });
+  });
+}
+
+test.describe('RWD 320 × 640 (FC 121 T1.2)', () => {
+  test.use({ viewport: NARROW, hasTouch: true });
+
+  for (const path of ADAPTIVE_PATHS) {
+    test(`${path} fits the screen at 320 px`, async ({ page }) => {
+      await mockAccountApi(page);
+      await page.goto(path);
+      await expect(page.getByRole('region', { name: /cookie/i })).toBeVisible();
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(
+        H_SCROLL_TOLERANCE_PX
+      );
+      expect(await smallTouchTargets(page)).toEqual([]);
+    });
+  }
+
+  for (const path of ['/', '/en/']) {
+    for (const quantity of [1, 12]) {
+      test(`${path} keeps the header on screen with ${quantity} in the bag, menu closed and open`, async ({
+        page,
+      }) => {
+        await mockAccountApi(page);
+        await page.addInitScript(
+          (stored) => {
+            localStorage.setItem('yekora_cart_v1', stored);
+          },
+          JSON.stringify([{ sku: 'E2E-0001', quantity }])
+        );
+        await page.goto(path);
+        await expect(
+          page.getByRole('region', { name: /cookie/i })
+        ).toBeVisible();
+        const bag = page
+          .locator('header')
+          .getByLabel(
+            new RegExp(`^(Abrir tu mochila|Open your pack), ${quantity} `, 'u')
+          );
+        await expect(bag).toBeVisible();
+        for (const state of ['closed', 'open'] as const) {
+          if (state === 'open') {
+            await page
+              .locator('header summary')
+              .filter({ hasText: /cuenta|account/i })
+              .click();
+            await expect(
+              page.locator('header details[open] > div')
+            ).toBeVisible();
+          }
+          const boxes = await headerBoxes(page);
+          expect(boxes.map(({ name }) => name)).toEqual(
+            state === 'open'
+              ? ['header', 'account', 'panel', 'bag']
+              : ['header', 'account', 'bag']
+          );
+          for (const box of boxes) {
+            expect(box.left, `${state} ${box.name}`).toBeGreaterThanOrEqual(0);
+            expect(box.right, `${state} ${box.name}`).toBeLessThanOrEqual(
+              NARROW.width
+            );
+          }
+          expect(await horizontalOverflow(page)).toBeLessThanOrEqual(
+            H_SCROLL_TOLERANCE_PX
+          );
+          expect(await smallTouchTargets(page)).toEqual([]);
+        }
+      });
+    }
+  }
+});

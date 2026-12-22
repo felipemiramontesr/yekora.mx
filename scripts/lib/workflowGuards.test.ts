@@ -21,6 +21,7 @@ import {
   deployRetryWorkflowViolations,
   originSecretViolations,
   hostingerSshResilienceViolations,
+  httpdImageDigestViolations,
   unpinnedActions,
   waitForApiViolations,
   workflowTriggers,
@@ -2662,5 +2663,129 @@ describe('catalogFastTrackViolations (A08 s, FC 116 T2.1)', () => {
     expect(catalogFastTrackViolations('jobs:\n  publish-mode: {}\n')).toContain(
       'publish-mode must hold read permissions only'
     );
+  });
+});
+
+describe('httpdImageDigestViolations (A08 t, FC 121 T1.1)', () => {
+  const lf = deploy.replace(/\r\n/g, '\n');
+  const PIN = `httpd:2.4@sha256:${'1d8c9f08'.padEnd(64, '0')}`;
+  const NO_V =
+    'deploy.yml must declare HTTPD_IMAGE: httpd:2.4@sha256:<64 hex> in its top env';
+  const breakV = (w: string) =>
+    w.replace('  HTTPD_IMAGE: ', '  HTTPD_IMAGE_OLD: ');
+  // R ⊥: one Apache server no longer takes the pinned variable.
+  const breakR = (w: string) => w.replace('"$HTTPD_IMAGE"', '"$APACHE"');
+  const looseElsewhere = new Map([
+    [
+      '.github/workflows/other.yml',
+      'jobs:\n  a:\n    container:\n      image: httpd:2.4\n',
+    ],
+  ]);
+
+  it('passes the real deploy.yml and the other workflows, httpd.conf and httpd-foreground included', () => {
+    expect(lf).toContain('conf/httpd.conf && exec httpd-foreground');
+    expect(httpdImageDigestViolations(lf, new Map())).toEqual([]);
+  });
+
+  // V R U → pinned: V the top env pin, R every Apache docker run on it, U no loose httpd: image.
+  it.each([
+    [true, true, true],
+    [true, true, false],
+    [true, false, true],
+    [true, false, false],
+    [false, true, true],
+    [false, true, false],
+    [false, false, true],
+    [false, false, false],
+  ])('V=%s R=%s U=%s', (v, r, u) => {
+    let workflow = lf;
+    if (!v) workflow = breakV(workflow);
+    if (!r) workflow = breakR(workflow);
+    const found = httpdImageDigestViolations(
+      workflow,
+      u ? new Map() : looseElsewhere
+    );
+    expect(found.length === 0).toBe(v && r && u);
+    expect(found.includes(NO_V)).toBe(!v);
+    expect(
+      found.some((f) => f.endsWith('must serve Apache from "$HTTPD_IMAGE"'))
+    ).toBe(!r);
+    expect(found).toEqual(
+      u
+        ? expect.not.arrayContaining([expect.stringContaining('other.yml')])
+        : expect.arrayContaining([
+            '.github/workflows/other.yml names the image httpd:2.4 without its @sha256 digest',
+          ])
+    );
+  });
+
+  it('refuses a top env with a short digest, a loose tag or no value', () => {
+    for (const value of [
+      'httpd:2.4@sha256:abc',
+      'httpd:2.4',
+      'httpd:2.5@sha256:' + '0'.repeat(64),
+    ]) {
+      const workflow = lf.replace(
+        / {2}HTTPD_IMAGE: \S+/u,
+        `  HTTPD_IMAGE: ${value}`
+      );
+      expect(httpdImageDigestViolations(workflow, new Map())).toContain(NO_V);
+    }
+    expect(httpdImageDigestViolations('jobs: {}\n', new Map())).toEqual([NO_V]);
+  });
+
+  it('refuses a job or a step that declares HTTPD_IMAGE again', () => {
+    const shadowed = [
+      `env:\n  HTTPD_IMAGE: ${PIN}`,
+      'jobs:',
+      '  e2e:',
+      '    env:',
+      '      HTTPD_IMAGE: httpd:2.4',
+      '    steps:',
+      '      - name: Serve',
+      '        env:',
+      `          HTTPD_IMAGE: ${PIN}`,
+      '        run: docker run -d "$HTTPD_IMAGE"',
+      '      - env:',
+      `          HTTPD_IMAGE: ${PIN}`,
+      '        run: echo',
+      '',
+    ].join('\n');
+    expect(httpdImageDigestViolations(shadowed, new Map())).toEqual([
+      'the e2e job must not declare HTTPD_IMAGE again',
+      'the step «Serve» of e2e must not declare HTTPD_IMAGE again',
+      'the step «(unnamed)» of e2e must not declare HTTPD_IMAGE again',
+      'deploy.yml names the image httpd:2.4 without its @sha256 digest',
+    ]);
+  });
+
+  it('catches a fifth Apache docker run on a loose tag, and leaves other containers alone', () => {
+    const fifth = [
+      `env:\n  HTTPD_IMAGE: ${PIN}`,
+      'jobs:',
+      '  extra:',
+      '    steps:',
+      '      - name: Fifth Apache',
+      '        run: docker run -d --name yekora-httpd httpd:2.4',
+      '      - name: Database',
+      '        run: docker run -d mariadb:11.8.9',
+      '      - name: Apache by its digest',
+      `        run: docker run -d -v "$PWD/out:/usr/local/apache2/htdocs:ro" ${PIN}`,
+      '',
+    ].join('\n');
+    expect(httpdImageDigestViolations(fifth, new Map())).toEqual([
+      'the step «Fifth Apache» of extra must serve Apache from "$HTTPD_IMAGE"',
+      'the step «Apache by its digest» of extra must serve Apache from "$HTTPD_IMAGE"',
+      'deploy.yml names the image httpd:2.4 without its @sha256 digest',
+    ]);
+  });
+
+  it('reads a workflow without jobs or steps', () => {
+    expect(
+      httpdImageDigestViolations(
+        `env:\n  HTTPD_IMAGE: ${PIN}\njobs:\n  a: {}\n  b:\n`,
+        new Map()
+      )
+    ).toEqual([]);
   });
 });

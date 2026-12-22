@@ -112,7 +112,9 @@ export function AccountMenu({
           </span>
         </span>
       </summary>
-      <div className="absolute right-0 z-50 mt-3 flex w-64 flex-col gap-1 rounded-lg border border-marfil/10 bg-petroleo p-2 text-sm shadow-lg">
+      {/* FC 121 T1.2: on a phone the bag (44 px tap target + 12 px gap) follows this menu, so the
+          panel aligns with the bar's right edge instead; at 320 px it no longer leaves the screen. */}
+      <div className="absolute right-0 z-50 mt-3 flex w-64 flex-col gap-1 rounded-lg border border-marfil/10 bg-petroleo p-2 text-sm shadow-lg max-md:-right-14">
         {signedIn ? (
           <>
             <p className="flex items-center gap-2 px-3 py-2 font-semibold">

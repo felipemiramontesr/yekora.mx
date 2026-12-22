@@ -50,6 +50,9 @@
  *      without a verdict) finds this commit certified and its API released; a push, a pull request
  *      or a maintenance window runs every test; the deploy and the check after it name
  *      !cancelled(), never always(), and ask for each need by name.
+ *   t) FC 121: the Apache of the E2E and Lighthouse servers is HTTPD_IMAGE, declared once in the
+ *      top env of deploy.yml as httpd:2.4 pinned by digest and never declared again by a job or a
+ *      step; every docker run of Apache takes it, and no workflow names a loose httpd: image.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
  */
 import { spawnSync } from 'node:child_process';
@@ -60,6 +63,7 @@ import {
   catalogDataIsolationViolations,
   catalogFastTrackViolations,
   hostingerSshResilienceViolations,
+  httpdImageDigestViolations,
   auditCronViolations,
   backupRpoCheckViolations,
   catalogFreshnessViolations,
@@ -343,6 +347,13 @@ if (existsSync(deployPath)) {
   )) {
     failures.push(`s) ${violation}`);
   }
+  // FC 121 (A08 t): one Apache image, pinned by digest, for every server of the tests.
+  for (const violation of httpdImageDigestViolations(
+    readFileSync(deployPath, 'utf8'),
+    others
+  )) {
+    failures.push(`t) ${violation}`);
+  }
 }
 
 const accountApp = 'components/account/AccountApp.tsx';
@@ -360,5 +371,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish, catalog-data read only with its provenance and one SSH road to Hostinger that retries only the network and proves A1 over a live connection, and a catalog-only fast lane that skips tests only on a certified commit.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish, catalog-data read only with its provenance and one SSH road to Hostinger that retries only the network and proves A1 over a live connection, a catalog-only fast lane that skips tests only on a certified commit, and one Apache image for the test servers, pinned by digest.'
 );

@@ -32,6 +32,9 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # FC 121 (A08 t): the Apache of the E2E and Lighthouse servers, pinned by the digest of its
+  # multi-arch index. Dependabot does not read images inside run:, so a patch changes this line.
+  HTTPD_IMAGE: httpd:2.4@sha256:1d8c9f08f254f0c26dd44956602919754ee47cc82290f6ab57ea8b89ee9490fc
 
 permissions:
   contents: read
@@ -634,7 +637,7 @@ jobs:
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         # The suites run against what Hostinger serves, not the dev server (FC 003 F2).
         run: |
-          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             httpd:2.4             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
+          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
       - name: Playwright version for the browser cache key
@@ -727,7 +730,7 @@ jobs:
         run: bun scripts/verifySeoOut.ts out
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         run: |
-          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             httpd:2.4             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
+          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
       - name: Install Chromium for Lighthouse
@@ -796,7 +799,7 @@ jobs:
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         # The suites run against what Hostinger serves, not the dev server (FC 003 F2).
         run: |
-          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             httpd:2.4             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
+          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
       - name: Playwright version for the browser cache key
@@ -1449,7 +1452,7 @@ jobs:
           path: out
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         run: |
-          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             httpd:2.4             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
+          docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
       - name: Install Chromium for Lighthouse

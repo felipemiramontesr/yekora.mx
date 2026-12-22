@@ -451,7 +451,8 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
     'sudo cp -n /home/runner/apt-cache/*.deb /var/cache/apt/archives/',
     'sudo cp -n /var/cache/apt/archives/*.deb /home/runner/apt-cache/',
     'sudo chown -R runner:docker /home/runner/apt-cache',
-    'httpd:2.4',
+    // FC 121 (A08 t): the Apache image comes from its pinned digest, never a loose tag.
+    '"$HTTPD_IMAGE"',
     ...APACHE_PROBE,
     'playwright test --config=playwright.local.config.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}',
     // FC 043 T0.1: the Web Vitals budget, alone with one worker on the Android project.
@@ -463,7 +464,8 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
   'seo-lighthouse': [
     'name: e2e-static-out',
     'bun scripts/verifySeoOut.ts out',
-    'httpd:2.4',
+    // FC 121 (A08 t): the Apache image comes from its pinned digest, never a loose tag.
+    '"$HTTPD_IMAGE"',
     ...APACHE_PROBE,
     'playwright install --with-deps chromium',
     'bun scripts/runSeoLighthouse.ts http://localhost:3100',
@@ -478,7 +480,8 @@ const STAGE_ONE_JOBS: Readonly<Record<string, readonly string[]>> = {
     'http://127.0.0.1:3001/health',
     '.status == "ok" and .db == "connected"',
     'CATALOG_API_URL: http://127.0.0.1:3001',
-    'httpd:2.4',
+    // FC 121 (A08 t): the Apache image comes from its pinned digest, never a loose tag.
+    '"$HTTPD_IMAGE"',
     ...APACHE_PROBE,
     'playwright test --config=playwright.stack.config.ts',
   ],
@@ -2286,5 +2289,109 @@ export function catalogFastTrackViolations(deploy: string): string[] {
     }
   }
   violations.push(...fastLaneCheckViolations(jobs));
+  return violations;
+}
+
+/** FC 121 T1.1 V: the Apache image of deploy.yml, pinned by the digest of its multi-arch index. */
+const HTTPD_IMAGE_PIN = /^httpd:2\.4@sha256:[0-9a-f]{64}$/u;
+
+/** FC 121 T1.1 U: any `httpd:` image reference; `httpd.conf` and `httpd-foreground` never match. */
+const HTTPD_IMAGE_TOKEN = /(?<![\w$-])httpd:[^\s"']*/gu;
+
+/** FC 121 T1.1 U: an image reference to httpd that names its digest. */
+const HTTPD_PINNED_TOKEN = /^httpd:[^\s"'@]+@sha256:[0-9a-f]{64}$/u;
+
+/** What {@link httpdImageDigestViolations} reads of deploy.yml. */
+interface HttpdWorkflow {
+  env?: Record<string, unknown>;
+  jobs?: Record<
+    string,
+    | {
+        env?: Record<string, unknown>;
+        steps?: {
+          name?: string;
+          env?: Record<string, unknown>;
+          run?: string;
+        }[];
+      }
+    | undefined
+  >;
+}
+
+/**
+ * The `httpd:` image references of a text that do not name a digest (FC 121 T1.1 U).
+ *
+ * @param path - Where the text comes from, for the message.
+ * @param text - A workflow.
+ */
+function looseHttpdImages(path: string, text: string): string[] {
+  return [...text.matchAll(HTTPD_IMAGE_TOKEN)]
+    .map(([token]) => token)
+    .filter((token) => !HTTPD_PINNED_TOKEN.test(token))
+    .map(
+      (token) => `${path} names the image ${token} without its @sha256 digest`
+    );
+}
+
+/**
+ * One step of deploy.yml under FC 121 T1.1: it never declares HTTPD_IMAGE again (V), and a
+ * `docker run` of Apache takes `"$HTTPD_IMAGE"` (R).
+ *
+ * @param job - Name of its job, for the message.
+ * @param step - The step as parsed.
+ */
+function httpdStepViolations(
+  job: string,
+  step: { name?: string; env?: Record<string, unknown>; run?: string }
+): string[] {
+  const label = `the step «${step.name ?? '(unnamed)'}» of ${job}`;
+  const violations: string[] = [];
+  if (step.env && 'HTTPD_IMAGE' in step.env) {
+    violations.push(`${label} must not declare HTTPD_IMAGE again`);
+  }
+  const run = step.run ?? '';
+  const servesApache = run.includes('docker run') && /httpd|apache2/u.test(run);
+  if (servesApache && !run.includes('"$HTTPD_IMAGE"')) {
+    violations.push(`${label} must serve Apache from "$HTTPD_IMAGE"`);
+  }
+  return violations;
+}
+
+/**
+ * FC 121 (A08 t): the Apache of the E2E and Lighthouse servers is one pinned image.
+ * V: deploy.yml declares `HTTPD_IMAGE: httpd:2.4@sha256:<64 hex>` in its top `env:` and no job
+ * or step declares it again (a shadow would swap the image under the same name). R: every
+ * `docker run` that serves Apache, however many there are, takes `"$HTTPD_IMAGE"`. U: no
+ * workflow names an `httpd:` image without its digest. Whether the digest is that of the
+ * multi-arch index is not in the text: F0 proves it from the registry and F1 audits it.
+ *
+ * @param deploy - Text of deploy.yml.
+ * @param otherWorkflows - The other workflows, by path.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function httpdImageDigestViolations(
+  deploy: string,
+  otherWorkflows: ReadonlyMap<string, string>
+): string[] {
+  const workflow = parse(deploy) as HttpdWorkflow;
+  const violations: string[] = [];
+  const image = workflow.env?.HTTPD_IMAGE;
+  if (typeof image !== 'string' || !HTTPD_IMAGE_PIN.test(image)) {
+    violations.push(
+      'deploy.yml must declare HTTPD_IMAGE: httpd:2.4@sha256:<64 hex> in its top env'
+    );
+  }
+  for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+    if (job?.env && 'HTTPD_IMAGE' in job.env) {
+      violations.push(`the ${name} job must not declare HTTPD_IMAGE again`);
+    }
+    for (const step of job?.steps ?? []) {
+      violations.push(...httpdStepViolations(name, step));
+    }
+  }
+  violations.push(...looseHttpdImages('deploy.yml', deploy));
+  for (const [path, text] of otherWorkflows) {
+    violations.push(...looseHttpdImages(path, text));
+  }
   return violations;
 }
