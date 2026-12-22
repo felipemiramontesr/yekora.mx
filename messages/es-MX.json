@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Última actualización",
-    "updated": "8 de diciembre de 2026",
+    "updated": "22 de diciembre de 2026",
     "privacy": {
       "metaTitle": "Aviso de privacidad | YĒKORA",
       "title": "Aviso de privacidad y manejo de datos personales",
@@ -161,15 +161,6 @@
           ]
         },
         {
-          "title": "Tu ubicación y el código postal de entrega",
-          "paragraphs": [
-            "Con tu consentimiento, que das en el aviso de cookies al elegir «Acepto», y con el permiso que tu navegador te pide, usamos tu ubicación aproximada solo para mostrar en el encabezado el código postal de entrega o, si no hay, tu estado. No es necesaria para comprar y el sitio funciona igual sin ella.",
-            "Para convertir tus coordenadas en un código postal o un estado, tu navegador las envía directamente a BigDataCloud (api-bdc.io) y, como respaldo, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), proveedores de geocodificación inversa que reciben esas coordenadas y tu dirección IP. Las coordenadas no pasan por los servidores de YĒKORA ni se guardan en nuestra base de datos ni en nuestros registros.",
-            "Conservamos el código postal o el estado resultante solo en el almacenamiento de sesión de tu pestaña, hasta que la cierres. Puedes retirar tu consentimiento en cualquier momento borrando las cookies y los datos del sitio, o negando el permiso en tu navegador. Si ya tienes un domicilio de entrega en tu cuenta, mostramos el suyo y no usamos tu ubicación.",
-            "También puedes escribir tú un código postal en el encabezado, aceptes o no el uso de tu ubicación. Lo conservamos solo en el almacenamiento de sesión de esa pestaña, hasta que la cierres; no se envía a los servicios de ubicación ni se guarda en nuestra base de datos. Para calcular el envío en tu mochila recordamos únicamente la clave del estado."
-          ]
-        },
-        {
           "title": "Tarjeta guardada, Stripe Link y carteras digitales",
           "paragraphs": [
             "YĒKORA permite guardar como máximo una tarjeta por cuenta para agilizar tus compras futuras: al agregar una nueva, reemplaza a la anterior. La tienda no almacena datos de tu tarjeta ni tiene acceso al número completo ni al código de seguridad: los captura y conserva Stripe, Inc. y YĒKORA solo guarda el identificador opaco de tu cliente en Stripe.",
@@ -197,7 +188,7 @@
         {
           "title": "Cookies que usamos",
           "paragraphs": [
-            "Solo usamos cookies técnicas propias, necesarias para que el sitio funcione como esperas: tres de preferencias en tu navegador (aviso de cookies, permiso de ubicación e idioma elegido) y, si inicias sesión en tu cuenta, dos cookies seguras de sesión y dispositivo de confianza. No usamos cookies de analítica, de publicidad ni de terceros."
+            "Solo usamos cookies técnicas propias, necesarias para que el sitio funcione como esperas: dos de preferencias en tu navegador (aviso de cookies e idioma elegido) y, si inicias sesión en tu cuenta, dos cookies seguras de sesión y dispositivo de confianza. No usamos cookies de analítica, de publicidad ni de terceros."
           ]
         },
         {
@@ -213,14 +204,6 @@
           "paragraphs": [
             "Al iniciar un pago, el sitio guarda en esa pestaña de tu navegador, con almacenamiento de sesión bajo el nombre «yekora_order_access_v1», el número de tu pedido, una clave de acceso a su estado y el enlace a la página de pago, para mostrarte cómo va tu pedido cuando vuelves del procesador.",
             "No es una cookie, no contiene tus datos de contacto ni de pago y no se envía a terceros: la clave solo viaja a nuestro servidor para consultar tu pedido. Se borra sola al cerrar la pestaña."
-          ]
-        },
-        {
-          "title": "Tu ubicación y el código postal de entrega",
-          "paragraphs": [
-            "Si eliges «Acepto» en el aviso de cookies, el sitio le pide a tu navegador tu ubicación aproximada para mostrar, en el encabezado, el código postal de entrega o, si en tu zona ningún servicio lo conoce, tu estado abreviado (por ejemplo, «Zac.»), como lo hacen otras tiendas en línea. Tu navegador te pide además su propio permiso antes de compartirla, y puedes negarlo: el sitio funciona igual y simplemente no muestra tu ubicación.",
-            "Tus coordenadas viajan desde tu navegador al servicio BigDataCloud (api-bdc.io) o, si este no responde, a Nominatim de OpenStreetMap (nominatim.openstreetmap.org), que las convierten en un código postal o en un estado. Nunca pasan por los servidores de YĒKORA y no las guardamos.",
-            "El código postal o el estado resultante se conserva solo en el almacenamiento de sesión de esa pestaña, bajo el nombre «yekora_delivery_place_v1», y se borra al cerrarla. Tu permiso se recuerda con la cookie «yekora_location_consent»; puedes retirarlo borrando las cookies o los datos del sitio en tu navegador. El código postal que escribas tú en el encabezado se guarda en esa misma entrada, con o sin ese permiso."
           ]
         },
         {
@@ -252,11 +235,6 @@
           {
             "name": "yekora_cookie_consent",
             "purpose": "Recordar que ya leíste el aviso de cookies.",
-            "duration": "1 año"
-          },
-          {
-            "name": "yekora_location_consent",
-            "purpose": "Recordar que permitiste usar la ubicación de tu navegador para mostrar tu código postal o tu estado de entrega.",
             "duration": "1 año"
           },
           {
@@ -319,12 +297,6 @@
           "title": "Derechos del consumidor",
           "paragraphs": [
             "Tus derechos como consumidor están protegidos por la Ley Federal de Protección al Consumidor. Puedes acudir a la Procuraduría Federal del Consumidor (PROFECO) para cualquier reclamación."
-          ]
-        },
-        {
-          "title": "Ubicación y código postal de entrega",
-          "paragraphs": [
-            "El código postal, o el estado abreviado, que se muestra en el encabezado es una referencia: puede provenir del domicilio predeterminado de tu cuenta o, si lo permitiste en el aviso de cookies, de la ubicación aproximada de tu navegador. Para obtenerlo, tu navegador envía tus coordenadas a BigDataCloud y a OpenStreetMap Nominatim, como explica el Aviso de privacidad. No fija el envío ni el costo; ambos se calculan con el domicilio que captures al pagar."
           ]
         },
         {
@@ -423,17 +395,12 @@
     "delivery": {
       "label": "Enviar a",
       "toName": "Enviar a {name}",
-      "enter": "Ingresa tu C.P.",
+      "addAddress": "Agrega tu dirección",
       "title": "¿A dónde enviamos?",
       "close": "Cerrar",
       "saved": "Tus direcciones",
       "current": "Predeterminada",
       "manage": "Administrar mis direcciones",
-      "codeTitle": "Código postal",
-      "codeHint": "Los 5 dígitos de donde quieres recibir. Solo se guarda en esta pestaña.",
-      "codeExample": "98612",
-      "useCode": "Usar este código",
-      "invalidCode": "Ese código postal no existe. Revisa los 5 dígitos.",
       "loading": "Cargando…",
       "failedLoad": "No pudimos leer tus direcciones. Revisa tu conexión.",
       "failedSave": "No pudimos cambiar la entrega a {address}. Intenta de nuevo.",
@@ -526,11 +493,10 @@
   },
   "cookieBanner": {
     "label": "Aviso de cookies",
-    "text": "Usamos cookies técnicas propias, sin analítica ni cookies de terceros. Con «Acepto» usamos además la ubicación de tu navegador para mostrar tu código postal o estado de entrega; con «No acepto» no usamos tu ubicación y solo guardamos la cookie de este aviso. Si tú escribes un código postal en el encabezado, se conserva solo en esa pestaña.",
+    "text": "Usamos solo cookies técnicas propias, necesarias para que el sitio funcione, sin analítica, publicidad ni cookies de terceros.",
     "privacy": "Aviso de privacidad",
     "policy": "Política de cookies",
-    "agree": "Acepto",
-    "disagree": "No acepto"
+    "acknowledge": "Entendido"
   },
   "languageSwitcher": {
     "label": "Idioma",

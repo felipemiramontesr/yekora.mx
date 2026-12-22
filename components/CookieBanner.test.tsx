@@ -6,6 +6,9 @@ import { getMessages } from '@/app/i18n';
 import { CookieBanner } from './CookieBanner';
 
 const CONSENT_COOKIE = 'yekora_cookie_consent';
+/** What mounting the notice writes first: the retired location cookie, expired (FC 122 T2.6). */
+const LEGACY_EXPIRED =
+  'yekora_location_consent=; Max-Age=0; Path=/; SameSite=Lax';
 
 // Controlled cookie jar: records exactly what the banner writes.
 let jar = '';
@@ -55,18 +58,17 @@ describe('CookieBanner', () => {
         .getByRole('link', { name: 'Aviso de privacidad' })
         .getAttribute('href')
     ).toBe('/privacidad/');
-    // Short on purpose: the providers and the withdrawal are in the policy pages the links open.
-    // FC 078: one more sentence, approved by the owner, says a typed postal code stays in the tab.
-    expect(banner.textContent).toContain('ubicación');
-    expect(banner.textContent?.length).toBeLessThan(420);
-    // The text names the two choices exactly as the buttons do.
-    expect(banner.textContent).toContain('«Acepto»');
-    expect(banner.textContent).toContain('«No acepto»');
+    // Short on purpose: the detail is in the policy pages the links open. FC 122: nothing about
+    // the location any more, and one button only, since there is no permission to give.
+    expect(banner.textContent).not.toMatch(/ubicación|código postal/);
+    expect(banner.textContent?.length).toBeLessThan(300);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'No acepto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendido' }));
 
     expect(screen.queryByRole('region')).toBeNull();
     expect(written).toEqual([
+      LEGACY_EXPIRED,
       `${CONSENT_COOKIE}=1; Max-Age=31536000; Path=/; SameSite=Lax`,
     ]);
   });
@@ -96,39 +98,40 @@ describe('CookieBanner', () => {
     reserve();
     expect(root.style.getPropertyValue('--cookie-banner-height')).toBe('240px');
 
-    fireEvent.click(screen.getByRole('button', { name: 'I do not accept' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(disconnect).toHaveBeenCalled();
     expect(root.style.getPropertyValue('--cookie-banner-height')).toBe('');
     height.mockRestore();
   });
 
-  it('records the «yes» to the location, then closes the notice and tells the page (FC 055 T2.8)', () => {
-    const heard = vi.fn();
-    globalThis.addEventListener('yekora:location-consent', heard);
-    render(
-      <CookieBanner
-        locale="es-MX"
-        messages={getMessages('es-MX').cookieBanner}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /^Acepto$/ }));
-
-    expect(screen.queryByRole('region')).toBeNull();
-    expect(written).toEqual([
-      'yekora_location_consent=1; Max-Age=31536000; Path=/; SameSite=Lax',
-      `${CONSENT_COOKIE}=1; Max-Age=31536000; Path=/; SameSite=Lax`,
-    ]);
-    expect(heard).toHaveBeenCalledOnce();
-    globalThis.removeEventListener('yekora:location-consent', heard);
-  });
-
-  it('never records the location when the visitor does not accept (FC 055 T2.8)', () => {
+  it('erases what the retired location feature left, once per mount and harmlessly again (FC 122 T2.6)', () => {
+    sessionStorage.setItem('yekora_delivery_place_v1', '98000');
+    sessionStorage.setItem('yekora_order_access_v1', 'kept');
     render(
       <CookieBanner locale="en" messages={getMessages('en').cookieBanner} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'I do not accept' }));
-    expect(written.join(';')).not.toContain('location');
+    expect(written).toEqual([LEGACY_EXPIRED]);
+    expect(sessionStorage.getItem('yekora_delivery_place_v1')).toBeNull();
+    expect(sessionStorage.getItem('yekora_order_access_v1')).toBe('kept');
+    cleanup();
+    render(
+      <CookieBanner locale="en" messages={getMessages('en').cookieBanner} />
+    );
+    expect(written).toEqual([LEGACY_EXPIRED, LEGACY_EXPIRED]);
+    sessionStorage.clear();
+  });
+
+  it('still opens when the browser blocks storage (FC 122 T2.6)', () => {
+    const blocked = vi
+      .spyOn(Storage.prototype, 'removeItem')
+      .mockImplementation(() => {
+        throw new Error('blocked');
+      });
+    render(
+      <CookieBanner locale="en" messages={getMessages('en').cookieBanner} />
+    );
+    expect(screen.getByRole('region', { name: 'Cookie notice' })).toBeTruthy();
+    blocked.mockRestore();
   });
 
   it('marks the cookie Secure over https', () => {
@@ -136,8 +139,9 @@ describe('CookieBanner', () => {
     render(
       <CookieBanner locale="en" messages={getMessages('en').cookieBanner} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'I do not accept' }));
-    expect(written[0]).toMatch(/; Secure$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(written).toHaveLength(2);
+    for (const cookie of written) expect(cookie).toMatch(/; Secure$/);
   });
 
   it('is in the static HTML, hidden, with a disabled button until hydration (FC 043)', () => {

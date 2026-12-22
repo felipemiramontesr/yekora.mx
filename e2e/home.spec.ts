@@ -186,7 +186,7 @@ test('a browser that asks for English still gets no cookie and no offer until th
   await context.close();
 });
 
-test('the cookie policy lists the five technical cookies in both languages (FC 092)', async ({
+test('the cookie policy lists the four technical cookies in both languages (FC 092, FC 122 T2.6)', async ({
   page,
   context,
   baseURL,
@@ -201,13 +201,13 @@ test('the cookie policy lists the five technical cookies in both languages (FC 0
       .allInnerTexts();
     for (const name of [
       'yekora_cookie_consent',
-      'yekora_location_consent',
       'yekora_locale',
       '__Host-yekora_session',
       '__Host-yekora_device',
     ]) {
       expect(names).toContain(name);
     }
+    expect(names).toHaveLength(4);
   }
 });
 
@@ -218,7 +218,7 @@ test('the cookie notice describes its two technical cookies, sets only the one o
   await page.goto('/');
   const banner = page.getByRole('region', { name: 'Aviso de cookies' });
   await expect(banner).toContainText('cookies técnicas propias');
-  await banner.getByRole('button', { name: 'No acepto' }).click();
+  await banner.getByRole('button', { name: 'Entendido' }).click();
   await expect(banner).toBeHidden();
   const cookies = await context.cookies();
   expect(cookies.map((cookie) => cookie.name)).toEqual([
@@ -250,7 +250,8 @@ test('legal pages are reachable from the footer in both languages', async ({
     .click();
   await expect(page).toHaveURL(/\/en\/cookies\/$/);
   await expect(page.getByRole('table')).toContainText('yekora_cookie_consent');
-  await expect(page.getByRole('table')).toContainText(
+  // FC 122 T2.6: the location permission cookie is gone with the feature.
+  await expect(page.getByRole('table')).not.toContainText(
     'yekora_location_consent'
   );
   await expect(page.getByRole('table')).toContainText('yekora_locale');

@@ -134,11 +134,13 @@ test('a buyer keeps their data and up to five addresses, and the header follows 
   await mockAccountApi(page, { signedIn: 'buyer' });
   await page.goto('/cuenta/');
   await expect(page.getByText('Hola, Ana E2E')).toBeVisible();
-  // FC 078: with no address and no location the header invites to enter a postal code.
+  // FC 122 T1.1: with no address the header links to where the addresses are kept.
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: /Agrega tu dirección/ })
+  ).toBeVisible();
   const delivery = page
     .getByRole('banner')
     .getByRole('button', { name: /Enviar a/ });
-  await expect(delivery).toContainText('Ingresa tu C.P.');
   await openAccountMenu(page);
   await page.getByRole('link', { name: 'Mi información' }).click();
   await expect(page).toHaveURL(/\/cuenta\/datos\/$/);

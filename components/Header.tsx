@@ -77,18 +77,15 @@ export function Header({ locale, messages }: Readonly<HeaderProps>) {
               height={18}
             />
           </Link>
-          {/* FC 078: on a phone, a thin strip of its own under the bar. */}
-          <div className="order-5 w-full border-t border-marfil/15 md:order-2 md:w-auto md:border-0">
-            <DeliveryIndicator
-              accountHref={accountPath(routeFor('account', locale), {
-                tab: 'profile',
-                orderNumber: null,
-              })}
-              locale={locale}
-              messages={messages.header.delivery}
-              exampleLabel={messages.account.exampleLabel}
-            />
-          </div>
+          {/* FC 122: the indicator brings its own strip, only for a signed-in account. */}
+          <DeliveryIndicator
+            accountHref={accountPath(routeFor('account', locale), {
+              tab: 'profile',
+              orderNumber: null,
+            })}
+            locale={locale}
+            messages={messages.header.delivery}
+          />
           <div className="order-4 w-full md:order-3 md:w-auto md:min-w-0 md:flex-1">
             {/* FC 052 T2.5, FC 078: from `md` the search takes 85 % of its cell, centred, so the
                 elements of the bar breathe; on a phone it keeps its own full row. */}

@@ -1,119 +1,93 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { E2E_HOME, mockAccountApi } from './support/accountApi';
 
 /**
- * FC 055 and FC 078 · Where the store delivers, in the header. A visitor who allows the location in
- * the cookie notice sees where the browser is; the browser is never asked before that «yes»; and
- * with or without it a postal code can be typed in a dialog that only opens when asked for.
- * The geocoder is emulated, so no real position or service is involved.
+ * FC 078 and FC 122 · Where the store delivers, in the header. A visitor sees no place at all and
+ * the browser is never asked for its position; a signed-in account sees its default address, can
+ * choose another of its saved ones in a dialog that only opens when asked for, and its box is held
+ * from the first paint, so nothing jumps.
  */
-const GEOCODER = 'https://api-bdc.io/**';
-const MEXICO_CITY = { latitude: 19.4326, longitude: -99.1332 };
+
+/** The hint a signed-in browser keeps, so the document is marked before the first paint. */
+const HINT_KEY = 'yekora_session_first_name_v1';
 
 /** The indicator of the header: a button that opens «Where do we deliver?». */
 const indicator = (page: Page) =>
   page.getByRole('banner').getByRole('button', { name: /Enviar a|Deliver to/ });
 
-test('a visitor who allows the location sees the postal code of the browser, resolved once per tab', async ({
+/** The strip of the indicator, rendered only for an account. */
+const strip = (page: Page) => page.locator('header [data-session-only]');
+
+test('a visitor sees no delivery place, and neither the browser nor a geocoder is ever asked (FC 122 T1.1, T2.1)', async ({
   page,
-  context,
-}) => {
-  await context.grantPermissions(['geolocation']);
-  await context.setGeolocation(MEXICO_CITY);
-  const geocoderCalls: string[] = [];
-  await page.route(GEOCODER, (route) => {
-    geocoderCalls.push(route.request().url());
-    return route.fulfill({ json: { postcode: '06600' } });
-  });
-
-  await page.goto('/nosotros/');
-  await expect(
-    page.getByRole('region', { name: 'Aviso de cookies' })
-  ).toBeVisible();
-  // Before the «yes» nothing is asked, and the header only invites.
-  await expect(indicator(page)).toContainText('Ingresa tu C.P.');
-  expect(geocoderCalls).toHaveLength(0);
-
-  await page.getByRole('button', { name: 'Acepto', exact: true }).click();
-  await expect(indicator(page)).toContainText('CDMX 06600');
-  expect(geocoderCalls).toHaveLength(1);
-  // The coordinates go to the geocoder, and only there.
-  expect(geocoderCalls[0]).toContain('latitude=19.4326');
-
-  // Another page of the same tab reuses the code: no second position, no second request.
-  await page.reload();
-  await expect(indicator(page)).toContainText('CDMX 06600');
-  expect(geocoderCalls).toHaveLength(1);
-});
-
-test('without agreeing, a typed postal code is shown and kept in the tab; the browser is never asked (FC 078 T2.3, T2.6)', async ({
-  page,
+  baseURL,
 }) => {
   await page.addInitScript(() => {
     const calls = { count: 0 };
     Object.assign(globalThis, { __geolocationCalls: calls });
-    globalThis.navigator.geolocation.getCurrentPosition = () => {
+    const count = () => {
       calls.count += 1;
     };
+    globalThis.navigator.geolocation.getCurrentPosition = count;
+    globalThis.navigator.geolocation.watchPosition = () => {
+      count();
+      return 0;
+    };
+  });
+  const site = new URL(baseURL ?? 'http://localhost').host;
+  const elsewhere: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).host !== site) elsewhere.push(request.url());
   });
   await page.goto('/nosotros/');
-  await page.getByRole('button', { name: 'No acepto' }).click();
-  // The dialog never opens by itself.
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await indicator(page).click();
-  const dialog = page.getByRole('dialog', { name: '¿A dónde enviamos?' });
-  const code = dialog.getByRole('textbox', { name: 'Código postal' });
-  await code.fill('00');
-  await dialog.getByRole('button', { name: 'Usar este código' }).click();
-  await expect(dialog.getByText(/Ese código postal no existe/)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(indicator(page)).toBeFocused();
-
-  await indicator(page).click();
-  await code.fill('98612');
-  await dialog.getByRole('button', { name: 'Usar este código' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(indicator(page)).toContainText('Zac. 98612');
-  await page.reload();
-  await expect(indicator(page)).toContainText('Zac. 98612');
-
-  const stored = await page.evaluate(() => ({
-    local: Object.values({ ...localStorage }).join(' '),
-    session: Object.values({ ...sessionStorage }).join(' '),
-    asked: (globalThis as unknown as { __geolocationCalls: { count: number } })
-      .__geolocationCalls.count,
-  }));
-  expect(stored.local).not.toContain('98612');
-  expect(stored.local).toContain('ZAC');
-  expect(stored.session).toContain('98612');
-  expect(stored.asked).toBe(0);
+  const notice = page.getByRole('region', { name: 'Aviso de cookies' });
+  // FC 122: one button only, since there is no location to allow.
+  await expect(notice.getByRole('button')).toHaveCount(1);
+  await notice.getByRole('button', { name: 'Entendido' }).click();
+  await expect(notice).toBeHidden();
+  await expect(strip(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('banner').getByText(/Enviar a|Ingresa tu C\.P\./)
+  ).toHaveCount(0);
+  const asked = await page.evaluate(
+    () =>
+      (globalThis as unknown as { __geolocationCalls: { count: number } })
+        .__geolocationCalls.count
+  );
+  expect(asked).toBe(0);
+  // Only the site and its API (the store status, FC 099) are ever reached: no geocoder at all.
+  expect(
+    elsewhere.filter((url) => new URL(url).host !== 'apiv1.yekora.mx')
+  ).toEqual([]);
 });
 
-test('in English, and where no service knows a postal code the state alone is shown (FC 055 T2.9)', async ({
+test('a browser keeping what the retired location feature left has it erased (FC 122 T2.6)', async ({
   page,
   context,
+  baseURL,
 }) => {
-  await context.grantPermissions(['geolocation']);
-  await context.setGeolocation({ latitude: 22.77, longitude: -102.58 });
-  await page.route(GEOCODER, (route) =>
-    route.fulfill({
-      json: {
-        postcode: '',
-        countryCode: 'MX',
-        principalSubdivisionCode: 'MX-ZAC',
-      },
-    })
-  );
-  await page.route('https://nominatim.openstreetmap.org/**', (route) =>
-    route.fulfill({ json: { address: {} } })
-  );
-  await page.goto('/en/about/');
-  await page.getByRole('button', { name: 'I accept', exact: true }).click();
-  await expect(indicator(page)).toContainText('Deliver to');
-  await expect(indicator(page)).toContainText('Zac.');
-  await expect(indicator(page).locator('.sr-only')).toHaveText('Zacatecas');
+  await context.addCookies([
+    { name: 'yekora_location_consent', value: '1', url: `${baseURL}/` },
+  ]);
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('yekora_delivery_place_v1', '98612');
+      sessionStorage.setItem('seeded', '1');
+    }
+  });
+  await page.goto('/nosotros/');
+  await expect(
+    page.getByRole('region', { name: 'Aviso de cookies' }).getByRole('button')
+  ).toBeEnabled();
+  await expect
+    .poll(async () => (await context.cookies()).map((cookie) => cookie.name))
+    .not.toContain('yekora_location_consent');
+  expect(
+    await page.evaluate(() =>
+      sessionStorage.getItem('yekora_delivery_place_v1')
+    )
+  ).toBeNull();
 });
 
 test('an account chooses another of its addresses from the header (FC 078 T2.6)', async ({
@@ -123,6 +97,10 @@ test('an account chooses another of its addresses from the header (FC 078 T2.6)'
   // The static server has no fallback for the paths of the area: they are opened in the page.
   await page.goto('/cuenta/');
   await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
+  // An account with no address is sent to keep one (FC 122 T1.1 ⊤⊥).
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: /Agrega tu dirección/ })
+  ).toBeVisible();
   await page.evaluate(() =>
     globalThis.history.pushState(null, '', '/cuenta/datos/')
   );
@@ -153,38 +131,56 @@ test('an account chooses another of its addresses from the header (FC 078 T2.6)'
   await add('Casa', '98612');
   await add('Oficina', '06600');
   await expect(indicator(page)).toContainText('Zac. 98612');
+  // The dialog never opens by itself, and no postal code is typed in it.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await indicator(page).click();
   const dialog = page.getByRole('dialog', { name: '¿A dónde enviamos?' });
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
   await dialog.getByRole('button', { name: /Oficina/ }).click();
   await expect(dialog).toBeHidden();
   await expect(indicator(page)).toContainText('CDMX 06600');
 });
 
 for (const width of [320, 360, 768, 1280, 1920]) {
-  test(`at ${width} px the header fits and the indicator keeps its box while it resolves (FC 078 T2.8)`, async ({
+  test(`at ${width} px a visitor's header has no empty strip and an account's box holds while it is confirmed (FC 078 T2.8, FC 122 T1.1)`, async ({
     page,
-    context,
   }) => {
-    await context.grantPermissions(['geolocation']);
-    await context.setGeolocation(MEXICO_CITY);
-    await page.route(GEOCODER, (route) =>
-      route.fulfill({ json: { postcode: '06600' } })
-    );
     await page.setViewportSize({ width, height: 720 });
+    // A visitor: the strip is out of the layout from the first paint, not only after hydration.
     await page.goto('/nosotros/');
-    await expect(indicator(page)).toContainText('Ingresa tu C.P.');
+    await expect(strip(page)).toHaveCount(0);
+    const fits = () =>
+      page
+        .locator('header')
+        .evaluate((header) => header.scrollWidth - header.clientWidth);
+    expect(await fits()).toBeLessThanOrEqual(0);
+
+    // An account whose confirmation is held until the box is measured: the held box, then its
+    // place, in one size. The answer waits on the test, not on a timer, so no runner can race it.
+    await mockAccountApi(page, { signedIn: 'buyer', addresses: [E2E_HOME] });
+    let release: () => void = () => undefined;
+    const measured = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/v1/account/me', async (route) => {
+      await measured;
+      await route.fallback();
+    });
+    await page.addInitScript(
+      (key) => localStorage.setItem(key, 'Ana'),
+      HINT_KEY
+    );
+    await page.goto('/nosotros/');
+    await expect(indicator(page)).toBeDisabled();
     const before = await indicator(page).boundingBox();
-    await page.getByRole('button', { name: 'Acepto', exact: true }).click();
-    await expect(indicator(page)).toContainText('CDMX 06600');
+    release();
+    await expect(indicator(page)).toContainText('Zac. 98612');
     const after = await indicator(page).boundingBox();
     expect(after?.height).toBe(before?.height);
     expect(after?.width).toBe(before?.width);
     expect(after?.y).toBe(before?.y);
     expect(after?.height).toBeGreaterThanOrEqual(44);
-    const overflow = await page
-      .locator('header')
-      .evaluate((header) => header.scrollWidth - header.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(await fits()).toBeLessThanOrEqual(0);
     // A wider fallback font (Linux) must shrink the search, never widen the bar.
     await page.addStyleTag({
       content: 'header input { font-size: 30px !important; }',
@@ -195,3 +191,16 @@ for (const width of [320, 360, 768, 1280, 1920]) {
     expect(stressed).toBeLessThanOrEqual(0);
   });
 }
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the prerendered strip is hidden for a visitor by the stylesheet alone (FC 122 T1.1)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/nosotros/');
+    await expect(strip(page)).toHaveCount(1);
+    await expect(strip(page)).toBeHidden();
+  });
+});

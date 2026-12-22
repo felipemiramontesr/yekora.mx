@@ -2,24 +2,15 @@
 
 import { MapPin, RotateCw, X } from 'lucide-react';
 import Link from 'next/link';
-import {
-  type SubmitEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Messages } from '@/app/i18n';
 import type { AddressView } from '@/lib/account/addressTypes';
 import { syncHeaderUser } from '@/lib/account/headerSession';
 import { listAddresses, updateAddress } from '@/lib/api/accountDataClient';
 import { getDestinationStore } from '@/lib/cart/destinationStore';
-import { stateOfPostalCode } from '@/lib/cart/postalRanges';
-import { rememberDeliveryPlace } from '@/lib/delivery/deliveryPlace';
 import { abbreviationOf } from '@/lib/delivery/stateAbbreviations';
 import { fill } from '@/lib/catalog/format';
 import { NoticeSlot, type NoticeState } from './ui/ActionNotice';
-import { TextField } from './ui/TextField';
 import { Button } from './ui/Button';
 
 /** `header.delivery` texts. */
@@ -103,91 +94,22 @@ function SavedAddresses({
   );
 }
 
-/** The postal code of whoever has no saved address; it stays in this tab only. */
-function PostalCodeForm({
-  texts,
-  exampleLabel,
-  onSaved,
-}: Readonly<{
-  texts: DeliveryTexts;
-  exampleLabel: string;
-  onSaved: () => void;
-}>) {
-  const [code, setCode] = useState('');
-  const [invalid, setInvalid] = useState(false);
-
-  function save(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const postalCode = code.trim();
-    const state = stateOfPostalCode(postalCode);
-    if (state === null) {
-      setInvalid(true);
-      return;
-    }
-    rememberDeliveryPlace(postalCode);
-    getDestinationStore().setState(state);
-    onSaved();
-  }
-
-  return (
-    <form
-      noValidate
-      onSubmit={save}
-      aria-label={texts.codeTitle}
-      className="flex flex-col gap-3"
-    >
-      <TextField
-        id="delivery-postal-code"
-        label={texts.codeTitle}
-        description={texts.codeHint}
-        example={texts.codeExample}
-        exampleLabel={exampleLabel}
-        error={invalid ? texts.invalidCode : undefined}
-        input={{
-          inputMode: 'numeric',
-          autoComplete: 'postal-code',
-          maxLength: 5,
-          value: code,
-          onChange: (event) => {
-            setCode(event.target.value);
-            setInvalid(false);
-          },
-        }}
-      />
-      <Button
-        icon={MapPin}
-        type="submit"
-        variant="primary"
-        className="self-start"
-      >
-        {texts.useCode}
-      </Button>
-    </form>
-  );
-}
-
 /**
  * «Where do we deliver?» (FC 078 T2.6): a native modal dialog, so the rest of the page is inert,
- * Escape closes it and the focus stays inside; a sheet from the bottom on a phone. An account with
- * saved addresses chooses one of them; anyone else types a postal code. It only opens when the
- * person asks for it, and it promises no delivery date.
+ * Escape closes it and the focus stays inside; a sheet from the bottom on a phone. Only a signed-in
+ * account opens it (FC 122 T1.1): it chooses one of its saved addresses, and no postal code is ever
+ * typed here. It only opens when the person asks for it, and it promises no delivery date.
  *
  * @param texts - `header.delivery` texts.
- * @param exampleLabel - The word that introduces an example.
- * @param signedIn - Whether there is a confirmed account.
  * @param accountHref - Where the delivery addresses are kept.
  * @param onClose - Closes the dialog.
  */
 export function DeliveryLocationModal({
   texts,
-  exampleLabel,
-  signedIn,
   accountHref,
   onClose,
 }: Readonly<{
   texts: DeliveryTexts;
-  exampleLabel: string;
-  signedIn: boolean;
   accountHref: string;
   onClose: () => void;
 }>) {
@@ -209,10 +131,9 @@ export function DeliveryLocationModal({
   }, []);
 
   useEffect(() => {
-    if (signedIn) void load();
-  }, [signedIn, load]);
+    void load();
+  }, [load]);
 
-  const empty = book.kind === 'ready' && book.items.length === 0;
   return (
     <dialog
       ref={dialog}
@@ -229,10 +150,10 @@ export function DeliveryLocationModal({
             {texts.close}
           </Button>
         </div>
-        {signedIn && book.kind === 'loading' && (
+        {book.kind === 'loading' && (
           <output className="block">{texts.loading}</output>
         )}
-        {signedIn && book.kind === 'failed' && (
+        {book.kind === 'failed' && (
           <div className="flex flex-col gap-2">
             <p role="alert" className="text-red-800">
               {texts.failedLoad}
@@ -248,25 +169,16 @@ export function DeliveryLocationModal({
             </Button>
           </div>
         )}
-        {signedIn && book.kind === 'ready' && book.items.length > 0 && (
+        {book.kind === 'ready' && book.items.length > 0 && (
           <SavedAddresses items={book.items} texts={texts} onChosen={onClose} />
         )}
-        {(!signedIn || empty) && (
-          <PostalCodeForm
-            texts={texts}
-            exampleLabel={exampleLabel}
-            onSaved={onClose}
-          />
-        )}
-        {signedIn && (
-          <Link
-            href={accountHref}
-            onClick={onClose}
-            className="tap-target self-start underline underline-offset-4"
-          >
-            {texts.manage}
-          </Link>
-        )}
+        <Link
+          href={accountHref}
+          onClick={onClose}
+          className="tap-target self-start underline underline-offset-4"
+        >
+          {texts.manage}
+        </Link>
       </div>
     </dialog>
   );

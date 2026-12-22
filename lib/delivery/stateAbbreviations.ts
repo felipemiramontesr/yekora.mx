@@ -1,8 +1,8 @@
 /**
- * The closed list of the 32 Mexican states the delivery indicator may show by abbreviation when no
- * postal code is known (FC 055 T2.9, Enmienda 1; list approved by Ω in 480_AN). The key is the
- * code of `lib/cart/mxStates.ts`, which is also what the reverse geocoder answers as its ISO
- * 3166-2 subdivision once the `MX-` prefix is dropped. A unit test keeps both lists identical.
+ * The closed list of the 32 Mexican states the delivery indicator and the saved addresses name by
+ * abbreviation (FC 055 T2.9, Enmienda 1; list approved by Ω in 480_AN). The key is the code of
+ * `lib/cart/mxStates.ts`; a unit test keeps both lists identical. FC 122 retired the reverse
+ * geocoder, and with it the reading of its ISO 3166-2 codes.
  *
  * @module
  */
@@ -43,27 +43,10 @@ const ABBREVIATIONS: Readonly<Record<string, string>> = {
   ZAC: 'Zac.',
 };
 
-/** Prefix of an ISO 3166-2 code of Mexico, as the geocoders write it. */
-const ISO_PREFIX = 'MX-';
-
-/**
- * The state code of a value the geocoders gave, if it is one of the 32.
- *
- * @param value - An ISO 3166-2 code such as `MX-ZAC`, or the bare code `ZAC`.
- * @returns The bare code (`ZAC`), or null when it is not on the closed list.
- */
-export function asStateCode(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const code = value.startsWith(ISO_PREFIX)
-    ? value.slice(ISO_PREFIX.length)
-    : value;
-  return Object.hasOwn(ABBREVIATIONS, code) ? code : null;
-}
-
 /**
  * The usual abbreviation of a state.
  *
- * @param code - A code `asStateCode` accepted.
+ * @param code - A state code of `lib/cart/mxStates.ts`.
  * @returns For example `Zac.`.
  */
 export function abbreviationOf(code: string): string {

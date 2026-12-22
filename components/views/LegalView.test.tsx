@@ -34,7 +34,7 @@ describe('LegalView', () => {
         'veinte días contados desde que recibamos tu solicitud',
         'Secretaría Anticorrupción y Buen Gobierno',
         'se bloquean',
-        '8 de diciembre de 2026',
+        '22 de diciembre de 2026',
       ],
       [
         'Finalidades secundarias: ninguna',
@@ -57,7 +57,7 @@ describe('LegalView', () => {
         'a maximum of twenty days from receiving your request',
         'Secretaría Anticorrupción y Buen Gobierno',
         'they are blocked',
-        'December 8, 2026',
+        'December 22, 2026',
       ],
       [
         'Secondary purposes: none',
@@ -78,32 +78,36 @@ describe('LegalView', () => {
     }
   );
 
-  it('cookie policy lists every technical cookie the site sets, the three of preferences and the two of the session (FC 092 T2.4)', () => {
+  it('cookie policy lists every technical cookie the site sets, the two of preferences and the two of the session (FC 092 T2.4, FC 122 T2.6)', () => {
     const html = renderToStaticMarkup(
       <LegalView locale="es-MX" document="cookies" />
     );
     expect(html).toContain('<table');
     expect(html).toContain('yekora_cookie_consent');
-    expect(html).toContain('yekora_location_consent');
+    expect(html).not.toContain('yekora_location_consent');
     expect(html).toContain('yekora_locale');
     expect(html).toContain('__Host-yekora_session');
     expect(html).toContain('__Host-yekora_device');
-    expect(html.match(/<tr /g)).toHaveLength(6);
+    expect(html.match(/<tr /g)).toHaveLength(5);
+    expect(html).toContain('dos de preferencias');
   });
 
-  it('cookie, privacy and terms name the geocoders and the session storage of the postal code (FC 055 T2.6, T2.8)', () => {
+  it('cookie, privacy and terms no longer speak of the location, the geocoders or the postal code of the header (FC 122 T2.6)', () => {
     for (const document of ['cookies', 'privacy', 'terms'] as const) {
       for (const locale of ['es-MX', 'en'] as const) {
         const html = renderToStaticMarkup(
           <LegalView locale={locale} document={document} />
         );
-        // FC 055 T2.8: the three documents name both providers.
-        expect(html).toContain('BigDataCloud');
-        expect(html).toContain('Nominatim');
-        expect(html.toLowerCase()).toMatch(/ubicaci|location/);
-        if (document === 'cookies') {
-          expect(html).toContain('yekora_delivery_place_v1');
+        for (const gone of [
+          'BigDataCloud',
+          'Nominatim',
+          'api-bdc.io',
+          'yekora_location_consent',
+          'yekora_delivery_place_v1',
+        ]) {
+          expect(html, `${document} ${locale}`).not.toContain(gone);
         }
+        expect(html.toLowerCase()).not.toMatch(/ubicaci|geoloc|location/);
       }
     }
   });

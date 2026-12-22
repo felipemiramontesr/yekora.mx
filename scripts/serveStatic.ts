@@ -28,6 +28,8 @@ const CONTENT_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.webmanifest': 'application/manifest+json',
+  // FC 122: the SEPOMEX fragments and the search index, with the type Apache gives them.
+  '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',

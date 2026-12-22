@@ -61,3 +61,11 @@ html[data-session] [data-visitor-prerender] {
 html[data-session] [data-visitor] {
   visibility: hidden;
 }
+/* FC 122 T1.1: what only a signed-in account sees (the delivery place of the header) is out of the
+   layout for a visitor from the first paint, so a phone never shows an empty strip. */
+[data-session-only] {
+  display: none;
+}
+html[data-session] [data-session-only] {
+  display: block;
+}

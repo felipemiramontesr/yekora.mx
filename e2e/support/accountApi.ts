@@ -2740,7 +2740,7 @@ export async function openAccountMenu(page: Page): Promise<void> {
   // its last entries, so a person answers it first, as the test does.
   const notice = page.getByRole('region', { name: 'Aviso de cookies' });
   if (await notice.isVisible()) {
-    await notice.getByRole('button', { name: 'No acepto' }).click();
+    await notice.getByRole('button', { name: 'Entendido' }).click();
     await expect(notice).toBeHidden();
   }
   const menu = page.getByRole('banner').locator('details');
