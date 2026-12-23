@@ -21,8 +21,8 @@ var __commonJS = (cb, mod) => function __require() {
   }
 };
 var __export = (target2, all) => {
-  for (var name2 in all)
-    __defProp(target2, name2, { get: all[name2], enumerable: true });
+  for (var name3 in all)
+    __defProp(target2, name3, { get: all[name3], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -78,11 +78,11 @@ var require_toCamelCase = __commonJS({
     function upperFirst(_match, char) {
       return char.toUpperCase();
     }
-    module2.exports = function toCamelCase(name2) {
-      if (name2[0] === "@") {
-        name2 = name2.slice(1).replace("/", "-");
+    module2.exports = function toCamelCase(name3) {
+      if (name3[0] === "@") {
+        name3 = name3.slice(1).replace("/", "-");
       }
-      return name2.replace(KEBAB_REG, upperFirst);
+      return name3.replace(KEBAB_REG, upperFirst);
     };
   }
 });
@@ -5469,20 +5469,20 @@ var require_plugin = __commonJS({
       debug("exec", this.name);
       this.server = server;
       const func = this.func;
-      const name2 = this.name;
+      const name3 = this.name;
       let completed = false;
       this.options = typeof this.options === "function" ? this.options(this.server) : this.options;
       let timer = null;
       const done = (execErr) => {
         if (completed) {
-          debug("loading complete", name2);
+          debug("loading complete", name3);
           return;
         }
         this._error = execErr;
         if (execErr) {
-          debug("exec errored", name2);
+          debug("exec errored", name3);
         } else {
-          debug("exec completed", name2);
+          debug("exec completed", name3);
         }
         completed = true;
         if (timer) {
@@ -5491,11 +5491,11 @@ var require_plugin = __commonJS({
         callback(execErr);
       };
       if (this.timeout > 0) {
-        debug("setting up timeout", name2, this.timeout);
+        debug("setting up timeout", name3, this.timeout);
         timer = setTimeout(function() {
-          debug("timed out", name2);
+          debug("timed out", name3);
           timer = null;
-          const readyTimeoutErr = new AVV_ERR_PLUGIN_EXEC_TIMEOUT(name2);
+          const readyTimeoutErr = new AVV_ERR_PLUGIN_EXEC_TIMEOUT(name3);
           readyTimeoutErr.fn = func;
           done(readyTimeoutErr);
         }, this.timeout);
@@ -5505,7 +5505,7 @@ var require_plugin = __commonJS({
       this.emit("start", this.server ? this.server.name : null, this.name, Date.now());
       const maybePromiseLike = func(this.server, this.options, done);
       if (isPromiseLike(maybePromiseLike)) {
-        debug("exec: resolving promise", name2);
+        debug("exec: resolving promise", name3);
         maybePromiseLike.then(
           () => process.nextTick(done),
           (e) => process.nextTick(done, e)
@@ -6080,12 +6080,12 @@ var require_avvio = __commonJS({
       }
     }
     function timeoutCall(func, rootErr, context, cb) {
-      const name2 = func.unwrappedName ?? func.name;
-      debug("setting up ready timeout", name2, this._opts.timeout);
+      const name3 = func.unwrappedName ?? func.name;
+      debug("setting up ready timeout", name3, this._opts.timeout);
       let timer = setTimeout(() => {
-        debug("timed out", name2);
+        debug("timed out", name3);
         timer = null;
-        const toutErr = new AVV_ERR_READY_TIMEOUT(name2);
+        const toutErr = new AVV_ERR_READY_TIMEOUT(name3);
         toutErr.fn = func;
         this._error = toutErr;
         cb(toutErr);
@@ -6325,8 +6325,8 @@ var require_process_warning = __commonJS({
     function createDeprecation(params) {
       return createWarning({ ...params, name: "DeprecationWarning" });
     }
-    function createWarning({ name: name2, code: code2, message, unlimited = false } = {}) {
-      if (!name2) throw new Error("Warning name must not be empty");
+    function createWarning({ name: name3, code: code2, message, unlimited = false } = {}) {
+      if (!name3) throw new Error("Warning name must not be empty");
       if (!code2) throw new Error("Warning code must not be empty");
       if (!message) throw new Error("Warning message must not be empty");
       if (typeof unlimited !== "boolean") throw new Error("Warning opts.unlimited must be a boolean");
@@ -6344,11 +6344,11 @@ var require_process_warning = __commonJS({
         return true;
       };
       const warningContainer = {
-        [name2]: function(a, b, c) {
+        [name3]: function(a, b, c) {
           return warning[kWarningFn](a, b, c);
         }
       };
-      const warning = warningContainer[name2];
+      const warning = warningContainer[name3];
       warning.emitted = false;
       warning.message = message;
       warning.unlimited = unlimited;
@@ -7939,7 +7939,7 @@ var require_validation = __commonJS({
             break;
           }
           case "required":
-            result.required = Array.isArray(value) ? value.map((name2) => name2.toLowerCase()) : value;
+            result.required = Array.isArray(value) ? value.map((name3) => name3.toLowerCase()) : value;
             break;
           case "dependencies": {
             if (value === null || typeof value !== "object") {
@@ -7950,7 +7950,7 @@ var require_validation = __commonJS({
             for (const dep of Object.keys(value)) {
               const depValue = value[dep];
               if (Array.isArray(depValue)) {
-                normalized2[dep.toLowerCase()] = depValue.map((name2) => name2.toLowerCase());
+                normalized2[dep.toLowerCase()] = depValue.map((name3) => name3.toLowerCase());
               } else {
                 normalized2[dep.toLowerCase()] = lowerCaseHeadersSchema(depValue, insidePropertyNames);
               }
@@ -7977,7 +7977,7 @@ var require_validation = __commonJS({
             }
             const normalized2 = {};
             for (const dep of Object.keys(value)) {
-              normalized2[dep.toLowerCase()] = value[dep].map((name2) => name2.toLowerCase());
+              normalized2[dep.toLowerCase()] = value[dep].map((name3) => name3.toLowerCase());
             }
             result.dependentRequired = normalized2;
             break;
@@ -10029,12 +10029,12 @@ var require_initial_config_validation = __commonJS({
     }
     function deepFreezeObject(object2) {
       const properties = Object.getOwnPropertyNames(object2);
-      for (const name2 of properties) {
-        const value = object2[name2];
+      for (const name3 of properties) {
+        const value = object2[name3];
         if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
           continue;
         }
-        object2[name2] = value && typeof value === "object" ? deepFreezeObject(value) : value;
+        object2[name3] = value && typeof value === "object" ? deepFreezeObject(value) : value;
       }
       return Object.freeze(object2);
     }
@@ -11800,8 +11800,8 @@ var require_sonic_boom = __commonJS({
           }
         }
       };
-      this.on("newListener", function(name2) {
-        if (name2 === "drain") {
+      this.on("newListener", function(name3) {
+        if (name3 === "drain") {
           this._asyncDrainScheduled = false;
         }
       });
@@ -13002,7 +13002,7 @@ var require_transport = __commonJS({
       }
       return value;
     }
-    function buildStream(filename, workerData, workerOpts, sync, name2) {
+    function buildStream(filename, workerData, workerOpts, sync, name3) {
       if (!workerOpts.execArgv && hasPreloadFlags() && require.main === void 0) {
         workerOpts = {
           ...workerOpts,
@@ -13021,7 +13021,7 @@ var require_transport = __commonJS({
           };
         }
       }
-      workerOpts = { ...workerOpts, name: name2 };
+      workerOpts = { ...workerOpts, name: name3 };
       const stream = new ThreadStream({
         filename,
         workerData,
@@ -13110,8 +13110,8 @@ var require_transport = __commonJS({
         options.dedupe = dedupe;
       }
       options.pinoWillSendConfig = true;
-      const name2 = targets || pipeline3 ? "pino.transport" : target2;
-      const stream = buildStream(fixTarget(target2), options, worker, sync, name2);
+      const name3 = targets || pipeline3 ? "pino.transport" : target2;
+      const stream = buildStream(fixTarget(target2), options, worker, sync, name3);
       if (usesMultistream) {
         stream[transportUsesMultistreamSym] = true;
       }
@@ -14793,7 +14793,7 @@ var require_pino = __commonJS({
         errorKey,
         nestedKey,
         base: base2,
-        name: name2,
+        name: name3,
         level,
         customLevels,
         levelComparison,
@@ -14832,10 +14832,10 @@ var require_pino = __commonJS({
       });
       let chindings = "";
       if (base2 !== null) {
-        if (name2 === void 0) {
+        if (name3 === void 0) {
           chindings = coreChindings(base2);
         } else {
-          chindings = coreChindings(Object.assign({}, base2, { name: name2 }));
+          chindings = coreChindings(Object.assign({}, base2, { name: name3 }));
         }
       }
       const time4 = timestamp instanceof Function ? timestamp : timestamp ? epochTime : nullTime;
@@ -15641,91 +15641,91 @@ var require_decorate = __commonJS({
       FST_ERR_DEC_DEPENDENCY_INVALID_TYPE,
       FST_ERR_DEC_UNDECLARED
     } = require_errors2();
-    function decorate(instance, name2, fn, dependencies) {
-      if (Object.hasOwn(instance, name2)) {
-        throw new FST_ERR_DEC_ALREADY_PRESENT(name2);
+    function decorate(instance, name3, fn, dependencies) {
+      if (Object.hasOwn(instance, name3)) {
+        throw new FST_ERR_DEC_ALREADY_PRESENT(name3);
       }
-      checkDependencies(instance, name2, dependencies);
+      checkDependencies(instance, name3, dependencies);
       if (fn && (typeof fn.getter === "function" || typeof fn.setter === "function")) {
-        Object.defineProperty(instance, name2, {
+        Object.defineProperty(instance, name3, {
           get: fn.getter,
           set: fn.setter
         });
       } else {
-        instance[name2] = fn;
+        instance[name3] = fn;
       }
     }
-    function getInstanceDecorator(name2) {
-      if (!checkExistence(this, name2)) {
-        throw new FST_ERR_DEC_UNDECLARED(name2, "instance");
+    function getInstanceDecorator(name3) {
+      if (!checkExistence(this, name3)) {
+        throw new FST_ERR_DEC_UNDECLARED(name3, "instance");
       }
-      const decorator = this[name2];
+      const decorator = this[name3];
       if (typeof decorator === "function") {
         return decorator.bind(this);
       }
       return decorator;
     }
-    function decorateConstructor(konstructor, name2, fn, dependencies) {
+    function decorateConstructor(konstructor, name3, fn, dependencies) {
       const instance = konstructor.prototype;
-      if (Object.hasOwn(instance, name2) || hasKey(konstructor, name2) || hasInstanceProperty(konstructor, name2)) {
-        throw new FST_ERR_DEC_ALREADY_PRESENT(name2);
+      if (Object.hasOwn(instance, name3) || hasKey(konstructor, name3) || hasInstanceProperty(konstructor, name3)) {
+        throw new FST_ERR_DEC_ALREADY_PRESENT(name3);
       }
       konstructor[kHasBeenDecorated] = true;
-      checkDependencies(konstructor, name2, dependencies);
+      checkDependencies(konstructor, name3, dependencies);
       if (fn && (typeof fn.getter === "function" || typeof fn.setter === "function")) {
-        Object.defineProperty(instance, name2, {
+        Object.defineProperty(instance, name3, {
           get: fn.getter,
           set: fn.setter
         });
       } else if (typeof fn === "function") {
-        instance[name2] = fn;
+        instance[name3] = fn;
       } else {
-        konstructor.props.push({ key: name2, value: fn });
+        konstructor.props.push({ key: name3, value: fn });
       }
     }
-    function checkReferenceType(name2, fn) {
+    function checkReferenceType(name3, fn) {
       if (typeof fn === "object" && fn && !(typeof fn.getter === "function" || typeof fn.setter === "function")) {
-        throw new FST_ERR_DEC_REFERENCE_TYPE(name2, typeof fn);
+        throw new FST_ERR_DEC_REFERENCE_TYPE(name3, typeof fn);
       }
     }
-    function decorateFastify(name2, fn, dependencies) {
-      assertNotStarted(this, name2);
-      decorate(this, name2, fn, dependencies);
+    function decorateFastify(name3, fn, dependencies) {
+      assertNotStarted(this, name3);
+      decorate(this, name3, fn, dependencies);
       return this;
     }
-    function checkExistence(instance, name2) {
-      if (name2) {
-        return name2 in instance || instance.prototype && name2 in instance.prototype || hasKey(instance, name2);
+    function checkExistence(instance, name3) {
+      if (name3) {
+        return name3 in instance || instance.prototype && name3 in instance.prototype || hasKey(instance, name3);
       }
       return instance in this;
     }
-    function hasKey(fn, name2) {
-      return fn.props ? fn.props.some((p) => p.key === name2) : false;
+    function hasKey(fn, name3) {
+      return fn.props ? fn.props.some((p) => p.key === name3) : false;
     }
-    function hasInstanceProperty(konstructor, name2) {
+    function hasInstanceProperty(konstructor, name3) {
       let k = konstructor;
       while (k) {
-        if (k.instanceProperties && k.instanceProperties.has(name2)) return true;
+        if (k.instanceProperties && k.instanceProperties.has(name3)) return true;
         k = k.parent;
       }
       return false;
     }
-    function checkRequestExistence(name2) {
-      if (name2 && hasKey(this[kRequest], name2)) return true;
-      if (name2 && hasInstanceProperty(this[kRequest], name2)) return true;
-      return checkExistence(this[kRequest].prototype, name2);
+    function checkRequestExistence(name3) {
+      if (name3 && hasKey(this[kRequest], name3)) return true;
+      if (name3 && hasInstanceProperty(this[kRequest], name3)) return true;
+      return checkExistence(this[kRequest].prototype, name3);
     }
-    function checkReplyExistence(name2) {
-      if (name2 && hasKey(this[kReply], name2)) return true;
-      if (name2 && hasInstanceProperty(this[kReply], name2)) return true;
-      return checkExistence(this[kReply].prototype, name2);
+    function checkReplyExistence(name3) {
+      if (name3 && hasKey(this[kReply], name3)) return true;
+      if (name3 && hasInstanceProperty(this[kReply], name3)) return true;
+      return checkExistence(this[kReply].prototype, name3);
     }
-    function checkDependencies(instance, name2, deps) {
+    function checkDependencies(instance, name3, deps) {
       if (deps === void 0 || deps === null) {
         return;
       }
       if (!Array.isArray(deps)) {
-        throw new FST_ERR_DEC_DEPENDENCY_INVALID_TYPE(name2);
+        throw new FST_ERR_DEC_DEPENDENCY_INVALID_TYPE(name3);
       }
       for (let i = 0; i !== deps.length; ++i) {
         if (!checkExistence(instance, deps[i]) && !hasInstanceProperty(instance, deps[i])) {
@@ -15733,21 +15733,21 @@ var require_decorate = __commonJS({
         }
       }
     }
-    function decorateReply(name2, fn, dependencies) {
-      assertNotStarted(this, name2);
-      checkReferenceType(name2, fn);
-      decorateConstructor(this[kReply], name2, fn, dependencies);
+    function decorateReply(name3, fn, dependencies) {
+      assertNotStarted(this, name3);
+      checkReferenceType(name3, fn);
+      decorateConstructor(this[kReply], name3, fn, dependencies);
       return this;
     }
-    function decorateRequest(name2, fn, dependencies) {
-      assertNotStarted(this, name2);
-      checkReferenceType(name2, fn);
-      decorateConstructor(this[kRequest], name2, fn, dependencies);
+    function decorateRequest(name3, fn, dependencies) {
+      assertNotStarted(this, name3);
+      checkReferenceType(name3, fn);
+      decorateConstructor(this[kRequest], name3, fn, dependencies);
       return this;
     }
-    function assertNotStarted(instance, name2) {
+    function assertNotStarted(instance, name3) {
       if (instance[kState].started) {
-        throw new FST_ERR_DEC_AFTER_START(name2);
+        throw new FST_ERR_DEC_AFTER_START(name3);
       }
     }
     module2.exports = {
@@ -16193,11 +16193,11 @@ var require_reply = __commonJS({
         }
       });
     };
-    Reply.prototype.getDecorator = function(name2) {
-      if (!decorators.hasKey(this, name2) && !decorators.exist(this, name2)) {
-        throw new FST_ERR_DEC_UNDECLARED(name2, "reply");
+    Reply.prototype.getDecorator = function(name3) {
+      if (!decorators.hasKey(this, name3) && !decorators.exist(this, name3)) {
+        throw new FST_ERR_DEC_UNDECLARED(name3, "reply");
       }
-      const decorator = this[name2];
+      const decorator = this[name3];
       if (typeof decorator === "function") {
         return decorator.bind(this);
       }
@@ -17838,9 +17838,9 @@ var require_request = __commonJS({
       });
       return _Request;
     }
-    function assertsRequestDecoration(request2, name2) {
-      if (!decorators.hasKey(request2, name2) && !decorators.exist(request2, name2)) {
-        throw new FST_ERR_DEC_UNDECLARED(name2, "request");
+    function assertsRequestDecoration(request2, name3) {
+      if (!decorators.hasKey(request2, name3) && !decorators.exist(request2, name3)) {
+        throw new FST_ERR_DEC_UNDECLARED(name3, "request");
       }
     }
     Object.defineProperties(Request.prototype, {
@@ -18025,9 +18025,9 @@ var require_request = __commonJS({
         }
       },
       getDecorator: {
-        value: function(name2) {
-          assertsRequestDecoration(this, name2);
-          const decorator = this[name2];
+        value: function(name3) {
+          assertsRequestDecoration(this, name3);
+          const decorator = this[name3];
           if (typeof decorator === "function") {
             return decorator.bind(this);
           }
@@ -18035,9 +18035,9 @@ var require_request = __commonJS({
         }
       },
       setDecorator: {
-        value: function(name2, value) {
-          assertsRequestDecoration(this, name2);
-          this[name2] = value;
+        value: function(name3, value) {
+          assertsRequestDecoration(this, name3);
+          this[name3] = value;
         }
       }
     });
@@ -18797,9 +18797,9 @@ var require_scope = __commonJS({
     exports2.ValueScope = exports2.ValueScopeName = exports2.Scope = exports2.varKinds = exports2.UsedValueState = void 0;
     var code_1 = require_code();
     var ValueError = class extends Error {
-      constructor(name2) {
-        super(`CodeGen: "code" for ${name2} not defined`);
-        this.value = name2.value;
+      constructor(name3) {
+        super(`CodeGen: "code" for ${name3} not defined`);
+        this.value = name3.value;
       }
     };
     var UsedValueState;
@@ -18866,8 +18866,8 @@ var require_scope = __commonJS({
         var _a3;
         if (value.ref === void 0)
           throw new Error("CodeGen: ref must be passed in value");
-        const name2 = this.toName(nameOrPrefix);
-        const { prefix } = name2;
+        const name3 = this.toName(nameOrPrefix);
+        const { prefix } = name3;
         const valueKey = (_a3 = value.key) !== null && _a3 !== void 0 ? _a3 : value.ref;
         let vs = this._values[prefix];
         if (vs) {
@@ -18877,12 +18877,12 @@ var require_scope = __commonJS({
         } else {
           vs = this._values[prefix] = /* @__PURE__ */ new Map();
         }
-        vs.set(valueKey, name2);
+        vs.set(valueKey, name3);
         const s = this._scope[prefix] || (this._scope[prefix] = []);
         const itemIndex = s.length;
         s[itemIndex] = value.ref;
-        name2.setValue(value, { property: prefix, itemIndex });
-        return name2;
+        name3.setValue(value, { property: prefix, itemIndex });
+        return name3;
       }
       getValue(prefix, keyOrRef) {
         const vs = this._values[prefix];
@@ -18891,17 +18891,17 @@ var require_scope = __commonJS({
         return vs.get(keyOrRef);
       }
       scopeRefs(scopeName, values = this._values) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.scopePath === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return (0, code_1._)`${scopeName}${name2.scopePath}`;
+        return this._reduceValues(values, (name3) => {
+          if (name3.scopePath === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return (0, code_1._)`${scopeName}${name3.scopePath}`;
         });
       }
       scopeCode(values = this._values, usedValues, getCode) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.value === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return name2.value.code;
+        return this._reduceValues(values, (name3) => {
+          if (name3.value === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return name3.value.code;
         }, usedValues, getCode);
       }
       _reduceValues(values, valueCode, usedValues = {}, getCode) {
@@ -18911,20 +18911,20 @@ var require_scope = __commonJS({
           if (!vs)
             continue;
           const nameSet = usedValues[prefix] = usedValues[prefix] || /* @__PURE__ */ new Map();
-          vs.forEach((name2) => {
-            if (nameSet.has(name2))
+          vs.forEach((name3) => {
+            if (nameSet.has(name3))
               return;
-            nameSet.set(name2, UsedValueState.Started);
-            let c = valueCode(name2);
+            nameSet.set(name3, UsedValueState.Started);
+            let c = valueCode(name3);
             if (c) {
               const def = this.opts.es5 ? exports2.varKinds.var : exports2.varKinds.const;
-              code2 = (0, code_1._)`${code2}${def} ${name2} = ${c};${this.opts._n}`;
-            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name2)) {
+              code2 = (0, code_1._)`${code2}${def} ${name3} = ${c};${this.opts._n}`;
+            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name3)) {
               code2 = (0, code_1._)`${code2}${c}${this.opts._n}`;
             } else {
-              throw new ValueError(name2);
+              throw new ValueError(name3);
             }
-            nameSet.set(name2, UsedValueState.Completed);
+            nameSet.set(name3, UsedValueState.Completed);
           });
         }
         return code2;
@@ -19001,10 +19001,10 @@ var require_codegen = __commonJS({
       }
     };
     var Def = class extends Node {
-      constructor(varKind, name2, rhs) {
+      constructor(varKind, name3, rhs) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.rhs = rhs;
       }
       render({ es5, _n }) {
@@ -19224,17 +19224,17 @@ var require_codegen = __commonJS({
       }
     };
     var ForRange = class extends For {
-      constructor(varKind, name2, from, to) {
+      constructor(varKind, name3, from, to) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.from = from;
         this.to = to;
       }
       render(opts) {
         const varKind = opts.es5 ? scope_1.varKinds.var : this.varKind;
-        const { name: name2, from, to } = this;
-        return `for(${varKind} ${name2}=${from}; ${name2}<${to}; ${name2}++)` + super.render(opts);
+        const { name: name3, from, to } = this;
+        return `for(${varKind} ${name3}=${from}; ${name3}<${to}; ${name3}++)` + super.render(opts);
       }
       get names() {
         const names = addExprNames(super.names, this.from);
@@ -19242,11 +19242,11 @@ var require_codegen = __commonJS({
       }
     };
     var ForIter = class extends For {
-      constructor(loop, varKind, name2, iterable) {
+      constructor(loop, varKind, name3, iterable) {
         super();
         this.loop = loop;
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.iterable = iterable;
       }
       render(opts) {
@@ -19263,9 +19263,9 @@ var require_codegen = __commonJS({
       }
     };
     var Func = class extends BlockNode {
-      constructor(name2, args, async) {
+      constructor(name3, args, async) {
         super();
-        this.name = name2;
+        this.name = name3;
         this.args = args;
         this.async = async;
       }
@@ -19352,10 +19352,10 @@ var require_codegen = __commonJS({
       }
       // reserves unique name in the external scope and assigns value to it
       scopeValue(prefixOrName, value) {
-        const name2 = this._extScope.value(prefixOrName, value);
-        const vs = this._values[name2.prefix] || (this._values[name2.prefix] = /* @__PURE__ */ new Set());
-        vs.add(name2);
-        return name2;
+        const name3 = this._extScope.value(prefixOrName, value);
+        const vs = this._values[name3.prefix] || (this._values[name3.prefix] = /* @__PURE__ */ new Set());
+        vs.add(name3);
+        return name3;
       }
       getScopeValue(prefix, keyOrRef) {
         return this._extScope.getValue(prefix, keyOrRef);
@@ -19369,11 +19369,11 @@ var require_codegen = __commonJS({
         return this._extScope.scopeCode(this._values);
       }
       _def(varKind, nameOrPrefix, rhs, constant) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (rhs !== void 0 && constant)
-          this._constants[name2.str] = rhs;
-        this._leafNode(new Def(varKind, name2, rhs));
-        return name2;
+          this._constants[name3.str] = rhs;
+        this._leafNode(new Def(varKind, name3, rhs));
+        return name3;
       }
       // `const` declaration (`var` in es5 mode)
       const(nameOrPrefix, rhs, _constant) {
@@ -19454,20 +19454,20 @@ var require_codegen = __commonJS({
       }
       // `for` statement for a range of values
       forRange(nameOrPrefix, from, to, forBody, varKind = this.opts.es5 ? scope_1.varKinds.var : scope_1.varKinds.let) {
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForRange(varKind, name2, from, to), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForRange(varKind, name3, from, to), () => forBody(name3));
       }
       // `for-of` statement (in es5 mode replace with a normal for loop)
       forOf(nameOrPrefix, iterable, forBody, varKind = scope_1.varKinds.const) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (this.opts.es5) {
           const arr = iterable instanceof code_1.Name ? iterable : this.var("_arr", iterable);
           return this.forRange("_i", 0, (0, code_1._)`${arr}.length`, (i) => {
-            this.var(name2, (0, code_1._)`${arr}[${i}]`);
-            forBody(name2);
+            this.var(name3, (0, code_1._)`${arr}[${i}]`);
+            forBody(name3);
           });
         }
-        return this._for(new ForIter("of", varKind, name2, iterable), () => forBody(name2));
+        return this._for(new ForIter("of", varKind, name3, iterable), () => forBody(name3));
       }
       // `for-in` statement.
       // With option `ownProperties` replaced with a `for-of` loop for object keys
@@ -19475,8 +19475,8 @@ var require_codegen = __commonJS({
         if (this.opts.ownProperties) {
           return this.forOf(nameOrPrefix, (0, code_1._)`Object.keys(${obj})`, forBody);
         }
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForIter("in", varKind, name2, obj), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForIter("in", varKind, name3, obj), () => forBody(name3));
       }
       // end `for` loop
       endFor() {
@@ -19541,8 +19541,8 @@ var require_codegen = __commonJS({
         return this;
       }
       // `function` heading (or definition if funcBody is passed)
-      func(name2, args = code_1.nil, async, funcBody) {
-        this._blockNode(new Func(name2, args, async));
+      func(name3, args = code_1.nil, async, funcBody) {
+        this._blockNode(new Func(name3, args, async));
         if (funcBody)
           this.code(funcBody).endFunc();
         return this;
@@ -22256,10 +22256,10 @@ var require_schemes = __commonJS({
         "urn:uuid"
       ]
     );
-    function isValidSchemeName(name2) {
+    function isValidSchemeName(name3) {
       return supportedSchemeNames.indexOf(
         /** @type {*} */
-        name2
+        name3
       ) !== -1;
     }
     function wsIsSecure(wsComponent) {
@@ -23274,10 +23274,10 @@ var require_core = __commonJS({
         return this;
       }
       // Add format
-      addFormat(name2, format) {
+      addFormat(name3, format) {
         if (typeof format == "string")
           format = new RegExp(format);
-        this.formats[name2] = format;
+        this.formats[name3] = format;
         return this;
       }
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
@@ -23394,10 +23394,10 @@ var require_core = __commonJS({
           this.addSchema(optsSchemas[key], key);
     }
     function addInitialFormats() {
-      for (const name2 in this.opts.formats) {
-        const format = this.opts.formats[name2];
+      for (const name3 in this.opts.formats) {
+        const format = this.opts.formats[name3];
         if (format)
-          this.addFormat(name2, format);
+          this.addFormat(name3, format);
       }
     }
     function addInitialKeywords(defs) {
@@ -27834,10 +27834,10 @@ var require_schemes2 = __commonJS({
         "mailto"
       ]
     );
-    function isValidSchemeName(name2) {
+    function isValidSchemeName(name3) {
       return supportedSchemeNames.indexOf(
         /** @type {*} */
-        name2
+        name3
       ) !== -1;
     }
     function wsIsSecure(wsComponent) {
@@ -28132,8 +28132,8 @@ var require_schemes2 = __commonJS({
             mailtoComponent.error = mailtoComponent.error || "URI mailto has malformed header fields.";
             continue;
           }
-          const name2 = decodeHex(eqIdx === -1 ? token : token.slice(0, eqIdx));
-          const normalizedName = name2.toLowerCase();
+          const name3 = decodeHex(eqIdx === -1 ? token : token.slice(0, eqIdx));
+          const normalizedName = name3.toLowerCase();
           const value = eqIdx === -1 ? "" : token.slice(eqIdx + 1);
           if (normalizedName === "to") {
             const addrs = value.split(",");
@@ -28150,7 +28150,7 @@ var require_schemes2 = __commonJS({
           }
           if (headers === null) headers = /** @type {Record<string,string>} */
           /* @__PURE__ */ Object.create(null);
-          headers[name2] = decodeHex(value);
+          headers[name3] = decodeHex(value);
         }
         if (headers !== null) mailtoComponent.headers = headers;
       }
@@ -28176,23 +28176,23 @@ var require_schemes2 = __commonJS({
       if (to.length) mailtoComponent.to = to;
       return mailtoComponent;
     }
-    function mailtoEncodeHeaderName(name2) {
-      return encodeWithAllow(name2.replace(/%/gu, "%25"), HFNAME);
+    function mailtoEncodeHeaderName(name3) {
+      return encodeWithAllow(name3.replace(/%/gu, "%25"), HFNAME);
     }
     function mailtoSerialize(component, options) {
       const mailtoComponent = component;
       const to = Array.isArray(mailtoComponent.to) ? mailtoComponent.to.slice() : [];
       const sourceHeaders = mailtoComponent.headers && typeof mailtoComponent.headers === "object" ? Object.assign(/* @__PURE__ */ Object.create(null), mailtoComponent.headers) : /* @__PURE__ */ Object.create(null);
       const headers = /* @__PURE__ */ Object.create(null);
-      for (const name2 in sourceHeaders) {
-        const normalizedName = name2.toLowerCase();
+      for (const name3 in sourceHeaders) {
+        const normalizedName = name3.toLowerCase();
         if (normalizedName === "to") {
-          const addrs = String(sourceHeaders[name2]).split(",");
+          const addrs = String(sourceHeaders[name3]).split(",");
           for (let i = 0; i < addrs.length; i++) to.push(addrs[i]);
         } else if (normalizedName === "subject" || normalizedName === "body") {
-          headers[normalizedName] = sourceHeaders[name2];
+          headers[normalizedName] = sourceHeaders[name3];
         } else {
-          headers[name2] = sourceHeaders[name2];
+          headers[name3] = sourceHeaders[name3];
         }
       }
       if (mailtoComponent.subject !== void 0) headers.subject = mailtoComponent.subject;
@@ -28219,9 +28219,9 @@ var require_schemes2 = __commonJS({
       }
       let query = "";
       let count = 0;
-      for (const name2 in headers) {
+      for (const name3 in headers) {
         if (count++ !== 0) query += "&";
-        query += mailtoEncodeHeaderName(name2) + "=" + encodeWithAllow(String(headers[name2]), HFNAME);
+        query += mailtoEncodeHeaderName(name3) + "=" + encodeWithAllow(String(headers[name3]), HFNAME);
       }
       if (count !== 0) {
         mailtoComponent.query = query;
@@ -29127,9 +29127,9 @@ var require_scope2 = __commonJS({
     exports2.ValueScope = exports2.ValueScopeName = exports2.Scope = exports2.varKinds = exports2.UsedValueState = void 0;
     var code_1 = require_code3();
     var ValueError = class extends Error {
-      constructor(name2) {
-        super(`CodeGen: "code" for ${name2} not defined`);
-        this.value = name2.value;
+      constructor(name3) {
+        super(`CodeGen: "code" for ${name3} not defined`);
+        this.value = name3.value;
       }
     };
     var UsedValueState;
@@ -29196,8 +29196,8 @@ var require_scope2 = __commonJS({
         var _a3;
         if (value.ref === void 0)
           throw new Error("CodeGen: ref must be passed in value");
-        const name2 = this.toName(nameOrPrefix);
-        const { prefix } = name2;
+        const name3 = this.toName(nameOrPrefix);
+        const { prefix } = name3;
         const valueKey = (_a3 = value.key) !== null && _a3 !== void 0 ? _a3 : value.ref;
         let vs = this._values[prefix];
         if (vs) {
@@ -29207,12 +29207,12 @@ var require_scope2 = __commonJS({
         } else {
           vs = this._values[prefix] = /* @__PURE__ */ new Map();
         }
-        vs.set(valueKey, name2);
+        vs.set(valueKey, name3);
         const s = this._scope[prefix] || (this._scope[prefix] = []);
         const itemIndex = s.length;
         s[itemIndex] = value.ref;
-        name2.setValue(value, { property: prefix, itemIndex });
-        return name2;
+        name3.setValue(value, { property: prefix, itemIndex });
+        return name3;
       }
       getValue(prefix, keyOrRef) {
         const vs = this._values[prefix];
@@ -29221,17 +29221,17 @@ var require_scope2 = __commonJS({
         return vs.get(keyOrRef);
       }
       scopeRefs(scopeName, values = this._values) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.scopePath === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return (0, code_1._)`${scopeName}${name2.scopePath}`;
+        return this._reduceValues(values, (name3) => {
+          if (name3.scopePath === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return (0, code_1._)`${scopeName}${name3.scopePath}`;
         });
       }
       scopeCode(values = this._values, usedValues, getCode) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.value === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return name2.value.code;
+        return this._reduceValues(values, (name3) => {
+          if (name3.value === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return name3.value.code;
         }, usedValues, getCode);
       }
       _reduceValues(values, valueCode, usedValues = {}, getCode) {
@@ -29241,20 +29241,20 @@ var require_scope2 = __commonJS({
           if (!vs)
             continue;
           const nameSet = usedValues[prefix] = usedValues[prefix] || /* @__PURE__ */ new Map();
-          vs.forEach((name2) => {
-            if (nameSet.has(name2))
+          vs.forEach((name3) => {
+            if (nameSet.has(name3))
               return;
-            nameSet.set(name2, UsedValueState.Started);
-            let c = valueCode(name2);
+            nameSet.set(name3, UsedValueState.Started);
+            let c = valueCode(name3);
             if (c) {
               const def = this.opts.es5 ? exports2.varKinds.var : exports2.varKinds.const;
-              code2 = (0, code_1._)`${code2}${def} ${name2} = ${c};${this.opts._n}`;
-            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name2)) {
+              code2 = (0, code_1._)`${code2}${def} ${name3} = ${c};${this.opts._n}`;
+            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name3)) {
               code2 = (0, code_1._)`${code2}${c}${this.opts._n}`;
             } else {
-              throw new ValueError(name2);
+              throw new ValueError(name3);
             }
-            nameSet.set(name2, UsedValueState.Completed);
+            nameSet.set(name3, UsedValueState.Completed);
           });
         }
         return code2;
@@ -29331,10 +29331,10 @@ var require_codegen2 = __commonJS({
       }
     };
     var Def = class extends Node {
-      constructor(varKind, name2, rhs) {
+      constructor(varKind, name3, rhs) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.rhs = rhs;
       }
       render({ es5, _n }) {
@@ -29554,17 +29554,17 @@ var require_codegen2 = __commonJS({
       }
     };
     var ForRange = class extends For {
-      constructor(varKind, name2, from, to) {
+      constructor(varKind, name3, from, to) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.from = from;
         this.to = to;
       }
       render(opts) {
         const varKind = opts.es5 ? scope_1.varKinds.var : this.varKind;
-        const { name: name2, from, to } = this;
-        return `for(${varKind} ${name2}=${from}; ${name2}<${to}; ${name2}++)` + super.render(opts);
+        const { name: name3, from, to } = this;
+        return `for(${varKind} ${name3}=${from}; ${name3}<${to}; ${name3}++)` + super.render(opts);
       }
       get names() {
         const names = addExprNames(super.names, this.from);
@@ -29572,11 +29572,11 @@ var require_codegen2 = __commonJS({
       }
     };
     var ForIter = class extends For {
-      constructor(loop, varKind, name2, iterable) {
+      constructor(loop, varKind, name3, iterable) {
         super();
         this.loop = loop;
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.iterable = iterable;
       }
       render(opts) {
@@ -29593,9 +29593,9 @@ var require_codegen2 = __commonJS({
       }
     };
     var Func = class extends BlockNode {
-      constructor(name2, args, async) {
+      constructor(name3, args, async) {
         super();
-        this.name = name2;
+        this.name = name3;
         this.args = args;
         this.async = async;
       }
@@ -29682,10 +29682,10 @@ var require_codegen2 = __commonJS({
       }
       // reserves unique name in the external scope and assigns value to it
       scopeValue(prefixOrName, value) {
-        const name2 = this._extScope.value(prefixOrName, value);
-        const vs = this._values[name2.prefix] || (this._values[name2.prefix] = /* @__PURE__ */ new Set());
-        vs.add(name2);
-        return name2;
+        const name3 = this._extScope.value(prefixOrName, value);
+        const vs = this._values[name3.prefix] || (this._values[name3.prefix] = /* @__PURE__ */ new Set());
+        vs.add(name3);
+        return name3;
       }
       getScopeValue(prefix, keyOrRef) {
         return this._extScope.getValue(prefix, keyOrRef);
@@ -29699,11 +29699,11 @@ var require_codegen2 = __commonJS({
         return this._extScope.scopeCode(this._values);
       }
       _def(varKind, nameOrPrefix, rhs, constant) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (rhs !== void 0 && constant)
-          this._constants[name2.str] = rhs;
-        this._leafNode(new Def(varKind, name2, rhs));
-        return name2;
+          this._constants[name3.str] = rhs;
+        this._leafNode(new Def(varKind, name3, rhs));
+        return name3;
       }
       // `const` declaration (`var` in es5 mode)
       const(nameOrPrefix, rhs, _constant) {
@@ -29784,20 +29784,20 @@ var require_codegen2 = __commonJS({
       }
       // `for` statement for a range of values
       forRange(nameOrPrefix, from, to, forBody, varKind = this.opts.es5 ? scope_1.varKinds.var : scope_1.varKinds.let) {
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForRange(varKind, name2, from, to), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForRange(varKind, name3, from, to), () => forBody(name3));
       }
       // `for-of` statement (in es5 mode replace with a normal for loop)
       forOf(nameOrPrefix, iterable, forBody, varKind = scope_1.varKinds.const) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (this.opts.es5) {
           const arr = iterable instanceof code_1.Name ? iterable : this.var("_arr", iterable);
           return this.forRange("_i", 0, (0, code_1._)`${arr}.length`, (i) => {
-            this.var(name2, (0, code_1._)`${arr}[${i}]`);
-            forBody(name2);
+            this.var(name3, (0, code_1._)`${arr}[${i}]`);
+            forBody(name3);
           });
         }
-        return this._for(new ForIter("of", varKind, name2, iterable), () => forBody(name2));
+        return this._for(new ForIter("of", varKind, name3, iterable), () => forBody(name3));
       }
       // `for-in` statement.
       // With option `ownProperties` replaced with a `for-of` loop for object keys
@@ -29805,8 +29805,8 @@ var require_codegen2 = __commonJS({
         if (this.opts.ownProperties) {
           return this.forOf(nameOrPrefix, (0, code_1._)`Object.keys(${obj})`, forBody);
         }
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForIter("in", varKind, name2, obj), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForIter("in", varKind, name3, obj), () => forBody(name3));
       }
       // end `for` loop
       endFor() {
@@ -29871,8 +29871,8 @@ var require_codegen2 = __commonJS({
         return this;
       }
       // `function` heading (or definition if funcBody is passed)
-      func(name2, args = code_1.nil, async, funcBody) {
-        this._blockNode(new Func(name2, args, async));
+      func(name3, args = code_1.nil, async, funcBody) {
+        this._blockNode(new Func(name3, args, async));
         if (funcBody)
           this.code(funcBody).endFunc();
         return this;
@@ -32551,10 +32551,10 @@ var require_schemes3 = __commonJS({
         "urn:uuid"
       ]
     );
-    function isValidSchemeName(name2) {
+    function isValidSchemeName(name3) {
       return supportedSchemeNames.indexOf(
         /** @type {*} */
-        name2
+        name3
       ) !== -1;
     }
     function wsIsSecure(wsComponent) {
@@ -33569,10 +33569,10 @@ var require_core3 = __commonJS({
         return this;
       }
       // Add format
-      addFormat(name2, format) {
+      addFormat(name3, format) {
         if (typeof format == "string")
           format = new RegExp(format);
-        this.formats[name2] = format;
+        this.formats[name3] = format;
         return this;
       }
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
@@ -33689,10 +33689,10 @@ var require_core3 = __commonJS({
           this.addSchema(optsSchemas[key], key);
     }
     function addInitialFormats() {
-      for (const name2 in this.opts.formats) {
-        const format = this.opts.formats[name2];
+      for (const name3 in this.opts.formats) {
+        const format = this.opts.formats[name3];
         if (format)
-          this.addFormat(name2, format);
+          this.addFormat(name3, format);
       }
     }
     function addInitialKeywords(defs) {
@@ -35929,11 +35929,11 @@ var require_dist2 = __commonJS({
         (0, limit_1.default)(ajv);
       return ajv;
     };
-    formatsPlugin.get = (name2, mode2 = "full") => {
+    formatsPlugin.get = (name3, mode2 = "full") => {
       const formats = mode2 === "fast" ? formats_1.fastFormats : formats_1.fullFormats;
-      const f = formats[name2];
+      const f = formats[name3];
       if (!f)
-        throw new Error(`Unknown format "${name2}"`);
+        throw new Error(`Unknown format "${name3}"`);
       return f;
     };
     function addFormats(ajv, list, fs4, exportName) {
@@ -36054,11 +36054,11 @@ var require_standalone = __commonJS({
         var _a3;
         const usedValues = {};
         let code2 = (0, code_1._)`"use strict";`;
-        for (const name2 in schemas) {
-          const v = getValidateFunc(schemas[name2]);
+        for (const name3 in schemas) {
+          const v = getValidateFunc(schemas[name3]);
           if (v) {
             const vCode = validateCode(usedValues, v.source);
-            const exportSyntax = ajv.opts.code.esm ? (0, code_1._)`export const ${(0, code_1.getEsmExportName)(name2)}` : (0, code_1._)`exports${(0, code_1.getProperty)(name2)}`;
+            const exportSyntax = ajv.opts.code.esm ? (0, code_1._)`export const ${(0, code_1.getEsmExportName)(name3)}` : (0, code_1._)`exports${(0, code_1.getProperty)(name3)}`;
             code2 = (0, code_1._)`${code2}${_n}${exportSyntax} = ${(_a3 = v.source) === null || _a3 === void 0 ? void 0 : _a3.validateName};${_n}${vCode}`;
           }
         }
@@ -36092,14 +36092,14 @@ var require_standalone = __commonJS({
           }
           return void 0;
         }
-        function usedState(name2) {
+        function usedState(name3) {
           var _a3;
-          return (_a3 = usedValues[name2.prefix]) === null || _a3 === void 0 ? void 0 : _a3.get(name2);
+          return (_a3 = usedValues[name3.prefix]) === null || _a3 === void 0 ? void 0 : _a3.get(name3);
         }
-        function setUsedState(name2, state) {
-          const { prefix } = name2;
+        function setUsedState(name3, state) {
+          const { prefix } = name3;
           const names = usedValues[prefix] = usedValues[prefix] || /* @__PURE__ */ new Map();
-          names.set(name2, state);
+          names.set(name3, state);
         }
       }
     }
@@ -36679,9 +36679,9 @@ var require_scope3 = __commonJS({
     exports2.ValueScope = exports2.ValueScopeName = exports2.Scope = exports2.varKinds = exports2.UsedValueState = void 0;
     var code_1 = require_code5();
     var ValueError = class extends Error {
-      constructor(name2) {
-        super(`CodeGen: "code" for ${name2} not defined`);
-        this.value = name2.value;
+      constructor(name3) {
+        super(`CodeGen: "code" for ${name3} not defined`);
+        this.value = name3.value;
       }
     };
     var UsedValueState;
@@ -36748,8 +36748,8 @@ var require_scope3 = __commonJS({
         var _a3;
         if (value.ref === void 0)
           throw new Error("CodeGen: ref must be passed in value");
-        const name2 = this.toName(nameOrPrefix);
-        const { prefix } = name2;
+        const name3 = this.toName(nameOrPrefix);
+        const { prefix } = name3;
         const valueKey = (_a3 = value.key) !== null && _a3 !== void 0 ? _a3 : value.ref;
         let vs = this._values[prefix];
         if (vs) {
@@ -36759,12 +36759,12 @@ var require_scope3 = __commonJS({
         } else {
           vs = this._values[prefix] = /* @__PURE__ */ new Map();
         }
-        vs.set(valueKey, name2);
+        vs.set(valueKey, name3);
         const s = this._scope[prefix] || (this._scope[prefix] = []);
         const itemIndex = s.length;
         s[itemIndex] = value.ref;
-        name2.setValue(value, { property: prefix, itemIndex });
-        return name2;
+        name3.setValue(value, { property: prefix, itemIndex });
+        return name3;
       }
       getValue(prefix, keyOrRef) {
         const vs = this._values[prefix];
@@ -36773,17 +36773,17 @@ var require_scope3 = __commonJS({
         return vs.get(keyOrRef);
       }
       scopeRefs(scopeName, values = this._values) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.scopePath === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return (0, code_1._)`${scopeName}${name2.scopePath}`;
+        return this._reduceValues(values, (name3) => {
+          if (name3.scopePath === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return (0, code_1._)`${scopeName}${name3.scopePath}`;
         });
       }
       scopeCode(values = this._values, usedValues, getCode) {
-        return this._reduceValues(values, (name2) => {
-          if (name2.value === void 0)
-            throw new Error(`CodeGen: name "${name2}" has no value`);
-          return name2.value.code;
+        return this._reduceValues(values, (name3) => {
+          if (name3.value === void 0)
+            throw new Error(`CodeGen: name "${name3}" has no value`);
+          return name3.value.code;
         }, usedValues, getCode);
       }
       _reduceValues(values, valueCode, usedValues = {}, getCode) {
@@ -36793,20 +36793,20 @@ var require_scope3 = __commonJS({
           if (!vs)
             continue;
           const nameSet = usedValues[prefix] = usedValues[prefix] || /* @__PURE__ */ new Map();
-          vs.forEach((name2) => {
-            if (nameSet.has(name2))
+          vs.forEach((name3) => {
+            if (nameSet.has(name3))
               return;
-            nameSet.set(name2, UsedValueState.Started);
-            let c = valueCode(name2);
+            nameSet.set(name3, UsedValueState.Started);
+            let c = valueCode(name3);
             if (c) {
               const def = this.opts.es5 ? exports2.varKinds.var : exports2.varKinds.const;
-              code2 = (0, code_1._)`${code2}${def} ${name2} = ${c};${this.opts._n}`;
-            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name2)) {
+              code2 = (0, code_1._)`${code2}${def} ${name3} = ${c};${this.opts._n}`;
+            } else if (c = getCode === null || getCode === void 0 ? void 0 : getCode(name3)) {
               code2 = (0, code_1._)`${code2}${c}${this.opts._n}`;
             } else {
-              throw new ValueError(name2);
+              throw new ValueError(name3);
             }
-            nameSet.set(name2, UsedValueState.Completed);
+            nameSet.set(name3, UsedValueState.Completed);
           });
         }
         return code2;
@@ -36883,10 +36883,10 @@ var require_codegen3 = __commonJS({
       }
     };
     var Def = class extends Node {
-      constructor(varKind, name2, rhs) {
+      constructor(varKind, name3, rhs) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.rhs = rhs;
       }
       render({ es5, _n }) {
@@ -37106,17 +37106,17 @@ var require_codegen3 = __commonJS({
       }
     };
     var ForRange = class extends For {
-      constructor(varKind, name2, from, to) {
+      constructor(varKind, name3, from, to) {
         super();
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.from = from;
         this.to = to;
       }
       render(opts) {
         const varKind = opts.es5 ? scope_1.varKinds.var : this.varKind;
-        const { name: name2, from, to } = this;
-        return `for(${varKind} ${name2}=${from}; ${name2}<${to}; ${name2}++)` + super.render(opts);
+        const { name: name3, from, to } = this;
+        return `for(${varKind} ${name3}=${from}; ${name3}<${to}; ${name3}++)` + super.render(opts);
       }
       get names() {
         const names = addExprNames(super.names, this.from);
@@ -37124,11 +37124,11 @@ var require_codegen3 = __commonJS({
       }
     };
     var ForIter = class extends For {
-      constructor(loop, varKind, name2, iterable) {
+      constructor(loop, varKind, name3, iterable) {
         super();
         this.loop = loop;
         this.varKind = varKind;
-        this.name = name2;
+        this.name = name3;
         this.iterable = iterable;
       }
       render(opts) {
@@ -37145,9 +37145,9 @@ var require_codegen3 = __commonJS({
       }
     };
     var Func = class extends BlockNode {
-      constructor(name2, args, async) {
+      constructor(name3, args, async) {
         super();
-        this.name = name2;
+        this.name = name3;
         this.args = args;
         this.async = async;
       }
@@ -37234,10 +37234,10 @@ var require_codegen3 = __commonJS({
       }
       // reserves unique name in the external scope and assigns value to it
       scopeValue(prefixOrName, value) {
-        const name2 = this._extScope.value(prefixOrName, value);
-        const vs = this._values[name2.prefix] || (this._values[name2.prefix] = /* @__PURE__ */ new Set());
-        vs.add(name2);
-        return name2;
+        const name3 = this._extScope.value(prefixOrName, value);
+        const vs = this._values[name3.prefix] || (this._values[name3.prefix] = /* @__PURE__ */ new Set());
+        vs.add(name3);
+        return name3;
       }
       getScopeValue(prefix, keyOrRef) {
         return this._extScope.getValue(prefix, keyOrRef);
@@ -37251,11 +37251,11 @@ var require_codegen3 = __commonJS({
         return this._extScope.scopeCode(this._values);
       }
       _def(varKind, nameOrPrefix, rhs, constant) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (rhs !== void 0 && constant)
-          this._constants[name2.str] = rhs;
-        this._leafNode(new Def(varKind, name2, rhs));
-        return name2;
+          this._constants[name3.str] = rhs;
+        this._leafNode(new Def(varKind, name3, rhs));
+        return name3;
       }
       // `const` declaration (`var` in es5 mode)
       const(nameOrPrefix, rhs, _constant) {
@@ -37336,20 +37336,20 @@ var require_codegen3 = __commonJS({
       }
       // `for` statement for a range of values
       forRange(nameOrPrefix, from, to, forBody, varKind = this.opts.es5 ? scope_1.varKinds.var : scope_1.varKinds.let) {
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForRange(varKind, name2, from, to), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForRange(varKind, name3, from, to), () => forBody(name3));
       }
       // `for-of` statement (in es5 mode replace with a normal for loop)
       forOf(nameOrPrefix, iterable, forBody, varKind = scope_1.varKinds.const) {
-        const name2 = this._scope.toName(nameOrPrefix);
+        const name3 = this._scope.toName(nameOrPrefix);
         if (this.opts.es5) {
           const arr = iterable instanceof code_1.Name ? iterable : this.var("_arr", iterable);
           return this.forRange("_i", 0, (0, code_1._)`${arr}.length`, (i) => {
-            this.var(name2, (0, code_1._)`${arr}[${i}]`);
-            forBody(name2);
+            this.var(name3, (0, code_1._)`${arr}[${i}]`);
+            forBody(name3);
           });
         }
-        return this._for(new ForIter("of", varKind, name2, iterable), () => forBody(name2));
+        return this._for(new ForIter("of", varKind, name3, iterable), () => forBody(name3));
       }
       // `for-in` statement.
       // With option `ownProperties` replaced with a `for-of` loop for object keys
@@ -37357,8 +37357,8 @@ var require_codegen3 = __commonJS({
         if (this.opts.ownProperties) {
           return this.forOf(nameOrPrefix, (0, code_1._)`Object.keys(${obj})`, forBody);
         }
-        const name2 = this._scope.toName(nameOrPrefix);
-        return this._for(new ForIter("in", varKind, name2, obj), () => forBody(name2));
+        const name3 = this._scope.toName(nameOrPrefix);
+        return this._for(new ForIter("in", varKind, name3, obj), () => forBody(name3));
       }
       // end `for` loop
       endFor() {
@@ -37423,8 +37423,8 @@ var require_codegen3 = __commonJS({
         return this;
       }
       // `function` heading (or definition if funcBody is passed)
-      func(name2, args = code_1.nil, async, funcBody) {
-        this._blockNode(new Func(name2, args, async));
+      func(name3, args = code_1.nil, async, funcBody) {
+        this._blockNode(new Func(name3, args, async));
         if (funcBody)
           this.code(funcBody).endFunc();
         return this;
@@ -40103,10 +40103,10 @@ var require_schemes4 = __commonJS({
         "urn:uuid"
       ]
     );
-    function isValidSchemeName(name2) {
+    function isValidSchemeName(name3) {
       return supportedSchemeNames.indexOf(
         /** @type {*} */
-        name2
+        name3
       ) !== -1;
     }
     function wsIsSecure(wsComponent) {
@@ -41121,10 +41121,10 @@ var require_core5 = __commonJS({
         return this;
       }
       // Add format
-      addFormat(name2, format) {
+      addFormat(name3, format) {
         if (typeof format == "string")
           format = new RegExp(format);
-        this.formats[name2] = format;
+        this.formats[name3] = format;
         return this;
       }
       errorsText(errors2 = this.errors, { separator = ", ", dataVar = "data" } = {}) {
@@ -41241,10 +41241,10 @@ var require_core5 = __commonJS({
           this.addSchema(optsSchemas[key], key);
     }
     function addInitialFormats() {
-      for (const name2 in this.opts.formats) {
-        const format = this.opts.formats[name2];
+      for (const name3 in this.opts.formats) {
+        const format = this.opts.formats[name3];
         if (format)
-          this.addFormat(name2, format);
+          this.addFormat(name3, format);
       }
     }
     function addInitialKeywords(defs) {
@@ -45062,11 +45062,11 @@ var require_standalone3 = __commonJS({
         var _a3;
         const usedValues = {};
         let code2 = (0, code_1._)`"use strict";`;
-        for (const name2 in schemas) {
-          const v = getValidateFunc(schemas[name2]);
+        for (const name3 in schemas) {
+          const v = getValidateFunc(schemas[name3]);
           if (v) {
             const vCode = validateCode(usedValues, v.source);
-            const exportSyntax = ajv.opts.code.esm ? (0, code_1._)`export const ${(0, code_1.getEsmExportName)(name2)}` : (0, code_1._)`exports${(0, code_1.getProperty)(name2)}`;
+            const exportSyntax = ajv.opts.code.esm ? (0, code_1._)`export const ${(0, code_1.getEsmExportName)(name3)}` : (0, code_1._)`exports${(0, code_1.getProperty)(name3)}`;
             code2 = (0, code_1._)`${code2}${_n}${exportSyntax} = ${(_a3 = v.source) === null || _a3 === void 0 ? void 0 : _a3.validateName};${_n}${vCode}`;
           }
         }
@@ -45100,14 +45100,14 @@ var require_standalone3 = __commonJS({
           }
           return void 0;
         }
-        function usedState(name2) {
+        function usedState(name3) {
           var _a3;
-          return (_a3 = usedValues[name2.prefix]) === null || _a3 === void 0 ? void 0 : _a3.get(name2);
+          return (_a3 = usedValues[name3.prefix]) === null || _a3 === void 0 ? void 0 : _a3.get(name3);
         }
-        function setUsedState(name2, state) {
-          const { prefix } = name2;
+        function setUsedState(name3, state) {
+          const { prefix } = name3;
           const names = usedValues[prefix] = usedValues[prefix] || /* @__PURE__ */ new Map();
-          names.set(name2, state);
+          names.set(name3, state);
         }
       }
     }
@@ -45236,11 +45236,11 @@ const asInteger = serializer.asInteger.bind(serializer)
       }
       return maxDepth;
     }
-    function schemaDepthError(maxDepth, name2) {
-      const prefix = name2 ? `"${name2}" ` : "";
+    function schemaDepthError(maxDepth, name3) {
+      const prefix = name3 ? `"${name3}" ` : "";
       return new Error(`${prefix}schema exceeds maximum depth of ${maxDepth}`);
     }
-    function assertObjectDepth(schema2, maxDepth, name2) {
+    function assertObjectDepth(schema2, maxDepth, name3) {
       const stack = [{ value: schema2, depth: 0, exit: false }];
       const path3 = /* @__PURE__ */ new WeakSet();
       while (stack.length > 0) {
@@ -45248,7 +45248,7 @@ const asInteger = serializer.asInteger.bind(serializer)
         const value = entry.value;
         if (typeof value !== "object" || value === null) continue;
         if (entry.depth > maxDepth * 2) {
-          throw schemaDepthError(maxDepth, name2);
+          throw schemaDepthError(maxDepth, name3);
         }
         if (entry.exit) {
           path3.delete(value);
@@ -45264,13 +45264,13 @@ const asInteger = serializer.asInteger.bind(serializer)
         }
       }
     }
-    function assertSchemaDepth(schema2, maxDepth, name2) {
+    function assertSchemaDepth(schema2, maxDepth, name3) {
       const stack = [{ schema: schema2, depth: 0 }];
       while (stack.length > 0) {
         const entry = stack.pop();
         const currentSchema = entry.schema;
         if (entry.depth > maxDepth) {
-          throw schemaDepthError(maxDepth, name2);
+          throw schemaDepthError(maxDepth, name3);
         }
         if (typeof currentSchema !== "object" || currentSchema === null) continue;
         const nestedDepth = entry.depth + 1;
@@ -45314,15 +45314,15 @@ const asInteger = serializer.asInteger.bind(serializer)
         }
       }
     }
-    function isValidSchema(schema2, name2) {
+    function isValidSchema(schema2, name3) {
       if (!validate3(schema2)) {
-        if (name2) {
-          name2 = `"${name2}" `;
+        if (name3) {
+          name3 = `"${name3}" `;
         } else {
-          name2 = "";
+          name3 = "";
         }
         const first = validate3.errors[0];
-        const err = new Error(`${name2}schema is invalid: data${first.instancePath} ${first.message}`);
+        const err = new Error(`${name3}schema is invalid: data${first.instancePath} ${first.message}`);
         err.errors = isValidSchema.errors;
         throw err;
       }
@@ -46742,11 +46742,11 @@ var require_re = __commonJS({
       }
       return value;
     };
-    var createToken = (name2, value, isGlobal) => {
+    var createToken = (name3, value, isGlobal) => {
       const safe = makeSafeRegex(value);
       const index = R++;
-      debug(name2, index, value);
-      t[name2] = index;
+      debug(name3, index, value);
+      t[name3] = index;
       src[index] = value;
       safeSrc[index] = safe;
       re[index] = new RegExp(value, isGlobal ? "g" : void 0);
@@ -48921,21 +48921,21 @@ var require_plugin_utils = __commonJS({
     function checkDecorators(fn) {
       const meta3 = getMeta(fn);
       if (!meta3) return;
-      const { decorators, name: name2 } = meta3;
+      const { decorators, name: name3 } = meta3;
       if (!decorators) return;
-      if (decorators.fastify) _checkDecorators(this, "Fastify", decorators.fastify, name2);
-      if (decorators.reply) _checkDecorators(this, "Reply", decorators.reply, name2);
-      if (decorators.request) _checkDecorators(this, "Request", decorators.request, name2);
+      if (decorators.fastify) _checkDecorators(this, "Fastify", decorators.fastify, name3);
+      if (decorators.reply) _checkDecorators(this, "Reply", decorators.reply, name3);
+      if (decorators.request) _checkDecorators(this, "Request", decorators.request, name3);
     }
     var checks = {
       Fastify: exist,
       Request: existRequest,
       Reply: existReply
     };
-    function _checkDecorators(that, instance, decorators, name2) {
+    function _checkDecorators(that, instance, decorators, name3) {
       assert2(Array.isArray(decorators), "The decorators should be an array of strings");
       decorators.forEach((decorator) => {
-        const withPluginName = typeof name2 === "string" ? ` required by '${name2}'` : "";
+        const withPluginName = typeof name3 === "string" ? ` required by '${name3}'` : "";
         if (!checks[instance].call(that, decorator)) {
           throw new FST_ERR_PLUGIN_NOT_PRESENT_IN_INSTANCE(decorator, withPluginName, instance);
         }
@@ -48956,10 +48956,10 @@ var require_plugin_utils = __commonJS({
     function registerPluginName(fn) {
       const meta3 = getMeta(fn);
       if (!meta3) return;
-      const name2 = meta3.name;
-      if (!name2) return;
-      this[kRegisteredPlugins].push(name2);
-      return name2;
+      const name3 = meta3.name;
+      if (!name3) return;
+      this[kRegisteredPlugins].push(name3);
+      return name3;
     }
     function checkPluginHealthiness(fn, pluginName) {
       if (fn.constructor.name === "AsyncFunction" && fn.length === 3) {
@@ -50193,21 +50193,21 @@ var require_tokenizer = __commonJS({
                 group.notFollowedBy = true;
                 group.remember = false;
               } else if (c === "<") {
-                let name2 = "";
+                let name3 = "";
                 if (captureGroupFirstChar.test(str[i])) {
-                  name2 += str[i];
+                  name3 += str[i];
                   i++;
                 } else {
                   throw new SyntaxError(`Invalid regular expression: /${regexpStr}/: Invalid capture group name, character '${str[i]}' after '<' at column ${i + 1}`);
                 }
                 while (i < str.length && captureGroupChars.test(str[i])) {
-                  name2 += str[i];
+                  name3 += str[i];
                   i++;
                 }
                 if (str[i] !== ">") {
                   throw new SyntaxError(`Invalid regular expression: /${regexpStr}/: Unclosed capture group name, expected '>', found '${str[i]}' at column ${i + 1}`);
                 }
-                group.name = name2;
+                group.name = name3;
                 i++;
               } else if (c === ":") {
                 group.remember = false;
@@ -51395,10 +51395,10 @@ var require_compiler = __commonJS({
         this.routerConst = this.addConst(router, "router");
       }
       addConst(value, hint) {
-        const name2 = `${hint}_${this.constNames.length}`;
-        this.constNames.push(name2);
+        const name3 = `${hint}_${this.constNames.length}`;
+        this.constNames.push(name3);
         this.constValues.push(value);
-        return name2;
+        return name3;
       }
       emit(line) {
         this.lines.push("  ".repeat(this.indent) + line);
@@ -51503,23 +51503,23 @@ var require_compiler = __commonJS({
       // bounded loop and hands anything longer over to the regex. A wildcard
       // consumes the rest of the path, so its scanner knows the length up front
       // and can pick the strategy before looping.
-      scanFunction(name2, stops, knowsLength) {
+      scanFunction(name3, stops, knowsLength) {
         const checks = stops.concat(37).map((code2) => `c === ${code2}`).join(" || ");
         const charClass = stops.concat(37).map((code2) => "\\x" + code2.toString(16).padStart(2, "0")).join("");
         const lines = [
           // A global regex with lastIndex finds the first stop char in one
           // native call, without allocating a match result.
-          `const ${name2}Regex = /[${charClass}]/g`,
-          `function ${name2}Long (path, i, len) {`,
-          `  ${name2}Regex.lastIndex = i`,
-          `  if (!${name2}Regex.test(path)) return len`,
-          `  i = ${name2}Regex.lastIndex - 1`,
+          `const ${name3}Regex = /[${charClass}]/g`,
+          `function ${name3}Long (path, i, len) {`,
+          `  ${name3}Regex.lastIndex = i`,
+          `  if (!${name3}Regex.test(path)) return len`,
+          `  i = ${name3}Regex.lastIndex - 1`,
           "  return path.charCodeAt(i) === 37 ? -1 : i",
           "}",
-          `function ${name2} (path, i, len) {`
+          `function ${name3} (path, i, len) {`
         ];
         if (knowsLength) {
-          lines.push(`  if (len - i > ${SCAN_LOOP_MAX_LENGTH}) return ${name2}Long(path, i, len)`);
+          lines.push(`  if (len - i > ${SCAN_LOOP_MAX_LENGTH}) return ${name3}Long(path, i, len)`);
           lines.push("  for (; i < len; i++) {");
         } else {
           lines.push(`  const limit = len - i > ${SCAN_LOOP_MAX_LENGTH} ? i + ${SCAN_LOOP_MAX_LENGTH} : len`);
@@ -51533,7 +51533,7 @@ var require_compiler = __commonJS({
         if (knowsLength) {
           lines.push("  return len");
         } else {
-          lines.push(`  return i === len ? len : ${name2}Long(path, i, len)`);
+          lines.push(`  return i === len ? len : ${name3}Long(path, i, len)`);
         }
         lines.push("}");
         return lines.join("\n");
@@ -51606,14 +51606,14 @@ var require_compiler = __commonJS({
           }
           return;
         }
-        const name2 = `subtree_${this.functions.length}`;
+        const name3 = `subtree_${this.functions.length}`;
         this.functions.push({
-          name: name2,
+          name: name3,
           paramsCount,
           lines: bodyLines.map((line) => "  " + substitutePosition(line, "i").replaceAll(RETRY_PLACEHOLDER, "return FLAG"))
         });
         const result = `r${this.uid++}`;
-        this.emit(`const ${result} = ${name2}(${this.subtreeArguments(paramsCount, this.position(base2, offset))})`);
+        this.emit(`const ${result} = ${name3}(${this.subtreeArguments(paramsCount, this.position(base2, offset))})`);
         this.emit(`if (${result} !== NO_MATCH) {`);
         this.emit(`  if (${result} !== FLAG) return ${result}`);
         if (this.raw) {
@@ -54027,12 +54027,12 @@ function stringifyCookie(cookie2, options) {
   const keys = Object.keys(cookie2);
   let str = "";
   for (let i = 0; i < keys.length; i++) {
-    const name2 = keys[i];
-    const val = cookie2[name2];
+    const name3 = keys[i];
+    const val = cookie2[name3];
     if (val === void 0)
       continue;
-    if (!cookieNameRegExp.test(name2)) {
-      throw new TypeError(`cookie name is invalid: ${name2}`);
+    if (!cookieNameRegExp.test(name3)) {
+      throw new TypeError(`cookie name is invalid: ${name3}`);
     }
     const value = enc(val);
     if (!cookieValueRegExp.test(value)) {
@@ -54040,7 +54040,7 @@ function stringifyCookie(cookie2, options) {
     }
     if (str)
       str += "; ";
-    str += name2 + "=" + value;
+    str += name3 + "=" + value;
   }
   return str;
 }
@@ -54261,16 +54261,16 @@ var require_cookies = __commonJS({
       if (Array.isArray(cookies)) {
         return cookies;
       }
-      return Object.keys(cookies).map((name2) => {
-        const item = cookies[name2];
+      return Object.keys(cookies).map((name3) => {
+        const item = cookies[name3];
         if (item !== null && typeof item === "object") {
           return {
-            name: item.name || name2,
+            name: item.name || name3,
             value: item.value,
             path: item.path
           };
         }
-        return { name: name2, value: item };
+        return { name: name3, value: item };
       });
     }
     function encodeCookies(cookies, requestPath) {
@@ -54341,15 +54341,15 @@ Content-Disposition: form-data`;
       const normalizeLinefeeds = (value) => value.replace(/\r?\n|\r/g, "\r\n");
       const linebreak = new Uint8Array([13, 10]);
       async function* asyncIterator() {
-        for (const [name2, value] of formdata) {
+        for (const [name3, value] of formdata) {
           if (typeof value === "string") {
-            yield textEncoder.encode(`${prefix}; name="${escape2(normalizeLinefeeds(name2))}"\r
+            yield textEncoder.encode(`${prefix}; name="${escape2(normalizeLinefeeds(name3))}"\r
 \r
 `);
             yield textEncoder.encode(`${normalizeLinefeeds(value)}\r
 `);
           } else {
-            let header3 = `${prefix}; name="${escape2(normalizeLinefeeds(name2))}"`;
+            let header3 = `${prefix}; name="${escape2(normalizeLinefeeds(name3))}"`;
             value.name && (header3 += `; filename="${escape2(value.name)}"`);
             header3 += `\r
 Content-Type: ${value.type || "application/octet-stream"}\r
@@ -54648,10 +54648,10 @@ var require_set_cookie = __commonJS({
         return null;
       }
       var parsed = parseNameValuePair(nameValuePairStr);
-      var name2 = parsed.name;
+      var name3 = parsed.name;
       var value = parsed.value;
       options = options ? Object.assign({}, defaultParseOptions, options) : defaultParseOptions;
-      if (isForbiddenKey(name2)) {
+      if (isForbiddenKey(name3)) {
         return null;
       }
       try {
@@ -54663,7 +54663,7 @@ var require_set_cookie = __commonJS({
         );
       }
       var cookie2 = createNullObj();
-      cookie2.name = name2;
+      cookie2.name = name3;
       cookie2.value = value;
       parts.forEach(function(part2) {
         var sides = part2.split("=");
@@ -54692,16 +54692,16 @@ var require_set_cookie = __commonJS({
       return cookie2;
     }
     function parseNameValuePair(nameValuePairStr) {
-      var name2 = "";
+      var name3 = "";
       var value = "";
       var nameValueArr = nameValuePairStr.split("=");
       if (nameValueArr.length > 1) {
-        name2 = nameValueArr.shift();
+        name3 = nameValueArr.shift();
         value = nameValueArr.join("=");
       } else {
         value = nameValuePairStr;
       }
-      return { name: trimWsp(name2), value: trimWsp(value) };
+      return { name: trimWsp(name3), value: trimWsp(value) };
     }
     function trimWsp(str) {
       var start2 = 0;
@@ -55016,11 +55016,11 @@ var require_response = __commonJS({
     }
     function copyHeaders(response2) {
       response2._lightMyRequest.headers = Object.assign({}, response2.getHeaders());
-      ["Date", "Connection", "Transfer-Encoding"].forEach((name2) => {
-        const regex = new RegExp("\\r\\n" + name2 + ": ([^\\r]*)\\r\\n");
+      ["Date", "Connection", "Transfer-Encoding"].forEach((name3) => {
+        const regex = new RegExp("\\r\\n" + name3 + ": ([^\\r]*)\\r\\n");
         const field = response2._header?.match(regex);
         if (field) {
-          response2._lightMyRequest.headers[name2.toLowerCase()] = field[1];
+          response2._lightMyRequest.headers[name3.toLowerCase()] = field[1];
         }
       });
     }
@@ -56421,8 +56421,8 @@ var require_fastify = __commonJS({
         onClose: null,
         close: null,
         printPlugins: null,
-        hasPlugin: function(name2) {
-          return this[pluginUtils.kRegisteredPlugins].includes(name2) || this[kPluginNameChain].includes(name2);
+        hasPlugin: function(name3) {
+          return this[pluginUtils.kRegisteredPlugins].includes(name3) || this[kPluginNameChain].includes(name3);
         },
         // http server
         listen,
@@ -56694,20 +56694,20 @@ var require_fastify = __commonJS({
       function withTypeProvider() {
         return this;
       }
-      function addHook(name2, fn) {
+      function addHook(name3, fn) {
         throwIfAlreadyStarted('Cannot call "addHook"!');
         if (fn == null) {
-          throw new errorCodes.FST_ERR_HOOK_INVALID_HANDLER(name2, fn);
+          throw new errorCodes.FST_ERR_HOOK_INVALID_HANDLER(name3, fn);
         }
-        if (name2 === "onSend" || name2 === "preSerialization" || name2 === "onError" || name2 === "preParsing") {
+        if (name3 === "onSend" || name3 === "preSerialization" || name3 === "onError" || name3 === "preParsing") {
           if (fn.constructor.name === "AsyncFunction" && fn.length === 4) {
             throw new errorCodes.FST_ERR_HOOK_INVALID_ASYNC_HANDLER();
           }
-        } else if (name2 === "onReady" || name2 === "onListen") {
+        } else if (name3 === "onReady" || name3 === "onListen") {
           if (fn.constructor.name === "AsyncFunction" && fn.length !== 0) {
             throw new errorCodes.FST_ERR_HOOK_INVALID_ASYNC_HANDLER();
           }
-        } else if (name2 === "onRequestAbort") {
+        } else if (name3 === "onRequestAbort") {
           if (fn.constructor.name === "AsyncFunction" && fn.length !== 1) {
             throw new errorCodes.FST_ERR_HOOK_INVALID_ASYNC_HANDLER();
           }
@@ -56716,23 +56716,23 @@ var require_fastify = __commonJS({
             throw new errorCodes.FST_ERR_HOOK_INVALID_ASYNC_HANDLER();
           }
         }
-        if (name2 === "onClose" && typeof fn !== "function") {
+        if (name3 === "onClose" && typeof fn !== "function") {
           if (typeof fn[Symbol.asyncDispose] === "function") {
             fn = asyncDisposableHook(fn);
           } else if (typeof fn[Symbol.dispose] === "function") {
             fn = disposableHook(fn);
           } else {
-            throw new errorCodes.FST_ERR_HOOK_INVALID_HANDLER(name2, Object.prototype.toString.call(fn));
+            throw new errorCodes.FST_ERR_HOOK_INVALID_HANDLER(name3, Object.prototype.toString.call(fn));
           }
         }
-        if (name2 === "onClose") {
+        if (name3 === "onClose") {
           this.onClose(fn.bind(this));
-        } else if (name2 === "onReady" || name2 === "onListen" || name2 === "onRoute" || name2 === "preClose") {
-          this[kHooks].add(name2, fn);
+        } else if (name3 === "onReady" || name3 === "onListen" || name3 === "onRoute" || name3 === "preClose") {
+          this[kHooks].add(name3, fn);
         } else {
           this.after((err, done) => {
             try {
-              _addHook.call(this, name2, fn);
+              _addHook.call(this, name3, fn);
               done(err);
             } catch (err2) {
               done(err2);
@@ -56740,9 +56740,9 @@ var require_fastify = __commonJS({
           });
         }
         return this;
-        function _addHook(name3, fn2) {
-          this[kHooks].add(name3, fn2);
-          this[kChildren].forEach((child) => _addHook.call(child, name3, fn2));
+        function _addHook(name4, fn2) {
+          this[kHooks].add(name4, fn2);
+          this[kChildren].forEach((child) => _addHook.call(child, name4, fn2));
         }
       }
       function addSchema(schema2) {
@@ -59285,11 +59285,11 @@ var require_index_umd = __commonJS({
           return obj;
         });
       }
-      var name2 = "sm3";
+      var name3 = "sm3";
       var data = "AGFzbQEAAAABDANgAAF/YAAAYAF/AAMIBwABAgIBAAIFBAEBAgIGDwJ/AUGAgAQLfwBBgIAECweCAQkGbWVtb3J5AgAPX19zdGFja19wb2ludGVyAwAOSGFzaF9HZXRCdWZmZXIAAAlIYXNoX0luaXQAAQtIYXNoX1VwZGF0ZQACCkhhc2hfRmluYWwABA1IYXNoX0dldFN0YXRlAAUOSGFzaF9DYWxjdWxhdGUABgpTVEFURV9TSVpFAwEKnxwHBgBBgIEEC1EAQQBCzdy3nO7Jw/2wfzcCoIEFQQBCvOG8y6qVzpgWNwKYgQVBAELXhZG5gcCBxVo3ApCBBUEAQu+sgJyX16yKyQA3AoiBBUEAQgA3AoCBBQulBAEHfwJAIABFDQBBAEEAKAKAgQUiASAAaiICNgKAgQUgAUE/cSEDAkAgAiABTw0AQQBBACgChIEFQQFqNgKEgQULAkACQAJAIAMNAEGAgQQhAQwBCwJAIABBwAAgA2siBE8NAEGAgQQhAQwCCyADQT9zIQUgA0GogQVqIQFBgIEEIQICQAJAIARBB3EiBg0AIAQhBwwBCyAGIQcDQCABIAItAAA6AAAgAUEBaiEBIAJBAWohAiAHQX9qIgcNAAtBwAAgBiADamshBwsCQCAFQQdJDQADQCABIAIpAAA3AAAgAUEIaiEBIAJBCGohAiAHQXhqIgcNAAsLQaiBBRADIARBgIEEaiEBIAAgBGshAAsCQCAAQcAASQ0AA0AgARADIAFBwABqIQEgAEFAaiIAQT9LDQALCyAARQ0BQQAhAwsgA0GogQVqIQICQAJAIABBB3EiBw0AIAAhBwwBCwNAIAIgAS0AADoAACACQQFqIQIgAUEBaiEBIAdBf2oiBw0ACyAAQXhxIQcLIABBCEkNAANAIAIgAS0AADoAACACQQFqIAFBAWotAAA6AAAgAkECaiABQQJqLQAAOgAAIAJBA2ogAUEDai0AADoAACACQQRqIAFBBGotAAA6AAAgAkEFaiABQQVqLQAAOgAAIAJBBmogAUEGai0AADoAACACQQdqIAFBB2otAAA6AAAgAkEIaiECIAFBCGohASAHQXhqIgcNAAsLC7cKARd/IwBBkAJrIgEkACABIAAoAhgiAkH/gfwHcUEIeCACQRh4Qf+B/AdxciIDNgIYIAEgACgCDCICQf+B/AdxQQh4IAJBGHhB/4H8B3FyIgI2AgwgASAAKAIcIgRB/4H8B3FBCHggBEEYeEH/gfwHcXIiBTYCHCABIAAoAgAiBEH/gfwHcUEIeCAEQRh4Qf+B/AdxciIGNgIAIAEgACgCFCIEQf+B/AdxQQh4IARBGHhB/4H8B3FyIgc2AhQgASAAKAIIIgRB/4H8B3FBCHggBEEYeEH/gfwHcXIiCDYCCCABIAAoAhAiBEH/gfwHcUEIeCAEQRh4Qf+B/AdxciIJNgIQIAEgACgCICIEQf+B/AdxQQh4IARBGHhB/4H8B3FyIgo2AiAgASAAKAIEIgRB/4H8B3FBCHggBEEYeEH/gfwHcXIiCzYCBCAAKAIkIQQgASAAKAI4IgxB/4H8B3FBCHggDEEYeEH/gfwHcXIiDDYCOCABIAAoAiwiDUH/gfwHcUEIeCANQRh4Qf+B/AdxciINNgIsIAEgCyAMQQ93cyAKcyIKQRd3IApBD3dzIAlBB3dzIA1zIApzNgJEIAEgACgCPCIKQf+B/AdxQQh4IApBGHhB/4H8B3FyIgo2AjwgASAEQf+B/AdxQQh4IARBGHhB/4H8B3FyIgQ2AiQgASAAKAIwIglB/4H8B3FBCHggCUEYeEH/gfwHcXIiCTYCMCABIAggCkEPd3MgBHMiBEEXdyAEQQ93cyAHQQd3cyAJcyAEczYCSCABIAAoAjQiBEH/gfwHcUEIeCAEQRh4Qf+B/AdxciIENgI0IAEgACgCKCIAQf+B/AdxQQh4IABBGHhB/4H8B3FyIgA2AiggASAGIARBD3dzIAVzIgpBF3cgCkEPd3MgAkEHd3MgAHMgCnMiCjYCQCABIAAgCkEPd3MgAnMiAEEXdyAAQQ93cyADQQd3cyAEcyAAczYCTEEAIQkgASEAQQAoAoiBBSIOIQpBACgCpIEFIg8hDUEAKAKggQUiECEDQQAoApyBBSIRIQtBACgCmIEFIhIhBUEAKAKUgQUiEyEUQQAoApCBBSIVIQZBACgCjIEFIhYhAgNAIAIhDCALIAUiBHMgAyIHcyANaiAKIgJBDHciAyAEakGZirHOByAJd2pBB3ciDWogACgCACIXaiIKQRF3IApBCXdzIApzIQUgDCAGIghzIAJzIBRqIA0gA3NqIABBEGooAgAgF3NqIQogAEEEaiEAIAtBE3chAyAMQQl3IQYgByENIAQhCyAIIRQgCUEBaiIJQRBHDQALQQAhC0EQIQwDQCACIQkgASALaiIAQdAAaiAAQThqKAIAIABBLGooAgAgAEEQaigCAHMgAEHEAGooAgBBD3dzIgJBF3dzIAJBD3dzIABBHGooAgBBB3dzIAJzIhc2AgAgCiICIAkgBiINcnEgDSAJcXIgCGogAkEMdyIKIAUiFGpBirue1AcgDHdqQQd3IgUgCnNqIBcgAEHAAGooAgAiBnNqIQogBCADIgBzIBRxIABzIAdqIAVqIAZqIgNBEXcgA0EJd3MgA3MhBSAMQQFqIQwgBEETdyEDIAlBCXchBiAAIQcgFCEEIA0hCCALQQRqIgtBwAFHDQALQQAgACAPczYCpIEFQQAgAyAQczYCoIEFQQAgFCARczYCnIEFQQAgBSASczYCmIEFQQAgDSATczYClIEFQQAgBiAVczYCkIEFQQAgAiAWczYCjIEFQQAgCiAOczYCiIEFIAFBkAJqJAALzAoBCX8jAEEQayIAJAAgAEEAKAKAgQUiAUEDdCICQfiB/AdxQQh4IAJBGHhB/4H8B3FyNgIMIABBACgChIEFIgNBA3QgAUEddnIiAkH/gfwHcUEIeCACQRh4Qf+B/AdxcjYCCAJAQThB+AAgAUE/cSIEQThJGyAEayIFRQ0AQQAgBSABaiIBNgKAgQUCQCABIAVPDQBBACADQQFqNgKEgQULAkACQAJAIAQNAEGQgAQhAQwBCwJAIAVBwAAgBGsiBk8NAEGQgAQhAQwCCyAEQT9zIQcgBEGogQVqIQFBkIAEIQICQAJAIAZBB3EiCA0AIAYhAwwBCyAIIQMDQCABIAItAAA6AAAgAUEBaiEBIAJBAWohAiADQX9qIgMNAAtBwAAgCCAEamshAwsCQCAHQQdJDQADQCABIAIpAAA3AAAgAUEIaiEBIAJBCGohAiADQXhqIgMNAAsLQaiBBRADIAZBkIAEaiEBIAUgBmshBQsCQCAFQcAASQ0AA0AgARADIAFBwABqIQEgBUFAaiIFQT9LDQALCyAFRQ0BQQAhBAsgBEGogQVqIQICQAJAIAVBB3EiAw0AIAUhAwwBCwNAIAIgAS0AADoAACACQQFqIQIgAUEBaiEBIANBf2oiAw0ACyAFQXhxIQMLIAVBCEkNAANAIAIgAS0AADoAACACQQFqIAFBAWotAAA6AAAgAkECaiABQQJqLQAAOgAAIAJBA2ogAUEDai0AADoAACACQQRqIAFBBGotAAA6AAAgAkEFaiABQQVqLQAAOgAAIAJBBmogAUEGai0AADoAACACQQdqIAFBB2otAAA6AAAgAkEIaiECIAFBCGohASADQXhqIgMNAAsLQQBBACgCgIEFIgJBCGo2AoCBBSACQT9xIQECQCACQXhJDQBBAEEAKAKEgQVBAWo2AoSBBQsCQAJAAkAgAQ0AQQAhAQwBCyABQThJDQAgASAALQAIOgCogQUCQCABQT9GDQAgAUGpgQVqIAAtAAk6AAAgAUE+Rg0AIAFBqoEFaiAALQAKOgAAIAFBPUYNACABQauBBWogAC0ACzoAACABQTxGDQAgAUGsgQVqIAAtAAw6AAAgAUE7Rg0AIAFBrYEFaiAALQANOgAAIAFBOkYNACABQa6BBWogAC0ADjoAACABQTlGDQAgAUGvgQVqIAAtAA86AABBqIEFEAMMAgtBqIEFEAMgAkEHcSICRQ0BIABBCGpBwAAgAWtqIQVBACEBA0AgAUGogQVqIAUgAWotAAA6AAAgAiABQQFqIgFHDQAMAgsLIAEgAC8BCDsAqIEFIAEgAC0ACjoAqoEFIAEgAC0ACzoAq4EFIAEgAC0ADDoArIEFIAEgAC0ADToArYEFIAEgAC0ADjoAroEFIAEgAC0ADzoAr4EFC0EAQQAoAoiBBSIBQf+B/AdxQQh4IAFBGHhB/4H8B3FyNgKAgQRBAEEAKAKMgQUiAUH/gfwHcUEIeCABQRh4Qf+B/AdxcjYChIEEQQBBACgCkIEFIgFB/4H8B3FBCHggAUEYeEH/gfwHcXI2AoiBBEEAQQAoApSBBSIBQf+B/AdxQQh4IAFBGHhB/4H8B3FyNgKMgQRBAEEAKAKYgQUiAUH/gfwHcUEIeCABQRh4Qf+B/AdxcjYCkIEEQQBBACgCnIEFIgFB/4H8B3FBCHggAUEYeEH/gfwHcXI2ApSBBEEAQQAoAqCBBSIBQf+B/AdxQQh4IAFBGHhB/4H8B3FyNgKYgQRBAEEAKAKkgQUiAUH/gfwHcUEIeCABQRh4Qf+B/AdxcjYCnIEEIABBEGokAAsGAEGAgQULjgIBA39BAELN3Lec7snD/bB/NwKggQVBAEK84bzLqpXOmBY3ApiBBUEAQteFkbmBwIHFWjcCkIEFQQBC76yAnJfXrIrJADcCiIEFQQBCADcCgIEFAkAgAEUNAEEAIAA2AoCBBUGAgQQhAQJAIABBwABJDQBBgIEEIQEDQCABEAMgAUHAAGohASAAQUBqIgBBP0sNAAsgAEUNAQtBqIEFIQICQAJAIABBB3EiAw0AIAAhAwwBCwNAIAIgAS0AADoAACACQQFqIQIgAUEBaiEBIANBf2oiAw0ACyAAQThxIQMLIABBCEkNAANAIAIgASkAADcAACACQQhqIQIgAUEIaiEBIANBeGoiAw0ACwsQBAsLUwIAQYCABAsEaAAAAABBkIAEC0CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
       var hash2 = "3ceec540";
       var wasmJson = {
-        name: name2,
+        name: name3,
         data,
         hash: hash2
       };
@@ -71931,10 +71931,10 @@ var require_auth_next_factor = __commonJS({
       }
       static fromPacket(packet, encoding) {
         packet.readInt8();
-        const name2 = packet.readNullTerminatedString(encoding);
+        const name3 = packet.readNullTerminatedString(encoding);
         const data = packet.readBuffer();
         return new _AuthNextFactor({
-          pluginName: name2,
+          pluginName: name3,
           pluginData: data
         });
       }
@@ -71965,10 +71965,10 @@ var require_auth_switch_request = __commonJS({
       }
       static fromPacket(packet) {
         packet.readInt8();
-        const name2 = packet.readNullTerminatedString("cesu8");
+        const name3 = packet.readNullTerminatedString("cesu8");
         const data = packet.readBuffer();
         return new _AuthSwitchRequest({
-          pluginName: name2,
+          pluginName: name3,
           pluginData: data
         });
       }
@@ -72994,9 +72994,9 @@ var require_column_definition = __commonJS({
         });
         const buffer = Buffer.allocUnsafe(length);
         const packet = new Packet(sequenceId, buffer, 0, length);
-        function writeField(name2) {
+        function writeField(name3) {
           packet.writeLengthCodedString(
-            column[name2],
+            column[name3],
             CharsetToEncoding[column.characterSet]
           );
         }
@@ -73016,12 +73016,12 @@ var require_column_definition = __commonJS({
         return this.schema;
       }
     };
-    var addString = function(name2) {
-      const cacheKey = `_${name2}Value`;
-      const startKey = `_${name2}Start`;
-      const lengthKey = `_${name2}Length`;
+    var addString = function(name3) {
+      const cacheKey = `_${name3}Value`;
+      const startKey = `_${name3}Start`;
+      const lengthKey = `_${name3}Length`;
       ColumnDefinition.prototype[cacheKey] = void 0;
-      Object.defineProperty(ColumnDefinition.prototype, name2, {
+      Object.defineProperty(ColumnDefinition.prototype, name3, {
         get: function() {
           const cached2 = this[cacheKey];
           if (cached2 !== void 0) {
@@ -73119,11 +73119,11 @@ var require_typed_parameter = __commonJS({
         this.unsigned = unsigned;
       }
       [/* @__PURE__ */ Symbol.for("nodejs.util.inspect.custom")]() {
-        const name2 = Types[this.type] || `0x${this.type.toString(16)}`;
-        return `${name2}${this.unsigned ? " UNSIGNED" : ""}(${String(this.value)})`;
+        const name3 = Types[this.type] || `0x${this.type.toString(16)}`;
+        return `${name3}${this.unsigned ? " UNSIGNED" : ""}(${String(this.value)})`;
       }
     };
-    function toInteger(value, name2) {
+    function toInteger(value, name3) {
       switch (typeof value) {
         case "bigint":
           return value;
@@ -73132,12 +73132,12 @@ var require_typed_parameter = __commonJS({
         case "number":
           if (!Number.isInteger(value)) {
             throw new TypeError(
-              `${name2} parameter must be an integer, got ${value}`
+              `${name3} parameter must be an integer, got ${value}`
             );
           }
           if (!Number.isSafeInteger(value)) {
             throw new RangeError(
-              `${name2} parameter ${value} exceeds Number.MAX_SAFE_INTEGER and has already lost precision; pass a string or BigInt instead`
+              `${name3} parameter ${value} exceeds Number.MAX_SAFE_INTEGER and has already lost precision; pass a string or BigInt instead`
             );
           }
           return BigInt(value);
@@ -73146,25 +73146,25 @@ var require_typed_parameter = __commonJS({
             return BigInt(value.trim());
           } catch (cause) {
             throw new TypeError(
-              `${name2} parameter must be an integer, got ${JSON.stringify(value)}`,
+              `${name3} parameter must be an integer, got ${JSON.stringify(value)}`,
               { cause }
             );
           }
         default:
           throw new TypeError(
-            `${name2} parameter must be an integer, got ${typeof value}`
+            `${name3} parameter must be an integer, got ${typeof value}`
           );
       }
     }
     function checkedInteger(value, type, bytes, unsigned) {
-      const name2 = Types[type];
+      const name3 = Types[type];
       const bits = BigInt(bytes * 8);
-      const n = toInteger(value, name2);
+      const n = toInteger(value, name3);
       const min = unsigned ? 0n : -(1n << bits - 1n);
       const max = unsigned ? (1n << bits) - 1n : (1n << bits - 1n) - 1n;
       if (n < min || n > max) {
         throw new RangeError(
-          `${name2}${unsigned ? " UNSIGNED" : ""} parameter out of range: ${n} is not within ${min}..${max}`
+          `${name3}${unsigned ? " UNSIGNED" : ""} parameter out of range: ${n} is not within ${min}..${max}`
         );
       }
       return n;
@@ -73213,19 +73213,19 @@ var require_typed_parameter = __commonJS({
         };
       };
     }
-    function toDate(value, name2) {
+    function toDate(value, name3) {
       const date5 = value instanceof Date ? value : new Date(value);
       if (Number.isNaN(date5.getTime())) {
         throw new TypeError(
-          `${name2} parameter must be a valid Date, got ${String(value)}`
+          `${name3} parameter must be a valid Date, got ${String(value)}`
         );
       }
       return date5;
     }
     function temporalEncoder(type, timezone) {
-      const name2 = Types[type];
+      const name3 = Types[type];
       return (value) => ({
-        value: toDate(value, name2),
+        value: toDate(value, name3),
         length: 12,
         writer(v) {
           this.writeDate(v, timezone);
@@ -73392,7 +73392,7 @@ var require_typed_parameter = __commonJS({
     ].map(Number);
     var types = /* @__PURE__ */ Object.create(null);
     for (const type of SUPPORTED2) {
-      const name2 = Types[type];
+      const name3 = Types[type];
       const bytes = INTEGER_BYTES[type];
       const build = bytes ? (value, unsigned) => new TypedParameter(
         type,
@@ -73403,7 +73403,7 @@ var require_typed_parameter = __commonJS({
       if (bytes) {
         factory.unsigned = (value) => build(value, true);
       }
-      types[name2] = factory;
+      types[name3] = factory;
     }
     types.NULL = () => new TypedParameter(Types.NULL, null, false);
     for (const [alias, target2] of Object.entries(ALIASES)) {
@@ -73446,8 +73446,8 @@ var require_encode_parameter = __commonJS({
     function constructorName(value) {
       const prototype = Object.getPrototypeOf(value);
       const constructor = prototype && Object.getOwnPropertyDescriptor(prototype, "constructor");
-      const name2 = constructor && typeof constructor.value === "function" ? Object.getOwnPropertyDescriptor(constructor.value, "name") : void 0;
-      return name2 && typeof name2.value === "string" && name2.value !== "" ? name2.value : "object";
+      const name3 = constructor && typeof constructor.value === "function" ? Object.getOwnPropertyDescriptor(constructor.value, "name") : void 0;
+      return name3 && typeof name3.value === "string" && name3.value !== "" ? name3.value : "object";
     }
     function unsupportedParameter(received) {
       return new TypeError(
@@ -73650,9 +73650,9 @@ var require_execute = __commonJS({
             length += numParams;
             attrNameBuffers = new Array(numAttrs);
             for (let i = 0; i < numAttrs; i++) {
-              const name2 = StringParser.encode(attrNames[i], this.encoding);
-              attrNameBuffers[i] = name2;
-              length += Packet.lengthCodedNumberLength(name2.length) + name2.length;
+              const name3 = StringParser.encode(attrNames[i], this.encoding);
+              attrNameBuffers[i] = name3;
+              length += Packet.lengthCodedNumberLength(name3.length) + name3.length;
             }
           }
           for (let i = 0; i < totalParams; i++) {
@@ -74272,9 +74272,9 @@ var require_query = __commonJS({
             this.encoding,
             "local"
           );
-          const name2 = StringParser.encode(names[i], this.encoding);
-          nameBuffers[i] = name2;
-          length += Packet.lengthCodedNumberLength(name2.length) + name2.length;
+          const name3 = StringParser.encode(names[i], this.encoding);
+          nameBuffers[i] = name3;
+          length += Packet.lengthCodedNumberLength(name3.length) + name3.length;
           if (!parameters[i].isNull) {
             length += parameters[i].length;
           }
@@ -74804,9 +74804,9 @@ var require_client_charset = __commonJS({
     var mayChangeClientCharset = (sql) => typeof sql === "string" && CLIENT_CHARSET_CHANGE.test(sql);
     var charsetNumberOf = (charsetName) => Object.prototype.hasOwnProperty.call(EncodingToCharset, charsetName) ? EncodingToCharset[charsetName] : void 0;
     var charsetNameOfCollation = new Map(
-      Object.entries(Charsets).map(([name2, charsetNumber]) => [
+      Object.entries(Charsets).map(([name3, charsetNumber]) => [
         charsetNumber,
-        name2.toLowerCase().split("_")[0]
+        name3.toLowerCase().split("_")[0]
       ])
     );
     var charsetNameOf = (charsetNumber) => charsetNameOfCollation.get(charsetNumber);
@@ -75098,14 +75098,14 @@ var require_packets = __commonJS({
       SSLRequest,
       TextRow
     };
-    Object.entries(ctorMap).forEach(([name2, ctor]) => {
-      module2.exports[name2] = ctor;
+    Object.entries(ctorMap).forEach(([name3, ctor]) => {
+      module2.exports[name3] = ctor;
       if (process2.env.NODE_DEBUG) {
         if (ctor.prototype.toPacket) {
           const old = ctor.prototype.toPacket;
           ctor.prototype.toPacket = function() {
             const p = old.call(this);
-            p._name = name2;
+            p._name = name3;
             return p;
           };
         }
@@ -75547,11 +75547,11 @@ var require_connection_config = __commonJS({
     ]);
     var MAX_HANDSHAKE_CHARSET_NUMBER = 255;
     var setNamesBeyondHandshake = /* @__PURE__ */ new Map();
-    for (const [name2, charsetNumber] of Object.entries(Charsets)) {
+    for (const [name3, charsetNumber] of Object.entries(Charsets)) {
       if (charsetNumber > MAX_HANDSHAKE_CHARSET_NUMBER) {
         setNamesBeyondHandshake.set(
           charsetNumber,
-          `SET NAMES ${charsetNameOf(charsetNumber)} COLLATE ${name2.toLowerCase()}`
+          `SET NAMES ${charsetNameOf(charsetNumber)} COLLATE ${name3.toLowerCase()}`
         );
       }
     }
@@ -75799,7 +75799,7 @@ var require_connection_config = __commonJS({
         };
         return Object.assign(options, overrides);
       }
-      static parseSecurityFlag(name2, value) {
+      static parseSecurityFlag(name3, value) {
         if (value === true || value === "true") {
           return true;
         }
@@ -75807,7 +75807,7 @@ var require_connection_config = __commonJS({
           return false;
         }
         throw new TypeError(
-          `The \`${name2}\` option must be a boolean or the string 'true' or 'false', received ${typeof value}`
+          `The \`${name3}\` option must be a boolean or the string 'true' or 'false', received ${typeof value}`
         );
       }
       static mergeFlags(default_flags, user_flags) {
@@ -75905,14 +75905,14 @@ var require_connection_config = __commonJS({
       static getSetNamesQuery(charsetNumber) {
         return setNamesBeyondHandshake.get(charsetNumber);
       }
-      static getSSLProfile(name2) {
+      static getSSLProfile(name3) {
         if (!SSLProfiles) {
           SSLProfiles = require_ssl_profiles();
         }
-        if (!Object.prototype.hasOwnProperty.call(SSLProfiles, name2)) {
-          throw new TypeError(`Unknown SSL profile '${name2}'`);
+        if (!Object.prototype.hasOwnProperty.call(SSLProfiles, name3)) {
+          throw new TypeError(`Unknown SSL profile '${name3}'`);
         }
-        return SSLProfiles[name2];
+        return SSLProfiles[name3];
       }
       static parseUrl(url2) {
         const parsedUrl = new URL2(url2);
@@ -76946,9 +76946,9 @@ var require_server_handshake = __commonJS({
       discardPacket() {
         return _ServerHandshake.prototype.discardPacket;
       }
-      _isStatement(query, name2) {
+      _isStatement(query, name3) {
         const firstWord = query.split(" ")[0].toUpperCase();
-        return firstWord === name2;
+        return firstWord === name3;
       }
       dispatchCommands(packet, connection) {
         let knownCommand = true;
@@ -77127,8 +77127,8 @@ var require_generate_function = __commonJS({
       RESERVED_MAP[RESERVED[i]] = true;
     }
     var i;
-    var isVariable = function(name2) {
-      return isProperty(name2) && !RESERVED_MAP.hasOwnProperty(name2);
+    var isVariable = function(name3) {
+      return isProperty(name3) && !RESERVED_MAP.hasOwnProperty(name3);
     };
     var formats = {
       s: function(s) {
@@ -77183,19 +77183,19 @@ var require_generate_function = __commonJS({
       };
       line.scope = {};
       line.formats = formats;
-      line.sym = function(name2) {
-        if (!name2 || !isVariable(name2)) name2 = "tmp";
-        if (!vars[name2]) vars[name2] = 0;
-        return name2 + (vars[name2]++ || "");
+      line.sym = function(name3) {
+        if (!name3 || !isVariable(name3)) name3 = "tmp";
+        if (!vars[name3]) vars[name3] = 0;
+        return name3 + (vars[name3]++ || "");
       };
-      line.property = function(obj, name2) {
+      line.property = function(obj, name3) {
         if (arguments.length === 1) {
-          name2 = obj;
+          name3 = obj;
           obj = "";
         }
-        name2 = name2 + "";
-        if (isProperty(name2)) return obj ? obj + "." + name2 : name2;
-        return obj ? obj + "[" + JSON.stringify(name2) + "]" : JSON.stringify(name2);
+        name3 = name3 + "";
+        if (isProperty(name3)) return obj ? obj + "." + name3 : name3;
+        return obj ? obj + "[" + JSON.stringify(name3) + "]" : JSON.stringify(name3);
       };
       line.toString = function() {
         return lines.join("\n");
@@ -79229,14 +79229,14 @@ var require_tls_secure_context = __commonJS({
     ]);
     function snapshotSecureContextOptions(ssl) {
       const options = {};
-      for (const name2 of SECURE_CONTEXT_OPTIONS) {
-        options[name2] = ssl[name2];
+      for (const name3 of SECURE_CONTEXT_OPTIONS) {
+        options[name3] = ssl[name3];
       }
       return options;
     }
     function sameSecureContextOptions(a, b) {
-      for (const name2 of SECURE_CONTEXT_OPTIONS) {
-        if (a[name2] !== b[name2]) {
+      for (const name3 of SECURE_CONTEXT_OPTIONS) {
+        if (a[name3] !== b[name3]) {
           return false;
         }
       }
@@ -83236,12 +83236,12 @@ function merge(a, b) {
   });
   return clone(a, def);
 }
-function partial(Class2, schema2, mask, name2 = "partial") {
+function partial(Class2, schema2, mask, name3 = "partial") {
   const currDef = schema2._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
-    throw new Error(`.${name2}() cannot be used on object schemas containing refinements`);
+    throw new Error(`.${name3}() cannot be used on object schemas containing refinements`);
   }
   const selected = mask ? new Set(maskedKeys(schema2, mask)) : void 0;
   const newShape = {};
@@ -83581,7 +83581,7 @@ function newError(Definition) {
   return new Definition();
 }
 // @__NO_SIDE_EFFECTS__
-function $constructor(name2, initializer3, proto, params) {
+function $constructor(name3, initializer3, proto, params) {
   const zodProto = {};
   function Internals(def) {
     this.def = def;
@@ -83599,10 +83599,10 @@ function $constructor(name2, initializer3, proto, params) {
       } finally {
         _zodDesc.value = void 0;
       }
-    } else if (inst._zod.traits.has(name2)) {
+    } else if (inst._zod.traits.has(name3)) {
       return;
     }
-    inst._zod.traits.add(name2);
+    inst._zod.traits.add(name3);
     initializer3(inst, def);
     if (initialized) {
       const own2 = Object.getPrototypeOf(inst);
@@ -83628,7 +83628,7 @@ function $constructor(name2, initializer3, proto, params) {
   const Parent = params?.Parent ?? Object;
   class Definition extends Parent {
   }
-  Object.defineProperty(Definition, "name", { value: name2 });
+  Object.defineProperty(Definition, "name", { value: name3 });
   function _(def) {
     const inst = params?.Parent ? newError(Definition) : this;
     init(inst, def);
@@ -83649,10 +83649,10 @@ function $constructor(name2, initializer3, proto, params) {
     value: (inst) => {
       if (params?.Parent && inst instanceof params.Parent)
         return true;
-      return inst?._zod?.traits?.has(name2);
+      return inst?._zod?.traits?.has(name3);
     }
   });
-  Object.defineProperty(_, "name", { value: name2 });
+  Object.defineProperty(_, "name", { value: name3 });
   return _;
 }
 var $brand = /* @__PURE__ */ Symbol("zod_brand");
@@ -83662,8 +83662,8 @@ var $ZodAsyncError = class extends Error {
   }
 };
 var $ZodEncodeError = class extends Error {
-  constructor(name2) {
-    super(`Encountered unidirectional transform during encode: ${name2}`);
+  constructor(name3) {
+    super(`Encountered unidirectional transform during encode: ${name3}`);
     this.name = "ZodEncodeError";
   }
 };
@@ -95190,13 +95190,13 @@ ${code2}
   return fn;
 }
 function addConstant(ctx, value) {
-  for (const [name3, v] of ctx.constants) {
+  for (const [name4, v] of ctx.constants) {
     if (v === value)
-      return name3;
+      return name4;
   }
-  const name2 = `c${ctx.constantCounter++}`;
-  ctx.constants.set(name2, value);
-  return name2;
+  const name3 = `c${ctx.constantCounter++}`;
+  ctx.constants.set(name3, value);
+  return name3;
 }
 function addUserConstant(ctx, fn) {
   ctx.definite = false;
@@ -102191,8 +102191,8 @@ function productHandle(url2) {
   const page = parts.length === 2 && parts[0] === "products" || parts.length === 4 && parts[0] === "collections" && parts[2] === "products";
   const last = parts.at(-1);
   if (!page || last === void 0 || IMAGE_FILE.test(last)) return void 0;
-  const name2 = last.toLowerCase();
-  return name2.endsWith(".json") ? name2.slice(0, -5) : name2;
+  const name3 = last.toLowerCase();
+  return name3.endsWith(".json") ? name3.slice(0, -5) : name3;
 }
 function judgeSupplierUrl(raw, base2) {
   const url2 = strictUrl(raw, base2);
@@ -102609,8 +102609,8 @@ var MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 var LEGAL_NAME = /^[A-ZÑ&0-9.,'/\s]{1,254}$/;
 var POSTAL_CODE = /^\d{5}$/;
 var LEGAL_NAME_BYTES = 483;
-function carriesCapitalRegime(name2) {
-  const plain2 = name2.replaceAll(".", "").replaceAll(/[,\s-]+/g, " ").trim();
+function carriesCapitalRegime(name3) {
+  const plain2 = name3.replaceAll(".", "").replaceAll(/[,\s-]+/g, " ").trim();
   return CAPITAL_REGIMES.some((regime) => plain2.endsWith(` ${regime}`));
 }
 function normalizeRfc(raw) {
@@ -102655,7 +102655,7 @@ var FISCAL_DATA_TITLES = {
   INVALID_POSTAL_CODE_REJECT: "The postal code is not valid",
   INVALID_CFDI_USE_REJECT: "The CFDI use is not in the SAT catalog"
 };
-var isLegalName = (name2) => LEGAL_NAME.test(name2) && new TextEncoder().encode(name2).length <= LEGAL_NAME_BYTES && !carriesCapitalRegime(name2);
+var isLegalName = (name3) => LEGAL_NAME.test(name3) && new TextEncoder().encode(name3).length <= LEGAL_NAME_BYTES && !carriesCapitalRegime(name3);
 function fiscalDataVerdict(data) {
   if (diagnoseRfc(data.rfc) !== "OK") return "INVALID_RFC_REJECT";
   if (!isLegalName(data.legalName)) return "INVALID_LEGAL_NAME_REJECT";
@@ -104104,6 +104104,33 @@ var resolveReviewResultSchema = external_exports.discriminatedUnion("status", [
   })
 ]);
 
+// ../../lib/account/locationTypes.ts
+var MAX_LOCATIONS = 100;
+var locationId = external_exports.number().int().positive();
+var locationIdsSchema = external_exports.array(locationId).min(1).max(MAX_LOCATIONS);
+var locationSchema = external_exports.strictObject({
+  id: locationId,
+  /** Short stable name in capitals, e.g. `TIENDA_1`; it is chosen once. */
+  code: external_exports.string(),
+  name: external_exports.string(),
+  /** Whether the online store sells from it. Exactly one store has it. */
+  isWebFulfillment: external_exports.boolean(),
+  isActive: external_exports.boolean()
+});
+var locationListSchema = external_exports.strictObject({
+  items: external_exports.array(locationSchema)
+});
+var name = external_exports.string().trim().min(2).max(120);
+var locationCreateRequestSchema = external_exports.strictObject({
+  code: external_exports.string().regex(/^[A-Z][A-Z0-9_]{1,31}$/),
+  name
+});
+var locationUpdateRequestSchema = external_exports.strictObject({
+  name: name.optional(),
+  isActive: external_exports.boolean().optional(),
+  isWebFulfillment: external_exports.boolean().optional()
+}).refine((body) => Object.values(body).some((value) => value !== void 0));
+
 // ../../lib/account/staffTypes.ts
 var ROLE_ID_PATTERN = /^[a-z][a-z0-9_]{2,30}$/;
 var RESERVED_ROLE_IDS = /* @__PURE__ */ new Set([
@@ -104120,7 +104147,8 @@ var GOVERNANCE_PERMISSIONS = /* @__PURE__ */ new Set([
 ]);
 var ADMIN_ONLY_PERMISSIONS = /* @__PURE__ */ new Set([
   "users:manage",
-  "returns:override_cancelled_card"
+  "returns:override_cancelled_card",
+  "locations:manage"
 ]);
 function withinAuthority(held, named) {
   return named.every(
@@ -104132,12 +104160,16 @@ var permissionId = external_exports.string().regex(/^[a-z]+:[a-z_]+$/);
 var staffCreateRequestSchema = external_exports.strictObject({
   email: external_exports.string().trim().pipe(external_exports.email().max(255)),
   fullName: external_exports.string().trim().min(2).max(150),
-  roles: external_exports.array(roleId).min(1).max(5)
+  roles: external_exports.array(roleId).min(1).max(5),
+  /** The stores the person works in (FC 127). */
+  locationIds: locationIdsSchema.optional()
 });
 var staffUpdateRequestSchema = external_exports.strictObject({
   isActive: external_exports.boolean().optional(),
-  roles: external_exports.array(roleId).min(1).max(5).optional()
-}).refine((body) => body.isActive !== void 0 || body.roles !== void 0);
+  roles: external_exports.array(roleId).min(1).max(5).optional(),
+  /** The stores the person works in; leaving it out keeps them (FC 127). */
+  locationIds: locationIdsSchema.optional()
+}).refine((body) => Object.values(body).some((value) => value !== void 0));
 var roleSchema = external_exports.strictObject({
   id: roleId,
   name: external_exports.string(),
@@ -106260,6 +106292,7 @@ var en_default2 = {
           crm: "Customers (CRM)",
           inventory: "Inventory",
           invoices: "Invoicing",
+          locations: "Stores",
           orders: "Orders",
           pos: "Point of sale",
           pricing: "Pricing & promotions",
@@ -106282,6 +106315,7 @@ var en_default2 = {
           "invoices:read": "View invoice requests and download them",
           "invoices:request": "Request an invoice for a buyer without an account",
           "invoices:upload": "Upload, reject and cancel invoices",
+          "locations:manage": "Create and edit stores and choose the online warehouse",
           "orders:manage": "Prepare, ship and deliver orders",
           "orders:read": "Read orders",
           "pos:sell": "Sell at the counter",
@@ -110478,6 +110512,7 @@ var es_MX_default = {
           crm: "Clientes (CRM)",
           inventory: "Inventario",
           invoices: "Facturaci\xF3n",
+          locations: "Tiendas",
           orders: "Pedidos",
           pos: "Punto de venta",
           pricing: "Precios y promociones",
@@ -110500,6 +110535,7 @@ var es_MX_default = {
           "invoices:read": "Consultar solicitudes de factura y descargarlas",
           "invoices:request": "Pedir factura por quien compr\xF3 sin cuenta",
           "invoices:upload": "Cargar, rechazar y anular facturas",
+          "locations:manage": "Crear y editar tiendas y elegir la bodega en l\xEDnea",
           "orders:manage": "Preparar, enviar y entregar pedidos",
           "orders:read": "Consultar pedidos",
           "pos:sell": "Cobrar en el mostrador",
@@ -116844,6 +116880,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       201: adminUserSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       422: problemSchema,
       ...SIGNED_IN_REFUSALS
@@ -117510,6 +117547,47 @@ var ROUTE_CONTRACTS = [
       ...SIGNED_IN_REFUSALS
     }
   },
+  // FC 127 F0: the stores. Every role of the staff may read its own; the owner and the
+  // administrators edit them.
+  {
+    method: "GET",
+    path: "/v1/admin/locations",
+    summary: "The stores the actor may see: all of them for the owner and the administrators, their own for the rest",
+    permission: "inventory:read",
+    request: {},
+    responses: { 200: locationListSchema, ...SIGNED_IN_REFUSALS }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/locations",
+    summary: "Creates a store, inactive (audited)",
+    permission: "locations:manage",
+    request: { headers: mutationHeaders, body: locationCreateRequestSchema },
+    responses: {
+      201: locationSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "PATCH",
+    path: "/v1/admin/locations/:id",
+    summary: "Renames a store, switches it off or makes it the one the online store sells from (audited)",
+    permission: "locations:manage",
+    request: {
+      params: idParams,
+      headers: mutationHeaders,
+      body: locationUpdateRequestSchema
+    },
+    responses: {
+      200: locationSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
   // FC 029 F2: the catalog backoffice. Every write needs catalog:write and an Idempotency-Key.
   {
     method: "POST",
@@ -117711,7 +117789,8 @@ var PERMISSIONS = [
   "campaigns:write",
   "reviews:moderate",
   "orders:retention",
-  "mail:templates"
+  "mail:templates",
+  "locations:manage"
 ];
 function isPrivileged(roles) {
   return roles.some((role) => role !== "customer");
@@ -117723,10 +117802,10 @@ var KEY_BYTES2 = 32;
 var TOTP_STEP_SECONDS = 30;
 var TOTP_DIGITS = 6;
 var BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function parseAuthKey(name2, base643) {
+function parseAuthKey(name3, base643) {
   const key = Buffer.from(base643, "base64");
   if (key.length !== KEY_BYTES2 || key.toString("base64") !== base643) {
-    throw new Error(`${name2} must be 32 random bytes in base64`);
+    throw new Error(`${name3} must be 32 random bytes in base64`);
   }
   return key;
 }
@@ -118060,11 +118139,11 @@ async function forgetDevice(db, token, userId) {
 var SESSION_COOKIE = "__Host-yekora_session";
 var DEVICE_COOKIE = "__Host-yekora_device";
 var FLAGS = "HttpOnly; Secure; SameSite=Strict";
-var cookie = (name2, value, maxAgeSeconds) => `${name2}=${value}; Path=/; Max-Age=${maxAgeSeconds}; ${FLAGS}`;
+var cookie = (name3, value, maxAgeSeconds) => `${name3}=${value}; Path=/; Max-Age=${maxAgeSeconds}; ${FLAGS}`;
 function readToken(header3, wanted) {
   for (const part2 of (header3 ?? "").split(";")) {
-    const [name2, ...value] = part2.trim().split("=");
-    if (name2 === wanted) {
+    const [name3, ...value] = part2.trim().split("=");
+    if (name3 === wanted) {
       const token = value.join("=");
       return /^[\w-]{43}$/.test(token) ? token : null;
     }
@@ -118384,7 +118463,7 @@ async function listStock(db, query) {
     OK: words.account.inventory.summary.okBadge
   }));
   const like = found?.pattern ?? null;
-  const name2 = query.cursor?.k ?? null;
+  const name3 = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) <= 0 THEN 'OUT' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
@@ -118397,9 +118476,9 @@ async function listStock(db, query) {
       found?.codes ?? [""],
       query.lowStockOnly ? 1 : 0,
       LOW_STOCK_BELOW,
-      name2,
-      name2,
-      name2,
+      name3,
+      name3,
+      name3,
       id,
       query.limit + 1
     ]
@@ -121105,7 +121184,7 @@ function scanAttributeTokens(attrStr) {
     const leadingWs = attrStr.slice(tokenStart, i);
     const nameStart = i;
     while (i < len && !isWhiteSpace(attrStr[i]) && attrStr[i] !== "=") i++;
-    const name2 = attrStr.slice(nameStart, i);
+    const name3 = attrStr.slice(nameStart, i);
     let equalsGroup;
     let j = i;
     while (j < len && isWhiteSpace(attrStr[j])) j++;
@@ -121128,7 +121207,7 @@ function scanAttributeTokens(attrStr) {
     }
     const token = { startIndex: tokenStart };
     token[1] = leadingWs;
-    token[2] = name2;
+    token[2] = name3;
     token[3] = equalsGroup;
     token[4] = quoteChar !== void 0 ? true : void 0;
     token[5] = quoteChar;
@@ -121278,16 +121357,16 @@ var ENTITY_ACTION = Object.freeze({
   THROW: "throw"
 });
 var SPECIAL_CHARS = new Set("!?\\\\/[]$%{}^&*()<>|+");
-function validateEntityName(name2) {
-  if (name2[0] === "#") {
-    throw new Error(`[EntityReplacer] Invalid character '#' in entity name: "${name2}"`);
+function validateEntityName(name3) {
+  if (name3[0] === "#") {
+    throw new Error(`[EntityReplacer] Invalid character '#' in entity name: "${name3}"`);
   }
-  for (const ch of name2) {
+  for (const ch of name3) {
     if (SPECIAL_CHARS.has(ch)) {
-      throw new Error(`[EntityReplacer] Invalid character '${ch}' in entity name: "${name2}"`);
+      throw new Error(`[EntityReplacer] Invalid character '${ch}' in entity name: "${name3}"`);
     }
   }
-  return name2;
+  return name3;
 }
 function mergeEntityMaps(...maps) {
   const out = /* @__PURE__ */ Object.create(null);
@@ -121400,13 +121479,13 @@ var EntityDecoder = class {
    * @param {string} context  — used in error messages ('external' | 'input')
    * @returns {boolean}  true = accept, false = skip
    */
-  _applyRegistrationHook(hook, name2, value, context) {
+  _applyRegistrationHook(hook, name3, value, context) {
     if (!hook) return true;
-    const action = hook(name2, value);
+    const action = hook(name3, value);
     if (action === ENTITY_ACTION.BLOCK) return false;
     if (action === ENTITY_ACTION.THROW) {
       throw new Error(
-        `[EntityDecoder] Registration of ${context} entity "&${name2};" was rejected by hook`
+        `[EntityDecoder] Registration of ${context} entity "&${name3};" was rejected by hook`
       );
     }
     return true;
@@ -121434,9 +121513,9 @@ var EntityDecoder = class {
     }
     const flat = mergeEntityMaps(map3);
     const filtered = /* @__PURE__ */ Object.create(null);
-    for (const [name2, value] of Object.entries(flat)) {
-      if (this._applyRegistrationHook(this._onExternalEntity, name2, value, "external")) {
-        filtered[name2] = value;
+    for (const [name3, value] of Object.entries(flat)) {
+      if (this._applyRegistrationHook(this._onExternalEntity, name3, value, "external")) {
+        filtered[name3] = value;
       }
     }
     this._externalMap = filtered;
@@ -121475,9 +121554,9 @@ var EntityDecoder = class {
     }
     const flat = mergeEntityMaps(map3);
     const filtered = /* @__PURE__ */ Object.create(null);
-    for (const [name2, value] of Object.entries(flat)) {
-      if (this._applyRegistrationHook(this._onInputEntity, name2, value, "input")) {
-        filtered[name2] = value;
+    for (const [name3, value] of Object.entries(flat)) {
+      if (this._applyRegistrationHook(this._onInputEntity, name3, value, "input")) {
+        filtered[name3] = value;
       }
     }
     this._inputMap = filtered;
@@ -121624,10 +121703,10 @@ var EntityDecoder = class {
    * @param {string} name
    * @returns {{ value: string, tier: string }|undefined}
    */
-  _resolveName(name2) {
-    if (name2 in this._inputMap) return { value: this._inputMap[name2], tier: LIMIT_TIER_EXTERNAL };
-    if (name2 in this._externalMap) return { value: this._externalMap[name2], tier: LIMIT_TIER_EXTERNAL };
-    if (name2 in this._baseMap) return { value: this._baseMap[name2], tier: LIMIT_TIER_BASE };
+  _resolveName(name3) {
+    if (name3 in this._inputMap) return { value: this._inputMap[name3], tier: LIMIT_TIER_EXTERNAL };
+    if (name3 in this._externalMap) return { value: this._externalMap[name3], tier: LIMIT_TIER_EXTERNAL };
+    if (name3 in this._baseMap) return { value: this._baseMap[name3], tier: LIMIT_TIER_BASE };
     return void 0;
   }
   /**
@@ -121713,11 +121792,11 @@ var EntityDecoder = class {
 };
 
 // ../../node_modules/fast-xml-parser/src/xmlparser/OptionsBuilder.js
-var defaultOnDangerousProperty = (name2) => {
-  if (DANGEROUS_PROPERTY_NAMES.includes(name2)) {
-    return "__" + name2;
+var defaultOnDangerousProperty = (name3) => {
+  if (DANGEROUS_PROPERTY_NAMES.includes(name3)) {
+    return "__" + name3;
   }
-  return name2;
+  return name3;
 };
 var defaultOptions2 = {
   preserveOrder: false,
@@ -121826,9 +121905,9 @@ var buildOptions = function(options) {
     { value: built.cdataPropName, name: "cdataPropName" },
     { value: built.commentPropName, name: "commentPropName" }
   ];
-  for (const { value, name: name2 } of propertyNameOptions) {
+  for (const { value, name: name3 } of propertyNameOptions) {
     if (value) {
-      validatePropertyName(value, name2);
+      validatePropertyName(value, name3);
     }
   }
   if (built.onDangerousProperty === null) {
@@ -122203,11 +122282,11 @@ function hasSeq(data, seq, i) {
   }
   return true;
 }
-function validateEntityName2(name2, xmlVersion) {
-  if (qName(name2, { xmlVersion }))
-    return name2;
+function validateEntityName2(name3, xmlVersion) {
+  if (qName(name3, { xmlVersion }))
+    return name3;
   else
-    throw new Error(`Invalid entity name ${name2}`);
+    throw new Error(`Invalid entity name ${name3}`);
 }
 
 // ../../node_modules/anynum/digitTable.js
@@ -123119,9 +123198,9 @@ var Matcher = class {
     const keep = options !== null ? options.keep : null;
     if (keep !== null && keep !== void 0 && keep.length > 0 && attrValues) {
       for (let i = 0; i < keep.length; i++) {
-        const name2 = keep[i];
-        if (attrValues[name2] !== void 0) {
-          this._keptAttrs.push({ depth, name: name2, value: attrValues[name2] });
+        const name3 = keep[i];
+        if (attrValues[name3] !== void 0) {
+          this._keptAttrs.push({ depth, name: name3, value: attrValues[name3] });
         }
       }
     }
@@ -124102,9 +124181,9 @@ var NAMED = Object.freeze({
 var ENTITY_RE = /&(?:#[xX]0*([0-9a-fA-F]{1,6});?|#0*([0-9]{1,7});?|([a-zA-Z][a-zA-Z0-9]{1,15});)/g;
 function decodeEntities(input2) {
   if (input2.indexOf("&") === -1) return input2;
-  return input2.replace(ENTITY_RE, (match, hex3, dec, name2) => {
-    if (name2 !== void 0) {
-      return Object.prototype.hasOwnProperty.call(NAMED, name2) ? NAMED[name2] : match;
+  return input2.replace(ENTITY_RE, (match, hex3, dec, name3) => {
+    if (name3 !== void 0) {
+      return Object.prototype.hasOwnProperty.call(NAMED, name3) ? NAMED[name3] : match;
     }
     const cp = hex3 !== void 0 ? parseInt(hex3, 16) : parseInt(dec, 10);
     if (!Number.isFinite(cp) || cp > 1114111) return match;
@@ -124255,7 +124334,7 @@ var OrderedObjParser = class {
           applyLimitsTo: this.options.processEntities.appliesTo
         },
         // onExternalEntity: (name, value) => isUnsafe(value) ? 'block' : 'allow',
-        onInputEntity: (name2, value) => (
+        onInputEntity: (name3, value) => (
           //TODO: VALID_CONTEXTS.HTML should be set only if this.options.htmlEntities
           isUnsafe(value, [html_default, xml_default]) ? ENTITY_ACTION.BLOCK : ENTITY_ACTION.ALLOW
         )
@@ -124791,8 +124870,8 @@ function readStopNodeData(xmlData, tagName2, i) {
           if (nextLt === -1 || nextLt > nextGt) {
             const exp = xmlData.substring(i + 1, nextGt);
             const sep2 = exp.search(/\s/);
-            const name2 = sep2 === -1 ? exp : exp.substring(0, sep2);
-            if (name2 === tagName2 && exp[exp.length - 1] !== "/") openTagCount++;
+            const name3 = sep2 === -1 ? exp : exp.substring(0, sep2);
+            if (name3 === tagName2 && exp[exp.length - 1] !== "/") openTagCount++;
             i = nextGt;
           }
         }
@@ -124825,13 +124904,13 @@ function transformTagName(fn, tagName2, tagExp, options) {
   tagName2 = sanitizeName(tagName2, options);
   return { tagName: tagName2, tagExp };
 }
-function sanitizeName(name2, options) {
-  if (criticalProperties.includes(name2)) {
-    throw new Error(`[SECURITY] Invalid name: "${name2}" is a reserved JavaScript keyword that could cause prototype pollution`);
-  } else if (DANGEROUS_PROPERTY_NAMES.includes(name2)) {
-    return options.onDangerousProperty(name2);
+function sanitizeName(name3, options) {
+  if (criticalProperties.includes(name3)) {
+    throw new Error(`[SECURITY] Invalid name: "${name3}" is a reserved JavaScript keyword that could cause prototype pollution`);
+  } else if (DANGEROUS_PROPERTY_NAMES.includes(name3)) {
+    return options.onDangerousProperty(name3);
   }
-  return name2;
+  return name3;
 }
 
 // ../../node_modules/fast-xml-parser/src/xmlparser/node2json.js
@@ -125052,11 +125131,11 @@ function children(node2, outer) {
     })
   );
 }
-var find = (inside, uri, name2) => children(inside.node, inside.scope).find(
-  (child) => child.uri === uri && child.name === name2
+var find = (inside, uri, name3) => children(inside.node, inside.scope).find(
+  (child) => child.uri === uri && child.name === name3
 );
-var attribute = (element, name2) => {
-  const value = element?.node[`@${name2}`];
+var attribute = (element, name3) => {
+  const value = element?.node[`@${name3}`];
   return typeof value === "string" ? value.trim() : "";
 };
 function stampOf(comprobante) {
@@ -125164,7 +125243,7 @@ async function uploadInvoice(tx, id, files, context) {
     [stamp.uuid]
   );
   if (known !== void 0) return "INVALID_OR_DUPLICATE_UUID_REJECT";
-  const name2 = `${request2.order_number}-factura`;
+  const name3 = `${request2.order_number}-factura`;
   await tx.query(
     "INSERT INTO order_invoices (invoice_request_id, order_id, uuid, rfc_issuer, rfc_receiver, total_cents, stamped_at, xml_filename, xml_data, xml_sha256, pdf_filename, pdf_data, pdf_sha256, uploaded_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
@@ -125175,10 +125254,10 @@ async function uploadInvoice(tx, id, files, context) {
       cfdi.receiverRfc,
       cfdi.totalCents,
       stamp.stampedAt,
-      `${name2}.xml`,
+      `${name3}.xml`,
       xml,
       sha256(xml),
-      `${name2}.pdf`,
+      `${name3}.pdf`,
       pdf,
       sha256(pdf),
       actor.userId
@@ -127561,6 +127640,127 @@ function registerReturnRoutes(app, deps) {
 // src/services/staffUsers.ts
 var import_node_crypto16 = require("node:crypto");
 
+// src/services/locationGates.ts
+function decideLocationAccess(gate) {
+  if (!gate.active) return "LOCATION_NOT_FOUND";
+  return gate.sovereign || gate.member ? "LOCATION_ACCESS_ALLOWED" : "LOCATION_ACCESS_FORBIDDEN";
+}
+
+// src/services/locations.ts
+var viewOf3 = (row5) => ({
+  id: Number(row5.id),
+  code: row5.code,
+  name: row5.name,
+  isWebFulfillment: Number(row5.is_web_fulfillment) === 1,
+  isActive: Number(row5.is_active) === 1
+});
+var isSovereign = (roles) => roles.includes("owner") || roles.includes("admin");
+async function listLocations(db, actor) {
+  const rows = await db.query(
+    "SELECT l.id, l.code, l.name, l.is_web_fulfillment, l.is_active, EXISTS (SELECT 1 FROM user_locations ul WHERE ul.location_id = l.id AND ul.user_id = ?) AS member FROM store_locations l ORDER BY l.id",
+    [actor.userId]
+  );
+  const sovereign = isSovereign(actor.roles);
+  return rows.filter(
+    (row5) => sovereign || decideLocationAccess({
+      active: Number(row5.is_active) === 1,
+      sovereign,
+      member: Number(row5.member) === 1
+    }) === "LOCATION_ACCESS_ALLOWED"
+  ).map(viewOf3);
+}
+async function lockLocations(tx) {
+  const rows = await tx.query(
+    "SELECT id, code, name, is_web_fulfillment, is_active FROM store_locations ORDER BY id FOR UPDATE"
+  );
+  return rows.map(viewOf3);
+}
+async function createLocation(tx, input2, actor) {
+  const stores = await lockLocations(tx);
+  if (stores.some((store) => store.code === input2.code)) {
+    return "LOCATION_CODE_TAKEN";
+  }
+  const inserted = await tx.query(
+    "INSERT INTO store_locations (code, name, is_web_fulfillment, is_active) VALUES (?, ?, 0, 0)",
+    [input2.code, input2.name]
+  );
+  const created = {
+    id: inserted.insertId,
+    code: input2.code,
+    name: input2.name,
+    isWebFulfillment: false,
+    isActive: false
+  };
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "LOCATION_CREATED",
+    entityType: "store_locations",
+    entityId: String(created.id),
+    before: null,
+    after: created,
+    ip: actor.ip
+  });
+  return created;
+}
+function refuseChange(store, change) {
+  if (change.isActive === true && !store.isActive) {
+    return "LOCATION_ACTIVATION_DEFERRED_4B";
+  }
+  const leavesWeb = change.isActive === false || change.isWebFulfillment === false;
+  if (store.isWebFulfillment && leavesWeb) {
+    return "WEB_FULFILLMENT_LOCATION_REQUIRED";
+  }
+  const remainsActive = change.isActive ?? store.isActive;
+  return change.isWebFulfillment === true && !remainsActive ? "WEB_LOCATION_INACTIVE" : null;
+}
+async function updateLocation(tx, id, change, actor) {
+  const before = (await lockLocations(tx)).find((store) => store.id === id);
+  if (before === void 0) return "LOCATION_NOT_FOUND";
+  const refusal2 = refuseChange(before, change);
+  if (refusal2 !== null) return refusal2;
+  const after = {
+    ...before,
+    name: change.name ?? before.name,
+    isActive: change.isActive ?? before.isActive,
+    isWebFulfillment: change.isWebFulfillment ?? before.isWebFulfillment
+  };
+  if (after.isWebFulfillment && !before.isWebFulfillment) {
+    await tx.query(
+      "UPDATE store_locations SET is_web_fulfillment = 0 WHERE is_web_fulfillment = 1"
+    );
+  }
+  await tx.query(
+    "UPDATE store_locations SET name = ?, is_active = ?, is_web_fulfillment = ? WHERE id = ?",
+    [after.name, after.isActive ? 1 : 0, after.isWebFulfillment ? 1 : 0, id]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "LOCATION_UPDATED",
+    entityType: "store_locations",
+    entityId: String(id),
+    before,
+    after,
+    ip: actor.ip
+  });
+  return after;
+}
+async function namesUnknownLocation(tx, ids) {
+  if (ids === void 0) return false;
+  const wanted = [...new Set(ids)];
+  const found = await tx.query(
+    "SELECT id FROM store_locations WHERE id IN (?) AND is_active = 1",
+    [wanted]
+  );
+  return found.length !== wanted.length;
+}
+async function replaceUserLocations(tx, userId, ids) {
+  if (ids === void 0) return;
+  await tx.query("DELETE FROM user_locations WHERE user_id = ?", [userId]);
+  await tx.query("INSERT INTO user_locations (user_id, location_id) VALUES ?", [
+    [...new Set(ids)].map((id) => [userId, id])
+  ]);
+}
+
 // src/services/passwordResets.ts
 var import_node_crypto15 = require("node:crypto");
 var RESET_TTL_MS = 15 * 6e4;
@@ -127734,6 +127934,9 @@ async function createStaff(tx, input2, actor) {
     valid: actor.totpEnabled
   });
   if (verdict !== "MUTATION_PERMITTED_200") return refusalOf8(verdict, asOwner);
+  if (await namesUnknownLocation(tx, input2.locationIds)) {
+    return "LOCATION_NOT_FOUND";
+  }
   const [existing] = await tx.query(
     "SELECT id FROM users WHERE email = ? FOR UPDATE",
     [input2.email]
@@ -127755,6 +127958,7 @@ async function createStaff(tx, input2, actor) {
   await tx.query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?", [
     wanted.map((role) => [id, role])
   ]);
+  await replaceUserLocations(tx, id, input2.locationIds);
   await mailStaffInvite(tx, {
     userId: id,
     roles: wanted,
@@ -127768,10 +127972,25 @@ async function createStaff(tx, input2, actor) {
     entityType: "users",
     entityId: id,
     before: null,
-    after: { roles: wanted, created: !existing },
+    after: {
+      roles: wanted,
+      created: !existing,
+      locationIds: input2.locationIds
+    },
     ip: actor.ip
   });
   return accountOf(tx, id);
+}
+async function refuseTarget(tx, held, actor) {
+  if (held.includes("owner")) return "OWNER_IMMUTABLE";
+  if (!isStaff(held)) return "USER_NOT_FOUND";
+  if (actor.roles.includes("owner")) return null;
+  const own2 = await checkRoles(
+    tx,
+    held.filter((role) => role !== "customer"),
+    actor
+  );
+  return own2.permitted ? null : "ADMIN_CANNOT_ELEVATE_ADMIN";
 }
 async function updateStaff(tx, input2, actor) {
   const asOwner = actor.roles.includes("owner");
@@ -127785,17 +128004,13 @@ async function updateStaff(tx, input2, actor) {
     valid: actor.totpEnabled
   });
   if (verdict !== "MUTATION_PERMITTED_200") return refusalOf8(verdict, asOwner);
-  if (held.includes("owner")) return "OWNER_IMMUTABLE";
-  if (!isStaff(held)) return "USER_NOT_FOUND";
-  if (!asOwner) {
-    const own2 = await checkRoles(
-      tx,
-      held.filter((role) => role !== "customer"),
-      actor
-    );
-    if (!own2.permitted) return "ADMIN_CANNOT_ELEVATE_ADMIN";
+  const outOfReach = await refuseTarget(tx, held, actor);
+  if (outOfReach !== null) return outOfReach;
+  if (await namesUnknownLocation(tx, input2.locationIds)) {
+    return "LOCATION_NOT_FOUND";
   }
   const before = await accountOf(tx, input2.id);
+  await replaceUserLocations(tx, input2.id, input2.locationIds);
   if (input2.isActive !== void 0) {
     await tx.query("UPDATE users SET is_active = ? WHERE id = ?", [
       input2.isActive ? 1 : 0,
@@ -127822,7 +128037,11 @@ async function updateStaff(tx, input2, actor) {
     entityType: "users",
     entityId: input2.id,
     before: { isActive: before.isActive, roles: before.roles },
-    after: { isActive: after.isActive, roles: after.roles },
+    after: {
+      isActive: after.isActive,
+      roles: after.roles,
+      locationIds: input2.locationIds
+    },
     ip: actor.ip
   });
   return after;
@@ -127899,6 +128118,7 @@ var REFUSALS6 = {
   ],
   USER_NOT_FOUND: [404, "Not found"],
   ROLE_NOT_FOUND: [422, "Unknown or retired role"],
+  LOCATION_NOT_FOUND: [404, "Unknown or inactive store"],
   STAFF_ALREADY_EXISTS: [409, "Already part of the staff"],
   STAFF_NOT_ELIGIBLE: [409, "That account is not part of the staff"],
   STAFF_INACTIVE: [409, "Switch the account on before inviting it again"],
@@ -127953,6 +128173,7 @@ function registerStaffUserRoutes(app, deps) {
             email: canonicalEmail(body.data.email),
             fullName: body.data.fullName,
             roles: body.data.roles,
+            locationIds: body.data.locationIds,
             totpKey,
             now: deps.now()
           },
@@ -128015,6 +128236,80 @@ function registerStaffUserRoutes(app, deps) {
     );
     request2.outboxQueued = reply.statusCode === 200;
     return sent;
+  });
+}
+
+// src/routes/adminLocations.ts
+var REFUSALS7 = {
+  LOCATION_NOT_FOUND: [404, "Not found"],
+  LOCATION_CODE_TAKEN: [409, "Another store has that code"],
+  LOCATION_ACTIVATION_DEFERRED_4B: [
+    409,
+    "A store cannot be switched on until the panel can choose one"
+  ],
+  WEB_LOCATION_INACTIVE: [409, "The online store needs an active store"],
+  WEB_FULFILLMENT_LOCATION_REQUIRED: [
+    409,
+    "The online store always sells from one store"
+  ]
+};
+function answerOf3(outcome, created) {
+  if (typeof outcome !== "string") {
+    return { status: created ? 201 : 200, body: outcome };
+  }
+  const [status2, title] = REFUSALS7[outcome];
+  return { status: status2, body: problem(status2, title, outcome) };
+}
+function registerAdminLocationRoutes(app, deps) {
+  app.get(
+    "/v1/admin/locations",
+    async (request2) => locationListSchema.parse({
+      items: await listLocations(deps.db, request2.user)
+    })
+  );
+  app.post("/v1/admin/locations", async (request2, reply) => {
+    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+    if (key.code !== "IDEMP_KEY_ACCEPTED") {
+      return refuse(reply, 400, "Idempotency-Key required", key.code);
+    }
+    const body = locationCreateRequestSchema.safeParse(request2.body);
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
+    }
+    return runOnce(
+      deps,
+      request2,
+      reply,
+      key.key,
+      async (tx, userId) => answerOf3(
+        await createLocation(tx, body.data, { userId, ip: request2.ip }),
+        true
+      )
+    );
+  });
+  app.patch("/v1/admin/locations/:id", async (request2, reply) => {
+    const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+    if (key.code !== "IDEMP_KEY_ACCEPTED") {
+      return refuse(reply, 400, "Idempotency-Key required", key.code);
+    }
+    const params = idParams.safeParse(request2.params);
+    const body = locationUpdateRequestSchema.safeParse(request2.body);
+    if (!params.success || !body.success) {
+      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
+    }
+    return runOnce(
+      deps,
+      request2,
+      reply,
+      key.key,
+      async (tx, userId) => answerOf3(
+        await updateLocation(tx, params.data.id, body.data, {
+          userId,
+          ip: request2.ip
+        }),
+        false
+      )
+    );
   });
 }
 
@@ -128203,7 +128498,7 @@ async function updateShippingWeightRules(tx, body, actor) {
 }
 
 // src/routes/adminShipping.ts
-var REFUSALS7 = {
+var REFUSALS8 = {
   SHIPPING_STRATEGY_UNAVAILABLE: [409, "The strategy has no active rates"],
   SHIPPING_STRATEGY_UNSUPPORTED: [
     409,
@@ -128222,9 +128517,9 @@ var REFUSALS7 = {
     "Each bracket starts where the one before ends"
   ]
 };
-function answerOf3(outcome) {
+function answerOf4(outcome) {
   if (typeof outcome !== "string") return { status: 200, body: outcome };
-  const [status2, title] = REFUSALS7[outcome];
+  const [status2, title] = REFUSALS8[outcome];
   return { status: status2, body: problem(status2, title, outcome) };
 }
 function registerAdminShippingRoutes(app, deps) {
@@ -128247,7 +128542,7 @@ function registerAdminShippingRoutes(app, deps) {
         request2,
         reply,
         key.key,
-        async (tx, userId) => answerOf3(await update(tx, body.data, { userId, ip: request2.ip }))
+        async (tx, userId) => answerOf4(await update(tx, body.data, { userId, ip: request2.ip }))
       );
     });
   }
@@ -128269,7 +128564,7 @@ function registerAdminShippingRoutes(app, deps) {
 }
 
 // src/routes/adminInventory.ts
-var REFUSALS8 = {
+var REFUSALS9 = {
   INV_PRODUCT_NOT_FOUND: [404, "Not found"],
   INV_STOCK_NEGATIVE_REJECT: [409, "Stock cannot go below zero"],
   INV_STOCK_BELOW_RESERVED: [409, "Stock below reserved units"],
@@ -128338,7 +128633,7 @@ function registerAdminInventoryRoutes(app, deps) {
         ip: request2.ip
       });
       if (typeof outcome !== "string") return { status: 201, body: outcome };
-      const [status2, title] = REFUSALS8[outcome];
+      const [status2, title] = REFUSALS9[outcome];
       return { status: status2, body: problem(status2, title, outcome) };
     });
   });
@@ -128638,7 +128933,7 @@ async function listTags(db, query) {
     "0": words.account.crm.tags.inactive
   }));
   const like = found?.pattern ?? null;
-  const name2 = query.cursor?.k ?? null;
+  const name3 = query.cursor?.k ?? null;
   const id = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name LIKE ? ESCAPE '\\' OR CONVERT(slug USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?`,
@@ -128649,9 +128944,9 @@ async function listTags(db, query) {
       like,
       like,
       found?.codes ?? [""],
-      name2,
-      name2,
-      name2,
+      name3,
+      name3,
+      name3,
       id,
       query.limit + 1
     ]
@@ -129074,8 +129369,8 @@ async function lookup(work) {
     clearTimeout(timer);
   }
 }
-async function texts(dns3, name2) {
-  const answer = await lookup(dns3.resolveTxt(name2));
+async function texts(dns3, name3) {
+  const answer = await lookup(dns3.resolveTxt(name3));
   return "found" in answer ? { found: answer.found.map((chunks) => chunks.join("")) } : answer;
 }
 async function spfOf(dns3, domain2) {
@@ -129083,11 +129378,11 @@ async function spfOf(dns3, domain2) {
   if (!("found" in answer)) return answer.status;
   return answer.found.some((record2) => /^v=spf1(\s|$)/i.test(record2)) ? "ok" : "missing";
 }
-async function selectorOf(dns3, name2) {
-  const alias = await lookup(dns3.resolveCname(name2));
+async function selectorOf(dns3, name3) {
+  const alias = await lookup(dns3.resolveCname(name3));
   if ("found" in alias) return alias.found.length > 0 ? "ok" : "missing";
   if (alias.status === "error") return "error";
-  const answer = await texts(dns3, name2);
+  const answer = await texts(dns3, name3);
   if (!("found" in answer)) return answer.status;
   return answer.found.some((record2) => /(^|;)\s*p=[A-Za-z0-9+/]/.test(record2)) ? "ok" : "missing";
 }
@@ -129132,13 +129427,13 @@ function senderDomain(from) {
 function systemDns() {
   const resolver = new import_promises.Resolver({ timeout: LOOKUP_TIMEOUT_MS, tries: 1 });
   return {
-    resolveTxt: (name2) => resolver.resolveTxt(name2),
-    resolveCname: (name2) => resolver.resolveCname(name2)
+    resolveTxt: (name3) => resolver.resolveTxt(name3),
+    resolveCname: (name3) => resolver.resolveCname(name3)
   };
 }
 
 // src/routes/adminCampaigns.ts
-var REFUSALS9 = {
+var REFUSALS10 = {
   MAIL_UNAVAILABLE: [503, "Mail unavailable"],
   CAMPAIGN_NOT_FOUND: [404, "Not found"],
   CRM_TAG_NOT_FOUND: [404, "Not found"],
@@ -129181,7 +129476,7 @@ function registerAdminCampaignRoutes(app, deps) {
           if (queuesMail) request2.outboxQueued = true;
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS9[outcome];
+        const [status2, title] = REFUSALS10[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -129251,7 +129546,7 @@ function registerAdminCampaignRoutes(app, deps) {
 }
 
 // src/routes/adminCrm.ts
-var REFUSALS10 = {
+var REFUSALS11 = {
   CUSTOMER_NOT_FOUND: [404, "Not found"],
   CRM_TAG_NOT_FOUND: [404, "Not found"],
   CUSTOMER_TAG_LINK_NOT_FOUND: [404, "Not found"],
@@ -129300,7 +129595,7 @@ function registerAdminCrmRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS10[outcome];
+        const [status2, title] = REFUSALS11[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -129418,7 +129713,7 @@ function registerAdminCrmRoutes(app, deps) {
 }
 
 // src/routes/adminPricing.ts
-var REFUSALS11 = {
+var REFUSALS12 = {
   PRODUCT_NOT_FOUND: [404, "Not found"],
   PROMOTION_NOT_FOUND: [404, "Not found"],
   COUPON_NOT_FOUND: [404, "Not found"],
@@ -129469,7 +129764,7 @@ function registerAdminPricingRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS11[outcome];
+        const [status2, title] = REFUSALS12[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -130220,7 +130515,7 @@ function productSearchOf(q, lang) {
   };
 }
 async function listAdminProducts(db, paging3, search = {}) {
-  const name2 = paging3.cursor?.k ?? null;
+  const name3 = paging3.cursor?.k ?? null;
   const id = paging3.cursor?.i ?? null;
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
@@ -130235,9 +130530,9 @@ async function listAdminProducts(db, paging3, search = {}) {
       found?.disciplines ?? [""],
       found?.disciplines ?? [""],
       found?.states ?? [""],
-      name2,
-      name2,
-      name2,
+      name3,
+      name3,
+      name3,
       id,
       paging3.limit + 1
     ]
@@ -130739,7 +131034,7 @@ function isRepository(value) {
 function normalizePrivateKey(value) {
   const text4 = value.replaceAll(String.raw`\n`, "\n").trim();
   const label2 = PEM_LABELS.find(
-    (name2) => text4.startsWith(`-----BEGIN ${name2}-----`) && text4.endsWith(`-----END ${name2}-----`)
+    (name3) => text4.startsWith(`-----BEGIN ${name3}-----`) && text4.endsWith(`-----END ${name3}-----`)
   );
   if (label2 === void 0) {
     throw new Error("GITHUB_APP_PRIVATE_KEY is not a PEM private key");
@@ -131756,7 +132051,7 @@ function maintenanceGuard(watch, now) {
 }
 
 // src/routes/maintenance.ts
-var REFUSALS12 = {
+var REFUSALS13 = {
   MAINT_TOTP_FAILED: [403, "The second factor failed"],
   MAINT_WINDOW_INVALID: [400, "The maintenance window is not valid"]
 };
@@ -131819,7 +132114,7 @@ function registerMaintenanceRoutes(app, deps) {
             after: { reason: refusal2 },
             ip: request2.ip
           });
-          const [status2, title] = REFUSALS12[refusal2];
+          const [status2, title] = REFUSALS13[refusal2];
           return { status: status2, body: problem(status2, title, refusal2) };
         }
         await work(tx, parsed.data, actor, now);
@@ -131971,7 +132266,7 @@ async function registerCampaignsPublicRoutes(app, deps) {
 }
 
 // src/routes/engagement.ts
-var REFUSALS13 = {
+var REFUSALS14 = {
   PRODUCT_NOT_FOUND: [404, "Product not found"],
   ENGAGEMENT_PRODUCT_INELIGIBLE: [409, "This product cannot be saved that way"],
   ENGAGEMENT_CAP_REACHED: [409, "The list is full"]
@@ -132017,7 +132312,7 @@ function registerEngagementRoutes(app, deps) {
       return runOnce(deps, request2, reply, key, async (tx, userId) => {
         const verdict = await resource.add(tx, userId, params.data.slug);
         if (verdict !== "ENGAGEMENT_WRITE_ALLOWED") {
-          const [status2, title] = REFUSALS13[verdict];
+          const [status2, title] = REFUSALS14[verdict];
           return { status: status2, body: problem(status2, title, verdict) };
         }
         return {
@@ -132694,7 +132989,7 @@ function resolveTokens(text4, values) {
     ...values,
     support: SUPPORT_EMAIL2
   };
-  return text4.replaceAll(TOKEN, (token, name2) => all[name2] ?? token);
+  return text4.replaceAll(TOKEN, (token, name3) => all[name3] ?? token);
 }
 function wordsOf(kind, locale, values, override) {
   const template = { ...DEFAULT_WORDS[kind][locale], ...override };
@@ -132747,12 +133042,12 @@ function tokensFit(kind, words) {
   const texts2 = [words.subject, words.heading, ...words.paragraphs];
   const used = /* @__PURE__ */ new Set();
   for (const text4 of texts2) {
-    for (const [, name2] of text4.matchAll(TOKEN)) used.add(name2);
+    for (const [, name3] of text4.matchAll(TOKEN)) used.add(name3);
     if (/[{}]/.test(text4.replaceAll(TOKEN, ""))) return false;
   }
   return [...used].every(
-    (name2) => rule.allowedTokens.includes(name2)
-  ) && rule.requiredTokens.every((name2) => used.has(name2));
+    (name3) => rule.allowedTokens.includes(name3)
+  ) && rule.requiredTokens.every((name3) => used.has(name3));
 }
 function judgeDraft(kind, locale, draft) {
   if (!isEditableKind(kind)) return { code: "TEMPLATE_LOCKED" };
@@ -133296,7 +133591,7 @@ async function renderOrder(db, keys, event, overrides) {
     order2.order_locale
   );
   const number4 = order2.order_number;
-  const name2 = decryptPii(
+  const name3 = decryptPii(
     keys.piiKey,
     number4,
     "customer_name",
@@ -133327,7 +133622,7 @@ async function renderOrder(db, keys, event, overrides) {
     event.type,
     locale,
     {
-      name: name2,
+      name: name3,
       order: number4,
       amount: event.type === "RETURN_REFUNDED" ? money2(event.refundMxnCents, locale) : void 0,
       carrier: order2.carrier ?? void 0,
@@ -133447,24 +133742,24 @@ var CANCELLATION_BLOCKED = {
   }
 };
 var CANCELLATION_COPY = {
-  "es-MX": (name2, event) => ({
+  "es-MX": (name3, event) => ({
     subject: "Tu cuenta de Y\u0112KORA se cancel\xF3",
     content: {
       heading: "Cuenta cancelada",
       paragraphs: [
-        `Hola, ${name2}: cancelamos tu cuenta como lo pediste.`,
+        `Hola, ${name3}: cancelamos tu cuenta como lo pediste.`,
         "Borramos tus datos de acceso, tus domicilios, tus preferencias y tus datos fiscales guardados.",
         CANCELLATION_BLOCKED["es-MX"](event)
       ],
       notice: `Si no fuiste t\xFA, escr\xEDbenos de inmediato a ${SUPPORT_EMAIL2}.`
     }
   }),
-  en: (name2, event) => ({
+  en: (name3, event) => ({
     subject: "Your Y\u0112KORA account was cancelled",
     content: {
       heading: "Account cancelled",
       paragraphs: [
-        `Hello, ${name2}: we cancelled your account as you asked.`,
+        `Hello, ${name3}: we cancelled your account as you asked.`,
         "We deleted your sign-in data, your addresses, your preferences and your saved tax data.",
         CANCELLATION_BLOCKED.en(event)
       ],
@@ -133473,11 +133768,11 @@ var CANCELLATION_COPY = {
   })
 };
 function renderCancellation(keys, event) {
-  const { email: email3, name: name2 } = JSON.parse(
+  const { email: email3, name: name3 } = JSON.parse(
     decryptTotpSecret(keys.totpKey, event.userId, event.contact).toString()
   );
   const locale = pickMailLocale(event.locale);
-  const copy = CANCELLATION_COPY[locale](name2, event);
+  const copy = CANCELLATION_COPY[locale](name3, event);
   const { subject, content } = copy;
   const { html, text: text4 } = renderEmail({ ...content, locale }, keys.siteUrl);
   assertMultipart(html, text4);
@@ -133497,11 +133792,11 @@ async function renderStockAlert(db, keys, event, now, overrides) {
   ]);
   if (!product2) throw new Error("STOCK_ALERT_PRODUCT_GONE");
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
-  const name2 = locale === "en" ? product2.name_en ?? product2.name_es : product2.name_es;
+  const name3 = locale === "en" ? product2.name_en ?? product2.name_es : product2.name_es;
   const copy = editableCopy(
     "STOCK_BACK_IN_STOCK",
     locale,
-    { product: name2 },
+    { product: name3 },
     { button: productButton(locale, keys.siteUrl, product2.slug) },
     overrides?.[locale]
   );
@@ -134045,7 +134340,7 @@ async function testSendMailTemplate(tx, eventType, locale, userId) {
 }
 
 // src/routes/adminMailTemplates.ts
-var REFUSALS14 = {
+var REFUSALS15 = {
   TEMPLATE_NOT_FOUND: { status: 404, title: "Unknown kind of mail" },
   TEMPLATE_LOCKED: { status: 403, title: "This mail cannot be rewritten" },
   TEMPLATE_CONTENT_INVALID: {
@@ -134072,10 +134367,10 @@ function keyOf5(request2, reply) {
   return null;
 }
 function refusalOf9(code2) {
-  const { status: status2, title } = REFUSALS14[code2];
+  const { status: status2, title } = REFUSALS15[code2];
   return { status: status2, body: problem(status2, title, code2) };
 }
-function answerOf4(outcome) {
+function answerOf5(outcome) {
   if (typeof outcome === "string") return refusalOf9(outcome);
   return {
     status: 200,
@@ -134099,7 +134394,7 @@ function registerMailTemplateRoutes(app, deps) {
         request2.body
       );
       if (typeof preview === "string") {
-        const { status: status2, title } = REFUSALS14[preview];
+        const { status: status2, title } = REFUSALS15[preview];
         return refuse(reply, status2, title, preview);
       }
       return mailTemplatePreviewSchema.parse(preview);
@@ -134116,7 +134411,7 @@ function registerMailTemplateRoutes(app, deps) {
         request2,
         reply,
         key,
-        async (tx, userId) => answerOf4(
+        async (tx, userId) => answerOf5(
           await saveMailTemplate(tx, eventType, locale, request2.body, {
             userId,
             ip: request2.ip
@@ -134136,7 +134431,7 @@ function registerMailTemplateRoutes(app, deps) {
         request2,
         reply,
         key,
-        async (tx, userId) => answerOf4(
+        async (tx, userId) => answerOf5(
           await resetMailTemplate(tx, eventType, locale, {
             userId,
             ip: request2.ip
@@ -134170,7 +134465,7 @@ function registerMailTemplateRoutes(app, deps) {
 }
 
 // src/routes/reviews.ts
-var REFUSALS15 = {
+var REFUSALS16 = {
   REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
   REVIEW_ORDER_NOT_DELIVERED: [409, "The order has not been delivered"],
   REVIEW_LINE_REFUNDED: [409, "The line was refunded"],
@@ -134191,7 +134486,7 @@ var WRITE_LIMIT = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
 };
 var refusal = (code2) => {
-  const [status2, title] = REFUSALS15[code2];
+  const [status2, title] = REFUSALS16[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
 function keyOf6(request2, reply) {
@@ -134740,8 +135035,8 @@ async function verifyMercadoPagoLiveAccount(accessToken, fetchImpl = fetch) {
 var TAKEN = /* @__PURE__ */ new Set(["approved", "authorized"]);
 var WAITING = /* @__PURE__ */ new Set(["pending", "in_process"]);
 var CLOSED = /* @__PURE__ */ new Set(["rejected", "cancelled", "expired"]);
-function header(headers, name2) {
-  const value = headers[name2];
+function header(headers, name3) {
+  const value = headers[name3];
   return (Array.isArray(value) ? value[0] : value) ?? "";
 }
 function createMercadoPagoAdapter(secrets, fetchImpl = fetch) {
@@ -135404,18 +135699,18 @@ var Cookies = class {
         return;
       }
       const valueParts = cookiePart.split("=");
-      const name2 = valueParts.shift().trim();
+      const name3 = valueParts.shift().trim();
       let value = valueParts.join("=").trim();
       let domain2;
       if (!hasNameValue) {
         hasNameValue = true;
-        if (name2) {
-          cookie2.name = name2;
+        if (name3) {
+          cookie2.name = name3;
           cookie2.value = value;
         }
         return;
       }
-      switch (name2.toLowerCase()) {
+      switch (name3.toLowerCase()) {
         case "expires": {
           const expires = parseCookieDate(value);
           if (expires && !hasMaxAge) {
@@ -135566,7 +135861,7 @@ var Cookies = class {
 var cookies_default = Cookies;
 
 // ../../node_modules/nodemailer/dist/esm/package-info.js
-var name = "nodemailer";
+var name2 = "nodemailer";
 var version2 = "10.6.7";
 var homepage = "https://nodemailer.com/";
 
@@ -136204,7 +136499,7 @@ var _logFunc = (logger, level, defaults, data, message, ...args) => {
   delete entry.level;
   let logLevel = level;
   if (typeof logger[logLevel] !== "function") {
-    logLevel = ["info", "debug", "log", "trace", "warn", "error"].find((name2) => typeof logger[name2] === "function");
+    logLevel = ["info", "debug", "log", "trace", "warn", "error"].find((name3) => typeof logger[name3] === "function");
   }
   if (logLevel) {
     logger[logLevel](entry, message, ...args);
@@ -139192,8 +139487,8 @@ function _findCommentEnd(str, start2) {
   }
   return -1;
 }
-function _isParamName(name2) {
-  return !!name2 && !isProtoKey(name2);
+function _isParamName(name3) {
+  return !!name3 && !isProtoKey(name3);
 }
 function parseHeaderValue(str, options) {
   const response2 = {
@@ -139201,10 +139496,10 @@ function parseHeaderValue(str, options) {
     params: {}
   };
   let stripComments = !!options?.stripComments;
-  const setParam = (name2, value2) => {
-    name2 = name2.toLowerCase();
-    if (_isParamName(name2) && !Object.prototype.hasOwnProperty.call(response2.params, name2)) {
-      response2.params[name2] = value2;
+  const setParam = (name3, value2) => {
+    name3 = name3.toLowerCase();
+    if (_isParamName(name3) && !Object.prototype.hasOwnProperty.call(response2.params, name3)) {
+      response2.params[name3] = value2;
     }
   };
   let key = false;
@@ -141685,15 +141980,15 @@ var MimeNode = class _MimeNode {
    * @returns Mime word encoded string if needed
    * @internal
    */
-  _encodeAddressName(name2) {
-    if (!/^[\w ]*$/.test(name2)) {
-      if (/^[\x20-\x7e]*$/.test(name2)) {
-        return quoteString(name2);
+  _encodeAddressName(name3) {
+    if (!/^[\w ]*$/.test(name3)) {
+      if (/^[\x20-\x7e]*$/.test(name3)) {
+        return quoteString(name3);
       } else {
-        return encodeWord(name2, this._getTextEncoding(name2), 52);
+        return encodeWord(name3, this._getTextEncoding(name3), 52);
       }
     }
-    return name2;
+    return name3;
   }
   /**
    * Encodes an unstructured header value. Such a value can only carry VCHAR and WSP, so a
@@ -143511,7 +143806,7 @@ var Mail = class extends import_node_events.EventEmitter {
     return promise2;
   }
   getVersionString() {
-    return import_node_util2.default.format("%s (%s; +%s; %s/%s)", name, version2, homepage, this.transporter.name, this.transporter.version);
+    return import_node_util2.default.format("%s (%s; +%s; %s/%s)", name2, version2, homepage, this.transporter.name, this.transporter.version);
   }
   /** @internal */
   _processPlugins(step, mail, callback) {
@@ -148392,7 +148687,7 @@ function createTestAccount(apiUrl, callback) {
   let chunklen = 0;
   const requestHeaders = {};
   const requestBody = {
-    requestor: name,
+    requestor: name2,
     version: version2
   };
   const apiKey = etherealApiKey();
@@ -149121,8 +149416,8 @@ function sessionForm(request2, expiresAt) {
   }
   return form;
 }
-function header2(headers, name2) {
-  const value = headers[name2];
+function header2(headers, name3) {
+  const value = headers[name3];
   return Array.isArray(value) ? value[0] : value;
 }
 function sameHex2(expected, given) {
@@ -149166,8 +149461,8 @@ async function stripeCall(secrets, fetchImpl, path3, init) {
   return answer.json();
 }
 function noAnswer(error63) {
-  const name2 = error63 instanceof Error ? error63.name : "";
-  const timedOut = name2 === "TimeoutError" || name2 === "AbortError";
+  const name3 = error63 instanceof Error ? error63.name : "";
+  const timedOut = name3 === "TimeoutError" || name3 === "AbortError";
   return {
     httpStatus: null,
     type: NO_ANSWER_TYPE,
@@ -149679,6 +149974,7 @@ async function buildApp(deps) {
     fiscalRfc: deps.config.fiscalRfc
   });
   registerAdminShippingRoutes(app, { db: deps.db, now });
+  registerAdminLocationRoutes(app, { db: deps.db, now });
   registerAdminInventoryRoutes(app, { db: deps.db, now });
   registerAdminPricingRoutes(app, { db: deps.db, now });
   registerAdminCrmRoutes(app, {
@@ -149778,14 +150074,14 @@ function strongToken(value) {
   const token = value?.trim() ?? "";
   return token.length >= 32 ? token : null;
 }
-function pair(name2, a, b) {
+function pair(name3, a, b) {
   if (!a && !b) return null;
-  if (!a || !b) throw new Error(`${name2} needs both of its secrets or none`);
+  if (!a || !b) throw new Error(`${name3} needs both of its secrets or none`);
   return [a, b];
 }
-function checkMode(name2, key, prefixes) {
+function checkMode(name3, key, prefixes) {
   if (!prefixes.some((prefix) => key.startsWith(prefix))) {
-    throw new Error(`${name2} does not match PAYMENTS_MODE`);
+    throw new Error(`${name3} does not match PAYMENTS_MODE`);
   }
 }
 function loadPayments(parsed) {
@@ -150232,7 +150528,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c1651eb05d4f82cf52586ade76353f0cfced7c6b" : void 0;
+var sha = true ? "df535be12782aaddc49eabe0f03ca0594095ee5a" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
