@@ -68,6 +68,7 @@ const CATALOG = [
   'orders:read',
   'roles:manage',
   'returns:override_cancelled_card',
+  'locations:manage',
   'users:manage',
   'ghost:power',
 ];
@@ -392,6 +393,9 @@ describe('the matrix tab', () => {
     const cash = 'returns:override_cancelled_card';
     expect(cell(cash, 'Vendedor').disabled).toBe(true);
     expect(cell(cash, 'Administrador').disabled).toBe(false);
+    // FC 127: and so are the stores.
+    expect(cell('locations:manage', 'Vendedor').disabled).toBe(true);
+    expect(cell('locations:manage', 'Administrador').disabled).toBe(false);
     expect(cell('orders:manage', 'Vendedor').disabled).toBe(false);
     expect(cell('orders:manage', 'Vendedor').checked).toBe(true);
     expect(cell('orders:manage', 'Administrador').checked).toBe(false);

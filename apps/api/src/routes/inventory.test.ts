@@ -174,6 +174,9 @@ const INVENTORY = [
   '│   ├── /config (PUT)',
   '│   ├── /rules (PUT)',
   '│   └── /weight-rules (PUT)',
+  // FC 127: the stores (inventory:read to look, locations:manage to change).
+  '├── /v1/admin/locations (GET, HEAD, POST)',
+  '│   └── /:id (PATCH)',
   // FC 087: the CRM (crm:read to look, crm:write to change); erasing a note or a tag is a 405,
   // and taking a tag off a customer is a POST (804_AN).
   '├── /v1/admin/crm/customers (GET, HEAD)',
@@ -420,6 +423,7 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/inventory/summary (GET, HEAD)',
       '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/shipping (GET, HEAD)',
+      '├── /v1/admin/locations (GET, HEAD, POST)',
       // FC 087: the CRM.
       '├── /v1/admin/crm/customers (GET, HEAD)',
       '├── /v1/admin/crm/tags (GET, HEAD, POST)',

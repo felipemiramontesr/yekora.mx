@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { locationIdsSchema } from './locationTypes';
 
 /** A role slug: it names a row of `roles`, never a free text (FC 072 T1.2, letter V). */
 const ROLE_ID_PATTERN = /^[a-z][a-z0-9_]{2,30}$/;
@@ -33,12 +34,13 @@ export const GOVERNANCE_PERMISSIONS: ReadonlySet<string> = new Set([
 
 /**
  * The permissions only the administrator role may hold besides the owner (FC 072 T2.7): managing
- * the accounts and, since FC 126, authorizing cash for a cancelled card. The matrix of the console
- * locks them in every other role and the API refuses them.
+ * the accounts, authorizing cash for a cancelled card (FC 126) and managing the stores (FC 127).
+ * The matrix of the console locks them in every other role and the API refuses them.
  */
 export const ADMIN_ONLY_PERMISSIONS: ReadonlySet<string> = new Set([
   'users:manage',
   'returns:override_cancelled_card',
+  'locations:manage',
 ]);
 
 /**
@@ -70,15 +72,19 @@ export const staffCreateRequestSchema = z.strictObject({
   email: z.string().trim().pipe(z.email().max(255)),
   fullName: z.string().trim().min(2).max(150),
   roles: z.array(roleId).min(1).max(5),
+  /** The stores the person works in (FC 127). */
+  locationIds: locationIdsSchema.optional(),
 });
 
-/** Body of `PATCH /v1/admin/users/:id`: switch the account on or off, or replace its roles. */
+/** Body of `PATCH /v1/admin/users/:id`: switch the account on or off, or replace its roles or stores. */
 export const staffUpdateRequestSchema = z
   .strictObject({
     isActive: z.boolean().optional(),
     roles: z.array(roleId).min(1).max(5).optional(),
+    /** The stores the person works in; leaving it out keeps them (FC 127). */
+    locationIds: locationIdsSchema.optional(),
   })
-  .refine((body) => body.isActive !== undefined || body.roles !== undefined);
+  .refine((body) => Object.values(body).some((value) => value !== undefined));
 
 /** One role with its permissions, as the panel shows it. */
 export const roleSchema = z.strictObject({

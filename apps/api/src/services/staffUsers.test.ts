@@ -122,6 +122,12 @@ function fakeDb(over: Partial<Scenario> = {}) {
     if (sql.startsWith('SELECT id FROM users WHERE email')) {
       return (s.existing === null ? [] : [{ id: s.existing }]) as Row[];
     }
+    if (sql.startsWith('SELECT id FROM store_locations')) {
+      // Store 4 is the only active one.
+      return (params[0] as number[])
+        .filter((id) => id === 4)
+        .map((id) => ({ id })) as Row[];
+    }
     if (sql.startsWith('SELECT role_id FROM user_roles')) {
       return s.held.map((role_id) => ({ role_id })) as Row[];
     }
@@ -567,5 +573,70 @@ describe('resendStaffInvite (FC 100 O1, T1.4, T2.1)', () => {
     await expect(resend({ ...OWNER, totpEnabled: false }).result).resolves.toBe(
       'VALIDATION_OR_2FA_FAILED'
     );
+  });
+});
+
+describe('the stores of a person of the staff (FC 127 F0)', () => {
+  const create = (locationIds?: number[]) => {
+    const harness = fakeDb();
+    return {
+      harness,
+      result: createStaff(
+        harness.db,
+        {
+          email: 'ana@example.test',
+          fullName: 'Ana',
+          roles: ['staff_orders'],
+          locationIds,
+          totpKey: KEY,
+          now: NOW,
+        },
+        OWNER
+      ),
+    };
+  };
+  const update = (locationIds: number[]) => {
+    const harness = fakeDb({ held: ['customer', 'staff_orders'] });
+    return {
+      harness,
+      result: updateStaff(harness.db, { id: 'u-1', locationIds }, ADMIN),
+    };
+  };
+
+  it('gives them to a new person and says so in the audit', async () => {
+    const { harness, result } = create([4]);
+    await expect(result).resolves.toMatchObject({ id: 'u-1' });
+    expect(harness.wrote('INSERT INTO user_locations')[0].params).toEqual([
+      [[expect.any(String), 4]],
+    ]);
+    expect(
+      String(harness.wrote('INSERT INTO audit_log')[0].params[5])
+    ).toContain('"locationIds":[4]');
+  });
+
+  it('touches no table of the stores when the request names none, so it works before migration 039 (O1)', async () => {
+    const { harness, result } = create();
+    await expect(result).resolves.toMatchObject({ id: 'u-1' });
+    expect(harness.log.filter((entry) => /locations/.test(entry.sql))).toEqual(
+      []
+    );
+  });
+
+  it('refuses an unknown or inactive store before writing anything', async () => {
+    const created = create([4, 5]);
+    await expect(created.result).resolves.toBe('LOCATION_NOT_FOUND');
+    expect(created.harness.wrote('INSERT')).toEqual([]);
+    const updated = update([5]);
+    await expect(updated.result).resolves.toBe('LOCATION_NOT_FOUND');
+    expect(updated.harness.wrote('DELETE')).toEqual([]);
+  });
+
+  it('replaces the stores of someone already in the staff without ending its sessions', async () => {
+    const { harness, result } = update([4]);
+    await expect(result).resolves.toMatchObject({ id: 'u-1' });
+    expect(harness.wrote('DELETE FROM user_locations')[0].params).toEqual([
+      'u-1',
+    ]);
+    expect(harness.wrote('DELETE FROM user_sessions')).toEqual([]);
   });
 });

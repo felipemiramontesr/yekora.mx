@@ -125,6 +125,9 @@ const posPermission = (path: string) =>
  */
 function warehousePermission(route: { path: string; method: string }) {
   if (route.path.startsWith('/v1/admin/shipping')) return 'shipping:manage';
+  // FC 127: every role of the staff reads its stores; the owner and the administrators edit them.
+  if (route.path.startsWith('/v1/admin/locations'))
+    return route.method === 'GET' ? 'inventory:read' : 'locations:manage';
   const area =
     /^\/v1\/admin\/(pricing|crm|campaigns)\b/.exec(route.path)?.[1] ??
     'inventory';
@@ -146,7 +149,7 @@ function expectedPermission(route: (typeof ROUTE_CONTRACTS)[number]): string {
   // FC 061, FC 084, FC 085, FC 087, FC 088: the shipping console, the inventory, the offers and
   // coupons, the CRM and the e-mail campaigns.
   if (
-    /^\/v1\/admin\/(shipping|inventory|pricing|crm|campaigns)\b/.test(
+    /^\/v1\/admin\/(shipping|locations|inventory|pricing|crm|campaigns)\b/.test(
       route.path
     )
   )

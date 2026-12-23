@@ -291,6 +291,12 @@ import {
   shippingRulesRequestSchema,
   shippingWeightRulesRequestSchema,
 } from '../../../lib/account/shippingAdminTypes';
+import {
+  locationCreateRequestSchema,
+  locationListSchema,
+  locationSchema,
+  locationUpdateRequestSchema,
+} from '../../../lib/account/locationTypes';
 import type { Permission } from './lib/permissions';
 import { problemSchema, refundProblemSchema } from './lib/problem';
 import { cartQuoteRequestSchema } from './routes/cart';
@@ -1704,6 +1710,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       201: adminUserSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       422: problemSchema,
       ...SIGNED_IN_REFUSALS,
@@ -2401,6 +2408,49 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       200: shippingAdminViewSchema,
       400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  // FC 127 F0: the stores. Every role of the staff may read its own; the owner and the
+  // administrators edit them.
+  {
+    method: 'GET',
+    path: '/v1/admin/locations',
+    summary:
+      'The stores the actor may see: all of them for the owner and the administrators, their own for the rest',
+    permission: 'inventory:read',
+    request: {},
+    responses: { 200: locationListSchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/locations',
+    summary: 'Creates a store, inactive (audited)',
+    permission: 'locations:manage',
+    request: { headers: mutationHeaders, body: locationCreateRequestSchema },
+    responses: {
+      201: locationSchema,
+      400: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/admin/locations/:id',
+    summary:
+      'Renames a store, switches it off or makes it the one the online store sells from (audited)',
+    permission: 'locations:manage',
+    request: {
+      params: idParams,
+      headers: mutationHeaders,
+      body: locationUpdateRequestSchema,
+    },
+    responses: {
+      200: locationSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

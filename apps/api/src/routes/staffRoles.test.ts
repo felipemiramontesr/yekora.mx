@@ -350,6 +350,15 @@ describe('POST /v1/admin/users', () => {
     expect(answer.json().detail).toBe('ROLE_NOT_FOUND');
   });
 
+  it('answers 404 for a store that does not exist (FC 127)', async () => {
+    const answer = await send('POST', '/v1/admin/users', {
+      key: 'k-store',
+      payload: { ...NEW_STAFF, locationIds: [99] },
+    });
+    expect(answer.statusCode).toBe(404);
+    expect(answer.json().detail).toBe('LOCATION_NOT_FOUND');
+  });
+
   it('is a 400 without a key, with no roles or with a payload that is not a person', async () => {
     expect(
       (await send('POST', '/v1/admin/users', { payload: NEW_STAFF })).json()

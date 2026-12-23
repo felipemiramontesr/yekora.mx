@@ -752,3 +752,45 @@ describe('038, cash back for a cancelled card (FC 126 F0, T2.6)', () => {
     expect(down).not.toMatch(/DROP TABLE|refund_method/);
   });
 });
+
+describe('039, foundations for any number of stores (FC 127 F0, T2.7)', () => {
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+  const file = String(
+    readdirSync('migrations').find((name) => name.startsWith('039_V'))
+  );
+  const TABLES = [
+    'pos_shifts',
+    'orders',
+    'order_returns',
+    'inventory_movements',
+  ];
+
+  it('only widens: location_id is NULL and the single open shift stays, so the API before F1 keeps selling (O1)', () => {
+    expect(file).toBe(
+      '039_V0.170.0_FC127-F0_20261223_store_locations_and_local_inventory.sql'
+    );
+    const sql = withoutComments(file);
+    expect(
+      sql.match(/ADD COLUMN IF NOT EXISTS location_id INT UNSIGNED NULL/g)
+    ).toHaveLength(TABLES.length);
+    expect(sql).not.toMatch(/uq_pos_shifts|DROP |DELETE FROM|UPDATE products/);
+  });
+
+  it('names no store by its number: the web warehouse is the marked one (T2.1)', () => {
+    expect(withoutComments(file)).not.toMatch(/location_id\s*=\s*\d/);
+    expect(withoutComments(file)).toContain(
+      'UNIQUE KEY uq_store_locations_single_web (web_fulfillment_marker)'
+    );
+  });
+
+  it('refuses to go down with stock outside the web warehouse, before anything changes, and copies it back (O2)', () => {
+    const down = withoutComments('039_down.sql');
+    const guard = down.indexOf("SIGNAL SQLSTATE '45000'");
+    const copy = down.indexOf('UPDATE products');
+    expect(guard).toBeGreaterThan(0);
+    expect(copy).toBeGreaterThan(guard);
+    expect(down.indexOf('ALTER TABLE')).toBeGreaterThan(copy);
+    for (const table of TABLES) expect(down).toContain(`ALTER TABLE ${table}`);
+  });
+});

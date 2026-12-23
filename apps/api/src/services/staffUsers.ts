@@ -23,6 +23,7 @@ import { withinAuthority } from '../../../../lib/account/staffTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
 import { revokeAccess } from './identity';
+import { namesUnknownLocation, replaceUserLocations } from './locations';
 import { mailStaffInvite, spendOpenLinks } from './passwordResets';
 import { unmatchableHash } from './passwords';
 import {
@@ -40,6 +41,7 @@ export type StaffRefusal =
   | 'VALIDATION_OR_2FA_FAILED'
   | 'USER_NOT_FOUND'
   | 'ROLE_NOT_FOUND'
+  | 'LOCATION_NOT_FOUND'
   | 'STAFF_ALREADY_EXISTS'
   | 'STAFF_NOT_ELIGIBLE'
   | 'STAFF_INACTIVE'
@@ -194,7 +196,7 @@ const isStaff = (roles: readonly string[]) =>
  * authenticator inherits the roles. Either way it mails the 24-hour invitation (FC 100) and audits.
  *
  * @param tx - Transaction of the request.
- * @param input - Canonical e-mail, name and roles, the outbox key and the clock.
+ * @param input - Canonical e-mail, name, roles and stores (FC 127), the outbox key and the clock.
  * @param actor - Who acts.
  * @returns The account, or why nothing changed.
  */
@@ -204,6 +206,7 @@ export async function createStaff(
     email: string;
     fullName: string;
     roles: readonly string[];
+    locationIds?: readonly number[];
     totpKey: Buffer;
     now: Date;
   },
@@ -219,6 +222,9 @@ export async function createStaff(
     valid: actor.totpEnabled,
   });
   if (verdict !== 'MUTATION_PERMITTED_200') return refusalOf(verdict, asOwner);
+  if (await namesUnknownLocation(tx, input.locationIds)) {
+    return 'LOCATION_NOT_FOUND';
+  }
   const [existing] = await tx.query<{ id: string }>(
     'SELECT id FROM users WHERE email = ? FOR UPDATE',
     [input.email]
@@ -240,6 +246,7 @@ export async function createStaff(
   await tx.query('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?', [
     wanted.map((role) => [id, role]),
   ]);
+  await replaceUserLocations(tx, id, input.locationIds);
   await mailStaffInvite(tx, {
     userId: id,
     roles: wanted,
@@ -253,14 +260,36 @@ export async function createStaff(
     entityType: 'users',
     entityId: id,
     before: null,
-    after: { roles: wanted, created: !existing },
+    after: {
+      roles: wanted,
+      created: !existing,
+      locationIds: input.locationIds,
+    },
     ip: actor.ip,
   });
   return accountOf(tx, id);
 }
 
+/** Why the hierarchy keeps an account out of reach (T2.1, T2.2), or null when it does not. */
+async function refuseTarget(
+  tx: TxQuery,
+  held: readonly string[],
+  actor: StaffActor
+): Promise<StaffRefusal | null> {
+  if (held.includes('owner')) return 'OWNER_IMMUTABLE';
+  if (!isStaff(held)) return 'USER_NOT_FOUND';
+  if (actor.roles.includes('owner')) return null;
+  const own = await checkRoles(
+    tx,
+    held.filter((role) => role !== 'customer'),
+    actor
+  );
+  return own.permitted ? null : 'ADMIN_CANNOT_ELEVATE_ADMIN';
+}
+
 /**
- * Switches an account of the staff on or off, or replaces its roles (T1.1). Switching off or
+ * Switches an account of the staff on or off, or replaces its roles (T1.1) or its stores (FC 127,
+ * read live on every request, so they end no session). Switching off or
  * changing the roles ends the sessions and the remembered devices in the same transaction (T2.3);
  * the account stays a buyer. The owner is never reached (T2.1), and an administrator cannot reach
  * an administrator, itself included (T2.2).
@@ -272,7 +301,12 @@ export async function createStaff(
  */
 export async function updateStaff(
   tx: TxQuery,
-  input: { id: string; isActive?: boolean; roles?: readonly string[] },
+  input: {
+    id: string;
+    isActive?: boolean;
+    roles?: readonly string[];
+    locationIds?: readonly number[];
+  },
   actor: StaffActor
 ): Promise<AdminUser | StaffRefusal> {
   const asOwner = actor.roles.includes('owner');
@@ -288,17 +322,13 @@ export async function updateStaff(
     valid: actor.totpEnabled,
   });
   if (verdict !== 'MUTATION_PERMITTED_200') return refusalOf(verdict, asOwner);
-  if (held.includes('owner')) return 'OWNER_IMMUTABLE';
-  if (!isStaff(held)) return 'USER_NOT_FOUND';
-  if (!asOwner) {
-    const own = await checkRoles(
-      tx,
-      held.filter((role) => role !== 'customer'),
-      actor
-    );
-    if (!own.permitted) return 'ADMIN_CANNOT_ELEVATE_ADMIN';
+  const outOfReach = await refuseTarget(tx, held, actor);
+  if (outOfReach !== null) return outOfReach;
+  if (await namesUnknownLocation(tx, input.locationIds)) {
+    return 'LOCATION_NOT_FOUND';
   }
   const before = await accountOf(tx, input.id);
+  await replaceUserLocations(tx, input.id, input.locationIds);
   if (input.isActive !== undefined) {
     await tx.query('UPDATE users SET is_active = ? WHERE id = ?', [
       input.isActive ? 1 : 0,
@@ -325,7 +355,11 @@ export async function updateStaff(
     entityType: 'users',
     entityId: input.id,
     before: { isActive: before.isActive, roles: before.roles },
-    after: { isActive: after.isActive, roles: after.roles },
+    after: {
+      isActive: after.isActive,
+      roles: after.roles,
+      locationIds: input.locationIds,
+    },
     ip: actor.ip,
   });
   return after;

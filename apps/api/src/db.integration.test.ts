@@ -27,6 +27,13 @@ import type { PaymentsConfig } from './config';
 import { PERMISSIONS } from './lib/permissions';
 import { createRole, listRoles, patchRole } from './services/adminRoles';
 import {
+  createLocation,
+  listLocations,
+  namesUnknownLocation,
+  replaceUserLocations,
+  updateLocation,
+} from './services/locations';
+import {
   createStaff,
   listStaff,
   resendStaffInvite,
@@ -844,6 +851,7 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'invoices:read',
       'invoices:request',
       'invoices:upload',
+      'locations:manage',
       'mail:templates',
       'orders:manage',
       'orders:read',
@@ -7604,5 +7612,99 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the stores on real SQL (migration 039, locations.ts, FC 127 F0)', () => {
+  const actor = { userId: '', ip: '127.0.0.1' };
+  const CODE = 'PRUEBA_127';
+
+  beforeAll(async () => {
+    const [user] = await db.query<{ id: string }>(
+      'SELECT id FROM users ORDER BY created_at LIMIT 1'
+    );
+    actor.userId = user.id;
+  });
+
+  afterAll(async () => {
+    await db.query(
+      'UPDATE store_locations SET is_web_fulfillment = 0 WHERE code = ?',
+      [CODE]
+    );
+    await db.query(
+      "UPDATE store_locations SET is_web_fulfillment = 1 WHERE code = 'TIENDA_1'"
+    );
+    await db.query(
+      'DELETE ul FROM user_locations ul JOIN store_locations l ON l.id = ul.location_id WHERE l.code = ?',
+      [CODE]
+    );
+    await db.query('DELETE FROM store_locations WHERE code = ?', [CODE]);
+  });
+
+  it('is born with one web warehouse, and the database refuses a second one or a switched-off one', async () => {
+    const stores = await listLocations(db, {
+      userId: actor.userId,
+      roles: ['owner'],
+    });
+    expect(stores.filter((store) => store.isWebFulfillment)).toEqual([
+      expect.objectContaining({ code: 'TIENDA_1', isActive: true }),
+    ]);
+    await expect(
+      db.query(
+        "INSERT INTO store_locations (code, name, is_web_fulfillment) VALUES ('OTRA_WEB', 'Otra', 1)"
+      )
+    ).rejects.toThrow('uq_store_locations_single_web');
+    await expect(
+      db.query(
+        "UPDATE store_locations SET is_active = 0 WHERE code = 'TIENDA_1'"
+      )
+    ).rejects.toThrow('ck_store_locations_flags');
+  });
+
+  it('creates a store inactive, gives it to a person once active, moves the web mark and never leaves none', async () => {
+    const created = await db.transaction((tx) =>
+      createLocation(tx, { code: CODE, name: 'Prueba' }, actor)
+    );
+    if (typeof created === 'string') throw new Error(created);
+    expect(created).toMatchObject({ isActive: false, isWebFulfillment: false });
+    const change = (id: number, body: Parameters<typeof updateLocation>[2]) =>
+      db.transaction((tx) => updateLocation(tx, id, body, actor));
+    await expect(change(created.id, { isActive: true })).resolves.toBe(
+      'LOCATION_ACTIVATION_DEFERRED_4B'
+    );
+    await expect(namesUnknownLocation(db, [created.id])).resolves.toBe(true);
+
+    // Block 4A never switches a store on: here SQL does it, to prove the rest for N stores.
+    await db.query('UPDATE store_locations SET is_active = 1 WHERE id = ?', [
+      created.id,
+    ]);
+    await expect(namesUnknownLocation(db, [created.id])).resolves.toBe(false);
+    await db.transaction((tx) =>
+      replaceUserLocations(tx, actor.userId, [created.id])
+    );
+    const mine = await listLocations(db, {
+      userId: actor.userId,
+      roles: ['staff_orders'],
+    });
+    expect(mine.map((store) => store.id)).toEqual([created.id]);
+
+    await expect(
+      change(created.id, { isWebFulfillment: true })
+    ).resolves.toMatchObject({ isWebFulfillment: true });
+    const marked = await db.query<{ code: string }>(
+      'SELECT code FROM store_locations WHERE is_web_fulfillment = 1'
+    );
+    expect(marked).toEqual([{ code: CODE }]);
+    await expect(change(created.id, { isActive: false })).resolves.toBe(
+      'WEB_FULFILLMENT_LOCATION_REQUIRED'
+    );
+  });
+
+  it('never reserves more than a store has', async () => {
+    await expect(
+      db.query(
+        'INSERT INTO location_stock (location_id, product_id, stock, reserved_stock) SELECT l.id, MIN(p.id), 1, 2 FROM store_locations l JOIN products p WHERE l.is_web_fulfillment = 1 GROUP BY l.id ON DUPLICATE KEY UPDATE stock = 1, reserved_stock = 2'
+      )
+    ).rejects.toThrow('ck_location_stock_reserved');
   });
 });

@@ -39,6 +39,7 @@ import { registerAdminOrderRoutes } from './routes/adminOrders';
 import { registerAdminRoleRoutes } from './routes/adminRoles';
 import { registerReturnRoutes } from './routes/returns';
 import { registerStaffUserRoutes } from './routes/staffUsers';
+import { registerAdminLocationRoutes } from './routes/adminLocations';
 import { registerAdminShippingRoutes } from './routes/adminShipping';
 import { registerAdminInventoryRoutes } from './routes/adminInventory';
 import { registerAdminCampaignRoutes } from './routes/adminCampaigns';
@@ -416,6 +417,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // FC 061 F1: the shipping console (strategy, free shipping and the rate of each state).
   registerAdminShippingRoutes(app, { db: deps.db, now });
+  // FC 127 F0: the stores and which one the online store sells from (locations:manage).
+  registerAdminLocationRoutes(app, { db: deps.db, now });
   // FC 084 F1: the stock of every product and its append-only ledger (inventory:*).
   registerAdminInventoryRoutes(app, { db: deps.db, now });
   // FC 085 F1: scheduled offers and discount coupons (pricing:*); erasing them is a 405.

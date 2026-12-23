@@ -12,6 +12,7 @@
  *   that has not finished joining and spends the earlier links; refusals of the gate answer 409.
  * - `PATCH /v1/admin/users/:id` switches an account on or off or replaces its roles, ending its
  *   sessions and remembered devices (T2.3). The owner is never reached (T2.1).
+ * Both writes may name the stores the person works in (FC 127); leaving them out reads nothing.
  * Writes run once per `Idempotency-Key` (FC 029 T1.3), in the order key, payload, hierarchy.
  *
  * @module
@@ -70,6 +71,7 @@ const REFUSALS: Readonly<Record<StaffRefusal, readonly [number, string]>> = {
   ],
   USER_NOT_FOUND: [404, 'Not found'],
   ROLE_NOT_FOUND: [422, 'Unknown or retired role'],
+  LOCATION_NOT_FOUND: [404, 'Unknown or inactive store'],
   STAFF_ALREADY_EXISTS: [409, 'Already part of the staff'],
   STAFF_NOT_ELIGIBLE: [409, 'That account is not part of the staff'],
   STAFF_INACTIVE: [409, 'Switch the account on before inviting it again'],
@@ -138,6 +140,7 @@ export function registerStaffUserRoutes(
             email: canonicalEmail(body.data.email),
             fullName: body.data.fullName,
             roles: body.data.roles,
+            locationIds: body.data.locationIds,
             totpKey,
             now: deps.now(),
           },
