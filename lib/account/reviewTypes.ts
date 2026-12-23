@@ -168,3 +168,34 @@ export const moderateReviewSchema = z.strictObject({
 
 /** What a moderator may do, as the body names it. */
 export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
+
+/** The most reviews one bulk approval takes (FC 125 T1.3): one page of the queue. */
+const MAX_BULK_APPROVE = REVIEWS_PAGE_MAX;
+
+/** Body of `POST /v1/admin/reviews/bulk-approve` (FC 125 T1.3): 1 to 50 reviews to publish. */
+export const bulkApproveReviewsSchema = z.strictObject({
+  ids: z
+    .array(z.number().int().positive().max(4_294_967_295))
+    .min(1)
+    .max(MAX_BULK_APPROVE),
+});
+
+/** Why one review of a bulk approval was left as it was. */
+const BULK_SKIP_CODES = [
+  'REVIEW_NOT_FOUND',
+  'REVIEW_INVALID_TRANSITION',
+] as const;
+
+/**
+ * Answer of a bulk approval (FC 125 T2.4): the reviews published, and the ones left untouched
+ * because they do not exist or are no longer pending (another moderator got there first).
+ */
+export const bulkApproveReviewsResponseSchema = z.object({
+  approved: z.array(z.number().int().positive()),
+  skipped: z.array(
+    z.object({
+      id: z.number().int().positive(),
+      code: z.enum(BULK_SKIP_CODES),
+    })
+  ),
+});

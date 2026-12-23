@@ -522,3 +522,77 @@ export async function moderateReview(
   });
   return { id: input.id, status: verdict.next };
 }
+
+/** The state an approval leads to (FC 094 T1.2: `PENDING → PUBLISHED`). */
+const PUBLISHED: ReviewStatus = 'PUBLISHED';
+
+/** A review a bulk approval left as it was, and why. */
+interface BulkSkip {
+  id: number;
+  code: 'REVIEW_NOT_FOUND' | 'REVIEW_INVALID_TRANSITION';
+}
+
+/**
+ * Publishes several pending reviews at once (FC 125 T2.4). The ids are deduplicated and sorted
+ * before one `SELECT … ORDER BY id FOR UPDATE` locks them all, so two batches never wait on each
+ * other in opposite orders; mysql2 expands the array of `IN (?)` with escaping (A03). Each review is judged by the same gate as a single approval
+ * ({@link evaluateReviewModeration}); the ones that are missing or no longer pending are reported
+ * as skipped and the rest are still published, each with its own `audit_log` entry, all in the
+ * caller's transaction. Rejecting stays one by one, since each rejection needs its reason.
+ *
+ * @param tx - Transaction.
+ * @param input - The reviews and who approves them.
+ * @param now - Clock.
+ * @returns The ids published and the ones skipped, both in ascending order.
+ */
+export async function bulkApproveReviews(
+  tx: TxQuery,
+  input: { ids: number[]; actor: { userId: string; ip: string | null } },
+  now: Date
+): Promise<{ approved: number[]; skipped: BulkSkip[] }> {
+  const ids = [...new Set(input.ids)].sort((a, b) => a - b);
+  const rows = await tx.query<{ id: number; status: ReviewStatus }>(
+    'SELECT id, status FROM product_reviews WHERE id IN (?) ORDER BY id FOR UPDATE',
+    [ids]
+  );
+  const statusOf = new Map(rows.map((row) => [Number(row.id), row.status]));
+  const approved: number[] = [];
+  const skipped: BulkSkip[] = [];
+  for (const id of ids) {
+    const status = statusOf.get(id);
+    const verdict =
+      status === undefined
+        ? null
+        : evaluateReviewModeration({
+            hasModeratePerm: true,
+            status,
+            action: 'APPROVE',
+          });
+    if (verdict === null) skipped.push({ id, code: 'REVIEW_NOT_FOUND' });
+    else if (verdict.allowed) approved.push(id);
+    else skipped.push({ id, code: 'REVIEW_INVALID_TRANSITION' });
+  }
+  if (approved.length > 0) {
+    await tx.query(
+      'UPDATE product_reviews SET status = ?, rejection_code = NULL, rejection_reason = NULL, moderated_by = ?, moderated_at = ? WHERE id IN (?)',
+      [PUBLISHED, input.actor.userId, now, approved]
+    );
+  }
+  // One entry per review, written one after the other so the trail keeps the order of the ids.
+  await approved.reduce(
+    (previous, id) =>
+      previous.then(() =>
+        recordAudit(tx, {
+          userId: input.actor.userId,
+          action: AUDIT_ACTION.APPROVE,
+          entityType: 'reviews',
+          entityId: String(id),
+          before: { status: 'PENDING' },
+          after: { status: PUBLISHED, reason: null },
+          ip: input.actor.ip,
+        })
+      ),
+    Promise.resolve()
+  );
+  return { approved, skipped };
+}

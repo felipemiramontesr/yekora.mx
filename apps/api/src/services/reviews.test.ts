@@ -1,11 +1,12 @@
 /**
  * FC 094 F1 evidence of the reviews on the database: what each write judges and keeps, what each
- * list reads, and what a moderation traces. The statements are answered by their opening, so the
+ * list reads, and what a moderation traces (one by one, or in a batch of FC 125). The statements are answered by their opening, so the
  * real gates and services run unchanged.
  */
 import { describe, expect, it } from 'vitest';
 import type { Db, TxQuery } from './db';
 import {
+  bulkApproveReviews,
   createReview,
   editReview,
   listOwnReviews,
@@ -534,5 +535,67 @@ describe('moderating a review (T1.2, T2.4)', () => {
       expect(ran('UPDATE')).toEqual([]);
       expect(ran('INSERT')).toEqual([]);
     }
+  });
+});
+
+describe('approving several reviews at once (FC 125 T2.4)', () => {
+  const actor = { userId: MOD, ip: '203.0.113.9' };
+
+  it('locks the ids once, deduplicated and ascending, publishes the pending ones and traces each', async () => {
+    const { tx, ran } = fake({
+      'SELECT id, status FROM product_reviews': [
+        { id: 3, status: 'PENDING' },
+        { id: 5, status: 'PUBLISHED' },
+        { id: 8, status: 'PENDING' },
+      ],
+    });
+    expect(
+      await bulkApproveReviews(tx, { ids: [8, 3, 12, 5, 3, 8], actor }, WHEN)
+    ).toEqual({
+      approved: [3, 8],
+      skipped: [
+        { id: 5, code: 'REVIEW_INVALID_TRANSITION' },
+        { id: 12, code: 'REVIEW_NOT_FOUND' },
+      ],
+    });
+    const [lock] = ran('SELECT id, status FROM product_reviews');
+    expect(lock.text).toContain('WHERE id IN (?) ORDER BY id FOR UPDATE');
+    expect(lock.params).toEqual([[3, 5, 8, 12]]);
+    const updates = ran('UPDATE product_reviews');
+    expect(updates).toHaveLength(1);
+    expect(updates[0].params).toEqual(['PUBLISHED', MOD, WHEN, [3, 8]]);
+    const audits = ran('INSERT INTO audit_log');
+    expect(audits.map(({ params }) => params.slice(0, 4))).toEqual([
+      [MOD, 'REVIEW_APPROVED', 'reviews', '3'],
+      [MOD, 'REVIEW_APPROVED', 'reviews', '8'],
+    ]);
+    for (const { params } of audits) {
+      expect(params[4]).toBe(JSON.stringify({ status: 'PENDING' }));
+      expect(params[5]).toBe(
+        JSON.stringify({ status: 'PUBLISHED', reason: null })
+      );
+      expect(params[6]).toBe('203.0.113.9');
+    }
+  });
+
+  it('changes and traces nothing when no review of the batch is pending', async () => {
+    const { tx, ran } = fake({
+      'SELECT id, status FROM product_reviews': [
+        { id: 4, status: 'REJECTED' },
+        { id: 6, status: 'HIDDEN' },
+      ],
+    });
+    expect(
+      await bulkApproveReviews(tx, { ids: [6, 4, 7], actor }, WHEN)
+    ).toEqual({
+      approved: [],
+      skipped: [
+        { id: 4, code: 'REVIEW_INVALID_TRANSITION' },
+        { id: 6, code: 'REVIEW_INVALID_TRANSITION' },
+        { id: 7, code: 'REVIEW_NOT_FOUND' },
+      ],
+    });
+    expect(ran('UPDATE')).toEqual([]);
+    expect(ran('INSERT')).toEqual([]);
   });
 });

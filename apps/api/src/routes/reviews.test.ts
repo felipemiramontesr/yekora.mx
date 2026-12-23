@@ -1,7 +1,8 @@
 /**
  * FC 094 F1 evidence of the reviews API: the public list of a product (open, by cursor, one star at
  * a time), the account's own reviews behind `account:self`, written once per `Idempotency-Key`
- * with the anti-bot answer and refused by name, and the moderation queue behind `reviews:moderate`.
+ * with the anti-bot answer and refused by name, and the moderation queue behind `reviews:moderate`,
+ * with the bulk approval of FC 125.
  *
  * The database is an in-memory table of handlers keyed by the start of each statement, so the real
  * guard, routes, gates and services run unchanged.
@@ -46,6 +47,8 @@ const store = {
   writes: [] as { text: string; params: readonly unknown[] }[],
   /** What the moderation queue was last read with. */
   queue: [] as unknown[],
+  /** The reviews a bulk approval finds (FC 125). */
+  batch: [] as { id: number; status: string }[],
 };
 
 const PUBLISHED = {
@@ -125,6 +128,7 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     'SELECT status, created_at',
     () => (store.review === null ? [] : [store.review]),
   ],
+  ['SELECT id, status FROM product_reviews', () => store.batch],
   [
     'SELECT status FROM product_reviews',
     () => (store.review === null ? [] : [store.review]),
@@ -215,6 +219,10 @@ beforeEach(() => {
   store.line = {};
   store.review = { status: 'PENDING', created_at: NOW };
   store.writes = [];
+  store.batch = [
+    { id: 3, status: 'PENDING' },
+    { id: 4, status: 'PUBLISHED' },
+  ];
 });
 
 /** Solves the anti-bot challenge as the browser does. */
@@ -560,5 +568,82 @@ describe('the moderation queue (reviews:moderate, FC 094 F1)', () => {
     expect((await moderate('9', { action: 'APPROVE' }, null)).statusCode).toBe(
       400
     );
+  });
+});
+
+describe('POST /v1/admin/reviews/bulk-approve (reviews:moderate, FC 125 T1.3)', () => {
+  const approve = (
+    payload: object,
+    options: { cookie?: string; key?: string | null } = {}
+  ) =>
+    call('POST', '/v1/admin/reviews/bulk-approve', {
+      cookie: MODERATOR,
+      key: 'k-bulk',
+      payload,
+      ...options,
+    });
+
+  it('is closed to a visitor and to an account that is not a moderator, with or without a key', async () => {
+    for (const key of ['k-bulk', null]) {
+      expect(
+        (await approve({ ids: [3] }, { cookie: undefined, key })).statusCode
+      ).toBe(401);
+      expect(
+        (await approve({ ids: [3] }, { cookie: BUYER, key })).statusCode
+      ).toBe(403);
+      expect(
+        (await approve({ ids: [0] }, { cookie: BUYER, key })).statusCode
+      ).toBe(403);
+    }
+    expect(store.writes).toEqual([]);
+  });
+
+  it('asks for the key before the batch, and takes 1 to 50 positive ids only', async () => {
+    const noKey = await approve({ ids: [3] }, { key: null });
+    expect([noKey.statusCode, noKey.json().detail]).toEqual([
+      400,
+      'IDEMP_KEY_MISSING',
+    ]);
+    expect((await approve({ ids: [] }, { key: null })).statusCode).toBe(400);
+    const tooMany = Array.from({ length: 51 }, (_, i) => i + 1);
+    for (const payload of [
+      { ids: [] },
+      { ids: tooMany },
+      { ids: [0] },
+      { ids: [-2] },
+      { ids: [1.5] },
+      { ids: ['3'] },
+      { ids: [3], status: 'PUBLISHED' },
+      {},
+    ]) {
+      const res = await approve(payload);
+      expect([res.statusCode, res.json().detail]).toEqual([
+        400,
+        'INVALID_REQUEST',
+      ]);
+    }
+    expect(store.writes).toEqual([]);
+  });
+
+  it('publishes the pending ones once per key, reports the rest, and answers the same on a replay', async () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => i + 1);
+    const first = await approve({ ids: fifty });
+    expect(first.statusCode).toBe(200);
+    const answer = {
+      approved: [3],
+      skipped: [
+        ...[1, 2].map((id) => ({ id, code: 'REVIEW_NOT_FOUND' })),
+        { id: 4, code: 'REVIEW_INVALID_TRANSITION' },
+        ...fifty.slice(4).map((id) => ({ id, code: 'REVIEW_NOT_FOUND' })),
+      ],
+    };
+    expect(first.json()).toEqual(answer);
+    expect(store.writes).toHaveLength(1);
+    expect(store.writes[0].params.at(-1)).toEqual([3]);
+    const replay = await approve({ ids: fifty });
+    expect([replay.statusCode, replay.json()]).toEqual([200, answer]);
+    expect(store.writes).toHaveLength(1);
+    const reused = await approve({ ids: [3] });
+    expect(reused.statusCode).toBe(409);
   });
 });

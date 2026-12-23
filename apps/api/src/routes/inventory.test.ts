@@ -101,6 +101,8 @@ const INVENTORY = [
   '│       └── /resend-invite (POST)',
   // FC 094: the moderation of the reviews (reviews:moderate).
   '├── /v1/admin/reviews (GET, HEAD)',
+  // FC 125: up to 50 pending reviews published at once (reviews:moderate).
+  '│   ├── /bulk-approve (POST)',
   '│   └── /:id/moderate (PATCH)',
   // FC 095: the legal retention of orders (orders:retention, the owner's alone).
   '├── /v1/admin/retention/preview (GET, HEAD)',

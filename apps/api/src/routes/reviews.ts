@@ -8,8 +8,10 @@
  *   (`account:self`): the account is always the session's (A01), a write runs once per
  *   `Idempotency-Key`, the creation also needs the anti-bot answer, and what a review may say and
  *   who may write it is judged by the pure gates of `reviewGates`.
- * - `GET /v1/admin/reviews` and `PATCH /v1/admin/reviews/:id/moderate` need `reviews:moderate`,
- *   which app.ts checks before anything here runs. A moderation never looks at the stars.
+ * - `GET /v1/admin/reviews`, `PATCH /v1/admin/reviews/:id/moderate` and
+ *   `POST /v1/admin/reviews/bulk-approve` (FC 125, up to 50 pending reviews at once) need
+ *   `reviews:moderate`, which app.ts checks before anything here runs. A moderation never looks at
+ *   the stars.
  *
  * @module
  */
@@ -18,6 +20,8 @@ import {
   accountReviewsSchema,
   adminReviewsPageSchema,
   adminReviewsQuery,
+  bulkApproveReviewsResponseSchema,
+  bulkApproveReviewsSchema,
   moderateReviewSchema,
   productReviewsPageSchema,
   productReviewsParams,
@@ -35,6 +39,7 @@ import type { Db, Transactional } from '../services/db';
 import { checkIdempotencyKey } from '../services/idempotency';
 import type { SessionUser } from '../services/identity';
 import {
+  bulkApproveReviews,
   createReview,
   editReview,
   moderateReview,
@@ -223,6 +228,27 @@ export function registerReviewRoutes(
       );
       if (typeof outcome === 'string') return refusal(outcome);
       return { status: 200, body: reviewSavedSchema.parse(outcome) };
+    });
+  });
+
+  // FC 125 T1.3: the key first, then the batch; the permission was checked by app.ts.
+  app.post('/v1/admin/reviews/bulk-approve', async (request, reply) => {
+    const key = keyOf(request, reply);
+    if (key === null) return reply;
+    const body = bulkApproveReviewsSchema.safeParse(request.body);
+    if (!body.success) {
+      return refuse(reply, 400, 'Invalid batch', 'INVALID_REQUEST');
+    }
+    return runOnce(deps, request, reply, key, async (tx, userId) => {
+      const outcome = await bulkApproveReviews(
+        tx,
+        { ids: body.data.ids, actor: { userId, ip: request.ip } },
+        deps.now()
+      );
+      return {
+        status: 200,
+        body: bulkApproveReviewsResponseSchema.parse(outcome),
+      };
     });
   });
 }
