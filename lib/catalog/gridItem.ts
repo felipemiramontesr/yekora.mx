@@ -45,6 +45,12 @@ export interface GridItem {
   inStock: boolean;
   /** First photo, or null for the pictogram. */
   image: { path: string; alt: string } | null;
+  /**
+   * The published reviews of the build (FC 125 T1.1): the average and how many. Absent while it
+   * has none, so a card never shows «0 stars». It comes from the snapshot alone and the live
+   * prices never touch it, so the card says what the product page and its JSON-LD say.
+   */
+  rating?: { average: number; count: number };
 }
 
 /**
@@ -98,5 +104,13 @@ export function gridItem(product: Product, locale: Locale): GridItem {
     shown: shownPriceOf(product),
     inStock: product.inStock,
     image: cardImageOf(product.images[0]),
+    ...(product.reviewSummary === undefined
+      ? {}
+      : {
+          rating: {
+            average: product.reviewSummary.averageRating,
+            count: product.reviewSummary.reviewCount,
+          },
+        }),
   };
 }

@@ -545,6 +545,9 @@
       "sortName": "Nombre",
       "sortPriceAsc": "Precio: menor a mayor",
       "sortPriceDesc": "Precio: mayor a menor",
+      "sortRating": "Mejor calificados",
+      "rating": "Calificación",
+      "ratingAtLeast": "{n}★ o más",
       "results": {
         "one": "1 producto",
         "other": "{count} productos"
@@ -3731,6 +3734,14 @@
         "rejected": "Listo. La reseña «{title}» de {author} quedó rechazada.",
         "hidden": "Listo. La reseña «{title}» de {author} quedó oculta.",
         "restored": "Listo. La reseña «{title}» de {author} quedó restaurada.",
+        "publishReminder": "Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo.",
+        "selectOne": "Seleccionar «{title}» de {author}",
+        "selectAll": "Seleccionar las pendientes de la lista (hasta {max})",
+        "bulkApprove": "Aprobar seleccionadas ({count})",
+        "bulkLimit": "Llegaste al máximo de {max} reseñas por aprobación.",
+        "bulkApplying": "Aprobando {count} reseñas…",
+        "bulkDone": "Listo. Se publicaron {approved} de {count} reseñas.",
+        "bulkSkipped": "{skipped} ya no estaban pendientes y quedaron como estaban.",
         "search": {
           "label": "Buscar reseñas",
           "placeholder": "Producto, título, texto, autor, estado o motivo",

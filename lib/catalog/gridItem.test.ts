@@ -55,3 +55,29 @@ describe('the photo of a card (FC 117)', () => {
     expect(card([])).toBeNull();
   });
 });
+
+describe('the stars of a card (FC 125 T1.1, T2.1)', () => {
+  const card = (reviewSummary?: object) =>
+    gridItem(
+      {
+        ...MAIN,
+        slug: 'cuerda',
+        name: 'Cuerda',
+        priceMxnCents: 100,
+        inStock: true,
+        images: [],
+        ...(reviewSummary === undefined ? {} : { reviewSummary }),
+      } as unknown as Product,
+      'es-MX'
+    );
+
+  it('takes the average and the count of the snapshot, and nothing else of the reviews', () => {
+    expect(
+      card({ averageRating: 4.3, reviewCount: 3, recentReviews: [] }).rating
+    ).toEqual({ average: 4.3, count: 3 });
+  });
+
+  it('has no rating at all without published reviews', () => {
+    expect('rating' in card()).toBe(false);
+  });
+});

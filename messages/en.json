@@ -545,6 +545,9 @@
       "sortName": "Name",
       "sortPriceAsc": "Price: low to high",
       "sortPriceDesc": "Price: high to low",
+      "sortRating": "Top rated",
+      "rating": "Rating",
+      "ratingAtLeast": "{n}★ & up",
       "results": {
         "one": "1 product",
         "other": "{count} products"
@@ -3731,6 +3734,14 @@
         "rejected": "Done. The review “{title}” by {author} was rejected.",
         "hidden": "Done. The review “{title}” by {author} is hidden.",
         "restored": "Done. The review “{title}” by {author} was restored.",
+        "publishReminder": "The store’s stars update when you use “Publish changes” in the catalog.",
+        "selectOne": "Select “{title}” by {author}",
+        "selectAll": "Select the pending ones on the list (up to {max})",
+        "bulkApprove": "Approve selected ({count})",
+        "bulkLimit": "You reached the limit of {max} reviews per approval.",
+        "bulkApplying": "Approving {count} reviews…",
+        "bulkDone": "Done. {approved} of {count} reviews were published.",
+        "bulkSkipped": "{skipped} were no longer pending and were left as they were.",
         "search": {
           "label": "Search reviews",
           "placeholder": "Product, title, text, author, state or reason",

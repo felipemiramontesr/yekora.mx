@@ -6,9 +6,9 @@ import { useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { Product } from '@/lib/api/catalogClient';
 import { listProductReviews } from '@/lib/api/reviewsClient';
-import { fill } from '@/lib/catalog/format';
+import { fill, ratingIn } from '@/lib/catalog/format';
 import { reviewPolicyPath } from '@/lib/routes';
-import { dateTimeFormat, numberFormat } from '@/lib/i18n/intlCache';
+import { dateTimeFormat } from '@/lib/i18n/intlCache';
 import { Button } from '../ui/Button';
 
 /** One published review, as the snapshot and the API give it. */
@@ -41,11 +41,6 @@ interface ListState {
   hasMore: boolean;
   /** Where the last request stands. */
   phase: 'idle' | 'loading' | 'failed';
-}
-
-/** A number as the page's language writes it: `4,5` in Spanish, `4.5` in English. */
-function numberIn(value: number, locale: Locale): string {
-  return numberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 
 /** A review date, always in UTC so the build and the browser write the same day. */
@@ -137,7 +132,7 @@ export function ProductReviews({
             />
             <strong>
               {fill(texts.average, {
-                rating: numberIn(summary.averageRating, locale),
+                rating: ratingIn(summary.averageRating, locale),
               })}
             </strong>
             <span>{countText(summary.reviewCount)}</span>

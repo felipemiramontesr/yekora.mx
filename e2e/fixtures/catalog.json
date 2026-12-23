@@ -147,7 +147,31 @@
             "valueName": "Rojo",
             "isFilterable": true
           }
-        ]
+        ],
+        "reviewSummary": {
+          "averageRating": 3.5,
+          "reviewCount": 2,
+          "recentReviews": [
+            {
+              "id": 11,
+              "rating": 4,
+              "title": "Buen agarre",
+              "body": "Se agarran bien en lodo, aunque tardan en secar después de cruzar ríos.",
+              "displayName": "Luis M.",
+              "verified": true,
+              "createdAt": "2026-12-05T10:00:00.000Z"
+            },
+            {
+              "id": 12,
+              "rating": 3,
+              "title": "Cumplen",
+              "body": "Cómodos para distancias cortas; en ultra me quedaron justos de la punta.",
+              "displayName": "Karla R.",
+              "verified": true,
+              "createdAt": "2026-12-04T10:00:00.000Z"
+            }
+          ]
+        }
       }
     ],
     "en": [
@@ -292,7 +316,31 @@
             "valueName": "Red",
             "isFilterable": true
           }
-        ]
+        ],
+        "reviewSummary": {
+          "averageRating": 3.5,
+          "reviewCount": 2,
+          "recentReviews": [
+            {
+              "id": 11,
+              "rating": 4,
+              "title": "Good grip",
+              "body": "They grip well in mud, although they take a while to dry after river crossings.",
+              "displayName": "Luis M.",
+              "verified": true,
+              "createdAt": "2026-12-05T10:00:00.000Z"
+            },
+            {
+              "id": 12,
+              "rating": 3,
+              "title": "They do the job",
+              "body": "Comfortable for short distances; on an ultra they felt tight at the toe.",
+              "displayName": "Karla R.",
+              "verified": true,
+              "createdAt": "2026-12-04T10:00:00.000Z"
+            }
+          ]
+        }
       }
     ]
   }

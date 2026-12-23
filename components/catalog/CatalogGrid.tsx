@@ -73,7 +73,48 @@ interface CatalogGridProps {
   disciplineNames: Messages['disciplines'];
 }
 
-type Sort = 'name' | 'price_asc' | 'price_desc';
+type Sort = 'name' | 'price_asc' | 'price_desc' | 'rating_desc';
+
+/** The thresholds of the rating filter (FC 125 T1.2), as `?estrellas=` and the select name them. */
+const MIN_RATINGS = ['4', '3', '2', '1'] as const;
+
+/** A threshold of the address, or `''` (any) for anything that is not one of them. */
+const minRatingOf = (asked: string | null | undefined) =>
+  MIN_RATINGS.find((threshold) => threshold === asked) ?? '';
+
+/** Whether a card has published reviews (FC 125 T1.1, H). */
+const isRated = (
+  item: GridItem
+): item is GridItem & { rating: { average: number; count: number } } =>
+  item.rating !== undefined && item.rating.count > 0;
+
+/**
+ * Whether a card passes the rating filter (FC 125 T1.2): with no threshold, or with no rated
+ * product in the catalog (the filter is hidden then), every card does; otherwise only a card with
+ * reviews whose average reaches it.
+ */
+const meetsRating = (item: GridItem, minRating: string, hasRated: boolean) =>
+  minRating === '' ||
+  !hasRated ||
+  (isRated(item) && item.rating.average >= Number(minRating));
+
+/**
+ * «Mejor calificados» (FC 125 T2.3), a total order: the rated cards first, then the higher
+ * average, then the more reviews, then the name.
+ */
+function byRating(compare: (a: string, b: string) => number) {
+  return (a: GridItem, b: GridItem) => {
+    const ra = isRated(a) ? a.rating : null;
+    const rb = isRated(b) ? b.rating : null;
+    if (ra === null || rb === null) {
+      if (ra !== rb) return ra === null ? 1 : -1;
+      return compare(a.name, b.name);
+    }
+    return (
+      rb.average - ra.average || rb.count - ra.count || compare(a.name, b.name)
+    );
+  };
+}
 
 /** Whether a product belongs to a discipline, the main one or any other (FC 114 T2.2). */
 const belongsTo = (item: GridItem, slug: string) =>
@@ -100,6 +141,7 @@ function comparator(sort: Sort, locale: Locale) {
     return (a: GridItem, b: GridItem) => b.priceMxnCents - a.priceMxnCents;
   }
   const { compare } = collator(locale);
+  if (sort === 'rating_desc') return byRating(compare);
   return (a: GridItem, b: GridItem) => compare(a.name, b.name);
 }
 
@@ -137,34 +179,40 @@ function Filter({
 
 /**
  * Reads the filters the address carries (FC 047 T2.1, T1.2): `?disciplina=` from the strip of
- * disciplines and `?q=` from the search of the header. It renders nothing, so while the page is
+ * disciplines, `?q=` from the search of the header and `?estrellas=` (FC 125 T2.2, 1 to 4). It renders nothing, so while the page is
  * still the static HTML the full catalog is what shows; once the address is known it hands the
  * filters up, and again whenever the address changes (the strip links are client navigations).
  */
 function UrlFilters({
   onChange,
 }: Readonly<{
-  onChange: (filters: { discipline: string; query: string }) => void;
+  onChange: (filters: {
+    discipline: string;
+    query: string;
+    minRating: string;
+  }) => void;
 }>) {
   const params = useSearchParams();
   // A slug that is not one of the disciplines is ignored: the whole catalog shows (FC 052 T1.2).
   const asked = params?.get('disciplina') ?? '';
   const discipline = isDiscipline(asked) ? asked : '';
   const query = params?.get('q') ?? '';
+  const minRating = minRatingOf(params?.get('estrellas'));
   const seen = useRef(false);
   useEffect(() => {
     // This renders after hydration, maybe after the person has already chosen something: an
     // address with no filter says nothing about it, so only a filter, or the end of one, counts.
     const first = !seen.current;
     seen.current = true;
-    if (first && discipline === '' && query === '') return;
-    onChange({ discipline, query });
-  }, [discipline, query, onChange]);
+    if (first && discipline === '' && query === '' && minRating === '') return;
+    onChange({ discipline, query, minRating });
+  }, [discipline, query, minRating, onChange]);
   return null;
 }
 
 /**
- * The catalog grid with its filters (discipline) and sort. Filtering runs in the browser
+ * The catalog grid with its filters (discipline, properties and, once some product has reviews,
+ * the rating of FC 125) and sort. Filtering runs in the browser
  * over the prerendered catalog, so the static export needs no page per filter; without
  * JavaScript the full catalog still shows. Filter options come from the products themselves,
  * so a discipline added in the database (ADR 0007) appears without a code change.
@@ -184,6 +232,8 @@ export function CatalogGrid({
   // The value chosen in each property filter, by group code; empty or absent is «any».
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<Sort>('name');
+  // FC 125 T1.2: the least average a card needs; empty is «any».
+  const [minRating, setMinRating] = useState('');
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
   const { filters } = messages;
@@ -203,6 +253,8 @@ export function CatalogGrid({
     !items.some((item) => belongsTo(item, discipline))
       ? discipline
       : null;
+  // FC 125 T2.2: with no reviewed product the rating filter and sort are not offered at all.
+  const hasRated = useMemo(() => items.some(isRated), [items]);
   const propertyFilterList = useMemo(
     () => propertyFilters(items, locale),
     [items, locale]
@@ -229,18 +281,20 @@ export function CatalogGrid({
                     property.groupCode === group && property.valueCode === value
                 )
             ) &&
-            (found === null || found.has(item.slug))
+            (found === null || found.has(item.slug)) &&
+            meetsRating(item, minRating, hasRated)
         )
         .sort(comparator(sort, locale)),
-    [items, discipline, chosen, found, sort, locale]
+    [items, discipline, chosen, found, sort, locale, minRating, hasRated]
   );
   const plural = pluralRules(locale).select(visible.length);
 
   // Stable, so the address is read again only when it changes, never after a choice of the person.
   const setFilters = useCallback(
-    (next: { discipline: string; query: string }) => {
+    (next: { discipline: string; query: string; minRating: string }) => {
       setDiscipline(next.discipline);
       setQuery(next.query);
+      setMinRating(next.minRating);
     },
     []
   );
@@ -283,6 +337,21 @@ export function CatalogGrid({
             ))}
           </Filter>
         ))}
+        {hasRated && (
+          <Filter
+            label={filters.rating}
+            value={minRating}
+            onChange={setMinRating}
+            disabled={!isMounted}
+          >
+            <option value="">{filters.any}</option>
+            {MIN_RATINGS.map((threshold) => (
+              <option key={threshold} value={threshold}>
+                {fill(filters.ratingAtLeast, { n: threshold })}
+              </option>
+            ))}
+          </Filter>
+        )}
         <Filter
           label={filters.sort}
           value={sort}
@@ -292,6 +361,9 @@ export function CatalogGrid({
           <option value="name">{filters.sortName}</option>
           <option value="price_asc">{filters.sortPriceAsc}</option>
           <option value="price_desc">{filters.sortPriceDesc}</option>
+          {hasRated && (
+            <option value="rating_desc">{filters.sortRating}</option>
+          )}
         </Filter>
       </fieldset>
 
@@ -340,6 +412,7 @@ export function CatalogGrid({
               setDiscipline('');
               setChosen({});
               setQuery('');
+              setMinRating('');
             }}
             variant="secondary"
           >

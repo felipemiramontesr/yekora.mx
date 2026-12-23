@@ -79,3 +79,14 @@ export function priceNote(
     rate: rate.rate,
   });
 }
+
+/**
+ * An average of stars as the page's language writes it, with one decimal at most: Mexico, like
+ * English, writes `4.5` with a point (FC 094 on the product page, FC 125 T1.1 on the cards).
+ *
+ * @param value - The average, 1 to 5.
+ * @param locale - Language of the page.
+ */
+export function ratingIn(value: number, locale: Locale): string {
+  return numberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+}

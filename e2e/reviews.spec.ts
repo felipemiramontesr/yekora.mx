@@ -1,13 +1,18 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
 import fixture from './fixtures/catalog.json' with { type: 'json' };
-import { mockAccountApi, mockReviewsApi } from './support/accountApi';
+import {
+  E2E_REVIEWABLE,
+  mockAccountApi,
+  mockReviewsApi,
+} from './support/accountApi';
 
 /**
  * FC 094 F2 · Verified-purchase reviews in a real browser, against the emulated APIs: the product
  * page carries the summary and the latest reviews in its static HTML and filters them by stars
  * (T2.6), the buyer writes a review from a delivered order and it waits for moderation (T2.2), and
- * the owner approves and rejects without the stars deciding anything (T2.4).
+ * the owner approves and rejects without the stars deciding anything (T2.4). FC 125 T2.5: the owner
+ * ticks several pending reviews and approves them in one request.
  */
 
 const REVIEWED = 'e2e-arnes-alpino';
@@ -70,7 +75,7 @@ test('a product without reviews says so and still links the policy', async ({
   page,
 }) => {
   await mockReviewsApi(page);
-  await page.goto('/catalogo/e2e-tenis-trail/');
+  await page.goto(`/catalogo/${E2E_REVIEWABLE}/`);
   const reviews = page.getByRole('region', { name: 'Reseñas de clientes' });
   await expect(reviews.getByText(/aún no tiene reseñas/)).toBeVisible();
   await expect(reviews.getByRole('group')).toHaveCount(0);
@@ -151,7 +156,7 @@ test('the owner approves and rejects reviews whatever their stars (FC 094 T2.4)'
   await approve.click();
   await expect(
     queue.getByText(
-      /^Listo\. La reseña «Una estrella» de .+ quedó publicada\.$/
+      /^Listo\. La reseña «Una estrella» de .+ quedó publicada\. Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo\.$/
     )
   ).toBeVisible();
   await expect(queue.getByText('Texto de Una estrella')).toHaveCount(0);
@@ -171,6 +176,44 @@ test('the owner approves and rejects reviews whatever their stars (FC 094 T2.4)'
   await queue.getByLabel('Estado').selectOption('REJECTED');
   await expect(queue.getByText('Texto de Spam')).toBeVisible();
   await expect(queue.getByText('Publicidad o spam')).toBeVisible();
+});
+
+test('the owner ticks the pending reviews and approves them in one request (FC 125 T2.5)', async ({
+  page,
+}) => {
+  const bulkCalls: { key: string | undefined; ids: number[] }[] = [];
+  await mockAccountApi(page, { signedIn: 'owner' });
+  await mockCatalogApi(page);
+  await mockReviewsApi(page, {
+    pending: [
+      { title: 'Muy cómoda', rating: 5 },
+      { title: 'Regular', rating: 2 },
+      { title: 'Se queda', rating: 4 },
+    ],
+    bulkCalls,
+  });
+  await openArea(page, '/cuenta/resenas/');
+  const queue = page.getByRole('region', { name: 'Moderación de reseñas' });
+  await expect(queue.getByText('Texto de Se queda')).toBeVisible();
+  const approveSelected = (count: number) =>
+    queue.getByRole('button', { name: `Aprobar seleccionadas (${count})` });
+  await expect(approveSelected(0)).toBeDisabled();
+  await queue
+    .getByRole('checkbox', { name: /^Seleccionar «Muy cómoda»/ })
+    .check();
+  await queue.getByRole('checkbox', { name: /^Seleccionar «Regular»/ }).check();
+  await approveSelected(2).click();
+  await expect(
+    queue.getByText(
+      'Listo. Se publicaron 2 de 2 reseñas. Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo.'
+    )
+  ).toBeVisible();
+  await expect(queue.getByText('Texto de Muy cómoda')).toHaveCount(0);
+  await expect(queue.getByText('Texto de Regular')).toHaveCount(0);
+  await expect(queue.getByText('Texto de Se queda')).toBeVisible();
+  expect(bulkCalls).toHaveLength(1);
+  expect(bulkCalls[0].ids).toEqual([20, 21]);
+  expect(bulkCalls[0].key).toBeTruthy();
 });
 
 test('the hub offers the moderation to whoever holds the permission', async ({

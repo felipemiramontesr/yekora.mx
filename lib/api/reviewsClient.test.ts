@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { solveBotChallenge } from '@/lib/account/botSolver';
 import {
+  bulkApproveReviews,
   createReview,
   editReview,
   listOwnReviews,
@@ -178,6 +179,23 @@ describe('the moderation', () => {
       action: 'REJECT',
       rejectionCode: 'SPAM',
     });
+  });
+
+  it('approves a batch with one POST, one key and the ids as the body (FC 125)', async () => {
+    const answer = {
+      approved: [3],
+      skipped: [{ id: 4, code: 'REVIEW_INVALID_TRANSITION' }],
+    };
+    const fetchImpl = answering(200, answer);
+    expect(await bulkApproveReviews([3, 4], fetchImpl)).toEqual({
+      ok: true,
+      data: answer,
+    });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://apiv1.yekora.mx/v1/admin/reviews/bulk-approve');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('idempotency-key')).toBeTruthy();
+    expect(JSON.parse(init?.body as string)).toEqual({ ids: [3, 4] });
   });
 });
 

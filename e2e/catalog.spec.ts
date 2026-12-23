@@ -105,6 +105,48 @@ test('filters by discipline, sorts by price and recovers from an empty search', 
   );
 });
 
+test('the cards show their stars, and the catalog filters and sorts by rating (FC 125 T1.1, T1.2, T2.3)', async ({
+  page,
+}) => {
+  await page.goto('/catalogo/');
+  const card = (name: string) => cards(page).filter({ hasText: name });
+  await expect(
+    card('Arnés alpino').getByRole('img', { name: '4.3 de 5, 3 reseñas' })
+  ).toHaveText('★ 4.3 (3)');
+  await expect(
+    card('Tenis de trail').getByRole('img', { name: '3.5 de 5, 2 reseñas' })
+  ).toHaveText('★ 3.5 (2)');
+  // A product without reviews shows no star at all, never «0» (LFPC art. 32).
+  await expect(card('Mochila ligera')).not.toContainText('★');
+
+  await filter(page, 'Calificación').selectOption({ label: '4★ o más' });
+  await expect(cards(page).locator('h2')).toHaveText([
+    'Arnés alpino (prueba E2E)',
+  ]);
+  await filter(page, 'Calificación').selectOption({ label: '3★ o más' });
+  await expect(cards(page)).toHaveCount(2);
+  await filter(page, 'Calificación').selectOption({ label: 'Cualquiera' });
+  await filter(page, 'Ordenar por').selectOption({
+    label: 'Mejor calificados',
+  });
+  await expect(cards(page).locator('h2')).toHaveText([
+    'Arnés alpino (prueba E2E)',
+    'Tenis de trail (prueba E2E)',
+    'Mochila ligera 28 L (prueba E2E)',
+  ]);
+
+  // The threshold travels in the address, with the other filters (T2.2).
+  await page.goto('/catalogo/?estrellas=4');
+  await expect(cards(page)).toHaveCount(1);
+  await page.goto('/en/catalog/?estrellas=3');
+  await expect(cards(page)).toHaveCount(2);
+  await expect(
+    cards(page)
+      .filter({ hasText: 'Alpine harness' })
+      .getByRole('img', { name: '4.3 out of 5, 3 reviews' })
+  ).toHaveText('★ 4.3 (3)');
+});
+
 test('a card opens its product page, which switches language and leads back', async ({
   page,
 }) => {

@@ -2793,12 +2793,16 @@ const reviewPage = (items: object[]) => ({
 /**
  * Stands in for the reviews of the API (FC 094): the public list of a product with its star
  * filter, the buyer's reviews and the line it may review, a new review that waits for moderation
- * and the queue where the owner decides. Register it after {@link mockAccountApi}: its routes
- * answer before that mock's for the same paths. `pending` seeds reviews that wait.
+ * and the queue where the owner decides, one by one or in a batch (FC 125). Register it after
+ * {@link mockAccountApi}: its routes answer before that mock's for the same paths. `pending` seeds
+ * reviews that wait; `bulkCalls` collects the key and the ids of every batch.
  */
 export async function mockReviewsApi(
   page: Page,
-  options: { pending?: { title: string; rating: number }[] } = {}
+  options: {
+    pending?: { title: string; rating: number }[];
+    bulkCalls?: { key: string | undefined; ids: number[] }[];
+  } = {}
 ): Promise<void> {
   const rows: E2eReview[] = [
     ...E2E_PUBLISHED,
@@ -2900,6 +2904,24 @@ export async function mockReviewsApi(
               }))
           )
         );
+      }
+      if (url.pathname.endsWith('/bulk-approve')) {
+        const { ids } = request.postDataJSON() as { ids: number[] };
+        options.bulkCalls?.push({
+          key: request.headers()['idempotency-key'],
+          ids,
+        });
+        const approved: number[] = [];
+        const skipped: { id: number; code: string }[] = [];
+        for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
+          const row = rows.find((candidate) => candidate.id === id);
+          if (row === undefined) skipped.push({ id, code: 'REVIEW_NOT_FOUND' });
+          else if (row.status === 'PENDING') {
+            row.status = 'PUBLISHED';
+            approved.push(id);
+          } else skipped.push({ id, code: 'REVIEW_INVALID_TRANSITION' });
+        }
+        return json(route, 200, { approved, skipped });
       }
       const id = Number(url.pathname.split('/')[4]);
       const decision = request.postDataJSON() as {

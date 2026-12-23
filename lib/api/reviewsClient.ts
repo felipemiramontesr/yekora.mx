@@ -17,6 +17,7 @@ import { solveBotChallenge } from '@/lib/account/botSolver';
 import {
   accountReviewsSchema,
   adminReviewsPageSchema,
+  bulkApproveReviewsResponseSchema,
   productReviewsPageSchema,
   reviewSavedSchema,
 } from '@/lib/account/reviewTypes';
@@ -222,6 +223,28 @@ export function moderateReview(
     decision,
     crypto.randomUUID(),
     reviewSavedSchema,
+    fetchImpl
+  );
+}
+
+/**
+ * Publishes up to 50 pending reviews in one request (FC 125 T1.3), with one `Idempotency-Key`
+ * for the whole batch. The answer names the ones published and the ones left as they were.
+ *
+ * @param ids - The reviews, 1 to 50.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The ids published and skipped, or why the batch was refused.
+ */
+export function bulkApproveReviews(
+  ids: readonly number[],
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    'POST',
+    '/v1/admin/reviews/bulk-approve',
+    { ids },
+    crypto.randomUUID(),
+    bulkApproveReviewsResponseSchema,
     fetchImpl
   );
 }

@@ -170,7 +170,7 @@ export const moderateReviewSchema = z.strictObject({
 export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
 
 /** The most reviews one bulk approval takes (FC 125 T1.3): one page of the queue. */
-const MAX_BULK_APPROVE = REVIEWS_PAGE_MAX;
+export const MAX_BULK_APPROVE = REVIEWS_PAGE_MAX;
 
 /** Body of `POST /v1/admin/reviews/bulk-approve` (FC 125 T1.3): 1 to 50 reviews to publish. */
 export const bulkApproveReviewsSchema = z.strictObject({

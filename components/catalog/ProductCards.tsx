@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
+import { fill, ratingIn } from '@/lib/catalog/format';
 import type { GridItem } from '@/lib/catalog/gridItem';
 import { fetchShownPrices, type ShownPrice } from '@/lib/catalog/livePrice';
 import { OfferPrice } from './OfferPrice';
@@ -45,6 +46,38 @@ export function useLiveItems(
   );
 }
 
+/**
+ * The stars of a card (FC 125 T1.1): «★ 4.3 (3)», read aloud as «4.3 de 5, 3 reseñas». Nothing
+ * at all without published reviews: a product is never shown with zero stars (LFPC art. 32).
+ */
+function CardRating({
+  rating,
+  locale,
+  texts,
+}: Readonly<{
+  rating: GridItem['rating'];
+  locale: Locale;
+  texts: Messages['catalog']['reviews'];
+}>) {
+  if (rating === undefined || rating.count <= 0) return null;
+  const average = ratingIn(rating.average, locale);
+  const count =
+    rating.count === 1
+      ? texts.countOne
+      : fill(texts.countMany, { count: rating.count });
+  return (
+    <p className="text-sm">
+      <span
+        data-card-rating
+        role="img"
+        aria-label={`${fill(texts.average, { rating: average })}, ${count}`}
+      >
+        ★ {average} ({rating.count})
+      </span>
+    </p>
+  );
+}
+
 /** Heading level of the product name on a card: one below the heading of its list. */
 type CardHeading = 'h2' | 'h3';
 
@@ -63,8 +96,8 @@ interface ProductCardProps {
 }
 
 /**
- * One product of a listing: photo or pictogram, discipline, name, price and stock; the whole card
- * links to the product page.
+ * One product of a listing: photo or pictogram, discipline, name, its stars when it has reviews
+ * (FC 125), price and stock; the whole card links to the product page.
  */
 export function ProductCard({
   item,
@@ -92,6 +125,11 @@ export function ProductCard({
           <Heading className="text-lg font-semibold group-hover:underline">
             {item.name}
           </Heading>
+          <CardRating
+            rating={item.rating}
+            locale={locale}
+            texts={messages.reviews}
+          />
           <div className="mt-auto">
             <OfferPrice
               shown={item.shown}
