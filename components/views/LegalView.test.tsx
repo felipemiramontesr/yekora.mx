@@ -34,7 +34,7 @@ describe('LegalView', () => {
         'veinte días contados desde que recibamos tu solicitud',
         'Secretaría Anticorrupción y Buen Gobierno',
         'se bloquean',
-        '22 de diciembre de 2026',
+        '23 de diciembre de 2026',
       ],
       [
         'Finalidades secundarias: ninguna',
@@ -57,7 +57,7 @@ describe('LegalView', () => {
         'a maximum of twenty days from receiving your request',
         'Secretaría Anticorrupción y Buen Gobierno',
         'they are blocked',
-        'December 22, 2026',
+        'December 23, 2026',
       ],
       [
         'Secondary purposes: none',

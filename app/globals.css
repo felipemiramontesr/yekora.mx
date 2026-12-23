@@ -10,6 +10,21 @@ body {
   padding-bottom: var(--cookie-banner-height, 0);
 }
 
+/* FC 126: when the page holds a document to sign, printing prints that document alone. */
+@media print {
+  body:has([data-print-document]) * {
+    visibility: hidden;
+  }
+  [data-print-document],
+  [data-print-document] * {
+    visibility: visible !important;
+  }
+  [data-print-document] {
+    position: absolute;
+    inset: 0 0 auto;
+  }
+}
+
 /* FC 103 F0/F2: the header stays on top while the page scrolls (`sticky top-0`), so whatever the
    page content brings into view (a notice, a focused field, an anchor) stops below it instead of
    under it. Its height, measured in the three E2E browsers: 157 px below `md`, where it wraps in

@@ -78,6 +78,8 @@ export const posProductsSchema = z.strictObject({
       nameEn: z.string(),
       priceMxnCents: z.number().int().positive(),
       available: z.number().int(),
+      /** False for a final sale; the till warns before mixing it on a terminal charge (FC 126). */
+      allowsReturn: z.boolean().optional(),
     })
   ),
 });

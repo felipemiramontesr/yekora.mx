@@ -29,7 +29,7 @@ test('the buyer asks for a return from a delivered order, and the offer closes o
   await goTo(page, `/cuenta/${E2E_ORDER}/`);
   await page.getByRole('button', { name: 'Solicitar devolución' }).click();
   const form = page.getByRole('form', { name: 'Solicitar una devolución' });
-  await expect(form.getByText(/Tienes 60 días naturales/)).toBeVisible();
+  await expect(form.getByText(/Tienes 30 días naturales/)).toBeVisible();
   await form.getByLabel(/Piezas de E2E-0001/).fill('1');
   await form.getByLabel('Motivo').selectOption('DEFECT');
   await form
@@ -121,4 +121,38 @@ test('the board of returns has its own address in English (FC 073 T0.2)', async 
       .filter({ hasText: 'YEK-2026-E2E00001' })
       .getByRole('button', { name: 'Prepare refund' })
   ).toBeVisible();
+});
+
+test('a sale charged on the terminal is refunded whole and on the terminal, with nothing to choose (FC 126 T1.1, T2.1)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
+  await goTo(page, '/cuenta/devoluciones/');
+  const sale = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Pedido YEK-2026-E2E00003' });
+  await sale.getByRole('button', { name: 'Preparar reembolso' }).click();
+  await expect(
+    sale.getByText(/Se reembolsa la venta completa: \$4,850\.00 MXN/)
+  ).toBeVisible();
+  await expect(sale.getByLabel('Monto a reembolsar (MXN)')).toHaveCount(0);
+  await expect(sale.getByText(/Registra enseguida una merma/)).toBeVisible();
+  await sale
+    .getByRole('form')
+    .getByRole('button', { name: 'Preparar reembolso' })
+    .click();
+  await expect(
+    page.getByText(
+      /El reembolso de \$4,850\.00 MXN del pedido YEK-2026-E2E00003 quedó preparado/
+    )
+  ).toBeVisible();
+  await sale.getByRole('button', { name: 'Confirmar reembolso' }).click();
+  await expect(sale.getByText('En la terminal Banorte')).toBeVisible();
+  await expect(
+    sale.getByLabel('Folio de la devolución en la terminal')
+  ).toBeVisible();
+  await expect(sale.getByRole('combobox')).toHaveCount(0);
+  await expect(sale.getByText(/tarjeta del cliente fue cancelada/)).toHaveCount(
+    0
+  );
 });

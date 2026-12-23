@@ -120,6 +120,15 @@ describe('the steps the board offers (FC 073 T1.2a A, S and T1.2b A, S)', () => 
   });
 });
 
+describe('the folio of the receipt a client signs (FC 126 T1.3)', () => {
+  it('names the order and the return', async () => {
+    const { signedReceiptFolioOf } = await import('./returnRules');
+    expect(signedReceiptFolioOf('YEK-2026-ABCD1234', 5)).toBe(
+      'EXCEP-YEK-2026-ABCD1234-5'
+    );
+  });
+});
+
 describe('the closing moment of the window (FC 073 T2.4)', () => {
   it('is the delivery moment plus 30 natural days', async () => {
     const { returnWindowEndsAt } = await import('./returnRules');

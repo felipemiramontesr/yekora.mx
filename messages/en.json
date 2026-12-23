@@ -97,7 +97,7 @@
   },
   "legal": {
     "updatedLabel": "Last updated",
-    "updated": "December 22, 2026",
+    "updated": "December 23, 2026",
     "privacy": {
       "metaTitle": "Privacy notice | YĒKORA",
       "title": "Privacy notice and personal data handling",
@@ -337,9 +337,9 @@
         {
           "title": "Return window",
           "paragraphs": [
-            "You have 60 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
+            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
             "For health, hygiene, and safety reasons, final sale items not eligible for voluntary return or exchange include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty if the item has a manufacturing defect.",
-            "To exercise a 60-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
+            "To exercise a 30-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
           ]
         },
         {
@@ -352,14 +352,15 @@
         {
           "title": "Refunds",
           "paragraphs": [
-            "We refund you within 10 business days after we receive the return, to the same payment method you used."
+            "We initiate your refund within 5 business days of receiving the product; your bank may take up to 15 calendar days to post it.",
+            "The refund goes back to the same payment method you used. Counter purchases paid by card on the terminal are returned whole: if only one item is defective, we exchange it for the same one, or we refund the whole purchase and charge again what you want to keep."
           ]
         },
         {
           "title": "Warranties",
           "paragraphs": [
             "All products carry a statutory warranty of no less than 90 calendar days from physical delivery. If the manufacturer's official policy provides a longer term, that extended period is honored.",
-            "As a responsible outdoor equipment distributor, YĒKORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 60 days; from day 61 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
+            "As a responsible outdoor equipment distributor, YĒKORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days; from day 31 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
           ]
         },
         {
@@ -574,7 +575,7 @@
       "engagementError": "We could not save it right now. Please try again in a moment.",
       "wishFull": "Your wishlist is full (100 products). Remove one to save another.",
       "alertFull": "You already have 50 active alerts. Remove one to ask for another.",
-      "returnable": "Accepts returns within 60 calendar days of delivery.",
+      "returnable": "Accepts returns within 30 calendar days of delivery.",
       "finalSale": "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       "sku": "SKU",
       "brand": "Brand",
@@ -2233,6 +2234,39 @@
       }
     },
     "returns": {
+      "terminalReference": "Folio of the refund on the terminal",
+      "wholeAmount": "The whole sale is refunded: {amount}. A charge made on the terminal cannot be returned in parts.",
+      "writeOffReminder": "When you confirm, every piece goes back to the inventory, the defective one too. Record a write-off for that piece right away in “Inventory and Kardex”.",
+      "counterAdd": "Add another product",
+      "counterRemove": "Remove product {number}",
+      "counterWholeNote": "If the sale was charged on the terminal, add every product on the receipt: it can only be returned whole.",
+      "exception": {
+        "toggle": "The client’s card was cancelled: refund in cash",
+        "intro": "Try the refund on the terminal first. If it is refused, copy the reference, print the receipt and have the client sign it before you hand over the cash.",
+        "rejection": "Reference of the terminal’s refusal",
+        "reason": "Reason for the exception",
+        "folio": "Folio",
+        "order": "Order",
+        "date": "Date",
+        "amount": "Amount",
+        "method": "Method",
+        "cash": "Cash",
+        "receiptTitle": "Receipt of a cash refund",
+        "legend": "I receive {amount} in cash as the full refund of this order, because the card I paid with was cancelled. I accept this form of refund and I am satisfied (article 92 of the Mexican Federal Consumer Protection Law).",
+        "clientSignature": "Name and signature of who receives",
+        "staffSignature": "Name and signature of who authorizes",
+        "print": "Print receipt",
+        "fields": {
+          "rejection": {
+            "description": "The folio or code the terminal gave when it refused the refund.",
+            "example": "RECHAZO-51"
+          },
+          "reason": {
+            "description": "Why it cannot go back to the card.",
+            "example": "The bank cancelled the card"
+          }
+        }
+      },
       "refundMethod": "How it is paid back",
       "refundMethodChoose": "Choose an option",
       "refundCash": "In cash, from the open drawer",
@@ -2300,10 +2334,6 @@
         }
       },
       "fields": {
-        "refundMethod": {
-          "description": "Cash comes out of the drawer; on the terminal you reverse it and copy the folio.",
-          "example": "In cash"
-        },
         "counterOrder": {
           "description": "As printed on the receipt.",
           "example": "YEK-2026-7F3K9QX2"
@@ -2342,7 +2372,14 @@
       "preparedDone": "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
       "confirmedDone": "Done. Order {number} was refunded {amount}.",
       "errors": {
-        "REFUND_METHOD_REQUIRED": "Choose how this counter sale is paid back.",
+        "REFUND_METHOD_MISMATCH": "The refund has to go back the way the order was paid. Reload the page.",
+        "TERMINAL_PARTIAL_RETURN_FORBIDDEN": "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
+        "TERMINAL_EXCEPTION_DISABLED": "A charge made on the terminal cannot be paid back in cash for now.",
+        "EXCEPTION_PERMISSION_FORBIDDEN": "Only the owner or an administrator can authorize cash for a cancelled card.",
+        "EXCEPTION_PROOF_REQUIRED": "Write the reference of the terminal’s refusal and the reason (at least 10 letters), and have the receipt signed.",
+        "PRODUCT_NON_RETURNABLE_REJECT": "A product of the request is a final sale and cannot be returned for a change of mind.",
+        "WINDOW_EXPIRED_REJECT": "The 30 calendar days to return this order are over.",
+        "REFUND_METHOD_REQUIRED": "We could not tell how this counter sale was paid. Reload the page.",
         "POS_SHIFT_CLOSED_REJECT": "Open a till shift before giving cash.",
         "INSUFFICIENT_DRAWER_CASH_REJECT": "The drawer does not hold that much cash.",
         "DUAL_CONTROL_VIOLATION_REJECT": "Someone else must confirm what you prepared.",
@@ -2354,7 +2391,7 @@
         "RETURN_NOT_PREPARED_REJECT": "The refund has to be prepared first. Reload the page.",
         "RETURN_PAYLOAD_INVALID": "Check the data you wrote.",
         "INVALID_REFUND_AMOUNT_REJECT": "The amount exceeds what was paid minus what was already refunded. Write a smaller one.",
-        "MANUAL_REFERENCE_REQUIRED": "This order was paid with Mercado Pago: write the reference of the refund you made there.",
+        "MANUAL_REFERENCE_REQUIRED": "Write the reference of the refund that Mercado Pago or the terminal gave you.",
         "REFUND_PROCESSOR_UNAVAILABLE": "The payment processor did not answer. Retry in a few minutes; if it stays the same, tell whoever runs the system.",
         "REFUND_PROCESSOR_ERROR": "The payment processor did not accept the refund. Tell whoever runs the system, with the detail that follows.",
         "REFUND_PROCESSOR_PERMISSION_DENIED": "The payment processor refused the refund because the store's key is not allowed to make it. Whoever runs the processor account has to add that permission; until then the refund stays pending and is never paid twice.",
@@ -2383,7 +2420,7 @@
       "open": "Request a return",
       "title": "Request a return",
       "intro": "Choose the pieces you want to return, how many of each and why. We review your request and, if it applies, we refund your money.",
-      "window": "You have 60 calendar days from delivery to ask for it; for this order, until {date}.",
+      "window": "You have 30 calendar days from delivery to ask for it; for this order, until {date}.",
       "unitsFor": "Pieces of {sku} you return (up to {max})",
       "reasonLabel": "Reason",
       "reasonPlaceholder": "Choose a reason",
@@ -2416,7 +2453,7 @@
       "invalidQuantity": "Check the pieces: use whole numbers from 0 up to what you bought and have not returned yet.",
       "errors": {
         "ORDER_NOT_DELIVERED_REJECT": "This order has not been delivered yet, so it cannot be returned.",
-        "WINDOW_EXPIRED_REJECT": "The 60 calendar days to return this order are over.",
+        "WINDOW_EXPIRED_REJECT": "The 30 calendar days to return this order are over.",
         "PRODUCT_NON_RETURNABLE_REJECT": "One of these products is a final sale and does not accept returns.",
         "INVALID_QUANTITY_REJECT": "You asked for more pieces than are left to return.",
         "RETURN_PAYLOAD_INVALID": "Check the data of the request.",
@@ -2473,6 +2510,7 @@
       "card": "Card (Banorte terminal)",
       "tendered": "Received (MXN)",
       "change": "Change",
+      "mixedFinalSale": "Charge final sale items separately; if they go together, the client will not be able to return the others.",
       "chargeOnTerminal": "Charge {total} on the Banorte terminal and copy the voucher data. Never write the whole card number.",
       "authCode": "Authorization code",
       "lastFour": "Last 4 digits",
@@ -4121,7 +4159,7 @@
       "privacy": "YĒKORA privacy notice under Mexican law (LFPDPPP): how we protect your personal data, purposes of use and how to exercise your ARCO rights.",
       "cookies": "YĒKORA cookie policy: we only use our own technical cookies, with no analytics or advertising, and explain how to manage them in your browser.",
       "terms": "YĒKORA terms and conditions of purchase: Mexican peso pricing with VAT included, secure payments, nationwide shipping and applicable warranties.",
-      "shipping": "YĒKORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 60-day returns on eligible outdoor products."
+      "shipping": "YĒKORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 30-day returns on eligible outdoor products."
     },
     "productSuffix": "{name} for {discipline} at YĒKORA, shipped across Mexico."
   },

@@ -3,9 +3,11 @@
 import {
   ArrowRight,
   Check,
+  Plus,
   Receipt,
   SearchX,
   Store,
+  Trash2,
   Undo2,
   X,
 } from 'lucide-react';
@@ -37,6 +39,12 @@ import { EmptyList, SearchBox, useServerSearch } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { when } from './AccountOrders';
+import {
+  CancelledCardException,
+  type ExceptionDraft,
+  exceptionProofOf,
+  isDraftComplete,
+} from './CancelledCardException';
 import { Button } from '../ui/Button';
 
 /** `account.returns` texts. */
@@ -60,8 +68,18 @@ const PESOS = /^\d+(\.\d{1,2})?$/;
 /** The most a refund may be, in cents, as the API caps it. */
 const MAX_CENTS = 100_000_000;
 
-/** How a counter return is paid back. */
-const REFUND_METHODS = ['CASH', 'TERMINAL'] as const;
+/** No exception asked, the way every confirmation starts. */
+const NO_EXCEPTION: ExceptionDraft = {
+  active: false,
+  rejection: '',
+  reason: '',
+};
+
+/** The reasons that take a defective piece back with the good ones (FC 126 P1). */
+const FAULTS: ReadonlySet<ReturnView['reason']> = new Set([
+  'DEFECT',
+  'NOT_AS_DESCRIBED',
+]);
 
 /** The message of a refusal: the board names each code; anything else is generic. */
 function failureText(texts: ReturnsTexts, reason: ReturnsFailure) {
@@ -121,6 +139,25 @@ function centsOf(text: string): number | null {
   return cents >= 1 && cents <= MAX_CENTS ? cents : null;
 }
 
+/** How a counter sale is paid back, the way it was paid (FC 126 D9); nothing for an online order. */
+function counterWayOf(item: ReturnView): 'CASH' | 'TERMINAL' | undefined {
+  const way = item.expectedRefundMethod;
+  return way === 'CASH' || way === 'TERMINAL' ? way : undefined;
+}
+
+/**
+ * Whether a defective piece goes back to the shelf with the rest of a whole ticket (FC 126 P1), so
+ * it has to be written off by hand.
+ *
+ * @param item - The request.
+ * @param restock - What the operator ticks while preparing; afterwards the request says it.
+ * @returns True when the reminder is shown.
+ */
+function needsWriteOff(item: ReturnView, restock: boolean): boolean {
+  const returns = item.status === 'REQUESTED' ? restock : item.restock === true;
+  return item.fullOrderOnly === true && FAULTS.has(item.reason) && returns;
+}
+
 /**
  * One request of the board with the step its stage offers (FC 073 F1, T1.2a and T1.2b): «Preparar»
  * on a request just asked, «Confirmar» on a prepared one (and «Reintentar» when the processor did
@@ -145,20 +182,26 @@ function ReturnCard({
   const [amount, setAmount] = useState('');
   const [restock, setRestock] = useState(true);
   const [reference, setReference] = useState('');
-  const [refundMethod, setRefundMethod] = useState('');
+  const [exception, setException] = useState(NO_EXCEPTION);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<NoticeState>(null);
   const number = { number: item.orderNumber };
   const actions = boardActionsOf(item.status, grants);
-  const cents = centsOf(amount);
+  // FC 126 D10: a sale charged on the terminal goes back whole, so its amount is not typed.
+  const whole = item.fullOrderOnly ? item.orderTotalMxnCents : undefined;
+  const cents = whole ?? centsOf(amount);
   const confirmLabel =
     actions.confirm === 'retry' ? texts.retry : texts.confirm;
   const stepLabel = actions.prepare ? texts.prepare : confirmLabel;
+  // FC 126 D9: the way is the one the order was paid with; only the exception swaps it for cash.
+  const exceptional =
+    item.cancelledCardExceptionAllowed === true && exception.active;
+  const counterWay = exceptional ? 'CASH' : counterWayOf(item);
   // FC 109 T1.2: the reference of a refund made by hand, only where one exists.
   const manual = showsManualReference(
     item.counter,
     item.processor,
-    refundMethod
+    counterWay ?? ''
   );
 
   /**
@@ -208,21 +251,27 @@ function ReturnCard({
   function confirm(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const typed = reference.trim();
-    const method = REFUND_METHODS.find((name) => name === refundMethod);
-    if (item.counter && method === undefined) {
-      setNote({ tone: 'error', text: texts.errors.REFUND_METHOD_REQUIRED });
+    if (exceptional && !isDraftComplete(exception)) {
+      setNote({ tone: 'error', text: texts.errors.EXCEPTION_PROOF_REQUIRED });
       return;
     }
     void run(
       () =>
         confirmReturn(item.id, {
           ...(manual && typed !== '' ? { manualReference: typed } : {}),
-          ...(item.counter ? { refundMethod: method } : {}),
+          ...(counterWay === undefined ? {} : { refundMethod: counterWay }),
+          ...(exceptional ? exceptionProofOf(item, exception) : {}),
         }),
       texts.confirming,
       texts.confirmedDone
     );
   }
+
+  const writeOff = needsWriteOff(item, restock) && (
+    <p className="rounded-xl border-2 border-amber-700 bg-amber-50 p-4">
+      {texts.writeOffReminder}
+    </p>
+  );
 
   return (
     <li className="flex flex-col gap-3 rounded-xl border border-petroleo/20 bg-white/60 p-5">
@@ -311,18 +360,26 @@ function ReturnCard({
           <h4 className="font-semibold">
             {fill(texts.prepareTitle, { number: item.orderNumber })}
           </h4>
-          <TextField
-            id={`${base}-amount`}
-            label={texts.amount}
-            {...texts.fields.amount}
-            exampleLabel={texts.exampleLabel}
-            input={{
-              inputMode: 'decimal',
-              autoComplete: 'off',
-              value: amount,
-              onChange: (event) => setAmount(event.target.value),
-            }}
-          />
+          {whole === undefined ? (
+            <TextField
+              id={`${base}-amount`}
+              label={texts.amount}
+              {...texts.fields.amount}
+              exampleLabel={texts.exampleLabel}
+              input={{
+                inputMode: 'decimal',
+                autoComplete: 'off',
+                value: amount,
+                onChange: (event) => setAmount(event.target.value),
+              }}
+            />
+          ) : (
+            <p>
+              {fill(texts.wholeAmount, {
+                amount: formatMoney(whole, 'MXN', locale),
+              })}
+            </p>
+          )}
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -331,6 +388,7 @@ function ReturnCard({
             />
             {texts.restock}
           </label>
+          {writeOff}
           <div className="flex flex-wrap gap-3">
             <Button
               icon={Receipt}
@@ -370,35 +428,33 @@ function ReturnCard({
             })}
           </p>
           {item.status === 'REFUNDING' && <p>{texts.retryNote}</p>}
-          {item.counter ? (
-            <Field
-              id={`${base}-refund-method`}
-              label={texts.refundMethod}
-              {...texts.fields.refundMethod}
+          {writeOff}
+          {counterWay !== undefined && (
+            <p>
+              <span className="font-semibold">{texts.refundMethod}: </span>
+              {counterWay === 'CASH' ? texts.refundCash : texts.refundTerminal}
+            </p>
+          )}
+          {item.cancelledCardExceptionAllowed === true && (
+            <CancelledCardException
+              item={item}
+              texts={texts.exception}
+              locale={locale}
               exampleLabel={texts.exampleLabel}
-            >
-              {(control) => (
-                <select
-                  {...control}
-                  className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
-                  value={refundMethod}
-                  onChange={(event) => setRefundMethod(event.target.value)}
-                >
-                  <option value="">{texts.refundMethodChoose}</option>
-                  <option value="CASH">{texts.refundCash}</option>
-                  <option value="TERMINAL">{texts.refundTerminal}</option>
-                </select>
-              )}
-            </Field>
-          ) : (
-            manual && (
-              <p className="text-sm text-petroleo/80">{texts.manualNote}</p>
-            )
+              idBase={`${base}-exception`}
+              draft={exception}
+              onChange={setException}
+            />
+          )}
+          {manual && !item.counter && (
+            <p className="text-sm text-petroleo/80">{texts.manualNote}</p>
           )}
           {manual && (
             <TextField
               id={`${base}-reference`}
-              label={texts.manualReference}
+              label={
+                item.counter ? texts.terminalReference : texts.manualReference
+              }
               {...texts.fields.manualReference}
               exampleLabel={texts.exampleLabel}
               input={{
@@ -435,9 +491,21 @@ function ReturnCard({
   );
 }
 
+/** One product being returned, as typed; `key` tells the rows apart. */
+interface ReturnedDraft {
+  key: number;
+  sku: string;
+  units: string;
+}
+
+/** The empty row the counter form starts with. */
+const FIRST_ROW: ReturnedDraft = { key: 1, sku: '', units: '1' };
+
 /**
- * The staff asks for the return of a counter sale (FC 076 F3): the order of the receipt, one SKU,
- * its units, the reason and a comment. The request then follows the board like any other.
+ * The staff asks for the return of a counter sale (FC 076 F3): the order of the receipt, its
+ * products with their units and the reason. A sale charged on the terminal only goes back whole
+ * (FC 126 D10), so the form takes as many products as the receipt has. The request then follows
+ * the board like any other.
  */
 function CounterReturn({
   texts,
@@ -446,8 +514,7 @@ function CounterReturn({
   const base = useId();
   const [open, setOpen] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
-  const [sku, setSku] = useState('');
-  const [units, setUnits] = useState('1');
+  const [rows, setRows] = useState([FIRST_ROW]);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
@@ -455,8 +522,16 @@ function CounterReturn({
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const why = REASONS.find((name) => name === reason);
-    const quantity = Number(units);
-    if (why === undefined || !Number.isInteger(quantity) || quantity < 1) {
+    const items = rows.map((row) => ({
+      sku: row.sku.trim(),
+      quantity: Number(row.units),
+    }));
+    if (
+      why === undefined ||
+      items.some(
+        (item) => !Number.isInteger(item.quantity) || item.quantity < 1
+      )
+    ) {
       setNote({ tone: 'error', text: texts.counterInvalid });
       return;
     }
@@ -465,7 +540,7 @@ function CounterReturn({
     setNote({ tone: 'pending', text: fill(texts.counterCreating, number) });
     const result = await requestCounterReturn({
       orderNumber: number.number,
-      items: [{ sku: sku.trim(), quantity }],
+      items,
       reason: why,
     });
     setBusy(false);
@@ -474,20 +549,27 @@ function CounterReturn({
       return;
     }
     setOrderNumber('');
-    setSku('');
+    setRows([FIRST_ROW]);
     setReason('');
     setNote({ tone: 'success', text: fill(texts.counterDone, number) });
     onCreated();
   }
 
+  /** Changes one row, leaving the others as they are. */
+  const change = (key: number, next: Partial<ReturnedDraft>) =>
+    setRows((now) =>
+      now.map((row) => (row.key === key ? { ...row, ...next } : row))
+    );
+
   const field = (
     key: 'counterOrder' | 'counterSku' | 'counterUnits',
     value: string,
-    onChange: (next: string) => void
+    onChange: (next: string) => void,
+    position = 1
   ) => (
     <TextField
-      id={`${base}-${key}`}
-      label={texts[key]}
+      id={`${base}-${key}-${position}`}
+      label={position === 1 ? texts[key] : `${texts[key]} (${position})`}
       {...texts.fields[key]}
       exampleLabel={texts.exampleLabel}
       input={{
@@ -518,8 +600,52 @@ function CounterReturn({
         >
           <h3 className="font-semibold">{texts.counterTitle}</h3>
           {field('counterOrder', orderNumber, setOrderNumber)}
-          {field('counterSku', sku, setSku)}
-          {field('counterUnits', units, setUnits)}
+          {rows.map((row, index) => (
+            <div key={row.key} className="flex flex-col gap-3">
+              {field(
+                'counterSku',
+                row.sku,
+                (sku) => change(row.key, { sku }),
+                index + 1
+              )}
+              {field(
+                'counterUnits',
+                row.units,
+                (units) => change(row.key, { units }),
+                index + 1
+              )}
+              {index > 0 && (
+                <Button
+                  icon={Trash2}
+                  type="button"
+                  variant="link"
+                  onClick={() =>
+                    setRows((now) => now.filter((other) => other !== row))
+                  }
+                >
+                  {fill(texts.counterRemove, { number: index + 1 })}
+                </Button>
+              )}
+            </div>
+          ))}
+          <p className="text-sm text-petroleo/80">{texts.counterWholeNote}</p>
+          <Button
+            icon={Plus}
+            type="button"
+            variant="secondary"
+            className="self-start"
+            onClick={() =>
+              setRows((now) => [
+                ...now,
+                {
+                  ...FIRST_ROW,
+                  key: Math.max(...now.map((row) => row.key)) + 1,
+                },
+              ])
+            }
+          >
+            {texts.counterAdd}
+          </Button>
           <Field
             id={`${base}-reason`}
             label={texts.reasonLabel}

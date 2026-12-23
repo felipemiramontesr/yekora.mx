@@ -63,7 +63,7 @@ describe('ProductView', () => {
         />
       );
     expect(show('en', true)).toContain(
-      'Accepts returns within 60 calendar days'
+      'Accepts returns within 30 calendar days'
     );
     expect(show('en', false)).toContain('Final sale');
     expect(show('es-MX', true)).toContain('Acepta devolución');

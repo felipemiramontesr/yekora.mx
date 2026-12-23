@@ -117,7 +117,7 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
       screen.getByLabelText(/Piezas de PACK-30 que devuelves \(hasta 2\)/)
     ).toBeTruthy();
     expect(screen.queryByLabelText(/FINAL-1/)).toBeNull();
-    expect(screen.getByText(/Tienes 60 días naturales/)).toBeTruthy();
+    expect(screen.getByText(/Tienes 30 días naturales/)).toBeTruthy();
   });
 
   it('sends the chosen units, the reason and the trimmed comment, then asks for the order again', async () => {
@@ -254,7 +254,7 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
     const en = getMessages('en').account.returnRequest;
     show(order(), 'en');
     fireEvent.click(screen.getByRole('button', { name: en.open }));
-    expect(screen.getByText(/You have 60 calendar days/)).toBeTruthy();
+    expect(screen.getByText(/You have 30 calendar days/)).toBeTruthy();
     expect(screen.getByLabelText(en.reasonLabel)).toBeTruthy();
   });
 });

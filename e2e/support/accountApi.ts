@@ -1602,7 +1602,7 @@ function newFulfillment(
         parcel.step === 'SHIPPED' || parcel.step === 'DELIVERED'
           ? '2026-11-02T09:00:00.000Z'
           : null,
-      // Two days ago, so the window of 60 days is open whenever the suite runs (FC 073).
+      // Two days ago, so the window of 30 days is open whenever the suite runs (FC 073).
       deliveredAt:
         parcel.step === 'DELIVERED'
           ? new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
@@ -1661,6 +1661,11 @@ function newReturns(seed: boolean): Returns {
         orderNumber: 'YEK-2026-E2E00003',
         createdAt: '2026-11-19T16:00:00.000Z',
         counter: true,
+        processor: 'LOCAL',
+        expectedRefundMethod: 'TERMINAL',
+        fullOrderOnly: true,
+        orderTotalMxnCents: 485000,
+        cancelledCardExceptionAllowed: false,
       }
     );
     returns.preparedBy.set(2, 'other');

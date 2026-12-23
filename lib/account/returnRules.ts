@@ -90,6 +90,22 @@ export function canRequestReturn(
   );
 }
 
+/**
+ * The folio of the paper receipt a client signs when a cancelled card is paid back in cash (FC 126
+ * T1.3). It names the order and the return, so it belongs to one return only; the API derives it
+ * again to compare.
+ *
+ * @param orderNumber - Public number of the order.
+ * @param returnId - The request.
+ * @returns The folio.
+ */
+export function signedReceiptFolioOf(
+  orderNumber: string,
+  returnId: number
+): string {
+  return `EXCEP-${orderNumber}-${returnId}`;
+}
+
 /** What the board offers on one request. */
 interface BoardActions {
   /** «Preparar»: only a request still `REQUESTED`, to whoever holds `returns:prepare` (T1.2a A, S). */

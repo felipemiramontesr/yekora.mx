@@ -358,14 +358,14 @@ test('the shipping and returns policy is one footer click away in both languages
       'Envíos y devoluciones',
       /\/envios-y-devoluciones\/$/,
       'Envíos y devoluciones',
-      '60 días naturales',
+      '30 días naturales',
     ],
     [
       '/en/',
       'Shipping and returns',
       /\/en\/shipping-and-returns\/$/,
       'Shipping and returns',
-      '60 calendar days',
+      '30 calendar days',
     ],
   ] as const) {
     await page.goto(home);

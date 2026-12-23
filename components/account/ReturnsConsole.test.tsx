@@ -577,32 +577,171 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
   const counter = request({
     status: 'PREPARED',
     refundMxnCents: 48500,
-    restock: true,
+    restock: false,
     counter: true,
+    processor: 'LOCAL',
+    expectedRefundMethod: 'TERMINAL',
+    fullOrderOnly: true,
+    orderTotalMxnCents: 48500,
   });
 
-  it('asks how a counter sale is paid back, and sends the choice with the terminal folio', async () => {
+  it('shows the way the sale was paid, with nothing to choose, and sends it with the terminal folio (FC 126 T2.1)', async () => {
     await open([counter]);
     api.confirm.mockResolvedValue(ok({ ...counter, status: 'REFUNDED' }));
     fireEvent.click(screen.getByRole('button', { name: t.confirm }));
-    fireEvent.submit(screen.getByRole('form'));
-    expect(
-      await screen.findByText(t.errors.REFUND_METHOD_REQUIRED)
-    ).toBeTruthy();
-    expect(api.confirm).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(t.refundMethod), {
-      target: { value: 'TERMINAL' },
-    });
-    fireEvent.change(screen.getByLabelText(t.manualReference), {
+    const form = screen.getByRole('form');
+    expect(within(form).queryByRole('combobox')).toBeNull();
+    expect(within(form).getByText(t.refundTerminal)).toBeTruthy();
+    expect(within(form).queryByText(t.manualNote)).toBeNull();
+    expect(within(form).queryByText(t.exception.toggle)).toBeNull();
+    fireEvent.change(screen.getByLabelText(t.terminalReference), {
       target: { value: 'REV-9' },
     });
-    fireEvent.submit(screen.getByRole('form'));
+    fireEvent.submit(form);
     await waitFor(() =>
       expect(api.confirm).toHaveBeenCalledWith(7, {
         manualReference: 'REV-9',
         refundMethod: 'TERMINAL',
       })
     );
+  });
+
+  it('pays a cash sale back in cash, by product, with no reference to type (FC 126 T1.1)', async () => {
+    const cash = {
+      ...counter,
+      expectedRefundMethod: 'CASH' as const,
+      fullOrderOnly: false,
+      restock: true,
+    };
+    await open([cash]);
+    api.confirm.mockResolvedValue(ok({ ...cash, status: 'REFUNDED' }));
+    fireEvent.click(screen.getByRole('button', { name: t.confirm }));
+    expect(screen.getByText(t.refundCash)).toBeTruthy();
+    expect(screen.queryByLabelText(t.terminalReference)).toBeNull();
+    expect(screen.queryByText(t.writeOffReminder)).toBeNull();
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() =>
+      expect(api.confirm).toHaveBeenCalledWith(7, { refundMethod: 'CASH' })
+    );
+  });
+
+  it('prepares a terminal sale for its whole amount and reminds the write-off of the defective piece (FC 126 T2.2, P1)', async () => {
+    const asked = {
+      ...counter,
+      status: 'REQUESTED' as const,
+      refundMxnCents: null,
+      restock: null,
+    };
+    await open([asked]);
+    fireEvent.click(screen.getByRole('button', { name: t.prepare }));
+    expect(screen.queryByLabelText(t.amount)).toBeNull();
+    expect(
+      screen.getByText(fill(t.wholeAmount, { amount: '$485.00 MXN' }))
+    ).toBeTruthy();
+    expect(screen.getByText(t.writeOffReminder)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(t.restock));
+    expect(screen.queryByText(t.writeOffReminder)).toBeNull();
+    fireEvent.click(screen.getByLabelText(t.restock));
+    api.prepare.mockResolvedValue(ok({ ...counter, restock: true }));
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() =>
+      expect(api.prepare).toHaveBeenCalledWith(7, {
+        refundMxnCents: 48500,
+        restock: true,
+      })
+    );
+    // Whoever confirms reads the reminder too: that is when the pieces go back.
+    fireEvent.click(await screen.findByRole('button', { name: t.confirm }));
+    expect(screen.getByText(t.writeOffReminder)).toBeTruthy();
+  });
+
+  it('reminds nothing when the client changed their mind: every piece is good', async () => {
+    await open([{ ...counter, reason: 'CHANGED_MIND', restock: true }]);
+    fireEvent.click(screen.getByRole('button', { name: t.confirm }));
+    expect(screen.queryByText(t.writeOffReminder)).toBeNull();
+  });
+
+  it('once the API allows it, pays a cancelled card back in cash with its proof and a receipt to sign (FC 126 T1.3)', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    const x = t.exception;
+    await open([{ ...counter, cancelledCardExceptionAllowed: true }]);
+    api.confirm.mockResolvedValue(ok({ ...counter, status: 'REFUNDED' }));
+    fireEvent.click(screen.getByRole('button', { name: t.confirm }));
+    expect(screen.queryByRole('region', { name: x.receiptTitle })).toBeNull();
+    fireEvent.click(screen.getByLabelText(x.toggle));
+    // The way is cash now, and the terminal gives no folio to copy.
+    expect(screen.getByText(t.refundCash)).toBeTruthy();
+    expect(screen.queryByLabelText(t.terminalReference)).toBeNull();
+    const printer = screen.getByRole('button', { name: x.print });
+    expect((printer as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(x.rejection), {
+      target: { value: ' RECHAZO-51 ' },
+    });
+    fireEvent.submit(screen.getByRole('form'));
+    expect(
+      await screen.findByText(t.errors.EXCEPTION_PROOF_REQUIRED)
+    ).toBeTruthy();
+    expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(x.reason), {
+      target: { value: 'La tarjeta fue cancelada' },
+    });
+    const receipt = screen.getByRole('region', { name: x.receiptTitle });
+    expect(within(receipt).getByText('EXCEP-YEK-2026-AAAA0001-7')).toBeTruthy();
+    expect(within(receipt).getByText('RECHAZO-51')).toBeTruthy();
+    expect(within(receipt).getByText('$485.00 MXN')).toBeTruthy();
+    fireEvent.click(printer);
+    expect(print).toHaveBeenCalledOnce();
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() =>
+      expect(api.confirm).toHaveBeenCalledWith(7, {
+        refundMethod: 'CASH',
+        cancelledCardException: true,
+        terminalRejectionRef: 'RECHAZO-51',
+        exceptionReason: 'La tarjeta fue cancelada',
+        signedReceiptFolio: 'EXCEP-YEK-2026-AAAA0001-7',
+      })
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('takes every product of a receipt, since a terminal sale only goes back whole (FC 126 T2.2)', async () => {
+    await openEmpty();
+    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
+    const add = screen.getByRole('button', { name: t.counterAdd });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.change(screen.getByLabelText(t.counterOrder), {
+      target: { value: 'YEK-2026-AAAA0001' },
+    });
+    fireEvent.change(screen.getByLabelText(t.counterSku), {
+      target: { value: 'PACK' },
+    });
+    fireEvent.change(screen.getByLabelText(`${t.counterSku} (3)`), {
+      target: { value: 'LAMP' },
+    });
+    fireEvent.change(screen.getByLabelText(`${t.counterUnits} (3)`), {
+      target: { value: '2' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: fill(t.counterRemove, { number: 2 }) })
+    );
+    fireEvent.change(screen.getByLabelText(t.reasonLabel), {
+      target: { value: 'DEFECT' },
+    });
+    api.counter.mockResolvedValue(no('TERMINAL_PARTIAL_RETURN_FORBIDDEN'));
+    fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
+    expect(
+      await screen.findByText(t.errors.TERMINAL_PARTIAL_RETURN_FORBIDDEN)
+    ).toBeTruthy();
+    expect(api.counter).toHaveBeenLastCalledWith({
+      orderNumber: 'YEK-2026-AAAA0001',
+      items: [
+        { sku: 'PACK', quantity: 1 },
+        { sku: 'LAMP', quantity: 2 },
+      ],
+      reason: 'DEFECT',
+    });
   });
 
   it('creates the request of a counter sale and reads the board again', async () => {

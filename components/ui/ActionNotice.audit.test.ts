@@ -66,9 +66,9 @@ const MUTATING: Record<string, Pinned> = {
     why: 'two reads with their failures, the degraded health of the gateway, and the ticket to copy',
   },
   'components/account/AccountPosConsole.tsx': {
-    output: 2,
+    output: 3,
     alert: 1,
-    why: 'the maintenance window of the counter, and the read of the shift',
+    why: 'the maintenance window of the counter, the read of the shift, and the warning before mixing final sales on the terminal (FC 126)',
   },
   'components/account/AccountPricingConsole.tsx': SEARCHED,
   'components/account/OrderCancelAction.tsx': NONE,

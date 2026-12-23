@@ -11,7 +11,10 @@
  *
  * @module
  */
-import { RETURN_WINDOW_DAYS } from '../../../../lib/account/returnRules';
+import {
+  RETURN_WINDOW_DAYS,
+  signedReceiptFolioOf,
+} from '../../../../lib/account/returnRules';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -164,17 +167,6 @@ export interface CancelledCardProof {
 }
 
 /**
- * The folio of the paper receipt of one return. The server derives it again to compare, so a folio
- * can only belong to its own return.
- *
- * @param orderNumber - `orders.order_number`.
- * @param returnId - `order_returns.id`.
- * @returns The folio.
- */
-const receiptFolio = (orderNumber: string, returnId: number) =>
-  `EXCEP-${orderNumber}-${returnId}`;
-
-/**
  * Whether the proof of an exception is complete (FC 126 T1.3 P): the refusal of the terminal
  * (3 to 128 characters), the reason (10 to 300) and the folio of this very return.
  *
@@ -195,7 +187,7 @@ export function isProofComplete(
     rejection <= 128 &&
     reason >= 10 &&
     reason <= 300 &&
-    proof.signedReceiptFolio === receiptFolio(orderNumber, returnId)
+    proof.signedReceiptFolio === signedReceiptFolioOf(orderNumber, returnId)
   );
 }
 

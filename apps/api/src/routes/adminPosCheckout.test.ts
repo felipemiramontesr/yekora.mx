@@ -58,6 +58,7 @@ function counter(options: { shift?: boolean } = {}) {
           name_en: 'Backpack',
           price_mxn_cents: '116000',
           available: 3,
+          allows_return: 1,
         },
       ];
     }
@@ -136,7 +137,11 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
   it('lists the products with what is left after online reservations', async () => {
     const { app } = await setup();
     const all = await app.inject('/v1/admin/pos/products');
-    expect(all.json().items[0]).toMatchObject({ sku: 'PACK', available: 3 });
+    expect(all.json().items[0]).toMatchObject({
+      sku: 'PACK',
+      available: 3,
+      allowsReturn: true,
+    });
     await app.inject('/v1/admin/pos/products?q=mo%25');
     const bad = await app.inject('/v1/admin/pos/products?q=');
     expect(bad.statusCode).toBe(400);

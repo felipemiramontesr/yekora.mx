@@ -220,6 +220,24 @@ describe('the point of sale screen (FC 076 F4)', () => {
     });
   });
 
+  it('warns before mixing a final sale with the rest on a terminal charge (FC 126 O2)', async () => {
+    await openShiftScreen();
+    const FINAL = { ...PACK, sku: 'FINAL', allowsReturn: false };
+    api.products.mockResolvedValue(ok({ items: [PACK, FINAL] }));
+    submit(t.searchTitle);
+    fireEvent.click(
+      await screen.findByRole('button', { name: `${t.add}: FINAL` })
+    );
+    field(t.method, 'POS_CARD_MANUAL');
+    // A final sale alone blocks nothing else.
+    expect(screen.queryByText(t.mixedFinalSale)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: `${t.add}: PACK` }));
+    expect(screen.getByText(t.mixedFinalSale)).toBeTruthy();
+    // Cash is refunded by product, so there is nothing to warn about.
+    field(t.method, 'POS_CASH');
+    expect(screen.queryByText(t.mixedFinalSale)).toBeNull();
+  });
+
   it('sends 0 as the cash when nothing was typed, and says why a search failed', async () => {
     await openShiftScreen();
     await addToCart();

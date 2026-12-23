@@ -10,7 +10,9 @@ describe('ShippingReturnsView', () => {
     const html = show('es-MX');
     expect(html).toMatch(/<h1[^>]*>Envíos y devoluciones<\/h1>/);
     expect(html).toContain('a toda la República Mexicana');
-    expect(html).toContain('hasta 10 días hábiles a partir de que recibimos');
+    expect(html).toContain(
+      'máximo de 5 días hábiles después de recibir el producto; tu banco puede tardar hasta 15 días naturales'
+    );
     expect(html).toContain('contacto@yekora.mx');
     expect(html).toContain('492 942 1780');
   });
@@ -19,8 +21,8 @@ describe('ShippingReturnsView', () => {
     [
       'es-MX',
       [
-        // T2.1 and T2.2: sixty days, the five of a purchase online and what is final sale.
-        'Tienes 60 días naturales a partir de la entrega para devolver un producto',
+        // T2.1 and T2.2: thirty days, the five of a purchase online and what is final sale.
+        'Tienes 30 días naturales a partir de la entrega para devolver un producto',
         'dentro de los 5 días hábiles siguientes a la entrega física',
         'corriendo a tu cargo los gastos de flete de retorno',
         'salvo en los artículos de venta final',
@@ -30,18 +32,18 @@ describe('ShippingReturnsView', () => {
         'artículos personalizados o hechos a medida',
         'siempre que se informe antes de comprar',
         'no anula tu garantía',
-        // T2.3: ninety days, the transport and the way after day sixty.
+        // T2.3: ninety days, the transport and the way after day thirty.
         'garantía legal no menor a 90 días naturales',
         'cubre los costos de transporte necesarios',
-        'a partir del día 61',
+        'a partir del día 31',
         'para artículos de venta final con defecto de fábrica',
       ],
-      ['30 días naturales', 'garantía oficial de su fabricante'],
+      ['60 días naturales', 'garantía oficial de su fabricante'],
     ],
     [
       'en',
       [
-        'You have 60 calendar days from delivery to return a product',
+        'You have 30 calendar days from delivery to return a product',
         'within 5 business days following physical delivery',
         'return shipping costs borne by you',
         'except for final sale items',
@@ -53,10 +55,10 @@ describe('ShippingReturnsView', () => {
         'does not waive your warranty',
         'warranty of no less than 90 calendar days',
         'covers necessary transportation costs',
-        'from day 61',
+        'from day 31',
         'final sale items with manufacturing defects',
       ],
-      ['30 calendar days', 'official warranty. '],
+      ['60 calendar days', 'official warranty. '],
     ],
   ] as const)(
     'states the windows, the final sale and the warranty (FC 082 T2.1–T2.3): %s',
@@ -83,7 +85,7 @@ describe('ShippingReturnsView', () => {
     const html = show('en');
     expect(html).toMatch(/<h1[^>]*>Shipping and returns<\/h1>/);
     expect(html).toContain(
-      'within 10 business days after we receive the return'
+      'within 5 business days of receiving the product; your bank may take up to 15 calendar days'
     );
     expect(html).toContain('YĒKORA fully covers transportation');
   });

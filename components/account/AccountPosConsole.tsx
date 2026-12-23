@@ -490,6 +490,9 @@ function Sale({
     (sum, line) => sum + line.product.priceMxnCents * line.quantity,
     0
   );
+  // FC 126 O2: a terminal charge only goes back whole, so a final sale on it blocks the rest.
+  const finalSales = cart.filter((line) => line.product.allowsReturn === false);
+  const mixed = finalSales.length > 0 && finalSales.length < cart.length;
   const money = (cents: number) => formatMoney(cents, 'MXN', locale);
   const nameOf = (product: Product) =>
     locale === 'en' ? product.nameEn : product.nameEs;
@@ -691,6 +694,11 @@ function Sale({
             </>
           ) : (
             <>
+              {mixed && (
+                <output className="block rounded-xl border-2 border-amber-700 bg-amber-50 p-4">
+                  {texts.mixedFinalSale}
+                </output>
+              )}
               <p>{fill(texts.chargeOnTerminal, { total: money(total) })}</p>
               {text('authCode')}
               {text('lastFour')}
