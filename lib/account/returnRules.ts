@@ -10,12 +10,15 @@
 import type { OrderDetail } from './orderTypes';
 import type { ReturnView } from './returnTypes';
 
-/** The window to return what was delivered, in natural days (T2.4), as the API counts it. */
-const RETURN_WINDOW_DAYS = 60;
+/**
+ * The window to return what was delivered, in natural days (FC 126 D8). The only copy: the API, the
+ * receipt of the counter and the structured data of the site all read it from here.
+ */
+export const RETURN_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * When the window of an order delivered at `deliveredAt` closes: the delivery moment plus 60
+ * When the window of an order delivered at `deliveredAt` closes: the delivery moment plus 30
  * natural days.
  *
  * @param deliveredAt - `deliveredAt` of the order, ISO 8601.
@@ -29,7 +32,7 @@ export function returnWindowEndsAt(deliveredAt: string): Date {
 
 /**
  * Whether `now` is still inside the window of an order delivered at `deliveredAt`: the delivery
- * moment plus 60 natural days, inclusive (T2.4), the same rule `withinReturnWindow` applies in
+ * moment plus 30 natural days, inclusive (T2.4), the same rule `withinReturnWindow` applies in
  * the API.
  *
  * @param deliveredAt - `deliveredAt` of the order, ISO 8601, or null when it was not delivered.
@@ -67,7 +70,7 @@ export function returnableUnits(line: ReturnableLine): number {
 
 /**
  * Whether the order page offers «Solicitar devolución» (T1.1 D, W, R and Q on the page): the
- * order was delivered, it is inside the window of 60 natural days, and at least one line has units
+ * order was delivered, it is inside the window of 30 natural days, and at least one line has units
  * left to return. The owner (O) is the API's: the page only ever shows the buyer's own orders.
  *
  * @param order - The order as the buyer reads it.

@@ -96,6 +96,16 @@ export const returnSchema = z.strictObject({
    * only where one exists (Mercado Pago, or the terminal of the counter).
    */
   processor: z.enum(['STRIPE', 'MERCADO_PAGO', 'LOCAL']).optional(),
+  /** FC 126 D9: the only way this order may be paid back, derived from how it was paid. */
+  expectedRefundMethod: z
+    .enum(['CASH', 'TERMINAL', 'STRIPE', 'MERCADO_PAGO'])
+    .optional(),
+  /** FC 126 D10: true for a sale charged on the terminal, which only goes back whole. */
+  fullOrderOnly: z.boolean().optional(),
+  /** What the order paid in all, the fixed amount of a return that is only whole. */
+  orderTotalMxnCents: z.number().int().nonnegative().optional(),
+  /** FC 126 T1.3: true only while cash for a cancelled card is switched on and applies here. */
+  cancelledCardExceptionAllowed: z.boolean().optional(),
 });
 
 /** One request of the board, as a type. */
@@ -124,6 +134,14 @@ export const returnConfirmRequestSchema = z.strictObject({
   manualReference: z.string().trim().min(1).max(128).optional(),
   /** How a counter sale is paid back (FC 076): cash from the drawer or the terminal. */
   refundMethod: z.enum(['CASH', 'TERMINAL']).optional(),
+  /** FC 126 T1.3: asks for cash because the card of a terminal sale was cancelled. */
+  cancelledCardException: z.boolean().optional(),
+  /** The reference of the refund the terminal refused first. */
+  terminalRejectionRef: z.string().trim().max(128).optional(),
+  /** Why the exception is made. */
+  exceptionReason: z.string().trim().max(300).optional(),
+  /** The folio of the paper receipt the client signed. */
+  signedReceiptFolio: z.string().trim().max(64).optional(),
 });
 
 /** Path parameter of one request. */

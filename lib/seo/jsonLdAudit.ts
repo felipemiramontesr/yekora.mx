@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { RETURN_WINDOW_DAYS } from '../account/returnRules';
 
 const SCHEMA = 'https://schema.org';
 
@@ -49,7 +50,7 @@ function returnPolicyMatches(policy: unknown, shown: string | null): boolean {
     shown === 'returnable' &&
     policy.returnPolicyCategory ===
       `${SCHEMA}/MerchantReturnFiniteReturnWindow` &&
-    policy.merchantReturnDays === 60
+    policy.merchantReturnDays === RETURN_WINDOW_DAYS
   );
 }
 

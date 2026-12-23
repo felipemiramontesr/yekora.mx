@@ -8,6 +8,7 @@
  */
 import type { z } from 'zod';
 import type { receiptSchema } from '../../../../lib/account/posTypes';
+import { RETURN_WINDOW_DAYS } from '../../../../lib/account/returnRules';
 import type { TxQuery } from './db';
 
 /** Cents as the database or a driver may give them. */
@@ -117,7 +118,7 @@ export async function posReceipt(
       ...payment(order, width),
       rule,
       centered('No es comprobante fiscal', width),
-      centered('Devoluciones: 60 dias naturales', width),
+      centered(`Devoluciones: ${RETURN_WINDOW_DAYS} dias naturales`, width),
     ],
   };
 }

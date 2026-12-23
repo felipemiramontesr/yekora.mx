@@ -3,7 +3,10 @@
 import { ArrowLeft, Check, RotateCcw, Save } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable, useLocalSearch } from '../ui/DataTable';
-import type { RoleView } from '@/lib/account/staffTypes';
+import {
+  ADMIN_ONLY_PERMISSIONS,
+  type RoleView,
+} from '@/lib/account/staffTypes';
 import { updateStaffRole } from '@/lib/api/staffClient';
 import {
   failureText,
@@ -32,14 +35,13 @@ const moduleOf = (permission: string) => permission.split(':')[0];
 /** The permissions every role keeps, and the one only the owner holds (FC 072 T2.7). */
 const ALWAYS = 'account:self';
 const OWNER_ONLY = 'roles:manage';
-const ADMIN_ONLY = 'users:manage';
 
 /**
  * Whether the matrix lets a cell change (FC 072 T2.7, FC 089 T2.5): never in a role out of the
  * reach of the session (a role of the system for anyone; for an administrator also `admin`, a role
  * only the owner gives or one with a permission it lacks), never a permission it may not give,
  * never `account:self` (every role keeps it), never `roles:manage` (the owner alone holds it) and
- * `users:manage` only in the administrator role.
+ * the ones of `ADMIN_ONLY_PERMISSIONS` only in the administrator role.
  */
 function lockedCell(reach: Reach, role: RoleView, permission: string) {
   return (
@@ -47,7 +49,7 @@ function lockedCell(reach: Reach, role: RoleView, permission: string) {
     !givable(reach, permission) ||
     permission === ALWAYS ||
     permission === OWNER_ONLY ||
-    (permission === ADMIN_ONLY && role.id !== 'admin')
+    (ADMIN_ONLY_PERMISSIONS.has(permission) && role.id !== 'admin')
   );
 }
 

@@ -400,6 +400,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     now,
     processors,
     secrets: deps.config.payments.checkout,
+    cancelledCardCash: deps.config.cancelledCardCash,
   });
   // FC 077 F2: the requests for invoices, from the account and from the staff.
   registerInvoiceRequestRoutes(app, {

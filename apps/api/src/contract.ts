@@ -1790,7 +1790,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'POST',
     path: '/v1/account/orders/:order_number/returns',
     summary:
-      'The buyer asks to return units of a delivered order within 60 days (audited)',
+      'The buyer asks to return units of a delivered order within 30 days (audited)',
     permission: 'account:self',
     request: {
       params: orderParams,

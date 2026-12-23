@@ -1,17 +1,18 @@
 /**
- * The two gates of the returns (FC 071, K-80): whether a line of an order may be returned (T0.2 and
- * T1.1) and whether a refund may be confirmed (T1.2).
+ * The gates of the returns: whether a line of an order may be returned (FC 071 T0.2 and T1.1) and
+ * whether a refund may be confirmed (T1.2); and, since FC 126, by which way a counter sale is paid
+ * back (its T1.1), when cash may replace a cancelled card (its T1.3) and which lines a sale charged
+ * on the terminal gives back (its T1.4).
  *
  * The gate answers with the first thing that fails, in the order of the table: the order is not the
- * buyer's, it was not delivered, the window of 60 natural days since the delivery is over, the
+ * buyer's, it was not delivered, the window of 30 natural days since the delivery is over, the
  * product did not allow returns when it was bought, or the units asked are not the ones that can
  * still come back. Everything else is decided elsewhere.
  *
  * @module
  */
+import { RETURN_WINDOW_DAYS } from '../../../../lib/account/returnRules';
 
-/** The window to return what was delivered, in natural days (T0.2). */
-const RETURN_WINDOW_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The rows of T1.1 as the machine names them. */
@@ -55,7 +56,7 @@ export function decideReturnLine(inputs: EligibilityInputs): EligibilityCode {
 
 /**
  * Whether `now` is still inside the window of an order delivered at `deliveredAt`: the delivery
- * moment plus 60 natural days, inclusive (T0.2).
+ * moment plus 30 natural days, inclusive (T0.2).
  *
  * @param deliveredAt - `orders.delivered_at`, or null when the order was not delivered.
  * @param now - Current time.
@@ -99,4 +100,144 @@ export function decideConfirmation(inputs: {
   return inputs.amountOk
     ? 'REFUND_CONFIRMED_EXECUTE'
     : 'INVALID_REFUND_AMOUNT_REJECT';
+}
+
+/** How a counter sale is paid back: cash from the drawer, or the terminal (FC 076). */
+export type RefundMethod = 'CASH' | 'TERMINAL';
+
+/** `payment_methods.code` of a sale charged on the bank terminal of the counter. */
+const TERMINAL_SALE = 'POS_CARD_MANUAL';
+
+/**
+ * Whether an order was charged on the counter's terminal. The bank refunds such a charge whole and
+ * through the same card, so its return is always of the full sale (FC 126 D10).
+ *
+ * @param methodCode - `payment_methods.code` of the order, or null without one.
+ * @returns True for a terminal sale.
+ */
+export function isTerminalSale(methodCode: string | null | undefined): boolean {
+  return methodCode === TERMINAL_SALE;
+}
+
+/**
+ * The only way a counter sale may be paid back: the one it was paid with (FC 126 D9). The server
+ * derives it from the order, so the cashier never chooses.
+ *
+ * @param methodCode - `payment_methods.code` of the order, or null without one.
+ * @returns The way, or null when the order is not of the counter.
+ */
+export function counterMethodOf(
+  methodCode: string | null | undefined
+): RefundMethod | null {
+  if (isTerminalSale(methodCode)) return 'TERMINAL';
+  return methodCode === 'POS_CASH' ? 'CASH' : null;
+}
+
+/**
+ * FC 126 T1.1 · CounterRefundMethodAllowed(M, F).
+ *
+ * @param inputs - M: the way asked is the one derived from the order; F: a terminal sale is given
+ *   back whole (always true for any other sale).
+ * @returns The row of the table that applies.
+ */
+export function decideCounterRefund(inputs: {
+  methodMatches: boolean;
+  fullSale: boolean;
+}):
+  | 'COUNTER_REFUND_METHOD_ALLOWED'
+  | 'REFUND_METHOD_MISMATCH'
+  | 'TERMINAL_PARTIAL_RETURN_FORBIDDEN' {
+  if (!inputs.methodMatches) return 'REFUND_METHOD_MISMATCH';
+  return inputs.fullSale
+    ? 'COUNTER_REFUND_METHOD_ALLOWED'
+    : 'TERMINAL_PARTIAL_RETURN_FORBIDDEN';
+}
+
+/** What a refund in cash for a cancelled card must prove (FC 126 T1.3 P). */
+export interface CancelledCardProof {
+  /** The reference of the refund the terminal refused first. */
+  terminalRejectionRef: string;
+  /** Why the exception is made. */
+  exceptionReason: string;
+  /** The folio of the paper receipt the client signed. */
+  signedReceiptFolio: string;
+}
+
+/**
+ * The folio of the paper receipt of one return. The server derives it again to compare, so a folio
+ * can only belong to its own return.
+ *
+ * @param orderNumber - `orders.order_number`.
+ * @param returnId - `order_returns.id`.
+ * @returns The folio.
+ */
+const receiptFolio = (orderNumber: string, returnId: number) =>
+  `EXCEP-${orderNumber}-${returnId}`;
+
+/**
+ * Whether the proof of an exception is complete (FC 126 T1.3 P): the refusal of the terminal
+ * (3 to 128 characters), the reason (10 to 300) and the folio of this very return.
+ *
+ * @param proof - What the confirmer sent.
+ * @param orderNumber - `orders.order_number`.
+ * @param returnId - `order_returns.id`.
+ * @returns True when nothing is missing.
+ */
+export function isProofComplete(
+  proof: CancelledCardProof,
+  orderNumber: string,
+  returnId: number
+): boolean {
+  const rejection = proof.terminalRejectionRef.length;
+  const reason = proof.exceptionReason.length;
+  return (
+    rejection >= 3 &&
+    rejection <= 128 &&
+    reason >= 10 &&
+    reason <= 300 &&
+    proof.signedReceiptFolio === receiptFolio(orderNumber, returnId)
+  );
+}
+
+/**
+ * FC 126 T1.3 · CancelledCardExceptionAllowed(E, A, D, P): cash instead of the card of a terminal
+ * sale. Switched off unless the bank authorizes it in writing, so E is asked first.
+ *
+ * @param inputs - E: the exception is switched on; A: the session holds
+ *   `returns:override_cancelled_card` with its second factor; D (as `samePerson`): the confirmer is
+ *   the preparer; P: the proof is complete.
+ * @returns The row of the table that applies.
+ */
+export function decideCancelledCard(inputs: {
+  enabled: boolean;
+  authorized: boolean;
+  samePerson: boolean;
+  proven: boolean;
+}):
+  | 'CANCELLED_CARD_CASH_ALLOWED'
+  | 'TERMINAL_EXCEPTION_DISABLED'
+  | 'EXCEPTION_PERMISSION_FORBIDDEN'
+  | 'DUAL_CONTROL_VIOLATION_REJECT'
+  | 'EXCEPTION_PROOF_REQUIRED' {
+  if (!inputs.enabled) return 'TERMINAL_EXCEPTION_DISABLED';
+  if (!inputs.authorized) return 'EXCEPTION_PERMISSION_FORBIDDEN';
+  if (inputs.samePerson) return 'DUAL_CONTROL_VIOLATION_REJECT';
+  return inputs.proven
+    ? 'CANCELLED_CARD_CASH_ALLOWED'
+    : 'EXCEPTION_PROOF_REQUIRED';
+}
+
+/**
+ * FC 126 T1.4 · TerminalLineReturnable(A, L): a terminal sale goes back whole, so a final-sale line
+ * on the same ticket must not block the return of a defective product (LFPC art. 92).
+ *
+ * @param allowsReturn - A: the line allowed returns when it was bought.
+ * @param reason - Why it comes back; L is a defect or a product not as described.
+ * @returns True when the line may be part of the return.
+ */
+export function isTerminalLineReturnable(
+  allowsReturn: boolean,
+  reason: string
+): boolean {
+  return allowsReturn || reason === 'DEFECT' || reason === 'NOT_AS_DESCRIBED';
 }

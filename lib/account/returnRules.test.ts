@@ -22,11 +22,11 @@ const order = (
   ...overrides,
 });
 
-describe('the window of 60 natural days (FC 073 T2.4)', () => {
-  it('is open until the delivery moment plus 60 days, inclusive', () => {
+describe('the window of 30 natural days (FC 073 T2.4)', () => {
+  it('is open until the delivery moment plus 30 days, inclusive', () => {
     expect(withinReturnWindow(DELIVERED_AT, at(0))).toBe(true);
-    expect(withinReturnWindow(DELIVERED_AT, at(60))).toBe(true);
-    expect(withinReturnWindow(DELIVERED_AT, at(60, 1))).toBe(false);
+    expect(withinReturnWindow(DELIVERED_AT, at(30))).toBe(true);
+    expect(withinReturnWindow(DELIVERED_AT, at(30, 1))).toBe(false);
   });
 
   it('is closed without a delivery', () => {
@@ -121,10 +121,10 @@ describe('the steps the board offers (FC 073 T1.2a A, S and T1.2b A, S)', () => 
 });
 
 describe('the closing moment of the window (FC 073 T2.4)', () => {
-  it('is the delivery moment plus 60 natural days', async () => {
+  it('is the delivery moment plus 30 natural days', async () => {
     const { returnWindowEndsAt } = await import('./returnRules');
     expect(returnWindowEndsAt(DELIVERED_AT).toISOString()).toBe(
-      '2026-11-30T12:00:00.000Z'
+      '2026-10-31T12:00:00.000Z'
     );
   });
 });

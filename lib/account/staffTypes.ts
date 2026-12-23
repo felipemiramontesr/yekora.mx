@@ -32,6 +32,16 @@ export const GOVERNANCE_PERMISSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The permissions only the administrator role may hold besides the owner (FC 072 T2.7): managing
+ * the accounts and, since FC 126, authorizing cash for a cancelled card. The matrix of the console
+ * locks them in every other role and the API refuses them.
+ */
+export const ADMIN_ONLY_PERMISSIONS: ReadonlySet<string> = new Set([
+  'users:manage',
+  'returns:override_cancelled_card',
+]);
+
+/**
  * Whether an administrator may hand out every permission named (FC 089 T1.1 E, T1.2 E, T1.3 P;
  * the console draws the same line):
  * each one is its own and none is of government.
@@ -53,7 +63,7 @@ export function withinAuthority(
 const roleId = z.string().regex(ROLE_ID_PATTERN);
 
 /** A permission slug as the catalog of the API names it, e.g. `orders:manage`. */
-const permissionId = z.string().regex(/^[a-z]+:[a-z]+$/);
+const permissionId = z.string().regex(/^[a-z]+:[a-z_]+$/);
 
 /** Body of `POST /v1/admin/users`: who joins the staff and with which roles. No password (T2.4). */
 export const staffCreateRequestSchema = z.strictObject({

@@ -16,6 +16,10 @@
  * the refund of a payment that arrived after its order closed (ordersFsm.ts), and the same
  * confirmation by a second operator executes it and leaves the order REFUNDED.
  *
+ * FC 126 ties the refund to how the order was paid: cash goes back in cash, a charge of the terminal
+ * goes back on the terminal and only whole, and an online payment through its processor. Cash for a
+ * cancelled card is the one exception, switched off until the bank authorizes it.
+ *
  * Nothing here keeps personal data: the audit entries carry ids, amounts and codes.
  *
  * @module
@@ -47,10 +51,18 @@ import {
   type RefundFailureCode,
 } from './refundErrorGate';
 import {
+  type CancelledCardProof,
   type ConfirmationCode,
+  counterMethodOf,
+  decideCancelledCard,
   decideConfirmation,
+  decideCounterRefund,
   decideReturnLine,
   type EligibilityCode,
+  isProofComplete,
+  isTerminalLineReturnable,
+  isTerminalSale,
+  type RefundMethod,
   withinReturnWindow,
 } from './returnsEligibility';
 import { drawerCash, writeMovement } from './posShifts';
@@ -66,6 +78,11 @@ export type ReturnRefusal =
   | 'MANUAL_REFERENCE_REQUIRED'
   | RefundFailureCode
   | 'REFUND_METHOD_REQUIRED'
+  | 'REFUND_METHOD_MISMATCH'
+  | 'TERMINAL_PARTIAL_RETURN_FORBIDDEN'
+  | 'TERMINAL_EXCEPTION_DISABLED'
+  | 'EXCEPTION_PERMISSION_FORBIDDEN'
+  | 'EXCEPTION_PROOF_REQUIRED'
   | 'POS_SHIFT_CLOSED_REJECT'
   | 'INSUFFICIENT_DRAWER_CASH_REJECT';
 
@@ -77,7 +94,7 @@ export const RETURN_REFUSALS: Readonly<
   ORDER_NOT_FOUND: [404, 'Not found'],
   RETURN_NOT_FOUND: [404, 'Not found'],
   ORDER_NOT_DELIVERED_REJECT: [409, 'The order has not been delivered'],
-  WINDOW_EXPIRED_REJECT: [409, 'The window of 60 days to return is over'],
+  WINDOW_EXPIRED_REJECT: [409, 'The window of 30 days to return is over'],
   PRODUCT_NON_RETURNABLE_REJECT: [
     409,
     'A product of the request cannot be returned',
@@ -98,6 +115,26 @@ export const RETURN_REFUSALS: Readonly<
   REFUND_METHOD_REQUIRED: [
     400,
     'A counter refund is paid back in cash or on the terminal',
+  ],
+  REFUND_METHOD_MISMATCH: [
+    409,
+    'The refund goes back the way the order was paid',
+  ],
+  TERMINAL_PARTIAL_RETURN_FORBIDDEN: [
+    409,
+    'A sale charged on the terminal is only returned whole',
+  ],
+  TERMINAL_EXCEPTION_DISABLED: [
+    403,
+    'Cash for a cancelled card is not available',
+  ],
+  EXCEPTION_PERMISSION_FORBIDDEN: [
+    403,
+    'You cannot authorize cash for a cancelled card',
+  ],
+  EXCEPTION_PROOF_REQUIRED: [
+    400,
+    'The refusal of the terminal, the reason and the signed receipt are required',
   ],
   POS_SHIFT_CLOSED_REJECT: [409, 'Open a shift before giving cash back'],
   INSUFFICIENT_DRAWER_CASH_REJECT: [400, 'The drawer does not hold it'],
@@ -150,6 +187,10 @@ interface ReturnRow {
   discount_mxn_cents?: number;
   /** `payment_processors.code` of the order's method (FC 109 T1.2); null without one. */
   processor_code?: OrderProcessor | null;
+  /** `payment_methods.code` of the order (FC 126); null without one. */
+  method_code?: string | null;
+  /** What the order paid in all. */
+  total_mxn_cents?: number | string;
 }
 
 /** A line of a request, with what its sale kept for the refund (FC 113 T2.4). */
@@ -208,6 +249,21 @@ function suggestedNet(
   return Math.round((gross * paid) / (paid + discount));
 }
 
+/**
+ * What the board needs to pay an order back the way it was paid (FC 126 D9, D10): the derived way,
+ * whether only the whole sale goes back, and its total.
+ */
+function refundWayOf(row: ReturnRow): Partial<ReturnView> {
+  if (!row.method_code || !row.processor_code) return {};
+  const online = row.processor_code === 'LOCAL' ? null : row.processor_code;
+  const way = online ?? counterMethodOf(row.method_code);
+  return {
+    ...(way === null ? {} : { expectedRefundMethod: way }),
+    fullOrderOnly: isTerminalSale(row.method_code),
+    orderTotalMxnCents: Number(row.total_mxn_cents),
+  };
+}
+
 /** The requests of `rows` with their lines, as the contract names them. */
 async function withLines(
   db: TxQuery,
@@ -239,6 +295,7 @@ async function withLines(
       confirmedAt: iso(row.confirmed_at),
       counter: row.channel === 'pos',
       ...(row.processor_code ? { processor: row.processor_code } : {}),
+      ...refundWayOf(row),
     };
   });
 }
@@ -246,10 +303,69 @@ async function withLines(
 /** One request by id, as the contract names it. */
 async function viewOf(db: TxQuery, id: number): Promise<ReturnView> {
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?',
     [id]
   );
   return (await withLines(db, rows))[0];
+}
+
+/** A line of the order as the request reads it. */
+interface SoldLine {
+  id: number;
+  sku: string;
+  quantity: number;
+  allows_return: number;
+  returned: number | string;
+}
+
+/**
+ * The lines a request gives back, each through T1.1. A sale charged on the terminal only goes back
+ * whole (FC 126 T1.1 F, T1.4): every line and every unit, with no earlier return.
+ *
+ * @param lines - Every line of the order.
+ * @param request - What was asked.
+ * @param order - The conditions of T1.1 the whole order shares, and whether it is a terminal sale.
+ * @returns The rows to write, or why the request is refused.
+ */
+function chooseLines(
+  lines: readonly SoldLine[],
+  request: ReturnRequest,
+  order: {
+    owner: boolean;
+    delivered: boolean;
+    withinWindow: boolean;
+    terminal: boolean;
+  }
+): { id: number; quantity: number }[] | ReturnRefusal {
+  const { terminal, ...shared } = order;
+  const chosen: { id: number; quantity: number }[] = [];
+  for (const asked of request.items) {
+    const line = lines.find((candidate) => candidate.sku === asked.sku);
+    if (line === undefined) {
+      return order.owner ? 'RETURN_PAYLOAD_INVALID' : 'DATA_DOMAIN_FORBIDDEN';
+    }
+    const allows = Number(line.allows_return) === 1;
+    const verdict = decideReturnLine({
+      ...shared,
+      allowsReturn: terminal
+        ? isTerminalLineReturnable(allows, request.reason)
+        : allows,
+      // The units of a terminal sale are judged below, over the whole sale.
+      validQuantity:
+        terminal ||
+        asked.quantity <= Number(line.quantity) - Number(line.returned),
+    });
+    if (verdict !== 'RETURN_ELIGIBLE_OK') return verdict;
+    chosen.push({ id: line.id, quantity: asked.quantity });
+  }
+  const whole = lines.every(
+    (line) =>
+      Number(line.returned) === 0 &&
+      chosen.some(
+        (own) => own.id === line.id && own.quantity === Number(line.quantity)
+      )
+  );
+  return terminal && !whole ? 'TERMINAL_PARTIAL_RETURN_FORBIDDEN' : chosen;
 }
 
 /**
@@ -279,8 +395,9 @@ export async function requestReturn(
     status_id: number;
     delivered_at: Date | null;
     channel: string;
+    method_code: string | null;
   }>(
-    'SELECT id, user_id, status_id, delivered_at, channel FROM orders WHERE order_number = ? FOR UPDATE',
+    'SELECT id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE',
     [input.orderNumber]
   );
   if (order === undefined) return 'ORDER_NOT_FOUND';
@@ -289,36 +406,17 @@ export async function requestReturn(
     return 'ORDER_NOT_FOUND';
   const skus = input.request.items.map((line) => line.sku);
   if (new Set(skus).size !== skus.length) return 'RETURN_PAYLOAD_INVALID';
-  const lines = await tx.query<{
-    id: number;
-    sku: string;
-    quantity: number;
-    allows_return: number;
-    returned: number | string;
-  }>(
+  const lines = await tx.query<SoldLine>(
     'SELECT i.id, i.sku, i.quantity, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, i.quantity, i.allows_return',
     [order.id]
   );
-  const owner = input.counter === true || order.user_id === input.userId;
-  const delivered = Number(order.status_id) === 9;
-  const withinWindow = withinReturnWindow(order.delivered_at, input.now);
-  const chosen: { id: number; quantity: number }[] = [];
-  for (const asked of input.request.items) {
-    const line = lines.find((candidate) => candidate.sku === asked.sku);
-    if (line === undefined) {
-      return owner ? 'RETURN_PAYLOAD_INVALID' : 'DATA_DOMAIN_FORBIDDEN';
-    }
-    const verdict = decideReturnLine({
-      owner,
-      delivered,
-      withinWindow,
-      allowsReturn: Number(line.allows_return) === 1,
-      validQuantity:
-        asked.quantity <= Number(line.quantity) - Number(line.returned),
-    });
-    if (verdict !== 'RETURN_ELIGIBLE_OK') return verdict;
-    chosen.push({ id: line.id, quantity: asked.quantity });
-  }
+  const chosen = chooseLines(lines, input.request, {
+    owner: input.counter === true || order.user_id === input.userId,
+    delivered: Number(order.status_id) === 9,
+    withinWindow: withinReturnWindow(order.delivered_at, input.now),
+    terminal: isTerminalSale(order.method_code),
+  });
+  if (typeof chosen === 'string') return chosen;
   const comment = input.request.comment ?? null;
   const inserted = await tx.query(
     'INSERT INTO order_returns (order_id, reason, comment, requested_by) VALUES (?, ?, ?, ?)',
@@ -411,7 +509,7 @@ async function searchReturns(
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query<ReturnSearchRow>(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -464,7 +562,7 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
     [
       filter.status,
       filter.status,
@@ -630,6 +728,27 @@ export async function readProcessorRefunded(
 }
 
 /**
+ * Whether a prepared request gives a terminal sale back whole (FC 126 T1.1 F): the whole amount,
+ * every line with all its units, and no other request of the order that was not rejected.
+ */
+async function coversWholeSale(
+  tx: TxQuery,
+  row: { order_id: number; total_mxn_cents: number },
+  id: number,
+  refundMxnCents: number
+): Promise<boolean> {
+  if (refundMxnCents !== Number(row.total_mxn_cents)) return false;
+  const [gaps] = await tx.query<{
+    missing: number | string;
+    others: number | string;
+  }>(
+    "SELECT (SELECT COUNT(*) FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id AND ri.return_id = ? WHERE i.order_id = ? AND (ri.quantity IS NULL OR ri.quantity <> i.quantity)) AS missing, (SELECT COUNT(*) FROM order_returns x WHERE x.order_id = ? AND x.id <> ? AND x.status <> 'REJECTED') AS others",
+    [id, row.order_id, row.order_id, id]
+  );
+  return Number(gaps.missing) + Number(gaps.others) === 0;
+}
+
+/**
  * An operator prepares the refund of a request: the amount and whether the units go back to the
  * shelf. The amount cannot exceed what the order paid minus what is already refunded or being
  * refunded, here or at the processor (T2.2).
@@ -656,8 +775,9 @@ export async function prepareReturn(
     order_id: number;
     status: string;
     total_mxn_cents: number;
+    method_code: string | null;
   }>(
-    'SELECT r.order_id, r.status, o.total_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE',
+    'SELECT r.order_id, r.status, o.total_mxn_cents, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE',
     [id]
   );
   if (row === undefined) return 'RETURN_NOT_FOUND';
@@ -671,6 +791,12 @@ export async function prepareReturn(
     ));
   if (committed + input.refundMxnCents > Number(row.total_mxn_cents)) {
     return 'INVALID_REFUND_AMOUNT_REJECT';
+  }
+  if (
+    isTerminalSale(row.method_code) &&
+    !(await coversWholeSale(tx, row, id, input.refundMxnCents))
+  ) {
+    return 'TERMINAL_PARTIAL_RETURN_FORBIDDEN';
   }
   await tx.query(
     "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = ?, restock = ?, prepared_by = ?, prepared_at = ? WHERE id = ?",
@@ -692,9 +818,6 @@ export async function prepareReturn(
   return viewOf(tx, id);
 }
 
-/** How a counter sale is paid back: cash from the drawer, or the terminal (FC 076). */
-type RefundMethod = 'CASH' | 'TERMINAL';
-
 /** Who took the money: a processor, or LOCAL for the counter (FC 076). */
 type OrderProcessor = ProcessorCode | 'LOCAL';
 
@@ -708,6 +831,85 @@ interface RefundIntent {
   refundMxnCents: number;
 }
 
+/** Who asks for cash because the card was cancelled, and with what proof (FC 126 T1.3). */
+interface CancelledCardRequest extends CancelledCardProof {
+  /** `TERMINAL_CANCELLED_CARD_CASH_ENABLED`. */
+  enabled: boolean;
+  /**
+   * Whether the session holds `returns:override_cancelled_card`. The second factor was already
+   * checked: the guard of app.ts asks for it on every route of the panel.
+   */
+  authorized: boolean;
+}
+
+/** What a confirmation reads of its request, its order and how the order was paid. */
+interface ConfirmationRow {
+  order_id: number;
+  order_number: string;
+  status: string;
+  prepared_by: string | null;
+  refund_mxn_cents: number | null;
+  total_mxn_cents: number;
+  payment_resource_id: string | null;
+  method_code: string;
+  processor_code: OrderProcessor;
+}
+
+/** Who confirms, as the first transaction judges it. */
+interface Confirmer {
+  userId: string;
+  canConfirm: boolean;
+  hasManualReference: boolean;
+  refundMethod: RefundMethod | null;
+  exception: CancelledCardRequest | null;
+}
+
+/** Why the exception of a cancelled card is refused (FC 126 T1.3), or null when it may go on. */
+function refusedException(
+  row: ConfirmationRow,
+  id: number,
+  confirmer: Confirmer
+): ReturnRefusal | null {
+  const { exception } = confirmer;
+  if (exception === null) return null;
+  const verdict = decideCancelledCard({
+    enabled: exception.enabled,
+    authorized: exception.authorized,
+    samePerson: row.prepared_by === confirmer.userId,
+    proven: isProofComplete(exception, row.order_number, id),
+  });
+  return verdict === 'CANCELLED_CARD_CASH_ALLOWED' ? null : verdict;
+}
+
+/**
+ * Why the way of paying back is refused (FC 126 T1.1), or null when it is the one the order was
+ * paid with. An allowed exception swaps the terminal for cash, and only on a terminal sale.
+ */
+function refusedMethod(
+  row: ConfirmationRow,
+  confirmer: Confirmer
+): ReturnRefusal | null {
+  const { refundMethod, exception } = confirmer;
+  if (row.processor_code === 'LOCAL' && refundMethod === null) {
+    return 'REFUND_METHOD_REQUIRED';
+  }
+  const terminal = isTerminalSale(row.method_code);
+  const verdict = decideCounterRefund({
+    methodMatches:
+      exception === null
+        ? refundMethod === counterMethodOf(row.method_code)
+        : terminal && refundMethod === 'CASH',
+    fullSale:
+      !terminal || Number(row.refund_mxn_cents) === Number(row.total_mxn_cents),
+  });
+  if (verdict !== 'COUNTER_REFUND_METHOD_ALLOWED') return verdict;
+  const byHand =
+    row.processor_code === 'MERCADO_PAGO' || refundMethod === 'TERMINAL';
+  return byHand && !confirmer.hasManualReference
+    ? 'MANUAL_REFERENCE_REQUIRED'
+    : null;
+}
+
 /**
  * First transaction of a confirmation: the gate of T1.2 and, when it passes, the intent (the
  * request is REFUNDING with its confirmer). A request already REFUNDED answers as it is.
@@ -715,12 +917,7 @@ interface RefundIntent {
 async function beginRefund(
   tx: TxQuery,
   id: number,
-  confirmer: {
-    userId: string;
-    canConfirm: boolean;
-    hasManualReference: boolean;
-    refundMethod: RefundMethod | null;
-  },
+  confirmer: Confirmer,
   now: Date,
   ip: string | null,
   processorRefundedCents: number
@@ -729,21 +926,14 @@ async function beginRefund(
   | { kind: 'done' }
   | { kind: 'go'; intent: RefundIntent }
 > {
-  const [row] = await tx.query<{
-    order_id: number;
-    order_number: string;
-    status: string;
-    prepared_by: string | null;
-    refund_mxn_cents: number | null;
-    total_mxn_cents: number;
-    payment_resource_id: string | null;
-    processor_code: OrderProcessor;
-  }>(
-    'SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE',
+  const [row] = await tx.query<ConfirmationRow>(
+    'SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE',
     [id]
   );
   if (row === undefined) return { kind: 'refusal', code: 'RETURN_NOT_FOUND' };
   if (row.status === 'REFUNDED') return { kind: 'done' };
+  const exceptional = refusedException(row, id, confirmer);
+  if (exceptional !== null) return { kind: 'refusal', code: exceptional };
   const refundCents = Number(row.refund_mxn_cents ?? 0);
   // What the processor refunded outside the store counts only the first time: a retry of a
   // request that stayed REFUNDING finds its own refund there already.
@@ -762,21 +952,8 @@ async function beginRefund(
   if (verdict !== 'REFUND_CONFIRMED_EXECUTE') {
     return { kind: 'refusal', code: verdict };
   }
-  if (row.processor_code === 'MERCADO_PAGO' && !confirmer.hasManualReference) {
-    return { kind: 'refusal', code: 'MANUAL_REFERENCE_REQUIRED' };
-  }
-  // FC 076 F3: a counter sale is paid back by hand, in cash or on the terminal.
-  if (row.processor_code === 'LOCAL') {
-    if (confirmer.refundMethod === null) {
-      return { kind: 'refusal', code: 'REFUND_METHOD_REQUIRED' };
-    }
-    if (
-      confirmer.refundMethod === 'TERMINAL' &&
-      !confirmer.hasManualReference
-    ) {
-      return { kind: 'refusal', code: 'MANUAL_REFERENCE_REQUIRED' };
-    }
-  }
+  const way = refusedMethod(row, confirmer);
+  if (way !== null) return { kind: 'refusal', code: way };
   await tx.query(
     "UPDATE order_returns SET status = 'REFUNDING', confirmed_by = ?, confirmed_at = ? WHERE id = ?",
     [confirmer.userId, now, id]
@@ -836,6 +1013,42 @@ async function payFromDrawer(
 }
 
 /**
+ * Keeps the proof of cash given for a cancelled card (FC 126 T2.5) in the transaction that closes
+ * the return: its columns, whose CHECK refuses a half-kept proof, and its own audit entry. The
+ * reason stays in its column only, so the trail holds no free text.
+ */
+async function keepException(
+  tx: TxQuery,
+  intent: RefundIntent,
+  proof: CancelledCardProof,
+  confirmer: Actor
+): Promise<void> {
+  await tx.query(
+    'UPDATE order_returns SET cancelled_card_exception = 1, terminal_rejection_ref = ?, exception_reason = ?, signed_receipt_folio = ? WHERE id = ?',
+    [
+      proof.terminalRejectionRef,
+      proof.exceptionReason,
+      proof.signedReceiptFolio,
+      intent.returnId,
+    ]
+  );
+  await recordAudit(tx, {
+    userId: confirmer.userId,
+    action: 'RETURN_CANCELLED_CARD_EXCEPTION',
+    entityType: 'order_returns',
+    entityId: String(intent.returnId),
+    before: null,
+    after: {
+      order: intent.orderNumber,
+      refundCents: intent.refundMxnCents,
+      terminalRejection: proof.terminalRejectionRef,
+      signedReceiptFolio: proof.signedReceiptFolio,
+    },
+    ip: confirmer.ip,
+  });
+}
+
+/**
  * Second transaction of a confirmation: the request is REFUNDED, the units go back to the shelf if
  * the operator said so (T2.3), the order becomes REFUNDED when the refunds add up to its total
  * (T2.2) and the buyer is told. A request that is not REFUNDING any more was closed already.
@@ -847,6 +1060,7 @@ async function finishRefund(
     refundId: string | null;
     manualReference: string | null;
     refundMethod: RefundMethod | null;
+    exception: CancelledCardProof | null;
   },
   confirmer: Actor,
   processorRefundedCents: number
@@ -871,6 +1085,9 @@ async function finishRefund(
       intent.returnId,
     ]
   );
+  if (reference.exception !== null) {
+    await keepException(tx, intent, reference.exception, confirmer);
+  }
   if (Number(row.restock) === 1) {
     await lockOrderProducts(tx, intent.orderId);
     await tx.query(
@@ -946,8 +1163,8 @@ const refusalAnswer = (code: ReturnRefusal): Answer => {
  *
  * @param deps - Database, the configured processors and the clock.
  * @param id - `order_returns.id`.
- * @param confirmer - Who confirms, whether the session holds `returns:confirm`, and the reference
- *   of a refund made by hand at Mercado Pago.
+ * @param confirmer - Who confirms, whether the session holds `returns:confirm`, the reference of a
+ *   refund made by hand, how a counter sale is paid back, and the exception of a cancelled card.
  * @param ip - Client address, for the audit entries.
  * @returns The answer of the route.
  */
@@ -964,9 +1181,13 @@ export async function confirmReturn(
     manualReference: string | null;
     /** How a counter sale is paid back (FC 076 F3). */
     refundMethod?: RefundMethod | null;
+    /** Cash because the card of a terminal sale was cancelled (FC 126 T1.3). */
+    exception?: CancelledCardRequest | null;
   },
   ip: string | null
 ): Promise<Answer> {
+  const exception = confirmer.exception ?? null;
+  const refundMethod = confirmer.refundMethod ?? null;
   const tried = { userId: confirmer.userId, ip };
   const processorRefunded = await readProcessorRefunded(deps, id);
   if (typeof processorRefunded !== 'number') {
@@ -980,7 +1201,8 @@ export async function confirmReturn(
         userId: confirmer.userId,
         canConfirm: confirmer.canConfirm,
         hasManualReference: confirmer.manualReference !== null,
-        refundMethod: confirmer.refundMethod ?? null,
+        refundMethod,
+        exception,
       },
       deps.now(),
       ip,
@@ -1029,7 +1251,8 @@ export async function confirmReturn(
       {
         refundId,
         manualReference: confirmer.manualReference,
-        refundMethod: confirmer.refundMethod ?? null,
+        refundMethod,
+        exception,
       },
       tried,
       typeof settled === 'number' ? settled : 0

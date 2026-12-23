@@ -853,6 +853,7 @@ describe('identity repository on real SQL (identity.ts, FC 028 F0)', () => {
       'pricing:read',
       'pricing:write',
       'returns:confirm',
+      'returns:override_cancelled_card',
       'returns:prepare',
       'returns:view',
       'reviews:moderate',
@@ -3183,6 +3184,8 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     expect(grants.map((row) => `${row.permission_id}/${row.role_id}`)).toEqual([
       'returns:confirm/admin',
       'returns:confirm/owner',
+      'returns:override_cancelled_card/admin',
+      'returns:override_cancelled_card/owner',
       'returns:prepare/admin',
       'returns:prepare/owner',
       'returns:prepare/staff_orders',
@@ -4208,6 +4211,161 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     await db.query('DELETE FROM orders WHERE order_number = ?', [
       sale.orderNumber,
     ]);
+    await db.query('DELETE FROM pos_shifts WHERE id = ?', [shift.id]);
+  });
+
+  it('gives a sale charged on the terminal back whole, and in cash only with its proof (FC 126, migration 038)', async () => {
+    const users = await db.query<{ id: string }>(
+      'SELECT id FROM users ORDER BY created_at LIMIT 2'
+    );
+    const [cashier, confirmer] = [users[0].id, users[1].id];
+    const actor = { userId: cashier, supervisor: true, ip: null };
+    const [product] = await db.query<{ sku: string }>(
+      'SELECT sku FROM products WHERE is_active = 1 AND stock - reserved_stock >= 2 ORDER BY id LIMIT 1'
+    );
+    const [listed] = (await posProducts(db, product.sku)).items;
+    const shift = await db.transaction((tx) =>
+      openShift(tx, 50_000_000, actor)
+    );
+    if (typeof shift === 'string') throw new Error(shift);
+    const sale = await db.transaction((tx) =>
+      sellAtCounter(
+        tx,
+        {
+          items: [{ sku: product.sku, quantity: 2 }],
+          payment: {
+            method: 'POS_CARD_MANUAL',
+            terminalAuthCode: '123456',
+            cardLastFour: '4242',
+            cardBrand: 'VISA',
+            voucherFolio: 'F-038',
+            confirmedAmountMxnCents: listed.priceMxnCents * 2,
+          },
+        },
+        { actor, secrets, mode: 'sandbox', now: new Date() }
+      )
+    );
+    if (typeof sale === 'string') throw new Error(sale);
+    const { orderNumber, totalMxnCents } = sale;
+    // A final sale: only a defect gives it back (T1.4).
+    await db.query(
+      'UPDATE order_items i JOIN orders o ON o.id = i.order_id SET i.allows_return = 0 WHERE o.order_number = ?',
+      [orderNumber]
+    );
+    const ask = (quantity: number, reason: 'DEFECT' | 'CHANGED_MIND') =>
+      db.transaction((tx) =>
+        requestReturn(
+          tx,
+          {
+            orderNumber,
+            userId: cashier,
+            request: { items: [{ sku: product.sku, quantity }], reason },
+            now: new Date(),
+            counter: true,
+          },
+          { userId: cashier, ip: null }
+        )
+      );
+    expect(await ask(2, 'CHANGED_MIND')).toBe('PRODUCT_NON_RETURNABLE_REJECT');
+    expect(await ask(1, 'DEFECT')).toBe('TERMINAL_PARTIAL_RETURN_FORBIDDEN');
+    const asked = await ask(2, 'DEFECT');
+    if (typeof asked === 'string') throw new Error(asked);
+    expect(asked).toMatchObject({
+      expectedRefundMethod: 'TERMINAL',
+      fullOrderOnly: true,
+      orderTotalMxnCents: totalMxnCents,
+    });
+    expect(await ask(2, 'DEFECT')).toBe('TERMINAL_PARTIAL_RETURN_FORBIDDEN');
+
+    const prepare = (refundMxnCents: number) =>
+      db.transaction((tx) =>
+        prepareReturn(
+          tx,
+          asked.id,
+          { refundMxnCents, restock: true, processorRefundedCents: 0 },
+          { userId: cashier, ip: null },
+          new Date()
+        )
+      );
+    expect(await prepare(totalMxnCents - 1)).toBe(
+      'TERMINAL_PARTIAL_RETURN_FORBIDDEN'
+    );
+    expect(await prepare(totalMxnCents)).toMatchObject({ status: 'PREPARED' });
+
+    const signedReceiptFolio = `EXCEP-${orderNumber}-${asked.id}`;
+    const confirm = (enabled: boolean | null) =>
+      confirmReturn(
+        { db, processors: {}, now: () => new Date() },
+        asked.id,
+        {
+          userId: confirmer,
+          canConfirm: true,
+          manualReference: null,
+          refundMethod: 'CASH',
+          exception:
+            enabled === null
+              ? null
+              : {
+                  enabled,
+                  authorized: true,
+                  terminalRejectionRef: 'RECHAZO-51',
+                  exceptionReason: 'La clienta canceló su tarjeta',
+                  signedReceiptFolio,
+                },
+        },
+        null
+      );
+    expect((await confirm(null)).body).toMatchObject({
+      detail: 'REFUND_METHOD_MISMATCH',
+    });
+    expect((await confirm(false)).body).toMatchObject({
+      detail: 'TERMINAL_EXCEPTION_DISABLED',
+    });
+    expect((await confirm(true)).status).toBe(200);
+    const kept = await db.query(
+      'SELECT status, refund_method, cancelled_card_exception, terminal_rejection_ref, signed_receipt_folio FROM order_returns WHERE id = ?',
+      [asked.id]
+    );
+    expect(kept).toEqual([
+      {
+        status: 'REFUNDED',
+        refund_method: 'CASH',
+        cancelled_card_exception: 1,
+        terminal_rejection_ref: 'RECHAZO-51',
+        signed_receipt_folio: signedReceiptFolio,
+      },
+    ]);
+
+    // The database refuses a proof kept in part, one not paid in cash and a folio used twice.
+    const check = 'ck_order_returns_cancelled_card_exception';
+    for (const half of [
+      'UPDATE order_returns SET exception_reason = NULL WHERE id = ?',
+      "UPDATE order_returns SET signed_receipt_folio = '' WHERE id = ?",
+      "UPDATE order_returns SET refund_method = 'TERMINAL' WHERE id = ?",
+      'UPDATE order_returns SET refund_method = NULL WHERE id = ?',
+      'UPDATE order_returns SET cancelled_card_exception = 0 WHERE id = ?',
+    ]) {
+      await expect(db.query(half, [asked.id])).rejects.toThrow(check);
+    }
+    await expect(
+      db.query(
+        "INSERT INTO order_returns (order_id, reason, refund_method, cancelled_card_exception, terminal_rejection_ref, exception_reason, signed_receipt_folio) SELECT order_id, reason, 'CASH', 1, 'RECHAZO-52', 'Otra tarjeta cancelada', signed_receipt_folio FROM order_returns WHERE id = ?",
+        [asked.id]
+      )
+    ).rejects.toThrow('uq_order_returns_signed_folio');
+
+    await db.query('DELETE FROM pos_cash_movements WHERE shift_id = ?', [
+      shift.id,
+    ]);
+    await db.query('DELETE FROM order_return_items WHERE return_id = ?', [
+      asked.id,
+    ]);
+    await db.query('DELETE FROM order_returns WHERE id = ?', [asked.id]);
+    await db.query(
+      'DELETE i FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number = ?',
+      [orderNumber]
+    );
+    await db.query('DELETE FROM orders WHERE order_number = ?', [orderNumber]);
     await db.query('DELETE FROM pos_shifts WHERE id = ?', [shift.id]);
   });
 });

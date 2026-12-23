@@ -154,7 +154,7 @@ describe('trails and lists', () => {
 });
 
 describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
-  it('states the price with VAT in pesos, stock, condition, the 60-day policy and Mexico without a rate', () => {
+  it('states the price with VAT in pesos, stock, condition, the 30-day policy and Mexico without a rate', () => {
     const node = productLd(product(), 'es-MX');
     expect(node).toMatchObject({
       '@context': 'https://schema.org',
@@ -179,7 +179,7 @@ describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
         applicableCountry: 'MX',
         returnPolicyCategory:
           'https://schema.org/MerchantReturnFiniteReturnWindow',
-        merchantReturnDays: 60,
+        merchantReturnDays: 30,
         returnMethod: 'https://schema.org/ReturnByMail',
         customerRemorseReturnFees:
           'https://schema.org/ReturnFeesCustomerResponsibility',

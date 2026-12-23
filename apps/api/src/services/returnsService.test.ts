@@ -42,6 +42,8 @@ interface Scenario {
   counts: { known: number; inFlight: number };
   /** What the sale kept of the returned tent (FC 113): overrides its row. */
   copies: Record<string, unknown>;
+  /** What a prepared terminal sale leaves out: its lines not whole, and its other requests (FC 126). */
+  gaps: { missing: string; others: string };
 }
 
 const VIEW_ROW = {
@@ -80,6 +82,7 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
     orderNow: { status_id: 9, total_mxn_cents: '200000' },
     counts: { known: 0, inFlight: 0 },
     copies: {},
+    gaps: { missing: '0', others: '0' },
     ...over,
   };
 }
@@ -104,7 +107,7 @@ function fakeDb(s: Scenario) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const routes: [string, (p: readonly unknown[]) => unknown][] = [
     [
-      'SELECT id, user_id, status_id, delivered_at, channel FROM orders',
+      'SELECT id, user_id, status_id, delivered_at, channel',
       () => (s.order ? [s.order] : []),
     ],
     ['SELECT i.id, i.sku', () => s.lines],
@@ -152,6 +155,7 @@ function fakeDb(s: Scenario) {
       'SELECT p.code AS processor_code, o.payment_resource_id',
       () => (s.target ? [s.target] : []),
     ],
+    ['SELECT (SELECT COUNT(*) FROM order_items', () => [s.gaps]],
     ['SELECT r.order_id, r.status', () => (s.prep ? [s.prep] : [])],
     ['SELECT r.order_id, o.order_number', () => (s.begin ? [s.begin] : [])],
     ['SELECT status, restock FROM order_returns', () => [s.fin]],
@@ -333,7 +337,7 @@ describe('requestReturn (T1.1 on every line)', () => {
       'ORDER_NOT_DELIVERED_REJECT',
     ],
     [
-      'an order whose window of 60 days is over',
+      'an order whose window of 30 days is over',
       {
         order: {
           id: 7,
@@ -717,6 +721,7 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
     refund_mxn_cents: 45000,
     total_mxn_cents: '200000',
     payment_resource_id: 'cs_test_1',
+    method_code: 'CARD',
     processor_code: 'STRIPE',
   };
   const CONFIRMER: {
@@ -1282,10 +1287,21 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
     refund_mxn_cents: 45000,
     total_mxn_cents: 200000,
     payment_resource_id: 'pos:YEK-2026-ABCD1234',
+    method_code: 'POS_CASH',
     processor_code: 'LOCAL',
   };
-  const ask = (order: Record<string, unknown>) => {
-    const harness = fakeDb(scenario({ order }));
+  const TERMINAL_BEGIN = {
+    ...POS_BEGIN,
+    refund_mxn_cents: 200000,
+    method_code: 'POS_CARD_MANUAL',
+  };
+  const ask = (
+    order: Record<string, unknown>,
+    items = [{ sku: 'TENT', quantity: 1 }],
+    reason: 'DEFECT' | 'NOT_AS_DESCRIBED' | 'CHANGED_MIND' = 'DEFECT',
+    lines = scenario().lines
+  ) => {
+    const harness = fakeDb(scenario({ order, lines }));
     return {
       harness,
       result: requestReturn(
@@ -1293,7 +1309,7 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
         {
           orderNumber: 'YEK-2026-ABCD1234',
           userId: 'staff-1',
-          request: { items: [{ sku: 'TENT', quantity: 1 }], reason: 'DEFECT' },
+          request: { items, reason },
           now: NOW,
           counter: true,
         },
@@ -1320,16 +1336,22 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
     );
   });
 
+  type Exception = NonNullable<
+    Parameters<typeof confirmReturn>[2]['exception']
+  >;
   interface Till {
     open?: boolean;
     cash?: number;
+    begin?: Record<string, unknown>;
+    exception?: Exception;
+    userId?: string;
   }
   async function confirmPos(
     refundMethod: 'CASH' | 'TERMINAL' | null,
     manualReference: string | null = null,
     till: Till = {}
   ) {
-    const harness = fakeDb(scenario({ begin: POS_BEGIN }));
+    const harness = fakeDb(scenario({ begin: till.begin ?? POS_BEGIN }));
     const original = harness.db.query.bind(harness.db);
     const moves: unknown[][] = [];
     harness.db.query = (async (sql: string, p: unknown[] = []) => {
@@ -1355,10 +1377,11 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
       { db: harness.db, processors: {}, now: () => NOW },
       5,
       {
-        userId: 'user-2',
+        userId: till.userId ?? 'user-2',
         canConfirm: true,
         manualReference,
         refundMethod,
+        exception: till.exception,
       },
       null
     );
@@ -1371,9 +1394,11 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
     expect(detail((await confirmPos(null)).answer)).toBe(
       'REFUND_METHOD_REQUIRED'
     );
-    expect(detail((await confirmPos('TERMINAL')).answer)).toBe(
-      'MANUAL_REFERENCE_REQUIRED'
-    );
+    expect(
+      detail(
+        (await confirmPos('TERMINAL', null, { begin: TERMINAL_BEGIN })).answer
+      )
+    ).toBe('MANUAL_REFERENCE_REQUIRED');
   });
 
   it('pays cash from the open drawer, in the same close, and sends no mail', async () => {
@@ -1400,11 +1425,287 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
   });
 
   it('closes a terminal refund with its folio and no movement of cash', async () => {
-    const { answer, harness, moves } = await confirmPos('TERMINAL', 'REV-9');
+    const { answer, harness, moves } = await confirmPos('TERMINAL', 'REV-9', {
+      begin: TERMINAL_BEGIN,
+    });
     expect(answer.status).toBe(200);
     expect(moves).toHaveLength(0);
     expect(
       harness.wrote("UPDATE order_returns SET status = 'REFUNDED'")[0].params
     ).toEqual([null, 'REV-9', 'TERMINAL', 5]);
+  });
+
+  describe('the refund goes back the way it was paid (FC 126 T1.1)', () => {
+    const PARTIAL = { ...TERMINAL_BEGIN, refund_mxn_cents: 45000 };
+
+    it.each([
+      ['cash for a cash sale', 'CASH', POS_BEGIN, null],
+      ['the terminal for a whole charge', 'TERMINAL', TERMINAL_BEGIN, null],
+      [
+        'a part of a charge',
+        'TERMINAL',
+        PARTIAL,
+        'TERMINAL_PARTIAL_RETURN_FORBIDDEN',
+      ],
+      [
+        'cash for a whole charge',
+        'CASH',
+        TERMINAL_BEGIN,
+        'REFUND_METHOD_MISMATCH',
+      ],
+      [
+        'cash for a part of a charge',
+        'CASH',
+        PARTIAL,
+        'REFUND_METHOD_MISMATCH',
+      ],
+      [
+        'the terminal for a cash sale',
+        'TERMINAL',
+        POS_BEGIN,
+        'REFUND_METHOD_MISMATCH',
+      ],
+      [
+        'cash for an online payment',
+        'CASH',
+        { ...POS_BEGIN, method_code: 'SPEI', processor_code: 'MERCADO_PAGO' },
+        'REFUND_METHOD_MISMATCH',
+      ],
+    ] as const)('judges %s', async (_name, method, begin, code) => {
+      const { answer, harness } = await confirmPos(method, 'REV-9', { begin });
+      expect(answer.status).toBe(code === null ? 200 : 409);
+      if (code === null) return;
+      expect(detail(answer)).toBe(code);
+      expect(harness.wrote('UPDATE order_returns')).toHaveLength(0);
+    });
+
+    it('tells the board the way, whether only the whole sale goes back, and its total', async () => {
+      const viewed = async (over: Record<string, unknown>) => {
+        const { db } = fakeDb(
+          scenario({
+            rows: [{ ...VIEW_ROW, total_mxn_cents: '200000', ...over }],
+          })
+        );
+        const page = await listReturns(db, {
+          status: null,
+          channel: null,
+          includeBlocked: false,
+          limit: 50,
+          cursor: null,
+        });
+        return page.items[0];
+      };
+      await expect(
+        viewed({ method_code: 'POS_CARD_MANUAL', processor_code: 'LOCAL' })
+      ).resolves.toMatchObject({
+        expectedRefundMethod: 'TERMINAL',
+        fullOrderOnly: true,
+        orderTotalMxnCents: 200000,
+      });
+      await expect(
+        viewed({ method_code: 'POS_CASH', processor_code: 'LOCAL' })
+      ).resolves.toMatchObject({
+        expectedRefundMethod: 'CASH',
+        fullOrderOnly: false,
+      });
+      await expect(
+        viewed({ method_code: 'CARD', processor_code: 'STRIPE' })
+      ).resolves.toMatchObject({ expectedRefundMethod: 'STRIPE' });
+      const unknown = await viewed({
+        method_code: 'OTHER',
+        processor_code: 'LOCAL',
+      });
+      expect(unknown).not.toHaveProperty('expectedRefundMethod');
+    });
+  });
+
+  describe('a sale charged on the terminal goes back whole (FC 126 T1.1 F, T1.4)', () => {
+    const charged = { ...sale, method_code: 'POS_CARD_MANUAL' };
+    const WHOLE = [
+      { sku: 'TENT', quantity: 2 },
+      { sku: 'LAMP', quantity: 1 },
+    ];
+
+    it.each(['DEFECT', 'NOT_AS_DESCRIBED'] as const)(
+      'takes the whole sale back for %s, its final-sale line too',
+      async (reason) => {
+        const { harness, result } = ask(charged, WHOLE, reason);
+        await expect(result).resolves.toMatchObject({ id: 5 });
+        expect(
+          harness.wrote('INSERT INTO order_return_items')[0].params
+        ).toEqual([
+          [
+            [5, 11, 2],
+            [5, 12, 1],
+          ],
+        ]);
+      }
+    );
+
+    it('keeps a final sale final when the client changed their mind, and takes back the rest', async () => {
+      await expect(ask(charged, WHOLE, 'CHANGED_MIND').result).resolves.toBe(
+        'PRODUCT_NON_RETURNABLE_REJECT'
+      );
+      const returnable = scenario().lines.map((line) => ({
+        ...line,
+        allows_return: 1,
+      }));
+      await expect(
+        ask(charged, WHOLE, 'CHANGED_MIND', returnable).result
+      ).resolves.toMatchObject({ id: 5 });
+    });
+
+    it('refuses a line less, a unit less and a sale already returned in part', async () => {
+      const partial = 'TERMINAL_PARTIAL_RETURN_FORBIDDEN';
+      await expect(ask(charged, [WHOLE[0]]).result).resolves.toBe(partial);
+      await expect(
+        ask(charged, [{ sku: 'TENT', quantity: 1 }, WHOLE[1]]).result
+      ).resolves.toBe(partial);
+      const [tent, lamp] = scenario().lines;
+      await expect(
+        ask(charged, WHOLE, 'DEFECT', [{ ...tent, returned: '1' }, lamp]).result
+      ).resolves.toBe(partial);
+    });
+
+    it('is prepared for its whole amount, with every unit and no other request', async () => {
+      const prepare = (refundMxnCents: number, gaps = {}) =>
+        prepareReturn(
+          fakeDb(
+            scenario({
+              prep: {
+                order_id: 7,
+                status: 'REQUESTED',
+                total_mxn_cents: '200000',
+                method_code: 'POS_CARD_MANUAL',
+              },
+              gaps: { missing: '0', others: '0', ...gaps },
+            })
+          ).db,
+          5,
+          { refundMxnCents, restock: true, processorRefundedCents: 0 },
+          ACTOR,
+          NOW
+        );
+      await expect(prepare(200000)).resolves.toMatchObject({ id: 5 });
+      const partial = 'TERMINAL_PARTIAL_RETURN_FORBIDDEN';
+      await expect(prepare(199999)).resolves.toBe(partial);
+      await expect(prepare(200000, { missing: '1' })).resolves.toBe(partial);
+      await expect(prepare(200000, { others: '1' })).resolves.toBe(partial);
+    });
+  });
+
+  describe('cash for a cancelled card (FC 126 T1.3)', () => {
+    const PROOF: Exception = {
+      enabled: true,
+      authorized: true,
+      terminalRejectionRef: 'RECHAZO-51',
+      exceptionReason: 'La clienta canceló su tarjeta',
+      signedReceiptFolio: 'EXCEP-YEK-2026-ABCD1234-5',
+    };
+    const marked = 'UPDATE order_returns SET cancelled_card_exception = 1';
+    const pay = (over: Partial<Exception> = {}, till: Till = {}) =>
+      confirmPos('CASH', null, {
+        begin: TERMINAL_BEGIN,
+        cash: 500000,
+        exception: { ...PROOF, ...over },
+        ...till,
+      });
+
+    const rows = Array.from({ length: 16 }, (_unused, index) => {
+      const [enabled, authorized, different, proven] = [3, 2, 1, 0].map(
+        (shift) => ((index >> shift) & 1) === 0
+      );
+      let code: string | null = null;
+      if (!proven) code = 'EXCEPTION_PROOF_REQUIRED';
+      if (!different) code = 'DUAL_CONTROL_VIOLATION_REJECT';
+      if (!authorized) code = 'EXCEPTION_PERMISSION_FORBIDDEN';
+      if (!enabled) code = 'TERMINAL_EXCEPTION_DISABLED';
+      return { enabled, authorized, different, proven, code };
+    });
+
+    it.each(rows)(
+      'E $enabled, A $authorized, D $different, P $proven → $code',
+      async ({ enabled, authorized, different, proven, code }) => {
+        const { answer, harness, moves } = await pay(
+          {
+            enabled,
+            authorized,
+            ...(proven ? {} : { terminalRejectionRef: '' }),
+          },
+          { userId: different ? 'user-2' : 'user-1' }
+        );
+        if (code === null) {
+          expect(answer.status).toBe(200);
+          return;
+        }
+        expect(answer.status).toBe(
+          code === 'EXCEPTION_PROOF_REQUIRED' ? 400 : 403
+        );
+        expect(detail(answer)).toBe(code);
+        expect(moves).toHaveLength(0);
+        expect(harness.wrote('UPDATE order_returns')).toHaveLength(0);
+      }
+    );
+
+    it('gives the cash from the drawer, keeps the proof and leaves its own trail', async () => {
+      const { harness, moves } = await pay();
+      expect(moves).toHaveLength(1);
+      expect(moves[0]).toContain(200000);
+      expect(harness.wrote(marked)[0].params).toEqual([
+        PROOF.terminalRejectionRef,
+        PROOF.exceptionReason,
+        PROOF.signedReceiptFolio,
+        5,
+      ]);
+      const trail = harness
+        .wrote('INSERT INTO audit_log')
+        .find((entry) =>
+          entry.params.includes('RETURN_CANCELLED_CARD_EXCEPTION')
+        );
+      const kept = JSON.stringify(trail?.params);
+      expect(kept).toContain(PROOF.signedReceiptFolio);
+      expect(kept).toContain(PROOF.terminalRejectionRef);
+      expect(kept).not.toContain(PROOF.exceptionReason);
+    });
+
+    it.each([
+      ['a refusal too short', { terminalRejectionRef: 'ab' }],
+      ['a refusal too long', { terminalRejectionRef: 'a'.repeat(129) }],
+      ['a reason too short', { exceptionReason: 'Cancelada' }],
+      ['a reason too long', { exceptionReason: 'a'.repeat(301) }],
+      [
+        'the folio of another return',
+        { signedReceiptFolio: 'EXCEP-YEK-2026-ABCD1234-6' },
+      ],
+    ])('asks for the proof again with %s', async (_name, over) => {
+      expect(detail((await pay(over)).answer)).toBe('EXCEPTION_PROOF_REQUIRED');
+    });
+
+    it('is only for a terminal sale, whole and in cash', async () => {
+      expect(detail((await pay({}, { begin: POS_BEGIN })).answer)).toBe(
+        'REFUND_METHOD_MISMATCH'
+      );
+      expect(
+        detail(
+          (
+            await pay(
+              {},
+              { begin: { ...TERMINAL_BEGIN, refund_mxn_cents: 45000 } }
+            )
+          ).answer
+        )
+      ).toBe('TERMINAL_PARTIAL_RETURN_FORBIDDEN');
+      const onTerminal = await confirmPos('TERMINAL', 'REV-9', {
+        begin: TERMINAL_BEGIN,
+        exception: PROOF,
+      });
+      expect(detail(onTerminal.answer)).toBe('REFUND_METHOD_MISMATCH');
+    });
+
+    it('keeps nothing when the drawer cannot pay it', async () => {
+      const { answer, harness } = await pay({}, { cash: 100 });
+      expect(detail(answer)).toBe('INSUFFICIENT_DRAWER_CASH_REJECT');
+      expect(harness.wrote(marked)).toHaveLength(0);
+    });
   });
 });

@@ -45,7 +45,7 @@ function deadlineOf(deliveredAt: string, locale: Locale): string {
 
 /**
  * «Solicitar devolución» on the buyer's order page (FC 073 F2, K-80 second part, T1.1): offered
- * only for a delivered order inside the window of 60 natural days that still has units to return.
+ * only for a delivered order inside the window of 30 natural days that still has units to return.
  * The buyer chooses how many pieces of each line come back, why, and may add a comment; the API
  * (FC 071) decides again and its refusal is the one that counts. When the request is sent the
  * page says so and asks the order to be read again, so the units already asked disappear from

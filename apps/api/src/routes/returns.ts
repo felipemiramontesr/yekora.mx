@@ -26,6 +26,7 @@ import {
   returnParams,
   returnPrepareRequestSchema,
   returnRequestSchema,
+  type ReturnView,
 } from '../../../../lib/account/returnTypes';
 import { judgeListQuery, timeCursorSchema } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
@@ -68,6 +69,8 @@ interface ReturnsDeps {
   processors: Partial<Record<ProcessorCode, PaymentProcessorPort>>;
   /** The key and pepper of the buyers' data, so the board finds a buyer kept encrypted (FC 105 F2), or null. */
   secrets: { piiKey: Buffer; emailPepper: string } | null;
+  /** Whether cash may replace a cancelled card (FC 126): off until the bank authorizes it in writing. */
+  cancelledCardCash: boolean;
 }
 
 /** A refusal of the services as the answer of a mutation. */
@@ -75,6 +78,12 @@ function refusalOf(code: ReturnRefusal): MutationAnswer {
   const [status, title] = RETURN_REFUSALS[code];
   return { status, body: problem(status, title, code) };
 }
+
+/** The request with whether the exception of a cancelled card may be offered on it (FC 126 T1.3). */
+const withException = (view: ReturnView, enabled: boolean): ReturnView => ({
+  ...view,
+  cancelledCardExceptionAllowed: enabled && view.fullOrderOnly === true,
+});
 
 /**
  * Registers the four routes of the returns.
@@ -159,7 +168,7 @@ export function registerReturnRoutes(
     if (reading.refused !== null) {
       return refuse(reply, ...reading.refused);
     }
-    return listReturns(
+    const page = await listReturns(
       deps.db,
       {
         status: query.filters.status ?? null,
@@ -173,6 +182,12 @@ export function registerReturnRoutes(
         query.filters.lang
       )
     );
+    return {
+      ...page,
+      items: page.items.map((view) =>
+        withException(view, deps.cancelledCardCash)
+      ),
+    };
   });
 
   app.post('/v1/admin/returns/:id/prepare', async (request, reply) => {
@@ -210,7 +225,7 @@ export function registerReturnRoutes(
       );
       return typeof outcome === 'string'
         ? refusalOf(outcome)
-        : { status: 200, body: outcome };
+        : { status: 200, body: withException(outcome, deps.cancelledCardCash) };
     });
   });
 
@@ -221,14 +236,27 @@ export function registerReturnRoutes(
       return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
     }
     const user = request.user as SessionUser;
+    const { cancelledCardException, ...sent } = body.data;
     const answer = await confirmReturn(
       deps,
       params.data.id,
       {
         userId: user.userId,
         canConfirm: user.permissions.includes('returns:confirm'),
-        manualReference: body.data.manualReference ?? null,
-        refundMethod: body.data.refundMethod ?? null,
+        manualReference: sent.manualReference ?? null,
+        refundMethod: sent.refundMethod ?? null,
+        exception:
+          cancelledCardException === true
+            ? {
+                enabled: deps.cancelledCardCash,
+                authorized: user.permissions.includes(
+                  'returns:override_cancelled_card'
+                ),
+                terminalRejectionRef: sent.terminalRejectionRef ?? '',
+                exceptionReason: sent.exceptionReason ?? '',
+                signedReceiptFolio: sent.signedReceiptFolio ?? '',
+              }
+            : null,
       },
       request.ip
     );

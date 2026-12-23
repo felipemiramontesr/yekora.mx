@@ -8,6 +8,7 @@ describe('loadConfig', () => {
   it('fills safe defaults for local development', () => {
     expect(loadConfig(base)).toEqual({
       isProduction: false,
+      cancelledCardCash: false,
       corsOrigins: [
         'https://yekora.mx',
         'http://localhost:3000',
@@ -173,6 +174,20 @@ describe('loadConfig · payments (FC 012, 092_AN §2)', () => {
     expect(payments.mode).toBe('live');
     expect(payments.stripe?.apiKey).toBe('rk_live_1');
     expect(payments.mercadoPago?.accessToken).toBe('APP_USR-1');
+  });
+
+  it('keeps cash for a cancelled card switched off unless it says true (FC 126 T2.4)', () => {
+    const SWITCH = 'TERMINAL_CANCELLED_CARD_CASH_ENABLED';
+    expect(loadConfig(base).cancelledCardCash).toBe(false);
+    expect(loadConfig({ ...base, [SWITCH]: 'false' }).cancelledCardCash).toBe(
+      false
+    );
+    expect(loadConfig({ ...base, [SWITCH]: 'true' }).cancelledCardCash).toBe(
+      true
+    );
+    expect(() => loadConfig({ ...base, [SWITCH]: '1' })).toThrow(
+      'Invalid option'
+    );
   });
 
   it('accepts an APP_USR- token in sandbox once the operator confirms a test account (FC 019)', () => {

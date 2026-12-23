@@ -723,3 +723,32 @@ describe('037, the versions of each product photo (FC 117 F0, T2.1)', () => {
     expect(down).not.toMatch(/DROP TABLE|media_sha256/);
   });
 });
+
+describe('038, cash back for a cancelled card (FC 126 F0, T2.6)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('038_V')
+  );
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+
+  it('adds the proof of the exception, all of it or none, with a folio never repeated', () => {
+    expect(file).toBe(
+      '038_V0.168.0_FC126-F0_20261223_return_cancelled_card_exception.sql'
+    );
+    const sql = withoutComments(String(file));
+    expect(sql).toContain(
+      'ADD COLUMN IF NOT EXISTS cancelled_card_exception TINYINT(1) NOT NULL DEFAULT 0'
+    );
+    expect(sql).toContain(
+      'ADD UNIQUE KEY IF NOT EXISTS uq_order_returns_signed_folio (signed_receipt_folio)'
+    );
+    expect(sql).toContain("refund_method = 'CASH'");
+    expect(sql).not.toMatch(/ENUM|CASCADE|UPDATE order_returns|DELETE FROM/i);
+  });
+
+  it('takes away only what it added on the way down', () => {
+    const down = withoutComments('038_down.sql');
+    expect(down.match(/DROP COLUMN IF EXISTS/g)).toHaveLength(4);
+    expect(down).not.toMatch(/DROP TABLE|refund_method/);
+  });
+});

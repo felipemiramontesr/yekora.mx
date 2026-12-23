@@ -27,6 +27,7 @@ const migration028 = migration('028');
 const migration030 = migration('030');
 const migration031 = migration('031');
 const migration033 = migration('033');
+const migration038 = migration('038');
 
 describe('permission catalog (FC 028)', () => {
   it('names exactly the permissions migration 004 seeds, so code and database never drift', () => {
@@ -162,6 +163,16 @@ describe('permission catalog (FC 028)', () => {
       /SELECT r\.id, 'mail:templates' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
     );
     expect(PERMISSIONS).toContain('mail:templates');
+  });
+
+  it('opens returns:override_cancelled_card in migration 038 for owner and admin only (FC 126 F0)', () => {
+    expect(migration038).toContain(
+      "('returns:override_cancelled_card', 'returns', "
+    );
+    expect(migration038).toMatch(
+      /SELECT r\.id, 'returns:override_cancelled_card' FROM roles r WHERE r\.id IN \('owner', 'admin'\);/
+    );
+    expect(PERMISSIONS).toContain('returns:override_cancelled_card');
   });
 
   it('opens the two crm:* in migration 027: read for both staff roles, write for the order staff (FC 087 F0)', () => {

@@ -1824,6 +1824,7 @@
           "pricing:read": "Consultar ofertas con vigencia y cupones",
           "pricing:write": "Crear, editar y retirar ofertas y cupones",
           "returns:confirm": "Confirmar y ejecutar reembolsos",
+          "returns:override_cancelled_card": "Autorizar efectivo cuando la tarjeta del cliente fue cancelada",
           "returns:prepare": "Preparar el reembolso de una devolución",
           "returns:view": "Ver el tablero de devoluciones",
           "roles:manage": "Crear y editar roles y la matriz",

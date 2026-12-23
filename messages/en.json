@@ -1824,6 +1824,7 @@
           "pricing:read": "View scheduled offers and coupons",
           "pricing:write": "Create, edit and retire offers and coupons",
           "returns:confirm": "Confirm and execute refunds",
+          "returns:override_cancelled_card": "Authorize cash when the client’s card was cancelled",
           "returns:prepare": "Prepare the refund of a return",
           "returns:view": "See the board of returns",
           "roles:manage": "Create and edit roles and the matrix",

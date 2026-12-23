@@ -9,6 +9,7 @@
  * @module
  */
 import { getMessages, type Locale } from '@/app/i18n';
+import { RETURN_WINDOW_DAYS } from '@/lib/account/returnRules';
 import type { Product } from '@/lib/api/catalogClient';
 import { API_URL } from '@/lib/api/http';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
@@ -21,9 +22,6 @@ export type JsonLdNode = Record<string, unknown>;
 
 const SCHEMA = 'https://schema.org';
 const ORGANIZATION_ID = `${SITE_ORIGIN}/#organization`;
-
-/** Days a buyer has to return an eligible product (FC 082, LFPC). */
-const RETURN_DAYS = 60;
 
 /**
  * The legal address of the store, published with GrayMan's authorization (chat, 2026-12-05),
@@ -176,7 +174,7 @@ function lastOfferDay(endsAt: string): string {
 }
 
 /**
- * The return policy of a product as FC 082 states it: 60 days in Mexico by mail, the buyer pays
+ * The return policy of a product as FC 082 states it: 30 days in Mexico by mail, the buyer pays
  * the shipping of a voluntary return, a defect returns free; a final sale cannot be returned.
  *
  * @param allowsReturn - Whether the product may be returned after delivery.
@@ -193,7 +191,7 @@ function returnPolicy(allowsReturn: boolean): JsonLdNode {
     '@type': 'MerchantReturnPolicy',
     applicableCountry: 'MX',
     returnPolicyCategory: `${SCHEMA}/MerchantReturnFiniteReturnWindow`,
-    merchantReturnDays: RETURN_DAYS,
+    merchantReturnDays: RETURN_WINDOW_DAYS,
     returnMethod: `${SCHEMA}/ReturnByMail`,
     customerRemorseReturnFees: `${SCHEMA}/ReturnFeesCustomerResponsibility`,
     itemDefectReturnFees: `${SCHEMA}/FreeReturn`,

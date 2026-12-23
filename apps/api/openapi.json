@@ -20812,7 +20812,7 @@
                             "type": "array",
                             "items": {
                               "type": "string",
-                              "pattern": "^[a-z]+:[a-z]+$"
+                              "pattern": "^[a-z]+:[a-z_]+$"
                             }
                           }
                         },
@@ -20832,7 +20832,7 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "pattern": "^[a-z]+:[a-z]+$"
+                        "pattern": "^[a-z]+:[a-z_]+$"
                       }
                     }
                   },
@@ -20967,7 +20967,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z]+:[a-z]+$"
+                      "pattern": "^[a-z]+:[a-z_]+$"
                     }
                   },
                   "assignableByAdmin": {
@@ -21012,7 +21012,7 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "pattern": "^[a-z]+:[a-z]+$"
+                        "pattern": "^[a-z]+:[a-z_]+$"
                       }
                     }
                   },
@@ -21224,7 +21224,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z]+:[a-z]+$"
+                      "pattern": "^[a-z]+:[a-z_]+$"
                     }
                   }
                 },
@@ -21264,7 +21264,7 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "pattern": "^[a-z]+:[a-z]+$"
+                        "pattern": "^[a-z]+:[a-z_]+$"
                       }
                     }
                   },
@@ -21427,7 +21427,7 @@
     },
     "/v1/account/orders/{order_number}/returns": {
       "post": {
-        "summary": "The buyer asks to return units of a delivered order within 60 days (audited)",
+        "summary": "The buyer asks to return units of a delivered order within 30 days (audited)",
         "x-permission": "account:self",
         "parameters": [
           {
@@ -21587,6 +21587,21 @@
                     "processor": {
                       "type": "string",
                       "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                    },
+                    "expectedRefundMethod": {
+                      "type": "string",
+                      "enum": ["CASH", "TERMINAL", "STRIPE", "MERCADO_PAGO"]
+                    },
+                    "fullOrderOnly": {
+                      "type": "boolean"
+                    },
+                    "orderTotalMxnCents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "cancelledCardExceptionAllowed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -21961,6 +21976,26 @@
                           "processor": {
                             "type": "string",
                             "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                          },
+                          "expectedRefundMethod": {
+                            "type": "string",
+                            "enum": [
+                              "CASH",
+                              "TERMINAL",
+                              "STRIPE",
+                              "MERCADO_PAGO"
+                            ]
+                          },
+                          "fullOrderOnly": {
+                            "type": "boolean"
+                          },
+                          "orderTotalMxnCents": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cancelledCardExceptionAllowed": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -22263,6 +22298,21 @@
                     "processor": {
                       "type": "string",
                       "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                    },
+                    "expectedRefundMethod": {
+                      "type": "string",
+                      "enum": ["CASH", "TERMINAL", "STRIPE", "MERCADO_PAGO"]
+                    },
+                    "fullOrderOnly": {
+                      "type": "boolean"
+                    },
+                    "orderTotalMxnCents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "cancelledCardExceptionAllowed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -24955,6 +25005,21 @@
                     "processor": {
                       "type": "string",
                       "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                    },
+                    "expectedRefundMethod": {
+                      "type": "string",
+                      "enum": ["CASH", "TERMINAL", "STRIPE", "MERCADO_PAGO"]
+                    },
+                    "fullOrderOnly": {
+                      "type": "boolean"
+                    },
+                    "orderTotalMxnCents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "cancelledCardExceptionAllowed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -25282,6 +25347,21 @@
                   "refundMethod": {
                     "type": "string",
                     "enum": ["CASH", "TERMINAL"]
+                  },
+                  "cancelledCardException": {
+                    "type": "boolean"
+                  },
+                  "terminalRejectionRef": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "exceptionReason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "signedReceiptFolio": {
+                    "type": "string",
+                    "maxLength": 64
                   }
                 },
                 "additionalProperties": false
@@ -25383,6 +25463,21 @@
                     "processor": {
                       "type": "string",
                       "enum": ["STRIPE", "MERCADO_PAGO", "LOCAL"]
+                    },
+                    "expectedRefundMethod": {
+                      "type": "string",
+                      "enum": ["CASH", "TERMINAL", "STRIPE", "MERCADO_PAGO"]
+                    },
+                    "fullOrderOnly": {
+                      "type": "boolean"
+                    },
+                    "orderTotalMxnCents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "cancelledCardExceptionAllowed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

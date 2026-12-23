@@ -7,8 +7,8 @@
  * The owner edits every role that is not of the system (072 T1.2). An administrator, below it,
  * edits only downwards (089 T1.1, T1.2): roles of support an administrator may give, never `admin`,
  * and only with permissions it holds itself, none of them of government. The matrix keeps five
- * invariants (T2.7): `roles:manage` belongs to the owner alone, `users:manage` to the owner and the
- * administrator, `account:self` is in every role, nothing outside the catalog is assigned, and the
+ * invariants (T2.7): `roles:manage` belongs to the owner alone, `users:manage` and
+ * `returns:override_cancelled_card` to the owner and the administrator, `account:self` is in every role, nothing outside the catalog is assigned, and the
  * row of the owner, which holds every permission, is never edited. Every write audits its before
  * and after.
  *
@@ -16,6 +16,7 @@
  */
 import type { RoleView } from '../../../../lib/account/staffTypes';
 import {
+  ADMIN_ONLY_PERMISSIONS,
   RESERVED_ROLE_IDS,
   withinAuthority,
 } from '../../../../lib/account/staffTypes';
@@ -88,15 +89,18 @@ const flag = (value: boolean | undefined) =>
  *
  * @param roleId - The role the matrix is for.
  * @param permissions - The permissions asked.
- * @returns True when it names a permission outside the catalog, gives `roles:manage`, gives
- *   `users:manage` to a role that is not `admin`, or leaves out `account:self`.
+ * @returns True when it names a permission outside the catalog, gives `roles:manage`, gives one of
+ *   `ADMIN_ONLY_PERMISSIONS` to a role that is not `admin`, or leaves out `account:self`.
  */
 function breaksMatrix(roleId: string, permissions: readonly string[]): boolean {
   return (
     !permissions.includes('account:self') ||
     permissions.includes('roles:manage') ||
-    (permissions.includes('users:manage') && roleId !== 'admin') ||
-    permissions.some((permission) => !CATALOG_SET.has(permission))
+    permissions.some(
+      (permission) =>
+        !CATALOG_SET.has(permission) ||
+        (roleId !== 'admin' && ADMIN_ONLY_PERMISSIONS.has(permission))
+    )
   );
 }
 

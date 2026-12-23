@@ -49,6 +49,7 @@ const PERMISSIONS: Record<string, string[]> = {
     'returns:view',
     'returns:prepare',
     'returns:confirm',
+    'returns:override_cancelled_card',
     'orders:retention',
   ],
   admin: ['account:self', 'returns:view', 'returns:prepare', 'returns:confirm'],
@@ -62,6 +63,8 @@ const store = {
   status: 'REQUESTED',
   preparedBy: null as string | null,
   processor: 'STRIPE',
+  /** `payment_methods.code` of the order (FC 126). */
+  method: 'CARD',
   /** What the processor says is already refunded, or null when it fails to answer. */
   refunded: 0 as number | null,
   inserted: [] as unknown[][],
@@ -82,6 +85,9 @@ const VIEW = () => ({
   created_at: NOW,
   prepared_at: store.status === 'REQUESTED' ? null : NOW,
   confirmed_at: null,
+  method_code: store.method,
+  processor_code: store.processor,
+  total_mxn_cents: 45000,
 });
 
 type Handler = (params: readonly unknown[]) => unknown;
@@ -136,7 +142,7 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT id, user_id, status_id, delivered_at, channel FROM orders',
+    'SELECT id, user_id, status_id, delivered_at, channel',
     (p) =>
       p[0] === NUMBER
         ? [
@@ -194,8 +200,9 @@ const HANDLERS: [string, Handler][] = [
         status: store.status,
         prepared_by: store.preparedBy,
         refund_mxn_cents: 45000,
-        total_mxn_cents: 200000,
+        total_mxn_cents: store.processor === 'LOCAL' ? 45000 : 200000,
         payment_resource_id: 'cs_test_1',
+        method_code: store.method,
         processor_code: store.processor,
       },
     ],
@@ -254,9 +261,11 @@ const stripe = {
 
 let app: FastifyInstance;
 
-beforeAll(async () => {
-  app = await buildApp({
+/** The API with cash for a cancelled card switched on or off (FC 126 T1.3). */
+const build = (cancelledCardCash: 'true' | 'false') =>
+  buildApp({
     config: loadConfig({
+      TERMINAL_CANCELLED_CARD_CASH_ENABLED: cancelledCardCash,
       DB_HOST: '127.0.0.1',
       DB_USER: 'root',
       DB_NAME: 'yekora_dev',
@@ -269,6 +278,9 @@ beforeAll(async () => {
     logger: false,
     now: () => NOW,
   });
+
+beforeAll(async () => {
+  app = await build('false');
   await app.ready();
 }, 30_000);
 
@@ -281,6 +293,7 @@ beforeEach(() => {
   store.status = 'REQUESTED';
   store.preparedBy = null;
   store.processor = 'STRIPE';
+  store.method = 'CARD';
   store.refunded = 0;
   store.inserted = [];
   store.audit = [];
@@ -717,5 +730,77 @@ describe('POST /v1/admin/returns/pos (FC 076 F3)', () => {
     const answer = await ask(body, 'pos-key-4');
     expect(answer.statusCode).toBe(404);
     expect(answer.json()).toMatchObject({ detail: 'ORDER_NOT_FOUND' });
+  });
+});
+
+describe('a sale charged on the terminal (FC 126 T1.1, T1.3)', () => {
+  const EXCEPTION = {
+    refundMethod: 'CASH',
+    cancelledCardException: true,
+    terminalRejectionRef: 'RECHAZO-51',
+    exceptionReason: 'La clienta canceló su tarjeta',
+    signedReceiptFolio: `EXCEP-${NUMBER}-5`,
+  };
+  const confirm = (target: FastifyInstance, payload: object) =>
+    target.inject({
+      method: 'POST',
+      url: '/v1/admin/returns/5/confirm',
+      headers: { cookie: session('w') },
+      payload,
+    });
+  const board = async (target: FastifyInstance) =>
+    (
+      await target.inject({
+        method: 'GET',
+        url: '/v1/admin/returns',
+        headers: { cookie: session('w') },
+      })
+    ).json().items[0];
+
+  beforeEach(() => {
+    store.processor = 'LOCAL';
+    store.method = 'POS_CARD_MANUAL';
+    store.status = 'PREPARED';
+    store.preparedBy = SELLER;
+  });
+
+  it('refuses cash with 409, and the exception with 403 while it is switched off', async () => {
+    const cash = await confirm(app, { refundMethod: 'CASH' });
+    expect(cash.statusCode).toBe(409);
+    expect(cash.json()).toMatchObject({ detail: 'REFUND_METHOD_MISMATCH' });
+    const off = await confirm(app, EXCEPTION);
+    expect(off.statusCode).toBe(403);
+    expect(off.json()).toMatchObject({ detail: 'TERMINAL_EXCEPTION_DISABLED' });
+    expect(await board(app)).toMatchObject({
+      expectedRefundMethod: 'TERMINAL',
+      fullOrderOnly: true,
+      orderTotalMxnCents: 45000,
+      cancelledCardExceptionAllowed: false,
+    });
+  });
+
+  it('once switched on, offers it only on that sale and asks for its proof', async () => {
+    const open = await build('true');
+    try {
+      expect(await board(open)).toMatchObject({
+        cancelledCardExceptionAllowed: true,
+      });
+      const bare = await confirm(open, {
+        refundMethod: 'CASH',
+        cancelledCardException: true,
+      });
+      expect(bare.statusCode).toBe(400);
+      expect(bare.json()).toMatchObject({ detail: 'EXCEPTION_PROOF_REQUIRED' });
+      // The proof is complete, so the refusal left is the drawer's: no shift is open here.
+      expect((await confirm(open, EXCEPTION)).json()).toMatchObject({
+        detail: 'POS_SHIFT_CLOSED_REJECT',
+      });
+      store.method = 'POS_CASH';
+      expect(await board(open)).toMatchObject({
+        cancelledCardExceptionAllowed: false,
+      });
+    } finally {
+      await open.close();
+    }
   });
 });

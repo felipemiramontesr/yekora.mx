@@ -18,7 +18,7 @@ const shown = (
 const RETURNABLE = {
   applicableCountry: 'MX',
   returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
-  merchantReturnDays: 60,
+  merchantReturnDays: 30,
 };
 const product = (offer: Record<string, unknown> = {}, extra = {}) => ({
   '@context': 'https://schema.org',
@@ -105,7 +105,7 @@ describe('T1.1 J · JSON-LD of a page against what it shows (FC 091)', () => {
     const message = ['/catalogo/arnes/: return policy is not the visible one'];
     expect(wrong(undefined)).toEqual(message);
     expect(wrong({ ...RETURNABLE, applicableCountry: 'US' })).toEqual(message);
-    expect(wrong({ ...RETURNABLE, merchantReturnDays: 30 })).toEqual(message);
+    expect(wrong({ ...RETURNABLE, merchantReturnDays: 60 })).toEqual(message);
     expect(wrong(RETURNABLE, 'final-sale')).toEqual(message);
     expect(wrong(RETURNABLE, 'other')).toEqual(message);
   });

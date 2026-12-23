@@ -329,6 +329,10 @@ describe('createRole', () => {
       'gives users:manage to a role that is not the administrator',
       ['account:self', 'users:manage'],
     ],
+    [
+      'gives cash for a cancelled card to a role that is not the administrator (FC 126)',
+      ['account:self', 'returns:override_cancelled_card'],
+    ],
     ['leaves out account:self', ['orders:read']],
     ['names a permission outside the catalog', ['account:self', 'ghost:power']],
   ])('refuses a matrix that %s (T2.7)', async (_name, permissions) => {

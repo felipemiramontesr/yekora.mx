@@ -1,6 +1,6 @@
 /**
  * FC 071 T0.2 and T1.1 evidence: the 32 rows of ReturnEligibilityGate(O, D, W, A, Q) and the
- * window of 60 natural days.
+ * window of 30 natural days.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -64,22 +64,22 @@ describe('T1.1 · ReturnEligibilityGate(O, D, W, A, Q), the 32 rows', () => {
   });
 });
 
-describe('T0.2 · the window of 60 natural days since the delivery', () => {
+describe('T0.2 · the window of 30 natural days since the delivery', () => {
   const DELIVERED = new Date('2026-09-01T18:00:00.000Z');
   const DAY = 24 * 60 * 60 * 1000;
 
-  it('is open the day of the delivery and on the 60th day, to the millisecond', () => {
+  it('is open the day of the delivery and on the 30th day, to the millisecond', () => {
     expect(withinReturnWindow(DELIVERED, DELIVERED)).toBe(true);
     expect(
-      withinReturnWindow(DELIVERED, new Date(DELIVERED.getTime() + 60 * DAY))
+      withinReturnWindow(DELIVERED, new Date(DELIVERED.getTime() + 30 * DAY))
     ).toBe(true);
   });
 
-  it('is over one millisecond after the 60th day', () => {
+  it('is over one millisecond after the 30th day', () => {
     expect(
       withinReturnWindow(
         DELIVERED,
-        new Date(DELIVERED.getTime() + 60 * DAY + 1)
+        new Date(DELIVERED.getTime() + 30 * DAY + 1)
       )
     ).toBe(false);
   });

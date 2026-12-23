@@ -91,6 +91,9 @@ const schema = z.object({
   MP_ACCESS_TOKEN: z.string().optional(),
   MP_WEBHOOK_SECRET: z.string().optional(),
   MP_SANDBOX_IS_TEST_ACCOUNT: z.enum(['true', 'false']).default('false'),
+  TERMINAL_CANCELLED_CARD_CASH_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false'),
   CHECKOUT_PII_KEY: z.string().optional(),
   CUSTOMER_EMAIL_HMAC_PEPPER: z.string().optional(),
   ORDER_TOKEN_PEPPER: z.string().optional(),
@@ -218,6 +221,12 @@ export interface ApiConfig {
   version: string;
   /** Deployed commit, reported by /health and checked by the deploy smoke test. */
   sha: string;
+  /**
+   * Whether a terminal sale may be refunded in cash when its card was cancelled (FC 126 T1.3).
+   * False unless `TERMINAL_CANCELLED_CARD_CASH_ENABLED=true`, which needs the bank's written
+   * authorization.
+   */
+  cancelledCardCash: boolean;
   /** Payment processors and checkout secrets (FC 012). */
   payments: PaymentsConfig;
   /** Identity secrets, or null when not configured (FC 028). */
@@ -357,6 +366,7 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     fiscalRfc: parsed.YEKORA_FISCAL_RFC?.trim().toUpperCase() || null,
     version: parsed.API_VERSION,
     sha: parsed.GIT_SHA,
+    cancelledCardCash: parsed.TERMINAL_CANCELLED_CARD_CASH_ENABLED === 'true',
     payments: loadPayments(parsed),
     auth: loadAuth(parsed),
     mail: loadMail(parsed),

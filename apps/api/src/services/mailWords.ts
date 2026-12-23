@@ -121,14 +121,14 @@ export const DEFAULT_WORDS: Readonly<
       subject: 'Tu comprobante de compra {order}',
       heading: 'Gracias por tu compra en la tienda',
       paragraphs: [
-        'Este es el comprobante de tu compra {order}. Consérvalo para cualquier devolución dentro de los 60 días naturales.',
+        'Este es el comprobante de tu compra {order}. Consérvalo para cualquier devolución dentro de los 30 días naturales.',
       ],
     },
     en: {
       subject: 'Your receipt {order}',
       heading: 'Thank you for shopping at the store',
       paragraphs: [
-        'This is the receipt of your purchase {order}. Keep it for any return within 60 calendar days.',
+        'This is the receipt of your purchase {order}. Keep it for any return within 30 calendar days.',
       ],
     },
   },

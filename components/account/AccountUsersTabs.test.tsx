@@ -67,6 +67,7 @@ const CATALOG = [
   'orders:manage',
   'orders:read',
   'roles:manage',
+  'returns:override_cancelled_card',
   'users:manage',
   'ghost:power',
 ];
@@ -387,6 +388,10 @@ describe('the matrix tab', () => {
     expect(cell('roles:manage', 'Vendedor').disabled).toBe(true);
     expect(cell('users:manage', 'Vendedor').disabled).toBe(true);
     expect(cell('users:manage', 'Administrador').disabled).toBe(false);
+    // FC 126: cash for a cancelled card is the administrator's too.
+    const cash = 'returns:override_cancelled_card';
+    expect(cell(cash, 'Vendedor').disabled).toBe(true);
+    expect(cell(cash, 'Administrador').disabled).toBe(false);
     expect(cell('orders:manage', 'Vendedor').disabled).toBe(false);
     expect(cell('orders:manage', 'Vendedor').checked).toBe(true);
     expect(cell('orders:manage', 'Administrador').checked).toBe(false);
