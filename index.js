@@ -103692,7 +103692,9 @@ var posProductsSchema = external_exports.strictObject({
       nameEs: external_exports.string(),
       nameEn: external_exports.string(),
       priceMxnCents: external_exports.number().int().positive(),
-      available: external_exports.number().int()
+      available: external_exports.number().int(),
+      /** False for a final sale; the till warns before mixing it on a terminal charge (FC 126). */
+      allowsReturn: external_exports.boolean().optional()
     })
   )
 });
@@ -104116,13 +104118,17 @@ var GOVERNANCE_PERMISSIONS = /* @__PURE__ */ new Set([
   "users:manage",
   "sellers:manage"
 ]);
+var ADMIN_ONLY_PERMISSIONS = /* @__PURE__ */ new Set([
+  "users:manage",
+  "returns:override_cancelled_card"
+]);
 function withinAuthority(held, named) {
   return named.every(
     (permission) => held.includes(permission) && !GOVERNANCE_PERMISSIONS.has(permission)
   );
 }
 var roleId = external_exports.string().regex(ROLE_ID_PATTERN);
-var permissionId = external_exports.string().regex(/^[a-z]+:[a-z]+$/);
+var permissionId = external_exports.string().regex(/^[a-z]+:[a-z_]+$/);
 var staffCreateRequestSchema = external_exports.strictObject({
   email: external_exports.string().trim().pipe(external_exports.email().max(255)),
   fullName: external_exports.string().trim().min(2).max(150),
@@ -104220,7 +104226,15 @@ var returnSchema = external_exports.strictObject({
    * FC 109 T1.2: who took the order's money, so the confirmation asks for a reference made by hand
    * only where one exists (Mercado Pago, or the terminal of the counter).
    */
-  processor: external_exports.enum(["STRIPE", "MERCADO_PAGO", "LOCAL"]).optional()
+  processor: external_exports.enum(["STRIPE", "MERCADO_PAGO", "LOCAL"]).optional(),
+  /** FC 126 D9: the only way this order may be paid back, derived from how it was paid. */
+  expectedRefundMethod: external_exports.enum(["CASH", "TERMINAL", "STRIPE", "MERCADO_PAGO"]).optional(),
+  /** FC 126 D10: true for a sale charged on the terminal, which only goes back whole. */
+  fullOrderOnly: external_exports.boolean().optional(),
+  /** What the order paid in all, the fixed amount of a return that is only whole. */
+  orderTotalMxnCents: external_exports.number().int().nonnegative().optional(),
+  /** FC 126 T1.3: true only while cash for a cancelled card is switched on and applies here. */
+  cancelledCardExceptionAllowed: external_exports.boolean().optional()
 });
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
@@ -104237,7 +104251,15 @@ var returnPrepareRequestSchema = external_exports.strictObject({
 var returnConfirmRequestSchema = external_exports.strictObject({
   manualReference: external_exports.string().trim().min(1).max(128).optional(),
   /** How a counter sale is paid back (FC 076): cash from the drawer or the terminal. */
-  refundMethod: external_exports.enum(["CASH", "TERMINAL"]).optional()
+  refundMethod: external_exports.enum(["CASH", "TERMINAL"]).optional(),
+  /** FC 126 T1.3: asks for cash because the card of a terminal sale was cancelled. */
+  cancelledCardException: external_exports.boolean().optional(),
+  /** The reference of the refund the terminal refused first. */
+  terminalRejectionRef: external_exports.string().trim().max(128).optional(),
+  /** Why the exception is made. */
+  exceptionReason: external_exports.string().trim().max(300).optional(),
+  /** The folio of the paper receipt the client signed. */
+  signedReceiptFolio: external_exports.string().trim().max(64).optional()
 });
 var returnParams = external_exports.strictObject({
   id: external_exports.coerce.number().int().positive()
@@ -104540,7 +104562,7 @@ var en_default2 = {
   },
   legal: {
     updatedLabel: "Last updated",
-    updated: "December 22, 2026",
+    updated: "December 23, 2026",
     privacy: {
       metaTitle: "Privacy notice | Y\u0112KORA",
       title: "Privacy notice and personal data handling",
@@ -104780,9 +104802,9 @@ var en_default2 = {
         {
           title: "Return window",
           paragraphs: [
-            "You have 60 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
+            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
             "For health, hygiene, and safety reasons, final sale items not eligible for voluntary return or exchange include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty if the item has a manufacturing defect.",
-            "To exercise a 60-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
+            "To exercise a 30-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
           ]
         },
         {
@@ -104795,14 +104817,15 @@ var en_default2 = {
         {
           title: "Refunds",
           paragraphs: [
-            "We refund you within 10 business days after we receive the return, to the same payment method you used."
+            "We initiate your refund within 5 business days of receiving the product; your bank may take up to 15 calendar days to post it.",
+            "The refund goes back to the same payment method you used. Counter purchases paid by card on the terminal are returned whole: if only one item is defective, we exchange it for the same one, or we refund the whole purchase and charge again what you want to keep."
           ]
         },
         {
           title: "Warranties",
           paragraphs: [
             "All products carry a statutory warranty of no less than 90 calendar days from physical delivery. If the manufacturer's official policy provides a longer term, that extended period is honored.",
-            "As a responsible outdoor equipment distributor, Y\u0112KORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 60 days; from day 61 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
+            "As a responsible outdoor equipment distributor, Y\u0112KORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days; from day 31 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
           ]
         },
         {
@@ -105017,7 +105040,7 @@ var en_default2 = {
       engagementError: "We could not save it right now. Please try again in a moment.",
       wishFull: "Your wishlist is full (100 products). Remove one to save another.",
       alertFull: "You already have 50 active alerts. Remove one to ask for another.",
-      returnable: "Accepts returns within 60 calendar days of delivery.",
+      returnable: "Accepts returns within 30 calendar days of delivery.",
       finalSale: "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
       sku: "SKU",
       brand: "Brand",
@@ -106267,6 +106290,7 @@ var en_default2 = {
           "pricing:read": "View scheduled offers and coupons",
           "pricing:write": "Create, edit and retire offers and coupons",
           "returns:confirm": "Confirm and execute refunds",
+          "returns:override_cancelled_card": "Authorize cash when the client\u2019s card was cancelled",
           "returns:prepare": "Prepare the refund of a return",
           "returns:view": "See the board of returns",
           "roles:manage": "Create and edit roles and the matrix",
@@ -106675,6 +106699,39 @@ var en_default2 = {
       }
     },
     returns: {
+      terminalReference: "Folio of the refund on the terminal",
+      wholeAmount: "The whole sale is refunded: {amount}. A charge made on the terminal cannot be returned in parts.",
+      writeOffReminder: "When you confirm, every piece goes back to the inventory, the defective one too. Record a write-off for that piece right away in \u201CInventory and Kardex\u201D.",
+      counterAdd: "Add another product",
+      counterRemove: "Remove product {number}",
+      counterWholeNote: "If the sale was charged on the terminal, add every product on the receipt: it can only be returned whole.",
+      exception: {
+        toggle: "The client\u2019s card was cancelled: refund in cash",
+        intro: "Try the refund on the terminal first. If it is refused, copy the reference, print the receipt and have the client sign it before you hand over the cash.",
+        rejection: "Reference of the terminal\u2019s refusal",
+        reason: "Reason for the exception",
+        folio: "Folio",
+        order: "Order",
+        date: "Date",
+        amount: "Amount",
+        method: "Method",
+        cash: "Cash",
+        receiptTitle: "Receipt of a cash refund",
+        legend: "I receive {amount} in cash as the full refund of this order, because the card I paid with was cancelled. I accept this form of refund and I am satisfied (article 92 of the Mexican Federal Consumer Protection Law).",
+        clientSignature: "Name and signature of who receives",
+        staffSignature: "Name and signature of who authorizes",
+        print: "Print receipt",
+        fields: {
+          rejection: {
+            description: "The folio or code the terminal gave when it refused the refund.",
+            example: "RECHAZO-51"
+          },
+          reason: {
+            description: "Why it cannot go back to the card.",
+            example: "The bank cancelled the card"
+          }
+        }
+      },
       refundMethod: "How it is paid back",
       refundMethodChoose: "Choose an option",
       refundCash: "In cash, from the open drawer",
@@ -106742,10 +106799,6 @@ var en_default2 = {
         }
       },
       fields: {
-        refundMethod: {
-          description: "Cash comes out of the drawer; on the terminal you reverse it and copy the folio.",
-          example: "In cash"
-        },
         counterOrder: {
           description: "As printed on the receipt.",
           example: "YEK-2026-7F3K9QX2"
@@ -106784,7 +106837,14 @@ var en_default2 = {
       preparedDone: "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
       confirmedDone: "Done. Order {number} was refunded {amount}.",
       errors: {
-        REFUND_METHOD_REQUIRED: "Choose how this counter sale is paid back.",
+        REFUND_METHOD_MISMATCH: "The refund has to go back the way the order was paid. Reload the page.",
+        TERMINAL_PARTIAL_RETURN_FORBIDDEN: "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
+        TERMINAL_EXCEPTION_DISABLED: "A charge made on the terminal cannot be paid back in cash for now.",
+        EXCEPTION_PERMISSION_FORBIDDEN: "Only the owner or an administrator can authorize cash for a cancelled card.",
+        EXCEPTION_PROOF_REQUIRED: "Write the reference of the terminal\u2019s refusal and the reason (at least 10 letters), and have the receipt signed.",
+        PRODUCT_NON_RETURNABLE_REJECT: "A product of the request is a final sale and cannot be returned for a change of mind.",
+        WINDOW_EXPIRED_REJECT: "The 30 calendar days to return this order are over.",
+        REFUND_METHOD_REQUIRED: "We could not tell how this counter sale was paid. Reload the page.",
         POS_SHIFT_CLOSED_REJECT: "Open a till shift before giving cash.",
         INSUFFICIENT_DRAWER_CASH_REJECT: "The drawer does not hold that much cash.",
         DUAL_CONTROL_VIOLATION_REJECT: "Someone else must confirm what you prepared.",
@@ -106796,7 +106856,7 @@ var en_default2 = {
         RETURN_NOT_PREPARED_REJECT: "The refund has to be prepared first. Reload the page.",
         RETURN_PAYLOAD_INVALID: "Check the data you wrote.",
         INVALID_REFUND_AMOUNT_REJECT: "The amount exceeds what was paid minus what was already refunded. Write a smaller one.",
-        MANUAL_REFERENCE_REQUIRED: "This order was paid with Mercado Pago: write the reference of the refund you made there.",
+        MANUAL_REFERENCE_REQUIRED: "Write the reference of the refund that Mercado Pago or the terminal gave you.",
         REFUND_PROCESSOR_UNAVAILABLE: "The payment processor did not answer. Retry in a few minutes; if it stays the same, tell whoever runs the system.",
         REFUND_PROCESSOR_ERROR: "The payment processor did not accept the refund. Tell whoever runs the system, with the detail that follows.",
         REFUND_PROCESSOR_PERMISSION_DENIED: "The payment processor refused the refund because the store's key is not allowed to make it. Whoever runs the processor account has to add that permission; until then the refund stays pending and is never paid twice.",
@@ -106825,7 +106885,7 @@ var en_default2 = {
       open: "Request a return",
       title: "Request a return",
       intro: "Choose the pieces you want to return, how many of each and why. We review your request and, if it applies, we refund your money.",
-      window: "You have 60 calendar days from delivery to ask for it; for this order, until {date}.",
+      window: "You have 30 calendar days from delivery to ask for it; for this order, until {date}.",
       unitsFor: "Pieces of {sku} you return (up to {max})",
       reasonLabel: "Reason",
       reasonPlaceholder: "Choose a reason",
@@ -106858,7 +106918,7 @@ var en_default2 = {
       invalidQuantity: "Check the pieces: use whole numbers from 0 up to what you bought and have not returned yet.",
       errors: {
         ORDER_NOT_DELIVERED_REJECT: "This order has not been delivered yet, so it cannot be returned.",
-        WINDOW_EXPIRED_REJECT: "The 60 calendar days to return this order are over.",
+        WINDOW_EXPIRED_REJECT: "The 30 calendar days to return this order are over.",
         PRODUCT_NON_RETURNABLE_REJECT: "One of these products is a final sale and does not accept returns.",
         INVALID_QUANTITY_REJECT: "You asked for more pieces than are left to return.",
         RETURN_PAYLOAD_INVALID: "Check the data of the request.",
@@ -106915,6 +106975,7 @@ var en_default2 = {
       card: "Card (Banorte terminal)",
       tendered: "Received (MXN)",
       change: "Change",
+      mixedFinalSale: "Charge final sale items separately; if they go together, the client will not be able to return the others.",
       chargeOnTerminal: "Charge {total} on the Banorte terminal and copy the voucher data. Never write the whole card number.",
       authCode: "Authorization code",
       lastFour: "Last 4 digits",
@@ -108563,7 +108624,7 @@ var en_default2 = {
       privacy: "Y\u0112KORA privacy notice under Mexican law (LFPDPPP): how we protect your personal data, purposes of use and how to exercise your ARCO rights.",
       cookies: "Y\u0112KORA cookie policy: we only use our own technical cookies, with no analytics or advertising, and explain how to manage them in your browser.",
       terms: "Y\u0112KORA terms and conditions of purchase: Mexican peso pricing with VAT included, secure payments, nationwide shipping and applicable warranties.",
-      shipping: "Y\u0112KORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 60-day returns on eligible outdoor products."
+      shipping: "Y\u0112KORA shipping across Mexico and returns policy: delivery timeframes, nationwide coverage and 30-day returns on eligible outdoor products."
     },
     productSuffix: "{name} for {discipline} at Y\u0112KORA, shipped across Mexico."
   },
@@ -108719,7 +108780,7 @@ var es_MX_default = {
   },
   legal: {
     updatedLabel: "\xDAltima actualizaci\xF3n",
-    updated: "22 de diciembre de 2026",
+    updated: "23 de diciembre de 2026",
     privacy: {
       metaTitle: "Aviso de privacidad | Y\u0112KORA",
       title: "Aviso de privacidad y manejo de datos personales",
@@ -108959,9 +109020,9 @@ var es_MX_default = {
         {
           title: "Plazo para devolver",
           paragraphs: [
-            "Tienes 60 d\xEDas naturales a partir de la entrega para devolver un producto. En compras por internet, cuentas adem\xE1s con el derecho de revocar tu compra dentro de los 5 d\xEDas h\xE1biles siguientes a la entrega f\xEDsica, sin responsabilidad ni penalizaci\xF3n alguna (corriendo a tu cargo los gastos de flete de retorno), salvo en los art\xEDculos de venta final.",
+            "Tienes 30 d\xEDas naturales a partir de la entrega para devolver un producto. En compras por internet, cuentas adem\xE1s con el derecho de revocar tu compra dentro de los 5 d\xEDas h\xE1biles siguientes a la entrega f\xEDsica, sin responsabilidad ni penalizaci\xF3n alguna (corriendo a tu cargo los gastos de flete de retorno), salvo en los art\xEDculos de venta final.",
             "Por razones de salubridad, higiene y seguridad, constituyen venta final y no admiten devoluci\xF3n ni cambio voluntario: art\xEDculos de cuidado personal, prendas de uso \xEDntimo o primera capa t\xE9rmica de contacto directo, productos de limpieza y mantenimiento t\xE9cnico, ni art\xEDculos personalizados o hechos a medida, siempre que se informe antes de comprar. Esta exclusi\xF3n no anula tu garant\xEDa si el producto presenta alg\xFAn defecto de fabricaci\xF3n.",
-            "Para ejercer una devoluci\xF3n voluntaria de 60 d\xEDas, el producto debe enviarse en las mismas condiciones en que lo recibiste, con sus accesorios y su empaque original. Los gastos de flete y seguro de la devoluci\xF3n voluntaria corren por tu cuenta."
+            "Para ejercer una devoluci\xF3n voluntaria de 30 d\xEDas, el producto debe enviarse en las mismas condiciones en que lo recibiste, con sus accesorios y su empaque original. Los gastos de flete y seguro de la devoluci\xF3n voluntaria corren por tu cuenta."
           ]
         },
         {
@@ -108974,14 +109035,15 @@ var es_MX_default = {
         {
           title: "Reembolsos",
           paragraphs: [
-            "Te reembolsamos en un plazo de hasta 10 d\xEDas h\xE1biles a partir de que recibimos la devoluci\xF3n, por el mismo medio de pago que usaste."
+            "Iniciamos tu reembolso en un m\xE1ximo de 5 d\xEDas h\xE1biles despu\xE9s de recibir el producto; tu banco puede tardar hasta 15 d\xEDas naturales en mostrarlo.",
+            "El reembolso se hace por el mismo medio de pago que usaste. Las compras en mostrador pagadas con tarjeta en la terminal se devuelven completas: si solo un art\xEDculo tiene un defecto, lo cambiamos por otro igual o te devolvemos la compra completa y cobramos de nuevo lo que quieras conservar."
           ]
         },
         {
           title: "Garant\xEDas",
           paragraphs: [
             "Todos los productos cuentan con una garant\xEDa legal no menor a 90 d\xEDas naturales a partir de la entrega f\xEDsica. Si la p\xF3liza oficial del fabricante otorga un plazo mayor, se respeta dicho plazo extendido.",
-            "Como distribuidor responsable de equipo outdoor, Y\u0112KORA atiende directamente las reclamaciones de garant\xEDa y cubre los costos de transporte necesarios. La solicitud en l\xEDnea desde Mi cuenta est\xE1 disponible durante los primeros 60 d\xEDas; a partir del d\xEDa 61 y hasta el t\xE9rmino de la garant\xEDa, o para art\xEDculos de venta final con defecto de f\xE1brica, el tr\xE1mite se realiza directamente v\xEDa contacto@yekora.mx o al 492 942 1780 sin costo adicional."
+            "Como distribuidor responsable de equipo outdoor, Y\u0112KORA atiende directamente las reclamaciones de garant\xEDa y cubre los costos de transporte necesarios. La solicitud en l\xEDnea desde Mi cuenta est\xE1 disponible durante los primeros 30 d\xEDas; a partir del d\xEDa 31 y hasta el t\xE9rmino de la garant\xEDa, o para art\xEDculos de venta final con defecto de f\xE1brica, el tr\xE1mite se realiza directamente v\xEDa contacto@yekora.mx o al 492 942 1780 sin costo adicional."
           ]
         },
         {
@@ -109196,7 +109258,7 @@ var es_MX_default = {
       engagementError: "No pudimos guardarlo ahora. Int\xE9ntalo de nuevo en un momento.",
       wishFull: "Tu lista de deseos est\xE1 llena (100 productos). Quita alguno para guardar otro.",
       alertFull: "Ya tienes 50 avisos activos. Quita alguno para pedir otro.",
-      returnable: "Acepta devoluci\xF3n dentro de 60 d\xEDas naturales desde la entrega.",
+      returnable: "Acepta devoluci\xF3n dentro de 30 d\xEDas naturales desde la entrega.",
       finalSale: "Venta final: no admite cambio ni devoluci\xF3n voluntaria (tu garant\xEDa por defecto de f\xE1brica se conserva).",
       sku: "SKU",
       brand: "Marca",
@@ -110446,6 +110508,7 @@ var es_MX_default = {
           "pricing:read": "Consultar ofertas con vigencia y cupones",
           "pricing:write": "Crear, editar y retirar ofertas y cupones",
           "returns:confirm": "Confirmar y ejecutar reembolsos",
+          "returns:override_cancelled_card": "Autorizar efectivo cuando la tarjeta del cliente fue cancelada",
           "returns:prepare": "Preparar el reembolso de una devoluci\xF3n",
           "returns:view": "Ver el tablero de devoluciones",
           "roles:manage": "Crear y editar roles y la matriz",
@@ -110854,6 +110917,39 @@ var es_MX_default = {
       }
     },
     returns: {
+      terminalReference: "Folio de la devoluci\xF3n en la terminal",
+      wholeAmount: "Se reembolsa la venta completa: {amount}. Un cobro con la terminal no se puede devolver por partes.",
+      writeOffReminder: "Al confirmar, todas las piezas vuelven al inventario, tambi\xE9n la defectuosa. Registra enseguida una merma por esa pieza en \xABInventario y Kardex\xBB.",
+      counterAdd: "Agregar otro producto",
+      counterRemove: "Quitar el producto {number}",
+      counterWholeNote: "Si la venta se cobr\xF3 con la terminal, agrega todos los productos del comprobante: solo se puede devolver completa.",
+      exception: {
+        toggle: "La tarjeta del cliente fue cancelada: reembolsar en efectivo",
+        intro: "Primero intenta la devoluci\xF3n en la terminal. Si la rechaza, copia la referencia, imprime el comprobante y pide que el cliente lo firme antes de entregar el efectivo.",
+        rejection: "Referencia del rechazo de la terminal",
+        reason: "Motivo de la excepci\xF3n",
+        folio: "Folio",
+        order: "Pedido",
+        date: "Fecha",
+        amount: "Importe",
+        method: "Medio",
+        cash: "Efectivo",
+        receiptTitle: "Comprobante de reembolso en efectivo",
+        legend: "Recibo {amount} en efectivo como reembolso total de este pedido, porque la tarjeta con la que pagu\xE9 fue cancelada. Acepto esta forma de reembolso y quedo conforme (art\xEDculo 92 de la Ley Federal de Protecci\xF3n al Consumidor).",
+        clientSignature: "Nombre y firma de quien recibe",
+        staffSignature: "Nombre y firma de quien autoriza",
+        print: "Imprimir comprobante",
+        fields: {
+          rejection: {
+            description: "El folio o c\xF3digo que dio la terminal al rechazar la devoluci\xF3n.",
+            example: "RECHAZO-51"
+          },
+          reason: {
+            description: "Por qu\xE9 no se puede devolver a la tarjeta.",
+            example: "La tarjeta fue cancelada por el banco"
+          }
+        }
+      },
       refundMethod: "C\xF3mo se reembolsa",
       refundMethodChoose: "Elige una opci\xF3n",
       refundCash: "En efectivo, de la caja abierta",
@@ -110921,10 +111017,6 @@ var es_MX_default = {
         }
       },
       fields: {
-        refundMethod: {
-          description: "En efectivo sale de la caja; en la terminal se hace la reversa y se copia el folio.",
-          example: "En efectivo"
-        },
         counterOrder: {
           description: "Como aparece en el comprobante.",
           example: "YEK-2026-7F3K9QX2"
@@ -110963,7 +111055,14 @@ var es_MX_default = {
       preparedDone: "Listo. El reembolso de {amount} del pedido {number} qued\xF3 preparado; otra persona debe confirmarlo.",
       confirmedDone: "Listo. El pedido {number} qued\xF3 reembolsado por {amount}.",
       errors: {
-        REFUND_METHOD_REQUIRED: "Elige c\xF3mo se reembolsa esta venta de mostrador.",
+        REFUND_METHOD_MISMATCH: "El reembolso debe hacerse por el mismo medio con que se pag\xF3. Recarga la p\xE1gina.",
+        TERMINAL_PARTIAL_RETURN_FORBIDDEN: "Esta venta se cobr\xF3 con la terminal: solo se puede devolver completa, con todos sus productos y piezas.",
+        TERMINAL_EXCEPTION_DISABLED: "Por ahora no se puede devolver en efectivo un cobro hecho con la terminal.",
+        EXCEPTION_PERMISSION_FORBIDDEN: "Solo el due\xF1o o un administrador puede autorizar efectivo por una tarjeta cancelada.",
+        EXCEPTION_PROOF_REQUIRED: "Escribe la referencia del rechazo de la terminal y el motivo (al menos 10 letras), y pide la firma del comprobante.",
+        PRODUCT_NON_RETURNABLE_REJECT: "Un producto de la solicitud es de venta final y no admite devoluci\xF3n por cambio de opini\xF3n.",
+        WINDOW_EXPIRED_REJECT: "Ya pasaron los 30 d\xEDas naturales para devolver este pedido.",
+        REFUND_METHOD_REQUIRED: "No se pudo saber c\xF3mo se pag\xF3 esta venta de mostrador. Recarga la p\xE1gina.",
         POS_SHIFT_CLOSED_REJECT: "Abre un turno de caja antes de dar efectivo.",
         INSUFFICIENT_DRAWER_CASH_REJECT: "La caja no tiene tanto efectivo.",
         DUAL_CONTROL_VIOLATION_REJECT: "Otra persona debe confirmar lo que t\xFA preparaste.",
@@ -110975,7 +111074,7 @@ var es_MX_default = {
         RETURN_NOT_PREPARED_REJECT: "Primero hay que preparar el reembolso. Recarga la p\xE1gina.",
         RETURN_PAYLOAD_INVALID: "Revisa los datos que escribiste.",
         INVALID_REFUND_AMOUNT_REJECT: "El monto pasa de lo pagado menos lo ya reembolsado. Escribe uno menor.",
-        MANUAL_REFERENCE_REQUIRED: "Este pedido se pag\xF3 con Mercado Pago: escribe la referencia del reembolso que hiciste all\xE1.",
+        MANUAL_REFERENCE_REQUIRED: "Escribe la referencia del reembolso que te dio Mercado Pago o la terminal.",
         REFUND_PROCESSOR_UNAVAILABLE: "El procesador de pagos no respondi\xF3. Reintenta en unos minutos; si sigue igual, avisa a quien administra el sistema.",
         REFUND_PROCESSOR_ERROR: "El procesador de pagos no acept\xF3 el reembolso. Avisa a quien administra el sistema con el detalle que sigue.",
         REFUND_PROCESSOR_PERMISSION_DENIED: "El procesador de pagos rechaz\xF3 el reembolso porque la llave de la tienda no tiene permiso para hacerlo. Quien administra la cuenta del procesador debe agregar ese permiso; mientras tanto el reembolso queda pendiente y no se devuelve dos veces.",
@@ -111004,7 +111103,7 @@ var es_MX_default = {
       open: "Solicitar devoluci\xF3n",
       title: "Solicitar una devoluci\xF3n",
       intro: "Elige las piezas que quieres devolver, cu\xE1ntas de cada una y por qu\xE9. Revisamos tu solicitud y, si procede, te devolvemos el dinero.",
-      window: "Tienes 60 d\xEDas naturales desde la entrega para pedirla; en este pedido, hasta el {date}.",
+      window: "Tienes 30 d\xEDas naturales desde la entrega para pedirla; en este pedido, hasta el {date}.",
       unitsFor: "Piezas de {sku} que devuelves (hasta {max})",
       reasonLabel: "Motivo",
       reasonPlaceholder: "Elige un motivo",
@@ -111037,7 +111136,7 @@ var es_MX_default = {
       invalidQuantity: "Revisa las piezas: usa n\xFAmeros enteros de 0 hasta lo que compraste y a\xFAn no has devuelto.",
       errors: {
         ORDER_NOT_DELIVERED_REJECT: "Este pedido todav\xEDa no est\xE1 entregado, as\xED que a\xFAn no se puede devolver.",
-        WINDOW_EXPIRED_REJECT: "Ya pasaron los 60 d\xEDas naturales para devolver este pedido.",
+        WINDOW_EXPIRED_REJECT: "Ya pasaron los 30 d\xEDas naturales para devolver este pedido.",
         PRODUCT_NON_RETURNABLE_REJECT: "Alguno de estos productos es de venta final y no admite devoluci\xF3n.",
         INVALID_QUANTITY_REJECT: "Pediste m\xE1s piezas de las que quedan por devolver.",
         RETURN_PAYLOAD_INVALID: "Revisa los datos de la solicitud.",
@@ -111094,6 +111193,7 @@ var es_MX_default = {
       card: "Tarjeta (terminal Banorte)",
       tendered: "Recibido (MXN)",
       change: "Cambio",
+      mixedFinalSale: "Cobra aparte los art\xEDculos de venta final; si van juntos, el cliente no podr\xE1 devolver los dem\xE1s.",
       chargeOnTerminal: "Cobra {total} en la terminal Banorte y copia los datos del voucher. Nunca escribas el n\xFAmero completo de la tarjeta.",
       authCode: "C\xF3digo de autorizaci\xF3n",
       lastFour: "\xDAltimos 4 d\xEDgitos",
@@ -112742,7 +112842,7 @@ var es_MX_default = {
       privacy: "Aviso de privacidad de Y\u0112KORA conforme a la LFPDPPP: c\xF3mo protegemos tus datos personales, finalidades de uso y ejercicio de derechos ARCO.",
       cookies: "Pol\xEDtica de cookies de Y\u0112KORA: solo usamos cookies t\xE9cnicas propias, sin anal\xEDtica ni publicidad, y te decimos c\xF3mo administrarlas en tu navegador.",
       terms: "T\xE9rminos y condiciones de compra en Y\u0112KORA: precios en pesos mexicanos con IVA incluido, pagos seguros, env\xEDos nacionales y garant\xEDas vigentes.",
-      shipping: "Pol\xEDtica de env\xEDos a todo M\xE9xico y devoluciones en Y\u0112KORA: plazos de entrega, cobertura nacional y devoluciones de 60 d\xEDas en productos elegibles."
+      shipping: "Pol\xEDtica de env\xEDos a todo M\xE9xico y devoluciones en Y\u0112KORA: plazos de entrega, cobertura nacional y devoluciones de 30 d\xEDas en productos elegibles."
     },
     productSuffix: "{name} para {discipline} en Y\u0112KORA, con env\xEDo a todo M\xE9xico."
   },
@@ -116824,7 +116924,7 @@ var ROUTE_CONTRACTS = [
   {
     method: "POST",
     path: "/v1/account/orders/:order_number/returns",
-    summary: "The buyer asks to return units of a delivered order within 60 days (audited)",
+    summary: "The buyer asks to return units of a delivered order within 30 days (audited)",
     permission: "account:self",
     request: {
       params: orderParams,
@@ -117592,6 +117692,7 @@ var PERMISSIONS = [
   "returns:view",
   "returns:prepare",
   "returns:confirm",
+  "returns:override_cancelled_card",
   "roles:manage",
   "sellers:manage",
   "pos:sell",
@@ -125679,7 +125780,7 @@ async function posProducts(db, search) {
   const escaped = (search ?? "").replaceAll(/[\\%_]/g, String.raw`\$&`);
   const like = `%${escaped}%`;
   const rows = await db.query(
-    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
+    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available, allows_return FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
     [like, like, like]
   );
   return {
@@ -125688,7 +125789,8 @@ async function posProducts(db, search) {
       nameEs: row5.name_es,
       nameEn: row5.name_en,
       priceMxnCents: Number(row5.price_mxn_cents),
-      available: Number(row5.available)
+      available: Number(row5.available),
+      allowsReturn: Number(row5.allows_return) === 1
     }))
   };
 }
@@ -125854,6 +125956,13 @@ async function sellAtCounter(tx, sale, context) {
   };
 }
 
+// ../../lib/account/returnRules.ts
+var RETURN_WINDOW_DAYS = 30;
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+function signedReceiptFolioOf(orderNumber, returnId) {
+  return `EXCEP-${orderNumber}-${returnId}`;
+}
+
 // src/services/posReceipt.ts
 var COLUMNS = { 80: 42, 58: 32 };
 var money = (cents4) => `$${(Number(cents4) / 100).toFixed(2)}`;
@@ -125919,7 +126028,7 @@ async function posReceipt(db, orderNumber, widthMm) {
       ...payment(order2, width),
       rule,
       centered("No es comprobante fiscal", width),
-      centered("Devoluciones: 60 dias naturales", width)
+      centered(`Devoluciones: ${RETURN_WINDOW_DAYS} dias naturales`, width)
     ]
   };
 }
@@ -126327,7 +126436,9 @@ var CATALOG = [...PERMISSIONS].sort(
 var CATALOG_SET = new Set(CATALOG);
 var flag = (value) => value === void 0 ? null : Number(value);
 function breaksMatrix(roleId2, permissions) {
-  return !permissions.includes("account:self") || permissions.includes("roles:manage") || permissions.includes("users:manage") && roleId2 !== "admin" || permissions.some((permission) => !CATALOG_SET.has(permission));
+  return !permissions.includes("account:self") || permissions.includes("roles:manage") || permissions.some(
+    (permission) => !CATALOG_SET.has(permission) || roleId2 !== "admin" && ADMIN_ONLY_PERMISSIONS.has(permission)
+  );
 }
 var toRoleView = (row5) => ({
   id: row5.id,
@@ -126560,8 +126671,7 @@ function classifyRefundProcessorFailure(detail, timeoutOrNetwork) {
 }
 
 // src/services/returnsEligibility.ts
-var RETURN_WINDOW_DAYS = 60;
-var DAY_MS3 = 24 * 60 * 60 * 1e3;
+var DAY_MS4 = 24 * 60 * 60 * 1e3;
 function decideReturnLine(inputs) {
   if (!inputs.owner) return "DATA_DOMAIN_FORBIDDEN";
   if (!inputs.delivered) return "ORDER_NOT_DELIVERED_REJECT";
@@ -126570,13 +126680,39 @@ function decideReturnLine(inputs) {
   return inputs.validQuantity ? "RETURN_ELIGIBLE_OK" : "INVALID_QUANTITY_REJECT";
 }
 function withinReturnWindow(deliveredAt, now) {
-  return deliveredAt !== null && now.getTime() <= new Date(deliveredAt).getTime() + RETURN_WINDOW_DAYS * DAY_MS3;
+  return deliveredAt !== null && now.getTime() <= new Date(deliveredAt).getTime() + RETURN_WINDOW_DAYS * DAY_MS4;
 }
 function decideConfirmation(inputs) {
   if (!inputs.prepared) return "RETURN_NOT_PREPARED_REJECT";
   if (!inputs.authorized) return "UNAUTHORIZED_CONFIRMER_REJECT";
   if (inputs.samePerson) return "DUAL_CONTROL_VIOLATION_REJECT";
   return inputs.amountOk ? "REFUND_CONFIRMED_EXECUTE" : "INVALID_REFUND_AMOUNT_REJECT";
+}
+var TERMINAL_SALE = "POS_CARD_MANUAL";
+function isTerminalSale(methodCode) {
+  return methodCode === TERMINAL_SALE;
+}
+function counterMethodOf(methodCode) {
+  if (isTerminalSale(methodCode)) return "TERMINAL";
+  return methodCode === "POS_CASH" ? "CASH" : null;
+}
+function decideCounterRefund(inputs) {
+  if (!inputs.methodMatches) return "REFUND_METHOD_MISMATCH";
+  return inputs.fullSale ? "COUNTER_REFUND_METHOD_ALLOWED" : "TERMINAL_PARTIAL_RETURN_FORBIDDEN";
+}
+function isProofComplete(proof, orderNumber, returnId) {
+  const rejection = proof.terminalRejectionRef.length;
+  const reason = proof.exceptionReason.length;
+  return rejection >= 3 && rejection <= 128 && reason >= 10 && reason <= 300 && proof.signedReceiptFolio === signedReceiptFolioOf(orderNumber, returnId);
+}
+function decideCancelledCard(inputs) {
+  if (!inputs.enabled) return "TERMINAL_EXCEPTION_DISABLED";
+  if (!inputs.authorized) return "EXCEPTION_PERMISSION_FORBIDDEN";
+  if (inputs.samePerson) return "DUAL_CONTROL_VIOLATION_REJECT";
+  return inputs.proven ? "CANCELLED_CARD_CASH_ALLOWED" : "EXCEPTION_PROOF_REQUIRED";
+}
+function isTerminalLineReturnable(allowsReturn, reason) {
+  return allowsReturn || reason === "DEFECT" || reason === "NOT_AS_DESCRIBED";
 }
 
 // src/services/returnsService.ts
@@ -126585,7 +126721,7 @@ var RETURN_REFUSALS = {
   ORDER_NOT_FOUND: [404, "Not found"],
   RETURN_NOT_FOUND: [404, "Not found"],
   ORDER_NOT_DELIVERED_REJECT: [409, "The order has not been delivered"],
-  WINDOW_EXPIRED_REJECT: [409, "The window of 60 days to return is over"],
+  WINDOW_EXPIRED_REJECT: [409, "The window of 30 days to return is over"],
   PRODUCT_NON_RETURNABLE_REJECT: [
     409,
     "A product of the request cannot be returned"
@@ -126606,6 +126742,26 @@ var RETURN_REFUSALS = {
   REFUND_METHOD_REQUIRED: [
     400,
     "A counter refund is paid back in cash or on the terminal"
+  ],
+  REFUND_METHOD_MISMATCH: [
+    409,
+    "The refund goes back the way the order was paid"
+  ],
+  TERMINAL_PARTIAL_RETURN_FORBIDDEN: [
+    409,
+    "A sale charged on the terminal is only returned whole"
+  ],
+  TERMINAL_EXCEPTION_DISABLED: [
+    403,
+    "Cash for a cancelled card is not available"
+  ],
+  EXCEPTION_PERMISSION_FORBIDDEN: [
+    403,
+    "You cannot authorize cash for a cancelled card"
+  ],
+  EXCEPTION_PROOF_REQUIRED: [
+    400,
+    "The refusal of the terminal, the reason and the signed receipt are required"
   ],
   POS_SHIFT_CLOSED_REJECT: [409, "Open a shift before giving cash back"],
   INSUFFICIENT_DRAWER_CASH_REJECT: [400, "The drawer does not hold it"],
@@ -126644,6 +126800,16 @@ function suggestedNet(row5, lines) {
   const paid = Number(row5.items_total_mxn_cents);
   return Math.round(gross * paid / (paid + discount));
 }
+function refundWayOf(row5) {
+  if (!row5.method_code || !row5.processor_code) return {};
+  const online = row5.processor_code === "LOCAL" ? null : row5.processor_code;
+  const way = online ?? counterMethodOf(row5.method_code);
+  return {
+    ...way === null ? {} : { expectedRefundMethod: way },
+    fullOrderOnly: isTerminalSale(row5.method_code),
+    orderTotalMxnCents: Number(row5.total_mxn_cents)
+  };
+}
 async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
@@ -126669,20 +126835,46 @@ async function withLines(db, rows) {
       preparedAt: iso6(row5.prepared_at),
       confirmedAt: iso6(row5.confirmed_at),
       counter: row5.channel === "pos",
-      ...row5.processor_code ? { processor: row5.processor_code } : {}
+      ...row5.processor_code ? { processor: row5.processor_code } : {},
+      ...refundWayOf(row5)
     };
   });
 }
 async function viewOf2(db, id) {
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
     [id]
   );
   return (await withLines(db, rows))[0];
 }
+function chooseLines(lines, request2, order2) {
+  const { terminal, ...shared } = order2;
+  const chosen = [];
+  for (const asked of request2.items) {
+    const line = lines.find((candidate) => candidate.sku === asked.sku);
+    if (line === void 0) {
+      return order2.owner ? "RETURN_PAYLOAD_INVALID" : "DATA_DOMAIN_FORBIDDEN";
+    }
+    const allows = Number(line.allows_return) === 1;
+    const verdict = decideReturnLine({
+      ...shared,
+      allowsReturn: terminal ? isTerminalLineReturnable(allows, request2.reason) : allows,
+      // The units of a terminal sale are judged below, over the whole sale.
+      validQuantity: terminal || asked.quantity <= Number(line.quantity) - Number(line.returned)
+    });
+    if (verdict !== "RETURN_ELIGIBLE_OK") return verdict;
+    chosen.push({ id: line.id, quantity: asked.quantity });
+  }
+  const whole = lines.every(
+    (line) => Number(line.returned) === 0 && chosen.some(
+      (own2) => own2.id === line.id && own2.quantity === Number(line.quantity)
+    )
+  );
+  return terminal && !whole ? "TERMINAL_PARTIAL_RETURN_FORBIDDEN" : chosen;
+}
 async function requestReturn(tx, input2, actor) {
   const [order2] = await tx.query(
-    "SELECT id, user_id, status_id, delivered_at, channel FROM orders WHERE order_number = ? FOR UPDATE",
+    "SELECT id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
     [input2.orderNumber]
   );
   if (order2 === void 0) return "ORDER_NOT_FOUND";
@@ -126694,25 +126886,13 @@ async function requestReturn(tx, input2, actor) {
     "SELECT i.id, i.sku, i.quantity, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, i.quantity, i.allows_return",
     [order2.id]
   );
-  const owner = input2.counter === true || order2.user_id === input2.userId;
-  const delivered = Number(order2.status_id) === 9;
-  const withinWindow = withinReturnWindow(order2.delivered_at, input2.now);
-  const chosen = [];
-  for (const asked of input2.request.items) {
-    const line = lines.find((candidate) => candidate.sku === asked.sku);
-    if (line === void 0) {
-      return owner ? "RETURN_PAYLOAD_INVALID" : "DATA_DOMAIN_FORBIDDEN";
-    }
-    const verdict = decideReturnLine({
-      owner,
-      delivered,
-      withinWindow,
-      allowsReturn: Number(line.allows_return) === 1,
-      validQuantity: asked.quantity <= Number(line.quantity) - Number(line.returned)
-    });
-    if (verdict !== "RETURN_ELIGIBLE_OK") return verdict;
-    chosen.push({ id: line.id, quantity: asked.quantity });
-  }
+  const chosen = chooseLines(lines, input2.request, {
+    owner: input2.counter === true || order2.user_id === input2.userId,
+    delivered: Number(order2.status_id) === 9,
+    withinWindow: withinReturnWindow(order2.delivered_at, input2.now),
+    terminal: isTerminalSale(order2.method_code)
+  });
+  if (typeof chosen === "string") return chosen;
   const comment = input2.request.comment ?? null;
   const inserted = await tx.query(
     "INSERT INTO order_returns (order_id, reason, comment, requested_by) VALUES (?, ?, ?, ?)",
@@ -126764,7 +126944,7 @@ async function searchReturns(db, filter, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -126802,7 +126982,7 @@ async function listReturns(db, filter, search = null) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [
       filter.status,
       filter.status,
@@ -126890,9 +127070,17 @@ async function readProcessorRefunded(deps, id) {
     return refundFailureOf(error63, "fetch_refunded_total");
   }
 }
+async function coversWholeSale(tx, row5, id, refundMxnCents) {
+  if (refundMxnCents !== Number(row5.total_mxn_cents)) return false;
+  const [gaps] = await tx.query(
+    "SELECT (SELECT COUNT(*) FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id AND ri.return_id = ? WHERE i.order_id = ? AND (ri.quantity IS NULL OR ri.quantity <> i.quantity)) AS missing, (SELECT COUNT(*) FROM order_returns x WHERE x.order_id = ? AND x.id <> ? AND x.status <> 'REJECTED') AS others",
+    [id, row5.order_id, row5.order_id, id]
+  );
+  return Number(gaps.missing) + Number(gaps.others) === 0;
+}
 async function prepareReturn(tx, id, input2, actor, now) {
   const [row5] = await tx.query(
-    "SELECT r.order_id, r.status, o.total_mxn_cents FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
+    "SELECT r.order_id, r.status, o.total_mxn_cents, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
   if (row5 === void 0) return "RETURN_NOT_FOUND";
@@ -126904,6 +127092,9 @@ async function prepareReturn(tx, id, input2, actor, now) {
   );
   if (committed + input2.refundMxnCents > Number(row5.total_mxn_cents)) {
     return "INVALID_REFUND_AMOUNT_REJECT";
+  }
+  if (isTerminalSale(row5.method_code) && !await coversWholeSale(tx, row5, id, input2.refundMxnCents)) {
+    return "TERMINAL_PARTIAL_RETURN_FORBIDDEN";
   }
   await tx.query(
     "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = ?, restock = ?, prepared_by = ?, prepared_at = ? WHERE id = ?",
@@ -126924,13 +127115,40 @@ async function prepareReturn(tx, id, input2, actor, now) {
   });
   return viewOf2(tx, id);
 }
+function refusedException(row5, id, confirmer) {
+  const { exception } = confirmer;
+  if (exception === null) return null;
+  const verdict = decideCancelledCard({
+    enabled: exception.enabled,
+    authorized: exception.authorized,
+    samePerson: row5.prepared_by === confirmer.userId,
+    proven: isProofComplete(exception, row5.order_number, id)
+  });
+  return verdict === "CANCELLED_CARD_CASH_ALLOWED" ? null : verdict;
+}
+function refusedMethod(row5, confirmer) {
+  const { refundMethod, exception } = confirmer;
+  if (row5.processor_code === "LOCAL" && refundMethod === null) {
+    return "REFUND_METHOD_REQUIRED";
+  }
+  const terminal = isTerminalSale(row5.method_code);
+  const verdict = decideCounterRefund({
+    methodMatches: exception === null ? refundMethod === counterMethodOf(row5.method_code) : terminal && refundMethod === "CASH",
+    fullSale: !terminal || Number(row5.refund_mxn_cents) === Number(row5.total_mxn_cents)
+  });
+  if (verdict !== "COUNTER_REFUND_METHOD_ALLOWED") return verdict;
+  const byHand = row5.processor_code === "MERCADO_PAGO" || refundMethod === "TERMINAL";
+  return byHand && !confirmer.hasManualReference ? "MANUAL_REFERENCE_REQUIRED" : null;
+}
 async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
   const [row5] = await tx.query(
-    "SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
+    "SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
   if (row5 === void 0) return { kind: "refusal", code: "RETURN_NOT_FOUND" };
   if (row5.status === "REFUNDED") return { kind: "done" };
+  const exceptional = refusedException(row5, id, confirmer);
+  if (exceptional !== null) return { kind: "refusal", code: exceptional };
   const refundCents = Number(row5.refund_mxn_cents ?? 0);
   const outside = row5.status === "PREPARED" ? await outsideRefundedCents(tx, row5.order_id, processorRefundedCents) : 0;
   const committed = await committedCents(tx, row5.order_id, id) + outside;
@@ -126943,17 +127161,8 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
   if (verdict !== "REFUND_CONFIRMED_EXECUTE") {
     return { kind: "refusal", code: verdict };
   }
-  if (row5.processor_code === "MERCADO_PAGO" && !confirmer.hasManualReference) {
-    return { kind: "refusal", code: "MANUAL_REFERENCE_REQUIRED" };
-  }
-  if (row5.processor_code === "LOCAL") {
-    if (confirmer.refundMethod === null) {
-      return { kind: "refusal", code: "REFUND_METHOD_REQUIRED" };
-    }
-    if (confirmer.refundMethod === "TERMINAL" && !confirmer.hasManualReference) {
-      return { kind: "refusal", code: "MANUAL_REFERENCE_REQUIRED" };
-    }
-  }
+  const way = refusedMethod(row5, confirmer);
+  if (way !== null) return { kind: "refusal", code: way };
   await tx.query(
     "UPDATE order_returns SET status = 'REFUNDING', confirmed_by = ?, confirmed_at = ? WHERE id = ?",
     [confirmer.userId, now, id]
@@ -127000,6 +127209,31 @@ async function payFromDrawer(tx, intent, userId) {
   );
   return null;
 }
+async function keepException(tx, intent, proof, confirmer) {
+  await tx.query(
+    "UPDATE order_returns SET cancelled_card_exception = 1, terminal_rejection_ref = ?, exception_reason = ?, signed_receipt_folio = ? WHERE id = ?",
+    [
+      proof.terminalRejectionRef,
+      proof.exceptionReason,
+      proof.signedReceiptFolio,
+      intent.returnId
+    ]
+  );
+  await recordAudit(tx, {
+    userId: confirmer.userId,
+    action: "RETURN_CANCELLED_CARD_EXCEPTION",
+    entityType: "order_returns",
+    entityId: String(intent.returnId),
+    before: null,
+    after: {
+      order: intent.orderNumber,
+      refundCents: intent.refundMxnCents,
+      terminalRejection: proof.terminalRejectionRef,
+      signedReceiptFolio: proof.signedReceiptFolio
+    },
+    ip: confirmer.ip
+  });
+}
 async function finishRefund(tx, intent, reference, confirmer, processorRefundedCents) {
   const [row5] = await tx.query(
     "SELECT status, restock FROM order_returns WHERE id = ? FOR UPDATE",
@@ -127020,6 +127254,9 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
       intent.returnId
     ]
   );
+  if (reference.exception !== null) {
+    await keepException(tx, intent, reference.exception, confirmer);
+  }
   if (Number(row5.restock) === 1) {
     await lockOrderProducts(tx, intent.orderId);
     await tx.query(
@@ -127076,6 +127313,8 @@ var refusalAnswer = (code2) => {
   return { status: status2, body: problem(status2, title, code2) };
 };
 async function confirmReturn(deps, id, confirmer, ip) {
+  const exception = confirmer.exception ?? null;
+  const refundMethod = confirmer.refundMethod ?? null;
   const tried = { userId: confirmer.userId, ip };
   const processorRefunded = await readProcessorRefunded(deps, id);
   if (typeof processorRefunded !== "number") {
@@ -127089,7 +127328,8 @@ async function confirmReturn(deps, id, confirmer, ip) {
         userId: confirmer.userId,
         canConfirm: confirmer.canConfirm,
         hasManualReference: confirmer.manualReference !== null,
-        refundMethod: confirmer.refundMethod ?? null
+        refundMethod,
+        exception
       },
       deps.now(),
       ip,
@@ -127131,7 +127371,8 @@ async function confirmReturn(deps, id, confirmer, ip) {
       {
         refundId,
         manualReference: confirmer.manualReference,
-        refundMethod: confirmer.refundMethod ?? null
+        refundMethod,
+        exception
       },
       tried,
       typeof settled === "number" ? settled : 0
@@ -127160,6 +127401,10 @@ function refusalOf7(code2) {
   const [status2, title] = RETURN_REFUSALS[code2];
   return { status: status2, body: problem(status2, title, code2) };
 }
+var withException = (view, enabled) => ({
+  ...view,
+  cancelledCardExceptionAllowed: enabled && view.fullOrderOnly === true
+});
 function registerReturnRoutes(app, deps) {
   app.post(
     "/v1/account/orders/:order_number/returns",
@@ -127225,7 +127470,7 @@ function registerReturnRoutes(app, deps) {
     if (reading.refused !== null) {
       return refuse(reply, ...reading.refused);
     }
-    return listReturns(
+    const page = await listReturns(
       deps.db,
       {
         status: query.filters.status ?? null,
@@ -127239,6 +127484,12 @@ function registerReturnRoutes(app, deps) {
         query.filters.lang
       )
     );
+    return {
+      ...page,
+      items: page.items.map(
+        (view) => withException(view, deps.cancelledCardCash)
+      )
+    };
   });
   app.post("/v1/admin/returns/:id/prepare", async (request2, reply) => {
     const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
@@ -127271,7 +127522,7 @@ function registerReturnRoutes(app, deps) {
         { userId, ip: request2.ip },
         deps.now()
       );
-      return typeof outcome === "string" ? refusalOf7(outcome) : { status: 200, body: outcome };
+      return typeof outcome === "string" ? refusalOf7(outcome) : { status: 200, body: withException(outcome, deps.cancelledCardCash) };
     });
   });
   app.post("/v1/admin/returns/:id/confirm", async (request2, reply) => {
@@ -127281,14 +127532,24 @@ function registerReturnRoutes(app, deps) {
       return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
     }
     const user = request2.user;
+    const { cancelledCardException, ...sent } = body.data;
     const answer = await confirmReturn(
       deps,
       params.data.id,
       {
         userId: user.userId,
         canConfirm: user.permissions.includes("returns:confirm"),
-        manualReference: body.data.manualReference ?? null,
-        refundMethod: body.data.refundMethod ?? null
+        manualReference: sent.manualReference ?? null,
+        refundMethod: sent.refundMethod ?? null,
+        exception: cancelledCardException === true ? {
+          enabled: deps.cancelledCardCash,
+          authorized: user.permissions.includes(
+            "returns:override_cancelled_card"
+          ),
+          terminalRejectionRef: sent.terminalRejectionRef ?? "",
+          exceptionReason: sent.exceptionReason ?? "",
+          signedReceiptFolio: sent.signedReceiptFolio ?? ""
+        } : null
       },
       request2.ip
     );
@@ -128498,7 +128759,7 @@ async function unassignTag(tx, customerId, tagId, actor) {
 // src/services/campaigns.ts
 var SMTP_DAILY_LIMIT = 1e3;
 var TRANSACTIONAL_RESERVE = 300;
-var DAY_MS4 = 24 * 60 * 60 * 1e3;
+var DAY_MS5 = 24 * 60 * 60 * 1e3;
 var iso8 = (value) => new Date(value).toISOString();
 function campaignOf(row5) {
   return {
@@ -128630,7 +128891,7 @@ async function lockAllCampaigns(tx) {
 async function smtpUsedLast24h(tx, now) {
   const [row5] = await tx.query(
     "SELECT (SELECT COUNT(*) FROM outbox_events WHERE status = 'SENT' AND sent_at >= ?) + (SELECT COUNT(*) FROM email_campaign_deliveries WHERE status = 'QUEUED') AS used",
-    [new Date(now.getTime() - DAY_MS4)]
+    [new Date(now.getTime() - DAY_MS5)]
   );
   return Number(row5.used);
 }
@@ -132251,14 +132512,14 @@ var DEFAULT_WORDS = {
       subject: "Tu comprobante de compra {order}",
       heading: "Gracias por tu compra en la tienda",
       paragraphs: [
-        "Este es el comprobante de tu compra {order}. Cons\xE9rvalo para cualquier devoluci\xF3n dentro de los 60 d\xEDas naturales."
+        "Este es el comprobante de tu compra {order}. Cons\xE9rvalo para cualquier devoluci\xF3n dentro de los 30 d\xEDas naturales."
       ]
     },
     en: {
       subject: "Your receipt {order}",
       heading: "Thank you for shopping at the store",
       paragraphs: [
-        "This is the receipt of your purchase {order}. Keep it for any return within 60 calendar days."
+        "This is the receipt of your purchase {order}. Keep it for any return within 30 calendar days."
       ]
     }
   },
@@ -149404,7 +149665,8 @@ async function buildApp(deps) {
     db: deps.db,
     now,
     processors,
-    secrets: deps.config.payments.checkout
+    secrets: deps.config.payments.checkout,
+    cancelledCardCash: deps.config.cancelledCardCash
   });
   registerInvoiceRequestRoutes(app, {
     db: deps.db,
@@ -149493,6 +149755,7 @@ var schema = external_exports.object({
   MP_ACCESS_TOKEN: external_exports.string().optional(),
   MP_WEBHOOK_SECRET: external_exports.string().optional(),
   MP_SANDBOX_IS_TEST_ACCOUNT: external_exports.enum(["true", "false"]).default("false"),
+  TERMINAL_CANCELLED_CARD_CASH_ENABLED: external_exports.enum(["true", "false"]).default("false"),
   CHECKOUT_PII_KEY: external_exports.string().optional(),
   CUSTOMER_EMAIL_HMAC_PEPPER: external_exports.string().optional(),
   ORDER_TOKEN_PEPPER: external_exports.string().optional(),
@@ -149611,6 +149874,7 @@ function loadConfig(env2) {
     fiscalRfc: parsed.YEKORA_FISCAL_RFC?.trim().toUpperCase() || null,
     version: parsed.API_VERSION,
     sha: parsed.GIT_SHA,
+    cancelledCardCash: parsed.TERMINAL_CANCELLED_CARD_CASH_ENABLED === "true",
     payments: loadPayments(parsed),
     auth: loadAuth(parsed),
     mail: loadMail(parsed)
@@ -149968,7 +150232,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "b5117ae973cd304c28200a03420395eec56e49a1" : void 0;
+var sha = true ? "c1651eb05d4f82cf52586ade76353f0cfced7c6b" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
