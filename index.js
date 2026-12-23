@@ -102382,6 +102382,23 @@ var moderateReviewSchema = external_exports.strictObject({
   rejectionCode: external_exports.string().max(24).optional(),
   rejectionReason: external_exports.string().max(300).optional()
 });
+var MAX_BULK_APPROVE = REVIEWS_PAGE_MAX;
+var bulkApproveReviewsSchema = external_exports.strictObject({
+  ids: external_exports.array(external_exports.number().int().positive().max(4294967295)).min(1).max(MAX_BULK_APPROVE)
+});
+var BULK_SKIP_CODES = [
+  "REVIEW_NOT_FOUND",
+  "REVIEW_INVALID_TRANSITION"
+];
+var bulkApproveReviewsResponseSchema = external_exports.object({
+  approved: external_exports.array(external_exports.number().int().positive()),
+  skipped: external_exports.array(
+    external_exports.object({
+      id: external_exports.number().int().positive(),
+      code: external_exports.enum(BULK_SKIP_CODES)
+    })
+  )
+});
 
 // ../../lib/api/catalogClient.ts
 var slug = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -114034,6 +114051,49 @@ async function moderateReview(tx, input2, now) {
   });
   return { id: input2.id, status: verdict.next };
 }
+var PUBLISHED = "PUBLISHED";
+async function bulkApproveReviews(tx, input2, now) {
+  const ids = [...new Set(input2.ids)].sort((a, b) => a - b);
+  const rows = await tx.query(
+    "SELECT id, status FROM product_reviews WHERE id IN (?) ORDER BY id FOR UPDATE",
+    [ids]
+  );
+  const statusOf = new Map(rows.map((row5) => [Number(row5.id), row5.status]));
+  const approved = [];
+  const skipped = [];
+  for (const id of ids) {
+    const status2 = statusOf.get(id);
+    const verdict = status2 === void 0 ? null : evaluateReviewModeration({
+      hasModeratePerm: true,
+      status: status2,
+      action: "APPROVE"
+    });
+    if (verdict === null) skipped.push({ id, code: "REVIEW_NOT_FOUND" });
+    else if (verdict.allowed) approved.push(id);
+    else skipped.push({ id, code: "REVIEW_INVALID_TRANSITION" });
+  }
+  if (approved.length > 0) {
+    await tx.query(
+      "UPDATE product_reviews SET status = ?, rejection_code = NULL, rejection_reason = NULL, moderated_by = ?, moderated_at = ? WHERE id IN (?)",
+      [PUBLISHED, input2.actor.userId, now, approved]
+    );
+  }
+  await approved.reduce(
+    (previous, id) => previous.then(
+      () => recordAudit(tx, {
+        userId: input2.actor.userId,
+        action: AUDIT_ACTION.APPROVE,
+        entityType: "reviews",
+        entityId: String(id),
+        before: { status: "PENDING" },
+        after: { status: PUBLISHED, reason: null },
+        ip: input2.actor.ip
+      })
+    ),
+    Promise.resolve()
+  );
+  return { approved, skipped };
+}
 
 // src/routes/catalog.ts
 var slug2 = external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(160);
@@ -116084,6 +116144,19 @@ var ROUTE_CONTRACTS = [
       200: reviewSavedSchema,
       400: problemSchema,
       404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/reviews/bulk-approve",
+    summary: "Publishes up to 50 pending reviews at once; the missing or no longer pending ones are skipped, never by their stars (one audit entry each, FC 125)",
+    permission: "reviews:moderate",
+    request: { headers: mutationHeaders, body: bulkApproveReviewsSchema },
+    responses: {
+      200: bulkApproveReviewsResponseSchema,
+      400: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -133960,6 +134033,25 @@ function registerReviewRoutes(app, deps) {
       return { status: 200, body: reviewSavedSchema.parse(outcome) };
     });
   });
+  app.post("/v1/admin/reviews/bulk-approve", async (request2, reply) => {
+    const key = keyOf6(request2, reply);
+    if (key === null) return reply;
+    const body = bulkApproveReviewsSchema.safeParse(request2.body);
+    if (!body.success) {
+      return refuse(reply, 400, "Invalid batch", "INVALID_REQUEST");
+    }
+    return runOnce(deps, request2, reply, key, async (tx, userId) => {
+      const outcome = await bulkApproveReviews(
+        tx,
+        { ids: body.data.ids, actor: { userId, ip: request2.ip } },
+        deps.now()
+      );
+      return {
+        status: 200,
+        body: bulkApproveReviewsResponseSchema.parse(outcome)
+      };
+    });
+  });
 }
 
 // src/services/refundFsm.ts
@@ -149854,7 +149946,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "4c88c9801e5af0d0c27e18a479584563990d350a" : void 0;
+var sha = true ? "4094045ae5fcbe52cd7a07804a034341f49c0704" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
