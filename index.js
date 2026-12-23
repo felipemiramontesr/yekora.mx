@@ -104988,6 +104988,9 @@ var en_default2 = {
       sortName: "Name",
       sortPriceAsc: "Price: low to high",
       sortPriceDesc: "Price: high to low",
+      sortRating: "Top rated",
+      rating: "Rating",
+      ratingAtLeast: "{n}\u2605 & up",
       results: {
         one: "1 product",
         other: "{count} products"
@@ -108174,6 +108177,14 @@ var en_default2 = {
         rejected: "Done. The review \u201C{title}\u201D by {author} was rejected.",
         hidden: "Done. The review \u201C{title}\u201D by {author} is hidden.",
         restored: "Done. The review \u201C{title}\u201D by {author} was restored.",
+        publishReminder: "The store\u2019s stars update when you use \u201CPublish changes\u201D in the catalog.",
+        selectOne: "Select \u201C{title}\u201D by {author}",
+        selectAll: "Select the pending ones on the list (up to {max})",
+        bulkApprove: "Approve selected ({count})",
+        bulkLimit: "You reached the limit of {max} reviews per approval.",
+        bulkApplying: "Approving {count} reviews\u2026",
+        bulkDone: "Done. {approved} of {count} reviews were published.",
+        bulkSkipped: "{skipped} were no longer pending and were left as they were.",
         search: {
           label: "Search reviews",
           placeholder: "Product, title, text, author, state or reason",
@@ -109156,6 +109167,9 @@ var es_MX_default = {
       sortName: "Nombre",
       sortPriceAsc: "Precio: menor a mayor",
       sortPriceDesc: "Precio: mayor a menor",
+      sortRating: "Mejor calificados",
+      rating: "Calificaci\xF3n",
+      ratingAtLeast: "{n}\u2605 o m\xE1s",
       results: {
         one: "1 producto",
         other: "{count} productos"
@@ -112342,6 +112356,14 @@ var es_MX_default = {
         rejected: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 rechazada.",
         hidden: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 oculta.",
         restored: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 restaurada.",
+        publishReminder: "Las estrellas de la tienda se actualizan al usar \xABPublicar cambios\xBB en el cat\xE1logo.",
+        selectOne: "Seleccionar \xAB{title}\xBB de {author}",
+        selectAll: "Seleccionar las pendientes de la lista (hasta {max})",
+        bulkApprove: "Aprobar seleccionadas ({count})",
+        bulkLimit: "Llegaste al m\xE1ximo de {max} rese\xF1as por aprobaci\xF3n.",
+        bulkApplying: "Aprobando {count} rese\xF1as\u2026",
+        bulkDone: "Listo. Se publicaron {approved} de {count} rese\xF1as.",
+        bulkSkipped: "{skipped} ya no estaban pendientes y quedaron como estaban.",
         search: {
           label: "Buscar rese\xF1as",
           placeholder: "Producto, t\xEDtulo, texto, autor, estado o motivo",
@@ -149946,7 +149968,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "4094045ae5fcbe52cd7a07804a034341f49c0704" : void 0;
+var sha = true ? "b5117ae973cd304c28200a03420395eec56e49a1" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
