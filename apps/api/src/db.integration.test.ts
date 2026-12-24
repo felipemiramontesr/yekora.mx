@@ -7632,7 +7632,7 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
       if (url.pathname.endsWith('/commits'))
         return Response.json([
           {
-            sha: 'c1',
+            sha: 'c'.repeat(40),
             commit: { committer: { date: '2098-12-31T00:00:00Z' } },
           },
         ]);
