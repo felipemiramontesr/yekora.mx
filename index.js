@@ -105116,6 +105116,7 @@ var en_default2 = {
       back: "Back to the catalog",
       discipline: "Discipline",
       inStock: "In stock",
+      lowStock: "Only a few left",
       outOfStock: "Out of stock",
       addToCart: "Add to pack",
       saveWish: "Save to wishlist",
@@ -109336,6 +109337,7 @@ var es_MX_default = {
       back: "Volver al cat\xE1logo",
       discipline: "Disciplina",
       inStock: "Disponible",
+      lowStock: "Quedan pocas unidades",
       outOfStock: "Agotado",
       addToCart: "Agregar a la mochila",
       saveWish: "Guardar en lista de deseos",
@@ -151050,7 +151052,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "823442e74d1e0eb970cb072ff6c988d4d2dde0d8" : void 0;
+var sha = true ? "bebdb509e839385c10a0a0fac05beeaaa4f3d5fe" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
