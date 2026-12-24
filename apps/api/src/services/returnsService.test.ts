@@ -16,12 +16,16 @@ import {
   listReturns,
   prepareReturn,
   readProcessorRefunded,
+  refuseReturnStore,
   requestReturn,
   RETURN_REFUSALS,
 } from './returnsService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z');
 const DELIVERED = new Date('2026-11-01T12:00:00.000Z');
+/** The store of the orders, and another one. */
+const CENTRE = 4;
+const NORTH = 7;
 const ACTOR = { userId: 'user-1', ip: '203.0.113.9' };
 
 /** What the fake database answers; every test sets what it needs. */
@@ -107,8 +111,8 @@ function fakeDb(s: Scenario) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const routes: [string, (p: readonly unknown[]) => unknown][] = [
     [
-      'SELECT id, user_id, status_id, delivered_at, channel',
-      () => (s.order ? [s.order] : []),
+      'SELECT id, location_id, user_id, status_id, delivered_at, channel',
+      () => (s.order ? [{ location_id: CENTRE, ...s.order }] : []),
     ],
     ['SELECT i.id, i.sku', () => s.lines],
     ['INSERT INTO order_returns', () => ({ insertId: 5 })],
@@ -157,10 +161,27 @@ function fakeDb(s: Scenario) {
     ],
     ['SELECT (SELECT COUNT(*) FROM order_items', () => [s.gaps]],
     ['SELECT r.order_id, r.status', () => (s.prep ? [s.prep] : [])],
-    ['SELECT r.order_id, o.order_number', () => (s.begin ? [s.begin] : [])],
+    [
+      'SELECT r.order_id, o.location_id, o.order_number',
+      () => (s.begin ? [{ location_id: CENTRE, ...s.begin }] : []),
+    ],
+    [
+      'SELECT location_id FROM order_returns',
+      () => (s.row ? [{ location_id: CENTRE }] : []),
+    ],
+    [
+      'SELECT l.id, l.code',
+      () =>
+        [CENTRE, NORTH].map((id) => ({
+          id,
+          is_active: 1,
+          member: id === CENTRE ? 1 : 0,
+        })),
+    ],
     ['SELECT status, restock FROM order_returns', () => [s.fin]],
     // The alerts of a restocked product (FC 093): no unit was out of stock here.
-    ['SELECT product_id, stock_before', () => []],
+    ['SELECT DISTINCT o.location_id', () => []],
+    ['SELECT i.product_id, ls.stock', () => []],
     ['SELECT status_id, total_mxn_cents FROM orders', () => [s.orderNow]],
     [
       'SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ? AND processor_refund_id',
@@ -276,6 +297,7 @@ describe('requestReturn (T1.1 on every line)', () => {
     });
     expect(harness.wrote('INSERT INTO order_returns')[0].params).toEqual([
       7,
+      CENTRE,
       'DEFECT',
       null,
       'buyer-1',
@@ -297,7 +319,7 @@ describe('requestReturn (T1.1 on every line)', () => {
     );
     await withComment.result;
     expect(
-      withComment.harness.wrote('INSERT INTO order_returns')[0].params[2]
+      withComment.harness.wrote('INSERT INTO order_returns')[0].params[3]
     ).toBe('Se rompió');
     const empty = ask(
       scenario(),
@@ -307,7 +329,7 @@ describe('requestReturn (T1.1 on every line)', () => {
     );
     await empty.result;
     expect(
-      empty.harness.wrote('INSERT INTO order_returns')[0].params[2]
+      empty.harness.wrote('INSERT INTO order_returns')[0].params[3]
     ).toBeNull();
   });
 
@@ -427,6 +449,7 @@ describe('listReturns', () => {
       })
     );
     const board = await listReturns(db, {
+      locationIds: [CENTRE],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -455,6 +478,7 @@ describe('listReturns', () => {
       })
     );
     const board = await listReturns(db, {
+      locationIds: [CENTRE],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -507,6 +531,7 @@ describe('listReturns', () => {
       })
     );
     const board = await listReturns(db, {
+      locationIds: [CENTRE],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -540,6 +565,7 @@ describe('listReturns', () => {
       })
     );
     const board = await listReturns(db, {
+      locationIds: [CENTRE],
       status: 'PREPARED',
       includeBlocked: false,
       channel: null,
@@ -562,6 +588,7 @@ describe('listReturns', () => {
     });
     expect(board.items[1]).toMatchObject({ comment: 'nota', restock: false });
     expect(log[0].params).toEqual([
+      [CENTRE],
       'PREPARED',
       'PREPARED',
       null,
@@ -579,6 +606,7 @@ describe('listReturns', () => {
     const rows = [5, 6, 7].map((id) => ({ ...VIEW_ROW, id }));
     const { db, log } = fakeDb(scenario({ rows }));
     const board = await listReturns(db, {
+      locationIds: [CENTRE],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -593,6 +621,7 @@ describe('listReturns', () => {
       )
     ).toEqual({ t: NOW.toISOString(), i: 6 });
     await listReturns(db, {
+      locationIds: [CENTRE],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -611,6 +640,7 @@ describe('listReturns', () => {
     const { db, log } = fakeDb(scenario({ rows: [] }));
     await expect(
       listReturns(db, {
+        locationIds: [CENTRE],
         status: null,
         includeBlocked: false,
         channel: null,
@@ -781,7 +811,7 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
     expect(
       harness.wrote("UPDATE order_returns SET status = 'REFUNDED'")[0].params
     ).toEqual(['re_1', null, null, 5]);
-    expect(harness.wrote('UPDATE products p')[0].params).toEqual([5]);
+    expect(harness.wrote('UPDATE location_stock ls')[0].params).toEqual([5]);
     expect(harness.wrote('INSERT INTO outbox_events')[0].params[0]).toBe(
       'RETURN_REFUNDED'
     );
@@ -846,7 +876,7 @@ describe('confirmReturn (T1.2, T2.1, T2.2, T2.3, T2.4)', () => {
       { STRIPE: stripe(createRefund) }
     );
     await result;
-    expect(harness.wrote('UPDATE products p')).toEqual([]);
+    expect(harness.wrote('UPDATE location_stock ls')).toEqual([]);
   });
 
   it('retries a request that stayed REFUNDING: the same key reaches the processor again', async () => {
@@ -1311,7 +1341,7 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
           userId: 'staff-1',
           request: { items, reason },
           now: NOW,
-          counter: true,
+          counterLocationId: CENTRE,
         },
         ACTOR
       ),
@@ -1328,12 +1358,32 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
   it('lets the staff ask for a counter sale, and only for a counter sale', async () => {
     const asked = ask(sale);
     await expect(asked.result).resolves.toMatchObject({ id: 5 });
-    expect(asked.harness.wrote('INSERT INTO order_returns')[0].params[3]).toBe(
+    expect(asked.harness.wrote('INSERT INTO order_returns')[0].params[4]).toBe(
       'staff-1'
     );
     await expect(ask({ ...sale, channel: 'online' }).result).resolves.toBe(
       'ORDER_NOT_FOUND'
     );
+  });
+
+  it('returns a counter sale only in the store that sold it (FC 127 P1)', async () => {
+    const elsewhere = ask({ ...sale, location_id: NORTH });
+    await expect(elsewhere.result).resolves.toBe('RETURN_LOCATION_MISMATCH');
+    expect(elsewhere.harness.wrote('INSERT')).toEqual([]);
+  });
+
+  it('reaches a request only from its store, and leaves an unknown one to its service (FC 127 T1.3)', async () => {
+    const { db } = fakeDb(scenario());
+    const reach = (roles: string[]) =>
+      refuseReturnStore(db, { userId: 'staff-1', roles }, 5);
+    await expect(reach(['staff_orders'])).resolves.toBeNull();
+    await expect(
+      refuseReturnStore(
+        fakeDb(scenario({ row: null })).db,
+        { userId: 'staff-1', roles: ['staff_orders'] },
+        5
+      )
+    ).resolves.toBeNull();
   });
 
   type Exception = NonNullable<
@@ -1487,6 +1537,7 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
           })
         );
         const page = await listReturns(db, {
+          locationIds: [CENTRE],
           status: null,
           channel: null,
           includeBlocked: false,

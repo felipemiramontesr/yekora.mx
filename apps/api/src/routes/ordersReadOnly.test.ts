@@ -138,6 +138,8 @@ const EVENTS = [
 /** What the fake database saw. */
 const seen = {
   sql: [] as { text: string; params: readonly unknown[] }[],
+  /** Whether the order belongs to a store that is not open to anyone here. */
+  away: false,
   audit: [] as unknown[][],
   failAudit: false,
 };
@@ -147,7 +149,7 @@ type Handler = (params: readonly unknown[]) => unknown[];
 /** The orders a list statement selects: a buyer's, or the panel's by status. */
 const listed = (text: string, params: readonly unknown[]) =>
   text.includes('(? IS NULL OR s.code')
-    ? ORDERS.filter((row) => params[0] === null || row.status === params[0])
+    ? ORDERS.filter((row) => params[1] === null || row.status === params[1])
     : ORDERS.filter((row) => row.user_id === params[0]);
 
 /**
@@ -169,6 +171,10 @@ const paged = (text: string, params: readonly unknown[]) => {
 };
 
 const HANDLERS: [string, Handler][] = [
+  [
+    'SELECT l.id, l.code',
+    () => [{ id: 4, is_active: 1, is_web_fulfillment: 1, member: 1 }],
+  ],
   [
     'SELECT s.id, s.user_id',
     (p) => {
@@ -206,6 +212,10 @@ const HANDLERS: [string, Handler][] = [
     ],
   ],
   ['SELECT id FROM orders WHERE status_id = 1', () => []],
+  [
+    'SELECT location_id FROM orders',
+    () => [{ location_id: seen.away ? 7 : 4 }],
+  ],
   [
     'SELECT o.id, o.user_id',
     (p) =>
@@ -542,8 +552,8 @@ describe('T1.2 the panel needs orders:read, and staff their authenticator (T2.1a
       text.startsWith('SELECT o.id, o.order_number')
     );
     expect(list.map(({ params }) => params)).toEqual([
-      [null, null, 0, null, null, null, null, 21],
-      ['PAID', 'PAID', 0, null, null, null, null, 6],
+      [[4], null, null, 0, null, null, null, null, 21],
+      [[4], 'PAID', 'PAID', 0, null, null, null, null, 6],
     ]);
   });
 
@@ -806,6 +816,23 @@ describe('FC 095 T1.2 · the orders of a deleted account are blocked', () => {
     expect(auditOf('BLOCKED_ORDER_ACCESSED')).toEqual([]);
   });
 
+  it('shows the panel only the orders of the stores of its reader (FC 127 T1.3)', async () => {
+    const list = await app.inject({
+      url: '/v1/admin/orders?locationId=7',
+      headers: cookie('s'),
+    });
+    expect(list.statusCode).toBe(404);
+    expect(list.json()).toMatchObject({ detail: 'LOCATION_NOT_FOUND' });
+    seen.away = true;
+    const detail = await app.inject({
+      url: `/v1/admin/orders/${OWN}`,
+      headers: cookie('s'),
+    });
+    seen.away = false;
+    expect(detail.statusCode).toBe(404);
+    expect(detail.json()).toMatchObject({ detail: 'LOCATION_NOT_FOUND' });
+  });
+
   it('refuses a detail query that names anything else', async () => {
     const response = await app.inject({
       url: `/v1/admin/orders/${OWN}?includeBlocked=2`,
@@ -822,7 +849,7 @@ describe('FC 095 T1.2 · the orders of a deleted account are blocked', () => {
       );
     await app.inject({ url: '/v1/admin/orders', headers: cookie('s') });
     expect(list().at(-1)?.text).toContain('o.blocked_at IS NULL');
-    expect(list().at(-1)?.params[2]).toBe(0);
+    expect(list().at(-1)?.params[3]).toBe(0);
 
     const forbidden = await app.inject({
       url: '/v1/admin/orders?includeBlocked=1&accessReason=Requerimiento%20SAT',
@@ -844,7 +871,7 @@ describe('FC 095 T1.2 · the orders of a deleted account are blocked', () => {
       headers: cookie('o'),
     });
     expect(allowed.statusCode).toBe(200);
-    expect(list().at(-1)?.params[2]).toBe(1);
+    expect(list().at(-1)?.params[3]).toBe(1);
     const [entry] = auditOf('BLOCKED_ORDER_ACCESSED');
     expect(entry?.params.slice(2, 4)).toEqual(['orders', '*']);
   });

@@ -43,7 +43,7 @@ async function order(
 ): Promise<number> {
   const delivered = status === 'DELIVERED';
   const result = await db.query(
-    "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at, channel) SELECT ?, (SELECT id FROM order_statuses WHERE code = ?), ?, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), CONCAT('sbx97-', ?), IF(?, 'dhl', NULL), IF(?, 'TRK97', NULL), IF(?, UTC_TIMESTAMP(), NULL), IF(?, UTC_TIMESTAMP(), NULL), ?",
+    "INSERT INTO orders (location_id, order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at, channel) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, (SELECT id FROM order_statuses WHERE code = ?), ?, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), CONCAT('sbx97-', ?), IF(?, 'dhl', NULL), IF(?, 'TRK97', NULL), IF(?, UTC_TIMESTAMP(), NULL), IF(?, UTC_TIMESTAMP(), NULL), ?",
     [
       number,
       status,
@@ -95,7 +95,7 @@ beforeAll(async () => {
     [CHECKER]
   );
   await db.query(
-    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT 'SBX97-PACK', 'sbx97-pack', c.id, 'Mochila de prueba', 'Test backpack', 'Producto de la purga.', 'Purge product.', 500, 10, 1200, 500, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = 'senderismo'"
+    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT 'SBX97-PACK', 'sbx97-pack', c.id, 'Mochila de prueba', 'Test backpack', 'Producto de la purga.', 'Purge product.', 500, 1200, 500, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = 'senderismo'"
   );
   [{ id: productId }] = await db.query<{ id: number }>(
     "SELECT id FROM products WHERE sku = 'SBX97-PACK'"
@@ -179,7 +179,7 @@ describe('the sandbox purge on real SQL (FC 097 F0)', () => {
       [online]
     );
     const returned = await db.query(
-      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 500, 1, ?, ?, NOW(), NOW())",
+      "INSERT INTO order_returns (location_id, order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REFUNDED', 'DEFECT', 500, 1, ?, ?, NOW(), NOW())",
       [online, CLERK, CHECKER]
     );
     await db.query(

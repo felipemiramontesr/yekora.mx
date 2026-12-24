@@ -59,7 +59,7 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
     },
   ],
   [
-    'SELECT id, stock FROM products',
+    'SELECT p.id, COALESCE(ls.stock',
     () => (store.stock === null ? [] : [{ id: 7, stock: store.stock }]),
   ],
   ['SELECT (SELECT COUNT(*)', () => [store.counts]],

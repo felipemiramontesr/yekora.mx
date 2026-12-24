@@ -86,7 +86,7 @@ export function e2eStackSeed(fixture: E2eFixture): SeedStatement[] {
     if (en === undefined) throw new Error(`${es.sku} has no English entry`);
     if (stock === undefined) throw new Error(`${es.sku} has no E2E stock`);
     statements.push({
-      sql: "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT ?, ?, c.id, ?, ?, ?, ?, ?, ?, 1000, 400, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = ? ON DUPLICATE KEY UPDATE stock = VALUES(stock), reserved_stock = 0, price_mxn_cents = VALUES(price_mxn_cents), is_active = 1",
+      sql: "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT ?, ?, c.id, ?, ?, ?, ?, ?, 1000, 400, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = ? ON DUPLICATE KEY UPDATE price_mxn_cents = VALUES(price_mxn_cents), is_active = 1",
       params: [
         es.sku,
         es.slug,
@@ -95,14 +95,18 @@ export function e2eStackSeed(fixture: E2eFixture): SeedStatement[] {
         es.description,
         en.description,
         es.priceMxnCents,
-        stock,
         es.discipline,
       ],
+    });
+    // FC 127: the units are of a store, and the web sells those of its warehouse.
+    statements.push({
+      sql: 'INSERT INTO location_stock (location_id, product_id, stock) SELECT l.id, p.id, ? FROM products p JOIN store_locations l ON l.is_web_fulfillment = 1 WHERE p.sku = ? ON DUPLICATE KEY UPDATE stock = VALUES(stock), reserved_stock = 0',
+      params: [stock, es.sku],
     });
     // FC 084: the stock opens its ledger, so the real stack is born squared. A product that
     // already has movements keeps them.
     statements.push({
-      sql: "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, created_at) SELECT p.id, 'INITIAL_STOCK', p.stock, 0, p.stock, 'Inventario inicial de la pila E2E', UTC_TIMESTAMP() FROM products p WHERE p.sku = ? AND p.stock > 0 AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.product_id = p.id)",
+      sql: "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, created_at) SELECT ls.location_id, p.id, 'INITIAL_STOCK', ls.stock, 0, ls.stock, 'Inventario inicial de la pila E2E', UTC_TIMESTAMP() FROM products p JOIN location_stock ls ON ls.product_id = p.id WHERE p.sku = ? AND ls.stock > 0 AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.product_id = p.id)",
       params: [es.sku],
     });
   }

@@ -67,7 +67,7 @@ describe('adding (T1.2)', () => {
 
   it('saves a product whether or not it is in stock, and asking twice changes nothing', async () => {
     const { tx, ran } = fake({
-      'SELECT id, stock': [{ id: 7, stock: 12 }],
+      'SELECT p.id, COALESCE': [{ id: 7, stock: 12 }],
       ...COUNTS({ wishlist: 3, present: 1 }),
     });
     expect(await addWishlistItem(tx, USER, 'tent')).toBe(
@@ -81,7 +81,7 @@ describe('adding (T1.2)', () => {
 
   it('refuses the 101st product of the wishlist', async () => {
     const { tx, ran } = fake({
-      'SELECT id, stock': [{ id: 7, stock: 1 }],
+      'SELECT p.id, COALESCE': [{ id: 7, stock: 1 }],
       ...COUNTS({ wishlist: 100 }),
     });
     expect(await addWishlistItem(tx, USER, 'tent')).toBe(
@@ -92,7 +92,7 @@ describe('adding (T1.2)', () => {
 
   it('asks for an alert only on a product that is out of stock', async () => {
     const { tx, ran } = fake({
-      'SELECT id, stock': [{ id: 7, stock: 3 }],
+      'SELECT p.id, COALESCE': [{ id: 7, stock: 3 }],
       ...COUNTS(),
     });
     expect(await addStockAlert(tx, USER, 'tent')).toBe(
@@ -103,7 +103,7 @@ describe('adding (T1.2)', () => {
 
   it('keeps an alert, and makes a notified one wait again', async () => {
     const { tx, ran } = fake({
-      'SELECT id, stock': [{ id: 7, stock: 0 }],
+      'SELECT p.id, COALESCE': [{ id: 7, stock: 0 }],
       ...COUNTS(),
     });
     expect(await addStockAlert(tx, USER, 'tent')).toBe(
@@ -116,7 +116,7 @@ describe('adding (T1.2)', () => {
 
   it('refuses the 51st pending alert', async () => {
     const { tx } = fake({
-      'SELECT id, stock': [{ id: 7, stock: 0 }],
+      'SELECT p.id, COALESCE': [{ id: 7, stock: 0 }],
       ...COUNTS({ alerts: 50 }),
     });
     expect(await addStockAlert(tx, USER, 'tent')).toBe(
@@ -179,19 +179,25 @@ describe('answering the alerts (T1.1, T2.2)', () => {
     expect(ran('INSERT')).toEqual([]);
   });
 
-  it('reads what a refund or a return just put back and answers those products', async () => {
-    const moved = [{ product_id: '7', stock_before: '0', stock_after: '2' }];
-    const refund = fake({ 'SELECT product_id,': moved, ...WAITING });
-    expect(await notifyStockAlertsAfterRestock(refund.tx, { orderId: 3 })).toBe(
-      1
-    );
-    expect(refund.sql[0].text).toContain("'ORDER_REFUND_RESTOCK'");
-    expect(refund.sql[0].params).toEqual([3]);
-    const back = fake({ 'SELECT product_id,': moved, ...WAITING });
-    expect(await notifyStockAlertsAfterRestock(back.tx, { returnId: 5 })).toBe(
-      1
-    );
-    expect(back.sql[0].text).toContain("'RETURN_RESTOCK'");
-    expect(back.sql[0].params).toEqual([5]);
+  it('answers what a refund, a return or an unpaid order gives back to the web warehouse', async () => {
+    const back = [
+      { product_id: '7', available: '2', units: '2' },
+      { product_id: '8', available: '5', units: '1' },
+    ];
+    const orders = fake({ 'SELECT i.product_id,': back, ...WAITING });
+    expect(
+      await notifyStockAlertsAfterRestock(orders.tx, { orderIds: [3, 4] })
+    ).toBe(1);
+    expect(orders.sql[0].params).toEqual([[3, 4]]);
+    const returned = fake({ 'SELECT i.product_id,': back, ...WAITING });
+    expect(
+      await notifyStockAlertsAfterRestock(returned.tx, { returnId: 5 })
+    ).toBe(1);
+    expect(returned.sql[0].text).toContain('FROM order_returns');
+    expect(returned.sql[0].params).toEqual([5]);
+    // Another store never announces the online one (FC 127 T2.3).
+    for (const { sql } of [orders, returned]) {
+      expect(sql[0].text).toContain('l.is_web_fulfillment = 1');
+    }
   });
 });

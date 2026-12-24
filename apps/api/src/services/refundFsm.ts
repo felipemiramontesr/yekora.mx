@@ -3,7 +3,7 @@
  *
  * A refund made at the processor reaches the store as a webhook (services/webhooks.ts). When it
  * refunds the whole charge, the order moves to REFUNDED (5) and the buyer is told, in the same
- * transaction. The stock goes back to the shelf only if the goods never left it:
+ * transaction. The stock goes back to the shelf of the order's store (FC 127) only if the goods never left it:
  *
  * | order was | what it means | result |
  * |---|---|---|
@@ -19,7 +19,7 @@
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
 import { notifyStockAlertsAfterRestock } from './engagement';
-import { lockOrderProducts, recordRefundRestock } from './inventoryLedger';
+import { lockOrderStock, recordRefundRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 
 /** The codes of T1.2 and T1.3 of FC 069. */
@@ -69,13 +69,13 @@ export async function applyRefund(
     orderId,
   ]);
   if (restock) {
-    await lockOrderProducts(tx, orderId);
+    await lockOrderStock(tx, [orderId]);
     await tx.query(
-      'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity WHERE i.order_id = ?',
+      'UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock + i.quantity WHERE o.id = ?',
       [orderId]
     );
     await recordRefundRestock(tx, orderId);
-    await notifyStockAlertsAfterRestock(tx, { orderId });
+    await notifyStockAlertsAfterRestock(tx, { orderIds: [orderId] });
   }
   await enqueueMail(tx, { type: 'ORDER_REFUNDED', orderId });
   await recordAudit(tx, {

@@ -401,7 +401,8 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
     it('cancels under lock: products locked, reservation and coupon released, notice and audit, no ledger', async () => {
       const tx = scripted({
         [LOCK]: [{ id: 5, status_id: 1 }],
-        'SELECT p.id FROM products': [],
+        'SELECT DISTINCT o.location_id': [{ location_id: 4, product_id: 3 }],
+        'SELECT i.product_id, ls.stock': [],
       });
       await expect(cancelBuyerOrder(tx, NUMBER, ACTOR)).resolves.toEqual({
         orderNumber: NUMBER,
@@ -409,14 +410,16 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
         fulfillment: null,
       });
       expect(sent[0].text).toContain('FOR UPDATE');
-      expect(sent[1].text).toMatch(
-        /^SELECT p\.id FROM products .* ORDER BY p\.id FOR UPDATE$/
-      );
+      const at = (text: string) =>
+        sent.findIndex((one) => one.text.startsWith(text));
+      const locked = at('SELECT product_id FROM location_stock');
+      expect(sent[locked].text).toContain('FOR UPDATE');
+      expect(locked).toBeLessThan(at('UPDATE location_stock'));
       expect(writes()[0]).toBe(
         'UPDATE orders SET status_id = 4 WHERE id = ? AND status_id = 1'
       );
       expect(
-        writes().some((text) => text.includes('reserved_stock - i.quantity'))
+        writes().some((text) => text.includes('ls.reserved_stock - r.units'))
       ).toBe(true);
       expect(
         writes().some((text) => text.startsWith('UPDATE coupons c JOIN'))
@@ -436,7 +439,7 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
   describe('resolveOrderReview (T1.2a, T1.2b, T2.2, T2.3)', () => {
     const LOCK = 'SELECT id, status_id, total_mxn_cents FROM orders';
     const RETURNS = 'SELECT COUNT(*) AS n FROM order_returns';
-    const SHORT = 'SELECT COUNT(*) AS n FROM order_items';
+    const SHORT = 'SELECT COUNT(*) AS n FROM orders o';
     const REDEMPTION = 'SELECT id, coupon_id, status FROM coupon_redemptions';
     const inReview = { id: 5, status_id: 6, total_mxn_cents: 250000 };
     const approve = {
@@ -452,7 +455,7 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
       [RETURNS]: [{ n: 0 }],
       [SHORT]: [{ n: 0 }],
       [REDEMPTION]: [],
-      'SELECT p.id FROM products': [],
+      'SELECT DISTINCT o.location_id': [],
       ...over,
     });
 
@@ -507,7 +510,7 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
       ).resolves.toBe('INSUFFICIENT_STOCK');
       expect(writes()).toEqual([]);
       expect(sent.find(({ text }) => text.startsWith(SHORT))?.text).toContain(
-        'p.stock < p.reserved_stock + i.quantity'
+        'COALESCE(ls.stock, 0) < COALESCE(ls.reserved_stock, 0) + i.quantity'
       );
     });
 
@@ -520,7 +523,7 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
         fulfillment: null,
       });
       expect(writes()).toEqual([
-        'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity WHERE i.order_id = ?',
+        expect.stringContaining('SET ls.stock = ls.stock - i.quantity WHERE'),
         expect.stringContaining('INSERT INTO inventory_movements'),
         'UPDATE orders SET status_id = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?',
         'INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)',
@@ -560,14 +563,14 @@ describe('FC 086: the buyer cancels, an operator settles a review', () => {
         text.startsWith('INSERT INTO order_returns')
       );
       expect(inserted?.text).toContain(
-        "'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ?"
+        "o.location_id, 'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ? FROM orders"
       );
       expect(inserted?.params).toEqual([
-        5,
         refund.note,
         ACTOR.userId,
         250000,
         NOW,
+        5,
       ]);
       // No stock, no order change, no mail: the confirmation does that.
       expect(writes()).toEqual([

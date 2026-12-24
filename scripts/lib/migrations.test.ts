@@ -794,3 +794,40 @@ describe('039, foundations for any number of stores (FC 127 F0, T2.7)', () => {
     for (const table of TABLES) expect(down).toContain(`ALTER TABLE ${table}`);
   });
 });
+
+describe('040, a store in every row and one open shift for each store (FC 127 F1, T1.2, T2.7)', () => {
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+  const file = String(
+    readdirSync('migrations').find((name) => name.startsWith('040_V'))
+  );
+  const TABLES = [
+    'pos_shifts',
+    'orders',
+    'order_returns',
+    'inventory_movements',
+  ];
+
+  it('squares what the API before F1 still wrote before it closes the columns', () => {
+    const sql = withoutComments(file);
+    const committed = sql.lastIndexOf('COMMIT');
+    expect(sql.indexOf('START TRANSACTION')).toBeGreaterThanOrEqual(0);
+    for (const table of TABLES) {
+      expect(sql.indexOf(`ALTER TABLE ${table}`)).toBeGreaterThan(committed);
+    }
+    expect(sql.match(/location_id INT UNSIGNED NOT NULL/g)).toHaveLength(
+      TABLES.length
+    );
+  });
+
+  it('names no store by its number', () => {
+    expect(withoutComments(file)).not.toMatch(/location_id\s*=\s*\d/);
+  });
+
+  it('refuses to go down with two open shifts, before anything changes', () => {
+    const down = withoutComments('040_down.sql');
+    const guard = down.indexOf("SIGNAL SQLSTATE '45000'");
+    expect(guard).toBeGreaterThan(0);
+    expect(down.indexOf('ALTER TABLE')).toBeGreaterThan(guard);
+  });
+});

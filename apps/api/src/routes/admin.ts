@@ -8,13 +8,16 @@
  * T2.3b) see every order, optionally of one status, with its lines and payment events. Writes
  * are refused with 405 (routes/orders.ts).
  *
+ * FC 127 T1.3, O4: the owner and the administrators see the orders of every active store; the rest
+ * of the staff, those of the stores they work in.
+ *
  * FC 095 T1.2: the orders of a deleted account are blocked and stay out of the list and the detail
  * (404). Only the holder of `orders:retention` reads them, asking for it with `includeBlocked=1`
  * and a legal reason; each such reading is traced in the audit log, without personal data.
  *
  * @module
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   adminOrderQuery,
   adminOrdersQuery,
@@ -28,6 +31,13 @@ import { problem, PROBLEM_TYPE } from '../lib/problem';
 import { judgeBlockedAccess } from '../services/blockedAccess';
 import { type CheckoutDeps, expireOverdueOrders } from '../services/checkout';
 import type { Db, Transactional } from '../services/db';
+import type { SessionUser } from '../services/identity';
+import {
+  chooseLocations,
+  refuseOrderStore,
+  STORE_REFUSALS,
+  type StoreRefusal,
+} from '../services/locations';
 import { listOrders, orderSearchOf } from '../services/orderReads';
 import { noteProbeFailure } from '../services/paymentAlerts';
 import { readPaymentsHealth } from '../services/paymentsHealth';
@@ -45,6 +55,15 @@ interface AdminDeps {
   mode: PaymentsConfig['mode'];
   /** The key and pepper of the buyer's data, for the search of orders (FC 105 T1.4); absent where the store takes no orders. */
   secrets: { piiKey: Buffer; emailPepper: string } | null;
+}
+
+/** Answers why the person cannot see the orders of a store. */
+function refuseStore(reply: FastifyReply, code: StoreRefusal) {
+  const [status, title] = STORE_REFUSALS[code];
+  return reply
+    .code(status)
+    .type(PROBLEM_TYPE)
+    .send(problem(status, title, code));
 }
 
 /**
@@ -70,6 +89,12 @@ export function registerAdminRoutes(
         .type(PROBLEM_TYPE)
         .send(problem(400, 'Invalid query', query.code));
     }
+    const locationIds = await chooseLocations(
+      deps.db,
+      request.user as SessionUser,
+      query.filters.locationId
+    );
+    if (typeof locationIds === 'string') return refuseStore(reply, locationIds);
     const wantsBlocked = query.filters.includeBlocked === '1';
     if (wantsBlocked) {
       const refused = await judgeBlockedAccess(
@@ -89,7 +114,11 @@ export function registerAdminRoutes(
     return orderPageSchema.parse(
       await listOrders(
         deps.db,
-        { status: query.filters.status ?? null, includeBlocked: wantsBlocked },
+        {
+          locationIds,
+          status: query.filters.status ?? null,
+          includeBlocked: wantsBlocked,
+        },
         { limit: query.limit, cursor: query.cursor },
         orderSearchOf(query.filters.q, query.filters.lang, deps.secrets)
       )
@@ -159,6 +188,13 @@ export function registerAdminRoutes(
           );
       }
     }
+    // After the blocked orders, so a hidden one never shows by its store.
+    const outside = await refuseOrderStore(
+      deps.db,
+      request.user as SessionUser,
+      orderNumber
+    );
+    if (outside !== null) return refuseStore(reply, outside);
     return orderDetailSchema.parse(found.order);
   });
 }

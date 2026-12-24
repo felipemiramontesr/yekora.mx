@@ -73,9 +73,21 @@ const store = {
 /** FC 086: the order in review, whether a refund request exists, and whether a line lacks units. */
 const review = { statusId: 6, returns: 0, short: 0 };
 
+/** An order of a store where nobody here works. */
+const ELSEWHERE = 'YEK-2026-NNNN0007';
+
 type Handler = (params: readonly unknown[]) => unknown[];
 
 const HANDLERS: [string, Handler][] = [
+  [
+    'SELECT l.id, l.code',
+    () => [{ id: 4, is_active: 1, is_web_fulfillment: 1, member: 1 }],
+  ],
+  [
+    'SELECT location_id FROM orders',
+    (p) => (p[0] === ELSEWHERE ? [{ location_id: 7 }] : [{ location_id: 4 }]),
+  ],
+  ['SELECT DISTINCT o.location_id', () => []],
   [
     'SELECT s.id, s.user_id',
     (p) => {
@@ -193,7 +205,7 @@ const HANDLERS: [string, Handler][] = [
         : [],
   ],
   ['SELECT COUNT(*) AS n FROM order_returns', () => [{ n: review.returns }]],
-  ['SELECT COUNT(*) AS n FROM order_items', () => [{ n: review.short }]],
+  ['SELECT COUNT(*) AS n FROM orders o', () => [{ n: review.short }]],
   [
     'UPDATE orders SET status_id = ?, paid_at',
     (p) => {
@@ -376,6 +388,36 @@ describe('the steps through the routes (FC 068 T1.1 C, T2.1, T2.2)', () => {
     const missing = await post('prepare', { key: 'k-2' });
     expect(missing.statusCode).toBe(404);
     expect(missing.json().detail).toBe('ORDER_NOT_FOUND');
+  });
+});
+
+describe('the store of the order (FC 127 T1.3)', () => {
+  it('refuses every step and the review of an order of another store, changing nothing', async () => {
+    const answers = [
+      await post('prepare', { number: ELSEWHERE }),
+      await app.inject({
+        method: 'POST',
+        url: `/v1/admin/orders/${ELSEWHERE}/resolve-review`,
+        headers: {
+          cookie: session('w'),
+          'content-type': 'application/json',
+          'idempotency-key': 'k-away',
+        },
+        payload: JSON.stringify({
+          resolution: 'approve_paid',
+          note: 'Pago confirmado en Stripe',
+        }),
+      }),
+    ];
+    for (const answer of answers) {
+      expect(answer.statusCode).toBe(404);
+      expect(answer.json().detail).toBe('LOCATION_NOT_FOUND');
+    }
+    // Only the trace of who looked, never a step.
+    expect(store.audit.map((entry) => String(entry[1]))).toEqual(
+      answers.map(() => expect.stringMatching(/^POST /))
+    );
+    expect(review.statusId).toBe(6);
   });
 });
 

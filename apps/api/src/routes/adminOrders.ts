@@ -4,7 +4,8 @@
  *
  * The guard of app.ts checks the session, the authenticator and `orders:manage` first (T1.1 S:
  * 401 SESSION_INVALID_OR_EXPIRED, 403 SECOND_FACTOR_REQUIRED, 403 PERMISSION_DENIED). Then, in
- * order, the `Idempotency-Key`, the parameters, and the transition (services/ordersFsm.ts):
+ * order, the `Idempotency-Key`, the parameters, the store of the order (FC 127 T1.3: 403
+ * LOCATION_ACCESS_FORBIDDEN when the person does not work there), and the transition (services/ordersFsm.ts):
  *
  * - `POST …/prepare` PAID → PREPARING;
  * - `POST …/ship` PAID or PREPARING → SHIPPED, with `carrier`, `trackingNumber` and an optional
@@ -20,7 +21,7 @@
  *
  * @module
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   resolveReviewRequestSchema,
   type ShipRequest,
@@ -40,6 +41,7 @@ import {
   resolveOrderReview,
   transitionOrder,
 } from '../services/ordersFsm';
+import { refuseOrderStore, STORE_REFUSALS } from '../services/locations';
 import { refuse, runOnce } from './catalogMutation';
 import { ORDER_NUMBER } from './orders';
 
@@ -61,6 +63,20 @@ const REFUSALS: Readonly<
 
 /** The three steps, with the route of each. */
 const STEP_ROUTES: readonly FulfillmentStep[] = ['prepare', 'ship', 'deliver'];
+
+/** Why the person cannot act on the order, for the store it belongs to, or null when they can. */
+async function outsideStore(
+  db: Db,
+  request: FastifyRequest,
+  orderNumber: string
+): Promise<readonly [number, string, string] | null> {
+  const code = await refuseOrderStore(
+    db,
+    request.user as SessionUser,
+    orderNumber
+  );
+  return code === null ? null : [...STORE_REFUSALS[code], code];
+}
 
 /**
  * Registers the three fulfillment routes.
@@ -99,6 +115,8 @@ export function registerAdminOrderRoutes(
           }
           parcel = body.data;
         }
+        const outside = await outsideStore(deps.db, request, orderNumber);
+        if (outside !== null) return refuse(reply, ...outside);
         return runOnce(deps, request, reply, key.key, async (tx, userId) => {
           const outcome = await transitionOrder(
             tx,
@@ -147,6 +165,8 @@ export function registerAdminOrderRoutes(
       ) {
         return refuse(reply, 403, 'Not allowed', 'PERMISSION_DENIED');
       }
+      const outside = await outsideStore(deps.db, request, orderNumber);
+      if (outside !== null) return refuse(reply, ...outside);
       return runOnce(deps, request, reply, key.key, async (tx, userId) => {
         const outcome = await resolveOrderReview(
           tx,

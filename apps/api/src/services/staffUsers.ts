@@ -23,7 +23,11 @@ import { withinAuthority } from '../../../../lib/account/staffTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
 import { revokeAccess } from './identity';
-import { namesUnknownLocation, replaceUserLocations } from './locations';
+import {
+  namesUnknownLocation,
+  replaceUserLocations,
+  storesForStaff,
+} from './locations';
 import { mailStaffInvite, spendOpenLinks } from './passwordResets';
 import { unmatchableHash } from './passwords';
 import {
@@ -42,6 +46,7 @@ export type StaffRefusal =
   | 'USER_NOT_FOUND'
   | 'ROLE_NOT_FOUND'
   | 'LOCATION_NOT_FOUND'
+  | 'LOCATION_REQUIRED'
   | 'STAFF_ALREADY_EXISTS'
   | 'STAFF_NOT_ELIGIBLE'
   | 'STAFF_INACTIVE'
@@ -230,6 +235,8 @@ export async function createStaff(
     [input.email]
   );
   const id = existing?.id ?? randomUUID();
+  const locationIds = await storesForStaff(tx, id, input.locationIds);
+  if (locationIds === 'LOCATION_REQUIRED') return locationIds;
   if (existing) {
     const held = await lockedRoles(tx, id);
     if (held.includes('owner')) return 'OWNER_IMMUTABLE';
@@ -246,7 +253,7 @@ export async function createStaff(
   await tx.query('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?', [
     wanted.map((role) => [id, role]),
   ]);
-  await replaceUserLocations(tx, id, input.locationIds);
+  await replaceUserLocations(tx, id, locationIds);
   await mailStaffInvite(tx, {
     userId: id,
     roles: wanted,
@@ -263,7 +270,7 @@ export async function createStaff(
     after: {
       roles: wanted,
       created: !existing,
-      locationIds: input.locationIds,
+      locationIds,
     },
     ip: actor.ip,
   });
@@ -327,8 +334,13 @@ export async function updateStaff(
   if (await namesUnknownLocation(tx, input.locationIds)) {
     return 'LOCATION_NOT_FOUND';
   }
+  // Changing the roles of a person without a store gives them one (O5); nothing else does.
+  const locationIds = input.roles
+    ? await storesForStaff(tx, input.id, input.locationIds)
+    : input.locationIds;
+  if (locationIds === 'LOCATION_REQUIRED') return locationIds;
   const before = await accountOf(tx, input.id);
-  await replaceUserLocations(tx, input.id, input.locationIds);
+  await replaceUserLocations(tx, input.id, locationIds);
   if (input.isActive !== undefined) {
     await tx.query('UPDATE users SET is_active = ? WHERE id = ?', [
       input.isActive ? 1 : 0,
@@ -358,7 +370,7 @@ export async function updateStaff(
     after: {
       isActive: after.isActive,
       roles: after.roles,
-      locationIds: input.locationIds,
+      locationIds,
     },
     ip: actor.ip,
   });

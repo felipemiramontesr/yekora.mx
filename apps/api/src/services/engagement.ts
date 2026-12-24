@@ -31,13 +31,13 @@ export type EngagementRefusal =
   | 'ENGAGEMENT_PRODUCT_INELIGIBLE'
   | 'ENGAGEMENT_CAP_REACHED';
 
-/** A change of stock, as the movements that make it report it. */
+/** A change of what the online store can sell of a product, in the web warehouse. */
 interface StockTransition {
   /** `products.id`. */
   productId: number;
-  /** Units before. */
+  /** Units available before. */
   previousStock: number;
-  /** Units after. */
+  /** Units available after. */
   nextStock: number;
 }
 
@@ -100,7 +100,7 @@ async function addTo(
 ): Promise<'ENGAGEMENT_WRITE_ALLOWED' | EngagementRefusal> {
   await tx.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
   const [product] = await tx.query<{ id: number; stock: number }>(
-    'SELECT id, stock FROM products WHERE slug = ? AND is_active = 1',
+    'SELECT p.id, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock FROM products p LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1',
     [slug]
   );
   if (!product) return 'PRODUCT_NOT_FOUND';
@@ -275,40 +275,42 @@ async function answerAlerts(
   return waiting.length;
 }
 
+/** The units that came back to a product, and what the web warehouse can sell of it after. */
+interface RestoredRow {
+  product_id: number;
+  available: number | string;
+  units: number | string;
+}
+
 /**
- * The alerts a refund or a return answers by putting units back on the shelf: the movements it
- * just wrote say which products went from 0 to above 0.
+ * The alerts answered by units that can be sold online again: a refund or a return that puts them
+ * back on the shelf, or an order that ends unpaid and gives its reservation back. Only the web
+ * warehouse counts (FC 127 T2.3): what another store gets back is never announced online.
  *
- * @param tx - The transaction that restocked.
- * @param reference - The refunded order, or the confirmed return.
+ * @param tx - The transaction that gave the units back, with their stock still locked.
+ * @param reference - The orders whose every unit came back, or the confirmed return.
  * @returns How many mails were queued.
  */
 export async function notifyStockAlertsAfterRestock(
   tx: TxQuery,
-  reference: { orderId: number } | { returnId: number }
+  reference: { orderIds: readonly number[] } | { returnId: number }
 ): Promise<number> {
-  const moved =
-    'orderId' in reference
-      ? await tx.query<MovementRow>(
-          "SELECT product_id, stock_before, stock_after FROM inventory_movements WHERE reference_order_id = ? AND movement_type = 'ORDER_REFUND_RESTOCK'",
-          [reference.orderId]
+  const restored =
+    'orderIds' in reference
+      ? await tx.query<RestoredRow>(
+          'SELECT i.product_id, ls.stock - ls.reserved_stock AS available, SUM(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id JOIN store_locations l ON l.id = ls.location_id AND l.is_web_fulfillment = 1 WHERE o.id IN (?) GROUP BY i.product_id, ls.stock, ls.reserved_stock LOCK IN SHARE MODE',
+          [reference.orderIds]
         )
-      : await tx.query<MovementRow>(
-          "SELECT product_id, stock_before, stock_after FROM inventory_movements WHERE reference_return_id = ? AND movement_type = 'RETURN_RESTOCK'",
+      : await tx.query<RestoredRow>(
+          'SELECT i.product_id, ls.stock - ls.reserved_stock AS available, SUM(ri.quantity) AS units FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id JOIN location_stock ls ON ls.location_id = r.location_id AND ls.product_id = i.product_id JOIN store_locations l ON l.id = ls.location_id AND l.is_web_fulfillment = 1 WHERE r.id = ? GROUP BY i.product_id, ls.stock, ls.reserved_stock LOCK IN SHARE MODE',
           [reference.returnId]
         );
   return notifyStockAlertsIfRestocked(
     tx,
-    moved.map((row) => ({
+    restored.map((row) => ({
       productId: Number(row.product_id),
-      previousStock: Number(row.stock_before),
-      nextStock: Number(row.stock_after),
+      previousStock: Number(row.available) - Number(row.units),
+      nextStock: Number(row.available),
     }))
   );
-}
-
-interface MovementRow {
-  product_id: number;
-  stock_before: number;
-  stock_after: number;
 }

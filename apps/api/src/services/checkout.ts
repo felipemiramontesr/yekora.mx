@@ -43,6 +43,9 @@ import {
 } from './checkoutCrypto';
 import type { Db, Transactional, TxQuery } from './db';
 import type { CurrentRate } from './exchangeRate';
+import { notifyStockAlertsAfterRestock } from './engagement';
+import { lockOrderStock } from './inventoryLedger';
+import { webWarehouseId } from './locations';
 import { enqueueMail } from './outbox';
 import type { PaymentMethodCode, PaymentProcessorPort } from './paymentPort';
 import {
@@ -122,6 +125,22 @@ function affected(result: unknown): number {
 }
 
 /**
+ * Gives back what some pending orders reserved, each in its own store (FC 127), and answers the
+ * alerts of the products that can be sold online again.
+ */
+async function releaseReservations(
+  tx: TxQuery,
+  orderIds: readonly number[]
+): Promise<void> {
+  await lockOrderStock(tx, orderIds);
+  await tx.query(
+    'UPDATE location_stock ls JOIN (SELECT o.location_id, i.product_id, SUM(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id IN (?) GROUP BY o.location_id, i.product_id) r ON r.location_id = ls.location_id AND r.product_id = ls.product_id SET ls.reserved_stock = ls.reserved_stock - r.units',
+    [orderIds]
+  );
+  await notifyStockAlertsAfterRestock(tx, { orderIds });
+}
+
+/**
  * Releases every pending reservation whose time is up: the orders become EXPIRED, their units
  * leave `reserved_stock` and their coupons give the use back (FC 085 T2.3), in one transaction
  * that locks exactly those orders.
@@ -140,15 +159,12 @@ export async function expireOverdueOrders(
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const overdue = await tx.query<{ id: number }>(
-      'SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE',
+      'SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ? LOCK IN SHARE MODE) FOR UPDATE',
       [now, now]
     );
     if (overdue.length === 0) return 0;
     const ids = overdue.map((row) => row.id);
-    await tx.query(
-      'UPDATE products p JOIN (SELECT product_id, SUM(quantity) AS units FROM order_items WHERE order_id IN (?) GROUP BY product_id) r ON r.product_id = p.id SET p.reserved_stock = p.reserved_stock - r.units',
-      [ids]
-    );
+    await releaseReservations(tx, ids);
     await tx.query(
       'UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1',
       [ids]
@@ -172,28 +188,31 @@ class CouponRefused extends Error {
   }
 }
 
+/**
+ * Reserves the units of a checkout in the web warehouse, the only store the web sells from
+ * (FC 127 T1.1). The products are already locked, by id; their stock is taken in that same order.
+ */
 async function reserveLines(
   tx: TxQuery,
+  locationId: number,
+  products: readonly LockedProduct[],
   lines: readonly { sku: string; quantity: number }[]
-): Promise<Map<string, number>> {
+): Promise<void> {
+  if (products.length !== lines.length) throw new InsufficientStock();
+  const wanted = new Map(lines.map((line) => [line.sku, line.quantity]));
   // One transaction connection runs its queries in order, so the lines still reserve one after
   // another. Every line settles before the verdict, so the rollback never races a pending query.
   const reserved = await Promise.all(
-    lines.map(async (line) => {
+    products.map(async (product) => {
+      const quantity = wanted.get(product.sku);
       const result = await tx.query(
-        'UPDATE products SET reserved_stock = reserved_stock + ? WHERE sku = ? AND is_active = 1 AND stock - reserved_stock >= ?',
-        [line.quantity, line.sku, line.quantity]
+        'UPDATE location_stock SET reserved_stock = reserved_stock + ? WHERE location_id = ? AND product_id = ? AND stock - reserved_stock >= ?',
+        [quantity, locationId, product.id, quantity]
       );
-      if (affected(result) !== 1) return null;
-      const [row] = await tx.query<{ id: number }>(
-        'SELECT id FROM products WHERE sku = ?',
-        [line.sku]
-      );
-      return [line.sku, row.id] as const;
+      return affected(result) === 1;
     })
   );
-  if (reserved.includes(null)) throw new InsufficientStock();
-  return new Map(reserved as (readonly [string, number])[]);
+  if (reserved.includes(false)) throw new InsufficientStock();
 }
 
 /**
@@ -215,10 +234,7 @@ export async function cancelPendingOrder(
     [orderId]
   );
   if (affected(result) !== 1) return false;
-  await tx.query(
-    'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
-    [orderId]
-  );
+  await releaseReservations(tx, [orderId]);
   await releaseCoupons(tx, [orderId]);
   await enqueueMail(tx, { type: 'ORDER_CANCELLED', orderId });
   return true;
@@ -411,15 +427,17 @@ async function persist(
   const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
   try {
     return await deps.db.transaction(async (tx) => {
-      // FC 085 T2.3: with a coupon, the products are locked first, in one fixed order.
-      const locked =
-        summary.coupon === undefined
-          ? []
-          : await tx.query<LockedProduct>(
-              'SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
-              [request.items.map((line) => line.sku)]
-            );
-      const productIds = await reserveLines(tx, request.items);
+      // FC 085 T2.3, FC 127 T2.6: the products are locked first, in one fixed order, then their
+      // stock in the web warehouse; the coupon is judged on them after.
+      const locked = await tx.query<LockedProduct>(
+        'SELECT id, sku, category_id FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
+        [request.items.map((line) => line.sku)]
+      );
+      const locationId = await webWarehouseId(tx);
+      await reserveLines(tx, locationId, locked, request.items);
+      const productIds = new Map(
+        locked.map((product) => [product.sku, product.id])
+      );
       const coupon = await lockedCoupon(
         tx,
         quote,
@@ -427,8 +445,9 @@ async function persist(
         buyerHmac.toString('hex')
       );
       const inserted = await tx.query(
-        'INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?',
+        'INSERT INTO orders (location_id, order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?',
         [
+          locationId,
           order.orderNumber,
           order.userId,
           order.methodId,

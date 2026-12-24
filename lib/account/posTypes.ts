@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { locationField, locationQueryField } from './locationTypes';
 
 const CENTS_MAX = 100_000_000;
 const cents = z.number().int().min(0).max(CENTS_MAX);
@@ -14,7 +15,11 @@ const cents = z.number().int().min(0).max(CENTS_MAX);
 /** `POST /v1/admin/pos/shifts/open`: the cash the drawer starts with. */
 export const openShiftSchema = z.strictObject({
   openingCashMxnCents: cents,
+  ...locationField,
 });
+
+/** Query of `GET /v1/admin/pos/shifts/current`. */
+export const currentShiftQuery = z.strictObject(locationQueryField);
 
 /** The open shift as the counter sees it: never the expected cash, so the count stays blind. */
 export const posShiftSchema = z.strictObject({
@@ -67,6 +72,7 @@ export const closedShiftSchema = z.strictObject({
 /** Query of `GET /v1/admin/pos/products`. */
 export const posProductsQuery = z.strictObject({
   q: z.string().trim().min(1).max(64).optional(),
+  ...locationQueryField,
 });
 
 /** The products of the counter, with what is left after the web's reservations. */
@@ -114,6 +120,7 @@ export const posSaleSchema = z.strictObject({
   }),
   /** Where to send the receipt, only if the buyer wants it. */
   customerEmail: z.email().max(254).optional(),
+  ...locationField,
 });
 
 /** A sale made: its order number and what it charged. */

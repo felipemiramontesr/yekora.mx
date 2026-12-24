@@ -1,11 +1,13 @@
 /**
- * The inventory ledger (FC 084, T0.1): every change of `products.stock` writes, in the same
- * transaction, a row of `inventory_movements` with the balance before and after. The database
- * refuses a row that does not add up, and no code updates or deletes one.
+ * The inventory ledger (FC 084, T0.1; by store since FC 127): every change of
+ * `location_stock.stock` writes, in the same transaction, a row of `inventory_movements` with its
+ * store and the balance before and after. The database refuses a row that does not add up, and no
+ * code updates or deletes one.
  *
- * Order matters. A caller that moves the units of an order first locks its products by id
- * ({@link lockOrderProducts}), changes the stock, and only then records the movements: the rows
- * are still locked, so the balance it reads is the one it left.
+ * Order matters, and it is the same everywhere (FC 127 T2.6): the order, the till shift, the
+ * products by id, and last the stock by store and product. A caller that moves the units of an
+ * order locks its stock ({@link lockOrderStock}), changes it, and only then records the movements:
+ * the rows are still locked, so the balance it reads is the one it left.
  *
  * Reservations of a checkout move `reserved_stock` only and are not movements.
  *
@@ -25,6 +27,7 @@ import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
 import type { Db, TxQuery } from './db';
 import { notifyStockAlertsIfRestocked } from './engagement';
+import { webWarehouseId } from './locations';
 
 /** Why a manual movement changed nothing (T1.2), in the order it is judged. */
 export type MovementRefusal =
@@ -42,7 +45,8 @@ interface Actor {
 }
 
 /**
- * The opening movement of a product created with units (T2.1).
+ * The opening stock of a product created with units (T2.1): it goes to the web warehouse, with
+ * its movement (FC 127 P3).
  *
  * @param tx - The transaction that created it.
  * @param productId - The new product.
@@ -56,26 +60,44 @@ export async function recordInitialStock(
   userId: string
 ): Promise<void> {
   if (stock === 0) return;
+  const locationId = await webWarehouseId(tx);
   await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, 'INITIAL_STOCK', ?, 0, ?, 'Alta de producto', ?, UTC_TIMESTAMP())",
-    [productId, stock, stock, userId]
+    'INSERT INTO location_stock (location_id, product_id, stock) VALUES (?, ?, ?)',
+    [locationId, productId, stock]
+  );
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, 'INITIAL_STOCK', ?, 0, ?, 'Alta de producto', ?, UTC_TIMESTAMP())",
+    [locationId, productId, stock, stock, userId]
   );
 }
 
 /**
- * Locks the products of an order, always by ascending id, so two transactions that share
- * products wait for each other instead of deadlocking.
+ * Locks the stock of some orders in the store of each one, always by store and product, so two
+ * transactions that share products wait for each other instead of deadlocking. The products are
+ * locked first, shared, because the movements written later refer to them: without it a sale at
+ * the counter, which locks them before the stock, could wait for this one while this one waits
+ * for it.
  *
  * @param tx - Transaction.
- * @param orderId - `orders.id`.
+ * @param orderIds - `orders.id` of each one, already locked.
  */
-export async function lockOrderProducts(
+export async function lockOrderStock(
   tx: TxQuery,
-  orderId: number
+  orderIds: readonly number[]
 ): Promise<void> {
+  const held = await tx.query<{ location_id: number; product_id: number }>(
+    'SELECT DISTINCT o.location_id, i.product_id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id IN (?) LOCK IN SHARE MODE',
+    [orderIds]
+  );
+  if (held.length === 0) return;
+  const products = [...new Set(held.map((row) => row.product_id))];
   await tx.query(
-    'SELECT p.id FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ? ORDER BY p.id FOR UPDATE',
-    [orderId]
+    'SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE',
+    [products]
+  );
+  await tx.query(
+    'SELECT product_id FROM location_stock WHERE location_id IN (?) AND product_id IN (?) ORDER BY location_id, product_id FOR UPDATE',
+    [[...new Set(held.map((row) => row.location_id))], products]
   );
 }
 
@@ -94,7 +116,7 @@ export async function recordSale(
   }
 ): Promise<void> {
   await tx.query(
-    'INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, actor_user_id, created_at) SELECT p.id, ?, -CAST(i.quantity AS SIGNED), p.stock + i.quantity, p.stock, ?, i.order_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?',
+    'INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, ?, -CAST(i.quantity AS SIGNED), ls.stock + i.quantity, ls.stock, ?, i.order_id, ?, UTC_TIMESTAMP() FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ?',
     [
       sale.type,
       sale.type === 'POS_SALE' ? 'Venta en mostrador' : 'Venta en línea',
@@ -115,7 +137,7 @@ export async function recordRefundRestock(
   orderId: number
 ): Promise<void> {
   await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, created_at) SELECT p.id, 'ORDER_REFUND_RESTOCK', i.quantity, p.stock - i.quantity, p.stock, 'Reembolso antes del envío', i.order_id, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?",
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, created_at) SELECT ls.location_id, ls.product_id, 'ORDER_REFUND_RESTOCK', i.quantity, ls.stock - i.quantity, ls.stock, 'Reembolso antes del envío', i.order_id, UTC_TIMESTAMP() FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ?",
     [orderId]
   );
 }
@@ -131,7 +153,7 @@ export async function recordReturnRestock(
   back: { returnId: number; orderId: number; actorId: string }
 ): Promise<void> {
   await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, reference_return_id, actor_user_id, created_at) SELECT p.id, 'RETURN_RESTOCK', ri.quantity, p.stock - ri.quantity, p.stock, 'Devolución confirmada', ?, ri.return_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id WHERE ri.return_id = ?",
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, reference_return_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'RETURN_RESTOCK', ri.quantity, ls.stock - ri.quantity, ls.stock, 'Devolución confirmada', ?, ri.return_id, ?, UTC_TIMESTAMP() FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id JOIN location_stock ls ON ls.location_id = r.location_id AND ls.product_id = i.product_id WHERE r.id = ?",
     [back.orderId, back.actorId, back.returnId]
   );
 }
@@ -148,36 +170,63 @@ function balanceRefusal(
 }
 
 /**
- * Records a movement by hand (T1.2, T2.3): the product is locked, the new balance judged, and
- * the stock, the movement and the audit entry are written together.
+ * The stock of a product in a store, locked. A product that never was in that store gets its row
+ * at zero first, so a new store needs no preparation. `ON DUPLICATE KEY UPDATE` and not `INSERT
+ * IGNORE`: over an existing row the second takes a shared lock that then has to grow, and two
+ * writers doing it at once deadlock; this one takes the exclusive lock from the start.
+ */
+async function lockStock(
+  tx: TxQuery,
+  locationId: number,
+  productId: number
+): Promise<{ stock: number; reserved: number }> {
+  await tx.query(
+    'INSERT INTO location_stock (location_id, product_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE product_id = product_id',
+    [locationId, productId]
+  );
+  const [row] = await tx.query<{ stock: number; reserved_stock: number }>(
+    'SELECT stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id = ? FOR UPDATE',
+    [locationId, productId]
+  );
+  return { stock: Number(row.stock), reserved: Number(row.reserved_stock) };
+}
+
+/**
+ * Records a movement by hand (T1.2, T2.3): the product and its stock in the store are locked, the
+ * new balance judged, and the stock, the movement and the audit entry are written together. Only
+ * the web warehouse answers the back-in-stock alerts, which announce the online store (FC 127).
  *
  * @param tx - The transaction of the request.
+ * @param locationId - The store, already chosen for the actor (T1.4).
  * @param request - Product, kind, signed units and reason, already validated.
  * @param actor - Who records it.
  * @returns What the movement left, or the first reason it changed nothing.
  */
 export async function recordManualMovement(
   tx: TxQuery,
-  request: MovementRequest,
+  locationId: number,
+  request: Omit<MovementRequest, 'locationId'>,
   actor: Actor
 ): Promise<MovementRecorded | MovementRefusal> {
-  const [product] = await tx.query<{ stock: number; reserved_stock: number }>(
-    'SELECT stock, reserved_stock FROM products WHERE id = ? FOR UPDATE',
+  const [product] = await tx.query<{ id: number }>(
+    'SELECT id FROM products WHERE id = ? FOR UPDATE',
     [request.productId]
   );
   if (!product) return 'INV_PRODUCT_NOT_FOUND';
-  const stockBefore = Number(product.stock);
+  const held = await lockStock(tx, locationId, request.productId);
+  const stockBefore = held.stock;
   const stockAfter = stockBefore + request.quantityDelta;
-  const refused = balanceRefusal(stockAfter, Number(product.reserved_stock));
+  const refused = balanceRefusal(stockAfter, held.reserved);
   if (refused !== null) return refused;
   const reason = request.reason.trim();
-  await tx.query('UPDATE products SET stock = ? WHERE id = ?', [
-    stockAfter,
-    request.productId,
-  ]);
+  await tx.query(
+    'UPDATE location_stock SET stock = ? WHERE location_id = ? AND product_id = ?',
+    [stockAfter, locationId, request.productId]
+  );
   const inserted = await tx.query(
-    'INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+    'INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
     [
+      locationId,
       request.productId,
       request.movementType,
       request.quantityDelta,
@@ -188,20 +237,27 @@ export async function recordManualMovement(
     ]
   );
   const { insertId } = inserted as unknown as { insertId: number };
-  await notifyStockAlertsIfRestocked(tx, [
-    {
-      productId: request.productId,
-      previousStock: stockBefore,
-      nextStock: stockAfter,
-    },
-  ]);
+  if (locationId === (await webWarehouseId(tx))) {
+    await notifyStockAlertsIfRestocked(tx, [
+      {
+        productId: request.productId,
+        previousStock: stockBefore - held.reserved,
+        nextStock: stockAfter - held.reserved,
+      },
+    ]);
+  }
   await recordAudit(tx, {
     userId: actor.userId,
     action: 'INVENTORY_MOVEMENT',
     entityType: 'inventory',
     entityId: String(request.productId),
     before: { stock: stockBefore },
-    after: { stock: stockAfter, type: request.movementType, reason },
+    after: {
+      stock: stockAfter,
+      type: request.movementType,
+      reason,
+      locationId,
+    },
     ip: actor.ip,
   });
   return {
@@ -218,20 +274,22 @@ export async function recordManualMovement(
 type SearchLang = 'es-MX' | 'en';
 
 /**
- * One page of the stock of every product, active or retired, by Spanish name.
+ * One page of the stock of every product, active or retired, by Spanish name: one row per product
+ * and store (FC 127 O4). A product a store never had shows at zero there.
  *
  * @param db - Database port.
- * @param query - Filters, page size and where the previous page ended.
+ * @param query - The stores, already chosen for the actor, filters, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listStock(
   db: Db,
   query: {
+    locationIds: readonly number[];
     q?: string;
     lang?: SearchLang;
     lowStockOnly: boolean;
     limit: number;
-    cursor: { k: string; i: number } | null;
+    cursor: { k: string; i: number; l: number } | null;
   }
 ) {
   // FC 105 F2: the state each row shows (retired, out of stock, low, available) is searched too.
@@ -252,9 +310,11 @@ export async function listStock(
     stock: number;
     reserved_stock: number;
     is_active: number;
+    location_id: number;
   }>(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) <= 0 THEN 'OUT' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
     [
+      query.locationIds,
       like,
       like,
       like,
@@ -267,12 +327,15 @@ export async function listStock(
       name,
       name,
       id,
+      id,
+      query.cursor?.l ?? null,
       query.limit + 1,
     ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     k: row.name_es,
     i: Number(row.id),
+    l: Number(row.location_id),
   }));
   const items: StockRow[] = page.map((row) => ({
     productId: Number(row.id),
@@ -282,20 +345,22 @@ export async function listStock(
     stock: Number(row.stock),
     reservedStock: Number(row.reserved_stock),
     isActive: Number(row.is_active) === 1,
+    locationId: Number(row.location_id),
   }));
   return { items, ...rest };
 }
 
 /**
- * One page of the ledger, newest first.
+ * One page of the ledger of some stores, newest first.
  *
  * @param db - Database port.
- * @param query - Filters, page size and where the previous page ended.
+ * @param query - The stores, already chosen for the actor, filters, page size and where the previous page ended.
  * @returns The page.
  */
 export async function listMovements(
   db: Db,
   query: {
+    locationIds: readonly number[];
     productId?: number;
     sku?: string;
     movementType?: MovementType;
@@ -330,9 +395,11 @@ export async function listMovements(
     reason: string | null;
     order_number: string | null;
     reference_return_id: number | null;
+    location_id: number;
   }>(
-    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
+      query.locationIds,
       like,
       like,
       like,
@@ -372,6 +439,7 @@ export async function listMovements(
     orderNumber: row.order_number,
     returnId:
       row.reference_return_id === null ? null : Number(row.reference_return_id),
+    locationId: Number(row.location_id),
   }));
   return { items, ...rest };
 }

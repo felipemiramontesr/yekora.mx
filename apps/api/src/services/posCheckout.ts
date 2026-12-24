@@ -1,8 +1,9 @@
 /**
- * The sale at the counter (FC 076 F2, K-79, T0.1, T0.3, T0.4, T1.1, T1.3, T2.1, T2.2). The same
- * stock as the web: the products of the sale are locked in the order of their ids, a unit reserved
- * online is never sold, and `stock` goes down in the same transaction that records the order,
- * without touching `reserved_stock`. The order is born delivered and paid, with the server's
+ * The sale at the counter (FC 076 F2, K-79, T0.1, T0.3, T0.4, T1.1, T1.3, T2.1, T2.2). It sells
+ * from the stock of its own store, with the open shift of that store (FC 127): the products of the
+ * sale and then their stock are locked in the order of their ids, a unit reserved online is never
+ * sold, and `stock` goes down in the same transaction that records the order, without touching
+ * `reserved_stock`. The order is born delivered and paid, with the server's
  * prices and VAT, and the counter's buyer data sealed as any other order's.
  *
  * Cash records what was given and the change; the Banorte terminal records only the
@@ -60,12 +61,13 @@ const CARD_NUMBER = /\d(?:[ -]?\d){12,18}/;
 const AUTH_CODE = /^[A-Za-z0-9]{1,32}$/;
 const LAST_FOUR = /^\d{4}$/;
 
+/** The stock of a product its store never had. */
+const NONE = { stock: 0, reserved: 0 } as const;
+
 interface ProductRow {
   id: number;
   sku: string;
   price_mxn_cents: number | string;
-  stock: number | string;
-  reserved_stock: number | string;
   allows_return: number;
 }
 
@@ -81,14 +83,17 @@ interface Line {
 }
 
 /**
- * The products the counter may sell, with what is left after the web's reservations.
+ * The products the counter of a store may sell, with what is left there after the web's
+ * reservations.
  *
  * @param db - Database port.
+ * @param locationId - The store, already chosen for the actor.
  * @param search - Part of a SKU or a name, or undefined for all.
  * @returns Up to 100 active products by SKU.
  */
 export async function posProducts(
   db: TxQuery,
+  locationId: number,
   search: string | undefined
 ): Promise<z.infer<typeof posProductsSchema>> {
   const escaped = (search ?? '').replaceAll(/[\\%_]/g, String.raw`\$&`);
@@ -101,8 +106,8 @@ export async function posProducts(
     available: number | string;
     allows_return: number;
   }>(
-    'SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available, allows_return FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100',
-    [like, like, like]
+    'SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100',
+    [locationId, like, like, like]
   );
   return {
     items: rows.map((row) => ({
@@ -119,23 +124,45 @@ export async function posProducts(
 /** The lines of a sale at the server's prices, or the first reason they cannot be sold. */
 async function priced(
   tx: TxQuery,
+  locationId: number,
   sale: Sale,
   shiftOpen: boolean
 ): Promise<Line[] | SaleRefusal> {
   const skus = sale.items.map((item) => item.sku);
-  const rows = await tx.query<ProductRow>(
-    'SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
+  // Locks before reads: a read opens the snapshot of the transaction, and MariaDB 11.8 refuses to
+  // lock a row that changed after it. The prices have a read inside, so they come last.
+  const locked = await tx.query<{ id: number }>(
+    'SELECT id FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
     [skus]
   );
+  if (locked.length !== new Set(skus).size) return 'POS_PRODUCT_UNKNOWN';
+  // A product the store never had has no row here: it counts as none, and the sale is refused.
+  const held = await tx.query<{
+    product_id: number;
+    stock: number | string;
+    reserved_stock: number | string;
+  }>(
+    'SELECT product_id, stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id IN (?) ORDER BY product_id FOR UPDATE',
+    [locationId, locked.map((row) => row.id)]
+  );
+  const rows = await tx.query<ProductRow>(
+    'SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, allows_return FROM products WHERE id IN (?)',
+    [locked.map((row) => row.id)]
+  );
   const found = new Map(rows.map((row) => [row.sku, row]));
+  const units = new Map(
+    held.map((row) => [
+      Number(row.product_id),
+      { stock: Number(row.stock), reserved: Number(row.reserved_stock) },
+    ])
+  );
   const lines: Line[] = [];
   for (const item of sale.items) {
-    const row = found.get(item.sku);
-    if (row === undefined) return 'POS_PRODUCT_UNKNOWN';
-    const stock = Number(row.stock);
+    const row = found.get(item.sku) as ProductRow;
+    const { stock, reserved } = units.get(Number(row.id)) ?? NONE;
     const decision = decideSaleStock({
       stock: stock >= item.quantity,
-      unreserved: stock - Number(row.reserved_stock) >= item.quantity,
+      unreserved: stock - reserved >= item.quantity,
       shiftOpen,
     });
     if (decision !== 'SALE_PERMITTED') return decision;
@@ -185,6 +212,7 @@ async function insertOrder(
   input: {
     sale: Sale;
     lines: Line[];
+    locationId: number;
     shiftId: number;
     cashier: string;
     secrets: CheckoutSecrets;
@@ -203,8 +231,9 @@ async function insertOrder(
   const seal = (field: PiiField, value: string) =>
     encryptPii(secrets.piiKey, orderNumber, field, value);
   const inserted = await tx.query(
-    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (location_id, order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, ?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
     [
+      input.locationId,
       orderNumber,
       METHOD_IDS[sale.payment.method as keyof typeof METHOD_IDS],
       `pos:${orderNumber}`,
@@ -244,7 +273,7 @@ async function insertOrder(
  *
  * @param tx - Transaction of the request.
  * @param sale - The lines, the payment and, if the buyer wants it, the e-mail of the receipt.
- * @param context - The cashier, the checkout secrets, the payments mode and the clock.
+ * @param context - The store, already chosen for the cashier, the cashier, the checkout secrets, the payments mode and the clock.
  *   In `sandbox` the sale is born as a test order (`is_test = 1`), so a rehearsal can be purged
  *   (FC 097); in `live` it is a real one.
  * @returns The sale, or the row of T1.1 or T1.3 that refused it.
@@ -253,17 +282,19 @@ export async function sellAtCounter(
   tx: TxQuery,
   sale: Sale,
   context: {
+    locationId: number;
     actor: PosActor;
     secrets: CheckoutSecrets;
     mode: PaymentsConfig['mode'];
     now: Date;
   }
 ): Promise<Result | SaleRefusal> {
-  const { actor, secrets, mode, now } = context;
+  const { locationId, actor, secrets, mode, now } = context;
   const [shift] = await tx.query<{ id: number }>(
-    "SELECT id FROM pos_shifts WHERE status = 'OPEN' FOR UPDATE"
+    "SELECT id FROM pos_shifts WHERE location_id = ? AND status = 'OPEN' FOR UPDATE",
+    [locationId]
   );
-  const lines = await priced(tx, sale, shift !== undefined);
+  const lines = await priced(tx, locationId, sale, shift !== undefined);
   if (typeof lines === 'string') return lines;
   const total = lines.reduce((n, line) => n + line.total, 0);
   const payment = checkPayment(sale.payment, total);
@@ -271,6 +302,7 @@ export async function sellAtCounter(
   const order = await insertOrder(tx, {
     sale,
     lines,
+    locationId,
     shiftId: Number(shift.id),
     cashier: actor.userId,
     secrets,
@@ -295,10 +327,10 @@ export async function sellAtCounter(
   );
   await Promise.all(
     lines.map((line) =>
-      tx.query('UPDATE products SET stock = stock - ? WHERE id = ?', [
-        line.quantity,
-        line.productId,
-      ])
+      tx.query(
+        'UPDATE location_stock SET stock = stock - ? WHERE location_id = ? AND product_id = ?',
+        [line.quantity, locationId, line.productId]
+      )
     )
   );
   await recordSale(tx, {
@@ -312,7 +344,11 @@ export async function sellAtCounter(
     entityType: 'orders',
     entityId: order.orderNumber,
     before: null,
-    after: { method: sale.payment.method, totalMxnCents: order.total },
+    after: {
+      method: sale.payment.method,
+      totalMxnCents: order.total,
+      locationId,
+    },
     ip: actor.ip,
   });
   if (sale.customerEmail !== undefined) {

@@ -11,6 +11,8 @@
  *
  * @module
  */
+import { randomInt } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
 import type { DbConfig } from '../config';
 
@@ -39,10 +41,73 @@ export interface Transactional {
    * Runs `work` in one transaction on one connection: commits when it resolves, rolls back
    * when it throws (and rethrows), and always returns the connection to the pool.
    *
+   * When MariaDB undoes it because of a lock (a deadlock, or a row that changed after the
+   * transaction read), `work` runs again from the start, up to three more times: it must hold
+   * nothing from one run to the next.
+   *
    * @param work - Statements to run atomically.
    * @returns What `work` returned.
    */
   transaction<T>(work: (tx: TxQuery) => Promise<T>): Promise<T>;
+}
+
+/** How many more times a transaction undone by a lock runs. */
+const RETRIES = 3;
+
+/** The two errors after which MariaDB has already undone the whole transaction, not one statement. */
+const UNDONE = new Set(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD']);
+
+/**
+ * One run of a transaction. Its statements go out one at a time, and none after the transaction
+ * was undone: the connection is then back in autocommit, so a statement still in line (of a
+ * `Promise.all`) would be saved on its own.
+ */
+async function attempt<T>(
+  pool: mysql.Pool,
+  work: (tx: TxQuery) => Promise<T>,
+  left: number
+): Promise<T> {
+  const connection = await pool.getConnection();
+  let undone: Error | null = null;
+  let line: Promise<unknown> = Promise.resolve();
+  const send = async (sql: string, params: readonly unknown[]) => {
+    if (undone !== null) throw undone;
+    try {
+      const [rows] = await connection.query(sql, params as unknown[]);
+      return rows;
+    } catch (error) {
+      if (UNDONE.has((error as { code?: string }).code ?? '')) {
+        undone = error as Error;
+      }
+      throw error;
+    }
+  };
+  const tx: TxQuery = {
+    query<Row>(sql: string, params: readonly unknown[] = []) {
+      const sent = line.then(() => send(sql, params));
+      line = sent.catch(() => undefined);
+      return sent as Promise<Row[]>;
+    },
+  };
+  try {
+    await connection.beginTransaction();
+    const result = await work(tx);
+    // Work that swallowed the error did not save anything either.
+    if (undone !== null) throw undone as Error;
+    await connection.commit();
+    connection.release();
+    return result;
+  } catch (error) {
+    // Release in both paths without `finally`: the connection goes back to the pool either way,
+    // once the statements still in line have ended inside the transaction.
+    await line;
+    await connection.rollback();
+    connection.release();
+    if (undone === null || left === 0) throw error;
+  }
+  // A short and uneven wait, so the two that collided do not meet again.
+  await pause(randomInt(10, 60));
+  return attempt(pool, work, left - 1);
 }
 
 /**
@@ -68,26 +133,7 @@ export function createDb(config: DbConfig): Db & Transactional {
     async ping() {
       await pool.query('SELECT 1');
     },
-    async transaction(work) {
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
-        const result = await work({
-          async query<Row>(sql: string, params: readonly unknown[] = []) {
-            const [rows] = await connection.query(sql, params as unknown[]);
-            return rows as Row[];
-          },
-        });
-        await connection.commit();
-        connection.release();
-        return result;
-      } catch (error) {
-        // Release in both paths without `finally`: the connection goes back to the pool either way.
-        await connection.rollback();
-        connection.release();
-        throw error;
-      }
-    },
+    transaction: (work) => attempt(pool, work, RETRIES),
     async close() {
       await pool.end();
     },

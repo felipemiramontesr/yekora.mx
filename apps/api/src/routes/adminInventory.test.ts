@@ -24,6 +24,10 @@ const OWNER = 'a0000000-0000-4000-8000-000000000001';
 const SELLER = 'a0000000-0000-4000-8000-000000000002';
 const BUYER = 'a0000000-0000-4000-8000-000000000003';
 
+/** The web warehouse and another store. */
+const WEB = 4;
+const NORTH = 7;
+
 /** Session cookies: `w` writes the inventory, `r` only reads it, `b` has neither. */
 const TOKENS = new Map([
   [tokenHash('w'.repeat(43)), OWNER],
@@ -40,6 +44,7 @@ const PERMISSIONS: Record<string, string[]> = {
 };
 
 const store = {
+  locations: [WEB],
   product: { stock: 10, reserved_stock: 4 },
   movements: [] as unknown[][],
   audit: [] as unknown[][],
@@ -47,6 +52,8 @@ const store = {
   stockRows: [] as Record<string, unknown>[],
   ledgerRows: [] as Record<string, unknown>[],
   lastList: [] as readonly unknown[],
+  /** Times the back-in-stock alerts were looked at. */
+  alertsRead: 0,
 };
 
 type Handler = (params: readonly unknown[]) => unknown;
@@ -65,7 +72,7 @@ const HANDLERS: [string, Handler][] = [
     'SELECT ur.role_id',
     (p) =>
       PERMISSIONS[p[0] as string].map((permission) => ({
-        role_id: 'owner',
+        role_id: p[0] === OWNER ? 'owner' : 'staff_catalog',
         permission_id: permission,
       })),
   ],
@@ -91,11 +98,30 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT stock, reserved_stock FROM products',
-    (p) => (p[0] === 1 ? [{ ...store.product }] : []),
+    'SELECT l.id, l.code',
+    (p) =>
+      store.locations.map((id) => ({
+        id,
+        is_active: 1,
+        is_web_fulfillment: id === WEB ? 1 : 0,
+        member: p[0] === OWNER || id === WEB ? 1 : 0,
+      })),
+  ],
+  ['SELECT id FROM store_locations', () => [{ id: WEB }]],
+  ['SELECT id FROM products', (p) => (p[0] === 1 ? [{ id: 1 }] : [])],
+  [
+    'SELECT stock, reserved_stock FROM location_stock',
+    () => [{ ...store.product }],
   ],
   [
-    'UPDATE products SET stock = ?',
+    'SELECT a.user_id',
+    () => {
+      store.alertsRead += 1;
+      return [];
+    },
+  ],
+  [
+    'UPDATE location_stock SET stock = ?',
     (p) => {
       store.product.stock = p[0] as number;
       return [];
@@ -167,6 +193,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  store.locations = [WEB];
+  store.alertsRead = 0;
   store.product = { stock: 10, reserved_stock: 4 };
   store.movements = [];
   store.audit = [];
@@ -295,7 +323,7 @@ describe('T1.2 balance of a manual movement (T2.3)', () => {
     });
     expect(store.product.stock).toBe(15);
     expect(store.movements).toEqual([
-      [1, 'STOCK_IN', 5, 10, 15, body.reason, OWNER],
+      [WEB, 1, 'STOCK_IN', 5, 10, 15, body.reason, OWNER],
     ]);
     expect(movementsAudited()).toHaveLength(1);
   });
@@ -359,6 +387,49 @@ describe('the ledger is append-only (T2.2)', () => {
   });
 });
 
+describe('the stores (FC 127 T1.3, T1.4)', () => {
+  it('records in the store named, and only the web warehouse answers the alerts', async () => {
+    store.locations = [WEB, NORTH];
+    store.product = { stock: 0, reserved_stock: 0 };
+    expect((await record({ locationId: NORTH })).statusCode).toBe(201);
+    expect(store.movements[0][0]).toBe(NORTH);
+    expect(store.alertsRead).toBe(0);
+    store.product = { stock: 0, reserved_stock: 0 };
+    expect((await record({ locationId: WEB })).statusCode).toBe(201);
+    expect(store.alertsRead).toBe(1);
+  });
+
+  it('asks which store when there are several, and never replaces a wrong one', async () => {
+    store.locations = [WEB, NORTH];
+    const unsaid = await record();
+    expect(unsaid.statusCode).toBe(400);
+    expect(unsaid.json()).toMatchObject({ detail: 'LOCATION_REQUIRED' });
+    store.locations = [WEB];
+    const wrong = await record({ locationId: 99 });
+    expect(wrong.statusCode).toBe(404);
+    expect(wrong.json()).toMatchObject({ detail: 'LOCATION_NOT_FOUND' });
+    expect(store.movements).toEqual([]);
+  });
+
+  it.each(['summary', 'movements'])(
+    'lists in %s the stores of the person, and refuses another',
+    async (list) => {
+      store.locations = [WEB, NORTH];
+      await get(`/v1/admin/inventory/${list}`, 'w');
+      expect(store.lastList[0]).toEqual([WEB, NORTH]);
+      await get(`/v1/admin/inventory/${list}`);
+      expect(store.lastList[0]).toEqual([WEB]);
+      const other = await get(
+        `/v1/admin/inventory/${list}?locationId=${NORTH}`
+      );
+      expect(other.statusCode).toBe(403);
+      expect(other.json()).toMatchObject({
+        detail: 'LOCATION_ACCESS_FORBIDDEN',
+      });
+    }
+  );
+});
+
 describe('the two lists by cursor (T2.6)', () => {
   const product = (id: number) => ({
     id,
@@ -368,6 +439,7 @@ describe('the two lists by cursor (T2.6)', () => {
     stock: 3,
     reserved_stock: 1,
     is_active: id === 1 ? 1 : 0,
+    location_id: WEB,
   });
 
   it('pages the stock by name and hands back where to go on', async () => {
@@ -385,23 +457,27 @@ describe('the two lists by cursor (T2.6)', () => {
           stock: 3,
           reservedStock: 1,
           isActive: true,
+          locationId: WEB,
         },
       ],
-      nextCursor: encodeCursor({ k: 'Mochila 1', i: 1 }),
+      nextCursor: encodeCursor({ k: 'Mochila 1', i: 1, l: WEB }),
       hasMore: true,
       limit: 1,
     });
     // The wildcards and the backslash the person typed are searched as text.
-    expect(store.lastList[0]).toBe('%100\\%\\_\\\\%');
-    expect(store.lastList[6]).toBe(1);
+    expect(store.lastList[0]).toEqual([WEB]);
+    expect(store.lastList[1]).toBe('%100\\%\\_\\\\%');
+    expect(store.lastList[7]).toBe(1);
     await get(
       `/v1/admin/inventory/summary?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(8)).toEqual([
+    expect(store.lastList.slice(9)).toEqual([
       'Mochila 1',
       'Mochila 1',
       'Mochila 1',
       1,
+      1,
+      WEB,
       51,
     ]);
   });
@@ -421,6 +497,7 @@ describe('the two lists by cursor (T2.6)', () => {
       reason: null,
       order_number: 'YEK-2026-AB12CD34',
       reference_return_id: returned,
+      location_id: WEB,
     });
     store.ledgerRows = [row(8, 5), row(7, null), row(6, null)];
     const res = await get(
@@ -428,7 +505,12 @@ describe('the two lists by cursor (T2.6)', () => {
     );
     expect(res.json()).toMatchObject({
       items: [
-        { id: 8, returnId: 5, orderNumber: 'YEK-2026-AB12CD34' },
+        {
+          id: 8,
+          returnId: 5,
+          orderNumber: 'YEK-2026-AB12CD34',
+          locationId: WEB,
+        },
         { id: 7, returnId: null, createdAt: '2026-11-30T10:00:00.000Z' },
       ],
       hasMore: true,
@@ -437,7 +519,7 @@ describe('the two lists by cursor (T2.6)', () => {
     await get(
       `/v1/admin/inventory/movements?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(13)).toEqual([
+    expect(store.lastList.slice(14)).toEqual([
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),

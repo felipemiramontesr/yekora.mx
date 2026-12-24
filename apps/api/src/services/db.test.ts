@@ -16,6 +16,7 @@ const createPool = vi.fn(() => pool);
 vi.mock('mysql2/promise', () => ({ default: { createPool } }));
 
 const { createDb } = await import('./db');
+type TxQuery = import('./db').TxQuery;
 
 const config = {
   host: '127.0.0.1',
@@ -95,5 +96,78 @@ describe('createDb', () => {
     expect(connection.rollback).toHaveBeenCalledOnce();
     expect(connection.commit).not.toHaveBeenCalled();
     expect(connection.release).toHaveBeenCalledOnce();
+  });
+
+  /** An error as mysql2 raises it. */
+  const failure = (code: string) => Object.assign(new Error(code), { code });
+
+  it.each(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD'])(
+    'runs the whole work again when MariaDB undid it with %s (FC 127 T2.6)',
+    async (code) => {
+      connection.query.mockRejectedValueOnce(failure(code));
+      const work = vi.fn(async (tx: TxQuery) => {
+        await tx.query('UPDATE t SET a = 1');
+        return 'saved';
+      });
+      await expect(createDb(config).transaction(work)).resolves.toBe('saved');
+      expect(work).toHaveBeenCalledTimes(2);
+      expect(connection.rollback).toHaveBeenCalledOnce();
+      expect(connection.commit).toHaveBeenCalledOnce();
+      expect(connection.release).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('gives up after three more runs, and never repeats another error', async () => {
+    const work = vi.fn((tx: TxQuery) => tx.query('UPDATE t SET a = 1'));
+    for (let run = 0; run < 4; run += 1) {
+      connection.query.mockRejectedValueOnce(failure('ER_LOCK_DEADLOCK'));
+    }
+    await expect(createDb(config).transaction(work)).rejects.toThrow(
+      'ER_LOCK_DEADLOCK'
+    );
+    expect(work).toHaveBeenCalledTimes(4);
+    connection.query.mockRejectedValueOnce(failure('ER_DUP_ENTRY'));
+    await expect(createDb(config).transaction(work)).rejects.toThrow(
+      'ER_DUP_ENTRY'
+    );
+    expect(work).toHaveBeenCalledTimes(5);
+    connection.query.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(createDb(config).transaction(work)).rejects.toThrow(
+      'connection lost'
+    );
+    expect(work).toHaveBeenCalledTimes(6);
+    expect(connection.commit).not.toHaveBeenCalled();
+  });
+
+  it('sends no statement in line once the transaction was undone, nor commits work that hid it', async () => {
+    connection.query.mockRejectedValueOnce(failure('ER_LOCK_DEADLOCK'));
+    const runs: unknown[] = [];
+    await createDb(config).transaction(async (tx) => {
+      const sent = await Promise.allSettled([
+        tx.query('UPDATE t SET a = 1'),
+        tx.query('UPDATE t SET a = 2'),
+      ]);
+      runs.push(sent.map((one) => one.status));
+    });
+    expect(runs).toEqual([
+      ['rejected', 'rejected'],
+      ['fulfilled', 'fulfilled'],
+    ]);
+    // One in the first run and two in the second: `a = 2` never went out on its own.
+    expect(connection.query).toHaveBeenCalledTimes(3);
+    expect(connection.commit).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the statements in line before it rolls back', async () => {
+    connection.query.mockRejectedValueOnce(failure('ER_DUP_ENTRY'));
+    await expect(
+      createDb(config).transaction((tx) =>
+        Promise.all([tx.query('INSERT 1'), tx.query('INSERT 2')])
+      )
+    ).rejects.toThrow('ER_DUP_ENTRY');
+    expect(connection.query).toHaveBeenCalledTimes(2);
+    expect(connection.query.mock.invocationCallOrder[1]).toBeLessThan(
+      connection.rollback.mock.invocationCallOrder[0]
+    );
   });
 });

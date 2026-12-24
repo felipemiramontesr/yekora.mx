@@ -40,9 +40,16 @@ describe('e2eStackSeed (FC 026 T1.3)', () => {
       'Producto ficticio de la suite E2E. Nunca se publica.',
       'Fictitious product of the E2E suite. Never published.',
       185000,
-      2,
       'senderismo',
     ]);
+    // FC 127: the units go to the web warehouse, whatever its id.
+    const stock = statements.filter(({ sql }) =>
+      sql.startsWith('INSERT INTO location_stock')
+    );
+    expect(stock.map((s) => s.params)).toEqual(
+      Object.entries(E2E_STOCK).map(([sku, units]) => [units, sku])
+    );
+    expect(stock[0].sql).toContain('l.is_web_fulfillment = 1');
   });
 
   it('opens the ledger of each product with its stock, once and in UTC (FC 084 T2.9)', () => {
@@ -53,14 +60,18 @@ describe('e2eStackSeed (FC 026 T1.3)', () => {
       Object.keys(E2E_STOCK).map((sku) => [sku])
     );
     for (const { sql } of ledger) {
-      expect(sql).toContain("'INITIAL_STOCK', p.stock, 0, p.stock");
+      expect(sql).toContain("'INITIAL_STOCK', ls.stock, 0, ls.stock");
       expect(sql).toContain('UTC_TIMESTAMP()');
       expect(sql).toContain('NOT EXISTS');
     }
     // Each ledger row comes after the product it opens.
     const kinds = statements.slice(5).map(({ sql }) => sql.split(' ')[2]);
     expect(kinds).toEqual(
-      Object.keys(E2E_STOCK).flatMap(() => ['products', 'inventory_movements'])
+      Object.keys(E2E_STOCK).flatMap(() => [
+        'products',
+        'location_stock',
+        'inventory_movements',
+      ])
     );
   });
 

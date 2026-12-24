@@ -3,13 +3,18 @@
  * one set of Zod schemas for both ends): what `/v1/admin/inventory/*` accepts and answers. It
  * depends on Zod only, so the site bundle can import it.
  *
- * Stock is whole units of one product. The ledger is append-only: a mistake is corrected by a new
+ * Stock is whole units of one product in one store (FC 127). The ledger is append-only: a mistake is corrected by a new
  * adjustment, never by editing a movement.
  *
  * @module
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage, searchFields } from './cursorPage';
+import {
+  locationField,
+  locationQueryField,
+  locationRowField,
+} from './locationTypes';
 
 /** The movements a person may record by hand. */
 export const MANUAL_MOVEMENT_TYPES = [
@@ -34,7 +39,7 @@ export const MOVEMENT_TYPES = [
 /** One kind of movement. */
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
-/** The most units one product may hold (T1.2 U). */
+/** The most units of one product a store may hold (T1.2 U). */
 export const MAX_STOCK = 1_000_000;
 
 /** Below this many available units a product is low on stock. */
@@ -86,6 +91,7 @@ export const movementRequestSchema = z
     movementType: z.enum(MANUAL_MOVEMENT_TYPES),
     quantityDelta: z.number().int().min(-MAX_STOCK).max(MAX_STOCK),
     reason: z.string(),
+    ...locationField,
   })
   .refine((body) => signFits(body.movementType, body.quantityDelta));
 
@@ -114,6 +120,7 @@ const stockRowSchema = z.object({
   stock: z.number().int().nonnegative(),
   reservedStock: z.number().int().nonnegative(),
   isActive: z.boolean(),
+  ...locationRowField,
 });
 
 /** One line of the stock list. */
@@ -134,6 +141,7 @@ const movementRowSchema = z.object({
   reason: z.string().nullable(),
   orderNumber: z.string().nullable(),
   returnId: z.number().int().positive().nullable(),
+  ...locationRowField,
 });
 
 /** One line of the ledger. */
@@ -153,6 +161,7 @@ export const stockQuerySchema = z.strictObject({
   ...paging,
   ...searchFields,
   lowStockOnly: z.enum(['true', 'false']).optional(),
+  ...locationQueryField,
 });
 
 /** Query of `GET /v1/admin/inventory/movements`. */
@@ -162,4 +171,5 @@ export const movementQuerySchema = z.strictObject({
   sku: z.string().max(64).optional(),
   movementType: z.enum(MOVEMENT_TYPES).optional(),
   ...searchFields,
+  ...locationQueryField,
 });

@@ -125,6 +125,9 @@ const galleryOf = (picked: (m: (typeof model.media)[number]) => boolean) =>
     });
 
 type Handler = (p: readonly unknown[]) => unknown[];
+/** The web warehouse, which receives the units a product is born with (FC 127 P3). */
+const WEB = 4;
+
 const HANDLERS: [string, Handler][] = [
   [
     'SELECT s.id, s.user_id',
@@ -218,13 +221,22 @@ const HANDLERS: [string, Handler][] = [
         slug: p[1] as string,
         category_id: p[2] as number,
         brand_id: p[3] as number | null,
-        fields: [p[4], p[5], p[6], p[7], p[8], p[10], p[11], p[12], p[13]],
-        stock: p[9] as number,
+        fields: [p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12]],
+        stock: 0,
         reserved_stock: 0,
-        shipping_class_id: p[14] as number,
-        allows_return: p[15] as number,
+        shipping_class_id: p[13] as number,
+        allows_return: p[14] as number,
         is_active: 1,
       });
+      return [];
+    },
+  ],
+  ['SELECT id FROM store_locations WHERE is_web', () => [{ id: WEB }]],
+  [
+    'INSERT INTO location_stock',
+    ([location, id, stock]) => {
+      const row = model.products.find((one) => one.id === id);
+      if (row && location === WEB) row.stock = stock as number;
       return [];
     },
   ],
@@ -667,7 +679,13 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     await create();
     await create({ sku: 'PACK-0', slug: 'mochila-0', stock: 0 });
     expect(model.movements).toEqual([
-      [1, model.products[0].stock, model.products[0].stock, expect.any(String)],
+      [
+        WEB,
+        1,
+        model.products[0].stock,
+        model.products[0].stock,
+        expect.any(String),
+      ],
     ]);
   });
 

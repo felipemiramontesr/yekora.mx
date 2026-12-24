@@ -28,7 +28,8 @@ describe('applyRefund', () => {
     const tx: TxQuery = {
       async query<R>(text: string, params: readonly unknown[] = []) {
         sql.push({ text, params });
-        return [] as R[];
+        const lines = [{ location_id: 4, product_id: 3 }];
+        return (text.startsWith('SELECT DISTINCT') ? lines : []) as R[];
       },
     };
     return { tx, sql };
@@ -41,30 +42,36 @@ describe('applyRefund', () => {
       sql.map(({ text }) => text.split(' ').slice(0, 2).join(' '))
     ).toEqual([
       'UPDATE orders',
-      'SELECT p.id',
-      'UPDATE products',
+      'SELECT DISTINCT',
+      'SELECT id',
+      'SELECT product_id',
+      'UPDATE location_stock',
       'INSERT INTO',
-      'SELECT product_id,',
+      'SELECT i.product_id,',
       'INSERT INTO',
       'INSERT INTO',
     ]);
     expect(sql[0].params).toEqual([5, 7]);
-    // FC 084 T2.1: the products are locked first, and the movements read what the update left.
-    expect(sql[1].text).toContain('ORDER BY p.id FOR UPDATE');
-    expect(sql[2].text).toContain('p.stock = p.stock + i.quantity');
-    expect(sql[3].text).toContain("'ORDER_REFUND_RESTOCK'");
-    expect(sql[3].params).toEqual([7]);
-    expect(sql[4].params).toEqual([7]);
-    expect(sql[6].params[0]).toBeNull();
-    expect(sql[6].params[1]).toBe('ORDER_REFUNDED');
-    expect(sql[6].params[3]).toBe('YEK-2026-AB12CD34');
-    expect(sql[6].params[5]).toContain('"restocked":true');
+    // FC 084 T2.1: the stock is locked first, and the movements read what the update left. All of
+    // it in the store of the order (FC 127).
+    expect(sql[3].text).toContain(
+      'ORDER BY location_id, product_id FOR UPDATE'
+    );
+    expect(sql[4].text).toContain('o.location_id = ls.location_id');
+    expect(sql[4].text).toContain('ls.stock = ls.stock + i.quantity');
+    expect(sql[5].text).toContain("'ORDER_REFUND_RESTOCK'");
+    expect(sql[5].params).toEqual([7]);
+    expect(sql[6].params).toEqual([[7]]);
+    expect(sql[8].params[0]).toBeNull();
+    expect(sql[8].params[1]).toBe('ORDER_REFUNDED');
+    expect(sql[8].params[3]).toBe('YEK-2026-AB12CD34');
+    expect(sql[8].params[5]).toContain('"restocked":true');
   });
 
   it('with the units gone: no stock statement at all', async () => {
     const { tx, sql } = recording();
     await applyRefund(tx, 7, 'YEK-2026-AB12CD34', 'ORDER_REFUNDED_NO_RESTOCK');
-    expect(sql.some(({ text }) => text.includes('UPDATE products'))).toBe(
+    expect(sql.some(({ text }) => text.includes('UPDATE location_stock'))).toBe(
       false
     );
     expect(sql.at(-1)?.params[5]).toContain('"restocked":false');

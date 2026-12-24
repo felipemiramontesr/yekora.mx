@@ -25,3 +25,28 @@ export function decideLocationAccess(gate: {
     ? 'LOCATION_ACCESS_ALLOWED'
     : 'LOCATION_ACCESS_FORBIDDEN';
 }
+
+/**
+ * LocationResolutionAllowed(P, V, S) = (P ∧ V) ∨ (¬P ∧ S) (T1.4). A store that was named and is
+ * not valid is refused: it is never replaced by the only one the person has.
+ *
+ * @param gate - P (as `present`): the request names a store; V (as `valid`): that store passes
+ *   {@link decideLocationAccess}; S (as `single`): the person reaches exactly one active store.
+ * @returns The effect of the row.
+ */
+export function resolveLocation(gate: {
+  present: boolean;
+  valid: boolean;
+  single: boolean;
+}):
+  | 'LOCATION_RESOLVED_EXPLICIT'
+  | 'LOCATION_RESOLVED_SINGLE'
+  | 'LOCATION_INVALID_OR_FORBIDDEN'
+  | 'LOCATION_REQUIRED' {
+  if (gate.present) {
+    return gate.valid
+      ? 'LOCATION_RESOLVED_EXPLICIT'
+      : 'LOCATION_INVALID_OR_FORBIDDEN';
+  }
+  return gate.single ? 'LOCATION_RESOLVED_SINGLE' : 'LOCATION_REQUIRED';
+}

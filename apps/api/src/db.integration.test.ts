@@ -11,7 +11,7 @@ import {
   listStock,
   recordManualMovement,
 } from './services/inventoryLedger';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -27,6 +27,7 @@ import type { PaymentsConfig } from './config';
 import { PERMISSIONS } from './lib/permissions';
 import { createRole, listRoles, patchRole } from './services/adminRoles';
 import {
+  webWarehouseId,
   createLocation,
   listLocations,
   namesUnknownLocation,
@@ -261,6 +262,8 @@ const db = createDb({
 });
 
 const NOW = new Date('2026-11-02T18:00:00Z');
+/** The web warehouse, read once: no store is known by its number (FC 127). */
+let WEB = 0;
 const MINUTE = 60_000;
 
 const payments: PaymentsConfig = {
@@ -334,10 +337,11 @@ const body = (sku: string, quantity: number, total: number) => ({
 const PRICE = 185_000;
 const TOTAL_ONE = PRICE + 15_000;
 
-async function stockOf(sku: string) {
+/** The units of a product in a store, the web warehouse unless told otherwise. */
+async function stockOf(sku: string, locationId = WEB) {
   const [row] = await db.query<{ stock: number; reserved_stock: number }>(
-    'SELECT stock, reserved_stock FROM products WHERE sku = ?',
-    [sku]
+    'SELECT ls.stock, ls.reserved_stock FROM location_stock ls JOIN products p ON p.id = ls.product_id WHERE p.sku = ? AND ls.location_id = ?',
+    [sku, locationId]
   );
   return { stock: Number(row.stock), reserved: Number(row.reserved_stock) };
 }
@@ -370,9 +374,19 @@ async function checkout(sku: string, over: Parameters<typeof deps>[0] = {}) {
 
 async function addProduct(sku: string, slug: string, stock: number) {
   await db.query(
-    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT ?, ?, c.id, 'Mochila de prueba', 'Test backpack', 'Producto de la suite de SQL real.', 'Real-SQL suite product.', ?, ?, 1200, 500, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = 'senderismo'",
-    [sku, slug, PRICE, stock]
+    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT ?, ?, c.id, 'Mochila de prueba', 'Test backpack', 'Producto de la suite de SQL real.', 'Real-SQL suite product.', ?, 1200, 500, 300, 200, k.id FROM categories c JOIN shipping_classes k ON k.slug = 'estandar' WHERE c.slug = 'senderismo'",
+    [sku, slug, PRICE]
   );
+  await db.query(
+    'INSERT INTO location_stock (location_id, product_id, stock) SELECT ?, id, ? FROM products WHERE sku = ?',
+    [WEB, stock, sku]
+  );
+}
+
+/** Deletes a product of the suite, with the stock that holds it. */
+async function dropProduct(id: number) {
+  await db.query('DELETE FROM location_stock WHERE product_id = ?', [id]);
+  await db.query('DELETE FROM products WHERE id = ?', [id]);
 }
 
 /**
@@ -409,6 +423,7 @@ async function anyUserId(): Promise<string> {
 }
 
 beforeAll(async () => {
+  WEB = await webWarehouseId(db);
   await db.query(
     // Migration 014 seeds the row (ZONE_RATE); this suite prices with the flat national rate below.
     'INSERT INTO shipping_configs (id, active_strategy_id, is_free_shipping_active) VALUES (1, 1, 0) ON DUPLICATE KEY UPDATE active_strategy_id = 1, is_free_shipping_active = 0'
@@ -513,7 +528,7 @@ describe('checkout (checkout.ts, cartQuote.ts, shippingRates.ts)', () => {
     const raced: ShippingRateProvider = {
       async quote(request) {
         await db.query(
-          'UPDATE products SET reserved_stock = reserved_stock + 1 WHERE sku = ?',
+          'UPDATE location_stock ls JOIN products p ON p.id = ls.product_id SET ls.reserved_stock = ls.reserved_stock + 1 WHERE p.sku = ?',
           ['ITEST-LAST']
         );
         return shipping.quote(request);
@@ -531,9 +546,10 @@ describe('checkout (checkout.ts, cartQuote.ts, shippingRates.ts)', () => {
     });
     // The other buyer's unit stays reserved and nothing of the refused order was kept.
     expect(await stockOf('ITEST-LAST')).toEqual({ stock: 1, reserved: 1 });
-    await db.query('UPDATE products SET reserved_stock = 0 WHERE sku = ?', [
-      'ITEST-LAST',
-    ]);
+    await db.query(
+      'UPDATE location_stock ls JOIN products p ON p.id = ls.product_id SET ls.reserved_stock = 0 WHERE p.sku = ?',
+      ['ITEST-LAST']
+    );
   });
 
   it('cancels the order and gives the stock back when the processor fails', async () => {
@@ -697,9 +713,9 @@ describe('constraints MariaDB enforces (CHECK and FOREIGN KEY)', () => {
   // (CHECK failed) with the name MySQL gives that number, which is another error.
   it.each([
     [
-      'more units reserved than in stock (ck_products_reserved)',
-      "UPDATE products SET reserved_stock = stock + 1 WHERE sku = 'ITEST-PACK'",
-      'ck_products_reserved',
+      'more units reserved than in stock (ck_location_stock_reserved)',
+      "UPDATE location_stock ls JOIN products p ON p.id = ls.product_id SET ls.reserved_stock = ls.stock + 1 WHERE p.sku = 'ITEST-PACK'",
+      'ck_location_stock_reserved',
     ],
     [
       'an order total that is not items plus shipping (ck_orders_total)',
@@ -996,12 +1012,12 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
   it('lists every order for the panel, or those of one status', async () => {
     const all = await listOrders(
       db,
-      { status: null, includeBlocked: false },
+      { locationIds: [WEB], status: null, includeBlocked: false },
       { limit: 50, cursor: null }
     );
     const onlyPaid = await listOrders(
       db,
-      { status: 'PAID', includeBlocked: false },
+      { locationIds: [WEB], status: 'PAID', includeBlocked: false },
       { limit: 50, cursor: null }
     );
     expect(all.hasMore).toBe(false);
@@ -1017,7 +1033,7 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     >((cursor) =>
       listOrders(
         db,
-        { status: null, includeBlocked: false },
+        { locationIds: [WEB], status: null, includeBlocked: false },
         { limit: 1, cursor }
       )
     );
@@ -1065,7 +1081,7 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     const panel = async (q: string) =>
       listOrders(
         db,
-        { status: null, includeBlocked: false },
+        { locationIds: [WEB], status: null, includeBlocked: false },
         { limit: 50, cursor: null },
         orderSearchOf(q, undefined, payments.checkout)
       );
@@ -3280,13 +3296,13 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     const { buyer, order, undo } = await deliveredOrder();
     await expect(
       db.query(
-        "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDING', 'DEFECT', 100, 1, ?, ?, NOW(), NOW())",
+        "INSERT INTO order_returns (location_id, order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REFUNDING', 'DEFECT', 100, 1, ?, ?, NOW(), NOW())",
         [order.id, buyer, buyer]
       )
     ).rejects.toThrow('ck_order_returns_dual');
     await expect(
       db.query(
-        "INSERT INTO order_returns (order_id, status, reason) VALUES (?, 'PREPARED', 'DEFECT')",
+        "INSERT INTO order_returns (location_id, order_id, status, reason) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'PREPARED', 'DEFECT')",
         [order.id]
       )
     ).rejects.toThrow('ck_order_returns_prepared');
@@ -3301,7 +3317,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       Number(
         (
           await db.query<{ stock: number }>(
-            'SELECT p.stock FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ? ORDER BY i.id LIMIT 1',
+            'SELECT ls.stock FROM location_stock ls JOIN orders o ON o.location_id = ls.location_id JOIN order_items i ON i.order_id = o.id AND i.product_id = ls.product_id WHERE o.id = ? ORDER BY i.id LIMIT 1',
             [order.id]
           )
         )[0].stock
@@ -3328,6 +3344,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       items: [{ sku: item.sku }],
     });
     const board = await listReturns(db, {
+      locationIds: [WEB],
       status: 'REQUESTED',
       includeBlocked: false,
       channel: null,
@@ -3340,6 +3357,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
       { t: string; i: number }
     >((cursor) =>
       listReturns(db, {
+        locationIds: [WEB],
         status: 'REQUESTED',
         includeBlocked: false,
         channel: null,
@@ -3372,6 +3390,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
         await listReturns(
           db,
           {
+            locationIds: [WEB],
             status: null,
             includeBlocked: false,
             channel,
@@ -3463,7 +3482,7 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     );
     expect(Number(afterAgain)).toBe(1);
     await db.query(
-      'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity WHERE i.order_id = ?',
+      'UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id SET ls.stock = ls.stock - i.quantity WHERE i.order_id = ?',
       [order.id]
     );
     await db.query('UPDATE orders SET status_id = 9 WHERE id = ?', [order.id]);
@@ -3978,29 +3997,36 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
       'SELECT id FROM users ORDER BY created_at LIMIT 2'
     );
     const [cashier, confirmer] = [users[0].id, users[1].id];
-    const actor = { userId: cashier, supervisor: true, ip: null };
+    const actor = {
+      userId: cashier,
+      roles: ['owner'],
+      supervisor: true,
+      ip: null,
+    };
     const [product] = await db.query<{
       id: number;
       sku: string;
       stock: number;
       reserved_stock: number;
     }>(
-      'SELECT id, sku, stock, reserved_stock FROM products WHERE is_active = 1 AND stock - reserved_stock >= 1 ORDER BY id LIMIT 1'
+      'SELECT p.id, p.sku, ls.stock, ls.reserved_stock FROM products p JOIN location_stock ls ON ls.product_id = p.id WHERE p.is_active = 1 AND ls.stock - ls.reserved_stock >= 1 ORDER BY p.id LIMIT 1'
     );
     const stockOf = async () =>
       (
         await db.query<{ stock: number; reserved_stock: number }>(
-          'SELECT stock, reserved_stock FROM products WHERE id = ?',
+          'SELECT stock, reserved_stock FROM location_stock WHERE product_id = ?',
           [product.id]
         )
       )[0];
 
-    const shift = await db.transaction((tx) => openShift(tx, 100000, actor));
-    if (typeof shift === 'string') throw new Error(shift);
-    await expect(db.transaction((tx) => openShift(tx, 1, actor))).resolves.toBe(
-      'POS_SHIFT_ALREADY_OPEN'
+    const shift = await db.transaction((tx) =>
+      openShift(tx, WEB, 100000, actor)
     );
-    const listed = await posProducts(db, product.sku);
+    if (typeof shift === 'string') throw new Error(shift);
+    await expect(
+      db.transaction((tx) => openShift(tx, WEB, 1, actor))
+    ).resolves.toBe('POS_SHIFT_ALREADY_OPEN');
+    const listed = await posProducts(db, WEB, product.sku);
     expect(listed.items.map((item) => item.sku)).toContain(product.sku);
 
     const sale = await db.transaction((tx) =>
@@ -4010,7 +4036,13 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
           items: [{ sku: product.sku, quantity: 1 }],
           payment: { method: 'POS_CASH', tenderedMxnCents: 100_000_000 },
         },
-        { actor, secrets, mode: 'sandbox', now: new Date() }
+        {
+          locationId: WEB,
+          actor,
+          secrets,
+          mode: 'sandbox',
+          now: new Date(),
+        }
       )
     );
     if (typeof sale === 'string') throw new Error(sale);
@@ -4158,7 +4190,7 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
             reason: 'DEFECT',
           },
           now: new Date(),
-          counter: true,
+          counterLocationId: WEB,
         },
         { userId: cashier, ip: null }
       )
@@ -4227,13 +4259,18 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
       'SELECT id FROM users ORDER BY created_at LIMIT 2'
     );
     const [cashier, confirmer] = [users[0].id, users[1].id];
-    const actor = { userId: cashier, supervisor: true, ip: null };
+    const actor = {
+      userId: cashier,
+      roles: ['owner'],
+      supervisor: true,
+      ip: null,
+    };
     const [product] = await db.query<{ sku: string }>(
-      'SELECT sku FROM products WHERE is_active = 1 AND stock - reserved_stock >= 2 ORDER BY id LIMIT 1'
+      'SELECT p.sku FROM products p JOIN location_stock ls ON ls.product_id = p.id WHERE p.is_active = 1 AND ls.stock - ls.reserved_stock >= 2 ORDER BY p.id LIMIT 1'
     );
-    const [listed] = (await posProducts(db, product.sku)).items;
+    const [listed] = (await posProducts(db, WEB, product.sku)).items;
     const shift = await db.transaction((tx) =>
-      openShift(tx, 50_000_000, actor)
+      openShift(tx, WEB, 50_000_000, actor)
     );
     if (typeof shift === 'string') throw new Error(shift);
     const sale = await db.transaction((tx) =>
@@ -4250,7 +4287,13 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
             confirmedAmountMxnCents: listed.priceMxnCents * 2,
           },
         },
-        { actor, secrets, mode: 'sandbox', now: new Date() }
+        {
+          locationId: WEB,
+          actor,
+          secrets,
+          mode: 'sandbox',
+          now: new Date(),
+        }
       )
     );
     if (typeof sale === 'string') throw new Error(sale);
@@ -4269,7 +4312,7 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
             userId: cashier,
             request: { items: [{ sku: product.sku, quantity }], reason },
             now: new Date(),
-            counter: true,
+            counterLocationId: WEB,
           },
           { userId: cashier, ip: null }
         )
@@ -4357,7 +4400,7 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     }
     await expect(
       db.query(
-        "INSERT INTO order_returns (order_id, reason, refund_method, cancelled_card_exception, terminal_rejection_ref, exception_reason, signed_receipt_folio) SELECT order_id, reason, 'CASH', 1, 'RECHAZO-52', 'Otra tarjeta cancelada', signed_receipt_folio FROM order_returns WHERE id = ?",
+        "INSERT INTO order_returns (location_id, order_id, reason, refund_method, cancelled_card_exception, terminal_rejection_ref, exception_reason, signed_receipt_folio) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), order_id, reason, 'CASH', 1, 'RECHAZO-52', 'Otra tarjeta cancelada', signed_receipt_folio FROM order_returns WHERE id = ?",
         [asked.id]
       )
     ).rejects.toThrow('uq_order_returns_signed_folio');
@@ -4578,6 +4621,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
       db.transaction((tx) =>
         recordManualMovement(
           tx,
+          WEB,
           {
             productId: id,
             movementType,
@@ -4598,20 +4642,23 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     await expect(move('SHRINKAGE', -8)).resolves.toBe(
       'INV_STOCK_NEGATIVE_REJECT'
     );
-    await db.query('UPDATE products SET reserved_stock = 5 WHERE id = ?', [id]);
+    await db.query(
+      'UPDATE location_stock SET reserved_stock = 5 WHERE product_id = ?',
+      [id]
+    );
     await expect(move('SHRINKAGE', -3)).resolves.toBe(
       'INV_STOCK_BELOW_RESERVED'
     );
     await expect(sumOf(id)).resolves.toBe(7);
     await expect(
       db.query(
-        "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES (?, 'STOCK_IN', 1, 7, 9)",
+        "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'STOCK_IN', 1, 7, 9)",
         [id]
       )
     ).rejects.toThrow('ck_inventory_movements_balance');
     await expect(
       db.query(
-        "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES (?, 'STOCK_IN', -1, 7, 6)",
+        "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'STOCK_IN', -1, 7, 6)",
         [id]
       )
     ).rejects.toThrow('ck_inventory_movements_delta_sign');
@@ -4620,6 +4667,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     ).resolves.toBe(true);
 
     const first = await listMovements(db, {
+      locationIds: [WEB],
       productId: id,
       limit: 1,
       cursor: null,
@@ -4627,6 +4675,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     expect(first.items.map((row) => row.quantityDelta)).toEqual([-3]);
     expect(first.hasMore).toBe(true);
     const next = await listMovements(db, {
+      locationIds: [WEB],
       productId: id,
       limit: 1,
       cursor: JSON.parse(
@@ -4637,6 +4686,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     expect(next.hasMore).toBe(false);
 
     const stock = await listStock(db, {
+      locationIds: [WEB],
       q: 'ITEST-KARDEX',
       lowStockOnly: true,
       limit: 50,
@@ -4646,6 +4696,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     // FC 105 T1.1 on real SQL: `_` and `%` are letters, never wildcards (ESCAPE '\\').
     for (const q of ['ITEST_KARDEX', 'ITEST%KARDEX']) {
       const literal = await listStock(db, {
+        locationIds: [WEB],
         q,
         lowStockOnly: false,
         limit: 50,
@@ -4654,6 +4705,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
       expect(literal.items).toEqual([]);
     }
     const blank = await listStock(db, {
+      locationIds: [WEB],
       q: '   ',
       lowStockOnly: true,
       limit: 50,
@@ -4665,6 +4717,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     const stateOf = async (q: string) =>
       (
         await listStock(db, {
+          locationIds: [WEB],
           q,
           lang: 'es-MX',
           lowStockOnly: false,
@@ -4677,6 +4730,7 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     const ledgerOf = async (q: string, lang?: 'es-MX' | 'en') =>
       (
         await listMovements(db, {
+          locationIds: [WEB],
           productId: id,
           q,
           lang,
@@ -4688,27 +4742,6 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     expect(await ledgerOf('shrinkage', 'en')).toEqual([-3]);
     expect(await ledgerOf('itest-kardex')).toEqual([-3, 10]);
     expect(await ledgerOf('zzz-nada')).toEqual([]);
-  });
-
-  it('squares a stock that moved without a row, once (migration 024, T2.9)', async () => {
-    const id = await idOf();
-    await db.query('UPDATE products SET stock = 12 WHERE id = ?', [id]);
-    const name = readdirSync('migrations').find((file) =>
-      file.startsWith('024_V')
-    ) as string;
-    const reconcile = readFileSync(`migrations/${name}`, 'utf8');
-    const rows = async () =>
-      (
-        await db.query(
-          'SELECT id FROM inventory_movements WHERE product_id = ?',
-          [id]
-        )
-      ).length;
-    await db.query(reconcile);
-    await expect(sumOf(id)).resolves.toBe(12);
-    const written = await rows();
-    await db.query(reconcile);
-    await expect(rows()).resolves.toBe(written);
   });
 });
 
@@ -4983,7 +5016,7 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
     ]);
     const askReturn = async (row: (typeof sold)[number]) => {
       const made = await db.query(
-        "INSERT INTO order_returns (order_id, status, reason, requested_by) VALUES (?, 'REQUESTED', 'CHANGED_MIND', ?)",
+        "INSERT INTO order_returns (location_id, order_id, status, reason, requested_by) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REQUESTED', 'CHANGED_MIND', ?)",
         [row.order_id, actor]
       );
       const returnId = (made as unknown as { insertId: number }).insertId;
@@ -4995,6 +5028,7 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
     };
     const ids = await Promise.all(sold.map(askReturn));
     const board = await listReturns(db, {
+      locationIds: [WEB],
       status: 'REQUESTED',
       includeBlocked: false,
       channel: null,
@@ -5183,7 +5217,7 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     );
     await expect(
       db.query(
-        "INSERT INTO order_returns (order_id, reason) VALUES (?, 'LATE_PAYMEN')",
+        "INSERT INTO order_returns (location_id, order_id, reason) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'LATE_PAYMEN')",
         [id]
       )
     ).rejects.toThrow(/ck_order_returns_reason/);
@@ -5313,9 +5347,11 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     const { stock } = await stockOf('ITEST-EXIT');
     const [{ reserved_stock: reserved }] = await db.query<{
       reserved_stock: number;
-    }>("SELECT reserved_stock FROM products WHERE sku = 'ITEST-EXIT'");
+    }>(
+      "SELECT ls.reserved_stock FROM location_stock ls JOIN products p ON p.id = ls.product_id WHERE p.sku = 'ITEST-EXIT'"
+    );
     await db.query(
-      "UPDATE products SET stock = reserved_stock WHERE sku = 'ITEST-EXIT'"
+      "UPDATE location_stock ls JOIN products p ON p.id = ls.product_id SET ls.stock = ls.reserved_stock WHERE p.sku = 'ITEST-EXIT'"
     );
     await expect(
       db.transaction((tx) =>
@@ -5331,9 +5367,10 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     expect((await orderOf(late)).status).toBe(6);
     expect(await ledgerOf(id)).toEqual([]);
     expect((await stockOf('ITEST-EXIT')).stock).toBe(Number(reserved));
-    await db.query("UPDATE products SET stock = ? WHERE sku = 'ITEST-EXIT'", [
-      stock,
-    ]);
+    await db.query(
+      "UPDATE location_stock ls JOIN products p ON p.id = ls.product_id SET ls.stock = ? WHERE p.sku = 'ITEST-EXIT'",
+      [stock]
+    );
   });
 
   it('T2.3: prepare_refund blocks the approval, and only a second operator refunds it: REFUNDED, stock untouched', async () => {
@@ -5355,6 +5392,7 @@ describe('the buyer cancels and an operator settles a review on real SQL (migrat
     });
     const returnId = (prepared as { returnId: number }).returnId;
     const board = await listReturns(db, {
+      locationIds: [WEB],
       status: 'PREPARED',
       includeBlocked: false,
       channel: null,
@@ -5430,7 +5468,7 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
     sequence += 1;
     const paid = [2, 7].includes(status);
     const inserted = await db.query(
-      "INSERT INTO orders (order_number, user_id, status_id, is_test, paid_at, payment_resource_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), ?, 0, ?, 0, 0, 0, ?, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(?, 256)), UNHEX(SHA2(?, 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      "INSERT INTO orders (location_id, order_number, user_id, status_id, is_test, paid_at, payment_resource_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), ?, 0, ?, 0, 0, 0, ?, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(?, 256)), UNHEX(SHA2(?, 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
       [
         `YEK-2026-CRM${String(sequence).padStart(5, '0')}`,
         BUYER,
@@ -5477,7 +5515,7 @@ describe('the CRM on real SQL (migration 027, crm.ts, FC 087 F1)', () => {
     await orderOf(1, 900_000);
     await orderOf(2, 900_000, 1);
     await db.query(
-      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 200000, 1, ?, ?, NOW(), NOW())",
+      "INSERT INTO order_returns (location_id, order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REFUNDED', 'DEFECT', 200000, 1, ?, ?, NOW(), NOW())",
       [kept, CLERK, checker]
     );
     const page = await listCustomers(db, {
@@ -6136,6 +6174,7 @@ describe('the wishlist and the stock alerts on real SQL (migration 029, engageme
       db.transaction((tx) =>
         recordManualMovement(
           tx,
+          WEB,
           {
             productId: tentId,
             movementType: quantityDelta > 0 ? 'STOCK_IN' : 'SHRINKAGE',
@@ -6163,7 +6202,9 @@ describe('the wishlist and the stock alerts on real SQL (migration 029, engageme
 
   it('removes one alert or all of them, and the copy and the cancellation carry them', async () => {
     // The tent ran out again, so an alert can be asked once more.
-    await db.query('UPDATE products SET stock = 0 WHERE id = ?', [tentId]);
+    await db.query('UPDATE location_stock SET stock = 0 WHERE product_id = ?', [
+      tentId,
+    ]);
     await db.transaction((tx) => addStockAlert(tx, BETO, 'itest-093-tent'));
     const copy = await exportAccount(db, Buffer.alloc(32, 7), BETO, new Date());
     expect(copy.stockAlerts.map((item) => item.slug)).toEqual([
@@ -6214,7 +6255,7 @@ describe('the verified-purchase reviews on real SQL (migration 030, FC 094 F0)',
       "SELECT id FROM products WHERE slug = 'itest-094-tent'"
     );
     const order = await db.query(
-      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT 'YEK-2026-REV00001', ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev-mail', 256)), UNHEX(SHA2('rev-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      "INSERT INTO orders (location_id, order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), 'YEK-2026-REV00001', ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev-mail', 256)), UNHEX(SHA2('rev-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
       [ANA]
     );
     const orderId = (order as unknown as { insertId: number }).insertId;
@@ -6284,7 +6325,7 @@ describe('the reviews services on real SQL (FC 094 F1)', () => {
       "SELECT id FROM products WHERE slug = 'itest-094b-tent'"
     );
     const order = await db.query(
-      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT 'YEK-2026-REV00002', ?, (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev2-mail', 256)), UNHEX(SHA2('rev2-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'rev94-pay', 'dhl', 'TRK94', UTC_TIMESTAMP(), UTC_TIMESTAMP()",
+      "INSERT INTO orders (location_id, order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), 'YEK-2026-REV00002', ?, (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('rev2-mail', 256)), UNHEX(SHA2('rev2-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'rev94-pay', 'dhl', 'TRK94', UTC_TIMESTAMP(), UTC_TIMESTAMP()",
       [BEA]
     );
     const line = await db.query(
@@ -6433,16 +6474,16 @@ describe('migration 031 on real SQL: blocking and legal hold of orders (FC 095 F
         [id, mail]
       );
     const order = await db.query(
-      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT 'YEK-2026-RET95001', (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('ret95-mail', 256)), UNHEX(SHA2('ret95-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'ret95-pay', 'dhl', 'TRK95', UTC_TIMESTAMP(), UTC_TIMESTAMP()"
+      "INSERT INTO orders (location_id, order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), 'YEK-2026-RET95001', (SELECT id FROM order_statuses WHERE code = 'DELIVERED'), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('ret95-mail', 256)), UNHEX(SHA2('ret95-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), UTC_TIMESTAMP(), 'ret95-pay', 'dhl', 'TRK95', UTC_TIMESTAMP(), UTC_TIMESTAMP()"
     );
     const orderId = (order as unknown as { insertId: number }).insertId;
     const returned = await db.query(
-      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
+      "INSERT INTO order_returns (location_id, order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
       [orderId, CLERK, CHECKER]
     );
     const returnId = (returned as unknown as { insertId: number }).insertId;
     const shift = await db.query(
-      'INSERT INTO pos_shifts (cashier_user_id, opening_cash_mxn_cents) VALUES (?, 5000)',
+      'INSERT INTO pos_shifts (location_id, cashier_user_id, opening_cash_mxn_cents) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 5000)',
       [CLERK]
     );
     const shiftId = (shift as unknown as { insertId: number }).insertId;
@@ -6531,7 +6572,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
   ) {
     const delivered = status === 'DELIVERED';
     const result = await db.query(
-      "INSERT INTO orders (order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, created_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT ?, ?, (SELECT id FROM order_statuses WHERE code = ?), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), ?, IF(?, UTC_TIMESTAMP(), NULL), IF(?, CONCAT('ret95-', ?), NULL), IF(?, 'dhl', NULL), IF(?, 'TRK95', NULL), IF(?, UTC_TIMESTAMP(), NULL), IF(?, UTC_TIMESTAMP(), NULL)",
+      "INSERT INTO orders (location_id, order_number, user_id, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, created_at, paid_at, payment_resource_id, carrier, tracking_number, shipped_at, delivered_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, ?, (SELECT id FROM order_statuses WHERE code = ?), 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), ?, IF(?, UTC_TIMESTAMP(), NULL), IF(?, CONCAT('ret95-', ?), NULL), IF(?, 'dhl', NULL), IF(?, 'TRK95', NULL), IF(?, UTC_TIMESTAMP(), NULL), IF(?, UTC_TIMESTAMP(), NULL)",
       [
         number,
         userId,
@@ -6578,7 +6619,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       (
         await listOrders(
           db,
-          { status: null, includeBlocked },
+          { locationIds: [WEB], status: null, includeBlocked },
           { limit: 50, cursor: null }
         )
       ).items.map((item) => item.orderNumber);
@@ -6619,7 +6660,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       )
     ).toBeNull();
     await db.query(
-      "INSERT INTO order_returns (order_id, reason) VALUES (?, 'DEFECT')",
+      "INSERT INTO order_returns (location_id, order_id, reason) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'DEFECT')",
       [ids['YEK-2026-RET00007']]
     );
     await db.query(
@@ -6681,7 +6722,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       [orderId]
     );
     const returned = await db.query(
-      "INSERT INTO order_returns (order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES (?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
+      "INSERT INTO order_returns (location_id, order_id, status, reason, refund_mxn_cents, restock, prepared_by, confirmed_by, prepared_at, confirmed_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REFUNDED', 'DEFECT', 1000, 1, ?, ?, NOW(), NOW())",
       [orderId, CLERK, CHECKER]
     );
     const returnId = (returned as unknown as { insertId: number }).insertId;
@@ -6709,7 +6750,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       ]
     );
     const shift = await db.query(
-      'INSERT INTO pos_shifts (cashier_user_id, opening_cash_mxn_cents) VALUES (?, 5000)',
+      'INSERT INTO pos_shifts (location_id, cashier_user_id, opening_cash_mxn_cents) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 5000)',
       [CLERK]
     );
     const shiftId = (shift as unknown as { insertId: number }).insertId;
@@ -6826,7 +6867,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
       CHECKER
     );
     await db.query(
-      "INSERT INTO order_returns (order_id, reason) VALUES (?, 'DEFECT')",
+      "INSERT INTO order_returns (location_id, order_id, reason) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'DEFECT')",
       [orderId]
     );
     const requested = await db.query(
@@ -6852,6 +6893,7 @@ describe('the order retention on real SQL (FC 095 F1)', () => {
     const seen = async (includeBlocked: boolean) => ({
       board: (
         await listReturns(db, {
+          locationIds: [WEB],
           status: null,
           includeBlocked,
           channel: null,
@@ -6912,7 +6954,7 @@ describe('migration 032 and the maintenance window on real SQL (FC 099 F1)', () 
   /** A pending order of the rehearsal, whose reservation ends after the given minutes. */
   const pendingOrder = (number: string, minutes: number) =>
     db.query(
-      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, 1, 1, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE), DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)",
+      "INSERT INTO orders (location_id, order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 1, 1, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT(?, '-mail'), 256)), UNHEX(SHA2(CONCAT(?, '-token'), 256)), DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 MINUTE), DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)",
       [number, number, number, minutes]
     );
   const orderOf = async (number: string) =>
@@ -7332,7 +7374,7 @@ describe('migration 034, the scope of a coupon, on real SQL (FC 113 F0, T2.1)', 
   });
 
   afterAll(async () => {
-    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+    await dropProduct(productId);
   });
 
   it('covers the whole order when nothing names a scope, as before 034 (T0.1)', async () => {
@@ -7389,7 +7431,7 @@ describe('migration 035, the discount each line sold took, on real SQL (FC 113 F
       "SELECT id FROM products WHERE sku = 'ITEST-035'"
     );
     const order = await db.query(
-      "INSERT INTO orders (order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('dsc-mail', 256)), UNHEX(SHA2('dsc-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
+      "INSERT INTO orders (location_id, order_number, status_id, is_test, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 1, 0, (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 0, 1000, 0, 0, 0, 1000, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2('dsc-mail', 256)), UNHEX(SHA2('dsc-token', 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY)",
       [ORDER]
     );
     orderId = (order as unknown as { insertId: number }).insertId;
@@ -7403,7 +7445,7 @@ describe('migration 035, the discount each line sold took, on real SQL (FC 113 F
   afterAll(async () => {
     await db.query('DELETE FROM order_items WHERE order_id = ?', [orderId]);
     await db.query('DELETE FROM orders WHERE id = ?', [orderId]);
-    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+    await dropProduct(productId);
   });
 
   it('leaves a line without a copy when nobody writes one, which is not the same as no discount', async () => {
@@ -7456,7 +7498,7 @@ describe('migration 036, the disciplines of a product, on real SQL (FC 114 F0, T
   afterAll(async () => {
     // The backfill links every product of the suite, not only this one.
     await db.query('DELETE FROM product_categories');
-    await db.query('DELETE FROM products WHERE id = ?', [productId]);
+    await dropProduct(productId);
   });
 
   it('links a product to its main discipline once, however many times it runs', async () => {
@@ -7706,5 +7748,329 @@ describe('the stores on real SQL (migration 039, locations.ts, FC 127 F0)', () =
         'INSERT INTO location_stock (location_id, product_id, stock, reserved_stock) SELECT l.id, MIN(p.id), 1, 2 FROM store_locations l JOIN products p WHERE l.is_web_fulfillment = 1 GROUP BY l.id ON DUPLICATE KEY UPDATE stock = 1, reserved_stock = 2'
       )
     ).rejects.toThrow('ck_location_stock_reserved');
+  });
+});
+
+describe('two stores with their own stock and till, on real SQL (FC 127 F1, T2.3 to T2.6)', () => {
+  const secrets = {
+    piiKey: Buffer.alloc(32, 1),
+    emailPepper: 'e'.repeat(32),
+    tokenPepper: 't'.repeat(32),
+  };
+  const CODE = 'PRUEBA_127_F1';
+  const SKUS = ['ITEST-127A', 'ITEST-127B'] as const;
+  let north = 0;
+  let cashier = '';
+  const ids: number[] = [];
+  const orders: string[] = [];
+  const actor = () => ({
+    userId: cashier,
+    roles: ['owner'],
+    supervisor: true,
+    ip: null,
+  });
+
+  /** The units of the first product: those of the web warehouse and those of the other store. */
+  const units = async (sku: string = SKUS[0]) => [
+    await stockOf(sku),
+    await stockOf(sku, north),
+  ];
+  const sell = async (locationId: number, skus: readonly string[]) => {
+    const sale = await db.transaction((tx) =>
+      sellAtCounter(
+        tx,
+        {
+          items: skus.map((sku) => ({ sku, quantity: 1 })),
+          payment: { method: 'POS_CASH', tenderedMxnCents: 100_000_000 },
+        },
+        {
+          locationId,
+          actor: actor(),
+          secrets,
+          mode: 'sandbox',
+          now: new Date(),
+        }
+      )
+    );
+    if (typeof sale !== 'string') orders.push(sale.orderNumber);
+    return sale;
+  };
+  const buy = async (skus: readonly string[]) => {
+    const outcome = await createCheckout(
+      deps(),
+      {
+        ...body(skus[0], 1, PRICE * skus.length + 15_000),
+        items: skus.map((sku) => ({ sku, quantity: 1 })),
+      },
+      'es-MX'
+    );
+    if (outcome.ok) orders.push(outcome.session.orderNumber);
+    return outcome.ok ? 'OK' : outcome.code;
+  };
+  const askBack = (orderNumber: string, counterLocationId: number) =>
+    db.transaction((tx) =>
+      requestReturn(
+        tx,
+        {
+          orderNumber,
+          userId: cashier,
+          request: {
+            items: [{ sku: SKUS[0], quantity: 1 }],
+            reason: 'DEFECT',
+          },
+          now: new Date(),
+          counterLocationId,
+        },
+        { userId: cashier, ip: null }
+      )
+    );
+  const receive = (locationId: number, productId: number, delta: number) =>
+    db.transaction((tx) =>
+      recordManualMovement(
+        tx,
+        locationId,
+        {
+          productId,
+          movementType: delta > 0 ? 'STOCK_IN' : 'SHRINKAGE',
+          quantityDelta: delta,
+          reason: 'Conteo de la suite 127',
+        },
+        { userId: cashier, ip: null }
+      )
+    );
+
+  beforeAll(async () => {
+    cashier = await anyUserId();
+    const store = await db.query(
+      "INSERT INTO store_locations (code, name) VALUES (?, 'Tienda de prueba')",
+      [CODE]
+    );
+    north = (store as unknown as { insertId: number }).insertId;
+    await addProduct(SKUS[0], 'itest-127a', 0);
+    await addProduct(SKUS[1], 'itest-127b', 0);
+    const rows = await db.query<{ id: number }>(
+      'SELECT id FROM products WHERE sku IN (?) ORDER BY sku',
+      [[...SKUS]]
+    );
+    ids.push(...rows.map((row) => row.id));
+  });
+
+  afterAll(async () => {
+    await db.query(
+      'DELETE m FROM pos_cash_movements m JOIN pos_shifts s ON s.id = m.shift_id WHERE s.location_id = ? OR s.status = ?',
+      [north, 'OPEN']
+    );
+    await db.query('DELETE FROM inventory_movements WHERE product_id IN (?)', [
+      ids,
+    ]);
+    await db.query(
+      'DELETE ri FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE i.product_id IN (?)',
+      [ids]
+    );
+    await db.query(
+      'DELETE r FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.order_number IN (?)',
+      [orders]
+    );
+    await db.query(
+      "DELETE FROM payment_events WHERE event_id LIKE 'evt_127_%'"
+    );
+    await db.query('DELETE FROM order_items WHERE product_id IN (?)', [ids]);
+    await db.query('DELETE FROM orders WHERE order_number IN (?)', [orders]);
+    await db.query(
+      'DELETE FROM pos_shifts WHERE location_id = ? OR status = ?',
+      [north, 'OPEN']
+    );
+    for (const id of ids) await dropProduct(id);
+    await db.query('DELETE FROM store_locations WHERE id = ?', [north]);
+  });
+
+  it('receives in one store what the web never sees, and the web refuses to sell it', async () => {
+    await expect(receive(north, ids[0], 3)).resolves.toMatchObject({
+      stockBefore: 0,
+      stockAfter: 3,
+    });
+    expect(await units()).toEqual([
+      { stock: 0, reserved: 0 },
+      { stock: 3, reserved: 0 },
+    ]);
+    expect(Number((await findProduct(db, 'itest-127a'))?.stock)).toBe(0);
+    expect(await buy([SKUS[0]])).toBe('EMPTY_OR_UNAVAILABLE_CART');
+    const list = async (locationIds: number[]) =>
+      (
+        await listStock(db, {
+          locationIds,
+          q: SKUS[0],
+          lowStockOnly: false,
+          limit: 50,
+          cursor: null,
+        })
+      ).items.map((row) => [row.locationId, row.stock]);
+    expect(await list([north])).toEqual([[north, 3]]);
+    expect(await list([WEB, north])).toEqual([
+      [WEB, 0],
+      [north, 3],
+    ]);
+  });
+
+  it('keeps a till open in each store at once, sells from its own stock and pays back only there', async () => {
+    const open = (locationId: number) =>
+      db.transaction((tx) => openShift(tx, locationId, 1_000_000, actor()));
+    const opened = await Promise.all([open(WEB), open(north), open(north)]);
+    expect(opened.filter((shift) => typeof shift === 'string')).toEqual([
+      'POS_SHIFT_ALREADY_OPEN',
+    ]);
+    // The first store has none of it, however many the other has.
+    expect(await sell(WEB, [SKUS[0]])).toBe('INSUFFICIENT_STOCK_REJECT');
+    const sale = await sell(north, [SKUS[0]]);
+    if (typeof sale === 'string') throw new Error(sale);
+    expect(await units()).toEqual([
+      { stock: 0, reserved: 0 },
+      { stock: 2, reserved: 0 },
+    ]);
+    expect(await askBack(sale.orderNumber, WEB)).toBe(
+      'RETURN_LOCATION_MISMATCH'
+    );
+    const asked = await askBack(sale.orderNumber, north);
+    if (typeof asked === 'string') throw new Error(asked);
+    await db.transaction((tx) =>
+      prepareReturn(
+        tx,
+        asked.id,
+        {
+          refundMxnCents: sale.totalMxnCents,
+          restock: true,
+          processorRefundedCents: 0,
+        },
+        { userId: cashier, ip: null },
+        new Date()
+      )
+    );
+    const [, second] = await db.query<{ id: string }>(
+      'SELECT id FROM users ORDER BY created_at LIMIT 2'
+    );
+    const done = await confirmReturn(
+      { db, processors: {}, now: () => new Date() },
+      asked.id,
+      {
+        userId: second.id,
+        canConfirm: true,
+        manualReference: null,
+        refundMethod: 'CASH',
+      },
+      null
+    );
+    expect(done.status).toBe(200);
+    expect(await units()).toEqual([
+      { stock: 0, reserved: 0 },
+      { stock: 3, reserved: 0 },
+    ]);
+    const paid = await db.query<{ location_id: number }>(
+      'SELECT s.location_id FROM pos_cash_movements m JOIN pos_shifts s ON s.id = m.shift_id WHERE m.return_id = ?',
+      [asked.id]
+    );
+    expect(paid).toEqual([{ location_id: north }]);
+  });
+
+  it('sells the last unit once when buyers and the counter go for it together', async () => {
+    await receive(WEB, ids[0], 1);
+    const outcomes = await Promise.all([
+      buy([SKUS[0]]),
+      sell(WEB, [SKUS[0]]),
+      buy([SKUS[0]]),
+      sell(WEB, [SKUS[0]]),
+    ]);
+    const sold = outcomes.filter(
+      (one) => one === 'OK' || typeof one !== 'string'
+    );
+    expect(sold).toHaveLength(1);
+    const [web, other] = await units();
+    expect(web.stock - web.reserved).toBe(0);
+    expect(other).toEqual({ stock: 3, reserved: 0 });
+  });
+
+  /** Stripe confirms the payment of an order, as its webhook does. */
+  const pay = async (orderNumber: string) =>
+    (
+      await receiveWebhook(
+        {
+          db,
+          processors: {
+            STRIPE: processor({
+              verifyWebhook: () => ({
+                eventId: `evt_127_${orderNumber}`,
+                type: 'checkout.session.completed',
+                resourceId: `cs_127_${orderNumber}`,
+              }),
+              fetchPayment: async () => ({
+                paid: true,
+                amountMxnCents: PRICE * 2 + 15_000,
+                currency: 'MXN',
+                orderNumber,
+                processorStatus: 'paid',
+              }),
+            }),
+          },
+          payments,
+          now: () => NOW,
+        },
+        'STRIPE',
+        { rawBody: Buffer.from('{}'), headers: {}, query: {} }
+      )
+    ).code;
+
+  it('never deadlocks when every way of moving the stock crosses, and every ledger still adds up', async () => {
+    for (const id of ids) {
+      await receive(WEB, id, 40);
+      await receive(north, id, 40);
+    }
+    const [there, back] = [[...SKUS], [...SKUS].reverse()];
+    for (let round = 0; round < 4; round += 1) {
+      // Orders already placed, for the payments and the cancellations of the round.
+      const from = orders.length;
+      for (const skus of [there, back, there, back]) {
+        expect(await buy(skus)).toBe('OK');
+      }
+      const [paid, alsoPaid, left, alsoLeft] = orders.slice(from);
+      const settled = await Promise.allSettled([
+        buy(there),
+        sell(WEB, back),
+        pay(paid),
+        receive(WEB, ids[0], 1),
+        sell(north, there),
+        pay(alsoPaid),
+        ...[left, alsoLeft].map((number) =>
+          db.transaction((tx) =>
+            cancelBuyerOrder(tx, number, { userId: cashier, ip: null })
+          )
+        ),
+        buy(back),
+        sell(WEB, there),
+        receive(north, ids[1], -1),
+        receive(WEB, ids[1], 2),
+        sell(north, back),
+      ]);
+      expect(
+        settled.flatMap((one) =>
+          one.status === 'rejected' ? [(one.reason as Error).message] : []
+        )
+      ).toEqual([]);
+    }
+    // Every pending order expires at once, giving its reservation back while the counter sells.
+    await Promise.all([
+      expireOverdueOrders(db, new Date(Date.now() + 365 * 24 * 60 * MINUTE)),
+      sell(WEB, back),
+      sell(north, there),
+    ]);
+    const ledger = await db.query<{ stock: number; total: string }>(
+      'SELECT ls.stock, ls.reserved_stock, (SELECT IFNULL(SUM(m.quantity_delta), 0) FROM inventory_movements m WHERE m.location_id = ls.location_id AND m.product_id = ls.product_id) AS total FROM location_stock ls WHERE ls.product_id IN (?)',
+      [ids]
+    );
+    expect(ledger).toHaveLength(4);
+    for (const row of ledger) {
+      expect(row).toMatchObject({
+        stock: Number(row.total),
+        reserved_stock: 0,
+      });
+    }
   });
 });

@@ -37,6 +37,9 @@ function openPii(
   ]).toString();
 }
 
+/** The web warehouse. */
+const WEB = 4;
+
 interface Product {
   id: number;
   sku: string;
@@ -161,12 +164,10 @@ function memoryDb(
     change(state);
     if (snapshot) change(snapshot);
   };
-  function reserve([quantity, sku]: unknown[]) {
+  function reserve([quantity, , id]: unknown[]) {
     hooks.beforeReserve?.(state, outside);
-    const product = state.products.find((x) => x.sku === sku && x.active);
-    const ok =
-      product !== undefined &&
-      product.stock - product.reserved >= (quantity as number);
+    const product = find(id as number);
+    const ok = product.stock - product.reserved >= (quantity as number);
     if (ok) product.reserved += quantity as number;
     return { affectedRows: ok ? 1 : 0 };
   }
@@ -177,7 +178,7 @@ function memoryDb(
       id,
       params: p,
       status: 1,
-      expiresAt: p[17] as Date,
+      expiresAt: p[18] as Date,
       reference: null,
     });
     return { insertId: id };
@@ -223,7 +224,7 @@ function memoryDb(
           .map((o) => ({ id: o.id })),
     ],
     [
-      'UPDATE products p JOIN (SELECT product_id',
+      'UPDATE location_stock ls JOIN (SELECT o.location_id',
       ([ids]) => {
         release(ids as number[]);
         return { affectedRows: (ids as number[]).length };
@@ -244,12 +245,11 @@ function memoryDb(
           .filter((m) => m.code === code && m.active)
           .map((m) => ({ id: m.id, hold_minutes: m.hold })),
     ],
-    ['UPDATE products SET reserved_stock = reserved_stock + ?', reserve],
-    [
-      'SELECT id FROM products WHERE sku = ?',
-      ([sku]) =>
-        state.products.filter((x) => x.sku === sku).map((x) => ({ id: x.id })),
-    ],
+    ['SELECT id FROM store_locations WHERE is_web', () => [{ id: WEB }]],
+    ['UPDATE location_stock SET reserved_stock = reserved_stock + ?', reserve],
+    // FC 127 T2.6: what an order that ends reserved, locked; and no alert was waiting for it.
+    ['SELECT DISTINCT o.location_id', () => []],
+    ['SELECT i.product_id, ls.stock', () => []],
     ['INSERT INTO orders', insertOrder],
     // The book of the buyer (FC 051 T1.4): the lock, the count and the insert.
     ['SELECT id FROM users WHERE id = ? FOR UPDATE', ([id]) => [{ id }]],
@@ -326,13 +326,6 @@ function memoryDb(
         return { affectedRows: 1 };
       },
     ],
-    [
-      'UPDATE products p JOIN order_items i',
-      ([id]) => {
-        release([id as number]);
-        return { affectedRows: 1 };
-      },
-    ],
     // FC 085 T2.3: an order that leaves gives its coupon's use back (none in these orders).
     [
       'UPDATE coupons c JOIN',
@@ -358,11 +351,11 @@ function memoryDb(
       () => [{ n: String(state.customerUses) }],
     ],
     [
-      'SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE',
+      'SELECT id, sku, category_id FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE',
       (p) => {
         state.productLocks.push(p);
         return state.products
-          .filter((x) => (p[0] as string[]).includes(x.sku))
+          .filter((x) => x.active && (p[0] as string[]).includes(x.sku))
           .map((x) => ({ id: x.id, sku: x.sku, category_id: 2 }));
       },
     ],
@@ -639,7 +632,7 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
       createCheckout(deps(db), body({ expectedTotalMxnCents: 199999 }), 'es-MX')
     ).resolves.toEqual(refused(409, 'PRICE_CHANGED'));
     expect(
-      sql.some((s) => s.startsWith('UPDATE products SET reserved_stock'))
+      sql.some((s) => s.startsWith('UPDATE location_stock SET reserved_stock'))
     ).toBe(false);
     expect(state().products[0].reserved).toBe(0);
   });
@@ -697,7 +690,9 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
     expect(order.reference).toBe(`ref_${orderNumber}`);
     // Amounts as quoted: items 185 000 (159 483 + 25 517), shipping 15 000 (12 931 + 2 069).
     // A guest order: no account (FC 028 decision 1a).
-    expect(p.slice(0, 10)).toEqual([
+    // The web sells from its warehouse (FC 127 T1.1).
+    expect(p.slice(0, 11)).toEqual([
+      WEB,
       orderNumber,
       null,
       1,
@@ -710,20 +705,20 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
       200000,
     ]);
     expect(
-      openPii(PII_KEY, orderNumber, 'customer_email', p[11] as Buffer)
+      openPii(PII_KEY, orderNumber, 'customer_email', p[12] as Buffer)
     ).toBe('Ana@Example.com');
     expect(
       JSON.parse(
-        openPii(PII_KEY, orderNumber, 'shipping_address', p[13] as Buffer)
+        openPii(PII_KEY, orderNumber, 'shipping_address', p[14] as Buffer)
       )
     ).toMatchObject({
       stateCode: 'ZAC',
       postalCode: '98612',
     });
-    expect((p[15] as Buffer).equals(tokenHash(TOKEN_PEPPER, accessToken))).toBe(
+    expect((p[16] as Buffer).equals(tokenHash(TOKEN_PEPPER, accessToken))).toBe(
       true
     );
-    expect(p.slice(16, 24)).toEqual([
+    expect(p.slice(17, 25)).toEqual([
       NOW,
       new Date(NOW.getTime() + 60 * MIN),
       1,
@@ -770,7 +765,7 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
       'b0000000-0000-4000-8000-000000000001'
     );
     // Paid signed in: the order joins the buyer's account (FC 028 decision 1a).
-    expect((state().orders[0].params as unknown[])[1]).toBe(
+    expect((state().orders[0].params as unknown[])[2]).toBe(
       'b0000000-0000-4000-8000-000000000001'
     );
     expect(outcome.ok).toBe(true);
@@ -781,7 +776,21 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
       cancelUrl: 'https://yekora.mx/en/checkout/cancel/',
       notificationUrl: 'https://apiv1.yekora.mx/v1/webhooks/mercadopago',
     });
-    expect((state().orders[0].params as unknown[])[18]).toBe(0);
+    expect((state().orders[0].params as unknown[])[19]).toBe(0);
+  });
+
+  it('refuses a product retired between the quote and the lock, without reserving', async () => {
+    const { db, state } = memoryDb();
+    const retiring: ShippingRateProvider = {
+      quote(request) {
+        state().products[0].active = false;
+        return shipping.quote(request);
+      },
+    };
+    await expect(
+      createCheckout(deps(db, { shipping: retiring }), body(), 'es-MX')
+    ).resolves.toEqual(refused(409, 'INSUFFICIENT_STOCK'));
+    expect(state().orders).toEqual([]);
   });
 
   it('a retired method is 503 SERVICE_UNAVAILABLE without reserving', async () => {
@@ -822,7 +831,7 @@ describe('cart quotable, then T1.2 · SessionCreated ⟺ D ∧ P ∧ I (D → P 
     expect(outcome.ok).toBe(true);
     const params = state().orders[0].params as unknown[];
     // is_test (sandbox), then the locale, the coupon (none) and the state code of the zone lookup.
-    expect(params.slice(18, 24)).toEqual([1, 'en', null, null, 0, 'ZAC']);
+    expect(params.slice(19, 25)).toEqual([1, 'en', null, null, 0, 'ZAC']);
   });
 
   it('does not touch an order that left PENDING while the processor was failing', async () => {
@@ -1157,10 +1166,10 @@ describe('a checkout with a coupon (FC 085 T1.2, T1.3, T2.3)', () => {
     });
     expect(state().productLocks).toEqual([[['TENT']]]);
     const params = state().orders[0].params as unknown[];
-    expect(params.slice(3, 10)).toEqual([
+    expect(params.slice(4, 11)).toEqual([
       143534, 22966, 166500, 12931, 2069, 15000, 181500,
     ]);
-    expect(params.slice(20, 23)).toEqual([5, 'VERANO10', 18500]);
+    expect(params.slice(21, 24)).toEqual([5, 'VERANO10', 18500]);
     expect(state().coupon?.used_count).toBe(1);
     expect(state().redemptions).toEqual([
       [5, 1, expect.stringMatching(/^[0-9a-f]{64}$/), 18500],

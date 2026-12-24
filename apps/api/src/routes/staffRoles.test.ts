@@ -83,6 +83,10 @@ type Handler = (params: readonly unknown[]) => unknown;
 
 const HANDLERS: [string, Handler][] = [
   [
+    'SELECT l.id, l.code',
+    () => [{ id: 4, is_active: 1, is_web_fulfillment: 1, member: 1 }],
+  ],
+  [
     'SELECT s.id, s.user_id',
     (p) => {
       const id = TOKENS.get(p[0] as string);

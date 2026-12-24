@@ -365,7 +365,7 @@ async function readProducts(
 ): Promise<QuoteRow[]> {
   if (lines.length === 0) return [];
   return db.query<QuoteRow>(
-    'SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
+    'SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1',
     [lines.map((line) => line.sku)]
   );
 }

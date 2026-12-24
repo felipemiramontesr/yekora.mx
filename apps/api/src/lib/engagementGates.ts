@@ -18,9 +18,9 @@ const MAX_STOCK_ALERTS = 50;
 
 /** What {@link evaluateStockAlertDispatch} decides on. */
 interface StockAlertDispatchInput {
-  /** `products.stock` before the movement. */
+  /** Units the web warehouse could sell before the change (`location_stock`, FC 127). */
   previousStock: number;
-  /** `products.stock` after the movement. */
+  /** Units the web warehouse can sell after the change. */
   nextStock: number;
   /** Whether an active account waits for this product (`notified_at IS NULL`). */
   hasPendingAlert: boolean;

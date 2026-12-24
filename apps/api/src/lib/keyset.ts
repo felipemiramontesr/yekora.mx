@@ -29,6 +29,14 @@ export const nameCursorSchema = z.strictObject({
 });
 
 /**
+ * The sort key of the stock list (FC 127): the name and the id of the product and, since the same
+ * product shows once per store, the store.
+ */
+export const stockCursorSchema = nameCursorSchema.extend({
+  l: z.number().int().positive(),
+});
+
+/**
  * Writes a sort key as an opaque cursor.
  *
  * @param key - The values of the last row.

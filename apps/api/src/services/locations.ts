@@ -3,7 +3,8 @@
  * here names a store by its number: the web warehouse is the row marked `is_web_fulfillment`, and
  * the rest are found by their id.
  *
- * - Who reaches a store is decided by the gate of T1.3 (locationGates.ts).
+ * - Who reaches a store is decided by the gate of T1.3, and which one a request means by the gate
+ *   of T1.4 (locationGates.ts). A list that names none shows every store the person reaches.
  * - MariaDB refuses two web warehouses. Zero is refused here, under a lock on every store, because
  *   no constraint can ask for at least one row.
  * - In block 4A a new store is born inactive and cannot be switched on: the panel has no way to
@@ -18,7 +19,7 @@ import type {
 } from '../../../../lib/account/locationTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
-import { decideLocationAccess } from './locationGates';
+import { decideLocationAccess, resolveLocation } from './locationGates';
 
 /** Why a store was not created or changed. */
 export type LocationRefusal =
@@ -27,6 +28,25 @@ export type LocationRefusal =
   | 'LOCATION_ACTIVATION_DEFERRED_4B'
   | 'WEB_LOCATION_INACTIVE'
   | 'WEB_FULFILLMENT_LOCATION_REQUIRED';
+
+/** Why a request cannot act on the store it means (T1.3, T1.4). */
+export type StoreRefusal =
+  'LOCATION_REQUIRED' | 'LOCATION_NOT_FOUND' | 'LOCATION_ACCESS_FORBIDDEN';
+
+/** Status and title of each refusal of a store. */
+export const STORE_REFUSALS: Readonly<
+  Record<StoreRefusal, readonly [number, string]>
+> = {
+  LOCATION_REQUIRED: [400, 'Say in which store'],
+  LOCATION_NOT_FOUND: [404, 'Unknown or inactive store'],
+  LOCATION_ACCESS_FORBIDDEN: [403, 'You do not work in that store'],
+};
+
+/** Who acts on a store: the session, as the guard left it. */
+export interface StoreActor {
+  userId: string;
+  roles: readonly string[];
+}
 
 /** Who edits the stores, for the audit. */
 interface LocationActor {
@@ -54,6 +74,28 @@ const viewOf = (row: LocationRow): LocationView => ({
 const isSovereign = (roles: readonly string[]) =>
   roles.includes('owner') || roles.includes('admin');
 
+/** Every store, and whether the person works in it. */
+function storesOf(
+  db: TxQuery,
+  userId: string
+): Promise<(LocationRow & { member: number })[]> {
+  return db.query<LocationRow & { member: number }>(
+    'SELECT l.id, l.code, l.name, l.is_web_fulfillment, l.is_active, EXISTS (SELECT 1 FROM user_locations ul WHERE ul.location_id = l.id AND ul.user_id = ?) AS member FROM store_locations l ORDER BY l.id',
+    [userId]
+  );
+}
+
+/** Whether the person reaches a store (T1.3). */
+const accessTo = (
+  row: LocationRow & { member: number },
+  roles: readonly string[]
+) =>
+  decideLocationAccess({
+    active: Number(row.is_active) === 1,
+    sovereign: isSovereign(roles),
+    member: Number(row.member) === 1,
+  });
+
 /**
  * The stores a person may see: the owner and the administrators all of them, the inactive ones
  * included, since they manage them; anyone else the active ones they work in (T1.3).
@@ -66,22 +108,127 @@ export async function listLocations(
   db: TxQuery,
   actor: { userId: string; roles: readonly string[] }
 ): Promise<LocationView[]> {
-  const rows = await db.query<LocationRow & { member: number }>(
-    'SELECT l.id, l.code, l.name, l.is_web_fulfillment, l.is_active, EXISTS (SELECT 1 FROM user_locations ul WHERE ul.location_id = l.id AND ul.user_id = ?) AS member FROM store_locations l ORDER BY l.id',
-    [actor.userId]
-  );
-  const sovereign = isSovereign(actor.roles);
+  const rows = await storesOf(db, actor.userId);
   return rows
     .filter(
       (row) =>
-        sovereign ||
-        decideLocationAccess({
-          active: Number(row.is_active) === 1,
-          sovereign,
-          member: Number(row.member) === 1,
-        }) === 'LOCATION_ACCESS_ALLOWED'
+        isSovereign(actor.roles) ||
+        accessTo(row, actor.roles) === 'LOCATION_ACCESS_ALLOWED'
     )
     .map(viewOf);
+}
+
+/**
+ * The store a write, or the reading of one thing, happens in (T1.4). A store that was named and
+ * cannot be used is refused, never replaced by the only one the person has.
+ *
+ * @param db - Database port.
+ * @param actor - The session.
+ * @param asked - The store the request names, if any.
+ * @returns The store, or why there is none.
+ */
+export async function chooseLocation(
+  db: TxQuery,
+  actor: StoreActor,
+  asked: number | undefined
+): Promise<number | StoreRefusal> {
+  const rows = await storesOf(db, actor.userId);
+  const reached = rows.filter(
+    (row) => accessTo(row, actor.roles) === 'LOCATION_ACCESS_ALLOWED'
+  );
+  const verdict = resolveLocation({
+    present: asked !== undefined,
+    valid: reached.some((row) => Number(row.id) === asked),
+    single: reached.length === 1,
+  });
+  if (verdict === 'LOCATION_REQUIRED') return verdict;
+  if (verdict === 'LOCATION_RESOLVED_SINGLE') return Number(reached[0].id);
+  if (verdict === 'LOCATION_RESOLVED_EXPLICIT') return asked as number;
+  const named = rows.find((row) => Number(row.id) === asked);
+  return named !== undefined && Number(named.is_active) === 1
+    ? 'LOCATION_ACCESS_FORBIDDEN'
+    : 'LOCATION_NOT_FOUND';
+}
+
+/** What `IN (?)` receives for a person who reaches no store: the id no store has. */
+const NO_STORE: readonly number[] = [0];
+
+/**
+ * The stores a list shows: the one it names, or every active one the person reaches (O4).
+ *
+ * @param db - Database port.
+ * @param actor - The session.
+ * @param asked - The store the request names, if any.
+ * @returns The ids, never an empty list, or why the store named cannot be shown.
+ */
+export async function chooseLocations(
+  db: TxQuery,
+  actor: StoreActor,
+  asked: number | undefined
+): Promise<readonly number[] | StoreRefusal> {
+  if (asked !== undefined) {
+    const chosen = await chooseLocation(db, actor, asked);
+    return typeof chosen === 'string' ? chosen : [chosen];
+  }
+  const rows = await storesOf(db, actor.userId);
+  const ids = rows
+    .filter((row) => accessTo(row, actor.roles) === 'LOCATION_ACCESS_ALLOWED')
+    .map((row) => Number(row.id));
+  return ids.length === 0 ? NO_STORE : ids;
+}
+
+/**
+ * Whether the person may act on something that belongs to a store: an order, a return or a shift.
+ *
+ * @param db - Database port.
+ * @param actor - The session.
+ * @param found - The row with its store; none means the thing does not exist, which its own
+ *   service says.
+ * @returns Null when they may, or the refusal.
+ */
+export async function refuseStoreOf(
+  db: TxQuery,
+  actor: StoreActor,
+  found: { location_id: number } | undefined
+): Promise<StoreRefusal | null> {
+  if (found === undefined) return null;
+  const chosen = await chooseLocation(db, actor, Number(found.location_id));
+  return typeof chosen === 'string' ? chosen : null;
+}
+
+/**
+ * {@link refuseStoreOf} for an order by its public number.
+ *
+ * @param db - Database port.
+ * @param actor - The session.
+ * @param orderNumber - The order.
+ * @returns Null when they may act on it, or it does not exist; otherwise the refusal.
+ */
+export async function refuseOrderStore(
+  db: TxQuery,
+  actor: StoreActor,
+  orderNumber: string
+): Promise<StoreRefusal | null> {
+  const [order] = await db.query<{ location_id: number }>(
+    'SELECT location_id FROM orders WHERE order_number = ?',
+    [orderNumber]
+  );
+  return refuseStoreOf(db, actor, order);
+}
+
+/**
+ * The web warehouse: the only store the online store reads, reserves and sells from. There is
+ * always exactly one, since {@link updateLocation} refuses to leave none.
+ *
+ * @param db - Database port.
+ * @returns Its id.
+ */
+export async function webWarehouseId(db: TxQuery): Promise<number> {
+  const [store] = await db.query<{ id: number }>(
+    'SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1 LOCK IN SHARE MODE',
+    []
+  );
+  return Number(store.id);
 }
 
 /** Every store, locked: two people editing them wait for each other (P2). */
@@ -199,8 +346,7 @@ export async function updateLocation(
 }
 
 /**
- * Whether a request names a store that does not exist or is inactive. It reads nothing when the
- * request names none, so the accounts keep working before migration 039 (O1).
+ * Whether a request names a store that does not exist or is inactive.
  *
  * @param tx - Transaction of the request.
  * @param ids - The stores named, if any.
@@ -217,6 +363,28 @@ export async function namesUnknownLocation(
     [wanted]
   );
   return found.length !== wanted.length;
+}
+
+/**
+ * The stores a person joining the staff, or changing roles, ends up with when the request may name
+ * none (O5): those they already have, or the only active one.
+ *
+ * @param tx - Transaction of the request.
+ * @param userId - The person.
+ * @param asked - The stores named, if any.
+ * @returns The stores to give, undefined to leave them as they are, or `LOCATION_REQUIRED` when
+ *   there are several to choose from.
+ */
+export async function storesForStaff(
+  tx: TxQuery,
+  userId: string,
+  asked: readonly number[] | undefined
+): Promise<readonly number[] | undefined | 'LOCATION_REQUIRED'> {
+  if (asked !== undefined) return asked;
+  const rows = await storesOf(tx, userId);
+  if (rows.some((row) => Number(row.member) === 1)) return undefined;
+  const active = rows.filter((row) => Number(row.is_active) === 1);
+  return active.length === 1 ? [Number(active[0].id)] : 'LOCATION_REQUIRED';
 }
 
 /**

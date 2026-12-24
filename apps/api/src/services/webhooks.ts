@@ -23,7 +23,7 @@ import type {
   WebhookInput,
 } from './paymentPort';
 import { settleSavedCards } from './accountPaymentMethods';
-import { lockOrderProducts, recordSale } from './inventoryLedger';
+import { lockOrderStock, recordSale } from './inventoryLedger';
 import { commitCoupon } from './pricing';
 import { enqueueMail } from './outbox';
 import { applyRefund, decideRefund } from './refundFsm';
@@ -311,9 +311,9 @@ function settleOrder(
       );
     }
     if (row.sellsStock) {
-      await lockOrderProducts(tx, order.id);
+      await lockOrderStock(tx, [order.id]);
       await tx.query(
-        'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity, p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?',
+        'UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock - i.quantity, ls.reserved_stock = ls.reserved_stock - i.quantity WHERE o.id = ?',
         [order.id]
       );
       await recordSale(tx, {

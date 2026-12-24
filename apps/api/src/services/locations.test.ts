@@ -1,17 +1,22 @@
 /**
- * FC 127 F0 evidence of the stores: the 8 rows of T1.3, what each person sees, a new
- * store born inactive (O4), activation refused until 4B (P7), exactly one web warehouse (P2) and
- * the stores of a person, which read nothing when the request names none (O1).
+ * FC 127 evidence of the stores: the 8 rows of T1.3 and of T1.4, what each person sees and which
+ * store a request means, a new store born inactive (O4), activation refused until 4B (P7), exactly
+ * one web warehouse (P2) and the stores of a person of the staff (O5).
  */
 import { describe, expect, it } from 'vitest';
 import type { TxQuery } from './db';
-import { decideLocationAccess } from './locationGates';
+import { decideLocationAccess, resolveLocation } from './locationGates';
 import {
+  chooseLocation,
+  chooseLocations,
   createLocation,
   listLocations,
   namesUnknownLocation,
+  refuseOrderStore,
   replaceUserLocations,
+  storesForStaff,
   updateLocation,
+  webWarehouseId,
 } from './locations';
 
 const ACTOR = { userId: 'owner-1', ip: '203.0.113.9' };
@@ -29,18 +34,26 @@ const STORES = [
   { id: 9, code: 'SUR', name: 'Sur', is_web_fulfillment: 0, is_active: 0 },
 ];
 
-function fakeDb(member: number[] = []) {
+function fakeDb(member: number[] = [], stores = STORES) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const db: TxQuery = {
     async query<Row>(sql: string, params: readonly unknown[] = []) {
       log.push({ sql, params });
       if (sql.startsWith('SELECT l.id')) {
-        return STORES.map((store) => ({
+        return stores.map((store) => ({
           ...store,
           member: member.includes(store.id) ? 1 : 0,
         })) as Row[];
       }
       if (sql.startsWith('SELECT id, code')) return STORES as Row[];
+      if (sql.includes('FROM store_locations WHERE is_web_fulfillment = 1')) {
+        return stores.filter(
+          (store) => store.is_web_fulfillment === 1
+        ) as Row[];
+      }
+      if (sql.startsWith('SELECT location_id FROM orders')) {
+        return (params[0] === 'YEK-NONE' ? [] : [{ location_id: 7 }]) as Row[];
+      }
       if (sql.startsWith('SELECT id FROM store_locations')) {
         const wanted = params[0] as number[];
         return STORES.filter(
@@ -67,6 +80,78 @@ describe('T1.3 · StaffLocationAccessAllowed(A, O, M), the 8 rows', () => {
     [false, false, false, 'LOCATION_NOT_FOUND'],
   ] as const)('A=%s O=%s M=%s → %s', (active, sovereign, member, effect) => {
     expect(decideLocationAccess({ active, sovereign, member })).toBe(effect);
+  });
+});
+
+describe('T1.4 Â· LocationResolutionAllowed(P, V, S), the 8 rows', () => {
+  it.each([
+    [true, true, true, 'LOCATION_RESOLVED_EXPLICIT'],
+    [true, true, false, 'LOCATION_RESOLVED_EXPLICIT'],
+    [true, false, true, 'LOCATION_INVALID_OR_FORBIDDEN'],
+    [true, false, false, 'LOCATION_INVALID_OR_FORBIDDEN'],
+    [false, true, true, 'LOCATION_RESOLVED_SINGLE'],
+    [false, true, false, 'LOCATION_REQUIRED'],
+    [false, false, true, 'LOCATION_RESOLVED_SINGLE'],
+    [false, false, false, 'LOCATION_REQUIRED'],
+  ] as const)('P=%s V=%s S=%s â†’ %s', (present, valid, single, effect) => {
+    expect(resolveLocation({ present, valid, single })).toBe(effect);
+  });
+});
+
+describe('which store a request means (T1.4)', () => {
+  const owner = { userId: 'owner-1', roles: ['owner'] };
+  const seller = { userId: 'person-1', roles: ['staff_orders'] };
+
+  it.each([
+    ['the owner names an active one', owner, [], 7, 7],
+    ['the owner names an inactive one', owner, [], 9, 'LOCATION_NOT_FOUND'],
+    ['the owner names an unknown one', owner, [], 99, 'LOCATION_NOT_FOUND'],
+    ['the owner names none of two', owner, [], undefined, 'LOCATION_REQUIRED'],
+    ['a seller names their own', seller, [7], 7, 7],
+    // Never replaced by the only one they have.
+    ['a seller names another', seller, [7], 4, 'LOCATION_ACCESS_FORBIDDEN'],
+    ['a seller of one names none', seller, [7, 9], undefined, 7],
+    [
+      'a seller of two names none',
+      seller,
+      [4, 7],
+      undefined,
+      'LOCATION_REQUIRED',
+    ],
+    ['a seller of none', seller, [], undefined, 'LOCATION_REQUIRED'],
+  ])('%s', async (_name, actor, member, asked, effect) => {
+    const { db } = fakeDb(member);
+    await expect(chooseLocation(db, actor, asked)).resolves.toBe(effect);
+  });
+
+  it('shows in a list every active store the person reaches, or the one it names (O4)', async () => {
+    const list = (actor: typeof owner, member: number[], asked?: number) =>
+      chooseLocations(fakeDb(member).db, actor, asked);
+    await expect(list(owner, [])).resolves.toEqual([4, 7]);
+    await expect(list(seller, [7, 9])).resolves.toEqual([7]);
+    await expect(list(seller, [4, 7], 4)).resolves.toEqual([4]);
+    await expect(list(seller, [7], 4)).resolves.toBe(
+      'LOCATION_ACCESS_FORBIDDEN'
+    );
+    // No store has the id 0, so the list is empty and its SQL still valid.
+    await expect(list(seller, [])).resolves.toEqual([0]);
+  });
+
+  it('reaches an order only from its store, and leaves an unknown one to its service', async () => {
+    const reach = (member: number[], order = 'YEK-1') =>
+      refuseOrderStore(fakeDb(member).db, seller, order);
+    await expect(reach([7])).resolves.toBeNull();
+    await expect(reach([4])).resolves.toBe('LOCATION_ACCESS_FORBIDDEN');
+    await expect(reach([4], 'YEK-NONE')).resolves.toBeNull();
+  });
+
+  it('finds the web warehouse by its mark, never by a number', async () => {
+    const moved = STORES.map((store) => ({
+      ...store,
+      is_web_fulfillment: store.id === 7 ? 1 : 0,
+    }));
+    await expect(webWarehouseId(fakeDb().db)).resolves.toBe(4);
+    await expect(webWarehouseId(fakeDb([], moved).db)).resolves.toBe(7);
   });
 });
 
@@ -184,7 +269,18 @@ describe('updateLocation', () => {
 });
 
 describe('the stores of a person', () => {
-  it('reads and writes nothing when the request names none, so it works before migration 039 (O1)', async () => {
+  it('gives a person who joins without naming a store the only active one, or asks which (O5)', async () => {
+    const one = STORES.filter((store) => store.id !== 7);
+    const given = (member: number[], stores: typeof STORES, asked?: number[]) =>
+      storesForStaff(fakeDb(member, stores).db, 'u-1', asked);
+    await expect(given([], one)).resolves.toEqual([4]);
+    await expect(given([], STORES)).resolves.toBe('LOCATION_REQUIRED');
+    await expect(given([], STORES, [7])).resolves.toEqual([7]);
+    // The stores they already have stay as they are.
+    await expect(given([7], STORES)).resolves.toBeUndefined();
+  });
+
+  it('reads and writes nothing when the request names none', async () => {
     const { db, log } = fakeDb();
     await expect(namesUnknownLocation(db, undefined)).resolves.toBe(false);
     await replaceUserLocations(db, 'u-1', undefined);

@@ -66,6 +66,7 @@ const row = (
     expires_at: new Date(Date.UTC(2026, 10, 30)),
     paid_at: null,
     is_test: 0,
+    location_id: 4,
     sql_hit: sqlHit,
     customer_name_enc:
       typeof name === 'string'
@@ -96,7 +97,7 @@ function scanDb(rows: ReturnType<typeof row>[]) {
   return { db, reads };
 }
 
-const panel = { status: null, includeBlocked: false };
+const panel = { locationIds: [4], status: null, includeBlocked: false };
 
 describe('the panel’s search of orders (T1.4)', () => {
   const rows = [
@@ -163,7 +164,7 @@ describe('the panel’s search of orders (T1.4)', () => {
     const search = orderSearchOf('correo.mx', undefined, SECRETS);
     const page = await listOrders(
       db,
-      { status: 'PAID', includeBlocked: true },
+      { locationIds: [4], status: 'PAID', includeBlocked: true },
       { limit: 5, cursor: { t: '2026-11-28T00:00:00.000Z', i: 2 } },
       search
     );
@@ -171,7 +172,9 @@ describe('the panel’s search of orders (T1.4)', () => {
       'YEK-2026-00000004',
       'YEK-2026-00000005',
     ]);
-    expect(reads[0].slice(-8, -5)).toEqual(['PAID', 'PAID', 1]);
+    // Each row says its store (FC 127 O4).
+    expect(page.items.map((item) => item.locationId)).toEqual([4, 4]);
+    expect(reads[0].slice(-9, -5)).toEqual([[4], 'PAID', 'PAID', 1]);
     expect(reads[0].at(-4)).toEqual(new Date('2026-11-28T00:00:00.000Z'));
   });
 });

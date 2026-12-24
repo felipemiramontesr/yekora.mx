@@ -34,14 +34,22 @@ interface OrderRow {
   expires_at: Date;
   paid_at: Date | null;
   is_test: number;
+  /** The store of the order; only the panel reads it (FC 127 O4). */
+  location_id?: number;
 }
 
 /**
  * Who is listing: one buyer (their own orders), or the panel (every order, maybe one status). The
  * panel does not see the blocked orders of deleted accounts unless it asks for them (FC 095 T1.2).
  */
-type OrderScope =
-  { userId: string } | { status: string | null; includeBlocked: boolean };
+type OrderScope = { userId: string } | PanelScope;
+
+/** What the panel lists: the stores its reader may see, one status or all, blocked orders or not. */
+interface PanelScope {
+  locationIds: readonly number[];
+  status: string | null;
+  includeBlocked: boolean;
+}
 
 /** The page of a list: its size and where the previous page ended. */
 interface Paging {
@@ -63,6 +71,9 @@ function summary(row: OrderRow): OrderSummary {
     expiresAt: iso(row.expires_at),
     paidAt: row.paid_at === null ? null : iso(row.paid_at),
     isTest: Number(row.is_test) === 1,
+    ...(row.location_id === undefined
+      ? {}
+      : { locationId: Number(row.location_id) }),
   };
 }
 
@@ -173,14 +184,14 @@ export function buyerHolds(
  * hash) and, batch by batch under the cap, the buyer's name and e-mail it keeps encrypted.
  *
  * @param db - Database port.
- * @param scope - The status asked and whether blocked orders show.
+ * @param scope - The stores, the status asked and whether blocked orders show.
  * @param paging - The page size and where the previous page ended.
  * @param search - What to look for.
  * @returns The orders found, the cursor that goes on, and whether the cap cut the search.
  */
 async function searchPanelOrders(
   db: Db,
-  scope: { status: string | null; includeBlocked: boolean },
+  scope: PanelScope,
   paging: Paging,
   search: OrderSearch
 ) {
@@ -189,7 +200,7 @@ async function searchPanelOrders(
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query<SearchRow>(
-          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.location_id IN (?) AND (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
           [
             search.pattern,
             search.statuses,
@@ -200,6 +211,7 @@ async function searchPanelOrders(
             search.pattern,
             search.pattern,
             search.emailHmac,
+            scope.locationIds,
             scope.status,
             scope.status,
             scope.includeBlocked ? 1 : 0,
@@ -263,8 +275,9 @@ export async function listOrders(
           ]
         )
       : await db.query<OrderRow>(
-          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
+          'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.location_id FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.location_id IN (?) AND (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?',
           [
+            scope.locationIds,
             scope.status,
             scope.status,
             scope.includeBlocked ? 1 : 0,

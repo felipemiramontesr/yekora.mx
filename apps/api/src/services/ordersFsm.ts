@@ -33,7 +33,7 @@ import type {
 import { recordAudit } from './audit';
 import { cancelPendingOrder, type ProcessorCode } from './checkout';
 import type { Db, TxQuery } from './db';
-import { lockOrderProducts, recordSale } from './inventoryLedger';
+import { lockOrderStock, recordSale } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import type { CancelOutcome, PaymentProcessorPort } from './paymentPort';
 import { recommitCoupon } from './pricing';
@@ -281,7 +281,6 @@ export async function cancelBuyerOrder(
   if (Number(order.status_id) !== PENDING_PAYMENT) {
     return 'ORDER_STATUS_CONFLICT';
   }
-  await lockOrderProducts(tx, order.id);
   await cancelPendingOrder(tx, order.id);
   await recordAudit(tx, {
     userId: actor.userId,
@@ -310,15 +309,15 @@ async function approvePaid(
   actor: Actor,
   now: Date
 ): Promise<ResolveReviewResult | ReviewRefusal> {
-  await lockOrderProducts(tx, order.id);
+  await lockOrderStock(tx, [order.id]);
   // Free units, without a subtraction of unsigned columns: stock must cover the reserved and this.
   const [short] = await tx.query<{ n: number | string }>(
-    'SELECT COUNT(*) AS n FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ? AND p.stock < p.reserved_stock + i.quantity',
+    'SELECT COUNT(*) AS n FROM orders o JOIN order_items i ON i.order_id = o.id LEFT JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ? AND COALESCE(ls.stock, 0) < COALESCE(ls.reserved_stock, 0) + i.quantity LOCK IN SHARE MODE',
     [order.id]
   );
   if (Number(short.n) > 0) return 'INSUFFICIENT_STOCK';
   await tx.query(
-    'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity WHERE i.order_id = ?',
+    'UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock - i.quantity WHERE o.id = ?',
     [order.id]
   );
   await recordSale(tx, {
@@ -355,8 +354,8 @@ async function prepareLateRefund(
 ): Promise<ResolveReviewResult> {
   const refundMxnCents = Number(order.total_mxn_cents);
   const inserted = await tx.query(
-    "INSERT INTO order_returns (order_id, status, reason, comment, requested_by, prepared_by, refund_mxn_cents, restock, prepared_at) VALUES (?, 'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ?)",
-    [order.id, note, actor.userId, refundMxnCents, now]
+    "INSERT INTO order_returns (order_id, location_id, status, reason, comment, requested_by, prepared_by, refund_mxn_cents, restock, prepared_at) SELECT o.id, o.location_id, 'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ? FROM orders o WHERE o.id = ?",
+    [note, actor.userId, refundMxnCents, now, order.id]
   );
   const returnId = (inserted as unknown as { insertId: number }).insertId;
   await recordAudit(tx, {
@@ -398,7 +397,7 @@ export async function resolveOrderReview(
   if (order === undefined) return 'ORDER_NOT_FOUND';
   if (Number(order.status_id) !== NEEDS_REVIEW) return 'ORDER_STATUS_CONFLICT';
   const [returns] = await tx.query<{ n: number | string }>(
-    'SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ?',
+    'SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ? LOCK IN SHARE MODE',
     [order.id]
   );
   if (Number(returns.n) > 0) return 'REVIEW_REFUND_ALREADY_PREPARED';

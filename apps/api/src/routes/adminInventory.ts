@@ -8,6 +8,9 @@
  * - `GET /v1/admin/inventory/movements` lists the ledger, newest first, by cursor (T1.3).
  * - `POST /v1/admin/inventory/movements` records a movement by hand, once per UUIDv4 `Idempotency-Key`,
  *   in the order key, payload, reason, balance (T1.1, T1.2).
+ *
+ * All three work by store (FC 127): the lists show the stores the actor reaches, or the one they
+ * name; a movement happens in the store it names, or in the only one the actor reaches (T1.4).
  * - Every write method on a recorded movement answers 405: the ledger is append-only (T2.2).
  *
  * @module
@@ -22,7 +25,7 @@ import {
 } from '../../../../lib/account/inventoryTypes';
 import {
   judgeListQuery,
-  nameCursorSchema,
+  stockCursorSchema,
   timeCursorSchema,
 } from '../lib/keyset';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
@@ -33,6 +36,13 @@ import {
   type MovementRefusal,
   recordManualMovement,
 } from '../services/inventoryLedger';
+import type { SessionUser } from '../services/identity';
+import {
+  chooseLocation,
+  chooseLocations,
+  STORE_REFUSALS,
+  type StoreRefusal,
+} from '../services/locations';
 import { refuse, runOnce } from './catalogMutation';
 
 /** Dependencies of the inventory. */
@@ -44,7 +54,10 @@ interface AdminInventoryDeps {
 }
 
 /** Status and title of each refusal of a movement. */
-const REFUSALS: Readonly<Record<MovementRefusal, readonly [number, string]>> = {
+const REFUSALS: Readonly<
+  Record<MovementRefusal | StoreRefusal, readonly [number, string]>
+> = {
+  ...STORE_REFUSALS,
   INV_PRODUCT_NOT_FOUND: [404, 'Not found'],
   INV_STOCK_NEGATIVE_REJECT: [409, 'Stock cannot go below zero'],
   INV_STOCK_BELOW_RESERVED: [409, 'Stock below reserved units'],
@@ -75,10 +88,19 @@ export function registerAdminInventoryRoutes(
       query: stockQuerySchema,
       defaultLimit: 50,
       maxLimit: 100,
-      cursor: nameCursorSchema,
+      cursor: stockCursorSchema,
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request.user as SessionUser,
+      query.filters.locationId
+    );
+    if (typeof locationIds === 'string') {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     return listStock(deps.db, {
+      locationIds,
       q: query.filters.q,
       lang: query.filters.lang,
       lowStockOnly: query.filters.lowStockOnly === 'true',
@@ -95,7 +117,16 @@ export function registerAdminInventoryRoutes(
       cursor: timeCursorSchema,
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request.user as SessionUser,
+      query.filters.locationId
+    );
+    if (typeof locationIds === 'string') {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     return listMovements(deps.db, {
+      locationIds,
       productId: query.filters.productId,
       sku: query.filters.sku,
       movementType: query.filters.movementType,
@@ -123,8 +154,18 @@ export function registerAdminInventoryRoutes(
     if (!acceptableMovementReason(body.data.reason)) {
       return refuse(reply, 400, 'Invalid reason', 'INV_REASON_INVALID');
     }
+    const { locationId: asked, ...movement } = body.data;
+    // Before the transaction, whose first statement must be a lock (FC 127 T2.6).
+    const locationId = await chooseLocation(
+      deps.db,
+      request.user as SessionUser,
+      asked
+    );
+    if (typeof locationId === 'string') {
+      return refuse(reply, ...REFUSALS[locationId], locationId);
+    }
     return runOnce(deps, request, reply, key.data, async (tx, userId) => {
-      const outcome = await recordManualMovement(tx, body.data, {
+      const outcome = await recordManualMovement(tx, locationId, movement, {
         userId,
         ip: request.ip,
       });

@@ -8,6 +8,11 @@
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage, searchFields } from './cursorPage';
+import {
+  locationField,
+  locationQueryField,
+  locationRowField,
+} from './locationTypes';
 import { blockedAccessFields } from './retentionTypes';
 
 /**
@@ -106,6 +111,8 @@ export const returnSchema = z.strictObject({
   orderTotalMxnCents: z.number().int().nonnegative().optional(),
   /** FC 126 T1.3: true only while cash for a cancelled card is switched on and applies here. */
   cancelledCardExceptionAllowed: z.boolean().optional(),
+  /** The store that sold the order and keeps the request, on the board (FC 127). */
+  ...locationRowField,
 });
 
 /** One request of the board, as a type. */
@@ -121,6 +128,7 @@ export const returnListQuery = z.strictObject({
   ...blockedAccessFields,
   ...cursorFields(100),
   ...searchFields,
+  ...locationQueryField,
 });
 
 /** What an operator sets when preparing: the amount to refund and whether the units go back. */
@@ -152,4 +160,6 @@ export const returnParams = z.strictObject({
 /** What the staff of the counter sends to ask for the return of a counter sale (FC 076 F3). */
 export const posReturnRequestSchema = returnRequestSchema.extend({
   orderNumber: z.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/),
+  /** The store of the counter: a sale is only returned where it was made (FC 127 P1). */
+  ...locationField,
 });

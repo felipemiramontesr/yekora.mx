@@ -58,6 +58,9 @@ const CATALOG = [
 ];
 
 interface Scenario {
+  /** The active stores, and those where the person already works (FC 127 O5). */
+  stores: number[];
+  works: number[];
   /** The id of the account with the e-mail, or null when there is none. */
   existing: string | null;
   /** The roles that account holds. */
@@ -91,6 +94,8 @@ function fakeDb(over: Partial<Scenario> = {}) {
     list: [],
     totp: 0,
     audit: { resets: 0, created: 'true' },
+    stores: [4],
+    works: [],
     ...over,
   };
   const log: { sql: string; params: readonly unknown[] }[] = [];
@@ -121,6 +126,13 @@ function fakeDb(over: Partial<Scenario> = {}) {
     }
     if (sql.startsWith('SELECT id FROM users WHERE email')) {
       return (s.existing === null ? [] : [{ id: s.existing }]) as Row[];
+    }
+    if (sql.startsWith('SELECT l.id, l.code')) {
+      return s.stores.map((id) => ({
+        id,
+        is_active: 1,
+        member: s.works.includes(id) ? 1 : 0,
+      })) as Row[];
     }
     if (sql.startsWith('SELECT id FROM store_locations')) {
       // Store 4 is the only active one.
@@ -577,8 +589,8 @@ describe('resendStaffInvite (FC 100 O1, T1.4, T2.1)', () => {
 });
 
 describe('the stores of a person of the staff (FC 127 F0)', () => {
-  const create = (locationIds?: number[]) => {
-    const harness = fakeDb();
+  const create = (locationIds?: number[], over: Partial<Scenario> = {}) => {
+    const harness = fakeDb(over);
     return {
       harness,
       result: createStaff(
@@ -614,12 +626,38 @@ describe('the stores of a person of the staff (FC 127 F0)', () => {
     ).toContain('"locationIds":[4]');
   });
 
-  it('touches no table of the stores when the request names none, so it works before migration 039 (O1)', async () => {
-    const { harness, result } = create();
-    await expect(result).resolves.toMatchObject({ id: 'u-1' });
-    expect(harness.log.filter((entry) => /locations/.test(entry.sql))).toEqual(
-      []
-    );
+  it('gives a person who joins the only store there is, and asks which when there are more (O5)', async () => {
+    const one = create();
+    await expect(one.result).resolves.toMatchObject({ id: 'u-1' });
+    expect(one.harness.wrote('INSERT INTO user_locations')[0].params).toEqual([
+      [[expect.any(String), 4]],
+    ]);
+    const several = create(undefined, { stores: [4, 7] });
+    await expect(several.result).resolves.toBe('LOCATION_REQUIRED');
+    expect(several.harness.wrote('INSERT')).toEqual([]);
+  });
+
+  it('gives a store to someone without one whose roles change, and never moves who has one (O5)', async () => {
+    const change = (over: Partial<Scenario>) => {
+      const harness = fakeDb({ held: ['customer', 'staff_orders'], ...over });
+      return {
+        harness,
+        result: updateStaff(
+          harness.db,
+          { id: 'u-1', roles: ['staff_orders'] },
+          OWNER
+        ),
+      };
+    };
+    const without = change({});
+    await expect(without.result).resolves.toMatchObject({ id: 'u-1' });
+    expect(without.harness.wrote('INSERT INTO user_locations')).toHaveLength(1);
+    const placed = change({ stores: [4, 7], works: [7] });
+    await expect(placed.result).resolves.toMatchObject({ id: 'u-1' });
+    expect(placed.harness.wrote('DELETE FROM user_locations')).toEqual([]);
+    const several = change({ stores: [4, 7] });
+    await expect(several.result).resolves.toBe('LOCATION_REQUIRED');
+    expect(several.harness.wrote('DELETE')).toEqual([]);
   });
 
   it('refuses an unknown or inactive store before writing anything', async () => {

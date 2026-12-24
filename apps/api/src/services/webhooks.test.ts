@@ -64,7 +64,7 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
   const sql: string[] = [];
   const handlers: [string, (p: unknown[]) => unknown][] = [
     // FC 093: the alerts of a restocked product; none of these units was out of stock.
-    ['SELECT product_id, stock_before', () => []],
+    ['SELECT i.product_id, ls.stock', () => []],
     // FC 085 T2.3: a paid order spends its coupon's use (none in these orders).
     [
       "UPDATE coupon_redemptions SET status = 'COMMITTED'",
@@ -151,7 +151,7 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
       () => [{ n: state.returns.inFlight }],
     ],
     // FC 084: the lock of the products of the order, and the movements of the ledger.
-    ['SELECT p.id FROM products p JOIN order_items i', () => []],
+    ['SELECT DISTINCT o.location_id', () => []],
     [
       'INSERT INTO inventory_movements',
       (p) => {
@@ -160,7 +160,7 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
       },
     ],
     [
-      'UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity',
+      'UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock + i.quantity',
       ([orderId]) => {
         state.restocked.push(orderId);
         return { affectedRows: 1 };
@@ -174,7 +174,7 @@ function webhookDb(order: Partial<OrderState> = {}, insertError?: Error) {
       },
     ],
     [
-      'UPDATE products p JOIN order_items i',
+      'UPDATE location_stock ls JOIN order_items i',
       ([orderId]) => {
         state.sold.push(orderId);
         return { affectedRows: 1 };

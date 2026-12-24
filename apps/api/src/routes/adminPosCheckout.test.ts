@@ -36,21 +36,52 @@ const PRODUCTS = [
   },
 ];
 
+/** The store of the cashier, and another one. */
+const CENTRE = 4;
+const NORTH = 7;
+
 function counter(options: { shift?: boolean } = {}) {
   const state = {
+    member: [CENTRE],
+    /** The stores whose till, stock and products were read. */
+    read: [] as unknown[],
     writes: [] as { sql: string; params: unknown[] }[],
     products: PRODUCTS.map((p) => ({ ...p })),
     order: null as unknown[] | null,
   };
   async function query(sql: string, p: unknown[] = []): Promise<unknown> {
-    if (sql.startsWith("SELECT id FROM pos_shifts WHERE status = 'OPEN'")) {
+    if (sql.startsWith('SELECT l.id, l.code')) {
+      return [CENTRE, NORTH].map((id) => ({
+        id,
+        is_active: 1,
+        member: state.member.includes(id) ? 1 : 0,
+      }));
+    }
+    if (sql.startsWith('SELECT location_id FROM orders')) {
+      return p[0] === 'YEK-2026-NNNN0007' ? [{ location_id: NORTH }] : [];
+    }
+    // The other store never had these products.
+    if (sql.startsWith('SELECT product_id, stock, reserved_stock')) {
+      state.read.push(p[0]);
+      return p[0] === CENTRE
+        ? state.products.map((x) => ({ ...x, product_id: x.id }))
+        : [];
+    }
+    if (sql.startsWith('SELECT id FROM pos_shifts WHERE location_id = ?')) {
+      state.read.push(p[0]);
       return options.shift === false ? [] : [{ id: 4 }];
     }
     // FC 085: the counter reads each product at its effective price (the offer in force).
     if (sql.startsWith('SELECT id, sku, COALESCE(')) {
-      return state.products.filter((x) => (p[0] as string[]).includes(x.sku));
+      return state.products.filter((x) => (p[0] as number[]).includes(x.id));
+    }
+    if (sql.startsWith('SELECT id FROM products WHERE sku')) {
+      return state.products
+        .filter((x) => (p[0] as string[]).includes(x.sku))
+        .map((x) => ({ id: x.id }));
     }
     if (sql.startsWith('SELECT sku, name_es, name_en')) {
+      state.read.push(p[0]);
       return [
         {
           sku: 'PACK',
@@ -93,7 +124,11 @@ async function setup(
   app.decorateRequest('user', null);
   app.decorateRequest('outboxQueued', false);
   app.addHook('preHandler', async (request) => {
-    request.user = { userId: CASHIER, permissions: ['pos:sell'] } as never;
+    request.user = {
+      userId: CASHIER,
+      roles: ['staff_pos'],
+      permissions: ['pos:sell'],
+    } as never;
   });
   registerPosRoutes(app, {
     db: world.db,
@@ -162,9 +197,10 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
     });
     expect(body.orderNumber).toMatch(/^YEK-2026-[0-9A-Z]{8}$/);
     const order = state.order!;
-    expect(order[1]).toBe(5);
-    expect(order[2]).toBe(`pos:${body.orderNumber}`);
-    expect([order[4], order[5], order[6], order[7]]).toEqual([
+    expect(order[0]).toBe(CENTRE);
+    expect(order[2]).toBe(5);
+    expect(order[3]).toBe(`pos:${body.orderNumber}`);
+    expect([order[5], order[6], order[7], order[8]]).toEqual([
       200000, 32000, 232000, 232000,
     ]);
     expect(
@@ -172,13 +208,17 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
         SECRETS.piiKey,
         body.orderNumber,
         'customer_email',
-        order[9] as Buffer
+        order[10] as Buffer
       )
     ).toBe('ana@example.test');
-    expect(order[15]).toEqual(new Date('2026-11-27T19:00:00Z'));
+    expect(order[16]).toEqual(new Date('2026-11-27T19:00:00Z'));
     // In live a counter sale is a real order (FC 097).
-    expect(order[19]).toBe(0);
-    expect(wrote('UPDATE products SET stock')[0].params).toEqual([2, 3]);
+    expect(order[20]).toBe(0);
+    expect(wrote('UPDATE location_stock SET stock')[0].params).toEqual([
+      2,
+      CENTRE,
+      3,
+    ]);
     expect(wrote('INSERT INTO outbox_events')[0].params[0]).toBe(
       'POS_RECEIPT_EMAIL'
     );
@@ -190,7 +230,7 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
   it('marks the sale as a test order while the mode is sandbox, so a rehearsal can be purged (FC 097 T2.2)', async () => {
     const { sell, state } = await setup({ mode: 'sandbox' });
     expect((await sell(cash(300000))).statusCode).toBe(201);
-    expect(state.order![19]).toBe(1);
+    expect(state.order![20]).toBe(1);
   });
 
   it('sells on the terminal, keeping only the voucher data, with no mail unless asked', async () => {
@@ -225,6 +265,25 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
     const { sell, state } = await setup();
     const refused = await sell({ ...cash(10_000_000), ...change });
     expect(refused.json()).toMatchObject({ detail: code });
+    expect(state.order).toBeNull();
+  });
+
+  it('sells from the stock and the till of its own store (FC 127 T2.4)', async () => {
+    const { app, sell, state } = await setup();
+    const other = await sell({ ...cash(200000), locationId: NORTH });
+    expect(other.statusCode).toBe(403);
+    expect(other.json()).toMatchObject({ detail: 'LOCATION_ACCESS_FORBIDDEN' });
+    state.member = [CENTRE, NORTH];
+    const unsaid = await sell(cash(200000));
+    expect(unsaid.json()).toMatchObject({ detail: 'LOCATION_REQUIRED' });
+    expect(state.read).toEqual([]);
+    // The units of the first store do not serve the second.
+    const empty = await sell({ ...cash(200000), locationId: NORTH });
+    expect(empty.json()).toMatchObject({ detail: 'INSUFFICIENT_STOCK_REJECT' });
+    await app.inject(`/v1/admin/pos/products?locationId=${NORTH}`);
+    expect(state.read).toEqual([NORTH, NORTH, NORTH]);
+    const list = await app.inject('/v1/admin/pos/products');
+    expect(list.json()).toMatchObject({ detail: 'LOCATION_REQUIRED' });
     expect(state.order).toBeNull();
   });
 
@@ -377,6 +436,10 @@ describe('the thermal receipt (FC 076 F3)', () => {
       '/v1/admin/pos/orders/YEK-2026-AAAA0001/receipt'
     );
     expect(missing.statusCode).toBe(404);
+    const elsewhere = await app.inject(
+      '/v1/admin/pos/orders/YEK-2026-NNNN0007/receipt'
+    );
+    expect(elsewhere.statusCode).toBe(403);
     const narrow = await app.inject(
       '/v1/admin/pos/orders/YEK-2026-AAAA0001/receipt?width=58'
     );

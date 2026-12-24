@@ -14,6 +14,20 @@ const MAX_LOCATIONS = 100;
 /** The id of a store, as a row of `store_locations`. */
 const locationId = z.number().int().positive();
 
+/**
+ * The store a write happens in, in its body (T1.4). Leaving it out means the only store the
+ * person reaches; with several, the request is refused.
+ */
+export const locationField = { locationId: locationId.optional() };
+
+/** The same in a query: a list without it shows every store the person reaches (O4). */
+export const locationQueryField = {
+  locationId: z.coerce.number().int().positive().optional(),
+};
+
+/** The store a row of a list belongs to; optional for answers older than FC 127 (Q03). */
+export const locationRowField = { locationId: locationId.optional() };
+
 /** The stores a person of the staff works in; replacing them is one request, never empty. */
 export const locationIdsSchema = z.array(locationId).min(1).max(MAX_LOCATIONS);
 

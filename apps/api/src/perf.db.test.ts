@@ -17,6 +17,7 @@ import { createDb, type Db } from './services/db';
 import { listMovements, listStock } from './services/inventoryLedger';
 import { listAdminProducts } from './services/catalogProducts';
 import { listInvoiceRequests } from './services/invoiceRequests';
+import { webWarehouseId } from './services/locations';
 import { listOrders } from './services/orderReads';
 import { listCampaigns } from './services/campaigns';
 import { listCustomers, listTags } from './services/crm';
@@ -42,6 +43,8 @@ const BUDGET_MS = 100;
 const WARMUPS = 5;
 const ITERATIONS = 50;
 const LIMIT = 50;
+/** The web warehouse, where the volume is. */
+let WEB = 0;
 const PII_KEY = Buffer.alloc(32, 9);
 
 const PRODUCTS = 200;
@@ -163,6 +166,9 @@ async function purge(): Promise<void> {
   await db.query(
     "DELETE FROM orders WHERE order_number LIKE 'YEK-2026-ZZ%' AND customer_name_enc = UNHEX('00')"
   );
+  await db.query(
+    "DELETE ls FROM location_stock ls JOIN products p ON p.id = ls.product_id WHERE p.sku LIKE 'PERF-%'"
+  );
   await db.query("DELETE FROM products WHERE sku LIKE 'PERF-%'");
   // FC 088: the campaigns first, their author is RESTRICT.
   await db.query("DELETE FROM email_campaigns WHERE name LIKE 'PERF-CAMP-%'");
@@ -177,18 +183,21 @@ async function purge(): Promise<void> {
 /** Writes the volume of the budget with set-based statements (and one insert per invoice). */
 async function seed(): Promise<void> {
   await db.query(
-    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT CONCAT('PERF-', s.seq), CONCAT('perf-', s.seq), c.id, CONCAT('Producto de rendimiento ', LPAD(s.seq, 4, '0')), CONCAT('Performance product ', LPAD(s.seq, 4, '0')), 'Producto del presupuesto de rendimiento.', 'Performance budget product.', 185000, ?, 1200, 500, 300, 200, k.id FROM seq_1_to_200 s JOIN categories c ON c.slug = 'senderismo' JOIN shipping_classes k ON k.slug = 'estandar'",
-    [MOVEMENTS_PER_PRODUCT]
+    "INSERT INTO products (sku, slug, category_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id) SELECT CONCAT('PERF-', s.seq), CONCAT('perf-', s.seq), c.id, CONCAT('Producto de rendimiento ', LPAD(s.seq, 4, '0')), CONCAT('Performance product ', LPAD(s.seq, 4, '0')), 'Producto del presupuesto de rendimiento.', 'Performance budget product.', 185000, 1200, 500, 300, 200, k.id FROM seq_1_to_200 s JOIN categories c ON c.slug = 'senderismo' JOIN shipping_classes k ON k.slug = 'estandar'"
+  );
+  await db.query(
+    "INSERT INTO location_stock (location_id, product_id, stock) SELECT ?, id, ? FROM products WHERE sku LIKE 'PERF-%'",
+    [WEB, MOVEMENTS_PER_PRODUCT]
   );
   // Ten adjustments of +1 each: the ledger of every product closes at its stock.
   await db.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, created_at) SELECT p.id, 'MANUAL_ADJUSTMENT', 1, s.seq - 1, s.seq, 'Presupuesto de rendimiento', DATE_SUB(UTC_TIMESTAMP(), INTERVAL (p.id * 10 + s.seq) SECOND) FROM products p JOIN seq_1_to_10 s WHERE p.sku LIKE 'PERF-%'"
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, created_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), p.id, 'MANUAL_ADJUSTMENT', 1, s.seq - 1, s.seq, 'Presupuesto de rendimiento', DATE_SUB(UTC_TIMESTAMP(), INTERVAL (p.id * 10 + s.seq) SECOND) FROM products p JOIN seq_1_to_10 s WHERE p.sku LIKE 'PERF-%'"
   );
   await db.query(
-    "INSERT INTO orders (order_number, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, created_at) SELECT CONCAT('YEK-2026-ZZ', LPAD(s.seq, 6, '0')), (SELECT MIN(id) FROM order_statuses), (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 160, 1160, 0, 0, 0, 1160, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT('perf-mail-', s.seq), 256)), UNHEX(SHA2(CONCAT('perf-token-', s.seq), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), DATE_SUB(UTC_TIMESTAMP(), INTERVAL s.seq MINUTE) FROM seq_1_to_500 s"
+    "INSERT INTO orders (location_id, order_number, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, created_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), CONCAT('YEK-2026-ZZ', LPAD(s.seq, 6, '0')), (SELECT MIN(id) FROM order_statuses), (SELECT MIN(id) FROM payment_methods), (SELECT MIN(id) FROM shipping_zones), 1000, 160, 1160, 0, 0, 0, 1160, UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX('00'), UNHEX(SHA2(CONCAT('perf-mail-', s.seq), 256)), UNHEX(SHA2(CONCAT('perf-token-', s.seq), 256)), UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), DATE_SUB(UTC_TIMESTAMP(), INTERVAL s.seq MINUTE) FROM seq_1_to_500 s"
   );
   await db.query(
-    "INSERT INTO order_returns (order_id, status, reason, created_at) SELECT o.id, 'REQUESTED', 'DEFECT', DATE_SUB(UTC_TIMESTAMP(), INTERVAL CAST(SUBSTRING(o.order_number, 12) AS UNSIGNED) MINUTE) FROM orders o WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00') AND CAST(SUBSTRING(o.order_number, 12) AS UNSIGNED) <= ?",
+    "INSERT INTO order_returns (location_id, order_id, status, reason, created_at) SELECT (SELECT id FROM store_locations WHERE is_web_fulfillment = 1), o.id, 'REQUESTED', 'DEFECT', DATE_SUB(UTC_TIMESTAMP(), INTERVAL CAST(SUBSTRING(o.order_number, 12) AS UNSIGNED) MINUTE) FROM orders o WHERE o.order_number LIKE 'YEK-2026-ZZ%' AND o.customer_name_enc = UNHEX('00') AND CAST(SUBSTRING(o.order_number, 12) AS UNSIGNED) <= ?",
     [RETURNS]
   );
   // The fiscal data is ciphertext bound to the order number, so each request is sealed in turn.
@@ -218,7 +227,7 @@ async function seed(): Promise<void> {
   );
   // Fresh statistics, so the optimizer plans as it would on tables that have been in use.
   await db.query(
-    'ANALYZE TABLE products, inventory_movements, orders, order_returns, invoice_requests, product_promotions, coupons'
+    'ANALYZE TABLE products, location_stock, inventory_movements, orders, order_returns, invoice_requests, product_promotions, coupons'
   );
 }
 
@@ -254,18 +263,23 @@ const ROUTES: Route[] = [
     'GET /v1/admin/inventory/movements',
     30,
     (probe, cursor: Cursor | null) =>
-      listMovements(probe, { limit: LIMIT, cursor })
+      listMovements(probe, { locationIds: [WEB], limit: LIMIT, cursor })
   ),
   route(
     'GET /v1/admin/inventory/summary',
     3,
-    (probe, cursor: NameCursor | null) =>
-      listStock(probe, { lowStockOnly: false, limit: LIMIT, cursor })
+    (probe, cursor: (NameCursor & { l: number }) | null) =>
+      listStock(probe, {
+        locationIds: [WEB],
+        lowStockOnly: false,
+        limit: LIMIT,
+        cursor,
+      })
   ),
   route('GET /v1/admin/orders', 8, (probe, cursor: Cursor | null) =>
     listOrders(
       probe,
-      { status: null, includeBlocked: false },
+      { locationIds: [WEB], status: null, includeBlocked: false },
       { limit: LIMIT, cursor }
     )
   ),
@@ -278,6 +292,7 @@ const ROUTES: Route[] = [
   ),
   route('GET /v1/admin/returns', 5, (probe, cursor: Cursor | null) =>
     listReturns(probe, {
+      locationIds: [WEB],
       status: null,
       includeBlocked: false,
       channel: null,
@@ -325,6 +340,7 @@ const CRM_ROUTES: Route[] = [
 ];
 
 beforeAll(async () => {
+  WEB = await webWarehouseId(db);
   await purge();
   await seed();
 }, 120_000);
@@ -399,7 +415,7 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
       (probe: Db, cursor: Cursor) =>
         listOrders(
           probe,
-          { status: null, includeBlocked: false },
+          { locationIds: [WEB], status: null, includeBlocked: false },
           { limit: LIMIT, cursor }
         ),
       8,
@@ -408,7 +424,7 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
       'inventory_movements',
       'ix_inventory_movements_created_id',
       (probe: Db, cursor: Cursor) =>
-        listMovements(probe, { limit: LIMIT, cursor }),
+        listMovements(probe, { locationIds: [WEB], limit: LIMIT, cursor }),
       30,
     ],
   ] as const)(

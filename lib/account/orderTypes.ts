@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage, searchFields } from './cursorPage';
+import { locationQueryField, locationRowField } from './locationTypes';
 import { blockedAccessFields } from './retentionTypes';
 import { ORDER_STATUS_CODES, orderViewSchema } from '../checkout/checkoutTypes';
 
@@ -20,6 +21,8 @@ const orderSummarySchema = orderViewSchema.omit({ lines: true }).extend({
   createdAt: z.string(),
   /** True for sandbox purchases (purged before go-live). */
   isTest: z.boolean(),
+  /** The store of the order, in the panel only (FC 127). */
+  ...locationRowField,
 });
 
 /** A summary of one order. */
@@ -91,6 +94,7 @@ export const adminOrdersQuery = z.strictObject({
   ...searchFields,
   status: z.enum(ORDER_STATUS_CODES).optional(),
   ...blockedAccessFields,
+  ...locationQueryField,
 });
 
 /** Query of `GET /v1/admin/orders/:order_number`: only what reads a blocked order. */

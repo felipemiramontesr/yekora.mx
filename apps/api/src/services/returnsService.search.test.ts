@@ -28,6 +28,7 @@ const row = (id: number, name: string, sqlHit: 0 | 1) => {
     prepared_at: null,
     confirmed_at: null,
     channel: 'web',
+    location_id: 4,
     items_total_mxn_cents: 1000,
     discount_mxn_cents: 0,
     sql_hit: sqlHit,
@@ -59,6 +60,7 @@ function scanDb(rows: ReturnType<typeof row>[]) {
 }
 
 const board = {
+  locationIds: [4],
   status: null,
   includeBlocked: false,
   channel: null,
@@ -90,6 +92,7 @@ describe('the board’s search of returns (FC 105 F2, T1.4)', () => {
       'YEK-2026-00000002',
       'YEK-2026-00000003',
     ]);
+    expect(page.items.map((item) => item.locationId)).toEqual([4, 4]);
     expect(page).toMatchObject({ hasMore: false, truncated: false });
   });
 
@@ -104,8 +107,9 @@ describe('the board’s search of returns (FC 105 F2, T1.4)', () => {
       'YEK-2026-00000003',
     ]);
     expect(reads[0].slice(0, 3)).toEqual(['%defectuoso%', [''], ['DEFECT']]);
-    expect(reads[0].slice(8, 14)).toEqual([
+    expect(reads[0].slice(8, 15)).toEqual([
       [''],
+      [4],
       'REQUESTED',
       'REQUESTED',
       null,
@@ -127,7 +131,7 @@ describe('the board’s search of returns (FC 105 F2, T1.4)', () => {
       { ...board, channel: 'pos' },
       searchOf('YEK', 'es-MX')
     );
-    expect(reads[2].slice(11, 13)).toEqual(['pos', 'pos']);
+    expect(reads[2].slice(12, 14)).toEqual(['pos', 'pos']);
   });
 
   it('goes on past a batch with no match, from where the batch ended', async () => {

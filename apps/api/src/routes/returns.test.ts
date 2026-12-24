@@ -59,6 +59,8 @@ const PERMISSIONS: Record<string, string[]> = {
 
 const store = {
   delivered: true,
+  /** The store of the order and of its request. */
+  location: 4,
   channel: 'online',
   status: 'REQUESTED',
   preparedBy: null as string | null,
@@ -93,6 +95,11 @@ const VIEW = () => ({
 type Handler = (params: readonly unknown[]) => unknown;
 
 const HANDLERS: [string, Handler][] = [
+  ['SELECT l.id, l.code', () => [{ id: 4, is_active: 1, member: 1 }]],
+  [
+    'SELECT location_id FROM order_returns',
+    () => [{ location_id: store.location }],
+  ],
   [
     'SELECT s.id, s.user_id',
     (p) => {
@@ -142,12 +149,13 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT id, user_id, status_id, delivered_at, channel',
+    'SELECT id, location_id, user_id, status_id, delivered_at, channel',
     (p) =>
       p[0] === NUMBER
         ? [
             {
               id: 7,
+              location_id: store.location,
               user_id: BUYER,
               channel: store.channel,
               status_id: store.delivered ? 9 : 8,
@@ -192,10 +200,11 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT r.order_id, o.order_number',
+    'SELECT r.order_id, o.location_id, o.order_number',
     () => [
       {
         order_id: 7,
+        location_id: store.location,
         order_number: NUMBER,
         status: store.status,
         prepared_by: store.preparedBy,
@@ -290,6 +299,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   store.delivered = true;
+  store.location = 4;
   store.status = 'REQUESTED';
   store.preparedBy = null;
   store.processor = 'STRIPE';
@@ -454,7 +464,7 @@ describe('GET /v1/admin/returns', () => {
       who: 's',
     });
     expect(counter.statusCode).toBe(200);
-    expect(store.board.slice(2, 4)).toEqual(['pos', 'pos']);
+    expect(store.board.slice(3, 5)).toEqual(['pos', 'pos']);
     const bad = await send('GET', '/v1/admin/returns?channel=web', {
       who: 's',
     });
@@ -684,6 +694,52 @@ describe('POST /v1/admin/returns/:id/confirm', () => {
         })
       ).statusCode
     ).toBe(400);
+  });
+});
+
+describe('the store of a return (FC 127 T1.3, P1)', () => {
+  it('keeps the staff to the requests of its stores: board, preparation and confirmation', async () => {
+    await send('GET', '/v1/admin/returns');
+    expect(store.board[0]).toEqual([4]);
+    const other = await send('GET', '/v1/admin/returns?locationId=7');
+    expect(other.statusCode).toBe(404);
+    expect(other.json().detail).toBe('LOCATION_NOT_FOUND');
+    store.location = 7;
+    for (const [step, payload] of [
+      ['prepare', { refundMxnCents: 45000, restock: true }],
+      ['confirm', undefined],
+    ] as const) {
+      const answer = await send('POST', `/v1/admin/returns/5/${step}`, {
+        key: `away-${step}`,
+        payload,
+      });
+      expect(answer.statusCode).toBe(404);
+      expect(answer.json().detail).toBe('LOCATION_NOT_FOUND');
+    }
+    expect(store.status).toBe('REQUESTED');
+  });
+
+  it('returns a counter sale only where it was sold', async () => {
+    const ask = (key: string, locationId?: number) =>
+      send('POST', '/v1/admin/returns/pos', {
+        key,
+        payload: {
+          orderNumber: NUMBER,
+          items: [{ sku: 'TENT', quantity: 1 }],
+          reason: 'DEFECT',
+          locationId,
+        },
+      });
+    store.channel = 'pos';
+    const unknown = await ask('away-1', 9);
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().detail).toBe('LOCATION_NOT_FOUND');
+    store.location = 7;
+    const away = await ask('away-2');
+    expect(away.statusCode).toBe(409);
+    expect(away.json().detail).toBe('RETURN_LOCATION_MISMATCH');
+    expect(store.inserted).toEqual([]);
+    store.channel = 'online';
   });
 });
 

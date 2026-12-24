@@ -72,6 +72,7 @@ const REFUSALS: Readonly<Record<StaffRefusal, readonly [number, string]>> = {
   USER_NOT_FOUND: [404, 'Not found'],
   ROLE_NOT_FOUND: [422, 'Unknown or retired role'],
   LOCATION_NOT_FOUND: [404, 'Unknown or inactive store'],
+  LOCATION_REQUIRED: [400, 'Say in which stores the person works'],
   STAFF_ALREADY_EXISTS: [409, 'Already part of the staff'],
   STAFF_NOT_ELIGIBLE: [409, 'That account is not part of the staff'],
   STAFF_INACTIVE: [409, 'Switch the account on before inviting it again'],

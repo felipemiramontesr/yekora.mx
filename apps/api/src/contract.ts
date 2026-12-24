@@ -192,6 +192,7 @@ import {
   cashMovementSchema,
   closedShiftSchema,
   closeShiftSchema,
+  currentShiftQuery,
   currentShiftSchema,
   openShiftSchema,
   posProductsQuery,
@@ -1365,6 +1366,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       200: orderPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
@@ -1383,23 +1385,28 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   {
     method: 'GET',
     path: '/v1/admin/pos/shifts/current',
-    summary: 'The open till shift, without its expected cash (blind count)',
+    summary:
+      'The open till shift of a store, without its expected cash (blind count)',
     permission: 'pos:shift',
-    request: {},
+    request: { query: currentShiftQuery },
     responses: {
       200: currentShiftSchema,
+      400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
   {
     method: 'POST',
     path: '/v1/admin/pos/shifts/open',
-    summary: 'Opens the till shift; one at a time (Idempotency-Key, audited)',
+    summary:
+      'Opens the till shift of a store; one at a time in each (Idempotency-Key, audited)',
     permission: 'pos:shift',
     request: { body: openShiftSchema },
     responses: {
       201: posShiftSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
@@ -1414,6 +1421,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       201: cashMovementResultSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
@@ -1428,6 +1436,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       200: closedShiftSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
@@ -1436,12 +1445,13 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'GET',
     path: '/v1/admin/pos/products',
     summary:
-      'The products of the counter, with what is left after online reservations',
+      'The products of the counter of a store, with what is left there after online reservations',
     permission: 'pos:sell',
     request: { query: posProductsQuery },
     responses: {
       200: posProductsSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
@@ -1449,12 +1459,13 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'POST',
     path: '/v1/admin/pos/checkout',
     summary:
-      'Sells at the counter from the shared stock (T1.1, T1.3, Idempotency-Key, audited)',
+      'Sells at the counter from the stock of its store (T1.1, T1.3, Idempotency-Key, audited)',
     permission: 'pos:sell',
     request: { body: posSaleSchema },
     responses: {
       201: posSaleResultSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
@@ -1821,6 +1832,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       200: returnListSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
@@ -1959,12 +1971,13 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'GET',
     path: '/v1/admin/inventory/summary',
     summary:
-      'One page of the stock of every product by name, continued by cursor',
+      'One page of the stock of every product by name, one row per store, continued by cursor',
     permission: 'inventory:read',
     request: { query: stockQuerySchema },
     responses: {
       200: stockPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },
@@ -1978,6 +1991,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: {
       200: movementPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

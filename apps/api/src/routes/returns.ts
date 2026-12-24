@@ -14,7 +14,9 @@
  *   to the processor already make a repeated call safe, and a refused or failed attempt must be
  *   retryable at once.
  *
- * The guard of app.ts has already checked the session, the authenticator and the permission.
+ * The guard of app.ts has already checked the session, the authenticator and the permission. The
+ * staff then only reaches the requests of its stores (FC 127 T1.3), and a counter sale is returned
+ * in the store that sold it (P1).
  *
  * @module
  */
@@ -48,7 +50,13 @@ import {
   RETURN_REFUSALS,
   type ReturnRefusal,
   requestReturn,
+  refuseReturnStore,
 } from '../services/returnsService';
+import {
+  chooseLocation,
+  chooseLocations,
+  STORE_REFUSALS,
+} from '../services/locations';
 import { refuse, runOnce } from './catalogMutation';
 import { ORDER_NUMBER } from './orders';
 import { orderSearchOf } from '../services/orderReads';
@@ -132,7 +140,16 @@ export function registerReturnRoutes(
     if (!body.success) {
       return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
     }
-    const { orderNumber, ...asked } = body.data;
+    const { orderNumber, locationId, ...asked } = body.data;
+    // Before the transaction, whose first statement must be a lock (FC 127 T2.6).
+    const store = await chooseLocation(
+      deps.db,
+      request.user as SessionUser,
+      locationId
+    );
+    if (typeof store === 'string') {
+      return refuse(reply, ...STORE_REFUSALS[store], store);
+    }
     return runOnce(deps, request, reply, key.key, async (tx, userId) => {
       const outcome = await requestReturn(
         tx,
@@ -141,7 +158,7 @@ export function registerReturnRoutes(
           userId,
           request: asked,
           now: deps.now(),
-          counter: true,
+          counterLocationId: store,
         },
         { userId, ip: request.ip }
       );
@@ -159,6 +176,14 @@ export function registerReturnRoutes(
       cursor: timeCursorSchema,
     });
     if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request.user as SessionUser,
+      query.filters.locationId
+    );
+    if (typeof locationIds === 'string') {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     const reading = await judgeBlockedReading(
       deps.db,
       request,
@@ -171,6 +196,7 @@ export function registerReturnRoutes(
     const page = await listReturns(
       deps.db,
       {
+        locationIds,
         status: query.filters.status ?? null,
         channel: query.filters.channel ?? null,
         includeBlocked: reading.include,
@@ -199,6 +225,14 @@ export function registerReturnRoutes(
     const body = returnPrepareRequestSchema.safeParse(request.body);
     if (!params.success || !body.success) {
       return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
+    }
+    const outside = await refuseReturnStore(
+      deps.db,
+      request.user as SessionUser,
+      params.data.id
+    );
+    if (outside !== null) {
+      return refuse(reply, ...STORE_REFUSALS[outside], outside);
     }
     // T2.2: the cap counts what the processor already refunded, read before the transaction.
     const processorRefundedCents = await readProcessorRefunded(
@@ -236,6 +270,10 @@ export function registerReturnRoutes(
       return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
     }
     const user = request.user as SessionUser;
+    const outside = await refuseReturnStore(deps.db, user, params.data.id);
+    if (outside !== null) {
+      return refuse(reply, ...STORE_REFUSALS[outside], outside);
+    }
     const { cancelledCardException, ...sent } = body.data;
     const answer = await confirmReturn(
       deps,

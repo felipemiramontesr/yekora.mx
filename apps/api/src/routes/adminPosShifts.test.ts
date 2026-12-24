@@ -86,8 +86,13 @@ describe('T1.1 to T1.4 · the pure gates of the point of sale (FC 076)', () => {
   );
 });
 
+/** The two stores of the till; the cashiers work in the first one unless a test says so. */
+const CENTRE = 4;
+const NORTH = 7;
+
 interface Shift {
   id: number;
+  location_id: number;
   cashier_user_id: string;
   status: string;
   opened_at: Date;
@@ -102,25 +107,37 @@ function till() {
     moves: [] as { shift: number; type: string; amount: number }[],
     sales: 0,
     audit: [] as string[],
+    member: [CENTRE],
   };
-  const open = () => state.shifts.filter((s) => s.status === 'OPEN');
+  const open = (store: unknown) =>
+    state.shifts.filter((s) => s.status === 'OPEN' && s.location_id === store);
   async function query(sql: string, p: unknown[] = []): Promise<unknown> {
     if (sql.startsWith('INSERT INTO pos_shifts')) {
-      if (open().length > 0) {
+      if (open(p[0]).length > 0) {
         throw Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' });
       }
-      if (p[1] === 13) throw new Error('the database is down');
+      if (p[2] === 13) throw new Error('the database is down');
       state.shifts.push({
         id: state.shifts.length + 1,
-        cashier_user_id: p[0] as string,
+        location_id: p[0] as number,
+        cashier_user_id: p[1] as string,
         status: 'OPEN',
         opened_at: NOW,
-        opening_cash_mxn_cents: p[1] as number,
+        opening_cash_mxn_cents: p[2] as number,
         notes: null,
       });
       return { affectedRows: 1 };
     }
-    if (sql.includes("FROM pos_shifts WHERE status = 'OPEN'")) return open();
+    if (sql.startsWith('SELECT l.id, l.code')) {
+      return [CENTRE, NORTH].map((id) => ({
+        id,
+        is_active: 1,
+        member: state.member.includes(id) ? 1 : 0,
+      }));
+    }
+    if (sql.includes('FROM pos_shifts WHERE location_id = ?')) {
+      return open(p[0]);
+    }
     if (sql.includes('FROM pos_shifts WHERE id = ?')) {
       return state.shifts.filter((s) => s.id === p[0]);
     }
@@ -172,6 +189,7 @@ async function setup(permissions: string[] = ['pos:shift'], userId = CASHIER) {
   app.addHook('preHandler', async (request) => {
     request.user = {
       userId: request.headers['x-user'] ?? userId,
+      roles: ['staff_pos'],
       permissions:
         (request.headers['x-permissions'] as string)?.split(',') ?? permissions,
     } as never;
@@ -306,6 +324,55 @@ describe('the till shifts (FC 076 F1)', { timeout: 30_000 }, () => {
     });
     const missing = await post('7/close', { countedCashMxnCents: 1 });
     expect(missing.json()).toMatchObject({ detail: 'SHIFT_NOT_OPEN_REJECT' });
+  });
+
+  it('keeps one open shift per store, and only for who works there (FC 127 T1.2)', async () => {
+    const { app, state, post } = await setup();
+    state.member = [CENTRE, NORTH];
+    const unsaid = await post('open', { openingCashMxnCents: 100 });
+    expect(unsaid.statusCode).toBe(400);
+    expect(unsaid.json()).toMatchObject({ detail: 'LOCATION_REQUIRED' });
+    for (const locationId of [CENTRE, NORTH]) {
+      const opened = await post('open', {
+        openingCashMxnCents: 100,
+        locationId,
+      });
+      expect(opened.statusCode).toBe(201);
+    }
+    const again = await post('open', {
+      openingCashMxnCents: 1,
+      locationId: NORTH,
+    });
+    expect(again.json()).toMatchObject({ detail: 'POS_SHIFT_ALREADY_OPEN' });
+    const current = (query: string) =>
+      app.inject(`/v1/admin/pos/shifts/current${query}`);
+    expect((await current(`?locationId=${NORTH}`)).json()).toMatchObject({
+      shift: { id: 2 },
+    });
+    expect((await current('')).json()).toMatchObject({
+      detail: 'LOCATION_REQUIRED',
+    });
+    expect((await current('?locationId=x')).statusCode).toBe(400);
+
+    state.member = [CENTRE];
+    const refused = [
+      await current(`?locationId=${NORTH}`),
+      await post('open', { openingCashMxnCents: 1, locationId: NORTH }),
+      await post('movements', {
+        shiftId: 2,
+        type: 'IN',
+        amountMxnCents: 1,
+        reason: 'x',
+      }),
+      await post('2/close', { countedCashMxnCents: 100 }),
+    ];
+    for (const answer of refused) {
+      expect(answer.statusCode).toBe(403);
+      expect(answer.json()).toMatchObject({
+        detail: 'LOCATION_ACCESS_FORBIDDEN',
+      });
+    }
+    expect(state.shifts[1].status).toBe('OPEN');
   });
 
   it('lets a supervisor close another person’s exact shift without notes', async () => {
