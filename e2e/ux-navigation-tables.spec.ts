@@ -17,9 +17,18 @@ import { test } from './support/test';
  * (CLS and INP measured with PerformanceObserver, FC 103 T1.3).
  */
 
-/** Signs the owner in and opens the area on its orders. */
-async function signedInOwner(page: Page) {
+/**
+ * Signs the owner in and opens the area on its orders. With `accountDelayMs` the API takes that long
+ * to say who is signed in: well after the first paint, as on a slow network.
+ */
+async function signedInOwner(page: Page, accountDelayMs = 0) {
   await mockAccountApi(page, { signedIn: 'owner' });
+  if (accountDelayMs > 0) {
+    await page.route('https://apiv1.yekora.mx/v1/account/me', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, accountDelayMs));
+      await route.fallback();
+    });
+  }
   await page.goto('/cuenta/');
   await expect(
     page
@@ -303,7 +312,11 @@ test('the permissions matrix keeps its grid in a region the keyboard reaches, wi
 test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms with PerformanceObserver (T1.3)', async ({
   page,
 }) => {
+  // FC 129: a browser that comes back with its session keeps the hint of the first name, so the
+  // header holds the place of «Enviar a» before the first paint (FC 053). The late answer makes
+  // the test fail on any machine, not only on a slow one, if that place is no longer held.
   await page.addInitScript(() => {
+    globalThis.localStorage.setItem('yekora_session_first_name_v1', 'GrayMan');
     const vitals = { cls: 0, inp: 0, supported: false };
     (globalThis as unknown as { __vitals: typeof vitals }).__vitals = vitals;
     const types = PerformanceObserver.supportedEntryTypes;
@@ -331,7 +344,7 @@ test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms 
       durationThreshold: 16,
     } as PerformanceObserverInit);
   });
-  await signedInOwner(page);
+  await signedInOwner(page, 1_200);
   await fromMenu(page, 'Administración');
   await page
     .getByRole('main')
@@ -364,4 +377,14 @@ test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms 
     verdict,
     `CLS ${vitals.cls.toFixed(3)} (≤ ${PERF_MAX_CLS}) · INP ${Math.round(vitals.inp)} ms (≤ ${PERF_MAX_INP_MS})`
   ).toEqual({ certified: true, code: 'WEB_VITALS_PASSED' });
+});
+
+test('without the hint of a session, «Enviar a» shows once the API says who is signed in (FC 129 T2.3)', async ({
+  page,
+}) => {
+  await signedInOwner(page, 1_200);
+  // The owner of the emulated account has no address yet, so the strip links to where it is added.
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: /^Enviar a GrayMan/ })
+  ).toBeVisible();
 });
