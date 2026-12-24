@@ -68,16 +68,17 @@ async function attempt<T>(
   left: number
 ): Promise<T> {
   const connection = await pool.getConnection();
-  let undone: Error | null = null;
+  // Empty until MariaDB undoes the transaction; then, the error that undid it.
+  const undone: Error[] = [];
   let line: Promise<unknown> = Promise.resolve();
   const send = async (sql: string, params: readonly unknown[]) => {
-    if (undone !== null) throw undone;
+    if (undone[0]) throw undone[0];
     try {
       const [rows] = await connection.query(sql, params as unknown[]);
       return rows;
     } catch (error) {
       if (UNDONE.has((error as { code?: string }).code ?? '')) {
-        undone = error as Error;
+        undone.push(error as Error);
       }
       throw error;
     }
@@ -93,7 +94,7 @@ async function attempt<T>(
     await connection.beginTransaction();
     const result = await work(tx);
     // Work that swallowed the error did not save anything either.
-    if (undone !== null) throw undone as Error;
+    if (undone[0]) throw undone[0];
     await connection.commit();
     connection.release();
     return result;
@@ -103,7 +104,7 @@ async function attempt<T>(
     await line;
     await connection.rollback();
     connection.release();
-    if (undone === null || left === 0) throw error;
+    if (undone.length === 0 || left === 0) throw error;
   }
   // A short and uneven wait, so the two that collided do not meet again.
   await pause(randomInt(10, 60));
