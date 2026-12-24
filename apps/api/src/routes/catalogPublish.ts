@@ -15,14 +15,18 @@
  * `GET /v1/admin/catalog/publish/status` (FC 116 T2.2) answers the real state of the publication
  * from `audit_log` and GitHub; it is a 200 also when GitHub cannot be asked.
  *
+ * FC 130 T1.3: the button never waits for the automatic publication, neither its cooldown nor its
+ * failures; it only tells it what was sent.
+ *
  * @module
  */
 import type { FastifyInstance } from 'fastify';
 import { problem } from '../lib/problem';
 import { recordAudit } from '../services/audit';
+import { decideManualPublish } from '../services/autoPublishGates';
 import { checkIdempotencyKey } from '../services/idempotency';
+import type { AutoPublish } from '../services/autoPublish';
 import { publishCatalog } from '../services/publish';
-import { createPublishStatus } from '../services/publishStatus';
 import { type CatalogAdminDeps, refuse, runOnce } from './catalogMutation';
 
 /**
@@ -35,11 +39,7 @@ export function registerCatalogPublishRoute(
   app: FastifyInstance,
   deps: CatalogAdminDeps
 ): void {
-  const status = createPublishStatus({
-    db: deps.db,
-    port: deps.publish,
-    now: deps.now,
-  });
+  const { publishStatus: status, autoPublish } = deps;
   app.get('/v1/admin/catalog/publish/status', () => status.read());
   app.post(
     '/v1/admin/catalog/publish',
@@ -50,7 +50,9 @@ export function registerCatalogPublishRoute(
         return refuse(reply, 400, 'Idempotency-Key required', key.code);
       }
       const port = deps.publish;
-      if (port === null) {
+      // R of T1.3 already held: the rate limit of the route answered 429 before this.
+      const decision = decideManualPublish(port !== null, true);
+      if (decision === 'MANUAL_PUBLISH_BLOCKED' || port === null) {
         return refuse(
           reply,
           503,
@@ -58,13 +60,17 @@ export function registerCatalogPublishRoute(
           'CAT_PUBLISH_UNAVAILABLE'
         );
       }
+      // Set by the run of this request only: a replayed key sent nothing.
+      const sent: Parameters<AutoPublish['recordManualDispatch']>[0][] = [];
       const answer = await runOnce(
         deps,
         request,
         reply,
         key.key,
         async (tx, userId) => {
-          const { outcome, snapshotCapturedAt } = await publishCatalog(port);
+          const dispatchedAt = deps.now();
+          const { outcome, snapshotCapturedAt, catalogSha256 } =
+            await publishCatalog(port);
           if (outcome === 'CAT_PUBLISH_FAILED') {
             return {
               status: 502,
@@ -93,11 +99,13 @@ export function registerCatalogPublishRoute(
             },
             ip: request.ip,
           });
+          sent.push({ snapshotCapturedAt, catalogSha256, dispatchedAt });
           return { status: 202, body: { code: outcome, ...published } };
         }
       );
       // The run just queued is not in what GitHub said a moment ago.
       status.forget();
+      if (sent[0]) await autoPublish?.recordManualDispatch(sent[0]);
       return answer;
     }
   );

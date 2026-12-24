@@ -18,6 +18,7 @@ import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { ROUTE_CONTRACTS } from '../contract';
 import { tokenHash } from '../services/authCrypto';
+import type { AutoPublish } from '../services/autoPublish';
 import type { CatalogSync } from '../services/catalogSnapshot';
 import type { Db, Transactional } from '../services/db';
 
@@ -78,7 +79,11 @@ const db: Db & Transactional = {
 };
 
 /** The app with or without the GitHub token, or with the GitHub App's sync. */
-async function build(token?: string, catalogSync?: CatalogSync) {
+async function build(
+  token?: string,
+  catalogSync?: CatalogSync,
+  autoPublish?: AutoPublish
+) {
   const app = await buildApp({
     config: loadConfig({
       DB_HOST: '127.0.0.1',
@@ -92,6 +97,7 @@ async function build(token?: string, catalogSync?: CatalogSync) {
       }),
     }),
     catalogSync,
+    autoPublish,
     db,
     rate: async () => null,
     logger: false,
@@ -225,6 +231,7 @@ describe('POST /v1/admin/catalog/publish (FC 029 T2.5)', () => {
 describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', () => {
   const order: string[] = [];
   const CAPTURED = new Date('2026-11-07T19:29:58.500Z');
+  const HASH = 'a'.repeat(64);
   const sync = (
     snapshot: Awaited<ReturnType<CatalogSync['syncSnapshot']>>['outcome']
   ): CatalogSync => ({
@@ -232,11 +239,16 @@ describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', 
     repository: 'owner/app-repo',
     syncSnapshot: async () => {
       order.push('snapshot');
-      return { outcome: snapshot, capturedAt: CAPTURED };
+      return {
+        outcome: snapshot,
+        capturedAt: CAPTURED,
+        catalogSha256: HASH,
+      };
     },
     startup: async () => ({
       snapshot: 'SNAPSHOT_PUSHED',
       status: 'STATUS_POST_SUCCESS',
+      catalogSha256: HASH,
     }),
   });
 
@@ -282,6 +294,28 @@ describe('POST /v1/admin/catalog/publish · with the GitHub App (FC 107 T2.3)', 
     expect(res.json()).toMatchObject({ detail: 'CAT_PUBLISH_FAILED' });
     expect(order).toEqual(['snapshot']);
     expect(keys.size).toBe(0);
+  });
+
+  it('tells the automatic publication what it sent, once, and not what failed (FC 130 T2.7)', async () => {
+    const recordManualDispatch = vi.fn(async () => undefined);
+    const auto = { recordManualDispatch } as unknown as AutoPublish;
+    const app = await build(undefined, sync('SNAPSHOT_PUSHED'), auto);
+    github.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    expect((await publish(app, 'app-3')).statusCode).toBe(502);
+    expect(recordManualDispatch).not.toHaveBeenCalled();
+    expect((await publish(app, 'app-3')).statusCode).toBe(202);
+    const replayed = await publish(app, 'app-3');
+    await app.close();
+    expect(replayed.headers['idempotency-status']).toBe('IDEMP_REPLAY_SUCCESS');
+    expect(recordManualDispatch.mock.calls).toEqual([
+      [
+        {
+          snapshotCapturedAt: CAPTURED,
+          catalogSha256: HASH,
+          dispatchedAt: NOW,
+        },
+      ],
+    ]);
   });
 });
 

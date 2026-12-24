@@ -226,6 +226,7 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     await expect(sync(fetchImpl).startup()).resolves.toEqual({
       snapshot: 'SNAPSHOT_PUSHED',
       status: 'STATUS_POST_SUCCESS',
+      catalogSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(calls).toEqual([
       'GET /contents/snapshot.json?ref=catalog-data',
@@ -259,13 +260,14 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     await expect(sync(fetchImpl).startup()).resolves.toEqual({
       snapshot: 'SNAPSHOT_UNCHANGED',
       status: 'STATUS_POST_SUCCESS',
+      catalogSha256: catalogSha256(catalog),
     });
     expect(calls).toHaveLength(2);
   });
 
   it('never sets the status when the snapshot was not published', async () => {
     const { fetchImpl, calls } = github('{}\n', 422);
-    await expect(sync(fetchImpl).startup()).resolves.toEqual({
+    await expect(sync(fetchImpl).startup()).resolves.toMatchObject({
       snapshot: 'SNAPSHOT_PUSH_FAILED',
       status: 'STATUS_PREREQ_NOT_READY',
     });
@@ -283,6 +285,7 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     ).resolves.toEqual({
       snapshot: 'SNAPSHOT_PUSH_FAILED',
       status: 'STATUS_PREREQ_NOT_READY',
+      catalogSha256: null,
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -294,6 +297,7 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     });
     await expect(broken.syncSnapshot()).resolves.toMatchObject({
       outcome: 'SNAPSHOT_PUSH_FAILED',
+      catalogSha256: null,
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -337,6 +341,7 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     await expect(linked.syncSnapshot()).resolves.toEqual({
       outcome: 'SNAPSHOT_PUSHED',
       capturedAt: first,
+      catalogSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(clock).toBeGreaterThan(first.getTime());
     const put = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PUT');
@@ -376,7 +381,7 @@ describe('createCatalogSync (FC 107 T0.2: C1 → C2)', () => {
     });
     expect(linked.token).toBe(token);
     expect(linked.repository).toBe('owner/repo');
-    await expect(linked.startup()).resolves.toEqual({
+    await expect(linked.startup()).resolves.toMatchObject({
       snapshot: 'SNAPSHOT_PUSH_FAILED',
       status: 'STATUS_INVALID_SHA',
     });

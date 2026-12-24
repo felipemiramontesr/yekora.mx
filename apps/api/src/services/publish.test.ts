@@ -380,6 +380,7 @@ describe('emitApiReleaseStatus (FC 107 C2)', () => {
 });
 
 describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
+  const HASH = 'a'.repeat(64);
   const CAPTURED = new Date('2026-12-20T18:26:44.848Z');
   const dispatched = () => answers(new Response(null, { status: 204 }));
 
@@ -396,7 +397,11 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
           repository: REPO,
           syncSnapshot: async () => {
             order.push('snapshot');
-            return { outcome: 'SNAPSHOT_PUSHED', capturedAt: CAPTURED };
+            return {
+              outcome: 'SNAPSHOT_PUSHED',
+              capturedAt: CAPTURED,
+              catalogSha256: HASH,
+            };
           },
         },
         fetchImpl
@@ -404,6 +409,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
     ).resolves.toEqual({
       outcome: 'CAT_PUBLISH_REQUESTED',
       snapshotCapturedAt: CAPTURED,
+      catalogSha256: HASH,
     });
     expect(order).toEqual(['snapshot', 'dispatch']);
   });
@@ -417,6 +423,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
           syncSnapshot: async () => ({
             outcome: 'SNAPSHOT_UNCHANGED',
             capturedAt: CAPTURED,
+            catalogSha256: HASH,
           }),
         },
         dispatched()
@@ -424,6 +431,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
     ).resolves.toEqual({
       outcome: 'CAT_PUBLISH_REQUESTED',
       snapshotCapturedAt: CAPTURED,
+      catalogSha256: HASH,
     });
   });
 
@@ -441,6 +449,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
     ).resolves.toEqual({
       outcome: 'CAT_PUBLISH_REQUESTED',
       snapshotCapturedAt: null,
+      catalogSha256: null,
     });
     expect(callOf(fetchImpl, 0).headers.Authorization).toBe(
       'Bearer github_pat_x'
@@ -457,6 +466,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
           syncSnapshot: async () => ({
             outcome: 'SNAPSHOT_PUSH_FAILED',
             capturedAt: CAPTURED,
+            catalogSha256: HASH,
           }),
         },
         fetchImpl
@@ -489,6 +499,7 @@ describe('publishCatalog (FC 107 T2.3, FC 116 T2.3)', () => {
     ).resolves.toEqual({
       outcome: 'CAT_PUBLISH_REQUESTED',
       snapshotCapturedAt: null,
+      catalogSha256: null,
     });
     spy.mockRestore();
   });

@@ -256,6 +256,52 @@ describe('start · the GitHub App (FC 107 T2.3)', () => {
     cleared.mockRestore();
   });
 
+  it('takes the catalog it finds already published, and sweeps every 30 seconds until it stops (FC 130)', async () => {
+    const written: string[] = [];
+    const seeded: unknown[] = [];
+    const db = emptyCatalog();
+    const counting = (): Db & Transactional => ({
+      ...db,
+      query: (async (sql: string, params: readonly unknown[] = []) => {
+        if (sql.startsWith('UPDATE catalog_auto_publish_state'))
+          seeded.push(params[0]);
+        return db.query(sql, params);
+      }) as never,
+    });
+    // GitHub that keeps what it was given, as catalog-data does.
+    const answers = github();
+    const keeping = vi.fn<typeof fetch>(async (input, init) => {
+      if (init?.method === 'PUT') {
+        const { content } = JSON.parse(String(init.body));
+        written.push(Buffer.from(content, 'base64').toString());
+      }
+      const raw =
+        (init?.headers as Record<string, string> | undefined)?.Accept ===
+        'application/vnd.github.raw+json';
+      return raw && written.length > 0
+        ? new Response(written.at(-1))
+        : answers(input, init);
+    });
+    await (await start(withApp, counting, keeping)).stop();
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    expect(seeded).toEqual([]);
+
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    const cleared = vi.spyOn(globalThis, 'clearInterval');
+    const { stop } = await start(withApp, counting, keeping);
+    await vi.waitFor(() => {
+      expect(seeded).toEqual([JSON.parse(written[0]).catalogSha256]);
+    });
+    const sweep = interval.mock.calls.findIndex(([, ms]) => ms === 30_000);
+    expect(sweep).toBeGreaterThanOrEqual(0);
+    await stop();
+    expect(cleared).toHaveBeenCalledWith(
+      interval.mock.results[sweep].value as NodeJS.Timeout
+    );
+    interval.mockRestore();
+    cleared.mockRestore();
+  });
+
   it('starts, and serves, even when GitHub refuses everything', async () => {
     const refusing = vi.fn<typeof fetch>(
       async () => new Response('{}', { status: 503 })

@@ -831,3 +831,28 @@ describe('040, a store in every row and one open shift for each store (FC 127 F1
     expect(down.indexOf('ALTER TABLE')).toBeGreaterThan(guard);
   });
 });
+
+describe('041, the state of the automatic publication (FC 130 F0, T2.1)', () => {
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+  const sql = withoutComments(
+    String(readdirSync('migrations').find((name) => name.startsWith('041_V')))
+  );
+
+  it('only adds: no other table changes, and running it twice is harmless', () => {
+    expect(sql).not.toMatch(/\b(?:ALTER|DROP|DELETE|UPDATE TABLE)\b/);
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS');
+    expect(sql).toContain('INSERT IGNORE INTO');
+  });
+
+  it('keeps every moment to the millisecond, so an edit during the read is told apart', () => {
+    expect(sql).not.toMatch(/DATETIME(?!\(3\))/);
+    expect(sql).not.toMatch(/\bTIMESTAMP\b/);
+  });
+
+  it('goes down by its own table alone', () => {
+    expect(withoutComments('041_down.sql').trim()).toBe(
+      'DROP TABLE IF EXISTS catalog_auto_publish_state;'
+    );
+  });
+});

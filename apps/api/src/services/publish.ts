@@ -48,6 +48,8 @@ export interface SnapshotSync {
   outcome: SnapshotPushOutcome;
   /** Taken before MariaDB is read: a change saved after it may not be in the snapshot. */
   capturedAt: Date;
+  /** The catalog read, also when GitHub did not take it; null when it could not be assembled. */
+  catalogSha256: string | null;
 }
 
 /** What «Publicar cambios» did. */
@@ -56,6 +58,8 @@ interface Publication {
   outcome: DispatchOutcome;
   /** When the published catalog was read; null with the legacy token, which syncs nothing. */
   snapshotCapturedAt: Date | null;
+  /** The catalog it carries (FC 130); null with the legacy token or when it was not read. */
+  catalogSha256: string | null;
 }
 
 /** What happened to a snapshot push. */
@@ -150,24 +154,31 @@ export async function publishCatalog(
   fetchImpl: typeof fetch = fetch
 ): Promise<Publication> {
   let snapshotCapturedAt: Date | null = null;
+  let catalogSha256: string | null = null;
   if (port.syncSnapshot) {
-    const { outcome, capturedAt } = await port.syncSnapshot();
-    snapshotCapturedAt = capturedAt;
+    const { outcome, ...read } = await port.syncSnapshot();
+    snapshotCapturedAt = read.capturedAt;
+    catalogSha256 = read.catalogSha256;
     if (outcome !== 'SNAPSHOT_PUSHED' && outcome !== 'SNAPSHOT_UNCHANGED') {
-      return { outcome: 'CAT_PUBLISH_FAILED', snapshotCapturedAt };
+      return {
+        outcome: 'CAT_PUBLISH_FAILED',
+        snapshotCapturedAt,
+        catalogSha256,
+      };
     }
   }
   let token: string;
   try {
     token = await port.token();
   } catch {
-    return { outcome: 'CAT_PUBLISH_FAILED', snapshotCapturedAt };
+    return { outcome: 'CAT_PUBLISH_FAILED', snapshotCapturedAt, catalogSha256 };
   }
   return {
     outcome: await dispatchDeploy(token, port.repository, fetchImpl, {
       catalogOnly: true,
     }),
     snapshotCapturedAt,
+    catalogSha256,
   };
 }
 

@@ -27,7 +27,9 @@ import {
   requestHash,
   runIdempotent,
 } from '../services/idempotency';
+import type { AutoPublish } from '../services/autoPublish';
 import type { PublishPort } from '../services/publish';
+import type { PublishStatusReader } from '../services/publishStatus';
 import type { SupplierMedia } from '../services/supplierMedia';
 
 /** Dependencies of the catalog backoffice. */
@@ -38,6 +40,10 @@ export interface CatalogAdminDeps {
   now: () => Date;
   /** How «Publicar cambios» reaches GitHub (FC 029 T2.5, FC 107); null keeps it closed. */
   publish: PublishPort | null;
+  /** The state of the publication, shared with the automatic one (FC 130 O4). */
+  publishStatus: PublishStatusReader;
+  /** The automatic publication, told of each one the button sends; null without the App. */
+  autoPublish: Pick<AutoPublish, 'recordManualDispatch'> | null;
   /** Brings photos from suppliers' links (FC 115). */
   supplierMedia: SupplierMedia;
 }

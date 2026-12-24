@@ -445,6 +445,44 @@ describe('without GitHub (T2.2)', () => {
   });
 });
 
+describe('the latest run, for the automatic publication (FC 130 O4)', () => {
+  it('says how it stands, when it was created and what started it', async () => {
+    await expect(reader().latestRun()).resolves.toEqual({
+      state: 'published',
+      createdAt: at('10:00:00'),
+      event: 'workflow_dispatch',
+    });
+    runs = [
+      run(2, '11:00:00', {
+        event: 'push',
+        conclusion: 'cancelled',
+        jobs: [{ name: DEPLOY, conclusion: 'cancelled' }],
+      }),
+      run(1, '10:00:00'),
+    ];
+    await expect(reader().latestRun()).resolves.toEqual({
+      state: 'failed',
+      createdAt: at('11:00:00'),
+      event: 'push',
+    });
+  });
+
+  it('is publishing from the request, before GitHub lists the run', async () => {
+    request = { requested: at('11:59:30'), captured: at('11:59:28') };
+    await expect(reader().latestRun()).resolves.toMatchObject({
+      state: 'publishing',
+    });
+  });
+
+  it('is unavailable when GitHub cannot be asked, or there is no way to it', async () => {
+    const unknown = { state: 'unavailable', createdAt: null, event: null };
+    down = true;
+    await expect(reader().latestRun()).resolves.toEqual(unknown);
+    const closed = createPublishStatus({ db, port: null, now: () => clock });
+    await expect(closed.latestRun()).resolves.toEqual(unknown);
+  });
+});
+
 describe('what it asks GitHub', () => {
   it('reuses the answer for ten seconds, reads each snapshot once and forgets on request', async () => {
     const status = reader();

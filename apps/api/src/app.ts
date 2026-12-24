@@ -59,6 +59,8 @@ import {
   registerOrderWriteRefusals,
 } from './routes/orders';
 import { auditTrail } from './services/audit';
+import type { AutoPublish } from './services/autoPublish';
+import { isEditorialWrite } from './services/autoPublishGates';
 import {
   createMaintenanceWatch,
   maintenanceGuard,
@@ -82,6 +84,10 @@ import {
   smtpSender,
 } from './services/outboxDispatcher';
 import { type DnsPort, senderDomain, systemDns } from './services/mailAuthDns';
+import {
+  createPublishStatus,
+  type PublishStatusReader,
+} from './services/publishStatus';
 import { breachVerdict } from './services/pwnedPasswords';
 import { createTableRateProvider } from './services/shippingRates';
 import {
@@ -120,6 +126,10 @@ interface AppDeps {
   dns?: DnsPort;
   /** The GitHub App's link to catalog-data (FC 107), built by index.ts; none by default. */
   catalogSync?: CatalogSync | null;
+  /** The automatic publication (FC 130), built by index.ts with the App; none by default. */
+  autoPublish?: AutoPublish | null;
+  /** The state of the publication it shares with the console; by default one of its own. */
+  publishStatus?: PublishStatusReader;
   /** Reads suppliers' links (FC 115); over the network by default (tests inject a double). */
   supplierMedia?: SupplierMedia;
 }
@@ -271,6 +281,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       CHANGES_LIVE_CATALOG.test(request.url)
     )
       live.invalidate();
+    // FC 130 T1.2: the store shows the edit by itself later; the answer never waits for the note.
+    if (isEditorialWrite(request.method, request.url, reply.statusCode))
+      void deps.autoPublish?.markEditorialPending();
   });
   registerCatalogRoutes(app, { ...catalog, live, now });
   // FC 029 F1 (ADR 0012): product images from MariaDB, by digest.
@@ -460,10 +473,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       new URL(deps.config.payments.siteUrl).hostname,
   });
   // FC 029 F2: the catalog backoffice, idempotent and audited, with DELETE refused.
+  const publish = publishPortOf(deps.config, deps.catalogSync ?? null);
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
-    publish: publishPortOf(deps.config, deps.catalogSync ?? null),
+    publish,
+    publishStatus:
+      deps.publishStatus ??
+      createPublishStatus({ db: deps.db, port: publish, now }),
+    autoPublish: deps.autoPublish ?? null,
     supplierMedia: deps.supplierMedia ?? createSupplierMedia(),
   });
   registerOrderWriteRefusals(app);

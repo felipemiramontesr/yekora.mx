@@ -18,6 +18,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -245,6 +246,7 @@ import {
   removeStockAlert,
   removeWishlistItem,
 } from './services/engagement';
+import { createAutoPublish } from './services/autoPublish';
 
 // Refuse any other database: this suite writes products, orders and payments.
 const DB_NAME = process.env.DB_NAME;
@@ -8161,5 +8163,181 @@ describe('the live catalog on real SQL (FC 128 F0)', () => {
     const answer = await live(START);
     expect(answer.row).toBeUndefined();
     expect(answer.complete).toBe(true);
+  });
+});
+
+describe('the automatic publication of the catalog (autoPublish.ts, FC 130)', () => {
+  const HASH = 'c'.repeat(64);
+  const OTHER = 'd'.repeat(64);
+  const EDITED = new Date('2026-12-24T17:50:00.001Z');
+  const CAPTURED = new Date('2026-12-24T18:00:00.007Z');
+  const SENT = new Date('2026-12-24T18:00:01.123Z');
+
+  /** Sets the row by hand. */
+  const set = (change: string, params: unknown[] = []) =>
+    db.query(
+      `UPDATE catalog_auto_publish_state SET ${change} WHERE id = 1`,
+      params
+    );
+  const state = async () => {
+    const [row] = await db.query<Record<string, unknown>>(
+      'SELECT * FROM catalog_auto_publish_state'
+    );
+    return row;
+  };
+  const traces = async () => {
+    const [row] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'AUTO_CATALOG_PUBLISH' AND user_id IS NULL"
+    );
+    return Number(row.n);
+  };
+
+  /** One process of the API; `reading` runs while its catalog is read. */
+  const api = (reading: () => Promise<unknown> = async () => undefined) => {
+    const github = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 204 })
+    );
+    const auto = createAutoPublish({
+      db,
+      sync: {
+        token: async () => 'ghs_x',
+        repository: 'owner/repo',
+        syncSnapshot: async () => {
+          await reading();
+          return {
+            outcome: 'SNAPSHOT_PUSHED',
+            capturedAt: CAPTURED,
+            catalogSha256: HASH,
+          };
+        },
+      },
+      status: {
+        latestRun: async () => ({
+          state: 'published',
+          createdAt: '2026-12-24T10:00:00Z',
+          event: 'push',
+        }),
+        forget: () => undefined,
+      },
+      now: () => SENT,
+      fetchImpl: github,
+    });
+    return { auto, github };
+  };
+
+  beforeEach(async () => {
+    await set(
+      'pending_since = ?, last_edit_at = ?, last_dispatched_hash = NULL, last_dispatched_at = NULL, in_flight_until = NULL, failed_hash = NULL, failure_count = 0, next_retry_at = NULL',
+      [EDITED, EDITED]
+    );
+  });
+
+  it('sends one publication when two processes try at the same time', async () => {
+    const before = await traces();
+    const one = api();
+    const two = api();
+    const outcomes = await Promise.all([
+      one.auto.tryAutoPublish('editorial'),
+      two.auto.tryAutoPublish('editorial'),
+    ]);
+    expect(outcomes.filter((o) => o === 'AUTO_PUBLISH_DISPATCH')).toHaveLength(
+      1
+    );
+    expect(one.github.mock.calls.length + two.github.mock.calls.length).toBe(1);
+    expect(await traces()).toBe(before + 1);
+    expect(await state()).toMatchObject({
+      pending_since: null,
+      last_dispatched_hash: HASH,
+      last_dispatched_at: SENT,
+      in_flight_until: null,
+    });
+  });
+
+  it.each([
+    ['a millisecond before the catalog was read is in it', -1, null],
+    ['in the same millisecond still waits', 0, EDITED],
+    ['later still waits', 1, EDITED],
+  ])('an edit %s', async (_case, ms, pending) => {
+    const edit = new Date(CAPTURED.getTime() + ms);
+    await api(() => set('last_edit_at = ?', [edit])).auto.tryAutoPublish(
+      'editorial'
+    );
+    expect(await state()).toMatchObject({
+      last_dispatched_hash: HASH,
+      pending_since: pending,
+    });
+  });
+
+  it('gives back its own lease and never the one another process took', async () => {
+    const theirs = new Date('2026-12-24T19:00:00.500Z');
+    const outcome = await api(() =>
+      set('in_flight_until = ?', [theirs])
+    ).auto.tryAutoPublish('editorial');
+    expect(outcome).toBe('AUTO_PUBLISH_DISPATCH');
+    expect(await state()).toMatchObject({
+      in_flight_until: theirs,
+      last_dispatched_hash: null,
+    });
+  });
+
+  it('keeps the failures of the catalog it sends, and drops those of another (O5)', async () => {
+    await set('failed_hash = ?, failure_count = 2, next_retry_at = ?', [
+      HASH,
+      EDITED,
+    ]);
+    await api().auto.tryAutoPublish('periodic');
+    expect(await state()).toMatchObject({
+      failed_hash: HASH,
+      failure_count: 2,
+      next_retry_at: null,
+    });
+    await set(
+      'failed_hash = ?, failure_count = 3, last_dispatched_at = NULL, last_dispatched_hash = NULL',
+      [OTHER]
+    );
+    await api().auto.tryAutoPublish('periodic');
+    expect(await state()).toMatchObject({
+      failed_hash: null,
+      failure_count: 0,
+    });
+  });
+
+  it('notes the edits, the catalog already online and the button', async () => {
+    const { auto } = api();
+    await auto.markEditorialPending();
+    expect(await state()).toMatchObject({
+      pending_since: EDITED,
+      last_edit_at: SENT,
+    });
+    await auto.seedSynchronizedHash(OTHER);
+    await auto.seedSynchronizedHash(HASH);
+    expect(await state()).toMatchObject({ last_dispatched_hash: OTHER });
+    await set('in_flight_until = ?', [SENT]);
+    await auto.recordManualDispatch({
+      snapshotCapturedAt: null,
+      catalogSha256: null,
+      dispatchedAt: SENT,
+    });
+    // Without the moment of its catalog, no edit can be taken for published.
+    expect(await state()).toMatchObject({
+      last_dispatched_hash: OTHER,
+      last_dispatched_at: SENT,
+      pending_since: EDITED,
+      in_flight_until: SENT,
+    });
+  });
+
+  it.each([
+    ['a count without its catalog', 'failure_count = 1'],
+    ['a catalog without its count', "failed_hash = REPEAT('a', 64)"],
+    ['a fourth failure', "failed_hash = REPEAT('a', 64), failure_count = 4"],
+    ['a hash that is not one', "last_dispatched_hash = REPEAT('z', 64)"],
+    [
+      'a failed hash that is not one',
+      "failed_hash = REPEAT('z', 64), failure_count = 1",
+    ],
+    ['a second row', 'id = 2'],
+  ])('refuses %s', async (_case, change) => {
+    await expect(set(change)).rejects.toThrow();
   });
 });

@@ -11,15 +11,19 @@
  * Neither waits nor throws: GitHub being down never delays or stops the API; the outcomes are
  * logged as codes, never with a token.
  *
+ * FC 130: with the App it also publishes by itself what is edited in the catalog, 2 minutes after the
+ * last edit, and what the half-hourly sweep finds changed (services/autoPublish.ts).
+ *
  * @module
  */
 import { buildApp } from './app';
 import { type ApiConfig, type PaymentsConfig, loadConfig } from './config';
+import { type AutoPublish, createAutoPublish } from './services/autoPublish';
 import {
   type CatalogSync,
   createCatalogSync,
 } from './services/catalogSnapshot';
-import { type Db, createDb } from './services/db';
+import { type Db, type Transactional, createDb } from './services/db';
 import { currentRate } from './services/exchangeRate';
 import {
   verifyMercadoPagoLiveAccount,
@@ -27,6 +31,7 @@ import {
 } from './services/mercadoPagoAdapter';
 import { installationToken } from './services/githubApp';
 import { assertPaymentsModeApproved } from './services/paymentsModeGate';
+import { createPublishStatus } from './services/publishStatus';
 
 /** How often the catalog snapshot is published again when it changed (T2.3). */
 const CATALOG_SYNC_INTERVAL_MS = 30 * 60_000;
@@ -49,6 +54,46 @@ function catalogSyncOf(
     now: () => new Date(),
     fetchImpl,
   });
+}
+
+/**
+ * The automatic publication and the state of the runs it shares with the console (FC 130), or
+ * nothing without the App: the legacy token cannot write the catalog the run would read.
+ */
+function autoPublishOf(
+  catalogSync: CatalogSync | null,
+  db: Db & Transactional,
+  fetchImpl: typeof fetch
+) {
+  if (catalogSync === null) return {};
+  const now = () => new Date();
+  const publishStatus = createPublishStatus({
+    db,
+    port: catalogSync,
+    now,
+    fetchImpl,
+  });
+  const autoPublish = createAutoPublish({
+    db,
+    sync: catalogSync,
+    status: publishStatus,
+    now,
+    fetchImpl,
+  });
+  return { publishStatus, autoPublish };
+}
+
+/** Notes the catalog the first start found already on catalog-data (FC 130 T2.8). */
+async function seedPublished(
+  autoPublish: AutoPublish,
+  outcome: Awaited<ReturnType<CatalogSync['startup']>>
+): Promise<void> {
+  if (
+    outcome.snapshot === 'SNAPSHOT_UNCHANGED' &&
+    outcome.catalogSha256 !== null
+  ) {
+    await autoPublish.seedSynchronizedHash(outcome.catalogSha256);
+  }
 }
 
 /**
@@ -96,27 +141,35 @@ export async function start(
   }
   const rate = () => currentRate(db, config.banxicoToken);
   const catalogSync = catalogSyncOf(config, db, rate, fetchImpl);
+  const publishing = autoPublishOf(catalogSync, db, fetchImpl);
+  const { autoPublish } = publishing;
   const app = await buildApp({
     config,
     db,
     rate,
     logger: config.isProduction,
     catalogSync,
+    ...publishing,
   });
   const address = await app.listen({ port: config.port, host: config.host });
   let timer: NodeJS.Timeout | undefined;
-  if (catalogSync) {
-    void catalogSync
-      .startup()
-      .then((outcome) =>
-        app.log.info({ catalogSync: outcome }, 'FC 107 C1 → C2')
-      );
+  let stopSweep: (() => void) | undefined;
+  if (catalogSync && autoPublish) {
+    const report = (outcome: string) =>
+      app.log.info({ autoPublish: outcome }, 'FC 130');
+    stopSweep = autoPublish.start(report);
+    void catalogSync.startup().then((outcome) => {
+      app.log.info({ catalogSync: outcome }, 'FC 107 C1 → C2');
+      return seedPublished(autoPublish, outcome);
+    });
     timer = setInterval(() => {
       void catalogSync
         .syncSnapshot()
-        .then(({ outcome }) =>
-          app.log.info({ catalogSync: { snapshot: outcome } }, 'FC 107 C1')
-        );
+        .then(({ outcome }) => {
+          app.log.info({ catalogSync: { snapshot: outcome } }, 'FC 107 C1');
+          return autoPublish.tryAutoPublish('periodic');
+        })
+        .then(report);
     }, CATALOG_SYNC_INTERVAL_MS);
     timer.unref();
   }
@@ -124,6 +177,7 @@ export async function start(
     address,
     stop: async () => {
       clearInterval(timer);
+      stopSweep?.();
       await app.close();
       await db.close();
     },

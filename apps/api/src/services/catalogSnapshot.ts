@@ -54,6 +54,8 @@ interface StartupSync {
   snapshot: SnapshotPushOutcome;
   /** C2, only attempted after C1 resolved. */
   status: ReleaseStatusOutcome;
+  /** The catalog read (FC 130 T2.8); null when it could not be. */
+  catalogSha256: string | null;
 }
 
 /** The API's link to catalog-data and to its commit status. */
@@ -80,7 +82,9 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
   const fetchImpl = deps.fetchImpl ?? fetch;
 
   /** C1 over a catalog read from `capturedAt` on. */
-  async function pushFrom(capturedAt: Date): Promise<SnapshotPushOutcome> {
+  async function pushFrom(
+    capturedAt: Date
+  ): Promise<Omit<SnapshotSync, 'capturedAt'>> {
     let next: SnapshotEnvelope;
     try {
       next = envelopeOf(
@@ -89,9 +93,12 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
         deps.sha
       );
     } catch {
-      return 'SNAPSHOT_PUSH_FAILED';
+      return { outcome: 'SNAPSHOT_PUSH_FAILED', catalogSha256: null };
     }
-    if (next.catalogSha256 === published) return 'SNAPSHOT_UNCHANGED';
+    const { catalogSha256 } = next;
+    if (catalogSha256 === published) {
+      return { outcome: 'SNAPSHOT_UNCHANGED', catalogSha256 };
+    }
     const outcome = await pushCatalogSnapshot(
       deps.token,
       deps.repository,
@@ -99,15 +106,15 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
       fetchImpl
     );
     if (outcome === 'SNAPSHOT_PUSHED' || outcome === 'SNAPSHOT_UNCHANGED') {
-      published = next.catalogSha256;
+      published = catalogSha256;
     }
-    return outcome;
+    return { outcome, catalogSha256 };
   }
 
   async function syncSnapshot(): Promise<SnapshotSync> {
     // FC 116 T2.3: taken before the catalog is read, so a change saved meanwhile stays pending.
     const capturedAt = deps.now();
-    return { outcome: await pushFrom(capturedAt), capturedAt };
+    return { ...(await pushFrom(capturedAt)), capturedAt };
   }
 
   async function startup(): Promise<StartupSync> {
@@ -115,9 +122,9 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
       () => true,
       () => false
     );
-    const snapshot = dbConnected
-      ? (await syncSnapshot()).outcome
-      : 'SNAPSHOT_PUSH_FAILED';
+    const { outcome: snapshot, catalogSha256 } = dbConnected
+      ? await syncSnapshot()
+      : { outcome: 'SNAPSHOT_PUSH_FAILED' as const, catalogSha256: null };
     const status = await emitApiReleaseStatus(
       deps.token,
       deps.repository,
@@ -131,7 +138,7 @@ export function createCatalogSync(deps: CatalogSyncDeps): CatalogSync {
       `API ${deps.version} serves ${deps.sha.slice(0, 12)}`,
       fetchImpl
     );
-    return { snapshot, status };
+    return { snapshot, status, catalogSha256 };
   }
 
   return {

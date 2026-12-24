@@ -88,12 +88,26 @@ interface PublishStatusDeps {
   port: PublishPort | null;
   /** Clock. */
   now: () => Date;
+  /** `fetch`, injectable for tests. */
+  fetchImpl?: typeof fetch;
+}
+
+/** The latest run of deploy.yml, as the automatic publication judges it (FC 130 O4). */
+interface LatestRun {
+  /** How it stands; `publishing` also while GitHub may still list or retry it. */
+  state: PublishFacts['run'];
+  /** When GitHub created it; null when GitHub could not be asked. */
+  createdAt: string | null;
+  /** What started it; null when GitHub could not be asked. */
+  event: string | null;
 }
 
 /** Reads the status, and forgets what GitHub said once a publication was asked for. */
-interface PublishStatusReader {
+export interface PublishStatusReader {
   /** The status right now. */
   read: () => Promise<PublishStatus>;
+  /** The latest run right now, from the same ten-second memory. */
+  latestRun: () => Promise<LatestRun>;
   /** Makes the next read ask GitHub again. */
   forget: () => void;
 }
@@ -116,13 +130,16 @@ function later(a: string, b: string | null): string {
 }
 
 /** The GitHub reads of the status, for one repository. */
-function gitHubReader(port: PublishPort, now: () => Date) {
+function gitHubReader(
+  port: PublishPort,
+  { now, fetchImpl }: Pick<PublishStatusDeps, 'now' | 'fetchImpl'>
+) {
   /** When the catalog of each commit of catalog-data was read; a commit never changes. */
   const cuts = new Map<string, string>();
 
   async function get(path: string, accept?: string): Promise<unknown> {
     const answer = await github(
-      fetch,
+      fetchImpl ?? fetch,
       await port.token(),
       `/repos/${port.repository}${path}`,
       accept === undefined ? {} : { accept }
@@ -388,7 +405,7 @@ export function createPublishStatus(
   deps: PublishStatusDeps
 ): PublishStatusReader {
   const { port, now } = deps;
-  const readGitHub = port === null ? null : gitHubReader(port, now);
+  const readGitHub = port === null ? null : gitHubReader(port, deps);
   let kept: { at: number; facts: Promise<GitHubFacts | null> } | null = null;
 
   /** GitHub's facts, or null when it cannot be asked; the same answer for ten seconds. */
@@ -407,6 +424,19 @@ export function createPublishStatus(
       return known === null
         ? withoutGitHub(deps, 'github_unreachable')
         : withGitHub(deps, known);
+    },
+    async latestRun() {
+      const known = readGitHub === null ? null : await facts(readGitHub);
+      if (known === null) {
+        return { state: 'unavailable', createdAt: null, event: null };
+      }
+      const { latest } = known;
+      const waiting = awaitingItsRun(await lastRequest(deps.db), latest, now());
+      return {
+        state: waiting ? 'publishing' : runStateOf(known),
+        createdAt: latest.created_at,
+        event: latest.event,
+      };
     },
     forget() {
       kept = null;

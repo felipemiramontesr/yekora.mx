@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app';
 import { loadConfig } from './config';
+import type { AutoPublish } from './services/autoPublish';
 import type { ProductRow, PropertyRow } from './services/catalog';
 import type { Db, Transactional } from './services/db';
 import type { CurrentRate } from './services/exchangeRate';
@@ -262,6 +263,31 @@ describe('GET /v1/catalog/live (FC 128)', () => {
     expect(await after('POST', '/v1/cart/quote', '200')).toBe(1);
     expect(await after('POST', '/v1/admin/pricing/promotions', '201')).toBe(2);
     expect(await after('POST', '/v1/admin/catalog/products', '201')).toBe(3);
+  });
+});
+
+describe('an edit of the catalog waits to be published (FC 130 T1.2)', () => {
+  it('is noted once per saved edit, and nothing else is', async () => {
+    const markEditorialPending = vi.fn(async () => undefined);
+    app = await buildApp({
+      config,
+      db: catalogDb(),
+      rate: async () => FIX,
+      logger: false,
+      autoPublish: { markEditorialPending } as unknown as AutoPublish,
+    });
+    app.addHook('onRequest', async (request, reply) =>
+      reply.code(Number(request.headers['x-answer'])).send({})
+    );
+    const answer = (method: 'GET' | 'POST', url: string, status: string) =>
+      app.inject({ method, url, headers: { 'x-answer': status } });
+    await answer('GET', '/v1/admin/catalog/products', '200');
+    await answer('POST', '/v1/admin/catalog/products', '409');
+    await answer('POST', '/v1/admin/catalog/publish', '202');
+    await answer('POST', '/v1/admin/pricing/promotions', '201');
+    expect(markEditorialPending).not.toHaveBeenCalled();
+    await answer('POST', '/v1/admin/catalog/products', '201');
+    expect(markEditorialPending).toHaveBeenCalledOnce();
   });
 });
 
