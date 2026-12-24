@@ -55,6 +55,7 @@ import {
   findProduct,
   findProductDisciplines,
   findProductMedia,
+  listLiveCatalog,
   listProducts,
 } from './services/catalog';
 import { createCheckout, expireOverdueOrders } from './services/checkout';
@@ -8072,5 +8073,93 @@ describe('two stores with their own stock and till, on real SQL (FC 127 F1, T2.3
         reserved_stock: 0,
       });
     }
+  });
+});
+
+describe('the live catalog on real SQL (FC 128 F0)', () => {
+  const START = new Date('2030-05-01T00:00:00.000Z');
+  const END = new Date('2030-05-02T00:00:00.000Z');
+  let id = 0;
+  let north = 0;
+  const live = async (asOf: Date) => {
+    const answer = await listLiveCatalog(db, asOf);
+    return {
+      ...answer,
+      row: answer.rows.find(({ slug }) => slug === 'itest-128'),
+    };
+  };
+  const review = (rating: number, status: string) =>
+    db.query(
+      "INSERT INTO product_reviews (product_id, rating, title, body, display_name, locale, status) VALUES (?, ?, 'Buena', 'Cumple', 'Ana P.', 'es-MX', ?)",
+      [id, rating, status]
+    );
+
+  beforeAll(async () => {
+    await addProduct('ITEST-128', 'itest-128', 6);
+    const [row] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-128'"
+    );
+    id = Number(row.id);
+    await db.query(
+      'INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at) VALUES (?, 100000, ?, ?)',
+      [id, START, END]
+    );
+    await db.query(
+      "INSERT INTO store_locations (code, name) VALUES ('ITEST_128', 'Tienda de prueba')"
+    );
+    const [store] = await db.query<{ id: number }>(
+      "SELECT id FROM store_locations WHERE code = 'ITEST_128'"
+    );
+    north = Number(store.id);
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM product_reviews WHERE product_id = ?', [id]);
+    await db.query('DELETE FROM product_promotions WHERE product_id = ?', [id]);
+    await dropProduct(id);
+    await db.query('DELETE FROM store_locations WHERE id = ?', [north]);
+  });
+
+  it('starts and ends an offer at its millisecond, with the boundary that follows', async () => {
+    const before = await live(new Date(START.getTime() - 1));
+    expect(before.row?.promo_price_mxn_cents).toBeNull();
+    expect(before.nextPromoBoundary).toEqual(START);
+    const first = await live(START);
+    expect(Number(first.row?.promo_price_mxn_cents)).toBe(100000);
+    expect(first.row?.promo_ends_at).toEqual(END);
+    expect(first.nextPromoBoundary).toEqual(END);
+    const last = await live(new Date(END.getTime() - 1));
+    expect(Number(last.row?.promo_price_mxn_cents)).toBe(100000);
+    expect((await live(END)).row?.promo_price_mxn_cents).toBeNull();
+  });
+
+  it('counts the free units of the web warehouse only', async () => {
+    await db.query(
+      'INSERT INTO location_stock (location_id, product_id, stock) VALUES (?, ?, 40)',
+      [north, id]
+    );
+    await db.query(
+      'UPDATE location_stock SET reserved_stock = 2 WHERE product_id = ? AND location_id = ?',
+      [id, WEB]
+    );
+    expect(Number((await live(START)).row?.stock)).toBe(4);
+  });
+
+  it('adds up the published reviews and no other', async () => {
+    await review(1, 'PENDING');
+    expect((await live(START)).row?.rating_count).toBeNull();
+    await review(5, 'PUBLISHED');
+    await review(4, 'PUBLISHED');
+    const { row } = await live(START);
+    expect([Number(row?.rating_sum), Number(row?.rating_count)]).toEqual([
+      9, 2,
+    ]);
+  });
+
+  it('leaves out a retired product', async () => {
+    await db.query('UPDATE products SET is_active = 0 WHERE id = ?', [id]);
+    const answer = await live(START);
+    expect(answer.row).toBeUndefined();
+    expect(answer.complete).toBe(true);
   });
 });

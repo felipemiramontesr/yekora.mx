@@ -113,7 +113,7 @@ describe('quoteCart', () => {
       lineBaseMxnCents: 3000,
       lineTaxMxnCents: 480,
       stockStatus: 'available',
-      availableQuantity: 10,
+      availableQuantity: 3,
       purchasable: true,
     });
     expect(result.summary).toMatchObject({
@@ -169,7 +169,7 @@ describe('quoteCart', () => {
         i.availableQuantity,
       ])
     ).toEqual([
-      ['available', true, 5],
+      ['available', true, 1],
       ['low_stock', true, 4],
       ['out_of_stock', false, 0],
       ['low_stock', false, 2],
@@ -217,7 +217,7 @@ describe('quoteCart', () => {
     expect(result.summary.referenceUsdCents).toBeNull();
   });
 
-  it('caps the quantity it offers at 99 and never below 0', async () => {
+  it('never tells more units than were asked for, nor below 0 (FC 128 T2.1)', async () => {
     const result = await quote(
       [
         { sku: 'BULK', quantity: 1 },
@@ -226,7 +226,7 @@ describe('quoteCart', () => {
       [product('BULK', 100, 500), product('NEG', 100, -3)],
       null
     );
-    expect(result.items.map((i) => i.availableQuantity)).toEqual([99, 0]);
+    expect(result.items.map((i) => i.availableQuantity)).toEqual([1, 0]);
     expect(result.items[1].stockStatus).toBe('out_of_stock');
   });
 

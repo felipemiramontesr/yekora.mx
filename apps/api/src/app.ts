@@ -47,7 +47,7 @@ import { registerAdminCrmRoutes } from './routes/adminCrm';
 import { registerAdminPricingRoutes } from './routes/adminPricing';
 import { registerAuthRoutes } from './routes/auth';
 import { registerCartRoutes } from './routes/cart';
-import { registerCatalogRoutes } from './routes/catalog';
+import { loadLiveCatalog, registerCatalogRoutes } from './routes/catalog';
 import { registerCatalogAdminRoutes } from './routes/catalogAdmin';
 import { registerCheckoutRoutes } from './routes/checkout';
 import { registerExchangeRateRoute } from './routes/exchangeRate';
@@ -70,6 +70,7 @@ import { registerMailTemplateRoutes } from './routes/adminMailTemplates';
 import { registerReviewRoutes } from './routes/reviews';
 import { registerWebhookRoutes } from './routes/webhooks';
 import type { CatalogSync } from './services/catalogSnapshot';
+import { createLiveCatalogCache } from './services/liveCatalogCache';
 import type { CheckoutDeps } from './services/checkout';
 import type { Db, Transactional } from './services/db';
 import type { CurrentRate } from './services/exchangeRate';
@@ -147,6 +148,10 @@ function publishPortOf(
     syncSnapshot: null,
   };
 }
+
+/** The routes of the console whose writes change what the live catalog answers (FC 128). */
+const CHANGES_LIVE_CATALOG =
+  /^\/v1\/admin\/(?:catalog|pricing|reviews|inventory)\//;
 
 /** The processors whose secrets are configured; the others stay absent (T1.1 K = ⊥). */
 function configuredProcessors(config: ApiConfig): CheckoutDeps['processors'] {
@@ -252,7 +257,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // FC 091 R2: crawlers may index the product images, nothing else of the API.
   registerRobotsRoute(app);
-  registerCatalogRoutes(app, { db: deps.db, rate: deps.rate });
+  // FC 128: what the site asks on every load, kept 15 s at most. A saved change to products,
+  // offers, reviews or stock forgets it once the write is committed and before it is answered.
+  const catalog = { db: deps.db, rate: deps.rate };
+  const live = createLiveCatalogCache(
+    (asOf) => loadLiveCatalog(catalog, asOf),
+    now
+  );
+  app.addHook('onSend', async (request, reply) => {
+    if (
+      request.method !== 'GET' &&
+      reply.statusCode < 300 &&
+      CHANGES_LIVE_CATALOG.test(request.url)
+    )
+      live.invalidate();
+  });
+  registerCatalogRoutes(app, { ...catalog, live, now });
   // FC 029 F1 (ADR 0012): product images from MariaDB, by digest.
   registerMediaRoutes(app, { db: deps.db });
   // FC 011: shipping is priced from the rate tables of the same database (no network in v1).

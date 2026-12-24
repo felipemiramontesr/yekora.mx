@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  availabilityOf,
   findProduct,
   findProductDisciplines,
   findProductMedia,
   findProductProperties,
+  listLiveCatalog,
   listProducts,
+  type LiveRow,
   type ProductRow,
 } from './catalog';
 import type { Db } from './db';
@@ -41,6 +44,79 @@ function scriptedDb(...answers: unknown[][]) {
   };
   return { db, calls };
 }
+
+describe('availabilityOf (FC 128 T1.1)', () => {
+  it.each([
+    [-2, 'none'],
+    [0, 'none'],
+    [1, 'low'],
+    [4, 'low'],
+    [5, 'ok'],
+    [500, 'ok'],
+  ])('with %i units says %s', (units, word) => {
+    expect(availabilityOf(units)).toBe(word);
+  });
+});
+
+describe('listLiveCatalog (FC 128 F0)', () => {
+  const asOf = new Date('2026-12-23T18:00:00.000Z');
+  const row: LiveRow = {
+    slug: 'tienda-expedicion',
+    price_mxn_cents: 485000,
+    promo_price_mxn_cents: null,
+    promo_ends_at: null,
+    stock: '3',
+    rating_sum: null,
+    rating_count: null,
+    next_start: null,
+    next_end: null,
+  };
+
+  it('judges everything against the one instant it is given, in one statement', async () => {
+    const { db, calls } = scriptedDb([row]);
+    expect(await listLiveCatalog(db, asOf)).toEqual({
+      rows: [row],
+      complete: true,
+      nextPromoBoundary: null,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].params).toEqual([asOf, asOf, asOf, asOf, 2001]);
+    expect(calls[0].sql).not.toContain('UTC_TIMESTAMP');
+  });
+
+  it('is complete, without a boundary, when there are no products', async () => {
+    const { db } = scriptedDb([]);
+    expect(await listLiveCatalog(db, asOf)).toEqual({
+      rows: [],
+      complete: true,
+      nextPromoBoundary: null,
+    });
+  });
+
+  it('gives the nearest start or end of an offer', async () => {
+    const soon = new Date('2026-12-23T18:00:05.000Z');
+    const later = new Date('2026-12-24T18:00:00.000Z');
+    for (const [next_start, next_end] of [
+      [soon, later],
+      [later, soon],
+      [null, soon],
+    ]) {
+      const { db } = scriptedDb([{ ...row, next_start, next_end }]);
+      expect((await listLiveCatalog(db, asOf)).nextPromoBoundary).toEqual(soon);
+    }
+  });
+
+  it('says it is not complete past 2000 products (T1.5)', async () => {
+    const full = scriptedDb(Array.from({ length: 2000 }, () => row));
+    expect(await listLiveCatalog(full.db, asOf)).toMatchObject({
+      complete: true,
+    });
+    const over = scriptedDb(Array.from({ length: 2001 }, () => row));
+    const cut = await listLiveCatalog(over.db, asOf);
+    expect(cut.complete).toBe(false);
+    expect(cut.rows).toHaveLength(2000);
+  });
+});
 
 describe('listProducts', () => {
   it('binds filters, sort, language and paging as parameters, never as SQL text', async () => {

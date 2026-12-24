@@ -52,6 +52,15 @@ const PRODUCT = {
   gallery: [],
 };
 
+describe('the slug of a new product (FC 128)', () => {
+  it('refuses the one that is a route of the API, and only that one', () => {
+    const slugs = ['live', 'live-2', 'mochila-30'];
+    expect(
+      slugs.map((slug) => productCreate.safeParse({ ...BASE, slug }).success)
+    ).toEqual([false, true, true]);
+  });
+});
+
 describe('T1.4 · GalleryVariantsGate(E, V, O), its 8 rows (FC 117)', () => {
   // E: every digest stored; V: a new photo comes with its versions; O: each version in bounds.
   // Only E ∧ V ∧ O accepts; without E the reference is invalid, without V the versions are

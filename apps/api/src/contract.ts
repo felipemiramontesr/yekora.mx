@@ -41,6 +41,7 @@ import {
   supplierPhotosRequestSchema,
   supplierPhotosResponseSchema,
 } from '../../../lib/catalog/supplierMediaTypes';
+import { liveCatalogSchema } from '../../../lib/catalog/liveCatalog';
 import {
   exchangeRateSchema,
   productSchema,
@@ -301,7 +302,11 @@ import {
 import type { Permission } from './lib/permissions';
 import { problemSchema, refundProblemSchema } from './lib/problem';
 import { cartQuoteRequestSchema } from './routes/cart';
-import { catalogItemParams, catalogListQuery } from './routes/catalog';
+import {
+  catalogItemParams,
+  catalogListQuery,
+  catalogLiveQuery,
+} from './routes/catalog';
 import { idParams, mutationHeaders } from './routes/catalogMutation';
 import { mediaParams } from './routes/media';
 import {
@@ -642,6 +647,15 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     permission: 'public',
     request: { query: catalogListQuery },
     responses: { 200: catalogPageSchema, 400: problemSchema },
+  },
+  {
+    method: 'GET',
+    path: '/v1/catalog/live',
+    summary:
+      'Price in force, availability in one word and stars of the active products (FC 128)',
+    permission: 'public',
+    request: { query: catalogLiveQuery },
+    responses: { 200: liveCatalogSchema, 400: problemSchema },
   },
   {
     method: 'GET',

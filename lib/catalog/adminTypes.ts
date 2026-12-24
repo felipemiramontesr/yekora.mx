@@ -288,7 +288,8 @@ export const productCreate = z.strictObject({
     .string()
     .regex(/^[A-Z0-9][A-Z0-9-]{0,63}$/)
     .max(64),
-  slug: productSlug(160),
+  // FC 128: `/v1/catalog/live` is a route of its own, so no product may be called that.
+  slug: productSlug(160).refine((slug) => slug !== 'live'),
   ...fields,
   // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
   discipline: fields.discipline.optional(),

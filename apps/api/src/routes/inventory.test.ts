@@ -19,6 +19,7 @@ const INVENTORY = [
   // FC 091 R2: crawler rules; product images open, nothing else (public, read-only text).
   '├── /robots.txt (GET, HEAD)',
   '├── /v1/catalog (GET, HEAD)',
+  '│   ├── /live (GET, HEAD)',
   // FC 094: the published reviews of a product, public.
   '│   ├── /products/:slug/reviews (GET, HEAD)',
   '│   └── /:slug (GET, HEAD)',

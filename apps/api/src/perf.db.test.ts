@@ -21,6 +21,7 @@ import { webWarehouseId } from './services/locations';
 import { listOrders } from './services/orderReads';
 import { listCampaigns } from './services/campaigns';
 import { listCustomers, listTags } from './services/crm';
+import { listLiveCatalog } from './services/catalog';
 import { listCoupons, listPromotions } from './services/pricing';
 import { listReturns } from './services/returnsService';
 
@@ -401,6 +402,17 @@ describe('the six keyset lists keep their budget (FC 084 T2.7, Q02)', () => {
   });
 
   keepTheBudget(ROUTES);
+
+  it('reads the live catalog in one statement within the budget (FC 128)', async () => {
+    const { probe, log } = recording();
+    const asOf = new Date();
+    const { rows } = await listLiveCatalog(probe, asOf);
+    expect(rows.length).toBeGreaterThanOrEqual(PRODUCTS);
+    expect(log).toHaveLength(1);
+    expect(await measure(() => listLiveCatalog(db, asOf))).toBeLessThan(
+      BUDGET_MS
+    );
+  });
 
   it('reads a product page in four statements, not three for each product (T2.6, FC 114)', async () => {
     const { probe, log } = recording();

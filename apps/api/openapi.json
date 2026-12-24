@@ -462,6 +462,10 @@
                           "inStock": {
                             "type": "boolean"
                           },
+                          "availability": {
+                            "type": "string",
+                            "enum": ["none", "low", "ok"]
+                          },
                           "allowsReturn": {
                             "default": true,
                             "type": "boolean"
@@ -599,6 +603,144 @@
                     "total",
                     "exchangeRate"
                   ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "title", "status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/catalog/live": {
+      "get": {
+        "summary": "Price in force, availability in one word and stars of the active products (FC 128)",
+        "x-permission": "public",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "slug": {
+                            "type": "string"
+                          },
+                          "priceMxnCents": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "priceUsdCents": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "regularPriceMxnCents": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "promoEndsAt": {
+                            "type": ["string", "null"]
+                          },
+                          "availability": {
+                            "type": "string",
+                            "enum": ["none", "low", "ok"]
+                          },
+                          "reviewSummary": {
+                            "type": "object",
+                            "properties": {
+                              "averageRating": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 5
+                              },
+                              "reviewCount": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["averageRating", "reviewCount"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "slug",
+                          "priceMxnCents",
+                          "priceUsdCents",
+                          "regularPriceMxnCents",
+                          "promoEndsAt",
+                          "availability"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["items", "complete"],
                   "additionalProperties": false
                 }
               }
@@ -798,6 +940,10 @@
                     },
                     "inStock": {
                       "type": "boolean"
+                    },
+                    "availability": {
+                      "type": "string",
+                      "enum": ["none", "low", "ok"]
                     },
                     "allowsReturn": {
                       "default": true,

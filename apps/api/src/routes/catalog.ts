@@ -1,5 +1,6 @@
 /**
- * Catalog routes (FC 008): `GET /v1/catalog` and `GET /v1/catalog/:slug`.
+ * Catalog routes (FC 008): `GET /v1/catalog` and `GET /v1/catalog/:slug`, and
+ * `GET /v1/catalog/live` (FC 128), what the static site asks when a page loads.
  *
  * Input is validated with Zod before any query (slugs, sort keys, language, paging). Output
  * carries one language, the price in MXN cents, the USD reference derived from the current FIX
@@ -10,14 +11,19 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { LiveCatalog } from '../../../../lib/catalog/liveCatalog';
 import { languageSchema } from '../lib/language';
 import { usdCents } from '../lib/money';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
+import { roundReviewAverage } from '../lib/reviewGates';
 import {
+  availabilityOf,
   findProduct,
   findProductMedia,
   findProductDisciplines,
   findProductProperties,
+  listLiveCatalog,
+  type LiveRow,
   type PropertyRow,
   listProducts,
   SORTS,
@@ -25,6 +31,10 @@ import {
   type ProductRow,
 } from '../services/catalog';
 import type { Db } from '../services/db';
+import {
+  liveCacheControl,
+  type LiveCatalogCache,
+} from '../services/liveCatalogCache';
 import { productReviewBlock } from '../services/reviews';
 import type { CurrentRate } from '../services/exchangeRate';
 
@@ -44,6 +54,9 @@ export const catalogListQuery = z.object({
 
 /** Path parameters of `GET /v1/catalog/:slug`. */
 export const catalogItemParams = z.object({ slug });
+
+/** Query of `GET /v1/catalog/live`: one product, or all of them. */
+export const catalogLiveQuery = z.object({ slug: slug.optional() });
 
 /** Dependencies of the catalog routes. */
 export interface CatalogDeps {
@@ -72,7 +85,13 @@ function presentProperties(
  * The price of a product as the store shows it (FC 085): what the buyer pays now and, while an
  * offer is in force, the regular price it lowers and when it ends.
  */
-function priceOf(row: ProductRow, fix: number | null) {
+function priceOf(
+  row: Pick<
+    ProductRow,
+    'price_mxn_cents' | 'effective_price_mxn_cents' | 'promo_ends_at'
+  >,
+  fix: number | null
+) {
   const price = Number(row.effective_price_mxn_cents);
   const regular = Number(row.price_mxn_cents);
   const onOffer = price < regular && row.promo_ends_at !== null;
@@ -118,6 +137,7 @@ function present(
   linked: readonly DisciplineRow[]
 ) {
   const english = language === 'en';
+  const availability = availabilityOf(Number(row.stock));
   return {
     sku: row.sku,
     slug: row.slug,
@@ -130,7 +150,8 @@ function present(
     brandName: row.brand_name,
     properties: presentProperties(properties, language),
     ...priceOf(row, fix),
-    inStock: Number(row.stock) > 0,
+    inStock: availability !== 'none',
+    availability,
     allowsReturn: Number(row.allows_return) === 1,
   };
 }
@@ -223,16 +244,89 @@ export async function catalogProduct(
   };
 }
 
+/** One product of the live answer. */
+function presentLive(row: LiveRow, fix: number | null) {
+  const count = Number(row.rating_count ?? 0);
+  const { promo_price_mxn_cents: promo } = row;
+  return {
+    slug: row.slug,
+    ...priceOf(
+      {
+        price_mxn_cents: row.price_mxn_cents,
+        effective_price_mxn_cents: promo ?? row.price_mxn_cents,
+        promo_ends_at: row.promo_ends_at,
+      },
+      fix
+    ),
+    availability: availabilityOf(Number(row.stock)),
+    // T1.4: only a product with published reviews says anything of ratings.
+    ...(count === 0
+      ? {}
+      : {
+          reviewSummary: {
+            averageRating: roundReviewAverage(Number(row.rating_sum), count),
+            reviewCount: count,
+          },
+        }),
+  };
+}
+
+/**
+ * The live catalog as of one instant, as {@link LiveCatalogCache} keeps it (FC 128 F0).
+ *
+ * @param deps - Database and FIX provider.
+ * @param asOf - The instant it describes.
+ * @returns The answer and the next moment an offer starts or ends.
+ */
+export async function loadLiveCatalog(
+  deps: CatalogDeps,
+  asOf: Date
+): Promise<{ value: LiveCatalog; nextPromoBoundary: Date | null }> {
+  const [{ rows, complete, nextPromoBoundary }, rate] = await Promise.all([
+    listLiveCatalog(deps.db, asOf),
+    deps.rate(),
+  ]);
+  const fix = rate ? Number(rate.rate) : null;
+  return {
+    value: { items: rows.map((row) => presentLive(row, fix)), complete },
+    nextPromoBoundary,
+  };
+}
+
 /**
  * Registers the catalog routes.
  *
  * @param app - Fastify instance.
- * @param deps - Database and FIX provider.
+ * @param deps - Database, FIX provider, the cache of the live answer and the clock.
  */
 export function registerCatalogRoutes(
   app: FastifyInstance,
-  deps: CatalogDeps
+  deps: CatalogDeps & {
+    live: LiveCatalogCache<LiveCatalog>;
+    now: () => Date;
+  }
 ): void {
+  // Before `:slug`; no product can take this name (productCreate refuses it).
+  app.get(
+    '/v1/catalog/live',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const parsed = catalogLiveQuery.safeParse(request.query);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .type(PROBLEM_TYPE)
+          .send(problem(400, 'Invalid query', parsed.error.issues[0]?.message));
+      }
+      const { value, expiresAt } = await deps.live.read();
+      reply.header('cache-control', liveCacheControl(expiresAt, deps.now()));
+      const { slug: asked } = parsed.data;
+      return asked === undefined
+        ? value
+        : { ...value, items: value.items.filter((one) => one.slug === asked) };
+    }
+  );
+
   app.get('/v1/catalog', async (request, reply) => {
     const parsed = catalogListQuery.safeParse(request.query);
     if (!parsed.success) {

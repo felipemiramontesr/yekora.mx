@@ -9,6 +9,8 @@
  *
  * @module
  */
+import { LOW_STOCK_BELOW } from '../../../../lib/account/inventoryTypes';
+import type { Availability } from '../../../../lib/catalog/liveCatalog';
 import type { Db } from './db';
 
 /** Sort keys accepted by the catalog (tied to the API contract, so a closed set). */
@@ -189,4 +191,72 @@ export async function findProduct(
     [slug]
   );
   return product ?? null;
+}
+
+/**
+ * The availability of a product in one word (FC 128 T1.1): the units themselves are never public.
+ *
+ * @param available - The units of the web warehouse that no order holds.
+ * @returns `none` without any, `low` below {@link LOW_STOCK_BELOW}, `ok` from there on.
+ */
+export function availabilityOf(available: number): Availability {
+  if (available <= 0) return 'none';
+  return available < LOW_STOCK_BELOW ? 'low' : 'ok';
+}
+
+/** The most products one live answer carries. */
+const LIVE_LIMIT = 2000;
+
+/** One product of the live catalog, as the database gives it. */
+export interface LiveRow {
+  slug: string;
+  /** The regular price, VAT included. */
+  price_mxn_cents: number;
+  /** The best offer in force that lowers it, and when it ends; null without one. */
+  promo_price_mxn_cents: number | null;
+  promo_ends_at: Date | null;
+  stock: number | string;
+  /** Sum and count of the stars of its published reviews; null without any. */
+  rating_sum: number | string | null;
+  rating_count: number | string | null;
+  /** The next start and the next end of any active offer; the same in every row. */
+  next_start: Date | null;
+  next_end: Date | null;
+}
+
+/**
+ * Every active product with its offer, its free units in the web warehouse and its published
+ * stars, in one statement (FC 128 F0), so everything it says is of the same instant.
+ *
+ * Offers in force and the next start or end are judged against `asOf`, never the clock of the
+ * database: with two clocks an offer that starts between both would be missed by the price and by
+ * the boundary, and the old price would be kept as good.
+ *
+ * @param db - Database port.
+ * @param asOf - The instant the answer describes.
+ * @returns The products (2000 at most), whether they are all of them, and the next moment an
+ *   offer starts or ends.
+ */
+export async function listLiveCatalog(
+  db: Db,
+  asOf: Date
+): Promise<{
+  rows: LiveRow[];
+  complete: boolean;
+  nextPromoBoundary: Date | null;
+}> {
+  const rows = await db.query<LiveRow>(
+    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, r.rating_sum, r.rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
+    // One more than fits tells a catalog cut short from one that ends there.
+    [asOf, asOf, asOf, asOf, LIVE_LIMIT + 1]
+  );
+  const boundaries = [rows[0]?.next_start, rows[0]?.next_end]
+    .filter((at) => at !== null && at !== undefined)
+    .map((at) => new Date(at).getTime());
+  return {
+    rows: rows.slice(0, LIVE_LIMIT),
+    complete: rows.length <= LIVE_LIMIT,
+    nextPromoBoundary:
+      boundaries.length === 0 ? null : new Date(Math.min(...boundaries)),
+  };
 }

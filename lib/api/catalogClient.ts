@@ -21,6 +21,7 @@ import {
   CATALOG_WAITS_MS,
   decideCatalogAttempt,
 } from '@/lib/catalog/catalogRetryGate';
+import { availabilitySchema } from '@/lib/catalog/liveCatalog';
 
 /** Largest page the API serves (apps/api/src/routes/catalog.ts). */
 const PAGE_SIZE = 48;
@@ -196,6 +197,8 @@ const itemSchema = z.object({
   regularPriceMxnCents: z.number().int().positive().nullable().optional(),
   promoEndsAt: z.string().nullable().optional(),
   inStock: z.boolean(),
+  /** The same in one word (FC 128); a snapshot made before it existed has none. */
+  availability: availabilitySchema.optional(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: z.boolean().default(true),
 });

@@ -43,8 +43,6 @@ import type { ShippingRateProvider } from './shippingPort';
 
 /** Stock below this is reported as low (FC 009 T1.2). */
 const LOW_STOCK = 5;
-/** Largest quantity a line may ask for (mirrors the request schema). */
-const MAX_QUANTITY = 99;
 
 /** Why a line cannot be bought now. */
 type QuoteWarningCode = 'unavailable' | 'out_of_stock' | 'insufficient_stock';
@@ -92,7 +90,9 @@ interface QuotedLine {
   lineBaseMxnCents: number | null;
   lineTaxMxnCents: number | null;
   stockStatus: StockStatus;
-  /** How many can be bought now (0 to 99): lets the cart offer to adjust the quantity. */
+  /**
+   * How many of the units asked for can be bought now: lets the cart offer to adjust the quantity.
+   */
   availableQuantity: number;
   /** Whether the line counts toward the totals. */
   purchasable: boolean;
@@ -199,7 +199,9 @@ function quoteLine(
       lineBaseMxnCents: base,
       lineTaxMxnCents: tax,
       stockStatus: status,
-      availableQuantity: Math.min(Math.max(stock, 0), MAX_QUANTITY),
+      // FC 128 T2.1: never more than was asked for, so asking for one unit does not tell how many
+      // there are; asking for too many still says how many can be bought.
+      availableQuantity: Math.min(Math.max(stock, 0), line.quantity),
       purchasable,
     },
     warning,

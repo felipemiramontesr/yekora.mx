@@ -152,6 +152,119 @@ describe('route contract guard (FC 027 Q03, T2.6)', () => {
   });
 });
 
+describe('GET /v1/catalog/live (FC 128)', () => {
+  const plain = {
+    slug: 'tienda-expedicion',
+    price_mxn_cents: 485000,
+    promo_price_mxn_cents: null as number | null,
+    promo_ends_at: null as Date | null,
+    stock: '3',
+    rating_sum: null as string | null,
+    rating_count: null as string | null,
+    next_start: null,
+    next_end: null,
+  };
+  const offered = {
+    ...plain,
+    slug: 'mochila-30',
+    promo_price_mxn_cents: 400000,
+    promo_ends_at: new Date('2100-01-01T00:00:00.000Z'),
+    stock: 5,
+    rating_sum: '13',
+    rating_count: '3',
+  };
+  /** The catalog of these tests, counting how often the live statement runs. */
+  function liveDb() {
+    const reads = { live: 0 };
+    const base = catalogDb();
+    const db: Db & Transactional = {
+      ...base,
+      async query<Row>(sql: string, params: readonly unknown[] = []) {
+        if (!sql.includes('AS next_start')) return base.query<Row>(sql, params);
+        reads.live += 1;
+        return [plain, offered] as Row[];
+      },
+    };
+    return { db, reads };
+  }
+  const TENT = {
+    slug: 'tienda-expedicion',
+    priceMxnCents: 485000,
+    priceUsdCents: 26216,
+    regularPriceMxnCents: null,
+    promoEndsAt: null,
+    availability: 'low',
+  };
+
+  it('answers price, availability in one word and stars, never a number of units', async () => {
+    const { db } = liveDb();
+    const res = await (await makeApp(db)).inject('/v1/catalog/live');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      items: [
+        TENT,
+        {
+          slug: 'mochila-30',
+          priceMxnCents: 400000,
+          priceUsdCents: 21622,
+          regularPriceMxnCents: 485000,
+          promoEndsAt: '2100-01-01T00:00:00.000Z',
+          availability: 'ok',
+          reviewSummary: { averageRating: 4.3, reviewCount: 3 },
+        },
+      ],
+      complete: true,
+    });
+    expect(res.headers['cache-control']).toMatch(/^public, max-age=1[0-5]$/);
+  });
+
+  it('answers one product from the same read, and nothing for one that is not on sale', async () => {
+    const { db, reads } = liveDb();
+    await makeApp(db, async () => null);
+    const one = await app.inject('/v1/catalog/live?slug=tienda-expedicion');
+    expect(one.json()).toEqual({
+      items: [{ ...TENT, priceUsdCents: null }],
+      complete: true,
+    });
+    const gone = await app.inject('/v1/catalog/live?slug=retirada');
+    expect(gone.json()).toEqual({ items: [], complete: true });
+    expect(reads.live).toBe(1);
+  });
+
+  it('rejects a slug that cannot be one with a 400 problem', async () => {
+    const res = await (
+      await makeApp()
+    ).inject("/v1/catalog/live?slug=x'%20OR%201=1");
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+  });
+
+  it('reads again after a saved change of the console, and only then', async () => {
+    const { db, reads } = liveDb();
+    await makeApp(db);
+    // The hook looks at the method, the path and the answer; the real routes need a session.
+    app.addHook('onRequest', async (request, reply) => {
+      const answer = request.headers['x-answer'];
+      if (answer) return reply.code(Number(answer)).send({});
+    });
+    const after = async (
+      method: 'GET' | 'POST',
+      url: string,
+      answer: string
+    ) => {
+      await app.inject({ method, url, headers: { 'x-answer': answer } });
+      await app.inject('/v1/catalog/live');
+      return reads.live;
+    };
+    expect(await after('GET', '/v1/catalog', '200')).toBe(1);
+    expect(await after('POST', '/v1/admin/pricing/promotions', '400')).toBe(1);
+    expect(await after('GET', '/v1/admin/pricing/promotions', '200')).toBe(1);
+    expect(await after('POST', '/v1/cart/quote', '200')).toBe(1);
+    expect(await after('POST', '/v1/admin/pricing/promotions', '201')).toBe(2);
+    expect(await after('POST', '/v1/admin/catalog/products', '201')).toBe(3);
+  });
+});
+
 describe('GET /health', () => {
   it('reports the version, the deployed SHA and the database', async () => {
     const res = await (await makeApp()).inject('/health');
@@ -237,6 +350,7 @@ describe('GET /v1/catalog', () => {
           regularPriceMxnCents: null,
           promoEndsAt: null,
           inStock: false,
+          availability: 'none',
           allowsReturn: true,
         },
       ],

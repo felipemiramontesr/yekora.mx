@@ -195,6 +195,8 @@ describe('API contract answers (FC 027 Q03, T2.2)', () => {
     ['/health', 200],
     ['/v1/catalog', 200],
     ['/v1/catalog?page=0', 400],
+    ['/v1/catalog/live', 200],
+    ['/v1/catalog/live?slug=NOT-VALID', 400],
     ['/v1/catalog/mochila-ligera?lang=en', 200],
     ['/v1/catalog/NOT_A_SLUG', 400],
     ['/v1/exchange-rate', 200],
