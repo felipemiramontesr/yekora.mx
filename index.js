@@ -102032,7 +102032,8 @@ var galleryImages = external_exports.array(
 );
 var productCreate = external_exports.strictObject({
   sku: external_exports.string().regex(/^[A-Z0-9][A-Z0-9-]{0,63}$/).max(64),
-  slug: productSlug(160),
+  // FC 128: `/v1/catalog/live` is a route of its own, so no product may be called that.
+  slug: productSlug(160).refine((slug3) => slug3 !== "live"),
   ...fields,
   // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
   discipline: fields.discipline.optional(),
@@ -102277,6 +102278,32 @@ function judgeSupplierMediaResponse(ok, sizeBytes, probed, maxBytes = MAX_SUPPLI
   return probed ? "MEDIA_SUPPLIER_FETCHED" : "MEDIA_UNSAFE_TYPE";
 }
 
+// ../../lib/catalog/liveCatalog.ts
+var availabilitySchema = external_exports.enum(["none", "low", "ok"]);
+var liveItemSchema = external_exports.object({
+  slug: external_exports.string(),
+  /** What the buyer pays now, VAT included. */
+  priceMxnCents: external_exports.number().int().positive(),
+  priceUsdCents: external_exports.number().int().nonnegative().nullable(),
+  /** The regular price while an offer is in force, and when that offer ends; null without one. */
+  regularPriceMxnCents: external_exports.number().int().positive().nullable(),
+  promoEndsAt: external_exports.string().nullable(),
+  availability: availabilitySchema,
+  /** The published reviews; absent while there are none, so nothing ever shows zero stars. */
+  reviewSummary: external_exports.object({
+    averageRating: external_exports.number().min(1).max(5),
+    reviewCount: external_exports.number().int().positive()
+  }).optional()
+});
+var liveCatalogSchema = external_exports.object({
+  items: external_exports.array(liveItemSchema),
+  /**
+   * Whether the API could read every active product (T1.5). Only then does a product missing from
+   * `items` mean it was retired; otherwise it may simply not have fitted.
+   */
+  complete: external_exports.boolean()
+});
+
 // ../../lib/account/reviewTypes.ts
 var REVIEW_STATUSES = [
   "PENDING",
@@ -102445,6 +102472,8 @@ var itemSchema = external_exports.object({
   regularPriceMxnCents: external_exports.number().int().positive().nullable().optional(),
   promoEndsAt: external_exports.string().nullable().optional(),
   inStock: external_exports.boolean(),
+  /** The same in one word (FC 128); a snapshot made before it existed has none. */
+  availability: availabilitySchema.optional(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: external_exports.boolean().default(true)
 });
@@ -113562,7 +113591,6 @@ async function patchCoupon(tx, id, patch, actor) {
 
 // src/services/cartQuote.ts
 var LOW_STOCK = 5;
-var MAX_QUANTITY2 = 99;
 function stockStatus(stock) {
   if (stock <= 0) return "out_of_stock";
   return stock < LOW_STOCK ? "low_stock" : "available";
@@ -113608,7 +113636,9 @@ function quoteLine(line, row5, lang) {
       lineBaseMxnCents: base2,
       lineTaxMxnCents: tax,
       stockStatus: status2,
-      availableQuantity: Math.min(Math.max(stock, 0), MAX_QUANTITY2),
+      // FC 128 T2.1: never more than was asked for, so asking for one unit does not tell how many
+      // there are; asking for too many still says how many can be bought.
+      availableQuantity: Math.min(Math.max(stock, 0), line.quantity),
       purchasable
     },
     warning,
@@ -113842,53 +113872,6 @@ function registerCartRoutes(app, deps) {
   );
 }
 
-// src/services/catalog.ts
-var SORTS = ["name", "price_asc", "price_desc"];
-async function listProducts(db, query) {
-  const filters = [query.discipline, query.discipline, query.discipline];
-  const [{ total }] = await db.query(
-    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?))",
-    filters
-  );
-  const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
-    [
-      ...filters,
-      query.sort,
-      query.sort,
-      query.lang,
-      query.pageSize,
-      (query.page - 1) * query.pageSize
-    ]
-  );
-  return { items, total: Number(total) };
-}
-function findProductMedia(db, slug3) {
-  return db.query(
-    "SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
-    [slug3]
-  );
-}
-function findProductDisciplines(db, slug3) {
-  return db.query(
-    "SELECT c.slug, c.name_es, c.name_en FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC",
-    [slug3]
-  );
-}
-function findProductProperties(db, slug3) {
-  return db.query(
-    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
-    [slug3]
-  );
-}
-async function findProduct(db, slug3) {
-  const [product2] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
-    [slug3]
-  );
-  return product2 ?? null;
-}
-
 // src/lib/reviewGates.ts
 function evaluateReviewEligibility(input2) {
   if (!input2.ownsOrderItem) {
@@ -113960,6 +113943,116 @@ function formatReviewerDisplayName(fullName) {
   const [first = ""] = words;
   const last = words.length > 1 ? words.at(-1) : "";
   return last === "" ? first : `${first} ${last[0].toUpperCase()}.`;
+}
+
+// src/services/catalog.ts
+var SORTS = ["name", "price_asc", "price_desc"];
+async function listProducts(db, query) {
+  const filters = [query.discipline, query.discipline, query.discipline];
+  const [{ total }] = await db.query(
+    "SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?))",
+    filters
+  );
+  const items = await db.query(
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    [
+      ...filters,
+      query.sort,
+      query.sort,
+      query.lang,
+      query.pageSize,
+      (query.page - 1) * query.pageSize
+    ]
+  );
+  return { items, total: Number(total) };
+}
+function findProductMedia(db, slug3) {
+  return db.query(
+    "SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
+    [slug3]
+  );
+}
+function findProductDisciplines(db, slug3) {
+  return db.query(
+    "SELECT c.slug, c.name_es, c.name_en FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC",
+    [slug3]
+  );
+}
+function findProductProperties(db, slug3) {
+  return db.query(
+    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
+    [slug3]
+  );
+}
+async function findProduct(db, slug3) {
+  const [product2] = await db.query(
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    [slug3]
+  );
+  return product2 ?? null;
+}
+function availabilityOf(available) {
+  if (available <= 0) return "none";
+  return available < LOW_STOCK_BELOW ? "low" : "ok";
+}
+var LIVE_LIMIT = 2e3;
+async function listLiveCatalog(db, asOf) {
+  const rows = await db.query(
+    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, r.rating_sum, r.rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
+    // One more than fits tells a catalog cut short from one that ends there.
+    [asOf, asOf, asOf, asOf, LIVE_LIMIT + 1]
+  );
+  const boundaries = [rows[0]?.next_start, rows[0]?.next_end].filter((at) => at !== null && at !== void 0).map((at) => new Date(at).getTime());
+  return {
+    rows: rows.slice(0, LIVE_LIMIT),
+    complete: rows.length <= LIVE_LIMIT,
+    nextPromoBoundary: boundaries.length === 0 ? null : new Date(Math.min(...boundaries))
+  };
+}
+
+// src/services/liveCatalogCache.ts
+var MAX_LIVE_CACHE_TTL_MS = 15e3;
+function createLiveCatalogCache(load, now) {
+  let entry = null;
+  let flight = null;
+  async function refresh() {
+    const asOf = now();
+    const { value, nextPromoBoundary } = await load(asOf);
+    return {
+      value,
+      expiresAt: Math.min(
+        asOf.getTime() + MAX_LIVE_CACHE_TTL_MS,
+        nextPromoBoundary?.getTime() ?? Infinity
+      )
+    };
+  }
+  async function start2() {
+    const mine = refresh();
+    flight = mine;
+    try {
+      const fresh = await mine;
+      if (flight === mine) entry = fresh;
+      return fresh;
+    } finally {
+      if (flight === mine) flight = null;
+    }
+  }
+  return {
+    read() {
+      if (entry !== null && now().getTime() < entry.expiresAt) {
+        return Promise.resolve(entry);
+      }
+      return flight ?? start2();
+    },
+    invalidate() {
+      entry = null;
+      flight = null;
+    }
+  };
+}
+function liveCacheControl(expiresAt, at) {
+  const seconds = Math.floor((expiresAt - at.getTime()) / 1e3);
+  return seconds >= 1 ? `public, max-age=${seconds}` : "no-store";
 }
 
 // src/services/reviews.ts
@@ -114288,6 +114381,7 @@ var catalogListQuery = external_exports.object({
   pageSize: external_exports.coerce.number().int().min(1).max(48).default(24)
 });
 var catalogItemParams = external_exports.object({ slug: slug2 });
+var catalogLiveQuery = external_exports.object({ slug: slug2.optional() });
 function presentProperties(rows, language) {
   const english = language === "en";
   return rows.map((row5) => ({
@@ -114325,6 +114419,7 @@ function disciplinesOf(row5, linked, english) {
 }
 function present(row5, language, fix, properties, linked) {
   const english = language === "en";
+  const availability = availabilityOf(Number(row5.stock));
   return {
     sku: row5.sku,
     slug: row5.slug,
@@ -114337,7 +114432,8 @@ function present(row5, language, fix, properties, linked) {
     brandName: row5.brand_name,
     properties: presentProperties(properties, language),
     ...priceOf(row5, fix),
-    inStock: Number(row5.stock) > 0,
+    inStock: availability !== "none",
+    availability,
     allowsReturn: Number(row5.allows_return) === 1
   };
 }
@@ -114398,7 +114494,55 @@ async function catalogProduct(deps, slug3, language) {
     ...reviews === void 0 ? {} : { reviewSummary: reviews }
   };
 }
+function presentLive(row5, fix) {
+  const count = Number(row5.rating_count ?? 0);
+  const { promo_price_mxn_cents: promo } = row5;
+  return {
+    slug: row5.slug,
+    ...priceOf(
+      {
+        price_mxn_cents: row5.price_mxn_cents,
+        effective_price_mxn_cents: promo ?? row5.price_mxn_cents,
+        promo_ends_at: row5.promo_ends_at
+      },
+      fix
+    ),
+    availability: availabilityOf(Number(row5.stock)),
+    // T1.4: only a product with published reviews says anything of ratings.
+    ...count === 0 ? {} : {
+      reviewSummary: {
+        averageRating: roundReviewAverage(Number(row5.rating_sum), count),
+        reviewCount: count
+      }
+    }
+  };
+}
+async function loadLiveCatalog(deps, asOf) {
+  const [{ rows, complete, nextPromoBoundary }, rate] = await Promise.all([
+    listLiveCatalog(deps.db, asOf),
+    deps.rate()
+  ]);
+  const fix = rate ? Number(rate.rate) : null;
+  return {
+    value: { items: rows.map((row5) => presentLive(row5, fix)), complete },
+    nextPromoBoundary
+  };
+}
 function registerCatalogRoutes(app, deps) {
+  app.get(
+    "/v1/catalog/live",
+    { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
+    async (request2, reply) => {
+      const parsed = catalogLiveQuery.safeParse(request2.query);
+      if (!parsed.success) {
+        return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", parsed.error.issues[0]?.message));
+      }
+      const { value, expiresAt } = await deps.live.read();
+      reply.header("cache-control", liveCacheControl(expiresAt, deps.now()));
+      const { slug: asked } = parsed.data;
+      return asked === void 0 ? value : { ...value, items: value.items.filter((one) => one.slug === asked) };
+    }
+  );
   app.get("/v1/catalog", async (request2, reply) => {
     const parsed = catalogListQuery.safeParse(request2.query);
     if (!parsed.success) {
@@ -116480,6 +116624,14 @@ var ROUTE_CONTRACTS = [
     permission: "public",
     request: { query: catalogListQuery },
     responses: { 200: catalogPageSchema, 400: problemSchema }
+  },
+  {
+    method: "GET",
+    path: "/v1/catalog/live",
+    summary: "Price in force, availability in one word and stars of the active products (FC 128)",
+    permission: "public",
+    request: { query: catalogLiveQuery },
+    responses: { 200: liveCatalogSchema, 400: problemSchema }
   },
   {
     method: "GET",
@@ -150092,6 +150244,7 @@ function publishPortOf(config2, sync) {
     syncSnapshot: null
   };
 }
+var CHANGES_LIVE_CATALOG = /^\/v1\/admin\/(?:catalog|pricing|reviews|inventory)\//;
 function configuredProcessors(config2) {
   const { stripe, mercadoPago } = config2.payments;
   return {
@@ -150175,7 +150328,16 @@ async function buildApp(deps) {
     }
   });
   registerRobotsRoute(app);
-  registerCatalogRoutes(app, { db: deps.db, rate: deps.rate });
+  const catalog = { db: deps.db, rate: deps.rate };
+  const live = createLiveCatalogCache(
+    (asOf) => loadLiveCatalog(catalog, asOf),
+    now
+  );
+  app.addHook("onSend", async (request2, reply) => {
+    if (request2.method !== "GET" && reply.statusCode < 300 && CHANGES_LIVE_CATALOG.test(request2.url))
+      live.invalidate();
+  });
+  registerCatalogRoutes(app, { ...catalog, live, now });
   registerMediaRoutes(app, { db: deps.db });
   const shipping = createTableRateProvider(deps.db);
   registerCartRoutes(app, { db: deps.db, rate: deps.rate, shipping });
@@ -150888,7 +151050,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "dfa84c7c0ff8ae58f9b709a692e500f24ead3ad0" : void 0;
+var sha = true ? "823442e74d1e0eb970cb072ff6c988d4d2dde0d8" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
