@@ -4795,7 +4795,7 @@ var require_queue = __commonJS({
         push,
         drain: noop,
         saturated: noop,
-        pause,
+        pause: pause2,
         paused: false,
         get concurrency() {
           return _concurrency;
@@ -4827,7 +4827,7 @@ var require_queue = __commonJS({
       function running() {
         return _running;
       }
-      function pause() {
+      function pause2() {
         self2.paused = true;
       }
       function length() {
@@ -102770,6 +102770,38 @@ var pendingOperationsSchema = external_exports.object({
   hasPendingInvoices: external_exports.boolean()
 });
 
+// ../../lib/account/locationTypes.ts
+var MAX_LOCATIONS = 100;
+var locationId = external_exports.number().int().positive();
+var locationField = { locationId: locationId.optional() };
+var locationQueryField = {
+  locationId: external_exports.coerce.number().int().positive().optional()
+};
+var locationRowField = { locationId: locationId.optional() };
+var locationIdsSchema = external_exports.array(locationId).min(1).max(MAX_LOCATIONS);
+var locationSchema = external_exports.strictObject({
+  id: locationId,
+  /** Short stable name in capitals, e.g. `TIENDA_1`; it is chosen once. */
+  code: external_exports.string(),
+  name: external_exports.string(),
+  /** Whether the online store sells from it. Exactly one store has it. */
+  isWebFulfillment: external_exports.boolean(),
+  isActive: external_exports.boolean()
+});
+var locationListSchema = external_exports.strictObject({
+  items: external_exports.array(locationSchema)
+});
+var name = external_exports.string().trim().min(2).max(120);
+var locationCreateRequestSchema = external_exports.strictObject({
+  code: external_exports.string().regex(/^[A-Z][A-Z0-9_]{1,31}$/),
+  name
+});
+var locationUpdateRequestSchema = external_exports.strictObject({
+  name: name.optional(),
+  isActive: external_exports.boolean().optional(),
+  isWebFulfillment: external_exports.boolean().optional()
+}).refine((body) => Object.values(body).some((value) => value !== void 0));
+
 // ../../lib/account/inventoryTypes.ts
 var MANUAL_MOVEMENT_TYPES = [
   "STOCK_IN",
@@ -102801,7 +102833,8 @@ var movementRequestSchema = external_exports.strictObject({
   productId: external_exports.number().int().positive(),
   movementType: external_exports.enum(MANUAL_MOVEMENT_TYPES),
   quantityDelta: external_exports.number().int().min(-MAX_STOCK).max(MAX_STOCK),
-  reason: external_exports.string()
+  reason: external_exports.string(),
+  ...locationField
 }).refine((body) => signFits(body.movementType, body.quantityDelta));
 var movementRecordedSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -102818,7 +102851,8 @@ var stockRowSchema = external_exports.object({
   nameEn: external_exports.string(),
   stock: external_exports.number().int().nonnegative(),
   reservedStock: external_exports.number().int().nonnegative(),
-  isActive: external_exports.boolean()
+  isActive: external_exports.boolean(),
+  ...locationRowField
 });
 var movementRowSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -102833,7 +102867,8 @@ var movementRowSchema = external_exports.object({
   stockAfter: external_exports.number().int().nonnegative(),
   reason: external_exports.string().nullable(),
   orderNumber: external_exports.string().nullable(),
-  returnId: external_exports.number().int().positive().nullable()
+  returnId: external_exports.number().int().positive().nullable(),
+  ...locationRowField
 });
 var stockPageSchema = cursorPage(stockRowSchema);
 var movementPageSchema = cursorPage(movementRowSchema);
@@ -102841,14 +102876,16 @@ var paging = cursorFields(100);
 var stockQuerySchema = external_exports.strictObject({
   ...paging,
   ...searchFields,
-  lowStockOnly: external_exports.enum(["true", "false"]).optional()
+  lowStockOnly: external_exports.enum(["true", "false"]).optional(),
+  ...locationQueryField
 });
 var movementQuerySchema = external_exports.strictObject({
   ...paging,
   productId: external_exports.coerce.number().int().positive().optional(),
   sku: external_exports.string().max(64).optional(),
   movementType: external_exports.enum(MOVEMENT_TYPES).optional(),
-  ...searchFields
+  ...searchFields,
+  ...locationQueryField
 });
 
 // ../../lib/account/pricingTypes.ts
@@ -103646,8 +103683,10 @@ var testMailQueuedSchema = external_exports.object({
 var CENTS_MAX = 1e8;
 var cents2 = external_exports.number().int().min(0).max(CENTS_MAX);
 var openShiftSchema = external_exports.strictObject({
-  openingCashMxnCents: cents2
+  openingCashMxnCents: cents2,
+  ...locationField
 });
+var currentShiftQuery = external_exports.strictObject(locationQueryField);
 var posShiftSchema = external_exports.strictObject({
   id: external_exports.number().int().positive(),
   cashierUserId: external_exports.string(),
@@ -103683,7 +103722,8 @@ var closedShiftSchema = external_exports.strictObject({
   differenceMxnCents: external_exports.number().int()
 });
 var posProductsQuery = external_exports.strictObject({
-  q: external_exports.string().trim().min(1).max(64).optional()
+  q: external_exports.string().trim().min(1).max(64).optional(),
+  ...locationQueryField
 });
 var posProductsSchema = external_exports.strictObject({
   items: external_exports.array(
@@ -103717,7 +103757,8 @@ var posSaleSchema = external_exports.strictObject({
     voucherFolio: external_exports.string().max(64).optional()
   }),
   /** Where to send the receipt, only if the buyer wants it. */
-  customerEmail: external_exports.email().max(254).optional()
+  customerEmail: external_exports.email().max(254).optional(),
+  ...locationField
 });
 var posSaleResultSchema = external_exports.strictObject({
   orderNumber: external_exports.string(),
@@ -103949,7 +103990,9 @@ var orderSummarySchema = orderViewSchema.omit({ lines: true }).extend({
   /** When the order was placed, ISO 8601. */
   createdAt: external_exports.string(),
   /** True for sandbox purchases (purged before go-live). */
-  isTest: external_exports.boolean()
+  isTest: external_exports.boolean(),
+  /** The store of the order, in the panel only (FC 127). */
+  ...locationRowField
 });
 var orderPageSchema = cursorPage(orderSummarySchema);
 var orderLineSchema = external_exports.object({
@@ -103997,7 +104040,8 @@ var adminOrdersQuery = external_exports.strictObject({
   ...paging2,
   ...searchFields,
   status: external_exports.enum(ORDER_STATUS_CODES).optional(),
-  ...blockedAccessFields
+  ...blockedAccessFields,
+  ...locationQueryField
 });
 var adminOrderQuery = external_exports.strictObject(blockedAccessFields);
 
@@ -104103,33 +104147,6 @@ var resolveReviewResultSchema = external_exports.discriminatedUnion("status", [
     refundMxnCents: external_exports.number().int().positive()
   })
 ]);
-
-// ../../lib/account/locationTypes.ts
-var MAX_LOCATIONS = 100;
-var locationId = external_exports.number().int().positive();
-var locationIdsSchema = external_exports.array(locationId).min(1).max(MAX_LOCATIONS);
-var locationSchema = external_exports.strictObject({
-  id: locationId,
-  /** Short stable name in capitals, e.g. `TIENDA_1`; it is chosen once. */
-  code: external_exports.string(),
-  name: external_exports.string(),
-  /** Whether the online store sells from it. Exactly one store has it. */
-  isWebFulfillment: external_exports.boolean(),
-  isActive: external_exports.boolean()
-});
-var locationListSchema = external_exports.strictObject({
-  items: external_exports.array(locationSchema)
-});
-var name = external_exports.string().trim().min(2).max(120);
-var locationCreateRequestSchema = external_exports.strictObject({
-  code: external_exports.string().regex(/^[A-Z][A-Z0-9_]{1,31}$/),
-  name
-});
-var locationUpdateRequestSchema = external_exports.strictObject({
-  name: name.optional(),
-  isActive: external_exports.boolean().optional(),
-  isWebFulfillment: external_exports.boolean().optional()
-}).refine((body) => Object.values(body).some((value) => value !== void 0));
 
 // ../../lib/account/staffTypes.ts
 var ROLE_ID_PATTERN = /^[a-z][a-z0-9_]{2,30}$/;
@@ -104266,7 +104283,9 @@ var returnSchema = external_exports.strictObject({
   /** What the order paid in all, the fixed amount of a return that is only whole. */
   orderTotalMxnCents: external_exports.number().int().nonnegative().optional(),
   /** FC 126 T1.3: true only while cash for a cancelled card is switched on and applies here. */
-  cancelledCardExceptionAllowed: external_exports.boolean().optional()
+  cancelledCardExceptionAllowed: external_exports.boolean().optional(),
+  /** The store that sold the order and keeps the request, on the board (FC 127). */
+  ...locationRowField
 });
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
@@ -104274,7 +104293,8 @@ var returnListQuery = external_exports.strictObject({
   channel: external_exports.enum(RETURN_CHANNELS).optional(),
   ...blockedAccessFields,
   ...cursorFields(100),
-  ...searchFields
+  ...searchFields,
+  ...locationQueryField
 });
 var returnPrepareRequestSchema = external_exports.strictObject({
   refundMxnCents: external_exports.number().int().min(1).max(1e8),
@@ -104297,7 +104317,9 @@ var returnParams = external_exports.strictObject({
   id: external_exports.coerce.number().int().positive()
 });
 var posReturnRequestSchema = returnRequestSchema.extend({
-  orderNumber: external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/)
+  orderNumber: external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/),
+  /** The store of the counter: a sale is only returned where it was made (FC 127 P1). */
+  ...locationField
 });
 
 // ../../lib/account/shippingAdminTypes.ts
@@ -104443,6 +104465,9 @@ var timeCursorSchema = external_exports.strictObject({
 var nameCursorSchema = external_exports.strictObject({
   k: external_exports.string().max(200),
   i: external_exports.number().int().positive()
+});
+var stockCursorSchema = nameCursorSchema.extend({
+  l: external_exports.number().int().positive()
 });
 function encodeCursor(key) {
   return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
@@ -113700,7 +113725,7 @@ function buildQuote(lines, rows, rate, lang, shipping = null, coupon) {
 async function readProducts(db, lines) {
   if (lines.length === 0) return [];
   return db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, p.stock - p.reserved_stock AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS price_mxn_cents, p.price_mxn_cents AS regular_price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.shipping_class_id, p.id AS product_id, p.category_id FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.sku IN (?) AND p.is_active = 1 AND c.is_active = 1",
     [lines.map((line) => line.sku)]
   );
 }
@@ -113826,7 +113851,7 @@ async function listProducts(db, query) {
     filters
   );
   const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -113858,7 +113883,7 @@ function findProductProperties(db, slug3) {
 }
 async function findProduct(db, slug3) {
   const [product2] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, p.stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
     [slug3]
   );
   return product2 ?? null;
@@ -114948,6 +114973,33 @@ async function deleteAddress(tx, userId, addressId) {
   return null;
 }
 
+// src/lib/engagementGates.ts
+var MAX_WISHLIST_ITEMS = 100;
+var MAX_STOCK_ALERTS = 50;
+function evaluateStockAlertDispatch(input2) {
+  if (input2.previousStock !== 0) {
+    return { dispatch: false, code: "STOCK_ALERT_ALREADY_IN_STOCK" };
+  }
+  if (input2.nextStock <= 0) {
+    return { dispatch: false, code: "STOCK_ALERT_STILL_OUT" };
+  }
+  if (!input2.hasPendingAlert) {
+    return { dispatch: false, code: "STOCK_ALERT_NO_SUBSCRIBER" };
+  }
+  return { dispatch: true, code: "STOCK_ALERT_ENQUEUED" };
+}
+function evaluateEngagementWrite(input2) {
+  if (!input2.authenticated) {
+    return { allowed: false, code: "ENGAGEMENT_UNAUTHORIZED" };
+  }
+  if (!input2.productEligible) {
+    return { allowed: false, code: "ENGAGEMENT_PRODUCT_INELIGIBLE" };
+  }
+  const withinCap = input2.alreadyPresent || (input2.resourceKind === "wishlist" ? input2.wishlistCount < MAX_WISHLIST_ITEMS : input2.stockAlertsCount < MAX_STOCK_ALERTS);
+  if (!withinCap) return { allowed: false, code: "ENGAGEMENT_CAP_REACHED" };
+  return { allowed: true, code: "ENGAGEMENT_WRITE_ALLOWED" };
+}
+
 // src/services/outbox.ts
 async function enqueueMail(tx, event) {
   const { type, ...payload } = event;
@@ -114963,6 +115015,565 @@ async function enqueueCustomerDeletion(tx, customerId) {
     "INSERT INTO outbox_events (event_type, payload) VALUES (?, ?)",
     [CUSTOMER_DELETION, JSON.stringify({ customerId })]
   );
+}
+
+// src/services/engagement.ts
+var itemOf = (row5) => ({
+  slug: row5.slug,
+  addedAt: row5.created_at.toISOString()
+});
+async function listWishlist(db, userId) {
+  const rows = await db.query(
+    "SELECT p.slug, w.created_at FROM wishlist_items w JOIN products p ON p.id = w.product_id WHERE w.user_id = ? AND p.is_active = 1 ORDER BY w.created_at DESC, w.product_id DESC",
+    [userId]
+  );
+  return rows.map(itemOf);
+}
+async function listStockAlerts(db, userId) {
+  const rows = await db.query(
+    "SELECT p.slug, a.created_at FROM stock_alerts a JOIN products p ON p.id = a.product_id WHERE a.user_id = ? AND a.notified_at IS NULL AND p.is_active = 1 ORDER BY a.created_at DESC, a.product_id DESC",
+    [userId]
+  );
+  return rows.map(itemOf);
+}
+async function addTo(tx, userId, slug3, kind) {
+  await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
+  const [product2] = await tx.query(
+    "SELECT p.id, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock FROM products p LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1",
+    [slug3]
+  );
+  if (!product2) return "PRODUCT_NOT_FOUND";
+  const [counts] = await tx.query(
+    "SELECT (SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?) AS wishlist, (SELECT COUNT(*) FROM stock_alerts WHERE user_id = ? AND notified_at IS NULL) AS alerts, (SELECT COUNT(*) FROM wishlist_items WHERE user_id = ? AND product_id = ? AND ? = 0) + (SELECT COUNT(*) FROM stock_alerts WHERE user_id = ? AND product_id = ? AND notified_at IS NULL AND ? = 1) AS present",
+    [
+      userId,
+      userId,
+      userId,
+      product2.id,
+      kind === "wishlist" ? 0 : 1,
+      userId,
+      product2.id,
+      kind === "wishlist" ? 0 : 1
+    ]
+  );
+  const verdict = evaluateEngagementWrite({
+    authenticated: true,
+    productEligible: kind === "wishlist" || Number(product2.stock) === 0,
+    resourceKind: kind,
+    wishlistCount: Number(counts.wishlist),
+    stockAlertsCount: Number(counts.alerts),
+    alreadyPresent: Number(counts.present) > 0
+  });
+  if (!verdict.allowed) {
+    return verdict.code === "ENGAGEMENT_CAP_REACHED" ? "ENGAGEMENT_CAP_REACHED" : "ENGAGEMENT_PRODUCT_INELIGIBLE";
+  }
+  if (kind === "wishlist") {
+    await tx.query(
+      "INSERT IGNORE INTO wishlist_items (user_id, product_id) VALUES (?, ?)",
+      [userId, product2.id]
+    );
+  } else {
+    await tx.query(
+      "INSERT INTO stock_alerts (user_id, product_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE notified_at = NULL",
+      [userId, product2.id]
+    );
+  }
+  return "ENGAGEMENT_WRITE_ALLOWED";
+}
+function addWishlistItem(tx, userId, slug3) {
+  return addTo(tx, userId, slug3, "wishlist");
+}
+function addStockAlert(tx, userId, slug3) {
+  return addTo(tx, userId, slug3, "stock-alert");
+}
+async function removeWishlistItem(tx, userId, slug3) {
+  await tx.query(
+    "DELETE w FROM wishlist_items w JOIN products p ON p.id = w.product_id WHERE w.user_id = ? AND p.slug = ?",
+    [userId, slug3]
+  );
+}
+async function removeStockAlert(tx, userId, slug3) {
+  await tx.query(
+    "DELETE a FROM stock_alerts a JOIN products p ON p.id = a.product_id WHERE a.user_id = ? AND p.slug = ?",
+    [userId, slug3]
+  );
+}
+async function removeAllStockAlerts(tx, userId) {
+  await tx.query("DELETE FROM stock_alerts WHERE user_id = ?", [userId]);
+}
+async function notifyStockAlertsIfRestocked(tx, transitions) {
+  const answered = await Promise.all(
+    transitions.filter((change) => change.previousStock === 0).map((change) => answerAlerts(tx, change))
+  );
+  return answered.reduce((total, queued) => total + queued, 0);
+}
+async function answerAlerts(tx, change) {
+  const waiting = await tx.query(
+    "SELECT a.user_id FROM stock_alerts a JOIN users u ON u.id = a.user_id WHERE a.product_id = ? AND a.notified_at IS NULL AND u.is_active = 1 FOR UPDATE",
+    [change.productId]
+  );
+  const verdict = evaluateStockAlertDispatch({
+    previousStock: change.previousStock,
+    nextStock: change.nextStock,
+    hasPendingAlert: waiting.length > 0
+  });
+  if (!verdict.dispatch) return 0;
+  await Promise.all(
+    waiting.map(async ({ user_id: userId }) => {
+      await tx.query(
+        "UPDATE stock_alerts SET notified_at = UTC_TIMESTAMP() WHERE user_id = ? AND product_id = ? AND notified_at IS NULL",
+        [userId, change.productId]
+      );
+      await enqueueMail(tx, {
+        type: "STOCK_BACK_IN_STOCK",
+        userId,
+        productId: change.productId
+      });
+    })
+  );
+  return waiting.length;
+}
+async function notifyStockAlertsAfterRestock(tx, reference) {
+  const restored = "orderIds" in reference ? await tx.query(
+    "SELECT i.product_id, ls.stock - ls.reserved_stock AS available, SUM(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id JOIN store_locations l ON l.id = ls.location_id AND l.is_web_fulfillment = 1 WHERE o.id IN (?) GROUP BY i.product_id, ls.stock, ls.reserved_stock LOCK IN SHARE MODE",
+    [reference.orderIds]
+  ) : await tx.query(
+    "SELECT i.product_id, ls.stock - ls.reserved_stock AS available, SUM(ri.quantity) AS units FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id JOIN location_stock ls ON ls.location_id = r.location_id AND ls.product_id = i.product_id JOIN store_locations l ON l.id = ls.location_id AND l.is_web_fulfillment = 1 WHERE r.id = ? GROUP BY i.product_id, ls.stock, ls.reserved_stock LOCK IN SHARE MODE",
+    [reference.returnId]
+  );
+  return notifyStockAlertsIfRestocked(
+    tx,
+    restored.map((row5) => ({
+      productId: Number(row5.product_id),
+      previousStock: Number(row5.available) - Number(row5.units),
+      nextStock: Number(row5.available)
+    }))
+  );
+}
+
+// src/services/locationGates.ts
+function decideLocationAccess(gate) {
+  if (!gate.active) return "LOCATION_NOT_FOUND";
+  return gate.sovereign || gate.member ? "LOCATION_ACCESS_ALLOWED" : "LOCATION_ACCESS_FORBIDDEN";
+}
+function resolveLocation(gate) {
+  if (gate.present) {
+    return gate.valid ? "LOCATION_RESOLVED_EXPLICIT" : "LOCATION_INVALID_OR_FORBIDDEN";
+  }
+  return gate.single ? "LOCATION_RESOLVED_SINGLE" : "LOCATION_REQUIRED";
+}
+
+// src/services/locations.ts
+var STORE_REFUSALS = {
+  LOCATION_REQUIRED: [400, "Say in which store"],
+  LOCATION_NOT_FOUND: [404, "Unknown or inactive store"],
+  LOCATION_ACCESS_FORBIDDEN: [403, "You do not work in that store"]
+};
+var viewOf2 = (row5) => ({
+  id: Number(row5.id),
+  code: row5.code,
+  name: row5.name,
+  isWebFulfillment: Number(row5.is_web_fulfillment) === 1,
+  isActive: Number(row5.is_active) === 1
+});
+var isSovereign = (roles) => roles.includes("owner") || roles.includes("admin");
+function storesOf(db, userId) {
+  return db.query(
+    "SELECT l.id, l.code, l.name, l.is_web_fulfillment, l.is_active, EXISTS (SELECT 1 FROM user_locations ul WHERE ul.location_id = l.id AND ul.user_id = ?) AS member FROM store_locations l ORDER BY l.id",
+    [userId]
+  );
+}
+var accessTo = (row5, roles) => decideLocationAccess({
+  active: Number(row5.is_active) === 1,
+  sovereign: isSovereign(roles),
+  member: Number(row5.member) === 1
+});
+async function listLocations(db, actor) {
+  const rows = await storesOf(db, actor.userId);
+  return rows.filter(
+    (row5) => isSovereign(actor.roles) || accessTo(row5, actor.roles) === "LOCATION_ACCESS_ALLOWED"
+  ).map(viewOf2);
+}
+async function chooseLocation(db, actor, asked) {
+  const rows = await storesOf(db, actor.userId);
+  const reached = rows.filter(
+    (row5) => accessTo(row5, actor.roles) === "LOCATION_ACCESS_ALLOWED"
+  );
+  const verdict = resolveLocation({
+    present: asked !== void 0,
+    valid: reached.some((row5) => Number(row5.id) === asked),
+    single: reached.length === 1
+  });
+  if (verdict === "LOCATION_REQUIRED") return verdict;
+  if (verdict === "LOCATION_RESOLVED_SINGLE") return Number(reached[0].id);
+  if (verdict === "LOCATION_RESOLVED_EXPLICIT") return asked;
+  const named = rows.find((row5) => Number(row5.id) === asked);
+  return named !== void 0 && Number(named.is_active) === 1 ? "LOCATION_ACCESS_FORBIDDEN" : "LOCATION_NOT_FOUND";
+}
+var NO_STORE = [0];
+async function chooseLocations(db, actor, asked) {
+  if (asked !== void 0) {
+    const chosen = await chooseLocation(db, actor, asked);
+    return typeof chosen === "string" ? chosen : [chosen];
+  }
+  const rows = await storesOf(db, actor.userId);
+  const ids = rows.filter((row5) => accessTo(row5, actor.roles) === "LOCATION_ACCESS_ALLOWED").map((row5) => Number(row5.id));
+  return ids.length === 0 ? NO_STORE : ids;
+}
+async function refuseStoreOf(db, actor, found) {
+  if (found === void 0) return null;
+  const chosen = await chooseLocation(db, actor, Number(found.location_id));
+  return typeof chosen === "string" ? chosen : null;
+}
+async function refuseOrderStore(db, actor, orderNumber) {
+  const [order2] = await db.query(
+    "SELECT location_id FROM orders WHERE order_number = ?",
+    [orderNumber]
+  );
+  return refuseStoreOf(db, actor, order2);
+}
+async function webWarehouseId(db) {
+  const [store] = await db.query(
+    "SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1 LOCK IN SHARE MODE",
+    []
+  );
+  return Number(store.id);
+}
+async function lockLocations(tx) {
+  const rows = await tx.query(
+    "SELECT id, code, name, is_web_fulfillment, is_active FROM store_locations ORDER BY id FOR UPDATE"
+  );
+  return rows.map(viewOf2);
+}
+async function createLocation(tx, input2, actor) {
+  const stores = await lockLocations(tx);
+  if (stores.some((store) => store.code === input2.code)) {
+    return "LOCATION_CODE_TAKEN";
+  }
+  const inserted = await tx.query(
+    "INSERT INTO store_locations (code, name, is_web_fulfillment, is_active) VALUES (?, ?, 0, 0)",
+    [input2.code, input2.name]
+  );
+  const created = {
+    id: inserted.insertId,
+    code: input2.code,
+    name: input2.name,
+    isWebFulfillment: false,
+    isActive: false
+  };
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "LOCATION_CREATED",
+    entityType: "store_locations",
+    entityId: String(created.id),
+    before: null,
+    after: created,
+    ip: actor.ip
+  });
+  return created;
+}
+function refuseChange(store, change) {
+  if (change.isActive === true && !store.isActive) {
+    return "LOCATION_ACTIVATION_DEFERRED_4B";
+  }
+  const leavesWeb = change.isActive === false || change.isWebFulfillment === false;
+  if (store.isWebFulfillment && leavesWeb) {
+    return "WEB_FULFILLMENT_LOCATION_REQUIRED";
+  }
+  const remainsActive = change.isActive ?? store.isActive;
+  return change.isWebFulfillment === true && !remainsActive ? "WEB_LOCATION_INACTIVE" : null;
+}
+async function updateLocation(tx, id, change, actor) {
+  const before = (await lockLocations(tx)).find((store) => store.id === id);
+  if (before === void 0) return "LOCATION_NOT_FOUND";
+  const refusal2 = refuseChange(before, change);
+  if (refusal2 !== null) return refusal2;
+  const after = {
+    ...before,
+    name: change.name ?? before.name,
+    isActive: change.isActive ?? before.isActive,
+    isWebFulfillment: change.isWebFulfillment ?? before.isWebFulfillment
+  };
+  if (after.isWebFulfillment && !before.isWebFulfillment) {
+    await tx.query(
+      "UPDATE store_locations SET is_web_fulfillment = 0 WHERE is_web_fulfillment = 1"
+    );
+  }
+  await tx.query(
+    "UPDATE store_locations SET name = ?, is_active = ?, is_web_fulfillment = ? WHERE id = ?",
+    [after.name, after.isActive ? 1 : 0, after.isWebFulfillment ? 1 : 0, id]
+  );
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "LOCATION_UPDATED",
+    entityType: "store_locations",
+    entityId: String(id),
+    before,
+    after,
+    ip: actor.ip
+  });
+  return after;
+}
+async function namesUnknownLocation(tx, ids) {
+  if (ids === void 0) return false;
+  const wanted = [...new Set(ids)];
+  const found = await tx.query(
+    "SELECT id FROM store_locations WHERE id IN (?) AND is_active = 1",
+    [wanted]
+  );
+  return found.length !== wanted.length;
+}
+async function storesForStaff(tx, userId, asked) {
+  if (asked !== void 0) return asked;
+  const rows = await storesOf(tx, userId);
+  if (rows.some((row5) => Number(row5.member) === 1)) return void 0;
+  const active = rows.filter((row5) => Number(row5.is_active) === 1);
+  return active.length === 1 ? [Number(active[0].id)] : "LOCATION_REQUIRED";
+}
+async function replaceUserLocations(tx, userId, ids) {
+  if (ids === void 0) return;
+  await tx.query("DELETE FROM user_locations WHERE user_id = ?", [userId]);
+  await tx.query("INSERT INTO user_locations (user_id, location_id) VALUES ?", [
+    [...new Set(ids)].map((id) => [userId, id])
+  ]);
+}
+
+// src/services/inventoryLedger.ts
+async function recordInitialStock(tx, productId, stock, userId) {
+  if (stock === 0) return;
+  const locationId2 = await webWarehouseId(tx);
+  await tx.query(
+    "INSERT INTO location_stock (location_id, product_id, stock) VALUES (?, ?, ?)",
+    [locationId2, productId, stock]
+  );
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, 'INITIAL_STOCK', ?, 0, ?, 'Alta de producto', ?, UTC_TIMESTAMP())",
+    [locationId2, productId, stock, stock, userId]
+  );
+}
+async function lockOrderStock(tx, orderIds) {
+  const held = await tx.query(
+    "SELECT DISTINCT o.location_id, i.product_id FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id IN (?) LOCK IN SHARE MODE",
+    [orderIds]
+  );
+  if (held.length === 0) return;
+  const products = [...new Set(held.map((row5) => row5.product_id))];
+  await tx.query(
+    "SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE",
+    [products]
+  );
+  await tx.query(
+    "SELECT product_id FROM location_stock WHERE location_id IN (?) AND product_id IN (?) ORDER BY location_id, product_id FOR UPDATE",
+    [[...new Set(held.map((row5) => row5.location_id))], products]
+  );
+}
+async function recordSale(tx, sale) {
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, ?, -CAST(i.quantity AS SIGNED), ls.stock + i.quantity, ls.stock, ?, i.order_id, ?, UTC_TIMESTAMP() FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ?",
+    [
+      sale.type,
+      sale.type === "POS_SALE" ? "Venta en mostrador" : "Venta en l\xEDnea",
+      sale.actorId,
+      sale.orderId
+    ]
+  );
+}
+async function recordRefundRestock(tx, orderId) {
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, created_at) SELECT ls.location_id, ls.product_id, 'ORDER_REFUND_RESTOCK', i.quantity, ls.stock - i.quantity, ls.stock, 'Reembolso antes del env\xEDo', i.order_id, UTC_TIMESTAMP() FROM orders o JOIN order_items i ON i.order_id = o.id JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ?",
+    [orderId]
+  );
+}
+async function recordReturnRestock(tx, back) {
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, reference_return_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'RETURN_RESTOCK', ri.quantity, ls.stock - ri.quantity, ls.stock, 'Devoluci\xF3n confirmada', ?, ri.return_id, ?, UTC_TIMESTAMP() FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id JOIN location_stock ls ON ls.location_id = r.location_id AND ls.product_id = i.product_id WHERE r.id = ?",
+    [back.orderId, back.actorId, back.returnId]
+  );
+}
+function balanceRefusal(after, reserved) {
+  if (after < 0) return "INV_STOCK_NEGATIVE_REJECT";
+  if (after < reserved) return "INV_STOCK_BELOW_RESERVED";
+  if (after > MAX_STOCK) return "INV_STOCK_CAP_EXCEEDED";
+  return null;
+}
+async function lockStock(tx, locationId2, productId) {
+  await tx.query(
+    "INSERT INTO location_stock (location_id, product_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE product_id = product_id",
+    [locationId2, productId]
+  );
+  const [row5] = await tx.query(
+    "SELECT stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id = ? FOR UPDATE",
+    [locationId2, productId]
+  );
+  return { stock: Number(row5.stock), reserved: Number(row5.reserved_stock) };
+}
+async function recordManualMovement(tx, locationId2, request2, actor) {
+  const [product2] = await tx.query(
+    "SELECT id FROM products WHERE id = ? FOR UPDATE",
+    [request2.productId]
+  );
+  if (!product2) return "INV_PRODUCT_NOT_FOUND";
+  const held = await lockStock(tx, locationId2, request2.productId);
+  const stockBefore = held.stock;
+  const stockAfter = stockBefore + request2.quantityDelta;
+  const refused4 = balanceRefusal(stockAfter, held.reserved);
+  if (refused4 !== null) return refused4;
+  const reason = request2.reason.trim();
+  await tx.query(
+    "UPDATE location_stock SET stock = ? WHERE location_id = ? AND product_id = ?",
+    [stockAfter, locationId2, request2.productId]
+  );
+  const inserted = await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
+    [
+      locationId2,
+      request2.productId,
+      request2.movementType,
+      request2.quantityDelta,
+      stockBefore,
+      stockAfter,
+      reason,
+      actor.userId
+    ]
+  );
+  const { insertId } = inserted;
+  if (locationId2 === await webWarehouseId(tx)) {
+    await notifyStockAlertsIfRestocked(tx, [
+      {
+        productId: request2.productId,
+        previousStock: stockBefore - held.reserved,
+        nextStock: stockAfter - held.reserved
+      }
+    ]);
+  }
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "INVENTORY_MOVEMENT",
+    entityType: "inventory",
+    entityId: String(request2.productId),
+    before: { stock: stockBefore },
+    after: {
+      stock: stockAfter,
+      type: request2.movementType,
+      reason,
+      locationId: locationId2
+    },
+    ip: actor.ip
+  });
+  return {
+    id: insertId,
+    productId: request2.productId,
+    movementType: request2.movementType,
+    quantityDelta: request2.quantityDelta,
+    stockBefore,
+    stockAfter
+  };
+}
+async function listStock(db, query) {
+  const found = labelledSearchOf(query.q, query.lang, (words) => ({
+    RETIRED: words.account.inventory.summary.retired,
+    OUT: words.account.inventory.summary.outOfStockBadge,
+    LOW: words.account.inventory.summary.lowStockBadge,
+    OK: words.account.inventory.summary.okBadge
+  }));
+  const like = found?.pattern ?? null;
+  const name3 = query.cursor?.k ?? null;
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
+    [
+      query.locationIds,
+      like,
+      like,
+      like,
+      like,
+      LOW_STOCK_BELOW,
+      found?.codes ?? [""],
+      query.lowStockOnly ? 1 : 0,
+      LOW_STOCK_BELOW,
+      name3,
+      name3,
+      name3,
+      id,
+      id,
+      query.cursor?.l ?? null,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    k: row5.name_es,
+    i: Number(row5.id),
+    l: Number(row5.location_id)
+  }));
+  const items = page.map((row5) => ({
+    productId: Number(row5.id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    stock: Number(row5.stock),
+    reservedStock: Number(row5.reserved_stock),
+    isActive: Number(row5.is_active) === 1,
+    locationId: Number(row5.location_id)
+  }));
+  return { items, ...rest };
+}
+async function listMovements(db, query) {
+  const found = labelledSearchOf(
+    query.q,
+    query.lang,
+    (words) => words.account.inventory.types
+  );
+  const like = found?.pattern ?? null;
+  const productId = query.productId ?? null;
+  const sku = query.sku ?? null;
+  const type = query.movementType ?? null;
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const id = query.cursor?.i ?? null;
+  const rows = await db.query(
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+    [
+      query.locationIds,
+      like,
+      like,
+      like,
+      like,
+      like,
+      like,
+      found?.codes ?? [""],
+      productId,
+      productId,
+      sku,
+      sku,
+      type,
+      type,
+      at,
+      at,
+      at,
+      id,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: new Date(row5.created_at).toISOString(),
+    i: Number(row5.id)
+  }));
+  const items = page.map((row5) => ({
+    id: Number(row5.id),
+    createdAt: new Date(row5.created_at).toISOString(),
+    productId: Number(row5.product_id),
+    sku: row5.sku,
+    nameEs: row5.name_es,
+    nameEn: row5.name_en,
+    movementType: row5.movement_type,
+    quantityDelta: Number(row5.quantity_delta),
+    stockBefore: Number(row5.stock_before),
+    stockAfter: Number(row5.stock_after),
+    reason: row5.reason,
+    orderNumber: row5.order_number,
+    returnId: row5.reference_return_id === null ? null : Number(row5.reference_return_id),
+    locationId: Number(row5.location_id)
+  }));
+  return { items, ...rest };
 }
 
 // src/services/stripeCustomer.ts
@@ -115001,18 +115612,23 @@ var refuse2 = (status2, code2) => ({ ok: false, status: status2, code: code2 });
 function affected(result) {
   return result.affectedRows;
 }
+async function releaseReservations(tx, orderIds) {
+  await lockOrderStock(tx, orderIds);
+  await tx.query(
+    "UPDATE location_stock ls JOIN (SELECT o.location_id, i.product_id, SUM(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id IN (?) GROUP BY o.location_id, i.product_id) r ON r.location_id = ls.location_id AND r.product_id = ls.product_id SET ls.reserved_stock = ls.reserved_stock - r.units",
+    [orderIds]
+  );
+  await notifyStockAlertsAfterRestock(tx, { orderIds });
+}
 async function expireOverdueOrders(db, now) {
   return db.transaction(async (tx) => {
     const overdue = await tx.query(
-      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ?) FOR UPDATE",
+      "SELECT id FROM orders WHERE status_id = 1 AND expires_at < ? AND NOT EXISTS (SELECT 1 FROM store_maintenance m WHERE m.id = 1 AND m.active = 1 AND m.ends_at > ? LOCK IN SHARE MODE) FOR UPDATE",
       [now, now]
     );
     if (overdue.length === 0) return 0;
     const ids = overdue.map((row5) => row5.id);
-    await tx.query(
-      "UPDATE products p JOIN (SELECT product_id, SUM(quantity) AS units FROM order_items WHERE order_id IN (?) GROUP BY product_id) r ON r.product_id = p.id SET p.reserved_stock = p.reserved_stock - r.units",
-      [ids]
-    );
+    await releaseReservations(tx, ids);
     await tx.query(
       "UPDATE orders SET status_id = 3 WHERE id IN (?) AND status_id = 1",
       [ids]
@@ -115032,23 +115648,20 @@ var CouponRefused = class extends Error {
     this.refusal = refusal2;
   }
 };
-async function reserveLines(tx, lines) {
+async function reserveLines(tx, locationId2, products, lines) {
+  if (products.length !== lines.length) throw new InsufficientStock();
+  const wanted = new Map(lines.map((line) => [line.sku, line.quantity]));
   const reserved = await Promise.all(
-    lines.map(async (line) => {
+    products.map(async (product2) => {
+      const quantity2 = wanted.get(product2.sku);
       const result = await tx.query(
-        "UPDATE products SET reserved_stock = reserved_stock + ? WHERE sku = ? AND is_active = 1 AND stock - reserved_stock >= ?",
-        [line.quantity, line.sku, line.quantity]
+        "UPDATE location_stock SET reserved_stock = reserved_stock + ? WHERE location_id = ? AND product_id = ? AND stock - reserved_stock >= ?",
+        [quantity2, locationId2, product2.id, quantity2]
       );
-      if (affected(result) !== 1) return null;
-      const [row5] = await tx.query(
-        "SELECT id FROM products WHERE sku = ?",
-        [line.sku]
-      );
-      return [line.sku, row5.id];
+      return affected(result) === 1;
     })
   );
-  if (reserved.includes(null)) throw new InsufficientStock();
-  return new Map(reserved);
+  if (reserved.includes(false)) throw new InsufficientStock();
 }
 async function cancelPendingOrder(tx, orderId) {
   const result = await tx.query(
@@ -115056,10 +115669,7 @@ async function cancelPendingOrder(tx, orderId) {
     [orderId]
   );
   if (affected(result) !== 1) return false;
-  await tx.query(
-    "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
-    [orderId]
-  );
+  await releaseReservations(tx, [orderId]);
   await releaseCoupons(tx, [orderId]);
   await enqueueMail(tx, { type: "ORDER_CANCELLED", orderId });
   return true;
@@ -115170,11 +115780,15 @@ async function persist(deps, admitted, quote, order2) {
   const buyerHmac = emailHmac(secrets.emailPepper, customer.email);
   try {
     return await deps.db.transaction(async (tx) => {
-      const locked = summary2.coupon === void 0 ? [] : await tx.query(
-        "SELECT id, sku, category_id FROM products WHERE sku IN (?) ORDER BY id FOR UPDATE",
+      const locked = await tx.query(
+        "SELECT id, sku, category_id FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
         [request2.items.map((line) => line.sku)]
       );
-      const productIds = await reserveLines(tx, request2.items);
+      const locationId2 = await webWarehouseId(tx);
+      await reserveLines(tx, locationId2, locked, request2.items);
+      const productIds = new Map(
+        locked.map((product2) => [product2.sku, product2.id])
+      );
       const coupon = await lockedCoupon(
         tx,
         quote,
@@ -115182,8 +115796,9 @@ async function persist(deps, admitted, quote, order2) {
         buyerHmac.toString("hex")
       );
       const inserted = await tx.query(
-        "INSERT INTO orders (order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
+        "INSERT INTO orders (location_id, order_number, user_id, status_id, payment_method_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, is_test, locale, coupon_id, coupon_code, discount_mxn_cents) SELECT ?, ?, ?, 1, ?, z.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM shipping_zones z WHERE z.code = ?",
         [
+          locationId2,
           order2.orderNumber,
           order2.userId,
           order2.methodId,
@@ -115410,7 +116025,8 @@ function summary(row5) {
     createdAt: iso3(row5.created_at),
     expiresAt: iso3(row5.expires_at),
     paidAt: row5.paid_at === null ? null : iso3(row5.paid_at),
-    isTest: Number(row5.is_test) === 1
+    isTest: Number(row5.is_test) === 1,
+    ...row5.location_id === void 0 ? {} : { locationId: Number(row5.location_id) }
   };
 }
 var WHOLE_EMAIL = /^[^\s@]+@[^\s@]+$/;
@@ -115455,7 +116071,7 @@ async function searchPanelOrders(db, scope, paging3, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+          String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\') OR o.tracking_number LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ?) AS sql_hit FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.location_id IN (?) AND (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
           [
             search.pattern,
             search.statuses,
@@ -115466,6 +116082,7 @@ async function searchPanelOrders(db, scope, paging3, search) {
             search.pattern,
             search.pattern,
             search.emailHmac,
+            scope.locationIds,
             scope.status,
             scope.status,
             scope.includeBlocked ? 1 : 0,
@@ -115510,8 +116127,9 @@ async function listOrders(db, scope, paging3, search = null) {
       paging3.limit + 1
     ]
   ) : await db.query(
-    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
+    "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.location_id FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.location_id IN (?) AND (? IS NULL OR s.code = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?",
     [
+      scope.locationIds,
       scope.status,
       scope.status,
       scope.includeBlocked ? 1 : 0,
@@ -116555,6 +117173,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       200: orderPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -116572,23 +117191,26 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/pos/shifts/current",
-    summary: "The open till shift, without its expected cash (blind count)",
+    summary: "The open till shift of a store, without its expected cash (blind count)",
     permission: "pos:shift",
-    request: {},
+    request: { query: currentShiftQuery },
     responses: {
       200: currentShiftSchema,
+      400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
   {
     method: "POST",
     path: "/v1/admin/pos/shifts/open",
-    summary: "Opens the till shift; one at a time (Idempotency-Key, audited)",
+    summary: "Opens the till shift of a store; one at a time in each (Idempotency-Key, audited)",
     permission: "pos:shift",
     request: { body: openShiftSchema },
     responses: {
       201: posShiftSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -116602,6 +117224,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       201: cashMovementResultSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -116615,6 +117238,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       200: closedShiftSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -116622,24 +117246,26 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/pos/products",
-    summary: "The products of the counter, with what is left after online reservations",
+    summary: "The products of the counter of a store, with what is left there after online reservations",
     permission: "pos:sell",
     request: { query: posProductsQuery },
     responses: {
       200: posProductsSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
   {
     method: "POST",
     path: "/v1/admin/pos/checkout",
-    summary: "Sells at the counter from the shared stock (T1.1, T1.3, Idempotency-Key, audited)",
+    summary: "Sells at the counter from the stock of its store (T1.1, T1.3, Idempotency-Key, audited)",
     permission: "pos:sell",
     request: { body: posSaleSchema },
     responses: {
       201: posSaleResultSchema,
       400: problemSchema,
+      404: problemSchema,
       409: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
@@ -116985,6 +117611,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       200: returnListSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -117117,12 +117744,13 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/inventory/summary",
-    summary: "One page of the stock of every product by name, continued by cursor",
+    summary: "One page of the stock of every product by name, one row per store, continued by cursor",
     permission: "inventory:read",
     request: { query: stockQuerySchema },
     responses: {
       200: stockPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -117135,6 +117763,7 @@ var ROUTE_CONTRACTS = [
     responses: {
       200: movementPageSchema,
       400: problemSchema,
+      404: problemSchema,
       ...SIGNED_IN_REFUSALS
     }
   },
@@ -118198,363 +118827,6 @@ function permissionGuard(deps) {
 // src/routes/account.ts
 var import_node_crypto8 = require("node:crypto");
 
-// src/lib/engagementGates.ts
-var MAX_WISHLIST_ITEMS = 100;
-var MAX_STOCK_ALERTS = 50;
-function evaluateStockAlertDispatch(input2) {
-  if (input2.previousStock !== 0) {
-    return { dispatch: false, code: "STOCK_ALERT_ALREADY_IN_STOCK" };
-  }
-  if (input2.nextStock <= 0) {
-    return { dispatch: false, code: "STOCK_ALERT_STILL_OUT" };
-  }
-  if (!input2.hasPendingAlert) {
-    return { dispatch: false, code: "STOCK_ALERT_NO_SUBSCRIBER" };
-  }
-  return { dispatch: true, code: "STOCK_ALERT_ENQUEUED" };
-}
-function evaluateEngagementWrite(input2) {
-  if (!input2.authenticated) {
-    return { allowed: false, code: "ENGAGEMENT_UNAUTHORIZED" };
-  }
-  if (!input2.productEligible) {
-    return { allowed: false, code: "ENGAGEMENT_PRODUCT_INELIGIBLE" };
-  }
-  const withinCap = input2.alreadyPresent || (input2.resourceKind === "wishlist" ? input2.wishlistCount < MAX_WISHLIST_ITEMS : input2.stockAlertsCount < MAX_STOCK_ALERTS);
-  if (!withinCap) return { allowed: false, code: "ENGAGEMENT_CAP_REACHED" };
-  return { allowed: true, code: "ENGAGEMENT_WRITE_ALLOWED" };
-}
-
-// src/services/engagement.ts
-var itemOf = (row5) => ({
-  slug: row5.slug,
-  addedAt: row5.created_at.toISOString()
-});
-async function listWishlist(db, userId) {
-  const rows = await db.query(
-    "SELECT p.slug, w.created_at FROM wishlist_items w JOIN products p ON p.id = w.product_id WHERE w.user_id = ? AND p.is_active = 1 ORDER BY w.created_at DESC, w.product_id DESC",
-    [userId]
-  );
-  return rows.map(itemOf);
-}
-async function listStockAlerts(db, userId) {
-  const rows = await db.query(
-    "SELECT p.slug, a.created_at FROM stock_alerts a JOIN products p ON p.id = a.product_id WHERE a.user_id = ? AND a.notified_at IS NULL AND p.is_active = 1 ORDER BY a.created_at DESC, a.product_id DESC",
-    [userId]
-  );
-  return rows.map(itemOf);
-}
-async function addTo(tx, userId, slug3, kind) {
-  await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
-  const [product2] = await tx.query(
-    "SELECT id, stock FROM products WHERE slug = ? AND is_active = 1",
-    [slug3]
-  );
-  if (!product2) return "PRODUCT_NOT_FOUND";
-  const [counts] = await tx.query(
-    "SELECT (SELECT COUNT(*) FROM wishlist_items WHERE user_id = ?) AS wishlist, (SELECT COUNT(*) FROM stock_alerts WHERE user_id = ? AND notified_at IS NULL) AS alerts, (SELECT COUNT(*) FROM wishlist_items WHERE user_id = ? AND product_id = ? AND ? = 0) + (SELECT COUNT(*) FROM stock_alerts WHERE user_id = ? AND product_id = ? AND notified_at IS NULL AND ? = 1) AS present",
-    [
-      userId,
-      userId,
-      userId,
-      product2.id,
-      kind === "wishlist" ? 0 : 1,
-      userId,
-      product2.id,
-      kind === "wishlist" ? 0 : 1
-    ]
-  );
-  const verdict = evaluateEngagementWrite({
-    authenticated: true,
-    productEligible: kind === "wishlist" || Number(product2.stock) === 0,
-    resourceKind: kind,
-    wishlistCount: Number(counts.wishlist),
-    stockAlertsCount: Number(counts.alerts),
-    alreadyPresent: Number(counts.present) > 0
-  });
-  if (!verdict.allowed) {
-    return verdict.code === "ENGAGEMENT_CAP_REACHED" ? "ENGAGEMENT_CAP_REACHED" : "ENGAGEMENT_PRODUCT_INELIGIBLE";
-  }
-  if (kind === "wishlist") {
-    await tx.query(
-      "INSERT IGNORE INTO wishlist_items (user_id, product_id) VALUES (?, ?)",
-      [userId, product2.id]
-    );
-  } else {
-    await tx.query(
-      "INSERT INTO stock_alerts (user_id, product_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE notified_at = NULL",
-      [userId, product2.id]
-    );
-  }
-  return "ENGAGEMENT_WRITE_ALLOWED";
-}
-function addWishlistItem(tx, userId, slug3) {
-  return addTo(tx, userId, slug3, "wishlist");
-}
-function addStockAlert(tx, userId, slug3) {
-  return addTo(tx, userId, slug3, "stock-alert");
-}
-async function removeWishlistItem(tx, userId, slug3) {
-  await tx.query(
-    "DELETE w FROM wishlist_items w JOIN products p ON p.id = w.product_id WHERE w.user_id = ? AND p.slug = ?",
-    [userId, slug3]
-  );
-}
-async function removeStockAlert(tx, userId, slug3) {
-  await tx.query(
-    "DELETE a FROM stock_alerts a JOIN products p ON p.id = a.product_id WHERE a.user_id = ? AND p.slug = ?",
-    [userId, slug3]
-  );
-}
-async function removeAllStockAlerts(tx, userId) {
-  await tx.query("DELETE FROM stock_alerts WHERE user_id = ?", [userId]);
-}
-async function notifyStockAlertsIfRestocked(tx, transitions) {
-  const answered = await Promise.all(
-    transitions.filter((change) => change.previousStock === 0).map((change) => answerAlerts(tx, change))
-  );
-  return answered.reduce((total, queued) => total + queued, 0);
-}
-async function answerAlerts(tx, change) {
-  const waiting = await tx.query(
-    "SELECT a.user_id FROM stock_alerts a JOIN users u ON u.id = a.user_id WHERE a.product_id = ? AND a.notified_at IS NULL AND u.is_active = 1 FOR UPDATE",
-    [change.productId]
-  );
-  const verdict = evaluateStockAlertDispatch({
-    previousStock: change.previousStock,
-    nextStock: change.nextStock,
-    hasPendingAlert: waiting.length > 0
-  });
-  if (!verdict.dispatch) return 0;
-  await Promise.all(
-    waiting.map(async ({ user_id: userId }) => {
-      await tx.query(
-        "UPDATE stock_alerts SET notified_at = UTC_TIMESTAMP() WHERE user_id = ? AND product_id = ? AND notified_at IS NULL",
-        [userId, change.productId]
-      );
-      await enqueueMail(tx, {
-        type: "STOCK_BACK_IN_STOCK",
-        userId,
-        productId: change.productId
-      });
-    })
-  );
-  return waiting.length;
-}
-async function notifyStockAlertsAfterRestock(tx, reference) {
-  const moved = "orderId" in reference ? await tx.query(
-    "SELECT product_id, stock_before, stock_after FROM inventory_movements WHERE reference_order_id = ? AND movement_type = 'ORDER_REFUND_RESTOCK'",
-    [reference.orderId]
-  ) : await tx.query(
-    "SELECT product_id, stock_before, stock_after FROM inventory_movements WHERE reference_return_id = ? AND movement_type = 'RETURN_RESTOCK'",
-    [reference.returnId]
-  );
-  return notifyStockAlertsIfRestocked(
-    tx,
-    moved.map((row5) => ({
-      productId: Number(row5.product_id),
-      previousStock: Number(row5.stock_before),
-      nextStock: Number(row5.stock_after)
-    }))
-  );
-}
-
-// src/services/inventoryLedger.ts
-async function recordInitialStock(tx, productId, stock, userId) {
-  if (stock === 0) return;
-  await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, 'INITIAL_STOCK', ?, 0, ?, 'Alta de producto', ?, UTC_TIMESTAMP())",
-    [productId, stock, stock, userId]
-  );
-}
-async function lockOrderProducts(tx, orderId) {
-  await tx.query(
-    "SELECT p.id FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ? ORDER BY p.id FOR UPDATE",
-    [orderId]
-  );
-}
-async function recordSale(tx, sale) {
-  await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, actor_user_id, created_at) SELECT p.id, ?, -CAST(i.quantity AS SIGNED), p.stock + i.quantity, p.stock, ?, i.order_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?",
-    [
-      sale.type,
-      sale.type === "POS_SALE" ? "Venta en mostrador" : "Venta en l\xEDnea",
-      sale.actorId,
-      sale.orderId
-    ]
-  );
-}
-async function recordRefundRestock(tx, orderId) {
-  await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, created_at) SELECT p.id, 'ORDER_REFUND_RESTOCK', i.quantity, p.stock - i.quantity, p.stock, 'Reembolso antes del env\xEDo', i.order_id, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id WHERE i.order_id = ?",
-    [orderId]
-  );
-}
-async function recordReturnRestock(tx, back) {
-  await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_order_id, reference_return_id, actor_user_id, created_at) SELECT p.id, 'RETURN_RESTOCK', ri.quantity, p.stock - ri.quantity, p.stock, 'Devoluci\xF3n confirmada', ?, ri.return_id, ?, UTC_TIMESTAMP() FROM products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id WHERE ri.return_id = ?",
-    [back.orderId, back.actorId, back.returnId]
-  );
-}
-function balanceRefusal(after, reserved) {
-  if (after < 0) return "INV_STOCK_NEGATIVE_REJECT";
-  if (after < reserved) return "INV_STOCK_BELOW_RESERVED";
-  if (after > MAX_STOCK) return "INV_STOCK_CAP_EXCEEDED";
-  return null;
-}
-async function recordManualMovement(tx, request2, actor) {
-  const [product2] = await tx.query(
-    "SELECT stock, reserved_stock FROM products WHERE id = ? FOR UPDATE",
-    [request2.productId]
-  );
-  if (!product2) return "INV_PRODUCT_NOT_FOUND";
-  const stockBefore = Number(product2.stock);
-  const stockAfter = stockBefore + request2.quantityDelta;
-  const refused4 = balanceRefusal(stockAfter, Number(product2.reserved_stock));
-  if (refused4 !== null) return refused4;
-  const reason = request2.reason.trim();
-  await tx.query("UPDATE products SET stock = ? WHERE id = ?", [
-    stockAfter,
-    request2.productId
-  ]);
-  const inserted = await tx.query(
-    "INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
-    [
-      request2.productId,
-      request2.movementType,
-      request2.quantityDelta,
-      stockBefore,
-      stockAfter,
-      reason,
-      actor.userId
-    ]
-  );
-  const { insertId } = inserted;
-  await notifyStockAlertsIfRestocked(tx, [
-    {
-      productId: request2.productId,
-      previousStock: stockBefore,
-      nextStock: stockAfter
-    }
-  ]);
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: "INVENTORY_MOVEMENT",
-    entityType: "inventory",
-    entityId: String(request2.productId),
-    before: { stock: stockBefore },
-    after: { stock: stockAfter, type: request2.movementType, reason },
-    ip: actor.ip
-  });
-  return {
-    id: insertId,
-    productId: request2.productId,
-    movementType: request2.movementType,
-    quantityDelta: request2.quantityDelta,
-    stockBefore,
-    stockAfter
-  };
-}
-async function listStock(db, query) {
-  const found = labelledSearchOf(query.q, query.lang, (words) => ({
-    RETIRED: words.account.inventory.summary.retired,
-    OUT: words.account.inventory.summary.outOfStockBadge,
-    LOW: words.account.inventory.summary.lowStockBadge,
-    OK: words.account.inventory.summary.okBadge
-  }));
-  const like = found?.pattern ?? null;
-  const name3 = query.cursor?.k ?? null;
-  const id = query.cursor?.i ?? null;
-  const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, p.stock, p.reserved_stock, p.is_active FROM products p WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) <= 0 THEN 'OUT' WHEN CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR CAST(p.stock AS SIGNED) - CAST(p.reserved_stock AS SIGNED) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
-    [
-      like,
-      like,
-      like,
-      like,
-      LOW_STOCK_BELOW,
-      found?.codes ?? [""],
-      query.lowStockOnly ? 1 : 0,
-      LOW_STOCK_BELOW,
-      name3,
-      name3,
-      name3,
-      id,
-      query.limit + 1
-    ]
-  );
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    k: row5.name_es,
-    i: Number(row5.id)
-  }));
-  const items = page.map((row5) => ({
-    productId: Number(row5.id),
-    sku: row5.sku,
-    nameEs: row5.name_es,
-    nameEn: row5.name_en,
-    stock: Number(row5.stock),
-    reservedStock: Number(row5.reserved_stock),
-    isActive: Number(row5.is_active) === 1
-  }));
-  return { items, ...rest };
-}
-async function listMovements(db, query) {
-  const found = labelledSearchOf(
-    query.q,
-    query.lang,
-    (words) => words.account.inventory.types
-  );
-  const like = found?.pattern ?? null;
-  const productId = query.productId ?? null;
-  const sku = query.sku ?? null;
-  const type = query.movementType ?? null;
-  const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
-  const rows = await db.query(
-    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
-    [
-      like,
-      like,
-      like,
-      like,
-      like,
-      like,
-      found?.codes ?? [""],
-      productId,
-      productId,
-      sku,
-      sku,
-      type,
-      type,
-      at,
-      at,
-      at,
-      id,
-      query.limit + 1
-    ]
-  );
-  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: new Date(row5.created_at).toISOString(),
-    i: Number(row5.id)
-  }));
-  const items = page.map((row5) => ({
-    id: Number(row5.id),
-    createdAt: new Date(row5.created_at).toISOString(),
-    productId: Number(row5.product_id),
-    sku: row5.sku,
-    nameEs: row5.name_es,
-    nameEn: row5.name_en,
-    movementType: row5.movement_type,
-    quantityDelta: Number(row5.quantity_delta),
-    stockBefore: Number(row5.stock_before),
-    stockAfter: Number(row5.stock_after),
-    reason: row5.reason,
-    orderNumber: row5.order_number,
-    returnId: row5.reference_return_id === null ? null : Number(row5.reference_return_id)
-  }));
-  return { items, ...rest };
-}
-
 // src/services/ordersFsm.ts
 var PENDING_PAYMENT = 1;
 var PAID = 2;
@@ -118679,7 +118951,6 @@ async function cancelBuyerOrder(tx, orderNumber, actor) {
   if (Number(order2.status_id) !== PENDING_PAYMENT) {
     return "ORDER_STATUS_CONFLICT";
   }
-  await lockOrderProducts(tx, order2.id);
   await cancelPendingOrder(tx, order2.id);
   await recordAudit(tx, {
     userId: actor.userId,
@@ -118693,14 +118964,14 @@ async function cancelBuyerOrder(tx, orderNumber, actor) {
   return { orderNumber, status: "CANCELLED", fulfillment: null };
 }
 async function approvePaid(tx, orderNumber, order2, note2, actor, now) {
-  await lockOrderProducts(tx, order2.id);
+  await lockOrderStock(tx, [order2.id]);
   const [short] = await tx.query(
-    "SELECT COUNT(*) AS n FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ? AND p.stock < p.reserved_stock + i.quantity",
+    "SELECT COUNT(*) AS n FROM orders o JOIN order_items i ON i.order_id = o.id LEFT JOIN location_stock ls ON ls.location_id = o.location_id AND ls.product_id = i.product_id WHERE o.id = ? AND COALESCE(ls.stock, 0) < COALESCE(ls.reserved_stock, 0) + i.quantity LOCK IN SHARE MODE",
     [order2.id]
   );
   if (Number(short.n) > 0) return "INSUFFICIENT_STOCK";
   await tx.query(
-    "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity WHERE i.order_id = ?",
+    "UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock - i.quantity WHERE o.id = ?",
     [order2.id]
   );
   await recordSale(tx, {
@@ -118728,8 +118999,8 @@ async function approvePaid(tx, orderNumber, order2, note2, actor, now) {
 async function prepareLateRefund(tx, orderNumber, order2, note2, actor, now) {
   const refundMxnCents = Number(order2.total_mxn_cents);
   const inserted = await tx.query(
-    "INSERT INTO order_returns (order_id, status, reason, comment, requested_by, prepared_by, refund_mxn_cents, restock, prepared_at) VALUES (?, 'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ?)",
-    [order2.id, note2, actor.userId, refundMxnCents, now]
+    "INSERT INTO order_returns (order_id, location_id, status, reason, comment, requested_by, prepared_by, refund_mxn_cents, restock, prepared_at) SELECT o.id, o.location_id, 'PREPARED', 'LATE_PAYMENT', ?, NULL, ?, ?, 0, ? FROM orders o WHERE o.id = ?",
+    [note2, actor.userId, refundMxnCents, now, order2.id]
   );
   const returnId = inserted.insertId;
   await recordAudit(tx, {
@@ -118751,7 +119022,7 @@ async function resolveOrderReview(tx, orderNumber, input2, actor, now) {
   if (order2 === void 0) return "ORDER_NOT_FOUND";
   if (Number(order2.status_id) !== NEEDS_REVIEW) return "ORDER_STATUS_CONFLICT";
   const [returns] = await tx.query(
-    "SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ?",
+    "SELECT COUNT(*) AS n FROM order_returns WHERE order_id = ? LOCK IN SHARE MODE",
     [order2.id]
   );
   if (Number(returns.n) > 0) return "REVIEW_REFUND_ALREADY_PREPARED";
@@ -125523,6 +125794,10 @@ async function readPaymentsHealth(mode2, processors) {
 }
 
 // src/routes/admin.ts
+function refuseStore(reply, code2) {
+  const [status2, title] = STORE_REFUSALS[code2];
+  return reply.code(status2).type(PROBLEM_TYPE).send(problem(status2, title, code2));
+}
 function registerAdminRoutes(app, deps) {
   app.get("/v1/admin/orders", async (request2, reply) => {
     const query = judgeListQuery(request2.query, {
@@ -125534,6 +125809,12 @@ function registerAdminRoutes(app, deps) {
     if (!query.ok) {
       return reply.code(400).type(PROBLEM_TYPE).send(problem(400, "Invalid query", query.code));
     }
+    const locationIds = await chooseLocations(
+      deps.db,
+      request2.user,
+      query.filters.locationId
+    );
+    if (typeof locationIds === "string") return refuseStore(reply, locationIds);
     const wantsBlocked = query.filters.includeBlocked === "1";
     if (wantsBlocked) {
       const refused4 = await judgeBlockedAccess(
@@ -125550,7 +125831,11 @@ function registerAdminRoutes(app, deps) {
     return orderPageSchema.parse(
       await listOrders(
         deps.db,
-        { status: query.filters.status ?? null, includeBlocked: wantsBlocked },
+        {
+          locationIds,
+          status: query.filters.status ?? null,
+          includeBlocked: wantsBlocked
+        },
         { limit: query.limit, cursor: query.cursor },
         orderSearchOf(query.filters.q, query.filters.lang, deps.secrets)
       )
@@ -125601,6 +125886,12 @@ function registerAdminRoutes(app, deps) {
         );
       }
     }
+    const outside = await refuseOrderStore(
+      deps.db,
+      request2.user,
+      orderNumber
+    );
+    if (outside !== null) return refuseStore(reply, outside);
     return orderDetailSchema.parse(found.order);
   });
 }
@@ -125855,12 +126146,13 @@ var COUNTER_EMAIL = "pos@mostrador.local";
 var CARD_NUMBER = /\d(?:[ -]?\d){12,18}/;
 var AUTH_CODE = /^[A-Za-z0-9]{1,32}$/;
 var LAST_FOUR = /^\d{4}$/;
-async function posProducts(db, search) {
+var NONE2 = { stock: 0, reserved: 0 };
+async function posProducts(db, locationId2, search) {
   const escaped = (search ?? "").replaceAll(/[\\%_]/g, String.raw`\$&`);
   const like = `%${escaped}%`;
   const rows = await db.query(
-    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock - reserved_stock AS available, allows_return FROM products WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
-    [like, like, like]
+    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
+    [locationId2, like, like, like]
   );
   return {
     items: rows.map((row5) => ({
@@ -125873,21 +126165,35 @@ async function posProducts(db, search) {
     }))
   };
 }
-async function priced(tx, sale, shiftOpen) {
+async function priced(tx, locationId2, sale, shiftOpen) {
   const skus = sale.items.map((item) => item.sku);
-  const rows = await tx.query(
-    "SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, stock, reserved_stock, allows_return FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
+  const locked = await tx.query(
+    "SELECT id FROM products WHERE sku IN (?) AND is_active = 1 ORDER BY id FOR UPDATE",
     [skus]
   );
+  if (locked.length !== new Set(skus).size) return "POS_PRODUCT_UNKNOWN";
+  const held = await tx.query(
+    "SELECT product_id, stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id IN (?) ORDER BY product_id FOR UPDATE",
+    [locationId2, locked.map((row5) => row5.id)]
+  );
+  const rows = await tx.query(
+    "SELECT id, sku, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, allows_return FROM products WHERE id IN (?)",
+    [locked.map((row5) => row5.id)]
+  );
   const found = new Map(rows.map((row5) => [row5.sku, row5]));
+  const units = new Map(
+    held.map((row5) => [
+      Number(row5.product_id),
+      { stock: Number(row5.stock), reserved: Number(row5.reserved_stock) }
+    ])
+  );
   const lines = [];
   for (const item of sale.items) {
     const row5 = found.get(item.sku);
-    if (row5 === void 0) return "POS_PRODUCT_UNKNOWN";
-    const stock = Number(row5.stock);
+    const { stock, reserved } = units.get(Number(row5.id)) ?? NONE2;
     const decision = decideSaleStock({
       stock: stock >= item.quantity,
-      unreserved: stock - Number(row5.reserved_stock) >= item.quantity,
+      unreserved: stock - reserved >= item.quantity,
       shiftOpen
     });
     if (decision !== "SALE_PERMITTED") return decision;
@@ -125932,8 +126238,9 @@ async function insertOrder(tx, input2) {
   const email3 = sale.customerEmail ?? COUNTER_EMAIL;
   const seal = (field, value) => encryptPii(secrets.piiKey, orderNumber, field, value);
   const inserted = await tx.query(
-    "INSERT INTO orders (order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (location_id, order_number, status_id, payment_method_id, payment_resource_id, shipping_zone_id, items_base_mxn_cents, items_tax_mxn_cents, items_total_mxn_cents, shipping_base_mxn_cents, shipping_tax_mxn_cents, shipping_total_mxn_cents, total_mxn_cents, customer_name_enc, customer_email_enc, customer_phone_enc, shipping_address_enc, customer_email_hmac, access_token_hash, privacy_consent_at, expires_at, paid_at, shipped_at, delivered_at, is_test, locale, channel, pos_shift_id, pos_cashier_id, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio) VALUES (?, ?, 9, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'es-MX', 'pos', ?, ?, ?, ?, ?, ?, ?, ?)",
     [
+      input2.locationId,
       orderNumber,
       METHOD_IDS[sale.payment.method],
       `pos:${orderNumber}`,
@@ -125968,11 +126275,12 @@ async function insertOrder(tx, input2) {
   return { id, orderNumber, total, change };
 }
 async function sellAtCounter(tx, sale, context) {
-  const { actor, secrets, mode: mode2, now } = context;
+  const { locationId: locationId2, actor, secrets, mode: mode2, now } = context;
   const [shift] = await tx.query(
-    "SELECT id FROM pos_shifts WHERE status = 'OPEN' FOR UPDATE"
+    "SELECT id FROM pos_shifts WHERE location_id = ? AND status = 'OPEN' FOR UPDATE",
+    [locationId2]
   );
-  const lines = await priced(tx, sale, shift !== void 0);
+  const lines = await priced(tx, locationId2, sale, shift !== void 0);
   if (typeof lines === "string") return lines;
   const total = lines.reduce((n, line) => n + line.total, 0);
   const payment2 = checkPayment(sale.payment, total);
@@ -125980,6 +126288,7 @@ async function sellAtCounter(tx, sale, context) {
   const order2 = await insertOrder(tx, {
     sale,
     lines,
+    locationId: locationId2,
     shiftId: Number(shift.id),
     cashier: actor.userId,
     secrets,
@@ -126004,10 +126313,10 @@ async function sellAtCounter(tx, sale, context) {
   );
   await Promise.all(
     lines.map(
-      (line) => tx.query("UPDATE products SET stock = stock - ? WHERE id = ?", [
-        line.quantity,
-        line.productId
-      ])
+      (line) => tx.query(
+        "UPDATE location_stock SET stock = stock - ? WHERE location_id = ? AND product_id = ?",
+        [line.quantity, locationId2, line.productId]
+      )
     )
   );
   await recordSale(tx, {
@@ -126021,7 +126330,11 @@ async function sellAtCounter(tx, sale, context) {
     entityType: "orders",
     entityId: order2.orderNumber,
     before: null,
-    after: { method: sale.payment.method, totalMxnCents: order2.total },
+    after: {
+      method: sale.payment.method,
+      totalMxnCents: order2.total,
+      locationId: locationId2
+    },
     ip: actor.ip
   });
   if (sale.customerEmail !== void 0) {
@@ -126114,9 +126427,10 @@ async function posReceipt(db, orderNumber, widthMm) {
 
 // src/services/posShifts.ts
 var CASH_METHOD_ID = 5;
-async function currentShift(db) {
+async function currentShift(db, locationId2) {
   const [row5] = await db.query(
-    "SELECT id, cashier_user_id, opened_at, opening_cash_mxn_cents FROM pos_shifts WHERE status = 'OPEN'"
+    "SELECT id, cashier_user_id, opened_at, opening_cash_mxn_cents FROM pos_shifts WHERE location_id = ? AND status = 'OPEN'",
+    [locationId2]
   );
   return row5 ? {
     id: Number(row5.id),
@@ -126125,31 +126439,31 @@ async function currentShift(db) {
     openingCashMxnCents: Number(row5.opening_cash_mxn_cents)
   } : null;
 }
-async function openShift(tx, openingCashMxnCents, actor) {
+async function openShift(tx, locationId2, openingCashMxnCents, actor) {
   try {
     await tx.query(
-      "INSERT INTO pos_shifts (cashier_user_id, opening_cash_mxn_cents) VALUES (?, ?)",
-      [actor.userId, openingCashMxnCents]
+      "INSERT INTO pos_shifts (location_id, cashier_user_id, opening_cash_mxn_cents) VALUES (?, ?, ?)",
+      [locationId2, actor.userId, openingCashMxnCents]
     );
   } catch (error63) {
     if (error63.code !== "ER_DUP_ENTRY") throw error63;
     return "POS_SHIFT_ALREADY_OPEN";
   }
-  const shift = await currentShift(tx);
+  const shift = await currentShift(tx, locationId2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "POS_SHIFT_OPENED",
     entityType: "pos_shifts",
     entityId: String(shift.id),
     before: null,
-    after: { openingCashMxnCents },
+    after: { openingCashMxnCents, locationId: locationId2 },
     ip: actor.ip
   });
   return shift;
 }
 async function lockShift(tx, id) {
   const [row5] = await tx.query(
-    "SELECT id, cashier_user_id, status, opening_cash_mxn_cents FROM pos_shifts WHERE id = ? FOR UPDATE",
+    "SELECT id, location_id, cashier_user_id, status, opening_cash_mxn_cents FROM pos_shifts WHERE id = ? FOR UPDATE",
     [id]
   );
   return row5;
@@ -126181,6 +126495,8 @@ async function writeMovement(tx, movement, userId) {
 }
 async function moveCash(tx, input2, actor) {
   const shift = await lockShift(tx, input2.shiftId);
+  const outside = await refuseStoreOf(tx, actor, shift);
+  if (outside !== null) return outside;
   const open2 = shift?.status === "OPEN";
   const isOut = input2.type === "OUT";
   const funds = !isOut || !open2 || input2.amountMxnCents <= await drawerCash(tx, shift);
@@ -126211,6 +126527,8 @@ async function moveCash(tx, input2, actor) {
 async function closeShift(tx, id, input2, actor, now) {
   const shift = await lockShift(tx, id);
   if (shift === void 0) return "SHIFT_NOT_OPEN_REJECT";
+  const outside = await refuseStoreOf(tx, actor, shift);
+  if (outside !== null) return outside;
   const expected = await drawerCash(tx, shift);
   const difference = input2.countedCashMxnCents - expected;
   const notes = input2.notes ?? "";
@@ -126253,6 +126571,7 @@ async function closeShift(tx, id, input2, actor, now) {
 
 // src/routes/adminPos.ts
 var REFUSALS3 = {
+  ...STORE_REFUSALS,
   POS_SHIFT_ALREADY_OPEN: [409, "A shift is already open"],
   PERMISSION_DENIED: [403, "Permission denied"],
   SHIFT_NOT_OPEN_REJECT: [409, "The shift is not open"],
@@ -126277,6 +126596,7 @@ function actorOf(request2) {
   const user = request2.user;
   return {
     userId: user.userId,
+    roles: user.roles,
     supervisor: user.permissions.includes("pos:supervisor"),
     ip: request2.ip
   };
@@ -126292,19 +126612,48 @@ function write(deps, request2, reply, body, run) {
   const actor = actorOf(request2);
   return runOnce(deps, request2, reply, key.key, (tx) => run(tx, body, actor));
 }
+function refuseReading(reply, code2) {
+  return refuse(reply, ...REFUSALS3[code2], code2);
+}
+async function writeInStore(deps, request2, reply, body, run) {
+  const store = body && await chooseLocation(deps.db, actorOf(request2), body.locationId);
+  if (typeof store === "string") return refuseReading(reply, store);
+  return write(
+    deps,
+    request2,
+    reply,
+    body,
+    (tx, sent, actor) => run(tx, store, sent, actor)
+  );
+}
 function registerPosRoutes(app, deps) {
-  app.get("/v1/admin/pos/shifts/current", async () => ({
-    shift: await currentShift(deps.db)
-  }));
+  app.get("/v1/admin/pos/shifts/current", async (request2, reply) => {
+    const query = currentShiftQuery.safeParse(request2.query);
+    if (!query.success) {
+      return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
+    }
+    const store = await chooseLocation(
+      deps.db,
+      actorOf(request2),
+      query.data.locationId
+    );
+    if (typeof store === "string") return refuseReading(reply, store);
+    return { shift: await currentShift(deps.db, store) };
+  });
   app.post(
     "/v1/admin/pos/shifts/open",
-    async (request2, reply) => write(
+    async (request2, reply) => writeInStore(
       deps,
       request2,
       reply,
       openShiftSchema.safeParse(request2.body).data,
-      async (tx, body, actor) => {
-        const outcome = await openShift(tx, body.openingCashMxnCents, actor);
+      async (tx, store, body, actor) => {
+        const outcome = await openShift(
+          tx,
+          store,
+          body.openingCashMxnCents,
+          actor
+        );
         return typeof outcome === "string" ? refusalOf5(outcome) : { status: 201, body: outcome };
       }
     )
@@ -126347,20 +126696,27 @@ function registerPosRoutes(app, deps) {
     if (!query.success) {
       return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
     }
-    return posProducts(deps.db, query.data.q);
+    const store = await chooseLocation(
+      deps.db,
+      actorOf(request2),
+      query.data.locationId
+    );
+    if (typeof store === "string") return refuseReading(reply, store);
+    return posProducts(deps.db, store, query.data.q);
   });
   app.post("/v1/admin/pos/checkout", async (request2, reply) => {
     const { checkout: secrets } = deps;
     if (secrets === null) {
       return refuse(reply, 503, "Checkout unavailable", "SERVICE_UNAVAILABLE");
     }
-    return write(
+    return writeInStore(
       deps,
       request2,
       reply,
       posSaleSchema.safeParse(request2.body).data,
-      async (tx, body, actor) => {
+      async (tx, locationId2, body, actor) => {
         const outcome = await sellAtCounter(tx, body, {
+          locationId: locationId2,
           actor,
           secrets,
           mode: deps.mode,
@@ -126380,6 +126736,12 @@ function registerPosRoutes(app, deps) {
         return refuse(reply, 400, "Invalid request", "INVALID_REQUEST");
       }
       const { order_number: orderNumber } = request2.params;
+      const outside = await refuseOrderStore(
+        deps.db,
+        actorOf(request2),
+        orderNumber
+      );
+      if (outside !== null) return refuseReading(reply, outside);
       const receipt = await posReceipt(
         deps.db,
         orderNumber,
@@ -126396,6 +126758,14 @@ var REFUSALS4 = {
   ORDER_STATUS_CONFLICT: [409, "The order is not in a status that allows it"]
 };
 var STEP_ROUTES = ["prepare", "ship", "deliver"];
+async function outsideStore(db, request2, orderNumber) {
+  const code2 = await refuseOrderStore(
+    db,
+    request2.user,
+    orderNumber
+  );
+  return code2 === null ? null : [...STORE_REFUSALS[code2], code2];
+}
 function registerAdminOrderRoutes(app, deps) {
   for (const step of STEP_ROUTES) {
     app.post(
@@ -126422,6 +126792,8 @@ function registerAdminOrderRoutes(app, deps) {
           }
           parcel = body.data;
         }
+        const outside = await outsideStore(deps.db, request2, orderNumber);
+        if (outside !== null) return refuse(reply, ...outside);
         return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
           const outcome = await transitionOrder(
             tx,
@@ -126464,6 +126836,8 @@ function registerAdminOrderRoutes(app, deps) {
       if (body.data.resolution === "prepare_refund" && !user.permissions.includes("returns:prepare")) {
         return refuse(reply, 403, "Not allowed", "PERMISSION_DENIED");
       }
+      const outside = await outsideStore(deps.db, request2, orderNumber);
+      if (outside !== null) return refuse(reply, ...outside);
       return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
         const outcome = await resolveOrderReview(
           tx,
@@ -126799,6 +127173,10 @@ var RETURN_REFUSALS = {
   DATA_DOMAIN_FORBIDDEN: [403, "This order is not yours"],
   ORDER_NOT_FOUND: [404, "Not found"],
   RETURN_NOT_FOUND: [404, "Not found"],
+  RETURN_LOCATION_MISMATCH: [
+    409,
+    "A counter sale is returned in the store that sold it"
+  ],
   ORDER_NOT_DELIVERED_REJECT: [409, "The order has not been delivered"],
   WINDOW_EXPIRED_REJECT: [409, "The window of 30 days to return is over"],
   PRODUCT_NON_RETURNABLE_REJECT: [
@@ -126915,11 +127293,12 @@ async function withLines(db, rows) {
       confirmedAt: iso6(row5.confirmed_at),
       counter: row5.channel === "pos",
       ...row5.processor_code ? { processor: row5.processor_code } : {},
-      ...refundWayOf(row5)
+      ...refundWayOf(row5),
+      ...row5.location_id === void 0 ? {} : { locationId: Number(row5.location_id) }
     };
   });
 }
-async function viewOf2(db, id) {
+async function viewOf3(db, id) {
   const rows = await db.query(
     "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
     [id]
@@ -126953,12 +127332,14 @@ function chooseLines(lines, request2, order2) {
 }
 async function requestReturn(tx, input2, actor) {
   const [order2] = await tx.query(
-    "SELECT id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
+    "SELECT id, location_id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
     [input2.orderNumber]
   );
   if (order2 === void 0) return "ORDER_NOT_FOUND";
-  if (input2.counter === true && order2.channel !== "pos")
-    return "ORDER_NOT_FOUND";
+  const counter = input2.counterLocationId !== void 0;
+  if (counter && order2.channel !== "pos") return "ORDER_NOT_FOUND";
+  if (counter && Number(order2.location_id) !== input2.counterLocationId)
+    return "RETURN_LOCATION_MISMATCH";
   const skus = input2.request.items.map((line) => line.sku);
   if (new Set(skus).size !== skus.length) return "RETURN_PAYLOAD_INVALID";
   const lines = await tx.query(
@@ -126966,7 +127347,7 @@ async function requestReturn(tx, input2, actor) {
     [order2.id]
   );
   const chosen = chooseLines(lines, input2.request, {
-    owner: input2.counter === true || order2.user_id === input2.userId,
+    owner: counter || order2.user_id === input2.userId,
     delivered: Number(order2.status_id) === 9,
     withinWindow: withinReturnWindow(order2.delivered_at, input2.now),
     terminal: isTerminalSale(order2.method_code)
@@ -126974,9 +127355,10 @@ async function requestReturn(tx, input2, actor) {
   if (typeof chosen === "string") return chosen;
   const comment = input2.request.comment ?? null;
   const inserted = await tx.query(
-    "INSERT INTO order_returns (order_id, reason, comment, requested_by) VALUES (?, ?, ?, ?)",
+    "INSERT INTO order_returns (order_id, location_id, reason, comment, requested_by) VALUES (?, ?, ?, ?, ?)",
     [
       order2.id,
+      order2.location_id,
       input2.request.reason,
       comment === "" ? null : comment,
       input2.userId
@@ -126996,7 +127378,7 @@ async function requestReturn(tx, input2, actor) {
     after: { order: input2.orderNumber, lines: chosen.length },
     ip: actor.ip
   });
-  return viewOf2(tx, insertId);
+  return viewOf3(tx, insertId);
 }
 var returnKeyOf = (row5) => ({
   t: new Date(row5.created_at).toISOString(),
@@ -127023,7 +127405,7 @@ async function searchReturns(db, filter, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -127034,6 +127416,7 @@ async function searchReturns(db, filter, search) {
             search.pattern,
             search.emailHmac,
             channels,
+            filter.locationIds,
             filter.status,
             filter.status,
             filter.channel,
@@ -127061,8 +127444,9 @@ async function listReturns(db, filter, search = null) {
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [
+      filter.locationIds,
       filter.status,
       filter.status,
       filter.channel,
@@ -127157,6 +127541,13 @@ async function coversWholeSale(tx, row5, id, refundMxnCents) {
   );
   return Number(gaps.missing) + Number(gaps.others) === 0;
 }
+async function refuseReturnStore(db, actor, id) {
+  const [row5] = await db.query(
+    "SELECT location_id FROM order_returns WHERE id = ?",
+    [id]
+  );
+  return refuseStoreOf(db, actor, row5);
+}
 async function prepareReturn(tx, id, input2, actor, now) {
   const [row5] = await tx.query(
     "SELECT r.order_id, r.status, o.total_mxn_cents, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
@@ -127192,7 +127583,7 @@ async function prepareReturn(tx, id, input2, actor, now) {
     },
     ip: actor.ip
   });
-  return viewOf2(tx, id);
+  return viewOf3(tx, id);
 }
 function refusedException(row5, id, confirmer) {
   const { exception } = confirmer;
@@ -127221,7 +127612,7 @@ function refusedMethod(row5, confirmer) {
 }
 async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
   const [row5] = await tx.query(
-    "SELECT r.order_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
+    "SELECT r.order_id, o.location_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
     [id]
   );
   if (row5 === void 0) return { kind: "refusal", code: "RETURN_NOT_FOUND" };
@@ -127260,6 +127651,7 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
     intent: {
       returnId: id,
       orderId: row5.order_id,
+      locationId: row5.location_id,
       orderNumber: row5.order_number,
       processor: row5.processor_code,
       paymentResourceId: row5.payment_resource_id,
@@ -127267,11 +127659,7 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
     }
   };
 }
-async function payFromDrawer(tx, intent, userId) {
-  const [open2] = await tx.query(
-    "SELECT id, opening_cash_mxn_cents FROM pos_shifts WHERE status = 'OPEN' FOR UPDATE"
-  );
-  if (open2 === void 0) return "POS_SHIFT_CLOSED_REJECT";
+async function payFromDrawer(tx, open2, intent, userId) {
   if (intent.refundMxnCents > await drawerCash(tx, open2)) {
     return "INSUFFICIENT_DRAWER_CASH_REJECT";
   }
@@ -127318,10 +127706,21 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
     "SELECT status, restock FROM order_returns WHERE id = ? FOR UPDATE",
     [intent.returnId]
   );
-  if (row5.status !== "REFUNDING") return viewOf2(tx, intent.returnId);
+  if (row5.status !== "REFUNDING") return viewOf3(tx, intent.returnId);
+  const [order2] = await tx.query("SELECT status_id, total_mxn_cents FROM orders WHERE id = ? FOR UPDATE", [
+    intent.orderId
+  ]);
   const counter = intent.processor === "LOCAL";
-  if (counter && reference.refundMethod === "CASH") {
-    const refused4 = await payFromDrawer(tx, intent, confirmer.userId);
+  const inCash = counter && reference.refundMethod === "CASH";
+  const [drawer] = inCash ? await tx.query(
+    "SELECT id, opening_cash_mxn_cents FROM pos_shifts WHERE location_id = ? AND status = 'OPEN' FOR UPDATE",
+    [intent.locationId]
+  ) : [];
+  if (inCash && drawer === void 0) return "POS_SHIFT_CLOSED_REJECT";
+  const restocks = Number(row5.restock) === 1;
+  if (restocks) await lockOrderStock(tx, [intent.orderId]);
+  if (drawer !== void 0) {
+    const refused4 = await payFromDrawer(tx, drawer, intent, confirmer.userId);
     if (refused4 !== null) return refused4;
   }
   await tx.query(
@@ -127336,10 +127735,9 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
   if (reference.exception !== null) {
     await keepException(tx, intent, reference.exception, confirmer);
   }
-  if (Number(row5.restock) === 1) {
-    await lockOrderProducts(tx, intent.orderId);
+  if (restocks) {
     await tx.query(
-      "UPDATE products p JOIN order_items i ON i.product_id = p.id JOIN order_return_items ri ON ri.order_item_id = i.id SET p.stock = p.stock + ri.quantity WHERE ri.return_id = ?",
+      "UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN order_return_items ri ON ri.order_item_id = i.id JOIN order_returns r ON r.id = ri.return_id AND r.location_id = ls.location_id SET ls.stock = ls.stock + ri.quantity WHERE r.id = ?",
       [intent.returnId]
     );
     await recordReturnRestock(tx, {
@@ -127349,9 +127747,6 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
     });
     await notifyStockAlertsAfterRestock(tx, { returnId: intent.returnId });
   }
-  const [order2] = await tx.query("SELECT status_id, total_mxn_cents FROM orders WHERE id = ? FOR UPDATE", [
-    intent.orderId
-  ]);
   const refunded = Math.max(
     await committedCents(tx, intent.orderId, intent.returnId) + intent.refundMxnCents,
     processorRefundedCents
@@ -127380,12 +127775,12 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
     after: {
       status: "REFUNDED",
       refundCents: intent.refundMxnCents,
-      restocked: Number(row5.restock) === 1,
+      restocked: restocks,
       orderRefunded: settles
     },
     ip: confirmer.ip
   });
-  return viewOf2(tx, intent.returnId);
+  return viewOf3(tx, intent.returnId);
 }
 var refusalAnswer = (code2) => {
   const [status2, title] = RETURN_REFUSALS[code2];
@@ -127417,7 +127812,7 @@ async function confirmReturn(deps, id, confirmer, ip) {
   );
   if (begun.kind === "refusal") return refusalAnswer(begun.code);
   if (begun.kind === "done") {
-    return { status: 200, body: await viewOf2(deps.db, id) };
+    return { status: 200, body: await viewOf3(deps.db, id) };
   }
   const { intent } = begun;
   let refundId = null;
@@ -127516,7 +127911,15 @@ function registerReturnRoutes(app, deps) {
     if (!body.success) {
       return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
     }
-    const { orderNumber, ...asked } = body.data;
+    const { orderNumber, locationId: locationId2, ...asked } = body.data;
+    const store = await chooseLocation(
+      deps.db,
+      request2.user,
+      locationId2
+    );
+    if (typeof store === "string") {
+      return refuse(reply, ...STORE_REFUSALS[store], store);
+    }
     return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
       const outcome = await requestReturn(
         tx,
@@ -127525,7 +127928,7 @@ function registerReturnRoutes(app, deps) {
           userId,
           request: asked,
           now: deps.now(),
-          counter: true
+          counterLocationId: store
         },
         { userId, ip: request2.ip }
       );
@@ -127540,6 +127943,14 @@ function registerReturnRoutes(app, deps) {
       cursor: timeCursorSchema
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request2.user,
+      query.filters.locationId
+    );
+    if (typeof locationIds === "string") {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     const reading = await judgeBlockedReading(
       deps.db,
       request2,
@@ -127552,6 +127963,7 @@ function registerReturnRoutes(app, deps) {
     const page = await listReturns(
       deps.db,
       {
+        locationIds,
         status: query.filters.status ?? null,
         channel: query.filters.channel ?? null,
         includeBlocked: reading.include,
@@ -127579,6 +127991,14 @@ function registerReturnRoutes(app, deps) {
     const body = returnPrepareRequestSchema.safeParse(request2.body);
     if (!params.success || !body.success) {
       return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
+    }
+    const outside = await refuseReturnStore(
+      deps.db,
+      request2.user,
+      params.data.id
+    );
+    if (outside !== null) {
+      return refuse(reply, ...STORE_REFUSALS[outside], outside);
     }
     const processorRefundedCents = await readProcessorRefunded(
       deps,
@@ -127611,6 +128031,10 @@ function registerReturnRoutes(app, deps) {
       return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
     }
     const user = request2.user;
+    const outside = await refuseReturnStore(deps.db, user, params.data.id);
+    if (outside !== null) {
+      return refuse(reply, ...STORE_REFUSALS[outside], outside);
+    }
     const { cancelledCardException, ...sent } = body.data;
     const answer = await confirmReturn(
       deps,
@@ -127639,127 +128063,6 @@ function registerReturnRoutes(app, deps) {
 
 // src/services/staffUsers.ts
 var import_node_crypto16 = require("node:crypto");
-
-// src/services/locationGates.ts
-function decideLocationAccess(gate) {
-  if (!gate.active) return "LOCATION_NOT_FOUND";
-  return gate.sovereign || gate.member ? "LOCATION_ACCESS_ALLOWED" : "LOCATION_ACCESS_FORBIDDEN";
-}
-
-// src/services/locations.ts
-var viewOf3 = (row5) => ({
-  id: Number(row5.id),
-  code: row5.code,
-  name: row5.name,
-  isWebFulfillment: Number(row5.is_web_fulfillment) === 1,
-  isActive: Number(row5.is_active) === 1
-});
-var isSovereign = (roles) => roles.includes("owner") || roles.includes("admin");
-async function listLocations(db, actor) {
-  const rows = await db.query(
-    "SELECT l.id, l.code, l.name, l.is_web_fulfillment, l.is_active, EXISTS (SELECT 1 FROM user_locations ul WHERE ul.location_id = l.id AND ul.user_id = ?) AS member FROM store_locations l ORDER BY l.id",
-    [actor.userId]
-  );
-  const sovereign = isSovereign(actor.roles);
-  return rows.filter(
-    (row5) => sovereign || decideLocationAccess({
-      active: Number(row5.is_active) === 1,
-      sovereign,
-      member: Number(row5.member) === 1
-    }) === "LOCATION_ACCESS_ALLOWED"
-  ).map(viewOf3);
-}
-async function lockLocations(tx) {
-  const rows = await tx.query(
-    "SELECT id, code, name, is_web_fulfillment, is_active FROM store_locations ORDER BY id FOR UPDATE"
-  );
-  return rows.map(viewOf3);
-}
-async function createLocation(tx, input2, actor) {
-  const stores = await lockLocations(tx);
-  if (stores.some((store) => store.code === input2.code)) {
-    return "LOCATION_CODE_TAKEN";
-  }
-  const inserted = await tx.query(
-    "INSERT INTO store_locations (code, name, is_web_fulfillment, is_active) VALUES (?, ?, 0, 0)",
-    [input2.code, input2.name]
-  );
-  const created = {
-    id: inserted.insertId,
-    code: input2.code,
-    name: input2.name,
-    isWebFulfillment: false,
-    isActive: false
-  };
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: "LOCATION_CREATED",
-    entityType: "store_locations",
-    entityId: String(created.id),
-    before: null,
-    after: created,
-    ip: actor.ip
-  });
-  return created;
-}
-function refuseChange(store, change) {
-  if (change.isActive === true && !store.isActive) {
-    return "LOCATION_ACTIVATION_DEFERRED_4B";
-  }
-  const leavesWeb = change.isActive === false || change.isWebFulfillment === false;
-  if (store.isWebFulfillment && leavesWeb) {
-    return "WEB_FULFILLMENT_LOCATION_REQUIRED";
-  }
-  const remainsActive = change.isActive ?? store.isActive;
-  return change.isWebFulfillment === true && !remainsActive ? "WEB_LOCATION_INACTIVE" : null;
-}
-async function updateLocation(tx, id, change, actor) {
-  const before = (await lockLocations(tx)).find((store) => store.id === id);
-  if (before === void 0) return "LOCATION_NOT_FOUND";
-  const refusal2 = refuseChange(before, change);
-  if (refusal2 !== null) return refusal2;
-  const after = {
-    ...before,
-    name: change.name ?? before.name,
-    isActive: change.isActive ?? before.isActive,
-    isWebFulfillment: change.isWebFulfillment ?? before.isWebFulfillment
-  };
-  if (after.isWebFulfillment && !before.isWebFulfillment) {
-    await tx.query(
-      "UPDATE store_locations SET is_web_fulfillment = 0 WHERE is_web_fulfillment = 1"
-    );
-  }
-  await tx.query(
-    "UPDATE store_locations SET name = ?, is_active = ?, is_web_fulfillment = ? WHERE id = ?",
-    [after.name, after.isActive ? 1 : 0, after.isWebFulfillment ? 1 : 0, id]
-  );
-  await recordAudit(tx, {
-    userId: actor.userId,
-    action: "LOCATION_UPDATED",
-    entityType: "store_locations",
-    entityId: String(id),
-    before,
-    after,
-    ip: actor.ip
-  });
-  return after;
-}
-async function namesUnknownLocation(tx, ids) {
-  if (ids === void 0) return false;
-  const wanted = [...new Set(ids)];
-  const found = await tx.query(
-    "SELECT id FROM store_locations WHERE id IN (?) AND is_active = 1",
-    [wanted]
-  );
-  return found.length !== wanted.length;
-}
-async function replaceUserLocations(tx, userId, ids) {
-  if (ids === void 0) return;
-  await tx.query("DELETE FROM user_locations WHERE user_id = ?", [userId]);
-  await tx.query("INSERT INTO user_locations (user_id, location_id) VALUES ?", [
-    [...new Set(ids)].map((id) => [userId, id])
-  ]);
-}
 
 // src/services/passwordResets.ts
 var import_node_crypto15 = require("node:crypto");
@@ -127942,6 +128245,8 @@ async function createStaff(tx, input2, actor) {
     [input2.email]
   );
   const id = existing?.id ?? (0, import_node_crypto16.randomUUID)();
+  const locationIds = await storesForStaff(tx, id, input2.locationIds);
+  if (locationIds === "LOCATION_REQUIRED") return locationIds;
   if (existing) {
     const held = await lockedRoles(tx, id);
     if (held.includes("owner")) return "OWNER_IMMUTABLE";
@@ -127958,7 +128263,7 @@ async function createStaff(tx, input2, actor) {
   await tx.query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?", [
     wanted.map((role) => [id, role])
   ]);
-  await replaceUserLocations(tx, id, input2.locationIds);
+  await replaceUserLocations(tx, id, locationIds);
   await mailStaffInvite(tx, {
     userId: id,
     roles: wanted,
@@ -127975,7 +128280,7 @@ async function createStaff(tx, input2, actor) {
     after: {
       roles: wanted,
       created: !existing,
-      locationIds: input2.locationIds
+      locationIds
     },
     ip: actor.ip
   });
@@ -128009,8 +128314,10 @@ async function updateStaff(tx, input2, actor) {
   if (await namesUnknownLocation(tx, input2.locationIds)) {
     return "LOCATION_NOT_FOUND";
   }
+  const locationIds = input2.roles ? await storesForStaff(tx, input2.id, input2.locationIds) : input2.locationIds;
+  if (locationIds === "LOCATION_REQUIRED") return locationIds;
   const before = await accountOf(tx, input2.id);
-  await replaceUserLocations(tx, input2.id, input2.locationIds);
+  await replaceUserLocations(tx, input2.id, locationIds);
   if (input2.isActive !== void 0) {
     await tx.query("UPDATE users SET is_active = ? WHERE id = ?", [
       input2.isActive ? 1 : 0,
@@ -128040,7 +128347,7 @@ async function updateStaff(tx, input2, actor) {
     after: {
       isActive: after.isActive,
       roles: after.roles,
-      locationIds: input2.locationIds
+      locationIds
     },
     ip: actor.ip
   });
@@ -128119,6 +128426,7 @@ var REFUSALS6 = {
   USER_NOT_FOUND: [404, "Not found"],
   ROLE_NOT_FOUND: [422, "Unknown or retired role"],
   LOCATION_NOT_FOUND: [404, "Unknown or inactive store"],
+  LOCATION_REQUIRED: [400, "Say in which stores the person works"],
   STAFF_ALREADY_EXISTS: [409, "Already part of the staff"],
   STAFF_NOT_ELIGIBLE: [409, "That account is not part of the staff"],
   STAFF_INACTIVE: [409, "Switch the account on before inviting it again"],
@@ -128565,6 +128873,7 @@ function registerAdminShippingRoutes(app, deps) {
 
 // src/routes/adminInventory.ts
 var REFUSALS9 = {
+  ...STORE_REFUSALS,
   INV_PRODUCT_NOT_FOUND: [404, "Not found"],
   INV_STOCK_NEGATIVE_REJECT: [409, "Stock cannot go below zero"],
   INV_STOCK_BELOW_RESERVED: [409, "Stock below reserved units"],
@@ -128581,10 +128890,19 @@ function registerAdminInventoryRoutes(app, deps) {
       query: stockQuerySchema,
       defaultLimit: 50,
       maxLimit: 100,
-      cursor: nameCursorSchema
+      cursor: stockCursorSchema
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request2.user,
+      query.filters.locationId
+    );
+    if (typeof locationIds === "string") {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     return listStock(deps.db, {
+      locationIds,
       q: query.filters.q,
       lang: query.filters.lang,
       lowStockOnly: query.filters.lowStockOnly === "true",
@@ -128600,7 +128918,16 @@ function registerAdminInventoryRoutes(app, deps) {
       cursor: timeCursorSchema
     });
     if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const locationIds = await chooseLocations(
+      deps.db,
+      request2.user,
+      query.filters.locationId
+    );
+    if (typeof locationIds === "string") {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
     return listMovements(deps.db, {
+      locationIds,
       productId: query.filters.productId,
       sku: query.filters.sku,
       movementType: query.filters.movementType,
@@ -128627,8 +128954,17 @@ function registerAdminInventoryRoutes(app, deps) {
     if (!acceptableMovementReason(body.data.reason)) {
       return refuse(reply, 400, "Invalid reason", "INV_REASON_INVALID");
     }
+    const { locationId: asked, ...movement } = body.data;
+    const locationId2 = await chooseLocation(
+      deps.db,
+      request2.user,
+      asked
+    );
+    if (typeof locationId2 === "string") {
+      return refuse(reply, ...REFUSALS9[locationId2], locationId2);
+    }
     return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
-      const outcome = await recordManualMovement(tx, body.data, {
+      const outcome = await recordManualMovement(tx, locationId2, movement, {
         userId,
         ip: request2.ip
       });
@@ -130520,7 +130856,7 @@ async function listAdminProducts(db, paging3, search = {}) {
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
@@ -130545,7 +130881,7 @@ async function listAdminProducts(db, paging3, search = {}) {
 }
 async function productRow(tx, id) {
   const [row5] = await tx.query(
-    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, p.stock, p.reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id WHERE p.id = ?",
+    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?",
     [id]
   );
   return row5;
@@ -130713,7 +131049,7 @@ async function createProduct(tx, input2, userId) {
   const photos = await checkedGallery(tx, null, input2.images);
   if (photos !== null) return photos;
   await tx.query(
-    "INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, stock, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       input2.sku,
       input2.slug,
@@ -130724,7 +131060,6 @@ async function createProduct(tx, input2, userId) {
       input2.descriptionEs,
       input2.descriptionEn,
       input2.priceMxnCents,
-      input2.stock,
       input2.weightGrams,
       input2.lengthMm,
       input2.widthMm,
@@ -134649,13 +134984,13 @@ async function applyRefund(tx, orderId, orderNumber, outcome) {
     orderId
   ]);
   if (restock) {
-    await lockOrderProducts(tx, orderId);
+    await lockOrderStock(tx, [orderId]);
     await tx.query(
-      "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock + i.quantity WHERE i.order_id = ?",
+      "UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock + i.quantity WHERE o.id = ?",
       [orderId]
     );
     await recordRefundRestock(tx, orderId);
-    await notifyStockAlertsAfterRestock(tx, { orderId });
+    await notifyStockAlertsAfterRestock(tx, { orderIds: [orderId] });
   }
   await enqueueMail(tx, { type: "ORDER_REFUNDED", orderId });
   await recordAudit(tx, {
@@ -134854,9 +135189,9 @@ function settleOrder(deps, base2, order2) {
       );
     }
     if (row5.sellsStock) {
-      await lockOrderProducts(tx, order2.id);
+      await lockOrderStock(tx, [order2.id]);
       await tx.query(
-        "UPDATE products p JOIN order_items i ON i.product_id = p.id SET p.stock = p.stock - i.quantity, p.reserved_stock = p.reserved_stock - i.quantity WHERE i.order_id = ?",
+        "UPDATE location_stock ls JOIN order_items i ON i.product_id = ls.product_id JOIN orders o ON o.id = i.order_id AND o.location_id = ls.location_id SET ls.stock = ls.stock - i.quantity, ls.reserved_stock = ls.reserved_stock - i.quantity WHERE o.id = ?",
         [order2.id]
       );
       await recordSale(tx, {
@@ -148758,8 +149093,8 @@ var nodemailer = {
 var nodemailer_default = nodemailer;
 
 // ../../scripts/lib/outboxValidation.ts
-function retryDelaySeconds(attempt, baseSeconds = 30, capSeconds = 3600) {
-  return Math.min(capSeconds, baseSeconds * 2 ** Math.max(0, attempt - 1));
+function retryDelaySeconds(attempt2, baseSeconds = 30, capSeconds = 3600) {
+  return Math.min(capSeconds, baseSeconds * 2 ** Math.max(0, attempt2 - 1));
 }
 
 // src/services/outboxDispatcher.ts
@@ -150334,7 +150669,50 @@ function createCatalogSync(deps) {
 }
 
 // src/services/db.ts
+var import_node_crypto31 = require("node:crypto");
+var import_promises4 = require("node:timers/promises");
 var import_promise = __toESM(require_promise2(), 1);
+var RETRIES = 3;
+var UNDONE = /* @__PURE__ */ new Set(["ER_LOCK_DEADLOCK", "ER_CHECKREAD"]);
+async function attempt(pool, work, left) {
+  const connection = await pool.getConnection();
+  const undone = [];
+  let line = Promise.resolve();
+  const send = async (sql, params) => {
+    if (undone[0]) throw undone[0];
+    try {
+      const [rows] = await connection.query(sql, params);
+      return rows;
+    } catch (error63) {
+      if (UNDONE.has(error63.code ?? "")) {
+        undone.push(error63);
+      }
+      throw error63;
+    }
+  };
+  const tx = {
+    query(sql, params = []) {
+      const sent = line.then(() => send(sql, params));
+      line = sent.catch(() => void 0);
+      return sent;
+    }
+  };
+  try {
+    await connection.beginTransaction();
+    const result = await work(tx);
+    if (undone[0]) throw undone[0];
+    await connection.commit();
+    connection.release();
+    return result;
+  } catch (error63) {
+    await line;
+    await connection.rollback();
+    connection.release();
+    if (undone.length === 0 || left === 0) throw error63;
+  }
+  await (0, import_promises4.setTimeout)((0, import_node_crypto31.randomInt)(10, 60));
+  return attempt(pool, work, left - 1);
+}
 function createDb(config2) {
   const pool = import_promise.default.createPool({
     ...config2,
@@ -150352,25 +150730,7 @@ function createDb(config2) {
     async ping() {
       await pool.query("SELECT 1");
     },
-    async transaction(work) {
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
-        const result = await work({
-          async query(sql, params = []) {
-            const [rows] = await connection.query(sql, params);
-            return rows;
-          }
-        });
-        await connection.commit();
-        connection.release();
-        return result;
-      } catch (error63) {
-        await connection.rollback();
-        connection.release();
-        throw error63;
-      }
-    },
+    transaction: (work) => attempt(pool, work, RETRIES),
     async close() {
       await pool.end();
     }
@@ -150528,7 +150888,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "df535be12782aaddc49eabe0f03ca0594095ee5a" : void 0;
+var sha = true ? "dfa84c7c0ff8ae58f9b709a692e500f24ead3ad0" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
