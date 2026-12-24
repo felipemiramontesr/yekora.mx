@@ -130565,8 +130565,8 @@ function registerAuthRoutes(app, deps) {
     } else {
       decoyReset(auth2.totpKey);
     }
-    const elapsed = deps.now().getTime() - started;
-    await wait(Math.max(0, RESET_REQUEST_FLOOR_MS - elapsed));
+    const elapsed2 = deps.now().getTime() - started;
+    await wait(Math.max(0, RESET_REQUEST_FLOOR_MS - elapsed2));
     return forgotPasswordResponseSchema.parse(RESET_REQUEST_ANSWER);
   });
   app.post("/v1/auth/reset-password/check", LIMITED3, async (request2, reply) => {
@@ -131415,6 +131415,54 @@ function registerCatalogProductRoutes(app, deps) {
   });
 }
 
+// src/services/autoPublishGates.ts
+var EDITORIAL_DEBOUNCE_MS = 12e4;
+var EDITORIAL_MAX_WAIT_MS = 6e5;
+var AUTO_PUBLISH_COOLDOWN_MS = 6e5;
+var IN_FLIGHT_LEASE_MS = 18e4;
+var AUTO_PUBLISH_POLL_MS = 3e4;
+var HASHLESS_RETRY_BACKOFF_MS = 6e5;
+var MAX_AUTO_PUBLISH_FAILURES = 3;
+var FAILURE_BACKOFF_MS = [12e4, 6e5];
+var EDITORIAL_ROUTE = /^\/v1\/admin\/catalog\/(?:brands|facet-groups|facet-values|products)(?:[/?]|$)/;
+function isEditorialWrite(method, url2, status2) {
+  return method !== "GET" && status2 < 300 && EDITORIAL_ROUTE.test(url2);
+}
+var elapsed = (since, ms, now) => now.getTime() >= since.getTime() + ms;
+function editorialWindowElapsed(pendingSince, lastEditAt, now) {
+  return lastEditAt !== null && elapsed(lastEditAt, EDITORIAL_DEBOUNCE_MS, now) || elapsed(pendingSince, EDITORIAL_MAX_WAIT_MS, now);
+}
+function cooledDown(lastDispatchedAt, now) {
+  return lastDispatchedAt === null || elapsed(lastDispatchedAt, AUTO_PUBLISH_COOLDOWN_MS, now);
+}
+function decideAutoPublish(facts) {
+  return facts.hashChanged && facts.cooledDown && facts.idle && facts.retryPermitted ? "AUTO_PUBLISH_DISPATCH" : "AUTO_PUBLISH_SKIP";
+}
+function decideEditorialBatch(facts) {
+  return facts.editorial && facts.pending && facts.windowElapsed ? "EDITORIAL_BATCH_READY" : "EDITORIAL_BATCH_WAIT";
+}
+function decideManualPublish(configured, withinRate) {
+  return configured && withinRate ? "MANUAL_PUBLISH_DISPATCH" : "MANUAL_PUBLISH_BLOCKED";
+}
+function decideFailureRetry(state, hash2, now) {
+  const sameHash2 = state.failedHash === hash2;
+  const attemptsLeft = state.failureCount < MAX_AUTO_PUBLISH_FAILURES;
+  const waited = state.nextRetryAt !== null && now >= state.nextRetryAt;
+  return !sameHash2 || attemptsLeft && waited ? "FAILURE_GUARD_ALLOW" : "FAILURE_GUARD_HALT";
+}
+function failuresExhausted(state, hash2) {
+  return state.failedHash === hash2 && state.failureCount >= MAX_AUTO_PUBLISH_FAILURES;
+}
+function afterFailure(state, hash2, now) {
+  const failureCount = state.failedHash === hash2 ? Math.min(state.failureCount + 1, MAX_AUTO_PUBLISH_FAILURES) : 1;
+  const wait = FAILURE_BACKOFF_MS[failureCount - 1];
+  return {
+    failedHash: hash2,
+    failureCount,
+    nextRetryAt: wait === void 0 ? null : new Date(now.getTime() + wait)
+  };
+}
+
 // ../../lib/catalog/snapshotEnvelope.ts
 var import_node_crypto18 = require("node:crypto");
 
@@ -131643,24 +131691,31 @@ async function dispatchDeploy(token, repository, fetchImpl = fetch, options = {}
 }
 async function publishCatalog(port, fetchImpl = fetch) {
   let snapshotCapturedAt = null;
+  let catalogSha2562 = null;
   if (port.syncSnapshot) {
-    const { outcome, capturedAt } = await port.syncSnapshot();
-    snapshotCapturedAt = capturedAt;
+    const { outcome, ...read2 } = await port.syncSnapshot();
+    snapshotCapturedAt = read2.capturedAt;
+    catalogSha2562 = read2.catalogSha256;
     if (outcome !== "SNAPSHOT_PUSHED" && outcome !== "SNAPSHOT_UNCHANGED") {
-      return { outcome: "CAT_PUBLISH_FAILED", snapshotCapturedAt };
+      return {
+        outcome: "CAT_PUBLISH_FAILED",
+        snapshotCapturedAt,
+        catalogSha256: catalogSha2562
+      };
     }
   }
   let token;
   try {
     token = await port.token();
   } catch {
-    return { outcome: "CAT_PUBLISH_FAILED", snapshotCapturedAt };
+    return { outcome: "CAT_PUBLISH_FAILED", snapshotCapturedAt, catalogSha256: catalogSha2562 };
   }
   return {
     outcome: await dispatchDeploy(token, port.repository, fetchImpl, {
       catalogOnly: true
     }),
-    snapshotCapturedAt
+    snapshotCapturedAt,
+    catalogSha256: catalogSha2562
   };
 }
 async function readStored(fetchImpl, token, repository) {
@@ -131750,249 +131805,9 @@ async function emitApiReleaseStatus(token, repository, input2, description, fetc
   }
 }
 
-// ../../lib/catalog/publishStatusGate.ts
-var STALE_PENDING_THRESHOLD_MS = 24 * 60 * 60 * 1e3;
-var DISPATCH_APPEARANCE_GRACE_MS = 9e4;
-var RETRY_DECISION_GRACE_MS = 6e4;
-var PUBLISH_STATUS_GITHUB_CACHE_MS = 1e4;
-var SITE_DEPLOY_JOB = "\u{1F680} Deployment to Hostinger";
-var RETRYABLE_JOB_NAMES = /* @__PURE__ */ new Set([
-  "\u{1F4E6} API release (apiv1.yekora.mx)",
-  SITE_DEPLOY_JOB
-]);
-var LAST_RETRIED_ATTEMPT = 5;
-function decidePublishRetryPending(facts) {
-  if (!facts.eligibleFailure) return "PUBLISH_FAILURE_FINAL_SCOPE";
-  if (!facts.attemptsLeft) return "PUBLISH_FAILURE_RETRIES_EXHAUSTED";
-  if (!facts.onlyNetworkJobs) return "PUBLISH_FAILURE_NON_NETWORK";
-  if (!facts.retryWindowActive) return "PUBLISH_FAILURE_RETRY_DECLINED";
-  return "PUBLISH_RETRY_IN_PROGRESS";
-}
-function stateOf(facts) {
-  if (facts.run === "publishing" || facts.run === "unavailable")
-    return facts.run;
-  const pending = facts.pendingCount > 0;
-  if (facts.run === "failed" && (pending || facts.dispatched)) return "failed";
-  return pending ? "pending" : "clean";
-}
-function computePublishStatus(facts, now) {
-  const state = stateOf(facts);
-  const failed = state === "failed";
-  return {
-    state,
-    pendingCount: facts.pendingCount,
-    oldestPendingAt: facts.oldestPendingAt,
-    staleReminder: state !== "publishing" && facts.oldestPendingAt !== null && now.getTime() - Date.parse(facts.oldestPendingAt) >= STALE_PENDING_THRESHOLD_MS,
-    lastPublishedAt: facts.lastPublishedAt,
-    activeStartedAt: state === "publishing" ? facts.activeStartedAt : null,
-    lastFailureAt: failed ? facts.lastFailureAt : null,
-    failureReason: failed || state === "unavailable" ? facts.failureReason : null,
-    postPublishWarning: facts.postPublishWarning
-  };
-}
-
-// src/services/publishStatus.ts
-var RUNS_READ = 10;
-var FAILED = /* @__PURE__ */ new Set(["failure", "cancelled", "timed_out"]);
-var DEPLOYING_EVENTS = /* @__PURE__ */ new Set(["push", "workflow_dispatch"]);
-var EPOCH = (/* @__PURE__ */ new Date(0)).toISOString();
-function later(a, b) {
-  return b !== null && Date.parse(b) > Date.parse(a) ? b : a;
-}
-function gitHubReader(port, now) {
-  const cuts = /* @__PURE__ */ new Map();
-  async function get(path3, accept) {
-    const answer = await github(
-      fetch,
-      await port.token(),
-      `/repos/${port.repository}${path3}`,
-      accept === void 0 ? {} : { accept }
-    );
-    if (answer.status !== 200) {
-      throw new Error(`GitHub answered ${answer.status}`);
-    }
-    return answer.json();
-  }
-  async function runsOf(workflow, query) {
-    const { workflow_runs: runs } = await get(
-      `/actions/workflows/${workflow}/runs?${query}`
-    );
-    return runs;
-  }
-  async function jobsOf(run) {
-    const { jobs } = await get(
-      `/actions/runs/${run.id}/jobs?filter=latest&per_page=100`
-    );
-    return jobs;
-  }
-  async function snapshotCut(run) {
-    const [head] = await get(
-      `/commits?sha=${CATALOG_DATA_BRANCH}&until=${run.created_at}&per_page=1`
-    );
-    const known = cuts.get(head.sha);
-    if (known !== void 0) return known;
-    const { publishedAt } = await get(
-      `/contents/${CATALOG_DATA_FILE}?ref=${head.sha}`,
-      "application/vnd.github.raw+json"
-    );
-    const { date: date5 } = head.commit.committer;
-    const cut = publishedAt !== void 0 && Date.parse(publishedAt) < Date.parse(date5) ? publishedAt : date5;
-    cuts.set(head.sha, cut);
-    return cut;
-  }
-  const deployedAt = (jobs) => jobs.find(
-    (job) => job.name === SITE_DEPLOY_JOB && job.conclusion === "success"
-  )?.completed_at ?? null;
-  async function newestPublished(runs) {
-    if (runs.length === 0) throw new Error("no published run");
-    const [run, ...older] = runs;
-    const publishedAt = deployedAt(await jobsOf(run));
-    if (publishedAt === null) return newestPublished(older);
-    return { run, publishedAt, snapshotCut: await snapshotCut(run) };
-  }
-  async function retryWindowActive(run) {
-    const runs = await runsOf("deploy-retry.yml", "per_page=5");
-    const answer = runs.find(
-      (retry) => Date.parse(retry.created_at) >= Date.parse(run.run_started_at)
-    );
-    const age = (iso9) => now().getTime() - Date.parse(iso9);
-    if (answer === void 0) {
-      return age(run.updated_at) < RETRY_DECISION_GRACE_MS;
-    }
-    return answer.status !== "completed" || age(answer.updated_at) < PUBLISH_STATUS_GITHUB_CACHE_MS;
-  }
-  async function retryOf(run, jobs) {
-    const failed = jobs.filter((job) => FAILED.has(job.conclusion ?? ""));
-    const facts = {
-      eligibleFailure: run.conclusion === "failure",
-      attemptsLeft: run.run_attempt <= LAST_RETRIED_ATTEMPT,
-      onlyNetworkJobs: failed.length > 0 && failed.every((job) => RETRYABLE_JOB_NAMES.has(job.name))
-    };
-    return decidePublishRetryPending({
-      ...facts,
-      retryWindowActive: Object.values(facts).every(Boolean) && await retryWindowActive(run)
-    });
-  }
-  return async function read2() {
-    const runs = (await runsOf("deploy.yml", `branch=main&per_page=${RUNS_READ}`)).filter((run) => DEPLOYING_EVENTS.has(run.event));
-    if (runs.length === 0) throw new Error("no run of deploy.yml");
-    const [latest, ...older] = runs;
-    const jobs = await jobsOf(latest);
-    const online = deployedAt(jobs);
-    const latestDeployed = online !== null;
-    const latestCut = await snapshotCut(latest);
-    return {
-      latest,
-      latestDeployed,
-      latestFailedJob: jobs.some((job) => FAILED.has(job.conclusion ?? "")),
-      retry: latest.status === "completed" && !latestDeployed ? await retryOf(latest, jobs) : null,
-      latestCut,
-      published: online === null ? await newestPublished(older) : { run: latest, publishedAt: online, snapshotCut: latestCut }
-    };
-  };
-}
-async function lastRequest(db) {
-  const [row5] = await db.query(
-    "SELECT JSON_VALUE(after_state, '$.requestedAt') AS requested, JSON_VALUE(after_state, '$.snapshotCapturedAt') AS captured FROM audit_log WHERE entity_type = 'publish' ORDER BY id DESC LIMIT 1"
-  );
-  return row5 ?? null;
-}
-async function auditCut(db, createdAt) {
-  const [row5] = await db.query(
-    "SELECT MAX(captured) AS captured FROM (SELECT CASE WHEN JSON_EXISTS(after_state, '$.snapshotCapturedAt') THEN JSON_VALUE(after_state, '$.snapshotCapturedAt') ELSE JSON_VALUE(after_state, '$.requestedAt') END AS captured FROM audit_log WHERE entity_type = 'publish') AS requests WHERE captured <= ?",
-    [createdAt]
-  );
-  return row5?.captured ?? null;
-}
-async function changesSince(db, cut) {
-  const since = new Date(Math.floor(Date.parse(cut) / 1e3) * 1e3);
-  const [row5] = await db.query(
-    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'products')) AS changes WHERE saved_at >= ?",
-    [since]
-  );
-  return {
-    pendingCount: Number(row5.pending_count),
-    oldestPendingAt: row5.oldest_pending_at
-  };
-}
-function awaitingItsRun(asked, latest, now) {
-  if (asked?.requested == null) return false;
-  const age = now.getTime() - Date.parse(asked.requested);
-  const from = Date.parse(asked.captured ?? asked.requested);
-  return age < DISPATCH_APPEARANCE_GRACE_MS && Date.parse(latest.created_at) < Math.floor(from / 1e3) * 1e3;
-}
-function runStateOf(facts) {
-  if (facts.latestDeployed) return "published";
-  if (facts.latest.status !== "completed") return "publishing";
-  return facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? "publishing" : "failed";
-}
-async function withoutGitHub({ db, now }, failureReason) {
-  const asked = await lastRequest(db);
-  return computePublishStatus(
-    {
-      run: "unavailable",
-      dispatched: false,
-      ...await changesSince(db, asked?.captured ?? asked?.requested ?? EPOCH),
-      lastPublishedAt: null,
-      activeStartedAt: null,
-      lastFailureAt: null,
-      failureReason,
-      postPublishWarning: false
-    },
-    now()
-  );
-}
-async function withGitHub({ db, now }, facts) {
-  const { latest, published } = facts;
-  const asked = await lastRequest(db);
-  const waiting = awaitingItsRun(asked, latest, now());
-  const run = waiting ? "publishing" : runStateOf(facts);
-  const base2 = run === "publishing" ? { createdAt: latest.created_at, cut: facts.latestCut } : { createdAt: published.run.created_at, cut: published.snapshotCut };
-  const cut = waiting ? asked.captured ?? asked.requested : later(base2.cut, await auditCut(db, base2.createdAt));
-  return computePublishStatus(
-    {
-      run,
-      dispatched: latest.event === "workflow_dispatch",
-      ...await changesSince(db, cut),
-      lastPublishedAt: published.publishedAt,
-      activeStartedAt: waiting ? asked.requested : latest.created_at,
-      lastFailureAt: latest.updated_at,
-      failureReason: facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? null : facts.retry,
-      postPublishWarning: facts.latestDeployed && facts.latestFailedJob
-    },
-    now()
-  );
-}
-function createPublishStatus(deps) {
-  const { port, now } = deps;
-  const readGitHub = port === null ? null : gitHubReader(port, now);
-  let kept = null;
-  function facts(read2) {
-    const at = now().getTime();
-    if (kept === null || at - kept.at >= PUBLISH_STATUS_GITHUB_CACHE_MS) {
-      kept = { at, facts: read2().catch(() => null) };
-    }
-    return kept.facts;
-  }
-  return {
-    async read() {
-      if (readGitHub === null) return withoutGitHub(deps, null);
-      const known = await facts(readGitHub);
-      return known === null ? withoutGitHub(deps, "github_unreachable") : withGitHub(deps, known);
-    },
-    forget() {
-      kept = null;
-    }
-  };
-}
-
 // src/routes/catalogPublish.ts
 function registerCatalogPublishRoute(app, deps) {
-  const status2 = createPublishStatus({
-    db: deps.db,
-    port: deps.publish,
-    now: deps.now
-  });
+  const { publishStatus: status2, autoPublish } = deps;
   app.get("/v1/admin/catalog/publish/status", () => status2.read());
   app.post(
     "/v1/admin/catalog/publish",
@@ -132003,7 +131818,8 @@ function registerCatalogPublishRoute(app, deps) {
         return refuse(reply, 400, "Idempotency-Key required", key.code);
       }
       const port = deps.publish;
-      if (port === null) {
+      const decision = decideManualPublish(port !== null, true);
+      if (decision === "MANUAL_PUBLISH_BLOCKED" || port === null) {
         return refuse(
           reply,
           503,
@@ -132011,13 +131827,15 @@ function registerCatalogPublishRoute(app, deps) {
           "CAT_PUBLISH_UNAVAILABLE"
         );
       }
+      const sent = [];
       const answer = await runOnce(
         deps,
         request2,
         reply,
         key.key,
         async (tx, userId) => {
-          const { outcome, snapshotCapturedAt } = await publishCatalog(port);
+          const dispatchedAt = deps.now();
+          const { outcome, snapshotCapturedAt, catalogSha256: catalogSha2562 } = await publishCatalog(port);
           if (outcome === "CAT_PUBLISH_FAILED") {
             return {
               status: 502,
@@ -132046,10 +131864,12 @@ function registerCatalogPublishRoute(app, deps) {
             },
             ip: request2.ip
           });
+          sent.push({ snapshotCapturedAt, catalogSha256: catalogSha2562, dispatchedAt });
           return { status: 202, body: { code: outcome, ...published } };
         }
       );
       status2.forget();
+      if (sent[0]) await autoPublish?.recordManualDispatch(sent[0]);
       return answer;
     }
   );
@@ -134741,7 +134561,7 @@ async function rowOf(tx, kind, locale) {
   );
   return row5;
 }
-function stateOf2(row5) {
+function stateOf(row5) {
   if (row5 === void 0) return null;
   return {
     subject: row5.subject,
@@ -134780,8 +134600,8 @@ async function saveMailTemplate(tx, eventType, locale, draft, actor) {
     action: "MAIL_TEMPLATE_UPDATED",
     entityType: "mail_templates",
     entityId: `${kind}|${checked.locale}`,
-    before: stateOf2(before),
-    after: stateOf2(after),
+    before: stateOf(before),
+    after: stateOf(after),
     ip: actor.ip
   });
   return templateOf(kind, checked.locale, after && savedOf(after));
@@ -134800,7 +134620,7 @@ async function resetMailTemplate(tx, eventType, locale, actor) {
       action: "MAIL_TEMPLATE_RESET",
       entityType: "mail_templates",
       entityId: `${key.kind}|${key.locale}`,
-      before: stateOf2(before),
+      before: stateOf(before),
       after: null,
       ip: actor.ip
     });
@@ -149285,8 +149105,8 @@ function createOutboxDispatcher(deps) {
     const mail = await campaignMailOf(db, event);
     if (typeof mail === "string") return mail;
     const message = campaignMessage(deps, mail, now);
-    const elapsed = deps.now().getTime() - lastCampaignAt;
-    if (elapsed < CAMPAIGN_GAP_MS) await wait(CAMPAIGN_GAP_MS - elapsed);
+    const elapsed2 = deps.now().getTime() - lastCampaignAt;
+    if (elapsed2 < CAMPAIGN_GAP_MS) await wait(CAMPAIGN_GAP_MS - elapsed2);
     try {
       await deps.send(message);
     } finally {
@@ -149419,6 +149239,262 @@ function createOutboxDispatcher(deps) {
     },
     stop() {
       clearInterval(timer);
+    }
+  };
+}
+
+// ../../lib/catalog/publishStatusGate.ts
+var STALE_PENDING_THRESHOLD_MS = 24 * 60 * 60 * 1e3;
+var DISPATCH_APPEARANCE_GRACE_MS = 9e4;
+var RETRY_DECISION_GRACE_MS = 6e4;
+var PUBLISH_STATUS_GITHUB_CACHE_MS = 1e4;
+var SITE_DEPLOY_JOB = "\u{1F680} Deployment to Hostinger";
+var RETRYABLE_JOB_NAMES = /* @__PURE__ */ new Set([
+  "\u{1F4E6} API release (apiv1.yekora.mx)",
+  SITE_DEPLOY_JOB
+]);
+var LAST_RETRIED_ATTEMPT = 5;
+function decidePublishRetryPending(facts) {
+  if (!facts.eligibleFailure) return "PUBLISH_FAILURE_FINAL_SCOPE";
+  if (!facts.attemptsLeft) return "PUBLISH_FAILURE_RETRIES_EXHAUSTED";
+  if (!facts.onlyNetworkJobs) return "PUBLISH_FAILURE_NON_NETWORK";
+  if (!facts.retryWindowActive) return "PUBLISH_FAILURE_RETRY_DECLINED";
+  return "PUBLISH_RETRY_IN_PROGRESS";
+}
+function stateOf2(facts) {
+  if (facts.run === "publishing" || facts.run === "unavailable")
+    return facts.run;
+  const pending = facts.pendingCount > 0;
+  if (facts.run === "failed" && (pending || facts.dispatched)) return "failed";
+  return pending ? "pending" : "clean";
+}
+function computePublishStatus(facts, now) {
+  const state = stateOf2(facts);
+  const failed = state === "failed";
+  return {
+    state,
+    pendingCount: facts.pendingCount,
+    oldestPendingAt: facts.oldestPendingAt,
+    staleReminder: state !== "publishing" && facts.oldestPendingAt !== null && now.getTime() - Date.parse(facts.oldestPendingAt) >= STALE_PENDING_THRESHOLD_MS,
+    lastPublishedAt: facts.lastPublishedAt,
+    activeStartedAt: state === "publishing" ? facts.activeStartedAt : null,
+    lastFailureAt: failed ? facts.lastFailureAt : null,
+    failureReason: failed || state === "unavailable" ? facts.failureReason : null,
+    postPublishWarning: facts.postPublishWarning
+  };
+}
+
+// src/services/publishStatus.ts
+var RUNS_READ = 10;
+var FAILED = /* @__PURE__ */ new Set(["failure", "cancelled", "timed_out"]);
+var DEPLOYING_EVENTS = /* @__PURE__ */ new Set(["push", "workflow_dispatch"]);
+var EPOCH = (/* @__PURE__ */ new Date(0)).toISOString();
+function later(a, b) {
+  return b !== null && Date.parse(b) > Date.parse(a) ? b : a;
+}
+var COMMIT_SHA = /^[0-9a-f]{40}$/;
+function commitRef(sha2) {
+  if (!COMMIT_SHA.test(sha2)) throw new Error("GitHub answered no commit id");
+  return [0, 8, 16, 24, 32].map((from) => Number.parseInt(sha2.slice(from, from + 8), 16)).map((part2) => part2.toString(16).padStart(8, "0")).join("");
+}
+var momentRef = (time3) => new Date(Date.parse(time3)).toISOString().replace(".000Z", "Z");
+function gitHubReader(port, { now, fetchImpl }) {
+  const cuts = /* @__PURE__ */ new Map();
+  async function get(path3, accept) {
+    const answer = await github(
+      fetchImpl ?? fetch,
+      await port.token(),
+      `/repos/${port.repository}${path3}`,
+      accept === void 0 ? {} : { accept }
+    );
+    if (answer.status !== 200) {
+      throw new Error(`GitHub answered ${answer.status}`);
+    }
+    return answer.json();
+  }
+  async function runsOf(workflow, query) {
+    const { workflow_runs: runs } = await get(
+      `/actions/workflows/${workflow}/runs?${query}`
+    );
+    return runs;
+  }
+  async function jobsOf(run) {
+    const { jobs } = await get(
+      `/actions/runs/${Number(run.id)}/jobs?filter=latest&per_page=100`
+    );
+    return jobs;
+  }
+  async function snapshotCut(run) {
+    const [head] = await get(
+      `/commits?sha=${CATALOG_DATA_BRANCH}&until=${momentRef(run.created_at)}&per_page=1`
+    );
+    const ref = commitRef(head.sha);
+    const known = cuts.get(ref);
+    if (known !== void 0) return known;
+    const { publishedAt } = await get(
+      `/contents/${CATALOG_DATA_FILE}?ref=${ref}`,
+      "application/vnd.github.raw+json"
+    );
+    const { date: date5 } = head.commit.committer;
+    const cut = publishedAt !== void 0 && Date.parse(publishedAt) < Date.parse(date5) ? publishedAt : date5;
+    cuts.set(ref, cut);
+    return cut;
+  }
+  const deployedAt = (jobs) => jobs.find(
+    (job) => job.name === SITE_DEPLOY_JOB && job.conclusion === "success"
+  )?.completed_at ?? null;
+  async function newestPublished(runs) {
+    if (runs.length === 0) throw new Error("no published run");
+    const [run, ...older] = runs;
+    const publishedAt = deployedAt(await jobsOf(run));
+    if (publishedAt === null) return newestPublished(older);
+    return { run, publishedAt, snapshotCut: await snapshotCut(run) };
+  }
+  async function retryWindowActive(run) {
+    const runs = await runsOf("deploy-retry.yml", "per_page=5");
+    const answer = runs.find(
+      (retry) => Date.parse(retry.created_at) >= Date.parse(run.run_started_at)
+    );
+    const age = (iso9) => now().getTime() - Date.parse(iso9);
+    if (answer === void 0) {
+      return age(run.updated_at) < RETRY_DECISION_GRACE_MS;
+    }
+    return answer.status !== "completed" || age(answer.updated_at) < PUBLISH_STATUS_GITHUB_CACHE_MS;
+  }
+  async function retryOf(run, jobs) {
+    const failed = jobs.filter((job) => FAILED.has(job.conclusion ?? ""));
+    const facts = {
+      eligibleFailure: run.conclusion === "failure",
+      attemptsLeft: run.run_attempt <= LAST_RETRIED_ATTEMPT,
+      onlyNetworkJobs: failed.length > 0 && failed.every((job) => RETRYABLE_JOB_NAMES.has(job.name))
+    };
+    return decidePublishRetryPending({
+      ...facts,
+      retryWindowActive: Object.values(facts).every(Boolean) && await retryWindowActive(run)
+    });
+  }
+  return async function read2() {
+    const runs = (await runsOf("deploy.yml", `branch=main&per_page=${RUNS_READ}`)).filter((run) => DEPLOYING_EVENTS.has(run.event));
+    if (runs.length === 0) throw new Error("no run of deploy.yml");
+    const [latest, ...older] = runs;
+    const jobs = await jobsOf(latest);
+    const online = deployedAt(jobs);
+    const latestDeployed = online !== null;
+    const latestCut = await snapshotCut(latest);
+    return {
+      latest,
+      latestDeployed,
+      latestFailedJob: jobs.some((job) => FAILED.has(job.conclusion ?? "")),
+      retry: latest.status === "completed" && !latestDeployed ? await retryOf(latest, jobs) : null,
+      latestCut,
+      published: online === null ? await newestPublished(older) : { run: latest, publishedAt: online, snapshotCut: latestCut }
+    };
+  };
+}
+async function lastRequest(db) {
+  const [row5] = await db.query(
+    "SELECT JSON_VALUE(after_state, '$.requestedAt') AS requested, JSON_VALUE(after_state, '$.snapshotCapturedAt') AS captured FROM audit_log WHERE entity_type = 'publish' ORDER BY id DESC LIMIT 1"
+  );
+  return row5 ?? null;
+}
+async function auditCut(db, createdAt) {
+  const [row5] = await db.query(
+    "SELECT MAX(captured) AS captured FROM (SELECT CASE WHEN JSON_EXISTS(after_state, '$.snapshotCapturedAt') THEN JSON_VALUE(after_state, '$.snapshotCapturedAt') ELSE JSON_VALUE(after_state, '$.requestedAt') END AS captured FROM audit_log WHERE entity_type = 'publish') AS requests WHERE captured <= ?",
+    [createdAt]
+  );
+  return row5?.captured ?? null;
+}
+async function changesSince(db, cut) {
+  const since = new Date(Math.floor(Date.parse(cut) / 1e3) * 1e3);
+  const [row5] = await db.query(
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'products')) AS changes WHERE saved_at >= ?",
+    [since]
+  );
+  return {
+    pendingCount: Number(row5.pending_count),
+    oldestPendingAt: row5.oldest_pending_at
+  };
+}
+function awaitingItsRun(asked, latest, now) {
+  if (asked?.requested == null) return false;
+  const age = now.getTime() - Date.parse(asked.requested);
+  const from = Date.parse(asked.captured ?? asked.requested);
+  return age < DISPATCH_APPEARANCE_GRACE_MS && Date.parse(latest.created_at) < Math.floor(from / 1e3) * 1e3;
+}
+function runStateOf(facts) {
+  if (facts.latestDeployed) return "published";
+  if (facts.latest.status !== "completed") return "publishing";
+  return facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? "publishing" : "failed";
+}
+async function withoutGitHub({ db, now }, failureReason) {
+  const asked = await lastRequest(db);
+  return computePublishStatus(
+    {
+      run: "unavailable",
+      dispatched: false,
+      ...await changesSince(db, asked?.captured ?? asked?.requested ?? EPOCH),
+      lastPublishedAt: null,
+      activeStartedAt: null,
+      lastFailureAt: null,
+      failureReason,
+      postPublishWarning: false
+    },
+    now()
+  );
+}
+async function withGitHub({ db, now }, facts) {
+  const { latest, published } = facts;
+  const asked = await lastRequest(db);
+  const waiting = awaitingItsRun(asked, latest, now());
+  const run = waiting ? "publishing" : runStateOf(facts);
+  const base2 = run === "publishing" ? { createdAt: latest.created_at, cut: facts.latestCut } : { createdAt: published.run.created_at, cut: published.snapshotCut };
+  const cut = waiting ? asked.captured ?? asked.requested : later(base2.cut, await auditCut(db, base2.createdAt));
+  return computePublishStatus(
+    {
+      run,
+      dispatched: latest.event === "workflow_dispatch",
+      ...await changesSince(db, cut),
+      lastPublishedAt: published.publishedAt,
+      activeStartedAt: waiting ? asked.requested : latest.created_at,
+      lastFailureAt: latest.updated_at,
+      failureReason: facts.retry === "PUBLISH_RETRY_IN_PROGRESS" ? null : facts.retry,
+      postPublishWarning: facts.latestDeployed && facts.latestFailedJob
+    },
+    now()
+  );
+}
+function createPublishStatus(deps) {
+  const { port, now } = deps;
+  const readGitHub = port === null ? null : gitHubReader(port, deps);
+  let kept = null;
+  function facts(read2) {
+    const at = now().getTime();
+    if (kept === null || at - kept.at >= PUBLISH_STATUS_GITHUB_CACHE_MS) {
+      kept = { at, facts: read2().catch(() => null) };
+    }
+    return kept.facts;
+  }
+  return {
+    async read() {
+      if (readGitHub === null) return withoutGitHub(deps, null);
+      const known = await facts(readGitHub);
+      return known === null ? withoutGitHub(deps, "github_unreachable") : withGitHub(deps, known);
+    },
+    async latestRun() {
+      const known = readGitHub === null ? null : await facts(readGitHub);
+      if (known === null) {
+        return { state: "unavailable", createdAt: null, event: null };
+      }
+      const { latest } = known;
+      const waiting = awaitingItsRun(await lastRequest(deps.db), latest, now());
+      return {
+        state: waiting ? "publishing" : runStateOf(known),
+        createdAt: latest.created_at,
+        event: latest.event
+      };
+    },
+    forget() {
+      kept = null;
     }
   };
 }
@@ -150338,6 +150414,8 @@ async function buildApp(deps) {
   app.addHook("onSend", async (request2, reply) => {
     if (request2.method !== "GET" && reply.statusCode < 300 && CHANGES_LIVE_CATALOG.test(request2.url))
       live.invalidate();
+    if (isEditorialWrite(request2.method, request2.url, reply.statusCode))
+      void deps.autoPublish?.markEditorialPending();
   });
   registerCatalogRoutes(app, { ...catalog, live, now });
   registerMediaRoutes(app, { db: deps.db });
@@ -150488,10 +150566,13 @@ async function buildApp(deps) {
     dns: deps.dns ?? systemDns(),
     mailDomain: (mail && senderDomain(mail.from)) ?? new URL(deps.config.payments.siteUrl).hostname
   });
+  const publish = publishPortOf(deps.config, deps.catalogSync ?? null);
   registerCatalogAdminRoutes(app, {
     db: deps.db,
     now,
-    publish: publishPortOf(deps.config, deps.catalogSync ?? null),
+    publish,
+    publishStatus: deps.publishStatus ?? createPublishStatus({ db: deps.db, port: publish, now }),
+    autoPublish: deps.autoPublish ?? null,
     supplierMedia: deps.supplierMedia ?? createSupplierMedia()
   });
   registerOrderWriteRefusals(app);
@@ -150739,6 +150820,262 @@ function loadAuth(parsed) {
   };
 }
 
+// src/services/autoPublish.ts
+var failuresOf = (row5) => ({
+  failedHash: row5.failed_hash,
+  failureCount: Number(row5.failure_count),
+  nextRetryAt: row5.next_retry_at
+});
+var later2 = (a, b) => a !== null && a > b ? a : b;
+function createAutoPublish(deps) {
+  const { db, sync, status: status2, now } = deps;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  function acquire() {
+    return db.transaction(async (tx) => {
+      const [row5] = await tx.query(
+        "SELECT pending_since, last_edit_at, last_dispatched_hash, last_dispatched_at, in_flight_until, failed_hash, failure_count, next_retry_at FROM catalog_auto_publish_state WHERE id = 1 FOR UPDATE"
+      );
+      const at = now();
+      if (row5.in_flight_until !== null && row5.in_flight_until > at) {
+        return "SKIP_LEASE_HELD";
+      }
+      if (!cooledDown(row5.last_dispatched_at, at)) {
+        return "SKIP_COOLDOWN";
+      }
+      const lease = new Date(at.getTime() + IN_FLIGHT_LEASE_MS);
+      await tx.query(
+        "UPDATE catalog_auto_publish_state SET in_flight_until = ? WHERE id = 1",
+        [lease]
+      );
+      return { row: row5, lease };
+    });
+  }
+  const releaseWaiting = (row5, lease) => db.query(
+    "UPDATE catalog_auto_publish_state SET next_retry_at = ?, in_flight_until = NULL WHERE id = 1 AND in_flight_until = ?",
+    [
+      later2(
+        row5.next_retry_at,
+        new Date(now().getTime() + HASHLESS_RETRY_BACKOFF_MS)
+      ),
+      lease
+    ]
+  );
+  const releaseSettled = (capturedAt, lease) => db.query(
+    "UPDATE catalog_auto_publish_state SET pending_since = CASE WHEN last_edit_at IS NULL OR last_edit_at < ? THEN NULL ELSE pending_since END, in_flight_until = NULL WHERE id = 1 AND in_flight_until = ?",
+    [capturedAt, lease]
+  );
+  const release = (lease) => db.query(
+    "UPDATE catalog_auto_publish_state SET in_flight_until = NULL WHERE id = 1 AND in_flight_until = ?",
+    [lease]
+  );
+  async function reconcile2(row5, lease, run) {
+    const { last_dispatched_hash: sent, last_dispatched_at: sentAt } = row5;
+    if (sent === null || sentAt === null || run.createdAt === null) return row5;
+    const sameRun = Date.parse(run.createdAt) >= Math.floor(sentAt.getTime() / 1e3) * 1e3;
+    if (!sameRun) return row5;
+    if (run.state === "failed" && run.event === "workflow_dispatch") {
+      const failure2 = afterFailure(failuresOf(row5), sent, now());
+      await db.query(
+        "UPDATE catalog_auto_publish_state SET failed_hash = ?, failure_count = ?, next_retry_at = ?, last_dispatched_hash = NULL WHERE id = 1 AND in_flight_until = ? AND last_dispatched_hash = ?",
+        [
+          failure2.failedHash,
+          failure2.failureCount,
+          failure2.nextRetryAt,
+          lease,
+          sent
+        ]
+      );
+      return {
+        ...row5,
+        last_dispatched_hash: null,
+        failed_hash: failure2.failedHash,
+        failure_count: failure2.failureCount,
+        next_retry_at: failure2.nextRetryAt
+      };
+    }
+    if (run.state === "published" && row5.failed_hash === sent) {
+      await db.query(
+        "UPDATE catalog_auto_publish_state SET failed_hash = NULL, failure_count = 0, next_retry_at = NULL WHERE id = 1 AND in_flight_until = ? AND failed_hash = ?",
+        [lease, sent]
+      );
+      return {
+        ...row5,
+        failed_hash: null,
+        failure_count: 0,
+        next_retry_at: null
+      };
+    }
+    return row5;
+  }
+  async function dispatch() {
+    try {
+      const outcome = await dispatchDeploy(
+        await sync.token(),
+        sync.repository,
+        fetchImpl,
+        { catalogOnly: true }
+      );
+      return outcome === "CAT_PUBLISH_REQUESTED";
+    } catch {
+      return false;
+    }
+  }
+  async function settleDispatch(sent, lease) {
+    const { catalogSha256: catalogSha2562, capturedAt, dispatchedAt, trigger } = sent;
+    await db.transaction(async (tx) => {
+      await tx.query(
+        "UPDATE catalog_auto_publish_state SET last_dispatched_hash = ?, last_dispatched_at = ?, failure_count = CASE WHEN failed_hash = ? THEN failure_count ELSE 0 END, failed_hash = CASE WHEN failed_hash = ? THEN failed_hash ELSE NULL END, next_retry_at = NULL, pending_since = CASE WHEN last_edit_at IS NULL OR last_edit_at < ? THEN NULL ELSE pending_since END, in_flight_until = NULL WHERE id = 1 AND in_flight_until = ?",
+        [
+          catalogSha2562,
+          dispatchedAt,
+          catalogSha2562,
+          catalogSha2562,
+          capturedAt,
+          lease
+        ]
+      );
+      await recordAudit(tx, {
+        userId: null,
+        action: "AUTO_CATALOG_PUBLISH",
+        entityType: "publish",
+        entityId: "deploy.yml",
+        before: null,
+        after: {
+          workflow: "deploy.yml",
+          ref: "main",
+          requestedAt: dispatchedAt.toISOString(),
+          snapshotCapturedAt: capturedAt.toISOString(),
+          catalogSha256: catalogSha2562,
+          trigger
+        },
+        ip: null
+      });
+    });
+    status2.forget();
+  }
+  async function publishHeld(held, trigger) {
+    const { lease } = held;
+    const run = await status2.latestRun();
+    if (run.state === "publishing") {
+      await release(lease);
+      return "SKIP_RUN_ACTIVE";
+    }
+    if (run.state === "unavailable") {
+      await releaseWaiting(held.row, lease);
+      return "SKIP_GITHUB_UNAVAILABLE";
+    }
+    const row5 = await reconcile2(held.row, lease, run);
+    const { outcome, capturedAt, catalogSha256: catalogSha2562 } = await sync.syncSnapshot();
+    if (catalogSha2562 === null) {
+      await releaseWaiting(row5, lease);
+      return "SKIP_SNAPSHOT_FAILED";
+    }
+    const failures = failuresOf(row5);
+    const hashChanged = catalogSha2562 !== row5.last_dispatched_hash;
+    const decision = decideAutoPublish({
+      hashChanged,
+      // C and I already held: the lease is only given with them, and GitHub has no run under way.
+      cooledDown: true,
+      idle: true,
+      retryPermitted: decideFailureRetry(failures, catalogSha2562, now()) === "FAILURE_GUARD_ALLOW"
+    });
+    if (decision === "AUTO_PUBLISH_SKIP") {
+      const over = !hashChanged || failuresExhausted(failures, catalogSha2562);
+      await (over ? releaseSettled(capturedAt, lease) : release(lease));
+      return hashChanged ? "SKIP_FAILURE_GUARD" : "SKIP_UNCHANGED";
+    }
+    const dispatchedAt = now();
+    const stored = outcome === "SNAPSHOT_PUSHED" || outcome === "SNAPSHOT_UNCHANGED";
+    if (!stored || !await dispatch()) {
+      const failure2 = afterFailure(failures, catalogSha2562, now());
+      await db.query(
+        "UPDATE catalog_auto_publish_state SET failed_hash = ?, failure_count = ?, next_retry_at = ?, in_flight_until = NULL WHERE id = 1 AND in_flight_until = ?",
+        [failure2.failedHash, failure2.failureCount, failure2.nextRetryAt, lease]
+      );
+      return "FAILED_DISPATCH";
+    }
+    await settleDispatch(
+      { catalogSha256: catalogSha2562, capturedAt, dispatchedAt, trigger },
+      lease
+    );
+    return "AUTO_PUBLISH_DISPATCH";
+  }
+  async function tryAutoPublish(trigger) {
+    try {
+      const held = await acquire();
+      return typeof held === "string" ? held : await publishHeld(held, trigger);
+    } catch {
+      return "SKIP_STATE_UNAVAILABLE";
+    }
+  }
+  async function batchReady() {
+    const [row5] = await db.query(
+      "SELECT pending_since, last_edit_at, next_retry_at FROM catalog_auto_publish_state WHERE id = 1"
+    );
+    const { pending_since: since, next_retry_at: retryAt } = row5;
+    if (since === null) return false;
+    const at = now();
+    if (retryAt !== null && at < retryAt) return false;
+    return decideEditorialBatch({
+      // Only an editorial write marks the row (isEditorialWrite, app.ts).
+      editorial: true,
+      pending: true,
+      windowElapsed: editorialWindowElapsed(since, row5.last_edit_at, at)
+    }) === "EDITORIAL_BATCH_READY";
+  }
+  async function tickEditorial() {
+    const ready = await batchReady().catch(() => false);
+    return ready ? tryAutoPublish("editorial") : null;
+  }
+  const note2 = (work) => work.then(
+    () => void 0,
+    () => void 0
+  );
+  return {
+    markEditorialPending() {
+      const at = now();
+      return note2(
+        db.query(
+          "UPDATE catalog_auto_publish_state SET pending_since = COALESCE(pending_since, ?), last_edit_at = ? WHERE id = 1",
+          [at, at]
+        )
+      );
+    },
+    seedSynchronizedHash: (catalogSha2562) => note2(
+      // Only while nothing was ever sent: a hash emptied by a run that failed must stay empty,
+      // or the next start of the API would take that catalog for published.
+      db.query(
+        "UPDATE catalog_auto_publish_state SET last_dispatched_hash = ? WHERE id = 1 AND last_dispatched_hash IS NULL AND last_dispatched_at IS NULL",
+        [catalogSha2562]
+      )
+    ),
+    tickEditorial,
+    tryAutoPublish,
+    recordManualDispatch: ({
+      snapshotCapturedAt,
+      catalogSha256: catalogSha2562,
+      dispatchedAt
+    }) => note2(
+      // in_flight_until stays: a publication under way keeps its lease (1214_AN §3).
+      db.query(
+        "UPDATE catalog_auto_publish_state SET last_dispatched_at = ?, last_dispatched_hash = COALESCE(?, last_dispatched_hash), pending_since = CASE WHEN last_edit_at IS NULL OR last_edit_at < ? THEN NULL ELSE pending_since END, failed_hash = NULL, failure_count = 0, next_retry_at = NULL WHERE id = 1",
+        [dispatchedAt, catalogSha2562, snapshotCapturedAt]
+      )
+    ),
+    start(report) {
+      let last = null;
+      const timer = setInterval(() => {
+        void tickEditorial().then((outcome) => {
+          if (outcome !== null && outcome !== last) report(outcome);
+          last = outcome;
+        });
+      }, AUTO_PUBLISH_POLL_MS);
+      timer.unref();
+      return () => clearInterval(timer);
+    }
+  };
+}
+
 // src/services/catalogAssembly.ts
 var PAGE_SIZE = 48;
 async function readLanguage(deps, lang) {
@@ -150786,9 +151123,12 @@ function createCatalogSync(deps) {
         deps.sha
       );
     } catch {
-      return "SNAPSHOT_PUSH_FAILED";
+      return { outcome: "SNAPSHOT_PUSH_FAILED", catalogSha256: null };
     }
-    if (next.catalogSha256 === published) return "SNAPSHOT_UNCHANGED";
+    const { catalogSha256: catalogSha2562 } = next;
+    if (catalogSha2562 === published) {
+      return { outcome: "SNAPSHOT_UNCHANGED", catalogSha256: catalogSha2562 };
+    }
     const outcome = await pushCatalogSnapshot(
       deps.token,
       deps.repository,
@@ -150796,20 +151136,20 @@ function createCatalogSync(deps) {
       fetchImpl
     );
     if (outcome === "SNAPSHOT_PUSHED" || outcome === "SNAPSHOT_UNCHANGED") {
-      published = next.catalogSha256;
+      published = catalogSha2562;
     }
-    return outcome;
+    return { outcome, catalogSha256: catalogSha2562 };
   }
   async function syncSnapshot() {
     const capturedAt = deps.now();
-    return { outcome: await pushFrom(capturedAt), capturedAt };
+    return { ...await pushFrom(capturedAt), capturedAt };
   }
   async function startup() {
     const dbConnected = await deps.catalog.db.ping().then(
       () => true,
       () => false
     );
-    const snapshot = dbConnected ? (await syncSnapshot()).outcome : "SNAPSHOT_PUSH_FAILED";
+    const { outcome: snapshot, catalogSha256: catalogSha2562 } = dbConnected ? await syncSnapshot() : { outcome: "SNAPSHOT_PUSH_FAILED", catalogSha256: null };
     const status2 = await emitApiReleaseStatus(
       deps.token,
       deps.repository,
@@ -150822,7 +151162,7 @@ function createCatalogSync(deps) {
       `API ${deps.version} serves ${deps.sha.slice(0, 12)}`,
       fetchImpl
     );
-    return { snapshot, status: status2 };
+    return { snapshot, status: status2, catalogSha256: catalogSha2562 };
   }
   return {
     token: deps.token,
@@ -151000,6 +151340,29 @@ function catalogSyncOf(config2, db, rate, fetchImpl) {
     fetchImpl
   });
 }
+function autoPublishOf(catalogSync, db, fetchImpl) {
+  if (catalogSync === null) return {};
+  const now = () => /* @__PURE__ */ new Date();
+  const publishStatus = createPublishStatus({
+    db,
+    port: catalogSync,
+    now,
+    fetchImpl
+  });
+  const autoPublish = createAutoPublish({
+    db,
+    sync: catalogSync,
+    status: publishStatus,
+    now,
+    fetchImpl
+  });
+  return { publishStatus, autoPublish };
+}
+async function seedPublished(autoPublish, outcome) {
+  if (outcome.snapshot === "SNAPSHOT_UNCHANGED" && outcome.catalogSha256 !== null) {
+    await autoPublish.seedSynchronizedHash(outcome.catalogSha256);
+  }
+}
 async function checkMercadoPagoAccount(payments, fetchImpl) {
   const token = payments.mercadoPago?.accessToken;
   if (token === void 0) return;
@@ -151021,23 +151384,31 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
   }
   const rate = () => currentRate(db, config2.banxicoToken);
   const catalogSync = catalogSyncOf(config2, db, rate, fetchImpl);
+  const publishing = autoPublishOf(catalogSync, db, fetchImpl);
+  const { autoPublish } = publishing;
   const app = await buildApp({
     config: config2,
     db,
     rate,
     logger: config2.isProduction,
-    catalogSync
+    catalogSync,
+    ...publishing
   });
   const address = await app.listen({ port: config2.port, host: config2.host });
   let timer;
-  if (catalogSync) {
-    void catalogSync.startup().then(
-      (outcome) => app.log.info({ catalogSync: outcome }, "FC 107 C1 \u2192 C2")
-    );
+  let stopSweep;
+  if (catalogSync && autoPublish) {
+    const report = (outcome) => app.log.info({ autoPublish: outcome }, "FC 130");
+    stopSweep = autoPublish.start(report);
+    void catalogSync.startup().then((outcome) => {
+      app.log.info({ catalogSync: outcome }, "FC 107 C1 \u2192 C2");
+      return seedPublished(autoPublish, outcome);
+    });
     timer = setInterval(() => {
-      void catalogSync.syncSnapshot().then(
-        ({ outcome }) => app.log.info({ catalogSync: { snapshot: outcome } }, "FC 107 C1")
-      );
+      void catalogSync.syncSnapshot().then(({ outcome }) => {
+        app.log.info({ catalogSync: { snapshot: outcome } }, "FC 107 C1");
+        return autoPublish.tryAutoPublish("periodic");
+      }).then(report);
     }, CATALOG_SYNC_INTERVAL_MS);
     timer.unref();
   }
@@ -151045,6 +151416,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
     address,
     stop: async () => {
       clearInterval(timer);
+      stopSweep?.();
       await app.close();
       await db.close();
     }
@@ -151052,7 +151424,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "4ebf23a16df28f6022345ec7812ee1e18bab2969" : void 0;
+var sha = true ? "5a8f1948eb093e0df38f15df0760fd776af1be6e" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
