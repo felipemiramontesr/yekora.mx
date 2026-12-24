@@ -29,7 +29,7 @@ function item(overrides: Partial<GridItem> & Pick<GridItem, 'slug'>): GridItem {
       priceUsdCents: null,
       regularPriceMxnCents: null,
     },
-    inStock: true,
+    availability: 'ok',
     image: null,
     ...overrides,
   };
@@ -63,7 +63,7 @@ const ITEMS = [
     discipline: 'trail-running',
     disciplineName: 'Trail running',
     priceMxnCents: 259900,
-    inStock: false,
+    availability: 'none',
   }),
 ];
 

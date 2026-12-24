@@ -565,6 +565,7 @@
       "back": "Volver al catálogo",
       "discipline": "Disciplina",
       "inStock": "Disponible",
+      "lowStock": "Quedan pocas unidades",
       "outOfStock": "Agotado",
       "addToCart": "Agregar a la mochila",
       "saveWish": "Guardar en lista de deseos",

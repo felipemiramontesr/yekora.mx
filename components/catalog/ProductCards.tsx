@@ -1,47 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
-import { fill, ratingIn } from '@/lib/catalog/format';
-import type { GridItem } from '@/lib/catalog/gridItem';
-import { fetchShownPrices, type ShownPrice } from '@/lib/catalog/livePrice';
+import { availabilityText, fill, ratingIn } from '@/lib/catalog/format';
+import { withLive, type GridItem } from '@/lib/catalog/gridItem';
 import { OfferPrice } from './OfferPrice';
 import { WishlistButton } from './WishlistButton';
 import { ProductVisual } from './ProductVisual';
+import { useLiveView } from './useLiveView';
 
 /**
- * The items of the build with the prices in force (FC 085 T2.10): the list asks the public
- * catalog once it loads and shows those prices, offers included, so a card never keeps an offer
- * that ended after the build. Without an answer the build's prices stay.
+ * The cards of the build with what is true now (FC 085 T2.10, FC 128): once it loads, the list
+ * shows the price in force, the availability and the stars the API gives, so a card never keeps
+ * an offer that ended or a product that sold out after the build. Without an answer the cards
+ * of the build stay.
  *
  * @param built - The cards of the build.
- * @param locale - Language of the page.
  */
-export function useLiveItems(
-  built: readonly GridItem[],
-  locale: Locale
-): readonly GridItem[] {
-  const [live, setLive] = useState<Map<string, ShownPrice> | null>(null);
-  useEffect(() => {
-    let current = true;
-    void fetchShownPrices(locale).then((prices) => {
-      if (current) setLive(prices);
-    });
-    return () => {
-      current = false;
-    };
-  }, [locale]);
+export function useLiveItems(built: readonly GridItem[]): readonly GridItem[] {
+  const live = useLiveView();
   return useMemo(
-    () =>
-      live === null
-        ? built
-        : built.map((item) => {
-            const shown = live.get(item.slug);
-            return shown === undefined
-              ? item
-              : { ...item, shown, priceMxnCents: shown.priceMxnCents };
-          }),
+    () => (live === null ? built : built.map((item) => withLive(item, live))),
     [built, live]
   );
 }
@@ -138,9 +118,7 @@ export function ProductCard({
             />
           </div>
           <p className="text-sm">
-            {item.inStock
-              ? messages.product.inStock
-              : messages.product.outOfStock}
+            {availabilityText(messages.product, item.availability)}
           </p>
         </div>
       </Link>
@@ -174,8 +152,8 @@ interface ProductCardsProps {
 
 /**
  * A fixed list of product cards, without filters (FC 091 F2: a discipline page and the featured
- * sections of the home page). The static HTML carries every card; once the page loads, prices and
- * offers are confirmed against the API ({@link useLiveItems}).
+ * sections of the home page). The static HTML carries every card; once the page loads, they
+ * are confirmed against the API ({@link useLiveItems}).
  */
 export function ProductCards({
   locale,
@@ -184,7 +162,7 @@ export function ProductCards({
   heading,
   leadPhoto = false,
 }: Readonly<ProductCardsProps>) {
-  const items = useLiveItems(built, locale);
+  const items = useLiveItems(built);
   return (
     <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item, index) => (

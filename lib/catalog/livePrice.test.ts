@@ -1,12 +1,13 @@
 /**
- * FC 085 T2.10 evidence of the price confirmed on load: the price of an item and of an offer in
- * force, the catalog read page by page, and the build's price kept when the API cannot answer.
+ * FC 085 T2.10 and FC 128 evidence of what the page confirms on load: the price of an item and of
+ * an offer in force, the live catalog read once, and nothing when the API cannot answer.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  builtAvailability,
+  fetchLiveCatalog,
+  fetchLiveCatalogItem,
   fetchLiveProduct,
-  fetchShownPrice,
-  fetchShownPrices,
   shownPriceOf,
 } from './livePrice';
 
@@ -41,65 +42,74 @@ describe('the price an item shows (FC 085 T2.10)', () => {
   });
 });
 
-describe('the prices of the catalog, confirmed against the API', () => {
-  it('reads every page of the public catalog until the total', async () => {
-    const fetchImpl = answering(
-      { items: [item('a', 100), item('b', 200, 300)], total: 3 },
-      { items: [item('c', 300)], total: 3 }
+describe('the availability of a product of the build (FC 128)', () => {
+  it('is its word, or what an older snapshot said of its stock', () => {
+    expect(builtAvailability({ inStock: true, availability: 'low' })).toBe(
+      'low'
     );
-    const prices = await fetchShownPrices('es-MX', fetchImpl);
-    expect([...(prices as Map<string, unknown>).keys()]).toEqual([
-      'a',
-      'b',
-      'c',
-    ]);
-    expect(prices?.get('b')?.regularPriceMxnCents).toBe(300);
-    expect(String(fetchImpl.mock.calls[1][0])).toMatch(
-      /\/v1\/catalog\?lang=es-MX&page=2&pageSize=48$/
-    );
+    expect(builtAvailability({ inStock: true })).toBe('ok');
+    expect(builtAvailability({ inStock: false })).toBe('none');
+  });
+});
+
+describe('the live catalog (FC 128)', () => {
+  const live = (slug: string, more: object = {}) => ({
+    ...item(slug, 149000, 185000),
+    promoEndsAt: '2100-01-01T00:00:00.000Z',
+    availability: 'low',
+    ...more,
   });
 
-  it('stops on an empty page, even if the total says otherwise', async () => {
-    const fetchImpl = answering({ items: [], total: 5 });
-    expect((await fetchShownPrices('en', fetchImpl))?.size).toBe(0);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives nothing back when a page fails, so the build keeps its prices', async () => {
-    expect(
-      await fetchShownPrices(
-        'es-MX',
-        answering(new Response('', { status: 503 }))
-      )
-    ).toBeNull();
-    expect(
-      await fetchShownPrices('es-MX', answering({ items: 'x' }))
-    ).toBeNull();
-    const offline = vi.fn<typeof fetch>(async () => {
-      throw new TypeError('Failed to fetch');
+  it('gives price, availability and stars by slug, from one request', async () => {
+    const fetchImpl = answering({
+      items: [
+        live('a', { reviewSummary: { averageRating: 4.3, reviewCount: 3 } }),
+        live('b'),
+      ],
+      complete: true,
     });
-    expect(await fetchShownPrices('es-MX', offline)).toBeNull();
-  });
-
-  it('reads the price of one product, or nothing', async () => {
-    expect(
-      await fetchShownPrice(
-        'mochila',
-        'en',
-        answering(item('mochila', 149000, 185000))
-      )
-    ).toEqual({
+    const view = await fetchLiveCatalog(fetchImpl);
+    const shown = {
       priceMxnCents: 149000,
       priceUsdCents: null,
       regularPriceMxnCents: 185000,
+    };
+    expect(view?.complete).toBe(true);
+    expect([...(view?.entries ?? [])]).toEqual([
+      ['a', { shown, availability: 'low', rating: { average: 4.3, count: 3 } }],
+      ['b', { shown, availability: 'low' }],
+    ]);
+    expect(String(fetchImpl.mock.calls[0][0])).toMatch(/\/v1\/catalog\/live$/);
+  });
+
+  it('shares a request under way, and asks again once it ended (T2.4)', async () => {
+    const body = { items: [], complete: true };
+    const fetchImpl = answering(body, body, body);
+    const [first, second] = await Promise.all([
+      fetchLiveCatalogItem('a', fetchImpl),
+      fetchLiveCatalogItem('a', fetchImpl),
+      fetchLiveCatalogItem('b', fetchImpl),
+    ]);
+    expect(first).toBe(second);
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringMatching(/live\?slug=a$/),
+      expect.stringMatching(/live\?slug=b$/),
+    ]);
+    await fetchLiveCatalogItem('a', fetchImpl);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives nothing back when the API cannot answer within the contract (T1.3)', async () => {
+    const offline = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch');
     });
-    expect(
-      await fetchShownPrice(
-        'mochila',
-        'en',
-        answering(new Response('', { status: 404 }))
-      )
-    ).toBeNull();
+    for (const fetchImpl of [
+      answering(new Response('', { status: 503 })),
+      answering({ items: [live('a', { availability: 'plenty' })] }),
+      offline,
+    ]) {
+      expect(await fetchLiveCatalog(fetchImpl)).toBeNull();
+    }
   });
 });
 

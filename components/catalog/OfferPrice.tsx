@@ -1,9 +1,6 @@
-'use client';
-
-import { useEffect, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { fill, formatMoney } from '@/lib/catalog/format';
-import { fetchShownPrice, type ShownPrice } from '@/lib/catalog/livePrice';
+import type { ShownPrice } from '@/lib/catalog/livePrice';
 
 /**
  * A price as the store shows it (FC 085 T2.8): while an offer is in force, the «Oferta» badge and
@@ -59,37 +56,4 @@ export function OfferPrice({
       )}
     </div>
   );
-}
-
-/**
- * The price of a product page: the one of the build at first, then the one in force once the
- * API confirms it (T2.10). An answer that does not come keeps the price of the build.
- *
- * @param slug - The product.
- * @param initial - The price of the build.
- * @param locale - Language of the page.
- * @param messages - `catalog` texts.
- */
-export function LiveProductPrice({
-  slug,
-  initial,
-  locale,
-  messages,
-}: Readonly<{
-  slug: string;
-  initial: ShownPrice;
-  locale: Locale;
-  messages: Messages['catalog'];
-}>) {
-  const [shown, setShown] = useState(initial);
-  useEffect(() => {
-    let current = true;
-    void fetchShownPrice(slug, locale).then((live) => {
-      if (current && live !== null) setShown(live);
-    });
-    return () => {
-      current = false;
-    };
-  }, [slug, locale]);
-  return <OfferPrice shown={shown} locale={locale} messages={messages} large />;
 }

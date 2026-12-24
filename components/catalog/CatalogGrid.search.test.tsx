@@ -39,7 +39,7 @@ function item(
       priceUsdCents: null,
       regularPriceMxnCents: null,
     },
-    inStock: true,
+    availability: 'ok',
     image: null,
   };
 }

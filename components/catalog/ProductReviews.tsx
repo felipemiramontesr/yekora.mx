@@ -2,7 +2,7 @@
 
 import { ChevronDown, List, MessageSquare, RotateCw, Star } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import type { Product } from '@/lib/api/catalogClient';
 import { listProductReviews } from '@/lib/api/reviewsClient';
@@ -10,6 +10,7 @@ import { fill, ratingIn } from '@/lib/catalog/format';
 import { reviewPolicyPath } from '@/lib/routes';
 import { dateTimeFormat } from '@/lib/i18n/intlCache';
 import { Button } from '../ui/Button';
+import { useLiveView } from './useLiveView';
 
 /** One published review, as the snapshot and the API give it. */
 type Review = NonNullable<Product['reviewSummary']>['recentReviews'][number];
@@ -65,7 +66,8 @@ function Stars({ rating, label }: Readonly<{ rating: number; label: string }>) {
 /**
  * The reviews of a product (FC 094 F2). The summary and the latest reviews are the ones of the
  * snapshot, drawn into the static page, so what the structured data states (T1.3 V) is exactly
- * what is on it and nothing moves once the page loads. The star filter and «Ver más» ask the API
+ * what is on it. Once the page loads, a summary that is no longer that one is replaced by the one
+ * of now, the same the cards show, and the list by its first page (FC 128). The star filter and «Ver más» ask the API
  * and replace or extend the list; the visitor never sees an author but the first name and initial.
  */
 export function ProductReviews({
@@ -83,26 +85,46 @@ export function ProductReviews({
     phase: 'idle',
   });
 
+  // Once the visitor asks for something, the list already comes from the API: it is theirs.
+  const hasAsked = useRef(false);
+
   /** Asks the API for one page and puts it on screen. */
-  const load = async (rating: number | null, cursor: string | null) => {
-    setState((current) => ({ ...current, rating, phase: 'loading' }));
-    const answer = await listProductReviews(slug, {
-      ...(rating === null ? {} : { rating }),
-      ...(cursor === null ? {} : { cursor }),
-    });
-    if (!answer.ok) {
-      setState((current) => ({ ...current, phase: 'failed' }));
-      return;
-    }
-    const { items, nextCursor, hasMore } = answer.data;
-    setState((current) => ({
-      rating,
-      items: cursor === null ? items : [...current.items, ...items],
-      cursor: nextCursor,
-      hasMore,
-      phase: 'idle',
-    }));
+  const load = useCallback(
+    async (rating: number | null, cursor: string | null) => {
+      hasAsked.current = true;
+      setState((current) => ({ ...current, rating, phase: 'loading' }));
+      const answer = await listProductReviews(slug, {
+        ...(rating === null ? {} : { rating }),
+        ...(cursor === null ? {} : { cursor }),
+      });
+      if (!answer.ok) {
+        setState((current) => ({ ...current, phase: 'failed' }));
+        return;
+      }
+      const { items, nextCursor, hasMore } = answer.data;
+      setState((current) => ({
+        rating,
+        items: cursor === null ? items : [...current.items, ...items],
+        cursor: nextCursor,
+        hasMore,
+        phase: 'idle',
+      }));
+    },
+    [slug]
+  );
+
+  const built = summary && {
+    average: summary.averageRating,
+    count: summary.reviewCount,
   };
+  const now = useLiveView(slug)?.entries.get(slug);
+  const shown = now === undefined ? built : now.rating;
+  const hasChanged =
+    shown !== undefined &&
+    (shown.average !== built?.average || shown.count !== built.count);
+  useEffect(() => {
+    if (hasChanged && !hasAsked.current) void load(null, null);
+  }, [hasChanged, load]);
 
   const countText = (count: number) =>
     count === 1 ? texts.countOne : fill(texts.countMany, { count });
@@ -118,7 +140,7 @@ export function ProductReviews({
       <h2 id="product-reviews" className="text-2xl font-semibold">
         {texts.title}
       </h2>
-      {summary === undefined ? (
+      {shown === undefined ? (
         <p className="mt-3 flex items-center gap-2">
           <MessageSquare aria-hidden="true" focusable="false" size={18} />
           {texts.empty}
@@ -127,15 +149,15 @@ export function ProductReviews({
         <>
           <p className="mt-3 flex flex-wrap items-center gap-3">
             <Stars
-              rating={summary.averageRating}
-              label={starsLabel(Math.round(summary.averageRating))}
+              rating={shown.average}
+              label={starsLabel(Math.round(shown.average))}
             />
             <strong>
               {fill(texts.average, {
-                rating: ratingIn(summary.averageRating, locale),
+                rating: ratingIn(shown.average, locale),
               })}
             </strong>
-            <span>{countText(summary.reviewCount)}</span>
+            <span>{countText(shown.count)}</span>
           </p>
           <fieldset className="mt-4 flex flex-wrap gap-2">
             <legend className="sr-only">{texts.filterLabel}</legend>

@@ -1,15 +1,19 @@
 /**
- * The price the store shows, confirmed against the API when the page loads (FC 085 T2.10, LFPC:
- * the price shown binds). The site is static: its prices are the ones of the build. An offer
- * that starts or ends between two builds would leave a stale price on the page, so the page asks
- * the public catalog for the price in force and shows that one. If the API cannot answer, the
- * page keeps the price of its build: the cart and the checkout quote on the server anyway.
+ * What the store shows of a product, confirmed against the API when the page loads: the price
+ * (FC 085 T2.10, LFPC: the price shown binds), the availability and the stars (FC 128). The site is
+ * static: it shows the ones of its build, and what changed since would stay stale until the next
+ * one, so the page asks for the ones of now. If the API cannot answer, the page keeps its build:
+ * the cart and the checkout quote on the server anyway.
  *
  * @module
  */
 import { z } from 'zod';
 import type { Locale } from '@/app/i18n';
 import { API_URL } from '@/lib/api/http';
+import {
+  liveCatalogSchema,
+  type Availability,
+} from '@/lib/catalog/liveCatalog';
 
 /** What a price shows: what the buyer pays now, its USD reference and the regular price it lowers. */
 export interface ShownPrice {
@@ -26,19 +30,8 @@ const priceFields = {
   regularPriceMxnCents: z.number().int().positive().nullable().optional(),
 };
 
-const itemSchema = z.object({ slug: z.string(), ...priceFields });
-const pageSchema = z.object({
-  items: z.array(itemSchema),
-  total: z.number().int().nonnegative(),
-});
-
 /** How long the page waits for the API before it keeps the price of its build. */
 const TIMEOUT_MS = 8000;
-/** The largest page of the public catalog. */
-const PAGE_SIZE = 48;
-/** At most this many pages are read: the catalog of the store fits many times over. */
-const MAX_PAGES = 20;
-
 /**
  * The price a product shows, from any catalog item.
  *
@@ -57,6 +50,19 @@ export function shownPriceOf(product: {
     regularPriceMxnCents:
       regular !== null && regular > product.priceMxnCents ? regular : null,
   };
+}
+
+/**
+ * The availability of a product of the build; a snapshot made before FC 128 only says whether
+ * there was any.
+ *
+ * @param product - A product of the snapshot.
+ */
+export function builtAvailability(product: {
+  inStock: boolean;
+  availability?: Availability;
+}): Availability {
+  return product.availability ?? (product.inStock ? 'ok' : 'none');
 }
 
 /** One answer of the public catalog, or null when it did not come within the contract. */
@@ -78,50 +84,86 @@ async function read<T>(
   }
 }
 
-/**
- * The prices in force of the whole catalog, by slug, read page by page (the grid, T2.10).
- *
- * @param locale - Language of the catalog.
- * @param fetchImpl - `fetch`, injectable for tests.
- * @returns The prices, or null when the API could not give all of them.
- */
-export async function fetchShownPrices(
-  locale: Locale,
-  fetchImpl: typeof fetch = fetch
-): Promise<Map<string, ShownPrice> | null> {
-  const prices = new Map<string, ShownPrice>();
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const answer = await read(
-      `/v1/catalog?lang=${locale}&page=${page}&pageSize=${PAGE_SIZE}`,
-      pageSchema,
-      fetchImpl
-    );
-    if (answer === null) return null;
-    for (const item of answer.items) prices.set(item.slug, shownPriceOf(item));
-    if (prices.size >= answer.total || answer.items.length === 0) break;
-  }
-  return prices;
+/** A product as it is right now: what its card and its page replace of the build (FC 128). */
+interface LiveEntry {
+  shown: ShownPrice;
+  availability: Availability;
+  /** Its published reviews; absent while it has none (T1.4). */
+  rating?: { average: number; count: number };
+}
+
+/** What the API says is on sale now, by slug. */
+export interface LiveView {
+  entries: ReadonlyMap<string, LiveEntry>;
+  /** Whether it is the whole catalog: only then a product it lacks is retired (T1.5). */
+  complete: boolean;
+}
+
+/** The reads under way, by path: everyone who asks for the same waits for one request. */
+const inFlight = new Map<string, Promise<LiveView | null>>();
+
+/** One read of the live catalog, shared by whoever asks for it while it runs. */
+function readLive(
+  path: string,
+  fetchImpl: typeof fetch
+): Promise<LiveView | null> {
+  const shared = inFlight.get(path);
+  if (shared !== undefined) return shared;
+  const mine = read(path, liveCatalogSchema, fetchImpl)
+    .then((answer) =>
+      answer === null
+        ? null
+        : {
+            complete: answer.complete,
+            entries: new Map(
+              answer.items.map((item): [string, LiveEntry] => [
+                item.slug,
+                {
+                  shown: shownPriceOf(item),
+                  availability: item.availability,
+                  ...(item.reviewSummary === undefined
+                    ? {}
+                    : {
+                        rating: {
+                          average: item.reviewSummary.averageRating,
+                          count: item.reviewSummary.reviewCount,
+                        },
+                      }),
+                },
+              ])
+            ),
+          }
+    )
+    .finally(() => inFlight.delete(path));
+  inFlight.set(path, mine);
+  return mine;
 }
 
 /**
- * The price in force of one product (its page, T2.10).
+ * The whole catalog as it is right now, in one request however many lists the page has (FC 128).
+ *
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns Every product on sale, or null when the API could not answer (T1.3).
+ */
+export function fetchLiveCatalog(
+  fetchImpl: typeof fetch = fetch
+): Promise<LiveView | null> {
+  return readLive('/v1/catalog/live', fetchImpl);
+}
+
+/**
+ * One product as it is right now (its page): the price box and the reviews share the request.
  *
  * @param slug - The product.
- * @param locale - Language of the page.
  * @param fetchImpl - `fetch`, injectable for tests.
- * @returns Its price, or null when the API could not give it.
+ * @returns A view with that product, without it when it is not on sale, or null when the API
+ *   could not answer (T1.3).
  */
-export async function fetchShownPrice(
+export function fetchLiveCatalogItem(
   slug: string,
-  locale: Locale,
   fetchImpl: typeof fetch = fetch
-): Promise<ShownPrice | null> {
-  const answer = await read(
-    `/v1/catalog/${slug}?lang=${locale}`,
-    z.object(priceFields),
-    fetchImpl
-  );
-  return answer === null ? null : shownPriceOf(answer);
+): Promise<LiveView | null> {
+  return readLive(`/v1/catalog/live?slug=${slug}`, fetchImpl);
 }
 
 /** What a saved product shows today: its SKU for the bag, its name, its price in force and its stock. */

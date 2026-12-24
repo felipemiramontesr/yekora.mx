@@ -7,7 +7,13 @@
  */
 import type { Locale } from '@/app/i18n';
 import type { Product } from '@/lib/api/catalogClient';
-import { shownPriceOf, type ShownPrice } from '@/lib/catalog/livePrice';
+import type { Availability } from '@/lib/catalog/liveCatalog';
+import {
+  builtAvailability,
+  shownPriceOf,
+  type LiveView,
+  type ShownPrice,
+} from '@/lib/catalog/livePrice';
 import { productPath } from '@/lib/routes';
 
 /** One property of a product, as the page shows it. */
@@ -41,14 +47,14 @@ export interface GridItem {
   priceMxnCents: number;
   /** The price it shows (FC 085: with the offer in force), confirmed against the API on load. */
   shown: ShownPrice;
-  /** Whether it can be bought now. */
-  inStock: boolean;
+  /** Whether it can be bought now, in one word (FC 128). */
+  availability: Availability;
   /** First photo, or null for the pictogram. */
   image: { path: string; alt: string } | null;
   /**
-   * The published reviews of the build (FC 125 T1.1): the average and how many. Absent while it
-   * has none, so a card never shows «0 stars». It comes from the snapshot alone and the live
-   * prices never touch it, so the card says what the product page and its JSON-LD say.
+   * Its published reviews (FC 125 T1.1): the average and how many. Absent while it has none, so a
+   * card never shows «0 stars». Those of the build at first, then the ones of now (FC 128), which
+   * the product page shows too.
    */
   rating?: { average: number; count: number };
 }
@@ -102,7 +108,7 @@ export function gridItem(product: Product, locale: Locale): GridItem {
     properties: product.properties,
     priceMxnCents: product.priceMxnCents,
     shown: shownPriceOf(product),
-    inStock: product.inStock,
+    availability: builtAvailability(product),
     image: cardImageOf(product.images[0]),
     ...(product.reviewSummary === undefined
       ? {}
@@ -112,5 +118,26 @@ export function gridItem(product: Product, locale: Locale): GridItem {
             count: product.reviewSummary.reviewCount,
           },
         }),
+  };
+}
+
+/**
+ * A card with what the API says of its product now (FC 128): price, offer, availability and stars.
+ *
+ * @param item - The card of the build.
+ * @param live - What is on sale now.
+ * @returns The card to show. One the whole catalog lacks was retired and shows as sold out; one
+ *   that a catalog cut short lacks stays as it was (T1.5).
+ */
+export function withLive(item: GridItem, live: LiveView): GridItem {
+  const now = live.entries.get(item.slug);
+  if (now === undefined)
+    return live.complete ? { ...item, availability: 'none' } : item;
+  return {
+    ...item,
+    shown: now.shown,
+    priceMxnCents: now.shown.priceMxnCents,
+    availability: now.availability,
+    rating: now.rating,
   };
 }

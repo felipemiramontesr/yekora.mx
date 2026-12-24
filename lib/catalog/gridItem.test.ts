@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '@/lib/api/catalogClient';
-import { disciplinesOf, gridItem } from './gridItem';
+import { disciplinesOf, gridItem, withLive } from './gridItem';
 
 const MAIN = { discipline: 'montana', disciplineName: 'Montaña' };
 
@@ -79,5 +79,48 @@ describe('the stars of a card (FC 125 T1.1, T2.1)', () => {
 
   it('has no rating at all without published reviews', () => {
     expect('rating' in card()).toBe(false);
+  });
+});
+
+describe('a card with what is true now (FC 128)', () => {
+  const built = gridItem(
+    {
+      ...MAIN,
+      slug: 'cuerda',
+      name: 'Cuerda',
+      priceMxnCents: 100,
+      inStock: true,
+      images: [],
+      reviewSummary: { averageRating: 4, reviewCount: 2, recentReviews: [] },
+    } as unknown as Product,
+    'es-MX'
+  );
+  const shown = {
+    priceMxnCents: 80,
+    priceUsdCents: null,
+    regularPriceMxnCents: 100,
+  };
+
+  it('takes price, availability and stars, also the lack of them', () => {
+    const now = withLive(built, {
+      complete: true,
+      entries: new Map([['cuerda', { shown, availability: 'low' as const }]]),
+    });
+    expect(now).toMatchObject({
+      name: 'Cuerda',
+      shown,
+      priceMxnCents: 80,
+      availability: 'low',
+    });
+    expect(now.rating).toBeUndefined();
+  });
+
+  it('is sold out when the whole catalog lacks it, and as it was when one cut short does (T1.5)', () => {
+    const entries = new Map();
+    expect(withLive(built, { complete: true, entries })).toEqual({
+      ...built,
+      availability: 'none',
+    });
+    expect(withLive(built, { complete: false, entries })).toBe(built);
   });
 });

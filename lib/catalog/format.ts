@@ -9,6 +9,7 @@
  */
 import type { Locale } from '@/app/i18n';
 import type { ExchangeRate } from '@/lib/api/catalogClient';
+import type { Availability } from '@/lib/catalog/liveCatalog';
 import { dateTimeFormat, numberFormat } from '@/lib/i18n/intlCache';
 
 /**
@@ -89,4 +90,18 @@ export function priceNote(
  */
 export function ratingIn(value: number, locale: Locale): string {
   return numberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+}
+
+/**
+ * The availability of a product in the words of the page: never how many are left (FC 128 T2.1).
+ *
+ * @param texts - `catalog.product` texts of the page's language.
+ * @param availability - Its availability.
+ */
+export function availabilityText(
+  texts: { inStock: string; lowStock: string; outOfStock: string },
+  availability: Availability
+): string {
+  if (availability === 'none') return texts.outOfStock;
+  return availability === 'low' ? texts.lowStock : texts.inStock;
 }

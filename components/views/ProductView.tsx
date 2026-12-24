@@ -3,15 +3,13 @@ import { ArrowLeft } from 'lucide-react';
 import { getMessages, type Locale } from '@/app/i18n';
 import type { ExchangeRate, Product } from '@/lib/api/catalogClient';
 import { priceNote } from '@/lib/catalog/format';
-import { shownPriceOf } from '@/lib/catalog/livePrice';
+import { builtAvailability, shownPriceOf } from '@/lib/catalog/livePrice';
 import { disciplinePath, productPath, routeFor } from '@/lib/routes';
 import { breadcrumbLd, productLd } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
-import { AddToCartButton } from '../cart/AddToCartButton';
-import { LiveProductPrice } from '../catalog/OfferPrice';
+import { LiveProductBuyBox } from '../catalog/LiveProductBuyBox';
 import { ProductReviews } from '../catalog/ProductReviews';
 import { ProductGallery } from '../catalog/ProductGallery';
-import { StockAlertButton } from '../catalog/StockAlertButton';
 import { WishlistButton } from '../catalog/WishlistButton';
 import { PageTrail } from '../PageTrail';
 import { JsonLd } from '../seo/JsonLd';
@@ -102,53 +100,22 @@ export function ProductView({
               </div>
             ))}
           </dl>
-          {/* LFPC 7 Bis: the stored price is the net price, VAT included (Ω, 073_AN). FC 085
-              T2.10: the price of the build, confirmed against the API once the page loads. */}
-          <div className="mt-8">
-            <LiveProductPrice
-              slug={product.slug}
-              initial={shownPriceOf(product)}
-              locale={locale}
-              messages={catalog}
-            />
-          </div>
-          <p className="mt-2 text-sm text-petroleo/80">
-            {priceNote(catalog.price, exchangeRate, locale)}
-          </p>
-          {/* data-availability and data-return-policy let T1.1 J compare the JSON-LD with this
-              page (scripts/verifySeoOut.ts). */}
-          <p
-            className="mt-6 font-semibold"
-            data-availability={product.inStock ? 'InStock' : 'OutOfStock'}
-          >
-            {product.inStock
-              ? catalog.product.inStock
-              : catalog.product.outOfStock}
-          </p>
-          <p
-            className="mt-2 text-sm text-petroleo/80"
-            data-return-policy={
-              product.allowsReturn ? 'returnable' : 'final-sale'
-            }
-          >
-            {product.allowsReturn
-              ? catalog.product.returnable
-              : catalog.product.finalSale}
-          </p>
-          <AddToCartButton
-            sku={product.sku}
-            inStock={product.inStock}
-            label={catalog.product.addToCart}
-            outOfStockLabel={catalog.product.outOfStock}
+          {/* FC 128: drawn here with the values of the build, then with the ones of now. */}
+          <LiveProductBuyBox
+            product={{
+              slug: product.slug,
+              sku: product.sku,
+              allowsReturn: product.allowsReturn,
+            }}
+            built={{
+              shown: shownPriceOf(product),
+              availability: builtAvailability(product),
+            }}
+            productPath={productPath(product.slug, locale)}
+            note={priceNote(catalog.price, exchangeRate, locale)}
+            locale={locale}
+            messages={catalog}
           />
-          {!product.inStock && (
-            <StockAlertButton
-              slug={product.slug}
-              productPath={productPath(product.slug, locale)}
-              locale={locale}
-              texts={catalog.product}
-            />
-          )}
           <p className="mt-6 whitespace-pre-line leading-relaxed">
             {product.description}
           </p>

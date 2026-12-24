@@ -226,7 +226,7 @@ export function CatalogGrid({
   messages,
   disciplineNames,
 }: Readonly<CatalogGridProps>) {
-  const items = useLiveItems(built, locale);
+  const items = useLiveItems(built);
   const [discipline, setDiscipline] = useState('');
   const [query, setQuery] = useState('');
   // The value chosen in each property filter, by group code; empty or absent is «any».

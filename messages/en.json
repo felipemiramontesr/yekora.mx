@@ -565,6 +565,7 @@
       "back": "Back to the catalog",
       "discipline": "Discipline",
       "inStock": "In stock",
+      "lowStock": "Only a few left",
       "outOfStock": "Out of stock",
       "addToCart": "Add to pack",
       "saveWish": "Save to wishlist",

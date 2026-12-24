@@ -14,13 +14,16 @@ import {
   within,
 } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import type { Product } from '@/lib/api/catalogClient';
 import * as client from '@/lib/api/reviewsClient';
+import { fetchLiveCatalogItem, type LiveView } from '@/lib/catalog/livePrice';
+import { fill } from '@/lib/catalog/format';
 import { ProductReviews } from './ProductReviews';
 
 vi.mock('@/lib/api/reviewsClient');
+vi.mock('@/lib/catalog/livePrice', () => ({ fetchLiveCatalogItem: vi.fn() }));
 
 const api = vi.mocked(client);
 const t = getMessages('es-MX').catalog.reviews;
@@ -54,6 +57,31 @@ const page = (
       distribution: { 1: 0, 2: 0, 3: 0, 4: 2, 5: 2 },
     },
   },
+});
+
+const live = vi.mocked(fetchLiveCatalogItem);
+/** What the API says of the product now: its stars, or that it has none. */
+const liveView = (rating?: { average: number; count: number }): LiveView => ({
+  complete: true,
+  entries: new Map([
+    [
+      'tienda',
+      {
+        shown: {
+          priceMxnCents: 100,
+          priceUsdCents: null,
+          regularPriceMxnCents: null,
+        },
+        availability: 'ok',
+        ...(rating === undefined ? {} : { rating }),
+      },
+    ],
+  ]),
+});
+
+// Unless a test says otherwise the API does not answer, so the page keeps its build.
+beforeEach(() => {
+  live.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -203,5 +231,58 @@ describe('the star filter and «Ver más»', () => {
     expect(await screen.findByText(t.loading)).toBeTruthy();
     gate.resolve(page([review(6, 3)]));
     await waitFor(() => expect(screen.queryByText(t.loading)).toBeNull());
+  });
+});
+
+describe('the reviews of now (FC 128)', () => {
+  it('replaces the summary and the list when they are no longer the ones of the build', async () => {
+    live.mockResolvedValue(liveView({ average: 4.3, count: 6 }));
+    api.listProductReviews.mockResolvedValue(page([review(9, 4, 'Reciente')]));
+    show(SUMMARY);
+    expect(await screen.findByText('4.3 de 5')).toBeTruthy();
+    expect(screen.getByText('6 reseñas')).toBeTruthy();
+    expect(await screen.findByText('Reciente')).toBeTruthy();
+    expect(screen.queryByText('Opinión 3')).toBeNull();
+    expect(api.listProductReviews).toHaveBeenCalledExactlyOnceWith(
+      'tienda',
+      {}
+    );
+  });
+
+  it('shows the first review of a product the build had none for', async () => {
+    live.mockResolvedValue(liveView({ average: 5, count: 1 }));
+    api.listProductReviews.mockResolvedValue(page([review(9, 5, 'Primera')]));
+    show(undefined);
+    expect(await screen.findByText('Primera')).toBeTruthy();
+    expect(screen.queryByText(t.empty)).toBeNull();
+  });
+
+  it('asks for nothing when the summary is still the same', async () => {
+    live.mockResolvedValue(liveView({ average: 4.5, count: 4 }));
+    show(SUMMARY);
+    await live.mock.results[0].value;
+    expect(screen.getByText('Opinión 3')).toBeTruthy();
+    expect(api.listProductReviews).not.toHaveBeenCalled();
+  });
+
+  it('says there are none when the last one was hidden', async () => {
+    live.mockResolvedValue(liveView());
+    show(SUMMARY);
+    expect(await screen.findByText(t.empty)).toBeTruthy();
+    expect(screen.queryByText('Opinión 3')).toBeNull();
+  });
+
+  it('never replaces the list the visitor already asked for', async () => {
+    const pending = Promise.withResolvers<LiveView | null>();
+    live.mockReturnValue(pending.promise);
+    api.listProductReviews.mockResolvedValue(page([review(5, 5, 'Elegida')]));
+    show(SUMMARY);
+    fireEvent.click(
+      screen.getByRole('button', { name: fill(t.filterMany, { n: 5 }) })
+    );
+    expect(await screen.findByText('Elegida')).toBeTruthy();
+    pending.resolve(liveView({ average: 4.3, count: 6 }));
+    expect(await screen.findByText('6 reseñas')).toBeTruthy();
+    expect(api.listProductReviews).toHaveBeenCalledOnce();
   });
 });

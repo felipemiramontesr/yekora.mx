@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
 import { mockAccountApi } from './support/accountApi';
+import { mockLiveCatalog } from './support/liveCatalog';
 
 /**
  * FC 085 F2 · Offers and coupons in a real browser. The store is static, so a product page and
@@ -10,29 +11,11 @@ import { mockAccountApi } from './support/accountApi';
  */
 
 const SLUG = 'e2e-arnes-alpino';
-const OFFER = {
-  slug: SLUG,
-  priceMxnCents: 399000,
-  priceUsdCents: null,
-  regularPriceMxnCents: 485000,
-};
-const CORS = { 'access-control-allow-origin': 'http://localhost:3100' };
-
-/** The public catalog of the API, with the harness on offer. */
-async function catalogWithOffer(page: Page) {
-  await page.route('https://apiv1.yekora.mx/v1/catalog**', (route) => {
-    const url = new URL(route.request().url());
-    const body = url.pathname.endsWith(`/${SLUG}`)
-      ? OFFER
-      : { items: [OFFER], total: 1 };
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      headers: CORS,
-      body: JSON.stringify(body),
-    });
+/** The live catalog of the API, with the harness on offer. */
+const catalogWithOffer = (page: Page) =>
+  mockLiveCatalog(page, {
+    [SLUG]: { priceMxnCents: 399000, regularPriceMxnCents: 485000 },
   });
-}
 
 /** The pricing console of the owner, with every coupon it sends to the API. */
 async function openConsole(page: Page) {

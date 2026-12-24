@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
 import fixture from './fixtures/catalog.json' with { type: 'json' };
 import { E2E_CODE, E2E_ORDER, mockAccountApi } from './support/accountApi';
+import { mockLiveCatalog } from './support/liveCatalog';
 import { mockQuoteApi } from './support/quoteApi';
 
 /**
@@ -15,23 +16,20 @@ const IN_STOCK = 'e2e-arnes-alpino';
 const OUT_OF_STOCK = 'e2e-tenis-trail';
 const CORS = { 'access-control-allow-origin': 'http://localhost:3100' };
 
-/** The public catalog of the API, as the fixture has it: one product by slug, or all of them. */
+/** The public catalog of the API, as the fixture has it: one product by slug, or all as of now. */
 async function mockCatalogApi(page: Page) {
   const products = fixture.products['es-MX'];
   await page.route('https://apiv1.yekora.mx/v1/catalog**', (route) => {
     const path = new URL(route.request().url()).pathname;
     const one = products.find((product) => path.endsWith(`/${product.slug}`));
-    const body =
-      path === '/v1/catalog'
-        ? { items: products, total: products.length }
-        : one;
     return route.fulfill({
-      status: body === undefined ? 404 : 200,
+      status: one === undefined ? 404 : 200,
       contentType: 'application/json',
       headers: CORS,
-      body: JSON.stringify(body ?? {}),
+      body: JSON.stringify(one ?? {}),
     });
   });
+  await mockLiveCatalog(page);
 }
 
 /** Signs in through the form of `/cuenta/`, wherever its address is. */
