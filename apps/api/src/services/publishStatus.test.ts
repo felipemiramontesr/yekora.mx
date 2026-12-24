@@ -484,6 +484,15 @@ describe('the latest run, for the automatic publication (FC 130 O4)', () => {
 });
 
 describe('what it asks GitHub', () => {
+  it('never lets an answer change where the next call goes (A10)', async () => {
+    const sha = '../../evil?x=1&ref=main#';
+    commits = [{ sha, date: at('09:59:58'), publishedAt: at('09:59:56') }];
+    await read();
+    const asked = new URL(String(github.mock.calls.at(-1)?.[0]));
+    expect(asked.pathname).toBe('/repos/owner/repo/contents/snapshot.json');
+    expect([...asked.searchParams]).toEqual([['ref', sha]]);
+  });
+
   it('reuses the answer for ten seconds, reads each snapshot once and forgets on request', async () => {
     const status = reader();
     await status.read();

@@ -129,7 +129,10 @@ function later(a: string, b: string | null): string {
   return b !== null && Date.parse(b) > Date.parse(a) ? b : a;
 }
 
-/** The GitHub reads of the status, for one repository. */
+/**
+ * The GitHub reads of the status, for one repository. What GitHub answered is encoded before it goes
+ * into the next path, so no answer can change where a call goes (A10).
+ */
 function gitHubReader(
   port: PublishPort,
   { now, fetchImpl }: Pick<PublishStatusDeps, 'now' | 'fetchImpl'>
@@ -162,7 +165,7 @@ function gitHubReader(
 
   async function jobsOf(run: WorkflowRun): Promise<Job[]> {
     const { jobs } = (await get(
-      `/actions/runs/${run.id}/jobs?filter=latest&per_page=100`
+      `/actions/runs/${encodeURIComponent(run.id)}/jobs?filter=latest&per_page=100`
     )) as { jobs: Job[] };
     return jobs;
   }
@@ -170,12 +173,12 @@ function gitHubReader(
   /** The moment the catalog a run found on catalog-data was read: never later than its commit. */
   async function snapshotCut(run: WorkflowRun): Promise<string> {
     const [head] = (await get(
-      `/commits?sha=${CATALOG_DATA_BRANCH}&until=${run.created_at}&per_page=1`
+      `/commits?sha=${CATALOG_DATA_BRANCH}&until=${encodeURIComponent(run.created_at)}&per_page=1`
     )) as { sha: string; commit: { committer: { date: string } } }[];
     const known = cuts.get(head.sha);
     if (known !== undefined) return known;
     const { publishedAt } = (await get(
-      `/contents/${CATALOG_DATA_FILE}?ref=${head.sha}`,
+      `/contents/${CATALOG_DATA_FILE}?ref=${encodeURIComponent(head.sha)}`,
       'application/vnd.github.raw+json'
     )) as { publishedAt?: string };
     const { date } = head.commit.committer;
