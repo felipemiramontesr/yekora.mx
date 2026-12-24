@@ -10,6 +10,9 @@ import { createPublishStatus } from './publishStatus';
 const DEPLOY = '🚀 Deployment to Hostinger';
 const RELEASE = '📦 API release (apiv1.yekora.mx)';
 const CHECK = '🔍 Lighthouse after a catalog publication';
+/** Two commits of catalog-data; the first has parts that start with zero. */
+const C1 = '00000000deadbeef0000000100a0b0c0ffffffff';
+const C2 = '2'.repeat(40);
 const at = (time: string) => `2026-12-20T${time}Z`;
 
 interface Job {
@@ -113,7 +116,7 @@ beforeEach(() => {
   clock = new Date(at('12:00:00'));
   runs = [run(1, '10:00:00')];
   retries = [];
-  commits = [{ sha: 'c1', date: at('09:59:58'), publishedAt: at('09:59:56') }];
+  commits = [{ sha: C1, date: at('09:59:58'), publishedAt: at('09:59:56') }];
   down = false;
   request = null;
   auditCut = null;
@@ -167,7 +170,7 @@ describe('what is online (T2.3)', () => {
   ])(
     'takes the time of the commit when the snapshot %s',
     async (_c, publishedAt) => {
-      commits = [{ sha: 'c1', date: at('09:59:58'), publishedAt }];
+      commits = [{ sha: C1, date: at('09:59:58'), publishedAt }];
       await read();
       expect(since()).toEqual([at('09:59:58').replace('Z', '.000Z')]);
     }
@@ -242,7 +245,7 @@ describe('while it publishes (T2.3)', () => {
   it('counts only what the publication under way does not carry', async () => {
     runs = [run(2, '11:58:00', ACTIVE), run(1, '10:00:00')];
     commits.unshift({
-      sha: 'c2',
+      sha: C2,
       date: at('11:57:58'),
       publishedAt: at('11:57:56'),
     });
@@ -484,13 +487,36 @@ describe('the latest run, for the automatic publication (FC 130 O4)', () => {
 });
 
 describe('what it asks GitHub', () => {
-  it('never lets an answer change where the next call goes (A10)', async () => {
-    const sha = '../../evil?x=1&ref=main#';
-    commits = [{ sha, date: at('09:59:58'), publishedAt: at('09:59:56') }];
+  it.each([
+    [
+      'a commit id that is a path',
+      () => {
+        commits[0].sha = '../../evil?x=1#';
+      },
+    ],
+    [
+      'a run without a date',
+      () => {
+        runs[0].created_at = 'x&sha=main';
+      },
+    ],
+  ])(
+    'goes no further with %s, and is unavailable (A10)',
+    async (_case, arrange) => {
+      arrange();
+      await expect(read()).resolves.toMatchObject({ state: 'unavailable' });
+      const asked = github.mock.calls.map(([url]) => String(url)).join(' ');
+      expect(asked).not.toContain('evil');
+      expect(asked).not.toContain('x&sha');
+      expect(asked).not.toContain('/contents/');
+    }
+  );
+
+  it('asks for the snapshot of the very commit GitHub named, zeros and all', async () => {
     await read();
     const asked = new URL(String(github.mock.calls.at(-1)?.[0]));
     expect(asked.pathname).toBe('/repos/owner/repo/contents/snapshot.json');
-    expect([...asked.searchParams]).toEqual([['ref', sha]]);
+    expect(asked.searchParams.get('ref')).toBe(C1);
   });
 
   it('reuses the answer for ten seconds, reads each snapshot once and forgets on request', async () => {
