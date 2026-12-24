@@ -593,13 +593,15 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
     }
   });
 
-  it('keeps the bar once a publication ended well, with its day when it was not today', async () => {
+  /**
+   * The console while it publishes, once it listens for the tab coming back. The listener comes with
+   * the effect that follows «publishing»: on a busy machine the event could otherwise be sent before
+   * it and be lost until the next 15 s poll.
+   */
+  async function renderPublishing() {
     const listen = vi.spyOn(document, 'addEventListener');
-    api.getPublishStatus.mockResolvedValue(status({ state: 'publishing' }));
     renderConsole();
     await screen.findByText(p.underWay);
-    // The listener comes with the effect that follows «publishing»: on a busy machine the event
-    // could otherwise be sent before it and be lost until the next 15 s poll.
     await waitFor(() =>
       expect(listen).toHaveBeenCalledWith(
         'visibilitychange',
@@ -607,6 +609,11 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
       )
     );
     listen.mockRestore();
+  }
+
+  it('keeps the bar once a publication ended well, with its day when it was not today', async () => {
+    api.getPublishStatus.mockResolvedValue(status({ state: 'publishing' }));
+    await renderPublishing();
     api.getPublishStatus.mockResolvedValue(status({}));
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -635,8 +642,7 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
         lastFailureAt: '2026-11-07T19:40:00.000Z',
       })
     );
-    renderConsole();
-    await screen.findByText(p.underWay);
+    await renderPublishing();
     api.getPublishStatus.mockResolvedValue(
       status({
         state: 'failed',
