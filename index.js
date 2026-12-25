@@ -105991,8 +105991,8 @@ var en_default2 = {
         edit: "Edit",
         retire: "Retire",
         reactivate: "Reactivate",
-        saved: "Done. Product {sku} was saved; the store shows it once you publish.",
-        created: "Done. Product {sku} was created; the store shows it once you publish.",
+        saved: "Done. Product {sku} was saved. If it is active, the store shows the change by itself in a few minutes.",
+        created: "Done. Product {sku} was created. If it is active, the store shows it by itself in a few minutes.",
         titleNew: "New product",
         titleEdit: "Edit product",
         back: "Back to the list",
@@ -106118,8 +106118,8 @@ var en_default2 = {
         openInventory: "Go to Inventory & Ledger",
         savingNotice: "Saving product {sku}\u2026",
         creatingNotice: "Creating product {sku}\u2026",
-        retiredDone: "Done. Product {sku} was retired; it leaves the store once you publish.",
-        reactivatedDone: "Done. Product {sku} is active; the store shows it once you publish.",
+        retiredDone: "Done. Product {sku} was retired; it leaves the store by itself in a few minutes.",
+        reactivatedDone: "Done. Product {sku} is active; the store shows it by itself in a few minutes.",
         search: {
           label: "Search products",
           placeholder: "SKU, name, discipline or status",
@@ -108545,7 +108545,7 @@ var en_default2 = {
         rejected: "Done. The review \u201C{title}\u201D by {author} was rejected.",
         hidden: "Done. The review \u201C{title}\u201D by {author} is hidden.",
         restored: "Done. The review \u201C{title}\u201D by {author} was restored.",
-        publishReminder: "The store\u2019s stars update when you use \u201CPublish changes\u201D in the catalog.",
+        publishReminder: "The store\u2019s stars update by themselves in a few seconds.",
         selectOne: "Select \u201C{title}\u201D by {author}",
         selectAll: "Select the pending ones on the list (up to {max})",
         bulkApprove: "Approve selected ({count})",
@@ -110424,8 +110424,8 @@ var es_MX_default = {
         edit: "Editar",
         retire: "Retirar",
         reactivate: "Reactivar",
-        saved: "Listo. El producto {sku} qued\xF3 guardado; se ver\xE1 en la tienda al publicar.",
-        created: "Listo. El producto {sku} qued\xF3 creado; se ver\xE1 en la tienda al publicar.",
+        saved: "Listo. El producto {sku} qued\xF3 guardado. Si est\xE1 activo, el cambio sale solo en la tienda en unos minutos.",
+        created: "Listo. El producto {sku} qued\xF3 creado. Si est\xE1 activo, sale solo en la tienda en unos minutos.",
         titleNew: "Nuevo producto",
         titleEdit: "Editar producto",
         back: "Volver a la lista",
@@ -110551,8 +110551,8 @@ var es_MX_default = {
         openInventory: "Ir a Inventario y Kardex",
         savingNotice: "Guardando el producto {sku}\u2026",
         creatingNotice: "Creando el producto {sku}\u2026",
-        retiredDone: "Listo. El producto {sku} qued\xF3 retirado; deja de verse al publicar.",
-        reactivatedDone: "Listo. El producto {sku} qued\xF3 activo; se ver\xE1 al publicar.",
+        retiredDone: "Listo. El producto {sku} qued\xF3 retirado; deja de verse solo en la tienda en unos minutos.",
+        reactivatedDone: "Listo. El producto {sku} qued\xF3 activo; sale solo en la tienda en unos minutos.",
         search: {
           label: "Buscar productos",
           placeholder: "SKU, nombre, disciplina o estado",
@@ -112978,7 +112978,7 @@ var es_MX_default = {
         rejected: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 rechazada.",
         hidden: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 oculta.",
         restored: "Listo. La rese\xF1a \xAB{title}\xBB de {author} qued\xF3 restaurada.",
-        publishReminder: "Las estrellas de la tienda se actualizan al usar \xABPublicar cambios\xBB en el cat\xE1logo.",
+        publishReminder: "Las estrellas de la tienda se actualizan solas en unos segundos.",
         selectOne: "Seleccionar \xAB{title}\xBB de {author}",
         selectAll: "Seleccionar las pendientes de la lista (hasta {max})",
         bulkApprove: "Aprobar seleccionadas ({count})",
@@ -150591,7 +150591,7 @@ async function auditCut(db, createdAt) {
 async function changesSince(db, cut) {
   const since = new Date(Math.floor(Date.parse(cut) / 1e3) * 1e3);
   const [row5] = await db.query(
-    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'products')) AS changes WHERE saved_at >= ?",
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
     [since]
   );
   return {
@@ -152609,7 +152609,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9463cbad61952c980d498ca74673fc17091f38bd" : void 0;
+var sha = true ? "91bb56936eb928f2db980b7f1a0746b84431161b" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
