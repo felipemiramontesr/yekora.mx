@@ -143,8 +143,8 @@ test('the moderation: a review approved, by its title (FC 100 F2 · moderation)'
   await checkAndClose(
     page,
     'success',
-    // FC 125: an approval also says that the stars show once the catalog is published.
-    /^Listo\. La reseña «Una estrella» de .+ quedó publicada\. Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo\.$/
+    // FC 125: an approval also says that the stars show by themselves (FC 132).
+    /^Listo\. La reseña «Una estrella» de .+ quedó publicada\. Las estrellas de la tienda se actualizan solas en unos segundos\.$/
   );
 });
 

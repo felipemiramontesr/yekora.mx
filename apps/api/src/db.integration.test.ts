@@ -7561,15 +7561,23 @@ describe('migration 036, the disciplines of a product, on real SQL (FC 114 F0, T
 });
 
 describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3)', () => {
+  let caseMinute = 0;
+
   /** A row of the trail saved at `utc` (whole seconds), in the database's own zone as MariaDB saves it. */
   async function savedAt(
     entityType: string,
     utc: string,
-    after: object | null = null
+    after: object | null = null,
+    before: object | null = null
   ) {
     await db.query(
-      "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address, created_at) VALUES (NULL, 'itest', ?, 'itest-116', NULL, ?, NULL, TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP, CURRENT_TIMESTAMP), ?))",
-      [entityType, after === null ? null : JSON.stringify(after), utc]
+      "INSERT INTO audit_log (user_id, action, entity_type, entity_id, before_state, after_state, ip_address, created_at) VALUES (NULL, 'itest', ?, 'itest-116', ?, ?, NULL, TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP, CURRENT_TIMESTAMP), ?))",
+      [
+        entityType,
+        before === null ? null : JSON.stringify(before),
+        after === null ? null : JSON.stringify(after),
+        utc,
+      ]
     );
   }
 
@@ -7680,6 +7688,52 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
       vi.unstubAllGlobals();
     }
   });
+
+  const ACTIVE = { sku: 'ITEST-132', isActive: true };
+  const RETIRED = { sku: 'ITEST-132', isActive: false };
+
+  // FC 132 T1.1, its eight rows in order, and then what else the trail may hold.
+  it.each([
+    ['a brand, retired before and after', 'brands', RETIRED, RETIRED, 1],
+    ['a property activated', 'facet_groups', RETIRED, ACTIVE, 1],
+    ['a value of a property retired', 'facet_values', ACTIVE, RETIRED, 1],
+    ['a brand, active before and after', 'brands', ACTIVE, ACTIVE, 1],
+    ['a retired product edited', 'products', RETIRED, RETIRED, 0],
+    ['a product reactivated', 'products', RETIRED, ACTIVE, 1],
+    ['a product retired', 'products', ACTIVE, RETIRED, 1],
+    ['an active product edited', 'products', ACTIVE, ACTIVE, 1],
+    ['a product created retired', 'products', null, RETIRED, 0],
+    ['a product created active', 'products', null, ACTIVE, 1],
+    [
+      'an entry that does not say it',
+      'products',
+      { sku: 'X' },
+      { sku: 'X' },
+      1,
+    ],
+  ] as const)(
+    'counts %s as T1.1 says (FC 132)',
+    async (_case, entityType, before, after, pendingCount) => {
+      caseMinute += 1;
+      const minute = `00:${String(caseMinute).padStart(2, '0')}`;
+      // Each case has its own minute after the last publication, so only its change is read.
+      await savedAt('publish', `2099-02-01 ${minute}:00`, {
+        requestedAt: `2099-02-01T${minute}:00.000Z`,
+        snapshotCapturedAt: `2099-02-01T${minute}:00.000Z`,
+      });
+      await savedAt(entityType, `2099-02-01 ${minute}:30`, after, before);
+      const status = await createPublishStatus({
+        db,
+        port: null,
+        now: () => new Date('2099-02-03T00:00:00.000Z'),
+      }).read();
+      expect(status).toMatchObject({
+        pendingCount,
+        oldestPendingAt: pendingCount === 0 ? null : `2099-02-01T${minute}:30Z`,
+        staleReminder: pendingCount > 0,
+      });
+    }
+  );
 });
 
 describe('the stores on real SQL (migration 039, locations.ts, FC 127 F0)', () => {

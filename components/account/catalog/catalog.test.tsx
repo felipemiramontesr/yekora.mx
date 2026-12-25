@@ -2355,3 +2355,24 @@ describe('the help of «¿Acepta devolución?» (FC 082 T2.5)', () => {
     }
   );
 });
+
+describe('what the panel says once a change is saved (FC 132 T2.5)', () => {
+  it.each(['es-MX', 'en'] as const)(
+    'asks nobody to publish by hand in %s: products and stars go out by themselves',
+    (locale) => {
+      const { catalog, reviews } = getMessages(locale).account;
+      const { saved, created, retiredDone, reactivatedDone } = catalog.products;
+      const notices = [saved, created, retiredDone, reactivatedDone];
+      const { publishReminder } = reviews.moderation;
+      for (const text of [...notices, publishReminder]) {
+        expect(text).not.toMatch(/al publicar|Publicar cambios|publish/i);
+        expect(text).toMatch(/\bsol[oa]s?\b|by (?:itself|themselves)/);
+      }
+      for (const text of notices) {
+        expect(text).toContain('{sku}');
+        expect(text).toMatch(/minut/);
+      }
+      expect(publishReminder).toMatch(/segundos|seconds/);
+    }
+  );
+});

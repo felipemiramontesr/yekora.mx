@@ -156,7 +156,7 @@ test('the owner approves and rejects reviews whatever their stars (FC 094 T2.4)'
   await approve.click();
   await expect(
     queue.getByText(
-      /^Listo\. La reseña «Una estrella» de .+ quedó publicada\. Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo\.$/
+      /^Listo\. La reseña «Una estrella» de .+ quedó publicada\. Las estrellas de la tienda se actualizan solas en unos segundos\.$/
     )
   ).toBeVisible();
   await expect(queue.getByText('Texto de Una estrella')).toHaveCount(0);
@@ -205,7 +205,7 @@ test('the owner ticks the pending reviews and approves them in one request (FC 1
   await approveSelected(2).click();
   await expect(
     queue.getByText(
-      'Listo. Se publicaron 2 de 2 reseñas. Las estrellas de la tienda se actualizan al usar «Publicar cambios» en el catálogo.'
+      'Listo. Se publicaron 2 de 2 reseñas. Las estrellas de la tienda se actualizan solas en unos segundos.'
     )
   ).toBeVisible();
   await expect(queue.getByText('Texto de Muy cómoda')).toHaveCount(0);

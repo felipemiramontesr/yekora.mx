@@ -29,7 +29,7 @@ const m = t.moderation;
 /** What a decision says once applied, for the review of the fixture with that id. */
 const said = (template: string, id: number) =>
   fill(template, { title: `Título ${id}`, author: 'Ana F.' });
-/** The same, for a change that moves the stars of the store: it reminds to publish (FC 125). */
+/** The same, for a change that moves the stars of the store: it says they update alone (FC 132). */
 const saidToPublish = (template: string, id: number) =>
   `${said(template, id)} ${m.publishReminder}`;
 const row = (

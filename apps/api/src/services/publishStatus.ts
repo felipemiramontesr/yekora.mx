@@ -318,6 +318,10 @@ async function auditCut(
  * The changes of the catalog saved since a moment. `created_at` holds whole seconds in the
  * database's own zone: it is brought to UTC, and the moment is cut to its second, so a change
  * saved in that same second stays pending.
+ *
+ * FC 132 T1.1: a product retired before and after its change is left out, since the store shows
+ * nothing of it. MariaDB reads a JSON boolean as '1' or '0'; an entry that does not say whether the
+ * product is active still counts.
  */
 async function changesSince(
   db: PublishStatusDeps['db'],
@@ -328,7 +332,7 @@ async function changesSince(
     pending_count: number;
     oldest_pending_at: string | null;
   }>(
-    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'products')) AS changes WHERE saved_at >= ?",
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
     [since]
   );
   return {
