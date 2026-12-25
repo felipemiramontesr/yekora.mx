@@ -12746,16 +12746,16 @@ var require_thread_stream = __commonJS({
         stream.once("close", onClose);
         return;
       }
-      const id = ++stream[kImpl].nextFlushId;
-      stream[kImpl].flushCallbacks.set(id, cb);
+      const id2 = ++stream[kImpl].nextFlushId;
+      stream[kImpl].flushCallbacks.set(id2, cb);
       try {
         stream.worker.postMessage({
           code: "FLUSH",
           context: "thread-stream",
-          id
+          id: id2
         });
       } catch (err) {
-        stream[kImpl].flushCallbacks.delete(id);
+        stream[kImpl].flushCallbacks.delete(id2);
         destroy(stream, err);
         process.nextTick(cb, err);
       }
@@ -14635,9 +14635,9 @@ var require_multistream = __commonJS({
         this.minLevel = streams[0].level;
         return this;
       }
-      function remove(id) {
+      function remove(id2) {
         const { streams } = this;
-        const index = streams.findIndex((s) => s.id === id);
+        const index = streams.findIndex((s) => s.id === id2);
         if (index >= 0) {
           streams.splice(index, 1);
           streams.sort(compareByLevel);
@@ -15109,14 +15109,14 @@ var require_schemas = __commonJS({
       const schema2 = fastClone(
         inputSchema.isFluentSchema || inputSchema.isFluentJSONSchema || inputSchema[kFluentSchema] ? inputSchema.valueOf() : inputSchema
       );
-      const id = schema2.$id;
-      if (!id) {
+      const id2 = schema2.$id;
+      if (!id2) {
         throw new FST_ERR_SCH_MISSING_ID();
       }
-      if (this.store[id]) {
-        throw new FST_ERR_SCH_ALREADY_PRESENT(id);
+      if (this.store[id2]) {
+        throw new FST_ERR_SCH_ALREADY_PRESENT(id2);
       }
-      this.store[id] = schema2;
+      this.store[id2] = schema2;
     };
     Schemas.prototype.getSchemas = function() {
       return Object.assign({}, this.store);
@@ -17736,8 +17736,8 @@ var require_request = __commonJS({
       querystring: kSchemaQuerystring,
       query: kSchemaQuerystring
     };
-    function Request(id, params, req, query, log, context) {
-      this.id = id;
+    function Request(id2, params, req, query, log, context) {
+      this.id = id2;
       this[kRouteContext] = context;
       this.params = params;
       this.raw = req;
@@ -17775,8 +17775,8 @@ var require_request = __commonJS({
     }
     function buildRegularRequest(R) {
       const props = R.props.slice();
-      function _Request(id, params, req, query, log, context) {
-        this.id = id;
+      function _Request(id2, params, req, query, log, context) {
+        this.id = id2;
         this[kRouteContext] = context;
         this.params = params;
         this.raw = req;
@@ -20837,10 +20837,10 @@ var require_resolve = __commonJS({
       }
       return count;
     }
-    function getFullPath(resolver, id = "", normalize) {
+    function getFullPath(resolver, id2 = "", normalize) {
       if (normalize !== false)
-        id = normalizeId(id);
-      const p = resolver.parse(id);
+        id2 = normalizeId(id2);
+      const p = resolver.parse(id2);
       return _getFullPath(resolver, p);
     }
     exports2.getFullPath = getFullPath;
@@ -20850,13 +20850,13 @@ var require_resolve = __commonJS({
     }
     exports2._getFullPath = _getFullPath;
     var TRAILING_SLASH_HASH = /#\/?$/;
-    function normalizeId(id) {
-      return id ? id.replace(TRAILING_SLASH_HASH, "") : "";
+    function normalizeId(id2) {
+      return id2 ? id2.replace(TRAILING_SLASH_HASH, "") : "";
     }
     exports2.normalizeId = normalizeId;
-    function resolveUrl(resolver, baseId, id) {
-      id = normalizeId(id);
-      return resolver.resolve(baseId, id);
+    function resolveUrl(resolver, baseId, id2) {
+      id2 = normalizeId(id2);
+      return resolver.resolve(baseId, id2);
     }
     exports2.resolveUrl = resolveUrl;
     var ANCHOR = /^[a-z_][-a-z0-9._]*$/i;
@@ -21626,8 +21626,8 @@ var require_compile = __commonJS({
       if (Object.keys(root.schema).length > 0 && refPath === baseId) {
         return getJsonPointer.call(this, p, root);
       }
-      const id = (0, resolve_1.normalizeId)(refPath);
-      const schOrRef = this.refs[id] || this.schemas[id];
+      const id2 = (0, resolve_1.normalizeId)(refPath);
+      const schOrRef = this.refs[id2] || this.schemas[id2];
       if (typeof schOrRef == "string") {
         const sch = resolveSchema.call(this, root, schOrRef);
         if (typeof (sch === null || sch === void 0 ? void 0 : sch.schema) !== "object")
@@ -21638,7 +21638,7 @@ var require_compile = __commonJS({
         return;
       if (!schOrRef.validate)
         compileSchema.call(this, schOrRef);
-      if (id === (0, resolve_1.normalizeId)(ref)) {
+      if (id2 === (0, resolve_1.normalizeId)(ref)) {
         const { schema: schema2 } = schOrRef;
         const { schemaId } = this.opts;
         const schId = schema2[schemaId];
@@ -23121,15 +23121,15 @@ var require_core = __commonJS({
             this.addSchema(sch, void 0, _meta, _validateSchema);
           return this;
         }
-        let id;
+        let id2;
         if (typeof schema2 === "object") {
           const { schemaId } = this.opts;
-          id = schema2[schemaId];
-          if (id !== void 0 && typeof id != "string") {
+          id2 = schema2[schemaId];
+          if (id2 !== void 0 && typeof id2 != "string") {
             throw new Error(`schema ${schemaId} must be string`);
           }
         }
-        key = (0, resolve_1.normalizeId)(key || id);
+        key = (0, resolve_1.normalizeId)(key || id2);
         this._checkUnique(key);
         this.schemas[key] = this._addSchema(schema2, _meta, key, _validateSchema, true);
         return this;
@@ -23208,11 +23208,11 @@ var require_core = __commonJS({
           case "object": {
             const cacheKey = schemaKeyRef;
             this._cache.delete(cacheKey);
-            let id = schemaKeyRef[this.opts.schemaId];
-            if (id) {
-              id = (0, resolve_1.normalizeId)(id);
-              delete this.schemas[id];
-              delete this.refs[id];
+            let id2 = schemaKeyRef[this.opts.schemaId];
+            if (id2) {
+              id2 = (0, resolve_1.normalizeId)(id2);
+              delete this.schemas[id2];
+              delete this.refs[id2];
             }
             return this;
           }
@@ -23319,10 +23319,10 @@ var require_core = __commonJS({
         }
       }
       _addSchema(schema2, meta3, baseId, validateSchema = this.opts.validateSchema, addSchema = this.opts.addUsedSchema) {
-        let id;
+        let id2;
         const { schemaId } = this.opts;
         if (typeof schema2 == "object") {
-          id = schema2[schemaId];
+          id2 = schema2[schemaId];
         } else {
           if (this.opts.jtd)
             throw new Error("schema must be object");
@@ -23332,7 +23332,7 @@ var require_core = __commonJS({
         let sch = this._cache.get(schema2);
         if (sch !== void 0)
           return sch;
-        baseId = (0, resolve_1.normalizeId)(id || baseId);
+        baseId = (0, resolve_1.normalizeId)(id2 || baseId);
         const localRefs = resolve_1.getSchemaRefs.call(this, schema2, baseId);
         sch = new compile_1.SchemaEnv({ schema: schema2, schemaId, meta: meta3, baseId, localRefs });
         this._cache.set(sch.schema, sch);
@@ -23345,9 +23345,9 @@ var require_core = __commonJS({
           this.validateSchema(schema2, true);
         return sch;
       }
-      _checkUnique(id) {
-        if (this.schemas[id] || this.refs[id]) {
-          throw new Error(`schema with key or id "${id}" already exists`);
+      _checkUnique(id2) {
+        if (this.schemas[id2] || this.refs[id2]) {
+          throw new Error(`schema with key or id "${id2}" already exists`);
         }
       }
       _compileSchemaEnv(sch) {
@@ -23712,8 +23712,8 @@ var require_multipleOf = __commonJS({
         const { gen, data, schemaCode, it } = cxt;
         const prec = it.opts.multipleOfPrecision;
         const res = gen.let("res");
-        const invalid3 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid3}))`);
+        const invalid4 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid4}))`);
       }
     };
     exports2.default = def;
@@ -31132,10 +31132,10 @@ var require_resolve2 = __commonJS({
       }
       return count;
     }
-    function getFullPath(resolver, id = "", normalize) {
+    function getFullPath(resolver, id2 = "", normalize) {
       if (normalize !== false)
-        id = normalizeId(id);
-      const p = resolver.parse(id);
+        id2 = normalizeId(id2);
+      const p = resolver.parse(id2);
       return _getFullPath(resolver, p);
     }
     exports2.getFullPath = getFullPath;
@@ -31145,13 +31145,13 @@ var require_resolve2 = __commonJS({
     }
     exports2._getFullPath = _getFullPath;
     var TRAILING_SLASH_HASH = /#\/?$/;
-    function normalizeId(id) {
-      return id ? id.replace(TRAILING_SLASH_HASH, "") : "";
+    function normalizeId(id2) {
+      return id2 ? id2.replace(TRAILING_SLASH_HASH, "") : "";
     }
     exports2.normalizeId = normalizeId;
-    function resolveUrl(resolver, baseId, id) {
-      id = normalizeId(id);
-      return resolver.resolve(baseId, id);
+    function resolveUrl(resolver, baseId, id2) {
+      id2 = normalizeId(id2);
+      return resolver.resolve(baseId, id2);
     }
     exports2.resolveUrl = resolveUrl;
     var ANCHOR = /^[a-z_][-a-z0-9._]*$/i;
@@ -31921,8 +31921,8 @@ var require_compile2 = __commonJS({
       if (Object.keys(root.schema).length > 0 && refPath === baseId) {
         return getJsonPointer.call(this, p, root);
       }
-      const id = (0, resolve_1.normalizeId)(refPath);
-      const schOrRef = this.refs[id] || this.schemas[id];
+      const id2 = (0, resolve_1.normalizeId)(refPath);
+      const schOrRef = this.refs[id2] || this.schemas[id2];
       if (typeof schOrRef == "string") {
         const sch = resolveSchema.call(this, root, schOrRef);
         if (typeof (sch === null || sch === void 0 ? void 0 : sch.schema) !== "object")
@@ -31933,7 +31933,7 @@ var require_compile2 = __commonJS({
         return;
       if (!schOrRef.validate)
         compileSchema.call(this, schOrRef);
-      if (id === (0, resolve_1.normalizeId)(ref)) {
+      if (id2 === (0, resolve_1.normalizeId)(ref)) {
         const { schema: schema2 } = schOrRef;
         const { schemaId } = this.opts;
         const schId = schema2[schemaId];
@@ -33416,15 +33416,15 @@ var require_core3 = __commonJS({
             this.addSchema(sch, void 0, _meta, _validateSchema);
           return this;
         }
-        let id;
+        let id2;
         if (typeof schema2 === "object") {
           const { schemaId } = this.opts;
-          id = schema2[schemaId];
-          if (id !== void 0 && typeof id != "string") {
+          id2 = schema2[schemaId];
+          if (id2 !== void 0 && typeof id2 != "string") {
             throw new Error(`schema ${schemaId} must be string`);
           }
         }
-        key = (0, resolve_1.normalizeId)(key || id);
+        key = (0, resolve_1.normalizeId)(key || id2);
         this._checkUnique(key);
         this.schemas[key] = this._addSchema(schema2, _meta, key, _validateSchema, true);
         return this;
@@ -33503,11 +33503,11 @@ var require_core3 = __commonJS({
           case "object": {
             const cacheKey = schemaKeyRef;
             this._cache.delete(cacheKey);
-            let id = schemaKeyRef[this.opts.schemaId];
-            if (id) {
-              id = (0, resolve_1.normalizeId)(id);
-              delete this.schemas[id];
-              delete this.refs[id];
+            let id2 = schemaKeyRef[this.opts.schemaId];
+            if (id2) {
+              id2 = (0, resolve_1.normalizeId)(id2);
+              delete this.schemas[id2];
+              delete this.refs[id2];
             }
             return this;
           }
@@ -33614,10 +33614,10 @@ var require_core3 = __commonJS({
         }
       }
       _addSchema(schema2, meta3, baseId, validateSchema = this.opts.validateSchema, addSchema = this.opts.addUsedSchema) {
-        let id;
+        let id2;
         const { schemaId } = this.opts;
         if (typeof schema2 == "object") {
-          id = schema2[schemaId];
+          id2 = schema2[schemaId];
         } else {
           if (this.opts.jtd)
             throw new Error("schema must be object");
@@ -33627,7 +33627,7 @@ var require_core3 = __commonJS({
         let sch = this._cache.get(schema2);
         if (sch !== void 0)
           return sch;
-        baseId = (0, resolve_1.normalizeId)(id || baseId);
+        baseId = (0, resolve_1.normalizeId)(id2 || baseId);
         const localRefs = resolve_1.getSchemaRefs.call(this, schema2, baseId);
         sch = new compile_1.SchemaEnv({ schema: schema2, schemaId, meta: meta3, baseId, localRefs });
         this._cache.set(sch.schema, sch);
@@ -33640,9 +33640,9 @@ var require_core3 = __commonJS({
           this.validateSchema(schema2, true);
         return sch;
       }
-      _checkUnique(id) {
-        if (this.schemas[id] || this.refs[id]) {
-          throw new Error(`schema with key or id "${id}" already exists`);
+      _checkUnique(id2) {
+        if (this.schemas[id2] || this.refs[id2]) {
+          throw new Error(`schema with key or id "${id2}" already exists`);
         }
       }
       _compileSchemaEnv(sch) {
@@ -34007,8 +34007,8 @@ var require_multipleOf2 = __commonJS({
         const { gen, data, schemaCode, it } = cxt;
         const prec = it.opts.multipleOfPrecision;
         const res = gen.let("res");
-        const invalid3 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid3}))`);
+        const invalid4 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid4}))`);
       }
     };
     exports2.default = def;
@@ -36035,10 +36035,10 @@ var require_standalone = __commonJS({
       }
       const { _n } = ajv.scope.opts;
       return typeof refsOrFunc == "function" ? funcExportCode(refsOrFunc.source) : refsOrFunc !== void 0 ? multiExportsCode(refsOrFunc, getValidate) : multiExportsCode(ajv.schemas, (sch) => sch.meta ? void 0 : ajv.compile(sch.schema));
-      function getValidate(id) {
-        const v = ajv.getSchema(id);
+      function getValidate(id2) {
+        const v = ajv.getSchema(id2);
         if (!v)
-          throw new Error(`moduleCode: no schema with id ${id}`);
+          throw new Error(`moduleCode: no schema with id ${id2}`);
         return v;
       }
       function funcExportCode(source) {
@@ -38684,10 +38684,10 @@ var require_resolve3 = __commonJS({
       }
       return count;
     }
-    function getFullPath(resolver, id = "", normalize) {
+    function getFullPath(resolver, id2 = "", normalize) {
       if (normalize !== false)
-        id = normalizeId(id);
-      const p = resolver.parse(id);
+        id2 = normalizeId(id2);
+      const p = resolver.parse(id2);
       return _getFullPath(resolver, p);
     }
     exports2.getFullPath = getFullPath;
@@ -38697,13 +38697,13 @@ var require_resolve3 = __commonJS({
     }
     exports2._getFullPath = _getFullPath;
     var TRAILING_SLASH_HASH = /#\/?$/;
-    function normalizeId(id) {
-      return id ? id.replace(TRAILING_SLASH_HASH, "") : "";
+    function normalizeId(id2) {
+      return id2 ? id2.replace(TRAILING_SLASH_HASH, "") : "";
     }
     exports2.normalizeId = normalizeId;
-    function resolveUrl(resolver, baseId, id) {
-      id = normalizeId(id);
-      return resolver.resolve(baseId, id);
+    function resolveUrl(resolver, baseId, id2) {
+      id2 = normalizeId(id2);
+      return resolver.resolve(baseId, id2);
     }
     exports2.resolveUrl = resolveUrl;
     var ANCHOR = /^[a-z_][-a-z0-9._]*$/i;
@@ -39473,8 +39473,8 @@ var require_compile3 = __commonJS({
       if (Object.keys(root.schema).length > 0 && refPath === baseId) {
         return getJsonPointer.call(this, p, root);
       }
-      const id = (0, resolve_1.normalizeId)(refPath);
-      const schOrRef = this.refs[id] || this.schemas[id];
+      const id2 = (0, resolve_1.normalizeId)(refPath);
+      const schOrRef = this.refs[id2] || this.schemas[id2];
       if (typeof schOrRef == "string") {
         const sch = resolveSchema.call(this, root, schOrRef);
         if (typeof (sch === null || sch === void 0 ? void 0 : sch.schema) !== "object")
@@ -39485,7 +39485,7 @@ var require_compile3 = __commonJS({
         return;
       if (!schOrRef.validate)
         compileSchema.call(this, schOrRef);
-      if (id === (0, resolve_1.normalizeId)(ref)) {
+      if (id2 === (0, resolve_1.normalizeId)(ref)) {
         const { schema: schema2 } = schOrRef;
         const { schemaId } = this.opts;
         const schId = schema2[schemaId];
@@ -40968,15 +40968,15 @@ var require_core5 = __commonJS({
             this.addSchema(sch, void 0, _meta, _validateSchema);
           return this;
         }
-        let id;
+        let id2;
         if (typeof schema2 === "object") {
           const { schemaId } = this.opts;
-          id = schema2[schemaId];
-          if (id !== void 0 && typeof id != "string") {
+          id2 = schema2[schemaId];
+          if (id2 !== void 0 && typeof id2 != "string") {
             throw new Error(`schema ${schemaId} must be string`);
           }
         }
-        key = (0, resolve_1.normalizeId)(key || id);
+        key = (0, resolve_1.normalizeId)(key || id2);
         this._checkUnique(key);
         this.schemas[key] = this._addSchema(schema2, _meta, key, _validateSchema, true);
         return this;
@@ -41055,11 +41055,11 @@ var require_core5 = __commonJS({
           case "object": {
             const cacheKey = schemaKeyRef;
             this._cache.delete(cacheKey);
-            let id = schemaKeyRef[this.opts.schemaId];
-            if (id) {
-              id = (0, resolve_1.normalizeId)(id);
-              delete this.schemas[id];
-              delete this.refs[id];
+            let id2 = schemaKeyRef[this.opts.schemaId];
+            if (id2) {
+              id2 = (0, resolve_1.normalizeId)(id2);
+              delete this.schemas[id2];
+              delete this.refs[id2];
             }
             return this;
           }
@@ -41166,10 +41166,10 @@ var require_core5 = __commonJS({
         }
       }
       _addSchema(schema2, meta3, baseId, validateSchema = this.opts.validateSchema, addSchema = this.opts.addUsedSchema) {
-        let id;
+        let id2;
         const { schemaId } = this.opts;
         if (typeof schema2 == "object") {
-          id = schema2[schemaId];
+          id2 = schema2[schemaId];
         } else {
           if (this.opts.jtd)
             throw new Error("schema must be object");
@@ -41179,7 +41179,7 @@ var require_core5 = __commonJS({
         let sch = this._cache.get(schema2);
         if (sch !== void 0)
           return sch;
-        baseId = (0, resolve_1.normalizeId)(id || baseId);
+        baseId = (0, resolve_1.normalizeId)(id2 || baseId);
         const localRefs = resolve_1.getSchemaRefs.call(this, schema2, baseId);
         sch = new compile_1.SchemaEnv({ schema: schema2, schemaId, meta: meta3, baseId, localRefs });
         this._cache.set(sch.schema, sch);
@@ -41192,9 +41192,9 @@ var require_core5 = __commonJS({
           this.validateSchema(schema2, true);
         return sch;
       }
-      _checkUnique(id) {
-        if (this.schemas[id] || this.refs[id]) {
-          throw new Error(`schema with key or id "${id}" already exists`);
+      _checkUnique(id2) {
+        if (this.schemas[id2] || this.refs[id2]) {
+          throw new Error(`schema with key or id "${id2}" already exists`);
         }
       }
       _compileSchemaEnv(sch) {
@@ -41559,8 +41559,8 @@ var require_multipleOf3 = __commonJS({
         const { gen, data, schemaCode, it } = cxt;
         const prec = it.opts.multipleOfPrecision;
         const res = gen.let("res");
-        const invalid3 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid3}))`);
+        const invalid4 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+        cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid4}))`);
       }
     };
     exports2.default = def;
@@ -43474,8 +43474,8 @@ var require_validator = __commonJS({
       }
       static restoreFromState(state) {
         const validator = new _Validator(state.ajvOptions);
-        for (const [id, ajvSchema] of Object.entries(state.ajvSchemas)) {
-          validator.ajv.addSchema(ajvSchema, id);
+        for (const [id2, ajvSchema] of Object.entries(state.ajvSchemas)) {
+          validator.ajv.addSchema(ajvSchema, id2);
         }
         return validator;
       }
@@ -45043,10 +45043,10 @@ var require_standalone3 = __commonJS({
       }
       const { _n } = ajv.scope.opts;
       return typeof refsOrFunc == "function" ? funcExportCode(refsOrFunc.source) : refsOrFunc !== void 0 ? multiExportsCode(refsOrFunc, getValidate) : multiExportsCode(ajv.schemas, (sch) => sch.meta ? void 0 : ajv.compile(sch.schema));
-      function getValidate(id) {
-        const v = ajv.getSchema(id);
+      function getValidate(id2) {
+        const v = ajv.getSchema(id2);
         if (!v)
-          throw new Error(`moduleCode: no schema with id ${id}`);
+          throw new Error(`moduleCode: no schema with id ${id2}`);
         return v;
       }
       function funcExportCode(source) {
@@ -46907,14 +46907,14 @@ var require_semver = __commonJS({
         if (!m[4]) {
           this.prerelease = [];
         } else {
-          this.prerelease = m[4].split(".").map((id) => {
-            if (/^[0-9]+$/.test(id)) {
-              const num = +id;
+          this.prerelease = m[4].split(".").map((id2) => {
+            if (/^[0-9]+$/.test(id2)) {
+              const num = +id2;
               if (num >= 0 && num < MAX_SAFE_INTEGER) {
                 return num;
               }
             }
-            return id;
+            return id2;
           });
         }
         this.build = m[5] ? m[5].split(".") : [];
@@ -47974,7 +47974,7 @@ var require_range = __commonJS({
       debug("stars", comp);
       return comp;
     };
-    var isX = (id) => !id || id.toLowerCase() === "x" || id === "*";
+    var isX = (id2) => !id2 || id2.toLowerCase() === "x" || id2 === "*";
     var invalidXRangeOrder = (M, m, p) => isX(M) && !isX(m) || isX(m) && p && !isX(p);
     var replaceTildes = (comp, options) => {
       return comp.trim().split(/\s+/).map((c) => replaceTilde(c, options)).join(" ");
@@ -51728,9 +51728,9 @@ var require_compiler = __commonJS({
         const children2 = node2.parametricChildren;
         if (children2.length === 0) return;
         const pos = this.position(base2, offset);
-        const id = this.uid++;
-        const end = `e${id}`;
-        const value = `v${id}`;
+        const id2 = this.uid++;
+        const end = `e${id2}`;
+        const value = `v${id2}`;
         if (this.raw) {
           this.emit(`const ${end} = scanSegment(path, ${pos}, pathLen)`);
           this.emit(`if (${end} === -1) ${this.retry()}`);
@@ -51795,12 +51795,12 @@ var require_compiler = __commonJS({
         const child = node2.wildcardChild;
         if (child === null) return;
         const pos = this.position(base2, offset);
-        const id = this.uid++;
-        const value = `w${id}`;
+        const id2 = this.uid++;
+        const value = `w${id2}`;
         this.emit("{");
         this.indent++;
         if (this.raw) {
-          const end = `e${id}`;
+          const end = `e${id2}`;
           this.emit(`const ${end} = scanRest(path, ${pos}, pathLen)`);
           this.emit(`if (${end} === -1) ${this.retry()}`);
           this.emit(`const ${value} = path.slice(${pos}, ${end})`);
@@ -53420,7 +53420,7 @@ var require_route = __commonJS({
         }
       }
       function routeHandler(req, res, params, context, query) {
-        const id = getGenReqId(context.server, req);
+        const id2 = getGenReqId(context.server, req);
         let childLogger;
         if (hasLogger === false && context.childLoggerFactory === defaultChildLoggerFactory) {
           childLogger = logger;
@@ -53432,7 +53432,7 @@ var require_route = __commonJS({
           if (context.logSerializers) {
             loggerOpts.serializers = context.logSerializers;
           }
-          childLogger = createChildLogger(context, logger, req, id, loggerOpts);
+          childLogger = createChildLogger(context, logger, req, id2, loggerOpts);
         }
         if (closing2 === true) {
           if (req.httpVersionMajor !== 2) {
@@ -53463,7 +53463,7 @@ var require_route = __commonJS({
           req.headers["accept-version"] = acceptVersion;
           req[kRequestAcceptVersion] = void 0;
         }
-        const request2 = new context.Request(id, params, req, query, childLogger, context);
+        const request2 = new context.Request(id2, params, req, query, childLogger, context);
         const reply = new context.Reply(res, request2, childLogger);
         context.server[kLogController].incomingRequest(request2, reply);
         const handlerTimeout = context.handlerTimeout;
@@ -53765,9 +53765,9 @@ var require_four_oh_four = __commonJS({
       }
       function fourOhFourFallBack(req, res) {
         const fourOhFourContext = this[kFourOhFourLevelInstance][kFourOhFourContext];
-        const id = getGenReqId(fourOhFourContext.server, req);
-        const childLogger = createChildLogger(fourOhFourContext, logger, req, id);
-        const request2 = new Request(id, null, req, null, childLogger, fourOhFourContext);
+        const id2 = getGenReqId(fourOhFourContext.server, req);
+        const childLogger = createChildLogger(fourOhFourContext, logger, req, id2);
+        const request2 = new Request(id2, null, req, null, childLogger, fourOhFourContext);
         const reply = new Reply(res, request2, childLogger);
         fourOhFourContext.server[kLogController].incomingRequest(request2, reply);
         fourOhFourContext.server[kLogController].fourOhFourFallback(request2, reply, { router });
@@ -56760,9 +56760,9 @@ var require_fastify = __commonJS({
       }
       function onBadUrl(path3, req, res) {
         if (options.frameworkErrors) {
-          const id = getGenReqId(routeEventContext.server, req);
-          const childLogger = createChildLogger(routeEventContext, options.logger, req, id);
-          const request2 = new Request(id, null, req, null, childLogger, routeEventContext);
+          const id2 = getGenReqId(routeEventContext.server, req);
+          const childLogger = createChildLogger(routeEventContext, options.logger, req, id2);
+          const request2 = new Request(id2, null, req, null, childLogger, routeEventContext);
           const reply = new Reply(res, request2, childLogger);
           routeEventContext.server[kLogController].incomingRequest(request2, reply);
           return options.frameworkErrors(new FST_ERR_BAD_URL(path3), request2, reply);
@@ -56781,9 +56781,9 @@ var require_fastify = __commonJS({
       }
       function onMaxParamLength(path3, req, res) {
         if (options.frameworkErrors) {
-          const id = getGenReqId(routeEventContext.server, req);
-          const childLogger = createChildLogger(routeEventContext, options.logger, req, id);
-          const request2 = new Request(id, null, req, null, childLogger, routeEventContext);
+          const id2 = getGenReqId(routeEventContext.server, req);
+          const childLogger = createChildLogger(routeEventContext, options.logger, req, id2);
+          const request2 = new Request(id2, null, req, null, childLogger, routeEventContext);
           const reply = new Reply(res, request2, childLogger);
           routeEventContext.server[kLogController].incomingRequest(request2, reply);
           return options.frameworkErrors(new FST_ERR_MAX_PARAM_LENGTH(path3), request2, reply);
@@ -56805,9 +56805,9 @@ var require_fastify = __commonJS({
         return function onAsyncConstraintError(err) {
           if (err) {
             if (options.frameworkErrors) {
-              const id = getGenReqId(routeEventContext.server, req);
-              const childLogger = createChildLogger(routeEventContext, options.logger, req, id);
-              const request2 = new Request(id, null, req, null, childLogger, routeEventContext);
+              const id2 = getGenReqId(routeEventContext.server, req);
+              const childLogger = createChildLogger(routeEventContext, options.logger, req, id2);
+              const request2 = new Request(id2, null, req, null, childLogger, routeEventContext);
               const reply = new Reply(res, request2, childLogger);
               routeEventContext.server[kLogController].incomingRequest(request2, reply);
               return options.frameworkErrors(new FST_ERR_ASYNC_CONSTRAINT(), request2, reply);
@@ -70695,8 +70695,8 @@ var require_packet = __commonJS({
       return err;
     }
     var Packet = class _Packet {
-      constructor(id, buffer, start2, end) {
-        this.sequenceId = id;
+      constructor(id2, buffer, start2, end) {
+        this.sequenceId = id2;
         this.numPackets = 1;
         this.buffer = buffer;
         this.start = start2;
@@ -72614,8 +72614,8 @@ var require_charset_encodings = __commonJS({
       "utf8"
     ];
     var padSpaceLength = encodings.length;
-    for (let id = 1025; id < 1024 + padSpaceLength; id++) {
-      encodings[id] = encodings[id - 1024];
+    for (let id2 = 1025; id2 < 1024 + padSpaceLength; id2++) {
+      encodings[id2] = encodings[id2 - 1024];
     }
     var uca1400Blocks = [
       [2048, "cesu8"],
@@ -72630,8 +72630,8 @@ var require_charset_encodings = __commonJS({
       // utf32
     ];
     for (const [start2, encoding] of uca1400Blocks) {
-      for (let id = start2; id < start2 + 256; id++) {
-        encodings[id] = encoding;
+      for (let id2 = start2; id2 < start2 + 256; id2++) {
+        encodings[id2] = encoding;
       }
     }
     module2.exports = encodings;
@@ -72740,8 +72740,8 @@ var require_close_statement = __commonJS({
     var Packet = require_packet();
     var CommandCodes = require_commands();
     var CloseStatement = class {
-      constructor(id) {
-        this.id = id;
+      constructor(id2) {
+        this.id = id2;
       }
       // note: no response sent back
       toPacket() {
@@ -72835,15 +72835,15 @@ var require_column_definition = __commonJS({
           packet.end
         );
         while (packet.offset < extendedMetadataEnd) {
-          const id = packet.readInt8();
+          const id2 = packet.readInt8();
           const valueLength = packet.readLengthCodedNumber();
           if (valueLength === null || valueLength > extendedMetadataEnd - packet.offset) {
             break;
           }
           const value = packet.readString(valueLength, "ascii");
-          if (id === 0) {
+          if (id2 === 0) {
             this.extendedTypeName = value;
-          } else if (id === 1) {
+          } else if (id2 === 1) {
             this.extendedFormat = value;
           }
         }
@@ -73563,8 +73563,8 @@ var require_execute = __commonJS({
     var CharsetToEncoding = require_charset_encodings();
     var { toParameter } = require_encode_parameter();
     var Execute = class {
-      constructor(id, parameters, charsetNumber, timezone, attributes, clientFlags, jsonAsString, parameterDefinitions) {
-        this.id = id;
+      constructor(id2, parameters, charsetNumber, timezone, attributes, clientFlags, jsonAsString, parameterDefinitions) {
+        this.id = id2;
         this.parameters = parameters;
         this.encoding = CharsetToEncoding[charsetNumber];
         this.timezone = timezone;
@@ -77995,9 +77995,9 @@ var require_close_statement2 = __commonJS({
     var Command = require_command();
     var Packets = require_packets();
     var CloseStatement = class extends Command {
-      constructor(id) {
+      constructor(id2) {
         super();
-        this.id = id;
+        this.id = id2;
       }
       start(packet, connection) {
         connection.writePacket(new Packets.CloseStatement(this.id).toPacket(1));
@@ -78636,9 +78636,9 @@ var require_prepare = __commonJS({
     var CloseStatement = require_close_statement2();
     var Execute = require_execute2();
     var PreparedStatementInfo = class {
-      constructor(query, id, columns, parameters, connection, parameterCount) {
+      constructor(query, id2, columns, parameters, connection, parameterCount) {
         this.query = query;
-        this.id = id;
+        this.id = id2;
         this.columns = columns;
         this.parameters = parameters;
         this.parameterCount = parameterCount;
@@ -81699,19 +81699,19 @@ var require_pool_cluster = __commonJS({
         }
         return this._namespaces[key];
       }
-      add(id, config2) {
-        if (typeof id === "object") {
-          config2 = id;
-          id = `CLUSTER::${++this._lastId}`;
+      add(id2, config2) {
+        if (typeof id2 === "object") {
+          config2 = id2;
+          id2 = `CLUSTER::${++this._lastId}`;
         }
-        if (typeof this._nodes[id] === "undefined") {
-          this._nodes[id] = {
-            id,
+        if (typeof this._nodes[id2] === "undefined") {
+          this._nodes[id2] = {
+            id: id2,
             errorCount: 0,
             pool: new Pool({ config: new PoolConfig(config2) }),
             _offlineUntil: 0
           };
-          this._serviceableNodeIds.push(id);
+          this._serviceableNodeIds.push(id2);
           this._clearFindCaches();
         }
       }
@@ -81762,9 +81762,9 @@ var require_pool_cluster = __commonJS({
             return cb(err);
           }
         };
-        for (const id in this._nodes) {
+        for (const id2 in this._nodes) {
           waitingClose++;
-          this._nodes[id].pool.end(onEnd);
+          this._nodes[id2].pool.end(onEnd);
         }
         if (waitingClose === 0) {
           process2.nextTick(onEnd);
@@ -81776,7 +81776,7 @@ var require_pool_cluster = __commonJS({
         if (foundNodeIds === void 0) {
           const expression = patternRegExp(pattern);
           foundNodeIds = this._serviceableNodeIds.filter(
-            (id) => id.match(expression)
+            (id2) => id2.match(expression)
           );
         }
         this._findCaches[pattern] = foundNodeIds;
@@ -81794,8 +81794,8 @@ var require_pool_cluster = __commonJS({
           return node2._offlineUntil <= currentTime;
         });
       }
-      _getNode(id) {
-        return this._nodes[id] || null;
+      _getNode(id2) {
+        return this._nodes[id2] || null;
       }
       _increaseErrorCount(node2) {
         const errorCount = ++node2.errorCount;
@@ -85735,15 +85735,15 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     const syms = normalized2.symbolKeys;
     const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo2, syms });
     const parseStr = (k) => `shape[${k}]._zod.run({ value: input[${k}], issues: [] }, ctx)`;
-    const prefixStr = (id, k) => `
-          let ${id}_ab = false;
-          for (let i = 0; i < ${id}.issues.length; i++) {
-            const iss = ${id}.issues[i];
+    const prefixStr = (id2, k) => `
+          let ${id2}_ab = false;
+          for (let i = 0; i < ${id2}.issues.length; i++) {
+            const iss = ${id2}.issues[i];
             iss.path = iss.path ? [${k}, ...iss.path] : [${k}];
             payload.issues.push(iss);
-            if (iss.continue !== true) ${id}_ab = true;
+            if (iss.continue !== true) ${id2}_ab = true;
           }
-          if (${id}_ab && ctx && ctx.abortEarly) {
+          if (${id2}_ab && ctx && ctx.abortEarly) {
             payload.value = newResult;
             return payload;
           }`;
@@ -85757,34 +85757,34 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     for (const key of normalized2.allKeys) {
       if (key === "__proto__")
         continue;
-      const id = ids[key];
+      const id2 = ids[key];
       const k = typeof key === "symbol" ? `syms[${syms.indexOf(key)}]` : esc(key);
       const isPresent = `${k} in input`;
       const schema2 = shape[key];
       const optin = schema2?._zod?.optin;
       const isOptionalIn = optin !== void 0;
       const isOptionalOut = schema2?._zod?.optout === "optional";
-      doc.write(`const ${id} = ${parseStr(k)};`);
+      doc.write(`const ${id2} = ${parseStr(k)};`);
       if (isOptionalIn && isOptionalOut) {
-        const assign2 = optin === "optional" ? `${id}_present` : `${id}.value !== undefined || ${id}_present`;
+        const assign2 = optin === "optional" ? `${id2}_present` : `${id2}.value !== undefined || ${id2}_present`;
         doc.write(`
-        const ${id}_present = ${isPresent};
-        if (!${id}.issues.length || ${id}_present) {
-          if (${id}.issues.length) {${prefixStr(id, k)}
+        const ${id2}_present = ${isPresent};
+        if (!${id2}.issues.length || ${id2}_present) {
+          if (${id2}.issues.length) {${prefixStr(id2, k)}
           }
 
           if (${assign2}) {
-            newResult[${k}] = ${id}.value;
+            newResult[${k}] = ${id2}.value;
           }
         }
 
       `);
       } else if (!isOptionalIn) {
         doc.write(`
-        const ${id}_present = ${isPresent};
-        if (${id}.issues.length) {${prefixStr(id, k)}
+        const ${id2}_present = ${isPresent};
+        if (${id2}.issues.length) {${prefixStr(id2, k)}
         }
-        if (!${id}_present && !${id}.issues.length) {
+        if (!${id2}_present && !${id2}.issues.length) {
           payload.issues.push({
             code: "invalid_type",
             expected: "nonoptional",
@@ -85797,22 +85797,22 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
           }
         }
 
-        if (${id}_present) {
-          newResult[${k}] = ${id}.value;
+        if (${id2}_present) {
+          newResult[${k}] = ${id2}.value;
         }
 
       `);
       } else {
         doc.write(`
-        if (${id}.issues.length) {${prefixStr(id, k)}
+        if (${id2}.issues.length) {${prefixStr(id2, k)}
         }
       `);
         if (optin === "defaulted") {
-          doc.write(`newResult[${k}] = ${id}.value;`);
+          doc.write(`newResult[${k}] = ${id2}.value;`);
         } else {
           doc.write(`
-        if (${id}.value !== undefined || ${isPresent}) {
-          newResult[${k}] = ${id}.value;
+        if (${id2}.value !== undefined || ${isPresent}) {
+          newResult[${k}] = ${id2}.value;
         }
       `);
         }
@@ -97840,26 +97840,26 @@ function extractDefs(ctx, schema2) {
     return;
   const idToSchema = /* @__PURE__ */ new Map();
   for (const entry of ctx.seen.entries()) {
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
-    if (id) {
-      const existing = idToSchema.get(id);
+    const id2 = ctx.metadataRegistry.get(entry[0])?.id;
+    if (id2) {
+      const existing = idToSchema.get(id2);
       if (existing && existing !== entry[0]) {
-        throw new Error(`Duplicate schema id "${id}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
+        throw new Error(`Duplicate schema id "${id2}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
       }
-      idToSchema.set(id, entry[0]);
+      idToSchema.set(id2, entry[0]);
     }
   }
   const makeURI = (entry) => {
     const defsSegment = ctx.target === "draft-2020-12" ? "$defs" : "definitions";
     if (ctx.external) {
       const externalId = ctx.external.registry.get(entry[0])?.id;
-      const uriGenerator = ctx.external.uri ?? ((id2) => id2);
+      const uriGenerator = ctx.external.uri ?? ((id3) => id3);
       if (externalId) {
         return { ref: uriGenerator(externalId) };
       }
-      const id = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
-      entry[1].defId = id;
-      return { defId: id, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id)}` };
+      const id2 = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
+      entry[1].defId = id2;
+      return { defId: id2, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id2)}` };
     }
     const uriPrefix = `#`;
     const defUriPrefix = `${uriPrefix}/${defsSegment}/`;
@@ -97907,8 +97907,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         continue;
       }
     }
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
-    if (id) {
+    const id2 = ctx.metadataRegistry.get(entry[0])?.id;
+    if (id2) {
       extractToDef(entry);
       continue;
     }
@@ -98141,10 +98141,10 @@ function finalize(ctx, schema2) {
   } else {
   }
   if (ctx.external?.uri) {
-    const id = ctx.external.registry.get(schema2)?.id;
-    if (!id)
+    const id2 = ctx.external.registry.get(schema2)?.id;
+    if (!id2)
       throw new Error("Schema is missing an `id` property");
-    result.$id = ctx.external.uri(id);
+    result.$id = ctx.external.uri(id2);
   }
   assignProps(result, root.defId ? root.schema : root.def ?? root.schema);
   const rootMetaId = ctx.metadataRegistry.get(schema2)?.id;
@@ -98750,7 +98750,7 @@ function stringifyKeyNames(bySchema, json2, visited) {
   const values = json2.enum ?? (json2.const !== void 0 ? [json2.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
     return json2;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json2;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id2, ...rest } = json2;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -102807,6 +102807,7 @@ var locationQueryField = {
   locationId: external_exports.coerce.number().int().positive().optional()
 };
 var locationRowField = { locationId: locationId.optional() };
+var orderLocationField = { orderLocationId: locationId.optional() };
 var locationIdsSchema = external_exports.array(locationId).min(1).max(MAX_LOCATIONS);
 var locationSchema = external_exports.strictObject({
   id: locationId,
@@ -102843,7 +102844,9 @@ var MOVEMENT_TYPES = [
   "ONLINE_SALE",
   "POS_SALE",
   "ORDER_REFUND_RESTOCK",
-  "RETURN_RESTOCK"
+  "RETURN_RESTOCK",
+  "TRANSFER_OUT",
+  "TRANSFER_IN"
 ];
 var MAX_STOCK = 1e6;
 var LOW_STOCK_BELOW = 5;
@@ -104313,8 +104316,9 @@ var returnSchema = external_exports.strictObject({
   orderTotalMxnCents: external_exports.number().int().nonnegative().optional(),
   /** FC 126 T1.3: true only while cash for a cancelled card is switched on and applies here. */
   cancelledCardExceptionAllowed: external_exports.boolean().optional(),
-  /** The store that sold the order and keeps the request, on the board (FC 127). */
-  ...locationRowField
+  /** The store that received the merchandise, and the one that sold the order (FC 131). */
+  ...locationRowField,
+  ...orderLocationField
 });
 var returnListSchema = cursorPage(returnSchema);
 var returnListQuery = external_exports.strictObject({
@@ -104347,7 +104351,7 @@ var returnParams = external_exports.strictObject({
 });
 var posReturnRequestSchema = returnRequestSchema.extend({
   orderNumber: external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/),
-  /** The store of the counter: a sale is only returned where it was made (FC 127 P1). */
+  /** The store that has the merchandise, whichever store sold it. */
   ...locationField
 });
 
@@ -104450,6 +104454,71 @@ function decideStrategyActivation(knownAdminStrategy, freeShippingValid, hasActi
   if (!hasActiveRules) return "SHIPPING_STRATEGY_UNAVAILABLE";
   return "SHIPPING_CONFIG_ACCEPTED";
 }
+
+// ../../lib/account/transferTypes.ts
+var TRANSFER_STATUSES = [
+  "REQUESTED",
+  "IN_TRANSIT",
+  "RECEIVED",
+  "DISCREPANCY",
+  "CANCELLED"
+];
+var MAX_LINES2 = 100;
+var id = external_exports.number().int().positive();
+var namesEachOnce = (lines) => new Set(lines.map((line) => line.productId)).size === lines.length;
+var transferCreateSchema = external_exports.strictObject({
+  fromLocationId: id,
+  toLocationId: id,
+  reason: external_exports.string(),
+  items: external_exports.array(
+    external_exports.strictObject({
+      productId: id,
+      quantity: external_exports.number().int().min(1).max(MAX_STOCK)
+    })
+  ).min(1).max(MAX_LINES2).refine(namesEachOnce)
+}).refine((body) => body.fromLocationId !== body.toLocationId);
+var transferReceiveSchema = external_exports.strictObject({
+  items: external_exports.array(
+    external_exports.strictObject({
+      productId: id,
+      quantityReceived: external_exports.number().int().min(0).max(MAX_STOCK)
+    })
+  ).min(1).max(MAX_LINES2).refine(namesEachOnce),
+  discrepancyNote: external_exports.string().optional()
+});
+var transferSchema = external_exports.strictObject({
+  id,
+  fromLocationId: id,
+  /** The name of each store travels with it: a person sees the transfers of a store they do not work in. */
+  fromLocationName: external_exports.string(),
+  toLocationId: id,
+  toLocationName: external_exports.string(),
+  status: external_exports.enum(TRANSFER_STATUSES),
+  reason: external_exports.string(),
+  discrepancyNote: external_exports.string().nullable(),
+  createdAt: external_exports.string(),
+  dispatchedAt: external_exports.string().nullable(),
+  receivedAt: external_exports.string().nullable(),
+  cancelledAt: external_exports.string().nullable(),
+  /** Whether the reader sent it, and so cannot be the one who receives it (four eyes). */
+  dispatchedByYou: external_exports.boolean(),
+  items: external_exports.array(
+    external_exports.strictObject({
+      productId: id,
+      sku: external_exports.string(),
+      nameEs: external_exports.string(),
+      nameEn: external_exports.string(),
+      quantityRequested: external_exports.number().int().positive(),
+      quantityReceived: external_exports.number().int().nonnegative().nullable()
+    })
+  )
+});
+var transferPageSchema = cursorPage(transferSchema);
+var transferQuerySchema = external_exports.strictObject({
+  ...cursorFields(100),
+  status: external_exports.enum(TRANSFER_STATUSES).optional(),
+  ...locationQueryField
+});
 
 // src/lib/problem.ts
 var problemSchema = external_exports.object({
@@ -107725,7 +107794,9 @@ var en_default2 = {
         ONLINE_SALE: "Online sale",
         POS_SALE: "Counter sale",
         ORDER_REFUND_RESTOCK: "Refund restock",
-        RETURN_RESTOCK: "Return restock"
+        RETURN_RESTOCK: "Return restock",
+        TRANSFER_OUT: "Transfer out",
+        TRANSFER_IN: "Transfer in"
       },
       form: {
         title: "Record inventory movement",
@@ -111947,7 +112018,9 @@ var es_MX_default = {
         ONLINE_SALE: "Venta en l\xEDnea",
         POS_SALE: "Venta en mostrador",
         ORDER_REFUND_RESTOCK: "Reintegro por reembolso",
-        RETURN_RESTOCK: "Reintegro por devoluci\xF3n"
+        RETURN_RESTOCK: "Reintegro por devoluci\xF3n",
+        TRANSFER_OUT: "Salida por traspaso",
+        TRANSFER_IN: "Entrada por traspaso"
       },
       form: {
         title: "Registrar movimiento de inventario",
@@ -113266,7 +113339,7 @@ async function listPromotions(db, query) {
   const like = found?.pattern ?? null;
   const productId = query.productId ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE (? IS NULL OR pp.product_id = ?) AND (? = 0 OR pp.is_active = 1) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR CAST(pp.is_active AS CHAR) IN (?)) AND (? IS NULL OR pp.created_at < ? OR (pp.created_at = ? AND pp.id < ?)) ORDER BY pp.created_at DESC, pp.id DESC LIMIT ?`,
     [
@@ -113281,7 +113354,7 @@ async function listPromotions(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
@@ -113309,10 +113382,10 @@ async function lockProduct(tx, productId) {
   );
   return product2 === void 0 ? void 0 : Number(product2.price_mxn_cents);
 }
-async function readPromotion(tx, id) {
+async function readPromotion(tx, id2) {
   const [row5] = await tx.query(
     "SELECT pp.id, pp.product_id, p.sku, p.name_es, p.name_en, p.price_mxn_cents, pp.promo_price_mxn_cents, pp.starts_at, pp.ends_at, pp.is_active, pp.created_at FROM product_promotions pp JOIN products p ON p.id = pp.product_id WHERE pp.id = ?",
-    [id]
+    [id2]
   );
   return promotionOf(row5);
 }
@@ -113334,13 +113407,13 @@ async function createPromotion(tx, body, actor) {
     "INSERT INTO product_promotions (product_id, promo_price_mxn_cents, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
     [body.productId, body.promoPriceMxnCents, startsAt, endsAt, actor.userId]
   );
-  const id = inserted.insertId;
-  const promotion = await readPromotion(tx, id);
+  const id2 = inserted.insertId;
+  const promotion = await readPromotion(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "PROMOTION_COMMITTED",
     entityType: "pricing",
-    entityId: `promotion:${id}`,
+    entityId: `promotion:${id2}`,
     before: null,
     after: termsOfPromotion(promotion),
     ip: actor.ip
@@ -113356,14 +113429,14 @@ function termsOfPromotion(promotion) {
     isActive: promotion.isActive
   };
 }
-async function patchPromotion(tx, id, patch, actor) {
+async function patchPromotion(tx, id2, patch, actor) {
   const [owner] = await tx.query(
     "SELECT product_id FROM product_promotions WHERE id = ?",
-    [id]
+    [id2]
   );
   if (owner === void 0) return "PROMOTION_NOT_FOUND";
   const regular = await lockProduct(tx, Number(owner.product_id));
-  const before = await readPromotion(tx, id);
+  const before = await readPromotion(tx, id2);
   const merged = {
     price: patch.promoPriceMxnCents ?? before.promoPriceMxnCents,
     startsAt: new Date(patch.startsAt ?? before.startsAt),
@@ -113376,7 +113449,7 @@ async function patchPromotion(tx, id, patch, actor) {
     startsAt: merged.startsAt,
     endsAt: merged.endsAt,
     regular,
-    exceptId: id
+    exceptId: id2
   }) : null;
   if (refusal2 !== null) return refusal2;
   if (merged.endsAt.getTime() <= merged.startsAt.getTime()) {
@@ -113384,14 +113457,14 @@ async function patchPromotion(tx, id, patch, actor) {
   }
   await tx.query(
     "UPDATE product_promotions SET promo_price_mxn_cents = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?",
-    [merged.price, merged.startsAt, merged.endsAt, merged.isActive ? 1 : 0, id]
+    [merged.price, merged.startsAt, merged.endsAt, merged.isActive ? 1 : 0, id2]
   );
-  const after = await readPromotion(tx, id);
+  const after = await readPromotion(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: merged.isActive ? "PROMOTION_COMMITTED" : "PROMOTION_RETIRED",
     entityType: "pricing",
-    entityId: `promotion:${id}`,
+    entityId: `promotion:${id2}`,
     before: termsOfPromotion(before),
     after: termsOfPromotion(after),
     ip: actor.ip
@@ -113431,7 +113504,7 @@ async function listCoupons(db, query) {
   );
   const like = types?.pattern ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR CONVERT(code USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR discount_type IN (?) OR CASE WHEN is_active = 0 THEN 'COUPON_STATE_RETIRED' WHEN starts_at > UTC_TIMESTAMP() THEN 'COUPON_STATE_SCHEDULED' WHEN ends_at <= UTC_TIMESTAMP() THEN 'COUPON_STATE_EXPIRED' ELSE 'COUPON_STATE_ACTIVE' END IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
     [
@@ -113443,7 +113516,7 @@ async function listCoupons(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
@@ -113453,10 +113526,10 @@ async function listCoupons(db, query) {
   }));
   return { items: page.map(couponOf), ...rest };
 }
-async function readStoredCoupon(tx, id) {
+async function readStoredCoupon(tx, id2) {
   const [row5] = await tx.query(
     "SELECT id, code, discount_type, discount_value, min_subtotal_mxn_cents, max_discount_mxn_cents, max_uses, max_uses_per_customer, used_count, starts_at, ends_at, is_active, created_at, scope_product_id, (SELECT p.sku FROM products p WHERE p.id = coupons.scope_product_id) AS scope_product_sku, (SELECT c.slug FROM categories c WHERE c.id = coupons.scope_category_id) AS scope_discipline FROM coupons WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5 === void 0 ? void 0 : couponOf(row5);
 }
@@ -113478,10 +113551,10 @@ function termsOfCoupon(coupon) {
     scopeDiscipline: coupon.scopeDiscipline
   };
 }
-async function productActive(tx, id) {
+async function productActive(tx, id2) {
   const [product2] = await tx.query(
     "SELECT is_active FROM products WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return Number(product2?.is_active) === 1;
 }
@@ -113535,22 +113608,22 @@ async function createCoupon(tx, body, actor) {
       scope.scopeDiscipline
     ]
   );
-  const id = inserted.insertId;
-  const coupon = await readStoredCoupon(tx, id);
+  const id2 = inserted.insertId;
+  const coupon = await readStoredCoupon(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "COUPON_CREATED",
     entityType: "pricing",
-    entityId: `coupon:${id}`,
+    entityId: `coupon:${id2}`,
     before: null,
     after: termsOfCoupon(coupon),
     ip: actor.ip
   });
   return coupon;
 }
-async function patchCoupon(tx, id, patch, actor) {
+async function patchCoupon(tx, id2, patch, actor) {
   const productIsActive = typeof patch.scopeProductId === "number" && await productActive(tx, patch.scopeProductId);
-  const before = await readStoredCoupon(tx, id);
+  const before = await readStoredCoupon(tx, id2);
   if (before === void 0) return "COUPON_NOT_FOUND";
   const merged = { ...before, ...patch };
   if (new Date(merged.endsAt).getTime() <= new Date(merged.startsAt).getTime()) {
@@ -113577,15 +113650,15 @@ async function patchCoupon(tx, id, patch, actor) {
       merged.isActive ? 1 : 0,
       merged.scopeProductId,
       merged.scopeDiscipline,
-      id
+      id2
     ]
   );
-  const after = await readStoredCoupon(tx, id);
+  const after = await readStoredCoupon(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: after.isActive ? "COUPON_UPDATED" : "COUPON_RETIRED",
     entityType: "pricing",
-    entityId: `coupon:${id}`,
+    entityId: `coupon:${id2}`,
     before: termsOfCoupon(before),
     after: termsOfCoupon(after),
     ip: actor.ip
@@ -114189,11 +114262,11 @@ async function publishedReviews(db, slug3, query) {
   );
   if (product2 === void 0) return null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const [rows, summary2] = await Promise.all([
     db.query(
       "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-      [product2.id, query.rating, query.rating, at, at, at, id, query.limit + 1]
+      [product2.id, query.rating, query.rating, at, at, at, id2, query.limit + 1]
     ),
     reviewSummaryOf(db, product2.id)
   ]);
@@ -114228,7 +114301,7 @@ async function productReviewBlock(db, slug3) {
 }
 async function reviewQueue(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const verdict = judgeSearch(query.q);
   const searched = verdict.code === "QUERY_FILTERED_KEYSET";
   const pattern = searched ? verdict.pattern : null;
@@ -114253,7 +114326,7 @@ async function reviewQueue(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
@@ -114341,16 +114414,16 @@ async function bulkApproveReviews(tx, input2, now) {
   const statusOf = new Map(rows.map((row5) => [Number(row5.id), row5.status]));
   const approved = [];
   const skipped = [];
-  for (const id of ids) {
-    const status2 = statusOf.get(id);
+  for (const id2 of ids) {
+    const status2 = statusOf.get(id2);
     const verdict = status2 === void 0 ? null : evaluateReviewModeration({
       hasModeratePerm: true,
       status: status2,
       action: "APPROVE"
     });
-    if (verdict === null) skipped.push({ id, code: "REVIEW_NOT_FOUND" });
-    else if (verdict.allowed) approved.push(id);
-    else skipped.push({ id, code: "REVIEW_INVALID_TRANSITION" });
+    if (verdict === null) skipped.push({ id: id2, code: "REVIEW_NOT_FOUND" });
+    else if (verdict.allowed) approved.push(id2);
+    else skipped.push({ id: id2, code: "REVIEW_INVALID_TRANSITION" });
   }
   if (approved.length > 0) {
     await tx.query(
@@ -114359,12 +114432,12 @@ async function bulkApproveReviews(tx, input2, now) {
     );
   }
   await approved.reduce(
-    (previous, id) => previous.then(
+    (previous, id2) => previous.then(
       () => recordAudit(tx, {
         userId: input2.actor.userId,
         action: AUDIT_ACTION.APPROVE,
         entityType: "reviews",
-        entityId: String(id),
+        entityId: String(id2),
         before: { status: "PENDING" },
         after: { status: PUBLISHED, reason: null },
         ip: input2.actor.ip
@@ -115026,18 +115099,18 @@ async function updateProfile(tx, key, userId, profile) {
   return row5.full_name;
 }
 async function insertAddress(tx, key, userId, address) {
-  const id = (0, import_node_crypto4.randomUUID)();
+  const id2 = (0, import_node_crypto4.randomUUID)();
   await tx.query(
     "INSERT INTO user_addresses (id, user_id, state_code, is_complete, address_enc) VALUES (?, ?, ?, ?, ?)",
-    [id, userId, address.stateCode, 1, sealed(key, userId, id, address.content)]
+    [id2, userId, address.stateCode, 1, sealed(key, userId, id2, address.content)]
   );
   if (address.makeDefault) {
     await tx.query("UPDATE users SET default_address_id = ? WHERE id = ?", [
-      id,
+      id2,
       userId
     ]);
   }
-  return { id, isDefault: address.makeDefault, isComplete: true };
+  return { id: id2, isDefault: address.makeDefault, isComplete: true };
 }
 async function createAddress(tx, key, userId, input2, wantsDefault) {
   await tx.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
@@ -115310,6 +115383,15 @@ function resolveLocation(gate) {
   }
   return gate.single ? "LOCATION_RESOLVED_SINGLE" : "LOCATION_REQUIRED";
 }
+function decideCrossStoreConfirmation(gate) {
+  const reaches = gate.terminal ? gate.reachesOrigin : gate.reachesReceiver;
+  if (!reaches) return "LOCATION_ACCESS_FORBIDDEN";
+  return gate.anotherPerson ? "CROSS_RETURN_CONFIRM_OK" : "DUAL_CONTROL_VIOLATION_REJECT";
+}
+function decideDeactivation(gate) {
+  if (gate.web) return "WEB_FULFILLMENT_LOCATION_REQUIRED";
+  return gate.openTill || gate.inTransit || gate.pending ? "LOCATION_HAS_ACTIVE_OPERATIONS" : "LOCATION_DEACTIVATE_OK";
+}
 
 // src/services/locations.ts
 var STORE_REFUSALS = {
@@ -115387,6 +115469,13 @@ async function webWarehouseId(db) {
   );
   return Number(store.id);
 }
+async function activeLocations(tx, ids) {
+  const rows = await tx.query(
+    "SELECT id FROM store_locations WHERE id IN (?) AND is_active = 1 ORDER BY id LOCK IN SHARE MODE",
+    [ids]
+  );
+  return rows.map((row5) => Number(row5.id));
+}
 async function lockLocations(tx) {
   const rows = await tx.query(
     "SELECT id, code, name, is_web_fulfillment, is_active FROM store_locations ORDER BY id FOR UPDATE"
@@ -115431,11 +115520,29 @@ function refuseChange(store, change) {
   const remainsActive = change.isActive ?? store.isActive;
   return change.isWebFulfillment === true && !remainsActive ? "WEB_LOCATION_INACTIVE" : null;
 }
-async function updateLocation(tx, id, change, actor) {
-  const before = (await lockLocations(tx)).find((store) => store.id === id);
+async function operationsOf(tx, id2) {
+  const [row5] = await tx.query(
+    "SELECT EXISTS (SELECT 1 FROM pos_shifts WHERE location_id = ? AND status = 'OPEN') AS open_till, EXISTS (SELECT 1 FROM stock_transfers WHERE status = 'IN_TRANSIT' AND (from_location_id = ? OR to_location_id = ?)) AS in_transit, (EXISTS (SELECT 1 FROM orders WHERE location_id = ? AND status_id IN (1, 2, 6, 7, 8)) OR EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING') AND (r.location_id = ? OR o.location_id = ?))) AS pending",
+    [id2, id2, id2, id2, id2, id2]
+  );
+  return {
+    openTill: Number(row5.open_till) === 1,
+    inTransit: Number(row5.in_transit) === 1,
+    pending: Number(row5.pending) === 1
+  };
+}
+async function updateLocation(tx, id2, change, actor) {
+  const before = (await lockLocations(tx)).find((store) => store.id === id2);
   if (before === void 0) return "LOCATION_NOT_FOUND";
   const refusal2 = refuseChange(before, change);
   if (refusal2 !== null) return refusal2;
+  if (before.isActive && change.isActive === false) {
+    const verdict = decideDeactivation({
+      web: before.isWebFulfillment,
+      ...await operationsOf(tx, id2)
+    });
+    if (verdict !== "LOCATION_DEACTIVATE_OK") return verdict;
+  }
   const after = {
     ...before,
     name: change.name ?? before.name,
@@ -115449,13 +115556,13 @@ async function updateLocation(tx, id, change, actor) {
   }
   await tx.query(
     "UPDATE store_locations SET name = ?, is_active = ?, is_web_fulfillment = ? WHERE id = ?",
-    [after.name, after.isActive ? 1 : 0, after.isWebFulfillment ? 1 : 0, id]
+    [after.name, after.isActive ? 1 : 0, after.isWebFulfillment ? 1 : 0, id2]
   );
   await recordAudit(tx, {
     userId: actor.userId,
     action: "LOCATION_UPDATED",
     entityType: "store_locations",
-    entityId: String(id),
+    entityId: String(id2),
     before,
     after,
     ip: actor.ip
@@ -115482,7 +115589,7 @@ async function replaceUserLocations(tx, userId, ids) {
   if (ids === void 0) return;
   await tx.query("DELETE FROM user_locations WHERE user_id = ?", [userId]);
   await tx.query("INSERT INTO user_locations (user_id, location_id) VALUES ?", [
-    [...new Set(ids)].map((id) => [userId, id])
+    [...new Set(ids)].map((id2) => [userId, id2])
   ]);
 }
 
@@ -115513,6 +115620,60 @@ async function lockOrderStock(tx, orderIds) {
   await tx.query(
     "SELECT product_id FROM location_stock WHERE location_id IN (?) AND product_id IN (?) ORDER BY location_id, product_id FOR UPDATE",
     [[...new Set(held.map((row5) => row5.location_id))], products]
+  );
+}
+async function lockStoreStock(tx, locationId2, productIds, opening = false) {
+  const products = [...productIds].sort((a, b) => a - b);
+  await tx.query(
+    "SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE",
+    [products]
+  );
+  if (opening) {
+    await tx.query(
+      "INSERT INTO location_stock (location_id, product_id) VALUES ? ON DUPLICATE KEY UPDATE product_id = product_id",
+      [products.map((productId) => [locationId2, productId])]
+    );
+  }
+  const rows = await tx.query(
+    "SELECT product_id, stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id IN (?) ORDER BY product_id FOR UPDATE",
+    [locationId2, products]
+  );
+  return new Map(
+    rows.map((row5) => [
+      Number(row5.product_id),
+      { stock: Number(row5.stock), reserved: Number(row5.reserved_stock) }
+    ])
+  );
+}
+async function lockReturnRestockStock(tx, returnId) {
+  const back = await tx.query(
+    "SELECT DISTINCT r.location_id, i.product_id FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE r.id = ? LOCK IN SHARE MODE",
+    [returnId]
+  );
+  if (back.length === 0) return;
+  await lockStoreStock(
+    tx,
+    Number(back[0].location_id),
+    back.map((row5) => Number(row5.product_id)),
+    true
+  );
+}
+async function recordTransfer(tx, transfer) {
+  const params = [
+    `Traspaso #${transfer.transferId}`,
+    transfer.actorId,
+    transfer.transferId
+  ];
+  if (transfer.type === "TRANSFER_OUT") {
+    await tx.query(
+      "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_transfer_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'TRANSFER_OUT', -CAST(i.quantity_requested AS SIGNED), ls.stock + i.quantity_requested, ls.stock, ?, t.id, ?, UTC_TIMESTAMP() FROM stock_transfers t JOIN stock_transfer_items i ON i.transfer_id = t.id JOIN location_stock ls ON ls.location_id = t.from_location_id AND ls.product_id = i.product_id WHERE t.id = ?",
+      params
+    );
+    return;
+  }
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_transfer_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'TRANSFER_IN', i.quantity_received, ls.stock - i.quantity_received, ls.stock, ?, t.id, ?, UTC_TIMESTAMP() FROM stock_transfers t JOIN stock_transfer_items i ON i.transfer_id = t.id JOIN location_stock ls ON ls.location_id = t.to_location_id AND ls.product_id = i.product_id WHERE t.id = ? AND i.quantity_received > 0",
+    params
   );
 }
 async function recordSale(tx, sale) {
@@ -115626,7 +115787,7 @@ async function listStock(db, query) {
   }));
   const like = found?.pattern ?? null;
   const name3 = query.cursor?.k ?? null;
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
     [
@@ -115642,8 +115803,8 @@ async function listStock(db, query) {
       name3,
       name3,
       name3,
-      id,
-      id,
+      id2,
+      id2,
       query.cursor?.l ?? null,
       query.limit + 1
     ]
@@ -115676,7 +115837,7 @@ async function listMovements(db, query) {
   const sku = query.sku ?? null;
   const type = query.movementType ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
@@ -115697,7 +115858,7 @@ async function listMovements(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
@@ -115973,11 +116134,11 @@ async function persist(deps, admitted, quote, order2) {
           address.stateCode
         ]
       );
-      const id = inserted.insertId;
+      const id2 = inserted.insertId;
       if (coupon !== null) {
         await reserveCoupon(tx, {
           couponId: coupon.couponId,
-          orderId: id,
+          orderId: id2,
           emailHmacHex: buyerHmac.toString("hex"),
           discountMxnCents: coupon.discount
         });
@@ -115995,7 +116156,7 @@ async function persist(deps, admitted, quote, order2) {
         "INSERT INTO order_items (order_id, product_id, sku, quantity, unit_price_mxn_cents, line_base_mxn_cents, line_tax_mxn_cents, line_total_mxn_cents, discount_mxn_cents) VALUES ?",
         [
           quote.items.map((item, index) => [
-            id,
+            id2,
             productIds.get(item.sku),
             item.sku,
             item.quantity,
@@ -116009,9 +116170,9 @@ async function persist(deps, admitted, quote, order2) {
       );
       await tx.query(
         "UPDATE order_items i JOIN products p ON p.id = i.product_id SET i.allows_return = p.allows_return WHERE i.order_id = ?",
-        [id]
+        [id2]
       );
-      return id;
+      return id2;
     });
   } catch (error63) {
     if (error63 instanceof InsufficientStock) {
@@ -116256,7 +116417,7 @@ async function listOrders(db, scope, paging3, search = null) {
     return searchPanelOrders(db, scope, paging3, search);
   }
   const at = paging3.cursor === null ? null : new Date(paging3.cursor.t);
-  const id = paging3.cursor?.i ?? null;
+  const id2 = paging3.cursor?.i ?? null;
   const pattern = search?.pattern ?? null;
   const rows = "userId" in scope ? await db.query(
     String.raw`SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.user_id = ? AND (? IS NULL OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR s.code IN (?) OR m.code IN (?) OR CONCAT_WS(' ', DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%d/%m/%Y'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%e %b %Y', 'es_MX'), DATE_FORMAT(CONVERT_TZ(o.created_at, '+00:00', '-06:00'), '%b %e, %Y', 'en_US')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.sku LIKE ? ESCAPE '\\')) AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?)) ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
@@ -116271,7 +116432,7 @@ async function listOrders(db, scope, paging3, search = null) {
       at,
       at,
       at,
-      id,
+      id2,
       paging3.limit + 1
     ]
   ) : await db.query(
@@ -116284,7 +116445,7 @@ async function listOrders(db, scope, paging3, search = null) {
       at,
       at,
       at,
-      id,
+      id2,
       paging3.limit + 1
     ]
   );
@@ -117774,10 +117935,11 @@ var ROUTE_CONTRACTS = [
   {
     method: "POST",
     path: "/v1/admin/returns/pos",
-    summary: "The staff asks for the return of a counter sale (Idempotency-Key, audited)",
+    summary: "The staff receives a return at the counter, of an order of any store; 200 when one the buyer had asked for moves to this store (Idempotency-Key, audited)",
     permission: "returns:prepare",
     request: { body: posReturnRequestSchema },
     responses: {
+      200: returnSchema,
       201: returnSchema,
       400: problemSchema,
       404: problemSchema,
@@ -117937,15 +118099,93 @@ var ROUTE_CONTRACTS = [
       ...SIGNED_IN_REFUSALS
     }
   },
+  // FC 131 F0: the transfers between stores. Each person sees those of the stores they work in.
+  {
+    method: "GET",
+    path: "/v1/admin/inventory/transfers",
+    summary: "One page of the transfers that leave or reach the stores of the actor, newest first, continued by cursor",
+    permission: "inventory:read",
+    request: { query: transferQuerySchema },
+    responses: {
+      200: transferPageSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/inventory/transfers/:id",
+    summary: "One transfer, for whoever works in either of its stores",
+    permission: "inventory:read",
+    request: { params: idParams },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/inventory/transfers",
+    summary: "Asks to move merchandise between two stores (once per key, audited)",
+    permission: "inventory:write",
+    request: { headers: mutationHeaders, body: transferCreateSchema },
+    responses: {
+      201: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/inventory/transfers/:id/receive",
+    summary: "Receives a transfer another person sent: what arrived enters the store (once per key, audited)",
+    permission: "inventory:write",
+    request: {
+      params: idParams,
+      headers: mutationHeaders,
+      body: transferReceiveSchema
+    },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  ...[
+    ["dispatch", "Sends a transfer: its units leave the origin"],
+    ["cancel", "Withdraws a transfer that was not sent"]
+  ].map(([step, summary2]) => ({
+    method: "POST",
+    path: `/v1/admin/inventory/transfers/:id/${step}`,
+    summary: `${summary2} (once per key, audited)`,
+    permission: "inventory:write",
+    request: { params: idParams, headers: mutationHeaders },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  })),
   // FC 084 T2.2: the ledger is append-only, so every change of it is refused.
   ...[
     "/v1/admin/inventory/movements",
-    "/v1/admin/inventory/movements/:id"
+    "/v1/admin/inventory/movements/:id",
+    "/v1/admin/inventory/transfers",
+    "/v1/admin/inventory/transfers/:id"
   ].flatMap(
     (path3) => ["PUT", "PATCH", "DELETE"].map((method) => ({
       method,
       path: path3,
-      summary: "Refused: a recorded movement is never changed",
+      summary: "Refused: a recorded movement or transfer is never changed",
       permission: "public",
       request: {},
       responses: { 405: problemSchema }
@@ -118708,11 +118948,11 @@ function createCustomer(db, user) {
       [user.email]
     );
     if (taken) return false;
-    const id = (0, import_node_crypto7.randomUUID)();
+    const id2 = (0, import_node_crypto7.randomUUID)();
     await tx.query(
       "INSERT INTO users (id, email, password_hash, full_name, preferred_locale) VALUES (?, ?, ?, ?, ?)",
       [
-        id,
+        id2,
         user.email,
         user.passwordHash,
         user.fullName,
@@ -118721,7 +118961,7 @@ function createCustomer(db, user) {
     );
     await tx.query(
       "INSERT INTO user_roles (user_id, role_id) VALUES (?, 'customer')",
-      [id]
+      [id2]
     );
     return true;
   });
@@ -118752,23 +118992,23 @@ async function capabilitiesOf(db, userId) {
   };
 }
 async function openChallenge(db, secret, userId, now, emailCode) {
-  const id = (0, import_node_crypto7.randomUUID)();
+  const id2 = (0, import_node_crypto7.randomUUID)();
   await db.query(
     "INSERT INTO two_factor_challenges (id, user_id, challenge_type, code_hash, expires_at) VALUES (?, ?, ?, ?, ?)",
     [
-      id,
+      id2,
       userId,
       emailCode === void 0 ? "TOTP" : "EMAIL",
-      codeHash(secret, emailCode ?? id),
+      codeHash(secret, emailCode ?? id2),
       new Date(now.getTime() + CHALLENGE_MS)
     ]
   );
-  return id;
+  return id2;
 }
-async function passEmailChallenge(db, secret, id) {
+async function passEmailChallenge(db, secret, id2) {
   await db.query(
     "UPDATE two_factor_challenges SET challenge_type = 'TOTP', code_hash = ? WHERE id = ? AND challenge_type = 'EMAIL'",
-    [codeHash(secret, id), id]
+    [codeHash(secret, id2), id2]
   );
 }
 async function markEmailVerified(db, userId, now) {
@@ -118777,10 +119017,10 @@ async function markEmailVerified(db, userId, now) {
     [now, userId]
   );
 }
-async function liveChallenge(db, id, now) {
+async function liveChallenge(db, id2, now) {
   const [row5] = await db.query(
     "SELECT id, user_id, challenge_type, code_hash, attempts FROM two_factor_challenges WHERE id = ? AND expires_at > ? AND attempts < ?",
-    [id, now, MAX_ATTEMPTS]
+    [id2, now, MAX_ATTEMPTS]
   );
   return row5 ? {
     id: row5.id,
@@ -118790,10 +119030,10 @@ async function liveChallenge(db, id, now) {
     attempts: Number(row5.attempts)
   } : null;
 }
-async function failChallenge(db, id) {
+async function failChallenge(db, id2) {
   await db.query(
     "UPDATE two_factor_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < ?",
-    [id, MAX_ATTEMPTS]
+    [id2, MAX_ATTEMPTS]
   );
 }
 async function totpOf(db, userId) {
@@ -119257,9 +119497,9 @@ async function settleSavedCards(db, cards, userId) {
     if (!(error63 instanceof PaymentProcessorError)) throw error63;
     return "GATEWAY_DETACH_FAILED";
   }
-  const { id, brand, last4, expMonth, expYear } = newest;
+  const { id: id2, brand, last4, expMonth, expYear } = newest;
   return {
-    card: { id, brand, last4, expMonth, expYear },
+    card: { id: id2, brand, last4, expMonth, expYear },
     replaced: older.map((card) => card.id)
   };
 }
@@ -119269,7 +119509,7 @@ var CARDS_LIMIT = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
 };
 var CARD_ADDED_MARK = "?setup=done";
-var fingerprint = (id) => (0, import_node_crypto8.createHash)("sha256").update(id).digest("hex").slice(0, 16);
+var fingerprint = (id2) => (0, import_node_crypto8.createHash)("sha256").update(id2).digest("hex").slice(0, 16);
 var CARDS_PAGE = {
   "es-MX": "/cuenta/metodos-pago/",
   en: "/en/account/metodos-pago/"
@@ -119839,16 +120079,16 @@ async function listDevices(db, userId, now) {
   }));
 }
 async function closeOneSession(tx, input2) {
-  const { id, userId, current, now } = input2;
+  const { id: id2, userId, current, now } = input2;
   const [row5] = await tx.query(
     "SELECT user_id FROM user_sessions WHERE id = ? AND expires_at > ? FOR UPDATE",
-    [id, now]
+    [id2, now]
   );
   if (row5 === void 0) return "SESSION_NOT_FOUND";
-  if (id === current) return "CANNOT_REVOKE_CURRENT_SESSION";
+  if (id2 === current) return "CANNOT_REVOKE_CURRENT_SESSION";
   if (row5.user_id !== userId) return "SESSION_FORBIDDEN";
   await tx.query("DELETE FROM user_sessions WHERE id = ? AND user_id = ?", [
-    id,
+    id2,
     userId
   ]);
   return null;
@@ -119864,16 +120104,16 @@ async function forgetAllDevices(tx, userId) {
     userId
   ]);
 }
-async function forgetOneDevice(tx, id, userId) {
+async function forgetOneDevice(tx, id2, userId) {
   const [row5] = await tx.query(
     "SELECT user_id FROM user_trusted_devices WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   if (row5 === void 0) return "DEVICE_NOT_FOUND";
   if (row5.user_id !== userId) return "DEVICE_FORBIDDEN";
   await tx.query(
     "DELETE FROM user_trusted_devices WHERE id = ? AND user_id = ?",
-    [id, userId]
+    [id2, userId]
   );
   return null;
 }
@@ -120126,8 +120366,8 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n",
-    Array.from({ length: 19 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM stock_transfers WHERE requested_by = ? OR dispatched_by = ? OR received_by = ? OR cancelled_by = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n",
+    Array.from({ length: 23 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
@@ -121206,7 +121446,7 @@ async function listInvoiceRequests(db, piiKey, filter) {
   const status2 = filter.status ?? null;
   const search = filter.search ?? null;
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
-  const id = filter.cursor?.i ?? null;
+  const id2 = filter.cursor?.i ?? null;
   const found = await db.query(
     "SELECT r.id, o.order_number, o.channel, o.total_mxn_cents, (SELECT COALESCE(SUM(x.refund_mxn_cents), 0) FROM order_returns x WHERE x.order_id = o.id AND x.status IN ('REFUNDING', 'REFUNDED')) AS returned, r.status, r.rfc, r.legal_name_enc, r.tax_system, r.postal_code_enc, r.cfdi_use, r.email_for_invoice_enc, r.rejection_reason, r.cancellation_reason, r.requested_at FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR o.order_number = ? OR r.rfc = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.requested_at < ? OR (r.requested_at = ? AND r.id < ?)) ORDER BY r.requested_at DESC, r.id DESC LIMIT ?",
     [
@@ -121219,7 +121459,7 @@ async function listInvoiceRequests(db, piiKey, filter) {
       at,
       at,
       at,
-      id,
+      id2,
       filter.limit + 1
     ]
   );
@@ -125638,15 +125878,15 @@ function readFiles(files) {
   if (xml === null || cfdi === null) return "INVALID_XML_FILE_REJECT";
   return { pdf, xml, cfdi };
 }
-async function lockRequest(tx, id) {
+async function lockRequest(tx, id2) {
   const [row5] = await tx.query(
     "SELECT r.order_id, o.order_number, r.status, r.rfc, o.total_mxn_cents FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5;
 }
-async function uploadInvoice(tx, id, files, context) {
-  const request2 = await lockRequest(tx, id);
+async function uploadInvoice(tx, id2, files, context) {
+  const request2 = await lockRequest(tx, id2);
   if (request2 === void 0) return "INVOICE_REQUEST_NOT_FOUND";
   if (request2.status !== "PENDING") return "INVOICE_REQUEST_NOT_PENDING";
   const read2 = readFiles(files);
@@ -125674,7 +125914,7 @@ async function uploadInvoice(tx, id, files, context) {
   await tx.query(
     "INSERT INTO order_invoices (invoice_request_id, order_id, uuid, rfc_issuer, rfc_receiver, total_cents, stamped_at, xml_filename, xml_data, xml_sha256, pdf_filename, pdf_data, pdf_sha256, uploaded_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
-      id,
+      id2,
       request2.order_id,
       stamp.uuid,
       cfdi.issuerRfc,
@@ -125692,55 +125932,55 @@ async function uploadInvoice(tx, id, files, context) {
   );
   await tx.query(
     "UPDATE invoice_requests SET status = 'COMPLETED', completed_at = UTC_TIMESTAMP(), fulfilled_by_user_id = ? WHERE id = ?",
-    [actor.userId, id]
+    [actor.userId, id2]
   );
   await enqueueMail(tx, {
     type: "INVOICE_DELIVERED",
-    requestId: id,
+    requestId: id2,
     orderId: request2.order_id
   });
   await recordAudit(tx, {
     userId: actor.userId,
     action: "INVOICE_UPLOADED",
     entityType: "invoice_requests",
-    entityId: String(id),
+    entityId: String(id2),
     before: null,
     after: { orderNumber: request2.order_number, uuid: stamp.uuid },
     ip: actor.ip
   });
-  return { id, status: "COMPLETED", uuid: stamp.uuid };
+  return { id: id2, status: "COMPLETED", uuid: stamp.uuid };
 }
-async function closeInvoiceRequest(tx, id, how) {
+async function closeInvoiceRequest(tx, id2, how) {
   const { to, reason, now, actor } = how;
-  const request2 = await lockRequest(tx, id);
+  const request2 = await lockRequest(tx, id2);
   if (request2 === void 0) return "INVOICE_REQUEST_NOT_FOUND";
   if (to === "REJECTED") {
     if (request2.status !== "PENDING") return "INVOICE_REQUEST_NOT_PENDING";
     await tx.query(
       "UPDATE invoice_requests SET status = 'REJECTED', rejected_at = ?, rejection_reason = ? WHERE id = ?",
-      [now, reason, id]
+      [now, reason, id2]
     );
   } else {
     if (request2.status !== "COMPLETED") return "INVOICE_REQUEST_NOT_COMPLETED";
     await tx.query(
       "UPDATE order_invoices SET status = 'CANCELLED' WHERE invoice_request_id = ? AND status = 'ACTIVE'",
-      [id]
+      [id2]
     );
     await tx.query(
       "UPDATE invoice_requests SET status = 'CANCELLED', cancelled_at = ?, cancellation_reason = ?, cancelled_by_user_id = ? WHERE id = ?",
-      [now, reason, actor.userId, id]
+      [now, reason, actor.userId, id2]
     );
   }
   await recordAudit(tx, {
     userId: actor.userId,
     action: `INVOICE_${to}`,
     entityType: "invoice_requests",
-    entityId: String(id),
+    entityId: String(id2),
     before: { status: request2.status },
     after: { status: to },
     ip: actor.ip
   });
-  return { id, status: to };
+  return { id: id2, status: to };
 }
 async function readInvoiceFile(db, orderNumber, kind, ownerId, includeBlocked) {
   const [row5] = await db.query(
@@ -126427,8 +126667,8 @@ async function insertOrder(tx, input2) {
       cash ? null : sale.payment.voucherFolio
     ]
   );
-  const id = inserted.insertId;
-  return { id, orderNumber, total, change };
+  const id2 = inserted.insertId;
+  return { id: id2, orderNumber, total, change };
 }
 async function sellAtCounter(tx, sale, context) {
   const { locationId: locationId2, actor, secrets, mode: mode2, now } = context;
@@ -126596,6 +126836,9 @@ async function currentShift(db, locationId2) {
   } : null;
 }
 async function openShift(tx, locationId2, openingCashMxnCents, actor) {
+  if ((await activeLocations(tx, [locationId2])).length === 0) {
+    return "LOCATION_NOT_FOUND";
+  }
   try {
     await tx.query(
       "INSERT INTO pos_shifts (location_id, cashier_user_id, opening_cash_mxn_cents) VALUES (?, ?, ?)",
@@ -126617,10 +126860,10 @@ async function openShift(tx, locationId2, openingCashMxnCents, actor) {
   });
   return shift;
 }
-async function lockShift(tx, id) {
+async function lockShift(tx, id2) {
   const [row5] = await tx.query(
     "SELECT id, location_id, cashier_user_id, status, opening_cash_mxn_cents FROM pos_shifts WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5;
 }
@@ -126663,7 +126906,7 @@ async function moveCash(tx, input2, actor) {
     withinLimit: !isOut || actor.supervisor || input2.amountMxnCents <= SUPERVISOR_WITHDRAWAL_CENTS
   });
   if (decision !== "WITHDRAWAL_PERMITTED") return decision;
-  const id = await writeMovement(tx, input2, actor.userId);
+  const id2 = await writeMovement(tx, input2, actor.userId);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "POS_CASH_MOVED",
@@ -126674,14 +126917,14 @@ async function moveCash(tx, input2, actor) {
     ip: actor.ip
   });
   return {
-    id,
+    id: id2,
     shiftId: input2.shiftId,
     type: input2.type,
     amountMxnCents: input2.amountMxnCents
   };
 }
-async function closeShift(tx, id, input2, actor, now) {
-  const shift = await lockShift(tx, id);
+async function closeShift(tx, id2, input2, actor, now) {
+  const shift = await lockShift(tx, id2);
   if (shift === void 0) return "SHIFT_NOT_OPEN_REJECT";
   const outside = await refuseStoreOf(tx, actor, shift);
   if (outside !== null) return outside;
@@ -126705,20 +126948,20 @@ async function closeShift(tx, id, input2, actor, now) {
       difference,
       actor.userId,
       notes === "" ? null : notes,
-      id
+      id2
     ]
   );
   await recordAudit(tx, {
     userId: actor.userId,
     action: "POS_SHIFT_CLOSED",
     entityType: "pos_shifts",
-    entityId: String(id),
+    entityId: String(id2),
     before: null,
     after: { differenceMxnCents: difference },
     ip: actor.ip
   });
   return {
-    id,
+    id: id2,
     expectedCashMxnCents: expected,
     countedCashMxnCents: input2.countedCashMxnCents,
     differenceMxnCents: difference
@@ -127064,10 +127307,10 @@ async function listRoles(db) {
   );
   return { items: rows.map(toRoleView), catalog: [...CATALOG] };
 }
-async function roleOf(tx, id) {
+async function roleOf(tx, id2) {
   const [row5] = await tx.query(
     "SELECT r.id, r.name, r.description, r.is_active, r.is_system, r.assignable_by_admin, GROUP_CONCAT(rp.permission_id ORDER BY rp.permission_id) AS permissions FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id WHERE r.id = ? GROUP BY r.id, r.name, r.description, r.is_active, r.is_system, r.assignable_by_admin",
-    [id]
+    [id2]
   );
   return toRoleView(row5);
 }
@@ -127121,27 +127364,27 @@ async function createRole(tx, input2, actor) {
   });
   return created;
 }
-async function patchRole(tx, id, input2, actor) {
+async function patchRole(tx, id2, input2, actor) {
   const reach = reachOf(actor);
   if (reach === null) return "OWNER_ONLY_FORBIDDEN";
   const [target2] = await tx.query(
     "SELECT is_system FROM roles WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   if (target2 === void 0) return "ROLE_NOT_FOUND";
-  const before = await roleOf(tx, id);
+  const before = await roleOf(tx, id2);
   const asOwner = reach === "owner";
   const verdict = decideRoleMutation({
     authorized: true,
     notSystem: Number(target2.is_system) === 0,
-    inScope: asOwner || id !== "admin" && before.assignableByAdmin && input2.assignableByAdmin !== false,
+    inScope: asOwner || id2 !== "admin" && before.assignableByAdmin && input2.assignableByAdmin !== false,
     withinActor: asOwner || withinAuthority(actor.permissions, before.permissions) && withinAuthority(actor.permissions, input2.permissions ?? [])
   });
   if (verdict !== "ROLE_MUTATION_PERMITTED_200") return refusalOf6(verdict);
-  if (id === "admin" && (input2.assignableByAdmin === true || input2.isActive === false)) {
+  if (id2 === "admin" && (input2.assignableByAdmin === true || input2.isActive === false)) {
     return "ROLE_INVARIANT_VIOLATED";
   }
-  if (input2.permissions && breaksMatrix(id, input2.permissions)) {
+  if (input2.permissions && breaksMatrix(id2, input2.permissions)) {
     return "MATRIX_INVARIANT_VIOLATED";
   }
   await tx.query(
@@ -127151,16 +127394,16 @@ async function patchRole(tx, id, input2, actor) {
       input2.description ?? null,
       flag(input2.isActive),
       flag(input2.assignableByAdmin),
-      id
+      id2
     ]
   );
-  if (input2.permissions) await setPermissions(tx, id, input2.permissions);
-  const after = await roleOf(tx, id);
+  if (input2.permissions) await setPermissions(tx, id2, input2.permissions);
+  const after = await roleOf(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "ROLE_UPDATED",
     entityType: "roles",
-    entityId: id,
+    entityId: id2,
     before: {
       isActive: before.isActive,
       assignableByAdmin: before.assignableByAdmin,
@@ -127329,10 +127572,7 @@ var RETURN_REFUSALS = {
   DATA_DOMAIN_FORBIDDEN: [403, "This order is not yours"],
   ORDER_NOT_FOUND: [404, "Not found"],
   RETURN_NOT_FOUND: [404, "Not found"],
-  RETURN_LOCATION_MISMATCH: [
-    409,
-    "A counter sale is returned in the store that sold it"
-  ],
+  LOCATION_NOT_FOUND: [404, "Unknown or inactive store"],
   ORDER_NOT_DELIVERED_REJECT: [409, "The order has not been delivered"],
   WINDOW_EXPIRED_REJECT: [409, "The window of 30 days to return is over"],
   PRODUCT_NON_RETURNABLE_REJECT: [
@@ -127450,14 +127690,17 @@ async function withLines(db, rows) {
       counter: row5.channel === "pos",
       ...row5.processor_code ? { processor: row5.processor_code } : {},
       ...refundWayOf(row5),
-      ...row5.location_id === void 0 ? {} : { locationId: Number(row5.location_id) }
+      ...row5.location_id === void 0 ? {} : {
+        locationId: Number(row5.location_id),
+        orderLocationId: Number(row5.order_location_id)
+      }
     };
   });
 }
-async function viewOf3(db, id) {
+async function viewOf3(db, id2) {
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
-    [id]
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
+    [id2]
   );
   return (await withLines(db, rows))[0];
 }
@@ -127488,14 +127731,15 @@ function chooseLines(lines, request2, order2) {
 }
 async function requestReturn(tx, input2, actor) {
   const [order2] = await tx.query(
-    "SELECT id, location_id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
+    "SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
     [input2.orderNumber]
   );
   if (order2 === void 0) return "ORDER_NOT_FOUND";
   const counter = input2.counterLocationId !== void 0;
-  if (counter && order2.channel !== "pos") return "ORDER_NOT_FOUND";
-  if (counter && Number(order2.location_id) !== input2.counterLocationId)
-    return "RETURN_LOCATION_MISMATCH";
+  const receiver = input2.counterLocationId ?? Number(order2.location_id);
+  if (counter && (await activeLocations(tx, [receiver])).length === 0) {
+    return "LOCATION_NOT_FOUND";
+  }
   const skus = input2.request.items.map((line) => line.sku);
   if (new Set(skus).size !== skus.length) return "RETURN_PAYLOAD_INVALID";
   const lines = await tx.query(
@@ -127514,7 +127758,7 @@ async function requestReturn(tx, input2, actor) {
     "INSERT INTO order_returns (order_id, location_id, reason, comment, requested_by) VALUES (?, ?, ?, ?, ?)",
     [
       order2.id,
-      order2.location_id,
+      receiver,
       input2.request.reason,
       comment === "" ? null : comment,
       input2.userId
@@ -127535,6 +127779,42 @@ async function requestReturn(tx, input2, actor) {
     ip: actor.ip
   });
   return viewOf3(tx, insertId);
+}
+async function findReturnToMove(db, asked) {
+  const lines = await db.query(
+    "SELECT ri.return_id, i.sku, ri.quantity FROM orders o JOIN order_returns r ON r.order_id = o.id JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE o.order_number = ? AND r.status = 'REQUESTED' AND r.location_id <> ? ORDER BY ri.return_id",
+    [asked.orderNumber, asked.locationId]
+  );
+  const wanted = new Map(asked.items.map((item) => [item.sku, item.quantity]));
+  const same = [...new Set(lines.map((line) => line.return_id))].find((id2) => {
+    const own2 = lines.filter((line) => line.return_id === id2);
+    return own2.length === asked.items.length && own2.every((line) => wanted.get(line.sku) === Number(line.quantity));
+  });
+  return same === void 0 ? null : Number(same);
+}
+async function reassignReturn(tx, id2, locationId2, actor) {
+  const [row5] = await tx.query(
+    "SELECT status, location_id FROM order_returns WHERE id = ? FOR UPDATE",
+    [id2]
+  );
+  if (row5?.status !== "REQUESTED") return "RETURN_STATUS_CONFLICT";
+  if ((await activeLocations(tx, [locationId2])).length === 0) {
+    return "LOCATION_NOT_FOUND";
+  }
+  await tx.query("UPDATE order_returns SET location_id = ? WHERE id = ?", [
+    locationId2,
+    id2
+  ]);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "RETURN_REASSIGNED_LOCATION",
+    entityType: "order_returns",
+    entityId: String(id2),
+    before: { locationId: Number(row5.location_id) },
+    after: { locationId: locationId2 },
+    ip: actor.ip
+  });
+  return viewOf3(tx, id2);
 }
 var returnKeyOf = (row5) => ({
   t: new Date(row5.created_at).toISOString(),
@@ -127561,7 +127841,7 @@ async function searchReturns(db, filter, search) {
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (r.location_id IN (?) OR o.location_id IN (?)) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -127572,6 +127852,7 @@ async function searchReturns(db, filter, search) {
             search.pattern,
             search.emailHmac,
             channels,
+            filter.locationIds,
             filter.locationIds,
             filter.status,
             filter.status,
@@ -127598,10 +127879,11 @@ async function searchReturns(db, filter, search) {
 async function listReturns(db, filter, search = null) {
   if (search !== null) return searchReturns(db, filter, search);
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
-  const id = filter.cursor?.i ?? null;
+  const id2 = filter.cursor?.i ?? null;
   const rows = await db.query(
-    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    "SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (r.location_id IN (?) OR o.location_id IN (?)) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
     [
+      filter.locationIds,
       filter.locationIds,
       filter.status,
       filter.status,
@@ -127611,7 +127893,7 @@ async function listReturns(db, filter, search = null) {
       at,
       at,
       at,
-      id,
+      id2,
       filter.limit + 1
     ]
   );
@@ -127634,13 +127916,13 @@ function refundFailureOf(error63, step) {
     }
   };
 }
-async function answerRefundFailure(db, id, failure2, actor) {
+async function answerRefundFailure(db, id2, failure2, actor) {
   const { processorError } = failure2;
   await recordAudit(db, {
     userId: actor.userId,
     action: "RETURN_REFUND_FAILED",
     entityType: "order_returns",
-    entityId: String(id),
+    entityId: String(id2),
     before: null,
     // No key holds «code»: the trail redacts any such key as personal data (audit.ts PII_KEY).
     after: {
@@ -127659,10 +127941,10 @@ async function answerRefundFailure(db, id, failure2, actor) {
     body: problem(status2, title, failure2.code, processorError)
   };
 }
-async function committedCents(tx, orderId, id) {
+async function committedCents(tx, orderId, id2) {
   const [row5] = await tx.query(
     "SELECT COALESCE(SUM(refund_mxn_cents), 0) AS n FROM order_returns WHERE order_id = ? AND id <> ? AND status IN ('REFUNDING', 'REFUNDED')",
-    [orderId, id]
+    [orderId, id2]
   );
   return Number(row5.n);
 }
@@ -127673,10 +127955,10 @@ async function outsideRefundedCents(tx, orderId, processorRefundedCents) {
   );
   return Math.max(0, processorRefundedCents - Number(row5.n));
 }
-async function readProcessorRefunded(deps, id) {
+async function readProcessorRefunded(deps, id2) {
   const [row5] = await deps.db.query(
     "SELECT p.code AS processor_code, o.payment_resource_id FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?",
-    [id]
+    [id2]
   );
   const processor = row5?.processor_code === "STRIPE" ? deps.processors.STRIPE : void 0;
   if (processor?.fetchRefundedTotal === void 0 || row5.payment_resource_id === null) {
@@ -127689,29 +127971,50 @@ async function readProcessorRefunded(deps, id) {
     return refundFailureOf(error63, "fetch_refunded_total");
   }
 }
-async function coversWholeSale(tx, row5, id, refundMxnCents) {
+async function coversWholeSale(tx, row5, id2, refundMxnCents) {
   if (refundMxnCents !== Number(row5.total_mxn_cents)) return false;
   const [gaps] = await tx.query(
     "SELECT (SELECT COUNT(*) FROM order_items i LEFT JOIN order_return_items ri ON ri.order_item_id = i.id AND ri.return_id = ? WHERE i.order_id = ? AND (ri.quantity IS NULL OR ri.quantity <> i.quantity)) AS missing, (SELECT COUNT(*) FROM order_returns x WHERE x.order_id = ? AND x.id <> ? AND x.status <> 'REJECTED') AS others",
-    [id, row5.order_id, row5.order_id, id]
+    [id2, row5.order_id, row5.order_id, id2]
   );
   return Number(gaps.missing) + Number(gaps.others) === 0;
 }
-async function refuseReturnStore(db, actor, id) {
+async function refuseReturnStore(db, actor, id2) {
   const [row5] = await db.query(
     "SELECT location_id FROM order_returns WHERE id = ?",
-    [id]
+    [id2]
   );
   return refuseStoreOf(db, actor, row5);
 }
-async function prepareReturn(tx, id, input2, actor, now) {
+async function refuseReturnConfirmation(db, actor, id2, inCash) {
+  const [row5] = await db.query(
+    "SELECT r.location_id, o.location_id AS order_location_id, r.prepared_by, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?",
+    [id2]
+  );
+  if (row5 === void 0) return null;
+  const terminal = isTerminalSale(row5.method_code) && !inCash;
+  const [origin2, receiver] = await Promise.all([
+    refuseStoreOf(db, actor, { location_id: row5.order_location_id }),
+    refuseStoreOf(db, actor, row5)
+  ]);
+  const verdict = decideCrossStoreConfirmation({
+    terminal,
+    reachesOrigin: origin2 === null,
+    reachesReceiver: receiver === null,
+    anotherPerson: row5.prepared_by !== actor.userId
+  });
+  if (verdict === "CROSS_RETURN_CONFIRM_OK") return null;
+  if (verdict !== "LOCATION_ACCESS_FORBIDDEN") return verdict;
+  return terminal ? origin2 : receiver;
+}
+async function prepareReturn(tx, id2, input2, actor, now) {
   const [row5] = await tx.query(
     "SELECT r.order_id, r.status, o.total_mxn_cents, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   if (row5 === void 0) return "RETURN_NOT_FOUND";
   if (row5.status !== "REQUESTED") return "RETURN_STATUS_CONFLICT";
-  const committed = await committedCents(tx, row5.order_id, id) + await outsideRefundedCents(
+  const committed = await committedCents(tx, row5.order_id, id2) + await outsideRefundedCents(
     tx,
     row5.order_id,
     input2.processorRefundedCents
@@ -127719,18 +128022,18 @@ async function prepareReturn(tx, id, input2, actor, now) {
   if (committed + input2.refundMxnCents > Number(row5.total_mxn_cents)) {
     return "INVALID_REFUND_AMOUNT_REJECT";
   }
-  if (isTerminalSale(row5.method_code) && !await coversWholeSale(tx, row5, id, input2.refundMxnCents)) {
+  if (isTerminalSale(row5.method_code) && !await coversWholeSale(tx, row5, id2, input2.refundMxnCents)) {
     return "TERMINAL_PARTIAL_RETURN_FORBIDDEN";
   }
   await tx.query(
     "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = ?, restock = ?, prepared_by = ?, prepared_at = ? WHERE id = ?",
-    [input2.refundMxnCents, input2.restock ? 1 : 0, actor.userId, now, id]
+    [input2.refundMxnCents, input2.restock ? 1 : 0, actor.userId, now, id2]
   );
   await recordAudit(tx, {
     userId: actor.userId,
     action: "RETURN_PREPARED",
     entityType: "order_returns",
-    entityId: String(id),
+    entityId: String(id2),
     before: { status: "REQUESTED" },
     after: {
       status: "PREPARED",
@@ -127739,16 +128042,16 @@ async function prepareReturn(tx, id, input2, actor, now) {
     },
     ip: actor.ip
   });
-  return viewOf3(tx, id);
+  return viewOf3(tx, id2);
 }
-function refusedException(row5, id, confirmer) {
+function refusedException(row5, id2, confirmer) {
   const { exception } = confirmer;
   if (exception === null) return null;
   const verdict = decideCancelledCard({
     enabled: exception.enabled,
     authorized: exception.authorized,
     samePerson: row5.prepared_by === confirmer.userId,
-    proven: isProofComplete(exception, row5.order_number, id)
+    proven: isProofComplete(exception, row5.order_number, id2)
   });
   return verdict === "CANCELLED_CARD_CASH_ALLOWED" ? null : verdict;
 }
@@ -127766,18 +128069,18 @@ function refusedMethod(row5, confirmer) {
   const byHand = row5.processor_code === "MERCADO_PAGO" || refundMethod === "TERMINAL";
   return byHand && !confirmer.hasManualReference ? "MANUAL_REFERENCE_REQUIRED" : null;
 }
-async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
+async function beginRefund(tx, id2, confirmer, now, ip, processorRefundedCents) {
   const [row5] = await tx.query(
-    "SELECT r.order_id, o.location_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
-    [id]
+    "SELECT r.order_id, r.location_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE",
+    [id2]
   );
   if (row5 === void 0) return { kind: "refusal", code: "RETURN_NOT_FOUND" };
   if (row5.status === "REFUNDED") return { kind: "done" };
-  const exceptional = refusedException(row5, id, confirmer);
+  const exceptional = refusedException(row5, id2, confirmer);
   if (exceptional !== null) return { kind: "refusal", code: exceptional };
   const refundCents = Number(row5.refund_mxn_cents ?? 0);
   const outside = row5.status === "PREPARED" ? await outsideRefundedCents(tx, row5.order_id, processorRefundedCents) : 0;
-  const committed = await committedCents(tx, row5.order_id, id) + outside;
+  const committed = await committedCents(tx, row5.order_id, id2) + outside;
   const verdict = decideConfirmation({
     prepared: row5.status === "PREPARED" || row5.status === "REFUNDING",
     authorized: confirmer.canConfirm,
@@ -127791,13 +128094,13 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
   if (way !== null) return { kind: "refusal", code: way };
   await tx.query(
     "UPDATE order_returns SET status = 'REFUNDING', confirmed_by = ?, confirmed_at = ? WHERE id = ?",
-    [confirmer.userId, now, id]
+    [confirmer.userId, now, id2]
   );
   await recordAudit(tx, {
     userId: confirmer.userId,
     action: "RETURN_REFUND_INTENT",
     entityType: "order_returns",
-    entityId: String(id),
+    entityId: String(id2),
     before: { status: row5.status },
     after: { status: "REFUNDING", refundCents },
     ip
@@ -127805,7 +128108,7 @@ async function beginRefund(tx, id, confirmer, now, ip, processorRefundedCents) {
   return {
     kind: "go",
     intent: {
-      returnId: id,
+      returnId: id2,
       orderId: row5.order_id,
       locationId: row5.location_id,
       orderNumber: row5.order_number,
@@ -127874,7 +128177,7 @@ async function finishRefund(tx, intent, reference, confirmer, processorRefundedC
   ) : [];
   if (inCash && drawer === void 0) return "POS_SHIFT_CLOSED_REJECT";
   const restocks = Number(row5.restock) === 1;
-  if (restocks) await lockOrderStock(tx, [intent.orderId]);
+  if (restocks) await lockReturnRestockStock(tx, intent.returnId);
   if (drawer !== void 0) {
     const refused4 = await payFromDrawer(tx, drawer, intent, confirmer.userId);
     if (refused4 !== null) return refused4;
@@ -127942,18 +128245,18 @@ var refusalAnswer = (code2) => {
   const [status2, title] = RETURN_REFUSALS[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
-async function confirmReturn(deps, id, confirmer, ip) {
+async function confirmReturn(deps, id2, confirmer, ip) {
   const exception = confirmer.exception ?? null;
   const refundMethod = confirmer.refundMethod ?? null;
   const tried = { userId: confirmer.userId, ip };
-  const processorRefunded = await readProcessorRefunded(deps, id);
+  const processorRefunded = await readProcessorRefunded(deps, id2);
   if (typeof processorRefunded !== "number") {
-    return answerRefundFailure(deps.db, id, processorRefunded, tried);
+    return answerRefundFailure(deps.db, id2, processorRefunded, tried);
   }
   const begun = await deps.db.transaction(
     (tx) => beginRefund(
       tx,
-      id,
+      id2,
       {
         userId: confirmer.userId,
         canConfirm: confirmer.canConfirm,
@@ -127968,7 +128271,7 @@ async function confirmReturn(deps, id, confirmer, ip) {
   );
   if (begun.kind === "refusal") return refusalAnswer(begun.code);
   if (begun.kind === "done") {
-    return { status: 200, body: await viewOf3(deps.db, id) };
+    return { status: 200, body: await viewOf3(deps.db, id2) };
   }
   const { intent } = begun;
   let refundId = null;
@@ -127987,13 +128290,13 @@ async function confirmReturn(deps, id, confirmer, ip) {
       if (!(error63 instanceof PaymentProcessorError)) throw error63;
       return answerRefundFailure(
         deps.db,
-        id,
+        id2,
         refundFailureOf(error63, "create_refund"),
         tried
       );
     }
   }
-  const settled = await readProcessorRefunded(deps, id);
+  const settled = await readProcessorRefunded(deps, id2);
   const view = await deps.db.transaction(
     (tx) => finishRefund(
       tx,
@@ -128027,6 +128330,10 @@ async function isReturnRefund(db, orderId, refundIds) {
 
 // src/routes/returns.ts
 var withLang = (search, lang) => search === null ? null : { ...search, lang };
+var CONFIRM_REFUSALS = {
+  ...STORE_REFUSALS,
+  DUAL_CONTROL_VIOLATION_REJECT: RETURN_REFUSALS.DUAL_CONTROL_VIOLATION_REJECT
+};
 function refusalOf7(code2) {
   const [status2, title] = RETURN_REFUSALS[code2];
   return { status: status2, body: problem(status2, title, code2) };
@@ -128076,8 +128383,14 @@ function registerReturnRoutes(app, deps) {
     if (typeof store === "string") {
       return refuse(reply, ...STORE_REFUSALS[store], store);
     }
+    const waiting = await findReturnToMove(deps.db, {
+      orderNumber,
+      items: asked.items,
+      locationId: store
+    });
     return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
-      const outcome = await requestReturn(
+      const actor = { userId, ip: request2.ip };
+      const outcome = waiting === null ? await requestReturn(
         tx,
         {
           orderNumber,
@@ -128086,9 +128399,9 @@ function registerReturnRoutes(app, deps) {
           now: deps.now(),
           counterLocationId: store
         },
-        { userId, ip: request2.ip }
-      );
-      return typeof outcome === "string" ? refusalOf7(outcome) : { status: 201, body: outcome };
+        actor
+      ) : await reassignReturn(tx, waiting, store, actor);
+      return typeof outcome === "string" ? refusalOf7(outcome) : { status: waiting === null ? 201 : 200, body: outcome };
     });
   });
   app.get("/v1/admin/returns", async (request2, reply) => {
@@ -128187,11 +128500,16 @@ function registerReturnRoutes(app, deps) {
       return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
     }
     const user = request2.user;
-    const outside = await refuseReturnStore(deps.db, user, params.data.id);
-    if (outside !== null) {
-      return refuse(reply, ...STORE_REFUSALS[outside], outside);
-    }
     const { cancelledCardException, ...sent } = body.data;
+    const refused4 = await refuseReturnConfirmation(
+      deps.db,
+      user,
+      params.data.id,
+      cancelledCardException === true
+    );
+    if (refused4 !== null) {
+      return refuse(reply, ...CONFIRM_REFUSALS[refused4], refused4);
+    }
     const answer = await confirmReturn(
       deps,
       params.data.id,
@@ -128333,10 +128651,10 @@ async function listStaff(db, asOwner) {
   );
   return rows.map(toStaffUser);
 }
-async function accountOf(tx, id) {
+async function accountOf(tx, id2) {
   const [row5] = await tx.query(
     "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at",
-    [id]
+    [id2]
   );
   return toStaffUser(row5);
 }
@@ -128357,7 +128675,7 @@ async function checkRoles(tx, requested, actor) {
   const active = rows.filter((row5) => Number(row5.is_active) === 1);
   const found = active.length === wanted.length;
   if (asOwner) {
-    return { found, permitted: wanted.every((id) => !OUT_OF_BAND.has(id)) };
+    return { found, permitted: wanted.every((id2) => !OUT_OF_BAND.has(id2)) };
   }
   if (!active.every((row5) => Number(row5.assignable_by_admin) === 1)) {
     return { found, permitted: false };
@@ -128400,28 +128718,28 @@ async function createStaff(tx, input2, actor) {
     "SELECT id FROM users WHERE email = ? FOR UPDATE",
     [input2.email]
   );
-  const id = existing?.id ?? (0, import_node_crypto16.randomUUID)();
-  const locationIds = await storesForStaff(tx, id, input2.locationIds);
+  const id2 = existing?.id ?? (0, import_node_crypto16.randomUUID)();
+  const locationIds = await storesForStaff(tx, id2, input2.locationIds);
   if (locationIds === "LOCATION_REQUIRED") return locationIds;
   if (existing) {
-    const held = await lockedRoles(tx, id);
+    const held = await lockedRoles(tx, id2);
     if (held.includes("owner")) return "OWNER_IMMUTABLE";
     if (isStaff(held)) return "STAFF_ALREADY_EXISTS";
-    await tx.query("UPDATE users SET is_active = 1 WHERE id = ?", [id]);
-    await revokeAccess(tx, id);
+    await tx.query("UPDATE users SET is_active = 1 WHERE id = ?", [id2]);
+    await revokeAccess(tx, id2);
   } else {
     await tx.query(
       "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)",
-      [id, input2.email, await unmatchableHash(), input2.fullName]
+      [id2, input2.email, await unmatchableHash(), input2.fullName]
     );
   }
   const wanted = [.../* @__PURE__ */ new Set(["customer", ...input2.roles])];
   await tx.query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES ?", [
-    wanted.map((role) => [id, role])
+    wanted.map((role) => [id2, role])
   ]);
-  await replaceUserLocations(tx, id, locationIds);
+  await replaceUserLocations(tx, id2, locationIds);
   await mailStaffInvite(tx, {
-    userId: id,
+    userId: id2,
     roles: wanted,
     existing: Boolean(existing),
     totpKey: input2.totpKey,
@@ -128431,7 +128749,7 @@ async function createStaff(tx, input2, actor) {
     userId: actor.userId,
     action: "STAFF_CREATED",
     entityType: "users",
-    entityId: id,
+    entityId: id2,
     before: null,
     after: {
       roles: wanted,
@@ -128440,7 +128758,7 @@ async function createStaff(tx, input2, actor) {
     },
     ip: actor.ip
   });
-  return accountOf(tx, id);
+  return accountOf(tx, id2);
 }
 async function refuseTarget(tx, held, actor) {
   if (held.includes("owner")) return "OWNER_IMMUTABLE";
@@ -128711,6 +129029,10 @@ var REFUSALS7 = {
     409,
     "A store cannot be switched on until the panel can choose one"
   ],
+  LOCATION_HAS_ACTIVE_OPERATIONS: [
+    409,
+    "The store has an open till, a transfer on its way, or orders or returns to finish"
+  ],
   WEB_LOCATION_INACTIVE: [409, "The online store needs an active store"],
   WEB_FULFILLMENT_LOCATION_REQUIRED: [
     409,
@@ -128775,6 +129097,419 @@ function registerAdminLocationRoutes(app, deps) {
       )
     );
   });
+}
+
+// src/services/transferGates.ts
+function decideDispatch(gate) {
+  if (!gate.requested) return "TRANSFER_STATUS_CONFLICT";
+  if (!gate.storesActive) return "TRANSFER_LOCATION_INACTIVE";
+  if (!gate.reachesOrigin) return "LOCATION_ACCESS_FORBIDDEN";
+  return gate.available ? "TRANSFER_DISPATCH_OK" : "TRANSFER_STOCK_INSUFFICIENT";
+}
+function decideReception(gate) {
+  if (!gate.inTransit) return "TRANSFER_STATUS_CONFLICT";
+  if (!gate.reachesDestination) return "LOCATION_ACCESS_FORBIDDEN";
+  if (!gate.anotherPerson) return "TRANSFER_FOUR_EYES_REQUIRED";
+  return gate.fault ?? "TRANSFER_RECEIVE_OK";
+}
+function decideCancellation(gate) {
+  if (!gate.reachesEither) return "TRANSFER_NOT_FOUND";
+  return gate.requested ? "TRANSFER_CANCEL_OK" : "TRANSFER_STATUS_CONFLICT";
+}
+
+// src/services/stockTransfers.ts
+async function lockTransfer(tx, id2) {
+  const [row5] = await tx.query(
+    "SELECT id, from_location_id, to_location_id, status, dispatched_by FROM stock_transfers WHERE id = ? FOR UPDATE",
+    [id2]
+  );
+  return row5;
+}
+var itemsOf = (tx, id2) => tx.query(
+  "SELECT product_id, quantity_requested FROM stock_transfer_items WHERE transfer_id = ? ORDER BY product_id LOCK IN SHARE MODE",
+  [id2]
+);
+var isSeenBy = (row5, reached) => reached.includes(Number(row5.from_location_id)) || reached.includes(Number(row5.to_location_id));
+var audit3 = (tx, actor, id2, action, before, after) => recordAudit(tx, {
+  userId: actor.userId,
+  action,
+  entityType: "stock_transfers",
+  entityId: String(id2),
+  before: before === null ? null : { status: before },
+  after,
+  ip: actor.ip
+});
+async function createTransfer(tx, input2, actor) {
+  const { fromLocationId, toLocationId, items } = input2;
+  const stores = [fromLocationId, toLocationId];
+  if ((await activeLocations(tx, stores)).length !== stores.length) {
+    return "TRANSFER_LOCATION_INACTIVE";
+  }
+  if (!stores.some((store) => actor.reached.includes(store))) {
+    return "LOCATION_ACCESS_FORBIDDEN";
+  }
+  const products = await tx.query(
+    "SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE",
+    [items.map((item) => item.productId)]
+  );
+  if (products.length !== items.length) return "TRANSFER_PRODUCT_NOT_FOUND";
+  const inserted = await tx.query(
+    "INSERT INTO stock_transfers (from_location_id, to_location_id, reason, requested_by, created_at) VALUES (?, ?, ?, ?, ?)",
+    [fromLocationId, toLocationId, input2.reason.trim(), actor.userId, actor.now]
+  );
+  const { insertId } = inserted;
+  await tx.query(
+    "INSERT INTO stock_transfer_items (transfer_id, product_id, quantity_requested) VALUES ?",
+    [items.map((item) => [insertId, item.productId, item.quantity])]
+  );
+  await audit3(tx, actor, insertId, "STOCK_TRANSFER_REQUESTED", null, {
+    status: "REQUESTED",
+    fromLocationId,
+    toLocationId,
+    lines: items.length
+  });
+  return viewOf4(tx, insertId, actor.userId);
+}
+async function dispatchTransfer(tx, id2, actor) {
+  const row5 = await lockTransfer(tx, id2);
+  if (row5 === void 0 || !isSeenBy(row5, actor.reached)) {
+    return "TRANSFER_NOT_FOUND";
+  }
+  const from = Number(row5.from_location_id);
+  const active = await activeLocations(tx, [from, Number(row5.to_location_id)]);
+  const items = await itemsOf(tx, id2);
+  const held = await lockStoreStock(
+    tx,
+    from,
+    items.map((item) => Number(item.product_id))
+  );
+  const verdict = decideDispatch({
+    requested: row5.status === "REQUESTED",
+    storesActive: active.length === 2,
+    reachesOrigin: actor.reached.includes(from),
+    available: items.every((item) => {
+      const stock = held.get(Number(item.product_id));
+      return stock !== void 0 && stock.stock - stock.reserved >= Number(item.quantity_requested);
+    })
+  });
+  if (verdict !== "TRANSFER_DISPATCH_OK") return verdict;
+  await tx.query(
+    "UPDATE location_stock ls JOIN stock_transfer_items i ON i.product_id = ls.product_id SET ls.stock = ls.stock - i.quantity_requested WHERE i.transfer_id = ? AND ls.location_id = ?",
+    [id2, from]
+  );
+  await recordTransfer(tx, {
+    transferId: id2,
+    type: "TRANSFER_OUT",
+    actorId: actor.userId
+  });
+  await tx.query(
+    "UPDATE stock_transfers SET status = 'IN_TRANSIT', dispatched_by = ?, dispatched_at = ? WHERE id = ?",
+    [actor.userId, actor.now, id2]
+  );
+  await audit3(tx, actor, id2, "STOCK_TRANSFER_DISPATCHED", row5.status, {
+    status: "IN_TRANSIT"
+  });
+  return viewOf4(tx, id2, actor.userId);
+}
+function faultOfCount(items, counted, note2) {
+  const complete = counted.size === items.length && items.every((item) => {
+    const arrived = counted.get(Number(item.product_id));
+    return arrived !== void 0 && arrived <= Number(item.quantity_requested);
+  });
+  if (!complete) return "TRANSFER_QUANTITY_INVALID";
+  if (note2 !== void 0) {
+    return acceptableMovementReason(note2) ? null : "TRANSFER_NOTE_REQUIRED";
+  }
+  return isShort(items, counted) ? "TRANSFER_NOTE_REQUIRED" : null;
+}
+var isShort = (items, counted) => items.some(
+  (item) => counted.get(Number(item.product_id)) !== Number(item.quantity_requested)
+);
+async function receiveTransfer(tx, id2, count, actor) {
+  const row5 = await lockTransfer(tx, id2);
+  if (row5 === void 0 || !isSeenBy(row5, actor.reached)) {
+    return "TRANSFER_NOT_FOUND";
+  }
+  const to = Number(row5.to_location_id);
+  const webStore = await webWarehouseId(tx);
+  const items = await itemsOf(tx, id2);
+  const counted = new Map(
+    count.items.map((item) => [item.productId, item.quantityReceived])
+  );
+  const verdict = decideReception({
+    inTransit: row5.status === "IN_TRANSIT",
+    reachesDestination: actor.reached.includes(to),
+    anotherPerson: row5.dispatched_by !== actor.userId,
+    fault: faultOfCount(items, counted, count.discrepancyNote)
+  });
+  if (verdict !== "TRANSFER_RECEIVE_OK") return verdict;
+  const products = items.map((item) => Number(item.product_id));
+  const held = await lockStoreStock(tx, to, products, true);
+  const changes = products.map((productId) => {
+    const { stock, reserved } = held.get(productId);
+    const arrived = counted.get(productId);
+    return { productId, arrived, stock, reserved };
+  });
+  if (changes.some((change) => change.stock + change.arrived > MAX_STOCK)) {
+    return "INV_STOCK_CAP_EXCEEDED";
+  }
+  await Promise.all(
+    changes.map(
+      (change) => tx.query(
+        "UPDATE stock_transfer_items SET quantity_received = ? WHERE transfer_id = ? AND product_id = ?",
+        [change.arrived, id2, change.productId]
+      )
+    )
+  );
+  await tx.query(
+    "UPDATE location_stock ls JOIN stock_transfer_items i ON i.product_id = ls.product_id SET ls.stock = ls.stock + i.quantity_received WHERE i.transfer_id = ? AND ls.location_id = ?",
+    [id2, to]
+  );
+  await recordTransfer(tx, {
+    transferId: id2,
+    type: "TRANSFER_IN",
+    actorId: actor.userId
+  });
+  const status2 = isShort(items, counted) ? "DISCREPANCY" : "RECEIVED";
+  await tx.query(
+    "UPDATE stock_transfers SET status = ?, received_by = ?, received_at = ?, discrepancy_note = ? WHERE id = ?",
+    [status2, actor.userId, actor.now, count.discrepancyNote?.trim() ?? null, id2]
+  );
+  if (to === webStore) {
+    await notifyStockAlertsIfRestocked(
+      tx,
+      changes.map((change) => ({
+        productId: change.productId,
+        previousStock: change.stock - change.reserved,
+        nextStock: change.stock - change.reserved + change.arrived
+      }))
+    );
+  }
+  await audit3(tx, actor, id2, "STOCK_TRANSFER_RECEIVED", row5.status, {
+    status: status2,
+    unitsReceived: changes.reduce((total, change) => total + change.arrived, 0)
+  });
+  return viewOf4(tx, id2, actor.userId);
+}
+async function cancelTransfer(tx, id2, actor) {
+  const row5 = await lockTransfer(tx, id2);
+  const verdict = decideCancellation({
+    requested: row5?.status === "REQUESTED",
+    reachesEither: row5 !== void 0 && isSeenBy(row5, actor.reached)
+  });
+  if (verdict !== "TRANSFER_CANCEL_OK") return verdict;
+  await tx.query(
+    "UPDATE stock_transfers SET status = 'CANCELLED', cancelled_by = ?, cancelled_at = ? WHERE id = ?",
+    [actor.userId, actor.now, id2]
+  );
+  await audit3(tx, actor, id2, "STOCK_TRANSFER_CANCELLED", "REQUESTED", {
+    status: "CANCELLED"
+  });
+  return viewOf4(tx, id2, actor.userId);
+}
+var iso7 = (moment) => moment === null ? null : new Date(moment).toISOString();
+async function withItems(db, rows, userId) {
+  if (rows.length === 0) return [];
+  const items = await db.query(
+    "SELECT i.transfer_id, i.product_id, p.sku, p.name_es, p.name_en, i.quantity_requested, i.quantity_received FROM stock_transfer_items i JOIN products p ON p.id = i.product_id WHERE i.transfer_id IN (?) ORDER BY p.name_es, p.id",
+    [rows.map((row5) => row5.id)]
+  );
+  return rows.map((row5) => ({
+    id: Number(row5.id),
+    fromLocationId: Number(row5.from_location_id),
+    fromLocationName: row5.from_name,
+    toLocationId: Number(row5.to_location_id),
+    toLocationName: row5.to_name,
+    status: row5.status,
+    reason: row5.reason,
+    discrepancyNote: row5.discrepancy_note,
+    createdAt: new Date(row5.created_at).toISOString(),
+    dispatchedAt: iso7(row5.dispatched_at),
+    receivedAt: iso7(row5.received_at),
+    cancelledAt: iso7(row5.cancelled_at),
+    dispatchedByYou: row5.dispatched_by === userId,
+    items: items.filter((item) => Number(item.transfer_id) === Number(row5.id)).map((item) => ({
+      productId: Number(item.product_id),
+      sku: item.sku,
+      nameEs: item.name_es,
+      nameEn: item.name_en,
+      quantityRequested: Number(item.quantity_requested),
+      quantityReceived: item.quantity_received === null ? null : Number(item.quantity_received)
+    }))
+  }));
+}
+async function viewOf4(db, id2, userId) {
+  return (await rowsOf(db, id2, userId))[0];
+}
+async function rowsOf(db, id2, userId) {
+  const rows = await db.query(
+    "SELECT t.id, t.from_location_id, a.name AS from_name, t.to_location_id, b.name AS to_name, t.status, t.reason, t.discrepancy_note, t.created_at, t.dispatched_at, t.received_at, t.cancelled_at, t.dispatched_by FROM stock_transfers t JOIN store_locations a ON a.id = t.from_location_id JOIN store_locations b ON b.id = t.to_location_id WHERE t.id = ?",
+    [id2]
+  );
+  return withItems(db, rows, userId);
+}
+async function getTransfer(db, id2, reader) {
+  const [view] = await rowsOf(db, id2, reader.userId);
+  if (view === void 0) return null;
+  return reader.reached.includes(view.fromLocationId) || reader.reached.includes(view.toLocationId) ? view : null;
+}
+async function listTransfers(db, query) {
+  const at = query.cursor === null ? null : new Date(query.cursor.t);
+  const rows = await db.query(
+    "SELECT t.id, t.from_location_id, a.name AS from_name, t.to_location_id, b.name AS to_name, t.status, t.reason, t.discrepancy_note, t.created_at, t.dispatched_at, t.received_at, t.cancelled_at, t.dispatched_by FROM stock_transfers t JOIN store_locations a ON a.id = t.from_location_id JOIN store_locations b ON b.id = t.to_location_id WHERE (t.from_location_id IN (?) OR t.to_location_id IN (?)) AND (? IS NULL OR t.status = ?) AND (? IS NULL OR t.created_at < ? OR (t.created_at = ? AND t.id < ?)) ORDER BY t.created_at DESC, t.id DESC LIMIT ?",
+    [
+      query.locationIds,
+      query.locationIds,
+      query.status,
+      query.status,
+      at,
+      at,
+      at,
+      query.cursor?.i ?? null,
+      query.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
+    t: new Date(row5.created_at).toISOString(),
+    i: Number(row5.id)
+  }));
+  return { items: await withItems(db, page, query.userId), ...rest };
+}
+
+// src/routes/adminTransfers.ts
+var PATH = "/v1/admin/inventory/transfers";
+var REFUSALS8 = {
+  TRANSFER_NOT_FOUND: [404, "Not found"],
+  TRANSFER_STATUS_CONFLICT: [
+    409,
+    "The transfer is not in a stage that allows it"
+  ],
+  TRANSFER_LOCATION_INACTIVE: [409, "A store does not exist or is inactive"],
+  TRANSFER_PRODUCT_NOT_FOUND: [404, "A product does not exist"],
+  TRANSFER_STOCK_INSUFFICIENT: [
+    409,
+    "The store does not have those free units"
+  ],
+  TRANSFER_FOUR_EYES_REQUIRED: [
+    403,
+    "Another person has to receive what you sent"
+  ],
+  TRANSFER_QUANTITY_INVALID: [400, "Count every product, up to what was sent"],
+  TRANSFER_NOTE_REQUIRED: [400, "Say why units are missing, naming nobody"],
+  LOCATION_ACCESS_FORBIDDEN: STORE_REFUSALS.LOCATION_ACCESS_FORBIDDEN,
+  INV_STOCK_CAP_EXCEEDED: [400, "Stock above the maximum"]
+};
+var reachedBy = async (db, user) => await chooseLocations(db, user, void 0);
+var invalid3 = (reply) => refuse(reply, 400, "Invalid request", "TRANSFER_VALIDATION_ERROR");
+async function runStep(deps, request2, reply, status2, step) {
+  const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
+  if (key.code !== "IDEMP_KEY_ACCEPTED") {
+    return refuse(reply, 400, "Idempotency-Key required", key.code);
+  }
+  const reached = await reachedBy(deps.db, request2.user);
+  return runOnce(deps, request2, reply, key.key, async (tx, userId) => {
+    const outcome = await step(tx, {
+      userId,
+      ip: request2.ip,
+      reached,
+      now: deps.now()
+    });
+    if (typeof outcome !== "string") return { status: status2, body: outcome };
+    const [refusedStatus, title] = REFUSALS8[outcome];
+    return {
+      status: refusedStatus,
+      body: problem(refusedStatus, title, outcome)
+    };
+  });
+}
+function registerAdminTransferRoutes(app, deps) {
+  app.get(PATH, async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: transferQuerySchema,
+      defaultLimit: 50,
+      maxLimit: 100,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    const user = request2.user;
+    const locationIds = await chooseLocations(
+      deps.db,
+      user,
+      query.filters.locationId
+    );
+    if (typeof locationIds === "string") {
+      return refuse(reply, ...STORE_REFUSALS[locationIds], locationIds);
+    }
+    return listTransfers(deps.db, {
+      userId: user.userId,
+      locationIds,
+      status: query.filters.status ?? null,
+      limit: query.limit,
+      cursor: query.cursor
+    });
+  });
+  app.get(`${PATH}/:id`, async (request2, reply) => {
+    const params = idParams.safeParse(request2.params);
+    if (!params.success) return invalid3(reply);
+    const user = request2.user;
+    const found = await getTransfer(deps.db, params.data.id, {
+      userId: user.userId,
+      reached: await reachedBy(deps.db, user)
+    });
+    return found ?? refuse(reply, ...REFUSALS8.TRANSFER_NOT_FOUND, "TRANSFER_NOT_FOUND");
+  });
+  app.post(PATH, async (request2, reply) => {
+    const body = transferCreateSchema.safeParse(request2.body);
+    if (!body.success) return invalid3(reply);
+    if (!acceptableMovementReason(body.data.reason)) {
+      return refuse(reply, 400, "Invalid reason", "INV_REASON_INVALID");
+    }
+    return runStep(
+      deps,
+      request2,
+      reply,
+      201,
+      (tx, actor) => createTransfer(tx, body.data, actor)
+    );
+  });
+  app.post(`${PATH}/:id/receive`, async (request2, reply) => {
+    const params = idParams.safeParse(request2.params);
+    const body = transferReceiveSchema.safeParse(request2.body);
+    if (!params.success || !body.success) return invalid3(reply);
+    return runStep(
+      deps,
+      request2,
+      reply,
+      200,
+      (tx, actor) => receiveTransfer(tx, params.data.id, body.data, actor)
+    );
+  });
+  for (const [name3, step] of [
+    ["dispatch", dispatchTransfer],
+    ["cancel", cancelTransfer]
+  ]) {
+    app.post(`${PATH}/:id/${name3}`, async (request2, reply) => {
+      const params = idParams.safeParse(request2.params);
+      if (!params.success) return invalid3(reply);
+      return runStep(
+        deps,
+        request2,
+        reply,
+        200,
+        (tx, actor) => step(tx, params.data.id, actor)
+      );
+    });
+  }
+  for (const [url2, allow] of [
+    [PATH, "GET, HEAD, POST"],
+    [`${PATH}/:id`, "GET, HEAD"]
+  ]) {
+    app.route({
+      method: ["PUT", "PATCH", "DELETE"],
+      url: url2,
+      handler: (_request, reply) => reply.code(405).header("Allow", allow).type(PROBLEM_TYPE).send(problem(405, "Method not allowed", "INV_LEDGER_IMMUTABLE"))
+    });
+  }
 }
 
 // src/services/shippingAdmin.ts
@@ -128962,7 +129697,7 @@ async function updateShippingWeightRules(tx, body, actor) {
 }
 
 // src/routes/adminShipping.ts
-var REFUSALS8 = {
+var REFUSALS9 = {
   SHIPPING_STRATEGY_UNAVAILABLE: [409, "The strategy has no active rates"],
   SHIPPING_STRATEGY_UNSUPPORTED: [
     409,
@@ -128983,7 +129718,7 @@ var REFUSALS8 = {
 };
 function answerOf4(outcome) {
   if (typeof outcome !== "string") return { status: 200, body: outcome };
-  const [status2, title] = REFUSALS8[outcome];
+  const [status2, title] = REFUSALS9[outcome];
   return { status: status2, body: problem(status2, title, outcome) };
 }
 function registerAdminShippingRoutes(app, deps) {
@@ -129028,7 +129763,7 @@ function registerAdminShippingRoutes(app, deps) {
 }
 
 // src/routes/adminInventory.ts
-var REFUSALS9 = {
+var REFUSALS10 = {
   ...STORE_REFUSALS,
   INV_PRODUCT_NOT_FOUND: [404, "Not found"],
   INV_STOCK_NEGATIVE_REJECT: [409, "Stock cannot go below zero"],
@@ -129117,7 +129852,7 @@ function registerAdminInventoryRoutes(app, deps) {
       asked
     );
     if (typeof locationId2 === "string") {
-      return refuse(reply, ...REFUSALS9[locationId2], locationId2);
+      return refuse(reply, ...REFUSALS10[locationId2], locationId2);
     }
     return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
       const outcome = await recordManualMovement(tx, locationId2, movement, {
@@ -129125,7 +129860,7 @@ function registerAdminInventoryRoutes(app, deps) {
         ip: request2.ip
       });
       if (typeof outcome !== "string") return { status: 201, body: outcome };
-      const [status2, title] = REFUSALS9[outcome];
+      const [status2, title] = REFUSALS10[outcome];
       return { status: status2, body: problem(status2, title, outcome) };
     });
   });
@@ -129173,7 +129908,7 @@ function crmNumberOf(q) {
 }
 
 // src/services/crm.ts
-var iso7 = (value) => new Date(value).toISOString();
+var iso8 = (value) => new Date(value).toISOString();
 function likePrefix(text4) {
   const escaped = text4.replaceAll(/[\\%_]/g, String.raw`\$&`);
   return `${escaped}%`;
@@ -129194,20 +129929,20 @@ async function metricsOf(db, ids) {
   );
   const found = new Map(bought.map((row5) => [row5.user_id, row5]));
   return new Map(
-    ids.map((id) => {
-      const row5 = found.get(id);
+    ids.map((id2) => {
+      const row5 = found.get(id2);
       const orderCount = Number(row5?.order_count ?? 0);
       const ltvMxnCents = Math.max(
         0,
-        Number(row5?.gross ?? 0) - (back.get(id) ?? 0)
+        Number(row5?.gross ?? 0) - (back.get(id2) ?? 0)
       );
       return [
-        id,
+        id2,
         {
           orderCount,
           ltvMxnCents,
           avgTicketMxnCents: orderCount === 0 ? 0 : Math.round(ltvMxnCents / orderCount),
-          lastOrderAt: row5 ? iso7(row5.last_order_at) : null,
+          lastOrderAt: row5 ? iso8(row5.last_order_at) : null,
           segment: segmentOf(ltvMxnCents, orderCount)
         }
       ];
@@ -129219,7 +129954,7 @@ async function tagsOf(db, ids) {
     "SELECT l.user_id, t.id, t.slug, t.name, t.is_active FROM customer_tag_links l JOIN crm_tags t ON t.id = l.tag_id WHERE l.user_id IN (?) ORDER BY t.name, t.id",
     [ids]
   );
-  const tags = new Map(ids.map((id) => [id, []]));
+  const tags = new Map(ids.map((id2) => [id2, []]));
   for (const row5 of rows) {
     tags.get(row5.user_id)?.push({
       id: Number(row5.id),
@@ -129232,7 +129967,7 @@ async function tagsOf(db, ids) {
 }
 async function listCustomers(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.u ?? null;
+  const id2 = query.cursor?.u ?? null;
   const tag = query.tagSlug ?? null;
   const optIn = query.marketingOptIn === void 0 ? null : Number(query.marketingOptIn);
   const prefix = query.search === void 0 ? null : likePrefix(query.search);
@@ -129291,12 +130026,12 @@ async function listCustomers(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso7(row5.created_at),
+    t: iso8(row5.created_at),
     u: row5.id
   }));
   if (page.length === 0) return { items: [], ...rest };
@@ -129309,53 +130044,53 @@ async function listCustomers(db, query) {
     id: row5.id,
     email: row5.email,
     fullName: row5.full_name,
-    createdAt: iso7(row5.created_at),
+    createdAt: iso8(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
     metrics: metrics.get(row5.id),
     tags: tags.get(row5.id)
   }));
   return { items, ...rest };
 }
-async function readCustomer(db, key, id, notes) {
+async function readCustomer(db, key, id2, notes) {
   const [row5] = await db.query(
     `SELECT u.id, u.email, u.full_name, u.phone_enc, u.preferred_locale, u.created_at, COALESCE(p.marketing_opt_in, 0) AS opt_in FROM users u LEFT JOIN user_privacy_preferences p ON p.user_id = u.id WHERE u.id = ? AND EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer')`,
-    [id]
+    [id2]
   );
   if (row5 === void 0) return null;
   const at = notes.cursor === null ? null : new Date(notes.cursor.t);
   const noteId = notes.cursor?.i ?? null;
   const [metrics, tags, orders, noteRows] = await Promise.all([
-    metricsOf(db, [id]),
-    tagsOf(db, [id]),
+    metricsOf(db, [id2]),
+    tagsOf(db, [id2]),
     db.query(
       "SELECT o.order_number, s.code AS status, o.total_mxn_cents, o.is_test, o.created_at FROM orders o JOIN order_statuses s ON s.id = o.status_id WHERE o.user_id = ? AND o.blocked_at IS NULL ORDER BY o.created_at DESC, o.id DESC LIMIT 20",
-      [id]
+      [id2]
     ),
     db.query(
       "SELECT n.id, n.body, a.full_name AS author_name, n.created_at FROM customer_notes n JOIN users a ON a.id = n.author_user_id WHERE n.user_id = ? AND (? IS NULL OR n.created_at < ? OR (n.created_at = ? AND n.id < ?)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?",
-      [id, at, at, at, noteId, notes.limit + 1]
+      [id2, at, at, at, noteId, notes.limit + 1]
     )
   ]);
   const { rows: page, ...rest } = pageOf(noteRows, notes.limit, (note2) => ({
-    t: iso7(note2.created_at),
+    t: iso8(note2.created_at),
     i: Number(note2.id)
   }));
   return {
-    id,
+    id: id2,
     email: row5.email,
     fullName: row5.full_name,
-    phone: key === null || row5.phone_enc === null ? null : decryptPii(key, id, "user_phone", row5.phone_enc),
+    phone: key === null || row5.phone_enc === null ? null : decryptPii(key, id2, "user_phone", row5.phone_enc),
     preferredLocale: row5.preferred_locale,
-    createdAt: iso7(row5.created_at),
+    createdAt: iso8(row5.created_at),
     marketingOptIn: Number(row5.opt_in) === 1,
-    metrics: metrics.get(id),
-    tags: tags.get(id),
+    metrics: metrics.get(id2),
+    tags: tags.get(id2),
     recentOrders: orders.map((order2) => ({
       orderNumber: order2.order_number,
       ...splitStatus(order2.status),
       totalMxnCents: Number(order2.total_mxn_cents),
       isTest: Number(order2.is_test) === 1,
-      createdAt: iso7(order2.created_at)
+      createdAt: iso8(order2.created_at)
     })),
     notes: { items: page.map(noteOf), ...rest }
   };
@@ -129365,13 +130100,13 @@ function noteOf(row5) {
     id: Number(row5.id),
     body: row5.body,
     authorName: row5.author_name,
-    createdAt: iso7(row5.created_at)
+    createdAt: iso8(row5.created_at)
   };
 }
-async function lockCustomer(tx, id) {
+async function lockCustomer(tx, id2) {
   const [row5] = await tx.query(
     `SELECT u.id FROM users u WHERE u.id = ? AND EXISTS (SELECT 1 FROM user_roles c WHERE c.user_id = u.id AND c.role_id = 'customer') AND NOT EXISTS (SELECT 1 FROM user_roles s WHERE s.user_id = u.id AND s.role_id <> 'customer') FOR UPDATE`,
-    [id]
+    [id2]
   );
   return row5 !== void 0;
 }
@@ -129404,13 +130139,13 @@ function tagOf(row5) {
     name: row5.name,
     description: row5.description,
     isActive: Number(row5.is_active) === 1,
-    createdAt: iso7(row5.created_at)
+    createdAt: iso8(row5.created_at)
   };
 }
-async function lockTag(tx, id) {
+async function lockTag(tx, id2) {
   const [row5] = await tx.query(
     "SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5 === void 0 ? void 0 : tagOf(row5);
 }
@@ -129426,7 +130161,7 @@ async function listTags(db, query) {
   }));
   const like = found?.pattern ?? null;
   const name3 = query.cursor?.k ?? null;
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT id, slug, name, description, is_active, created_at FROM crm_tags WHERE (? = 0 OR is_active = 1) AND (? IS NULL OR name LIKE ? ESCAPE '\\' OR CONVERT(slug USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR CAST(is_active AS CHAR) IN (?)) AND (? IS NULL OR name > ? OR (name = ? AND id > ?)) ORDER BY name, id LIMIT ?`,
     [
@@ -129439,7 +130174,7 @@ async function listTags(db, query) {
       name3,
       name3,
       name3,
-      id,
+      id2,
       query.limit + 1
     ]
   );
@@ -129459,33 +130194,33 @@ async function createTag(tx, body, actor) {
     "INSERT INTO crm_tags (slug, name, description, created_by) VALUES (?, ?, ?, ?)",
     [body.slug, body.name, body.description ?? null, actor.userId]
   );
-  const id = inserted.insertId;
-  const tag = await lockTag(tx, id);
+  const id2 = inserted.insertId;
+  const tag = await lockTag(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "CRM_TAG_CREATED",
     entityType: "crm",
-    entityId: `tag:${id}`,
+    entityId: `tag:${id2}`,
     before: null,
     after: termsOfTag(tag),
     ip: actor.ip
   });
   return tag;
 }
-async function patchTag(tx, id, patch, actor) {
-  const before = await lockTag(tx, id);
+async function patchTag(tx, id2, patch, actor) {
+  const before = await lockTag(tx, id2);
   if (before === void 0) return "CRM_TAG_NOT_FOUND";
   const merged = { ...before, ...patch };
   await tx.query(
     "UPDATE crm_tags SET name = ?, description = ?, is_active = ? WHERE id = ?",
-    [merged.name, merged.description, merged.isActive ? 1 : 0, id]
+    [merged.name, merged.description, merged.isActive ? 1 : 0, id2]
   );
-  const after = await lockTag(tx, id);
+  const after = await lockTag(tx, id2);
   await recordAudit(tx, {
     userId: actor.userId,
     action: "CRM_TAG_UPDATED",
     entityType: "crm",
-    entityId: `tag:${id}`,
+    entityId: `tag:${id2}`,
     before: termsOfTag(before),
     after: termsOfTag(after),
     ip: actor.ip
@@ -129547,7 +130282,7 @@ async function unassignTag(tx, customerId, tagId, actor) {
 var SMTP_DAILY_LIMIT = 1e3;
 var TRANSACTIONAL_RESERVE = 300;
 var DAY_MS5 = 24 * 60 * 60 * 1e3;
-var iso8 = (value) => new Date(value).toISOString();
+var iso9 = (value) => new Date(value).toISOString();
 function campaignOf(row5) {
   return {
     id: Number(row5.id),
@@ -129566,14 +130301,14 @@ function campaignOf(row5) {
     sentCount: Number(row5.sent_count),
     failedCount: Number(row5.failed_count),
     skippedOptOutCount: Number(row5.skipped_opt_out_count),
-    createdAt: iso8(row5.created_at),
-    launchedAt: row5.launched_at === null ? null : iso8(row5.launched_at)
+    createdAt: iso9(row5.created_at),
+    launchedAt: row5.launched_at === null ? null : iso9(row5.launched_at)
   };
 }
-async function readCampaign(db, id) {
+async function readCampaign(db, id2) {
   const [row5] = await db.query(
     "SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE id = ?",
-    [id]
+    [id2]
   );
   return row5;
 }
@@ -129590,7 +130325,7 @@ async function listCampaigns(db, query) {
   );
   const like = statuses?.pattern ?? null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
-  const id = query.cursor?.i ?? null;
+  const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
     String.raw`SELECT id, name, subject_es, body_es, subject_en, body_en, cta_label_es, cta_label_en, cta_url, target_tag_id, target_segment, status, recipient_count, sent_count, failed_count, skipped_opt_out_count, created_at, launched_at FROM email_campaigns WHERE (? IS NULL OR name LIKE ? ESCAPE '\\' OR subject_es LIKE ? ESCAPE '\\' OR subject_en LIKE ? ESCAPE '\\' OR body_es LIKE ? ESCAPE '\\' OR body_en LIKE ? ESCAPE '\\' OR target_segment IN (?) OR status IN (?)) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
     [
@@ -129605,12 +130340,12 @@ async function listCampaigns(db, query) {
       at,
       at,
       at,
-      id,
+      id2,
       query.limit + 1
     ]
   );
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
-    t: iso8(row5.created_at),
+    t: iso9(row5.created_at),
     i: Number(row5.id)
   }));
   return { items: page.map(campaignOf), ...rest };
@@ -129625,7 +130360,7 @@ async function audienceOf(db, target2) {
   const ids = rows.map((row5) => row5.id);
   if (segment === null || ids.length === 0) return ids;
   const metrics = await metricsOf(db, ids);
-  return ids.filter((id) => metrics.get(id)?.segment === segment).slice(0, CAMPAIGN_MAX_AUDIENCE + 1);
+  return ids.filter((id2) => metrics.get(id2)?.segment === segment).slice(0, CAMPAIGN_MAX_AUDIENCE + 1);
 }
 async function previewAudience(db, target2) {
   return { eligibleCount: (await audienceOf(db, target2)).length };
@@ -129655,13 +130390,13 @@ async function createDraft(tx, body, actor) {
       actor.userId
     ]
   );
-  const id = inserted.insertId;
-  const campaign = campaignOf(await readCampaign(tx, id));
+  const id2 = inserted.insertId;
+  const campaign = campaignOf(await readCampaign(tx, id2));
   await recordAudit(tx, {
     userId: actor.userId,
     action: "CAMPAIGN_DRAFT_CREATED",
     entityType: "campaign",
-    entityId: `campaign:${id}`,
+    entityId: `campaign:${id2}`,
     before: null,
     after: {
       targetTagId: campaign.targetTagId,
@@ -129682,10 +130417,10 @@ async function smtpUsedLast24h(tx, now) {
   );
   return Number(row5.used);
 }
-async function launchCampaign(tx, id, actor, context) {
+async function launchCampaign(tx, id2, actor, context) {
   await lockAllCampaigns(tx);
   if (!context.mailReady) return "MAIL_UNAVAILABLE";
-  const campaign = await readCampaign(tx, id);
+  const campaign = await readCampaign(tx, id2);
   if (campaign === void 0) return "CAMPAIGN_NOT_FOUND";
   if (campaign.status !== "DRAFT") return "CAMPAIGN_STATUS_CONFLICT";
   const audience = await audienceOf(tx, {
@@ -129702,57 +130437,57 @@ async function launchCampaign(tx, id, actor, context) {
   if (audience.length > room) return "CAMPAIGN_DAILY_QUOTA";
   await tx.query(
     "INSERT INTO email_campaign_deliveries (campaign_id, user_id) SELECT ?, id FROM users WHERE id IN (?) ORDER BY id",
-    [id, audience]
+    [id2, audience]
   );
   const queued = await tx.query(
     "INSERT INTO outbox_events (event_type, payload) SELECT 'CAMPAIGN_EMAIL', JSON_OBJECT('campaignId', campaign_id, 'deliveryId', id, 'userId', user_id) FROM email_campaign_deliveries WHERE campaign_id = ? ORDER BY id",
-    [id]
+    [id2]
   );
   const firstEvent = queued.insertId;
   await tx.query(
     "UPDATE email_campaign_deliveries d JOIN outbox_events o ON o.id >= ? AND o.event_type = 'CAMPAIGN_EMAIL' AND JSON_VALUE(o.payload, '$.deliveryId') = d.id SET d.outbox_event_id = o.id WHERE d.campaign_id = ?",
-    [firstEvent, id]
+    [firstEvent, id2]
   );
   await tx.query(
     "UPDATE email_campaigns SET status = 'QUEUED', recipient_count = ?, launched_by = ?, launched_at = ? WHERE id = ?",
-    [audience.length, actor.userId, context.now, id]
+    [audience.length, actor.userId, context.now, id2]
   );
   await recordAudit(tx, {
     userId: actor.userId,
     action: "CAMPAIGN_LAUNCHED",
     entityType: "campaign",
-    entityId: `campaign:${id}`,
+    entityId: `campaign:${id2}`,
     before: { status: "DRAFT" },
     after: { status: "QUEUED", recipientCount: audience.length },
     ip: actor.ip
   });
-  return campaignOf(await readCampaign(tx, id));
+  return campaignOf(await readCampaign(tx, id2));
 }
-async function cancelCampaign(tx, id, actor) {
+async function cancelCampaign(tx, id2, actor) {
   await lockAllCampaigns(tx);
-  const campaign = await readCampaign(tx, id);
+  const campaign = await readCampaign(tx, id2);
   if (campaign === void 0) return "CAMPAIGN_NOT_FOUND";
   if (campaign.status !== "DRAFT" && campaign.status !== "QUEUED") {
     return "CAMPAIGN_STATUS_CONFLICT";
   }
   await tx.query(
     "UPDATE email_campaigns SET status = 'CANCELLED' WHERE id = ?",
-    [id]
+    [id2]
   );
   await tx.query(
     "UPDATE email_campaign_deliveries SET status = 'CANCELLED' WHERE campaign_id = ? AND status = 'QUEUED'",
-    [id]
+    [id2]
   );
   await recordAudit(tx, {
     userId: actor.userId,
     action: "CAMPAIGN_CANCELLED",
     entityType: "campaign",
-    entityId: `campaign:${id}`,
+    entityId: `campaign:${id2}`,
     before: { status: campaign.status },
     after: { status: "CANCELLED" },
     ip: actor.ip
   });
-  return campaignOf(await readCampaign(tx, id));
+  return campaignOf(await readCampaign(tx, id2));
 }
 async function unsubscribe(tx, userId, ip) {
   const [account] = await tx.query(
@@ -129925,7 +130660,7 @@ function systemDns() {
 }
 
 // src/routes/adminCampaigns.ts
-var REFUSALS10 = {
+var REFUSALS11 = {
   MAIL_UNAVAILABLE: [503, "Mail unavailable"],
   CAMPAIGN_NOT_FOUND: [404, "Not found"],
   CRM_TAG_NOT_FOUND: [404, "Not found"],
@@ -129968,7 +130703,7 @@ function registerAdminCampaignRoutes(app, deps) {
           if (queuesMail) request2.outboxQueued = true;
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS10[outcome];
+        const [status2, title] = REFUSALS11[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -130038,7 +130773,7 @@ function registerAdminCampaignRoutes(app, deps) {
 }
 
 // src/routes/adminCrm.ts
-var REFUSALS11 = {
+var REFUSALS12 = {
   CUSTOMER_NOT_FOUND: [404, "Not found"],
   CRM_TAG_NOT_FOUND: [404, "Not found"],
   CUSTOMER_TAG_LINK_NOT_FOUND: [404, "Not found"],
@@ -130087,7 +130822,7 @@ function registerAdminCrmRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS11[outcome];
+        const [status2, title] = REFUSALS12[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -130205,7 +130940,7 @@ function registerAdminCrmRoutes(app, deps) {
 }
 
 // src/routes/adminPricing.ts
-var REFUSALS12 = {
+var REFUSALS13 = {
   PRODUCT_NOT_FOUND: [404, "Not found"],
   PROMOTION_NOT_FOUND: [404, "Not found"],
   COUPON_NOT_FOUND: [404, "Not found"],
@@ -130256,7 +130991,7 @@ function registerAdminPricingRoutes(app, deps) {
         if (typeof outcome !== "string") {
           return { status: created ? 201 : 200, body: outcome };
         }
-        const [status2, title] = REFUSALS12[outcome];
+        const [status2, title] = REFUSALS13[outcome];
         return { status: status2, body: problem(status2, title, outcome) };
       });
     };
@@ -130303,7 +131038,7 @@ function registerAdminPricingRoutes(app, deps) {
     write2(
       promotionPatchSchema,
       false,
-      (id) => (tx, body, actor) => patchPromotion(tx, id, body, actor)
+      (id2) => (tx, body, actor) => patchPromotion(tx, id2, body, actor)
     )
   );
   app.post(
@@ -130315,7 +131050,7 @@ function registerAdminPricingRoutes(app, deps) {
     write2(
       couponPatchSchema,
       false,
-      (id) => (tx, body, actor) => patchCoupon(tx, id, body, actor)
+      (id2) => (tx, body, actor) => patchCoupon(tx, id2, body, actor)
     )
   );
   for (const { url: url2, allow } of UNDELETABLE_PATHS2) {
@@ -130640,7 +131375,7 @@ function registerAuthRoutes(app, deps) {
     if (!deps.mailReady) return refuse4(reply, 503, "MAIL_UNAVAILABLE");
     const code2 = newEmailCode();
     const challengeId = await deps.db.transaction(async (tx) => {
-      const id = await openChallenge(
+      const id2 = await openChallenge(
         tx,
         auth2.secret,
         user.id,
@@ -130650,10 +131385,10 @@ function registerAuthRoutes(app, deps) {
       await enqueueMail(tx, {
         type: "SIGN_IN_CODE",
         userId: user.id,
-        challengeId: id,
-        code: encryptTotpSecret(auth2.totpKey, id, Buffer.from(code2, "utf8"))
+        challengeId: id2,
+        code: encryptTotpSecret(auth2.totpKey, id2, Buffer.from(code2, "utf8"))
       });
-      return id;
+      return id2;
     });
     request2.outboxQueued = true;
     return loginResponseSchema.parse({
@@ -130774,10 +131509,10 @@ async function listBrands(db) {
   );
   return rows.map(brandOf);
 }
-async function lockBrand(tx, id) {
+async function lockBrand(tx, id2) {
   const [row5] = await tx.query(
     "SELECT id, slug, name, website, is_active FROM brands WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5 ? brandOf(row5) : null;
 }
@@ -130793,13 +131528,13 @@ async function createBrand(tx, input2) {
   );
   return { before: null, after: brandOf(row5) };
 }
-async function updateBrand(tx, id, patch) {
-  const before = await lockBrand(tx, id);
+async function updateBrand(tx, id2, patch) {
+  const before = await lockBrand(tx, id2);
   if (before === null) return "CAT_NOT_FOUND";
   const after = { ...before, ...patch };
   await tx.query(
     "UPDATE brands SET name = ?, website = ?, is_active = ? WHERE id = ?",
-    [after.name, after.website, after.isActive ? 1 : 0, id]
+    [after.name, after.website, after.isActive ? 1 : 0, id2]
   );
   return { before, after };
 }
@@ -130838,10 +131573,10 @@ async function listFacets(db) {
     )
   );
 }
-async function lockGroup(tx, id) {
+async function lockGroup(tx, id2) {
   const [row5] = await tx.query(
     "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   return row5 ? groupOf(row5) : null;
 }
@@ -130865,8 +131600,8 @@ async function createFacetGroup(tx, input2) {
   );
   return { before: null, after: groupOf(row5) };
 }
-async function updateFacetGroup(tx, id, patch) {
-  const before = await lockGroup(tx, id);
+async function updateFacetGroup(tx, id2, patch) {
+  const before = await lockGroup(tx, id2);
   if (before === null) return "CAT_NOT_FOUND";
   const after = { ...before, ...patch };
   await tx.query(
@@ -130880,7 +131615,7 @@ async function updateFacetGroup(tx, id, patch) {
       after.showOnLanding ? 1 : 0,
       after.isActive ? 1 : 0,
       after.sortOrder,
-      id
+      id2
     ]
   );
   return { before, after };
@@ -130898,17 +131633,17 @@ async function createFacetValue(tx, groupId, input2) {
   );
   return { before: null, after: valueOf(row5) };
 }
-async function updateFacetValue(tx, id, patch) {
+async function updateFacetValue(tx, id2, patch) {
   const [row5] = await tx.query(
     "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
   if (!row5) return "CAT_NOT_FOUND";
   const before = valueOf(row5);
   const after = { ...before, ...patch };
   await tx.query(
     "UPDATE product_facet_values SET value_es = ?, value_en = ?, sort_order = ? WHERE id = ?",
-    [after.valueEs, after.valueEn, after.sortOrder, id]
+    [after.valueEs, after.valueEn, after.sortOrder, id2]
   );
   return { before, after };
 }
@@ -131008,7 +131743,7 @@ function productSearchOf(q, lang) {
 }
 async function listAdminProducts(db, paging3, search = {}) {
   const name3 = paging3.cursor?.k ?? null;
-  const id = paging3.cursor?.i ?? null;
+  const id2 = paging3.cursor?.i ?? null;
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query(
@@ -131025,7 +131760,7 @@ async function listAdminProducts(db, paging3, search = {}) {
       name3,
       name3,
       name3,
-      id,
+      id2,
       paging3.limit + 1
     ]
   );
@@ -131035,19 +131770,19 @@ async function listAdminProducts(db, paging3, search = {}) {
   }));
   return { items: await fullProducts(db, page), ...rest };
 }
-async function productRow(tx, id) {
+async function productRow(tx, id2) {
   const [row5] = await tx.query(
     "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?",
-    [id]
+    [id2]
   );
   return row5;
 }
-async function lockedProduct(tx, id) {
+async function lockedProduct(tx, id2) {
   const [found] = await tx.query(
     "SELECT id FROM products WHERE id = ? FOR UPDATE",
-    [id]
+    [id2]
   );
-  return found ? productRow(tx, id) : void 0;
+  return found ? productRow(tx, id2) : void 0;
 }
 var galleryOf = (images) => images.map((image) => ({
   sha256: image.media_sha256,
@@ -131108,8 +131843,8 @@ async function fullProducts(db, rows) {
     )
   );
 }
-async function readAdminProduct(db, id) {
-  const row5 = await productRow(db, id);
+async function readAdminProduct(db, id2) {
+  const row5 = await productRow(db, id2);
   return row5 ? fullProduct(db, row5) : null;
 }
 async function references(tx, fields2) {
@@ -131146,7 +131881,7 @@ async function chosenDisciplines(tx, asked, previous) {
   if (verdict !== "PRODUCT_DISCIPLINES_ACCEPTED") return verdict;
   const primary = asked.discipline ?? reconcilePrimaryDiscipline(chosen, previous);
   const first = ids[chosen.indexOf(primary)].id;
-  return [first, ...ids.map(({ id }) => id).filter((id) => id !== first)];
+  return [first, ...ids.map(({ id: id2 }) => id2).filter((id2) => id2 !== first)];
 }
 async function relinkDisciplines(tx, productId, ids) {
   await tx.query("DELETE FROM product_categories WHERE product_id = ?", [
@@ -131154,9 +131889,9 @@ async function relinkDisciplines(tx, productId, ids) {
   ]);
   await Promise.all(
     ids.map(
-      (id, index) => tx.query(
+      (id2, index) => tx.query(
         "INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)",
-        [productId, id, index]
+        [productId, id2, index]
       )
     )
   );
@@ -131170,10 +131905,10 @@ async function repairMainDiscipline(tx, productId) {
 async function checkedFacets(tx, ids) {
   const unique = [...new Set(ids)];
   const found = await Promise.all(
-    unique.map(async (id) => {
+    unique.map(async (id2) => {
       const [value] = await tx.query(
         "SELECT g.is_active FROM product_facet_values v JOIN product_facet_groups g ON g.id = v.group_id WHERE v.id = ?",
-        [id]
+        [id2]
       );
       return value;
     })
@@ -131188,9 +131923,9 @@ async function relinkFacets(tx, productId, ids) {
   ]);
   await Promise.all(
     ids.map(
-      (id) => tx.query(
+      (id2) => tx.query(
         "INSERT INTO product_facet_links (product_id, value_id) VALUES (?, ?)",
-        [productId, id]
+        [productId, id2]
       )
     )
   );
@@ -131224,21 +131959,21 @@ async function createProduct(tx, input2, userId) {
       input2.allowsReturn ? 1 : 0
     ]
   );
-  const [{ id }] = await tx.query(
+  const [{ id: id2 }] = await tx.query(
     "SELECT id FROM products WHERE sku = ?",
     [input2.sku]
   );
-  await recordInitialStock(tx, id, input2.stock, userId);
-  await relinkDisciplines(tx, id, disciplines);
-  await relinkFacets(tx, id, facets);
+  await recordInitialStock(tx, id2, input2.stock, userId);
+  await relinkDisciplines(tx, id2, disciplines);
+  await relinkFacets(tx, id2, facets);
   await Promise.all(
-    input2.images.map((image, index) => placeImage(tx, id, image, index))
+    input2.images.map((image, index) => placeImage(tx, id2, image, index))
   );
-  const row5 = await productRow(tx, id);
+  const row5 = await productRow(tx, id2);
   return { before: null, after: await fullProduct(tx, row5) };
 }
-async function updateProduct(tx, id, patch) {
-  const row5 = await lockedProduct(tx, id);
+async function updateProduct(tx, id2, patch) {
+  const row5 = await lockedProduct(tx, id2);
   if (!row5) return "CAT_NOT_FOUND";
   const before = await fullProduct(tx, row5);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
@@ -131272,16 +132007,16 @@ async function updateProduct(tx, id, patch) {
       refs.shipping,
       next.allowsReturn ? 1 : 0,
       next.isActive ? 1 : 0,
-      id
+      id2
     ]
   );
   if (discipline === void 0 && disciplines === void 0) {
-    await repairMainDiscipline(tx, id);
+    await repairMainDiscipline(tx, id2);
   } else {
-    await relinkDisciplines(tx, id, chosen);
+    await relinkDisciplines(tx, id2, chosen);
   }
-  if (facetValueIds !== void 0) await relinkFacets(tx, id, facets);
-  const after = await fullProduct(tx, await productRow(tx, id));
+  if (facetValueIds !== void 0) await relinkFacets(tx, id2, facets);
+  const after = await fullProduct(tx, await productRow(tx, id2));
   return { before, after };
 }
 var digestsOf = (images) => [
@@ -131342,20 +132077,20 @@ async function placeImage(tx, productId, image, index) {
     );
   }
 }
-async function replaceGallery(tx, id, images) {
-  const row5 = await lockedProduct(tx, id);
+async function replaceGallery(tx, id2, images) {
+  const row5 = await lockedProduct(tx, id2);
   if (!row5) return "CAT_NOT_FOUND";
-  const photos = await checkedGallery(tx, id, images);
+  const photos = await checkedGallery(tx, id2, images);
   if (photos !== null) return photos;
   const before = await fullProduct(tx, row5);
   await tx.query(
     "UPDATE product_media SET is_active = 0, is_primary = 0 WHERE product_id = ?",
-    [id]
+    [id2]
   );
   await Promise.all(
-    images.map((image, index) => placeImage(tx, id, image, index))
+    images.map((image, index) => placeImage(tx, id2, image, index))
   );
-  await repairMainDiscipline(tx, id);
+  await repairMainDiscipline(tx, id2);
   return { before, after: await fullProduct(tx, row5) };
 }
 
@@ -132362,7 +133097,7 @@ function maintenanceGuard(watch, now) {
 }
 
 // src/routes/maintenance.ts
-var REFUSALS13 = {
+var REFUSALS14 = {
   MAINT_TOTP_FAILED: [403, "The second factor failed"],
   MAINT_WINDOW_INVALID: [400, "The maintenance window is not valid"]
 };
@@ -132425,7 +133160,7 @@ function registerMaintenanceRoutes(app, deps) {
             after: { reason: refusal2 },
             ip: request2.ip
           });
-          const [status2, title] = REFUSALS13[refusal2];
+          const [status2, title] = REFUSALS14[refusal2];
           return { status: status2, body: problem(status2, title, refusal2) };
         }
         await work(tx, parsed.data, actor, now);
@@ -132577,7 +133312,7 @@ async function registerCampaignsPublicRoutes(app, deps) {
 }
 
 // src/routes/engagement.ts
-var REFUSALS14 = {
+var REFUSALS15 = {
   PRODUCT_NOT_FOUND: [404, "Product not found"],
   ENGAGEMENT_PRODUCT_INELIGIBLE: [409, "This product cannot be saved that way"],
   ENGAGEMENT_CAP_REACHED: [409, "The list is full"]
@@ -132623,7 +133358,7 @@ function registerEngagementRoutes(app, deps) {
       return runOnce(deps, request2, reply, key, async (tx, userId) => {
         const verdict = await resource.add(tx, userId, params.data.slug);
         if (verdict !== "ENGAGEMENT_WRITE_ALLOWED") {
-          const [status2, title] = REFUSALS14[verdict];
+          const [status2, title] = REFUSALS15[verdict];
           return { status: status2, body: problem(status2, title, verdict) };
         }
         return {
@@ -132724,47 +133459,47 @@ async function purgeEligibleOrders(tx, now, limit, actor) {
   const ids = locked.map((row5) => row5.id);
   await Promise.all(
     ids.map(
-      (id) => tx.query(
+      (id2) => tx.query(
         "DELETE FROM order_return_items WHERE return_id IN (SELECT id FROM order_returns WHERE order_id = ?)",
-        [id]
+        [id2]
       )
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query("DELETE FROM order_returns WHERE order_id = ?", [id])
+      (id2) => tx.query("DELETE FROM order_returns WHERE order_id = ?", [id2])
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query("DELETE FROM order_invoices WHERE order_id = ?", [id])
+      (id2) => tx.query("DELETE FROM order_invoices WHERE order_id = ?", [id2])
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query("DELETE FROM invoice_requests WHERE order_id = ?", [id])
+      (id2) => tx.query("DELETE FROM invoice_requests WHERE order_id = ?", [id2])
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query("DELETE FROM payment_events WHERE order_id = ?", [id])
+      (id2) => tx.query("DELETE FROM payment_events WHERE order_id = ?", [id2])
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query(
+      (id2) => tx.query(
         "DELETE FROM outbox_events WHERE status IN ('SENT', 'FAILED') AND CAST(JSON_VALUE(payload, '$.orderId') AS UNSIGNED) = ?",
-        [id]
+        [id2]
       )
     )
   );
   await Promise.all(
     ids.map(
-      (id) => tx.query("DELETE FROM order_items WHERE order_id = ?", [id])
+      (id2) => tx.query("DELETE FROM order_items WHERE order_id = ?", [id2])
     )
   );
   await Promise.all(
-    ids.map((id) => tx.query("DELETE FROM orders WHERE id = ?", [id]))
+    ids.map((id2) => tx.query("DELETE FROM orders WHERE id = ?", [id2]))
   );
   if (ids.length === 0) return 0;
   await recordAudit(tx, {
@@ -134023,18 +134758,18 @@ async function renderInvoice(db, keys, event, overrides) {
   };
   return { message, words: wordsIn(copy) };
 }
-function momentLabel(iso9, locale) {
+function momentLabel(iso10, locale) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
     timeZone: "America/Mexico_City",
     dateStyle: "long",
     timeStyle: "short"
-  }).format(new Date(iso9));
+  }).format(new Date(iso10));
 }
-function blockedUntilLabel(iso9, locale) {
+function blockedUntilLabel(iso10, locale) {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "es-MX", {
     timeZone: "America/Mexico_City",
     dateStyle: "long"
-  }).format(new Date(iso9));
+  }).format(new Date(iso10));
 }
 var CANCELLATION_BLOCKED = {
   "es-MX": (event) => {
@@ -134651,7 +135386,7 @@ async function testSendMailTemplate(tx, eventType, locale, userId) {
 }
 
 // src/routes/adminMailTemplates.ts
-var REFUSALS15 = {
+var REFUSALS16 = {
   TEMPLATE_NOT_FOUND: { status: 404, title: "Unknown kind of mail" },
   TEMPLATE_LOCKED: { status: 403, title: "This mail cannot be rewritten" },
   TEMPLATE_CONTENT_INVALID: {
@@ -134678,7 +135413,7 @@ function keyOf5(request2, reply) {
   return null;
 }
 function refusalOf9(code2) {
-  const { status: status2, title } = REFUSALS15[code2];
+  const { status: status2, title } = REFUSALS16[code2];
   return { status: status2, body: problem(status2, title, code2) };
 }
 function answerOf5(outcome) {
@@ -134705,7 +135440,7 @@ function registerMailTemplateRoutes(app, deps) {
         request2.body
       );
       if (typeof preview === "string") {
-        const { status: status2, title } = REFUSALS15[preview];
+        const { status: status2, title } = REFUSALS16[preview];
         return refuse(reply, status2, title, preview);
       }
       return mailTemplatePreviewSchema.parse(preview);
@@ -134776,7 +135511,7 @@ function registerMailTemplateRoutes(app, deps) {
 }
 
 // src/routes/reviews.ts
-var REFUSALS16 = {
+var REFUSALS17 = {
   REVIEW_ORDER_NOT_OWNED: [404, "Order line not found"],
   REVIEW_ORDER_NOT_DELIVERED: [409, "The order has not been delivered"],
   REVIEW_LINE_REFUNDED: [409, "The line was refunded"],
@@ -134797,7 +135532,7 @@ var WRITE_LIMIT = {
   config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
 };
 var refusal = (code2) => {
-  const [status2, title] = REFUSALS16[code2];
+  const [status2, title] = REFUSALS17[code2];
   return { status: status2, body: problem(status2, title, code2) };
 };
 function keyOf6(request2, reply) {
@@ -135410,7 +136145,7 @@ function createMercadoPagoAdapter(secrets, fetchImpl = fetch) {
           payment_methods: {
             excluded_payment_types: PAYMENT_TYPES.filter(
               (t) => !allowed.includes(t)
-            ).map((id) => ({ id })),
+            ).map((id2) => ({ id: id2 })),
             installments: 1
           }
         })
@@ -142154,14 +142889,14 @@ var MimeNode = class _MimeNode {
         const ids = [];
         for (const entry of [].concat(value || "")) {
           const elm = (entry || "").toString().replace(/\r?\n|\r/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
-          for (let id of stripWhitespaceInAngleBrackets(elm).split(/\s+/)) {
-            if (id.charAt(0) !== "<") {
-              id = "<" + id;
+          for (let id2 of stripWhitespaceInAngleBrackets(elm).split(/\s+/)) {
+            if (id2.charAt(0) !== "<") {
+              id2 = "<" + id2;
             }
-            if (id.charAt(id.length - 1) !== ">") {
-              id = id + ">";
+            if (id2.charAt(id2.length - 1) !== ">") {
+              id2 = id2 + ">";
             }
-            ids.push(id);
+            ids.push(id2);
           }
         }
         return ids.join(" ").trim();
@@ -149090,10 +149825,10 @@ function smtpSender(mail) {
     await transport.sendMail({ from: mail.from, ...message });
   };
 }
-async function markDone(db, id, sentAt) {
+async function markDone(db, id2, sentAt) {
   await db.query(
     "UPDATE outbox_events SET status = 'SENT', sent_at = ?, error_message = NULL WHERE id = ?",
-    [sentAt, id]
+    [sentAt, id2]
   );
 }
 function createOutboxDispatcher(deps) {
@@ -149357,7 +150092,7 @@ function gitHubReader(port, { now, fetchImpl }) {
     const answer = runs.find(
       (retry) => Date.parse(retry.created_at) >= Date.parse(run.run_started_at)
     );
-    const age = (iso9) => now().getTime() - Date.parse(iso9);
+    const age = (iso10) => now().getTime() - Date.parse(iso10);
     if (answer === void 0) {
       return age(run.updated_at) < RETRY_DECISION_GRACE_MS;
     }
@@ -150165,7 +150900,7 @@ function createStripeAdapter(secrets, fetchImpl = fetch) {
         amountMxnCents: charge.amount,
         refundedMxnCents: charge.amount_refunded,
         currency: typeof charge.currency === "string" ? charge.currency.toUpperCase() : null,
-        refundIds: (charge.refunds?.data ?? []).map((refund) => refund.id).filter((id) => typeof id === "string")
+        refundIds: (charge.refunds?.data ?? []).map((refund) => refund.id).filter((id2) => typeof id2 === "string")
       };
     },
     async fetchRefundedTotal(sessionId) {
@@ -150224,11 +150959,11 @@ function createStripeCards(secrets, fetchImpl = fetch) {
         headers: { ...form, "Idempotency-Key": `yekora-customer-${userId}` },
         body: new URLSearchParams({ "metadata[user_id]": userId }).toString()
       });
-      const id = textOrNull(body.id);
-      if (id === null) {
+      const id2 = textOrNull(body.id);
+      if (id2 === null) {
         throw new PaymentProcessorError("Stripe: unexpected customer answer");
       }
-      return id;
+      return id2;
     },
     async deleteCustomer(customerId) {
       try {
@@ -150248,14 +150983,14 @@ function createStripeCards(secrets, fetchImpl = fetch) {
       const rows = Array.isArray(body.data) ? body.data : [];
       return rows.flatMap((row5) => {
         const method = row5;
-        const id = textOrNull(method.id);
+        const id2 = textOrNull(method.id);
         const brand = textOrNull(method.card?.brand);
         const last4 = textOrNull(method.card?.last4);
         const month = method.card?.exp_month;
         const year = method.card?.exp_year;
-        return id !== null && brand !== null && last4 !== null && Number.isInteger(month) && Number.isInteger(year) ? [
+        return id2 !== null && brand !== null && last4 !== null && Number.isInteger(month) && Number.isInteger(year) ? [
           {
-            id,
+            id: id2,
             brand,
             last4,
             expMonth: month,
@@ -150555,6 +151290,7 @@ async function buildApp(deps) {
   registerAdminShippingRoutes(app, { db: deps.db, now });
   registerAdminLocationRoutes(app, { db: deps.db, now });
   registerAdminInventoryRoutes(app, { db: deps.db, now });
+  registerAdminTransferRoutes(app, { db: deps.db, now });
   registerAdminPricingRoutes(app, { db: deps.db, now });
   registerAdminCrmRoutes(app, {
     db: deps.db,
@@ -150777,9 +151513,9 @@ function loadGitHub(parsed) {
     );
   }
   const ids = [GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID].map(
-    (id) => String(id).trim()
+    (id2) => String(id2).trim()
   );
-  if (!ids.every((id) => /^\d+$/.test(id))) {
+  if (!ids.every((id2) => /^\d+$/.test(id2))) {
     throw new Error(
       "GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID must be numbers"
     );
@@ -151426,7 +152162,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "20b3e110c89a8c57dcb734426c6988113d2bf135" : void 0;
+var sha = true ? "0411b139db47ed9be3e3ee81a7a9e5a7e6f11a22" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
