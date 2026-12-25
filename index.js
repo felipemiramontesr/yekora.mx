@@ -106110,7 +106110,7 @@ var en_default2 = {
       },
       publish: {
         title: "Publish changes",
-        explain: "What you save in the catalog shows in the store when you publish. Publishing usually takes about 3 minutes; if the network fails, the system tries again and it may take longer.",
+        explain: "What you save in the catalog publishes itself, usually about 5 minutes after your last change; sometimes it takes longer. The button is optional: use it if you want it out sooner.",
         livePrices: "Prices and offers already update right away, without publishing.",
         prepare: "If you are preparing a product and do not want to show it yet, leave it retired: what you save may go out earlier, along with another update of the store.",
         button: "Publish changes",
@@ -106120,10 +106120,11 @@ var en_default2 = {
         again: "Publish again",
         pendingOne: "1 unpublished change",
         pendingMany: "{n} unpublished changes",
+        pendingAuto: "Whatever belongs in the store goes out by itself in a few minutes. What you change in a retired product will show when you bring it back.",
         stale: "Some changes were saved more than a day ago and are not in the store yet.",
         underWay: "Publishing changes\u2026",
         underWayDetail: "You can keep working. If the network fails, the system tries again by itself.",
-        savedMeanwhile: "What you saved after publishing waits for the next time.",
+        savedMeanwhile: "What you saved afterwards will go out by itself in the next publication.",
         failed: "The store could not be published. It stays as it was.",
         publishedAt: "Store published: {time}",
         upToDate: "The store is up to date.",
@@ -110331,7 +110332,7 @@ var es_MX_default = {
       },
       publish: {
         title: "Publicar cambios",
-        explain: "Lo que guardas en el cat\xE1logo se ve en la tienda cuando publicas. Publicar suele tardar unos 3 minutos; si falla la red, el sistema lo intenta de nuevo y puede tardar m\xE1s.",
+        explain: "Lo que guardas en el cat\xE1logo se publica solo, por lo general unos 5 minutos despu\xE9s de tu \xFAltimo cambio; a veces tarda m\xE1s. El bot\xF3n es opcional: \xFAsalo si quieres que salga antes.",
         livePrices: "Los precios y las ofertas ya se actualizan al instante, sin publicar.",
         prepare: "Si preparas un producto y todav\xEDa no quieres mostrarlo, d\xE9jalo retirado: lo que guardas puede salir antes, junto con otra actualizaci\xF3n de la tienda.",
         button: "Publicar cambios",
@@ -110341,10 +110342,11 @@ var es_MX_default = {
         again: "Publicar de nuevo",
         pendingOne: "1 cambio sin publicar",
         pendingMany: "{n} cambios sin publicar",
+        pendingAuto: "Lo que deba verse en la tienda sale solo en unos minutos. Lo que cambies en un producto retirado se ver\xE1 cuando lo reactives.",
         stale: "Hay cambios guardados desde hace m\xE1s de un d\xEDa sin publicar en la tienda.",
         underWay: "Publicando cambios\u2026",
         underWayDetail: "Puedes seguir trabajando. Si falla la red, el sistema lo intenta de nuevo por su cuenta.",
-        savedMeanwhile: "Lo que guardaste despu\xE9s de publicar queda pendiente para la siguiente vez.",
+        savedMeanwhile: "Lo que guardaste despu\xE9s saldr\xE1 solo en la siguiente publicaci\xF3n.",
         failed: "No se pudo publicar. La tienda sigue como estaba.",
         publishedAt: "Tienda publicada: {time}",
         upToDate: "La tienda est\xE1 al d\xEDa.",
@@ -151424,7 +151426,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "5a8f1948eb093e0df38f15df0760fd776af1be6e" : void 0;
+var sha = true ? "c5cb57eb7592a0131460ef6fc80b85ea8fcb15dd" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
