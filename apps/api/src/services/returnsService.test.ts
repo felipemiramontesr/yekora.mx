@@ -12,10 +12,13 @@ import {
 import { decideConfirmation } from './returnsEligibility';
 import {
   confirmReturn,
+  findReturnToMove,
   isReturnRefund,
   listReturns,
   prepareReturn,
   readProcessorRefunded,
+  reassignReturn,
+  refuseReturnConfirmation,
   refuseReturnStore,
   requestReturn,
   RETURN_REFUSALS,
@@ -48,6 +51,8 @@ interface Scenario {
   copies: Record<string, unknown>;
   /** What a prepared terminal sale leaves out: its lines not whole, and its other requests (FC 126). */
   gaps: { missing: string; others: string };
+  /** The stores switched off since the person chose one (FC 131 C2). */
+  off: number[];
 }
 
 const VIEW_ROW = {
@@ -87,6 +92,7 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
     counts: { known: 0, inFlight: 0 },
     copies: {},
     gaps: { missing: '0', others: '0' },
+    off: [],
     ...over,
   };
 }
@@ -111,8 +117,15 @@ function fakeDb(s: Scenario) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const routes: [string, (p: readonly unknown[]) => unknown][] = [
     [
-      'SELECT id, location_id, user_id, status_id, delivered_at, channel',
+      'SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code',
       () => (s.order ? [{ location_id: CENTRE, ...s.order }] : []),
+    ],
+    [
+      'SELECT id FROM store_locations WHERE id IN',
+      (p) =>
+        (p[0] as number[])
+          .filter((id) => !s.off.includes(id))
+          .map((id) => ({ id })),
     ],
     ['SELECT i.id, i.sku', () => s.lines],
     ['INSERT INTO order_returns', () => ({ insertId: 5 })],
@@ -162,7 +175,7 @@ function fakeDb(s: Scenario) {
     ['SELECT (SELECT COUNT(*) FROM order_items', () => [s.gaps]],
     ['SELECT r.order_id, r.status', () => (s.prep ? [s.prep] : [])],
     [
-      'SELECT r.order_id, o.location_id, o.order_number',
+      'SELECT r.order_id, r.location_id, o.order_number',
       () => (s.begin ? [{ location_id: CENTRE, ...s.begin }] : []),
     ],
     [
@@ -180,7 +193,7 @@ function fakeDb(s: Scenario) {
     ],
     ['SELECT status, restock FROM order_returns', () => [s.fin]],
     // The alerts of a restocked product (FC 093): no unit was out of stock here.
-    ['SELECT DISTINCT o.location_id', () => []],
+    ['SELECT DISTINCT r.location_id', () => []],
     ['SELECT i.product_id, ls.stock', () => []],
     ['SELECT status_id, total_mxn_cents FROM orders', () => [s.orderNow]],
     [
@@ -588,6 +601,7 @@ describe('listReturns', () => {
     });
     expect(board.items[1]).toMatchObject({ comment: 'nota', restock: false });
     expect(log[0].params).toEqual([
+      [CENTRE],
       [CENTRE],
       'PREPARED',
       'PREPARED',
@@ -1352,24 +1366,141 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
     user_id: null,
     status_id: 9,
     delivered_at: DELIVERED,
-    channel: 'pos',
   };
 
-  it('lets the staff ask for a counter sale, and only for a counter sale', async () => {
-    const asked = ask(sale);
-    await expect(asked.result).resolves.toMatchObject({ id: 5 });
-    expect(asked.harness.wrote('INSERT INTO order_returns')[0].params[4]).toBe(
-      'staff-1'
-    );
-    await expect(ask({ ...sale, channel: 'online' }).result).resolves.toBe(
-      'ORDER_NOT_FOUND'
-    );
+  it('receives in this store a sale of any store, asked for by its staff (FC 131)', async () => {
+    for (const location_id of [CENTRE, NORTH]) {
+      const asked = ask({ ...sale, location_id });
+      await expect(asked.result).resolves.toMatchObject({ id: 5 });
+      expect(
+        asked.harness.wrote('INSERT INTO order_returns')[0].params
+      ).toEqual([7, CENTRE, 'DEFECT', null, 'staff-1']);
+    }
   });
 
-  it('returns a counter sale only in the store that sold it (FC 127 P1)', async () => {
-    const elsewhere = ask({ ...sale, location_id: NORTH });
-    await expect(elsewhere.result).resolves.toBe('RETURN_LOCATION_MISMATCH');
-    expect(elsewhere.harness.wrote('INSERT')).toEqual([]);
+  it('receives nothing in a store switched off since it was chosen (FC 131 C2)', async () => {
+    const harness = fakeDb(scenario({ order: sale, off: [CENTRE] }));
+    await expect(
+      requestReturn(
+        harness.db,
+        {
+          orderNumber: 'YEK-2026-ABCD1234',
+          userId: 'staff-1',
+          request: {
+            items: [{ sku: 'TENT', quantity: 1 }],
+            reason: 'DEFECT',
+          },
+          now: NOW,
+          counterLocationId: CENTRE,
+        },
+        ACTOR
+      )
+    ).resolves.toBe('LOCATION_NOT_FOUND');
+    expect(harness.wrote('INSERT')).toEqual([]);
+  });
+
+  describe('a return the buyer asked for and brought to another store (FC 131 P1)', () => {
+    const TENT = { return_id: '5', sku: 'TENT', quantity: '2' };
+    const LAMP = { return_id: '5', sku: 'LAMP', quantity: 1 };
+    const find = (rows: object[], items: { sku: string; quantity: number }[]) =>
+      findReturnToMove(
+        { query: async <Row>() => rows as Row[] },
+        { orderNumber: 'YEK-2026-ABCD1234', items, locationId: NORTH }
+      );
+
+    it('is found when it asks for exactly the same units', async () => {
+      const whole = [
+        { sku: 'LAMP', quantity: 1 },
+        { sku: 'TENT', quantity: 2 },
+      ];
+      await expect(find([TENT, LAMP], whole)).resolves.toBe(5);
+      await expect(find([], whole)).resolves.toBeNull();
+      await expect(find([TENT], whole)).resolves.toBeNull();
+      await expect(
+        find([{ ...TENT, quantity: 1 }, LAMP], whole)
+      ).resolves.toBeNull();
+      await expect(
+        find([{ ...TENT, return_id: '3' }, TENT, LAMP], whole)
+      ).resolves.toBe(5);
+    });
+
+    const move = (row: object | null, off: number[] = []) => {
+      const harness = fakeDb(scenario({ off }));
+      const read = harness.db.query.bind(harness.db);
+      harness.db.query = (async (sql: string, p: unknown[] = []) =>
+        sql.startsWith('SELECT status, location_id')
+          ? [row].filter((one) => one !== null)
+          : read(sql, p)) as typeof harness.db.query;
+      return { harness, result: reassignReturn(harness.db, 5, NORTH, ACTOR) };
+    };
+    const waiting = { status: 'REQUESTED', location_id: String(CENTRE) };
+
+    it('moves to the store that has the merchandise, with its trail', async () => {
+      const { harness, result } = move(waiting);
+      await expect(result).resolves.toMatchObject({ id: 5 });
+      expect(harness.wrote('UPDATE order_returns')[0].params).toEqual([
+        NORTH,
+        5,
+      ]);
+      const trail = harness.wrote('INSERT INTO audit_log')[0].params;
+      expect(trail).toContain('RETURN_REASSIGNED_LOCATION');
+      expect(trail).toContain(JSON.stringify({ locationId: CENTRE }));
+      expect(trail).toContain(JSON.stringify({ locationId: NORTH }));
+    });
+
+    it('stays when someone prepared it, it is gone or the store is off', async () => {
+      for (const [row, off, code] of [
+        [{ ...waiting, status: 'PREPARED' }, [], 'RETURN_STATUS_CONFLICT'],
+        [null, [], 'RETURN_STATUS_CONFLICT'],
+        [waiting, [NORTH], 'LOCATION_NOT_FOUND'],
+      ] as const) {
+        const { harness, result } = move(row, [...off]);
+        await expect(result).resolves.toBe(code);
+        expect(harness.wrote('UPDATE')).toEqual([]);
+      }
+    });
+  });
+
+  it('is confirmed on the terminal that charged it, or in the store that received it (FC 131 T1.4)', async () => {
+    const judge = (row: object | null, inCash = false, userId = 'staff-1') => {
+      const harness = fakeDb(scenario());
+      const read = harness.db.query.bind(harness.db);
+      harness.db.query = (async (sql: string, p: unknown[] = []) =>
+        sql.startsWith('SELECT r.location_id, o.location_id')
+          ? [row].filter((one) => one !== null)
+          : read(sql, p)) as typeof harness.db.query;
+      return refuseReturnConfirmation(
+        harness.db,
+        { userId, roles: ['staff_orders'] },
+        5,
+        inCash
+      );
+    };
+    // The person works in CENTRE only.
+    const soldHere = {
+      location_id: NORTH,
+      order_location_id: CENTRE,
+      prepared_by: 'staff-9',
+      method_code: 'POS_CARD_MANUAL',
+    };
+    const broughtHere = {
+      ...soldHere,
+      location_id: CENTRE,
+      order_location_id: NORTH,
+    };
+    const away = 'LOCATION_ACCESS_FORBIDDEN';
+    await expect(judge(soldHere)).resolves.toBeNull();
+    await expect(judge(broughtHere)).resolves.toBe(away);
+    // Cash for a cancelled card leaves the drawer of the store that received it.
+    await expect(judge(soldHere, true)).resolves.toBe(away);
+    await expect(judge(broughtHere, true)).resolves.toBeNull();
+    const cash = { method_code: 'POS_CASH' };
+    await expect(judge({ ...soldHere, ...cash })).resolves.toBe(away);
+    await expect(judge({ ...broughtHere, ...cash })).resolves.toBeNull();
+    await expect(judge(soldHere, false, 'staff-9')).resolves.toBe(
+      'DUAL_CONTROL_VIOLATION_REJECT'
+    );
+    await expect(judge(null)).resolves.toBeNull();
   });
 
   it('reaches a request only from its store, and leaves an unknown one to its service (FC 127 T1.3)', async () => {

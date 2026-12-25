@@ -46,5 +46,13 @@
       "POST /v1/admin/roles body.permissions[]: pattern changed",
       "PATCH /v1/admin/roles/{id} body.permissions[]: pattern changed"
     ]
+  },
+  {
+    "fc": "131_FC",
+    "date": "2026-12-25",
+    "reason": "The ledger names two kinds more, the two ends of a transfer between stores. The only client is this repository and the store is not open to the public: a panel left open from before reads the history again after a reload (GrayMan in the chat, 2026-12-25; 131_FC Enmienda 1).",
+    "breaks": [
+      "GET /v1/admin/inventory/movements 200.items[].movementType: enum adds TRANSFER_OUT, TRANSFER_IN"
+    ]
   }
 ]

@@ -3174,7 +3174,9 @@
         "ONLINE_SALE": "Venta en línea",
         "POS_SALE": "Venta en mostrador",
         "ORDER_REFUND_RESTOCK": "Reintegro por reembolso",
-        "RETURN_RESTOCK": "Reintegro por devolución"
+        "RETURN_RESTOCK": "Reintegro por devolución",
+        "TRANSFER_OUT": "Salida por traspaso",
+        "TRANSFER_IN": "Entrada por traspaso"
       },
       "form": {
         "title": "Registrar movimiento de inventario",

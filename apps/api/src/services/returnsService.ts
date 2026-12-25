@@ -20,6 +20,11 @@
  * goes back on the terminal and only whole, and an online payment through its processor. Cash for a
  * cancelled card is the one exception, switched off until the bank authorizes it.
  *
+ * FC 131 lets any active store take a return, whichever store sold the order: the merchandise and
+ * the cash go through the store that receives it, and a charge of a terminal still goes back only
+ * in the store that made it (T1.4). A return the buyer already asked for moves to the store they
+ * brought it to ({@link reassignReturn}).
+ *
  * Nothing here keeps personal data: the audit entries carry ids, amounts and codes.
  *
  * @module
@@ -39,7 +44,7 @@ import { pageOf, pageOfScan } from '../lib/keyset';
 import { codesShowing } from '../lib/searchLabels';
 import { buyerHolds, type orderSearchOf } from './orderReads';
 import { notifyStockAlertsAfterRestock } from './engagement';
-import { lockOrderStock, recordReturnRestock } from './inventoryLedger';
+import { lockReturnRestockStock, recordReturnRestock } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
   NO_ANSWER_TYPE,
@@ -66,14 +71,20 @@ import {
   withinReturnWindow,
 } from './returnsEligibility';
 import { drawerCash, writeMovement } from './posShifts';
-import { refuseStoreOf, type StoreActor, type StoreRefusal } from './locations';
+import { decideCrossStoreConfirmation } from './locationGates';
+import {
+  activeLocations,
+  refuseStoreOf,
+  type StoreActor,
+  type StoreRefusal,
+} from './locations';
 
 /** Why a request changed nothing: the rows of both gates and the cases of the routes. */
 export type ReturnRefusal =
   | Exclude<EligibilityCode, 'RETURN_ELIGIBLE_OK'>
   | Exclude<ConfirmationCode, 'REFUND_CONFIRMED_EXECUTE'>
   | 'ORDER_NOT_FOUND'
-  | 'RETURN_LOCATION_MISMATCH'
+  | 'LOCATION_NOT_FOUND'
   | 'RETURN_PAYLOAD_INVALID'
   | 'RETURN_NOT_FOUND'
   | 'RETURN_STATUS_CONFLICT'
@@ -95,10 +106,7 @@ export const RETURN_REFUSALS: Readonly<
   DATA_DOMAIN_FORBIDDEN: [403, 'This order is not yours'],
   ORDER_NOT_FOUND: [404, 'Not found'],
   RETURN_NOT_FOUND: [404, 'Not found'],
-  RETURN_LOCATION_MISMATCH: [
-    409,
-    'A counter sale is returned in the store that sold it',
-  ],
+  LOCATION_NOT_FOUND: [404, 'Unknown or inactive store'],
   ORDER_NOT_DELIVERED_REJECT: [409, 'The order has not been delivered'],
   WINDOW_EXPIRED_REJECT: [409, 'The window of 30 days to return is over'],
   PRODUCT_NON_RETURNABLE_REJECT: [
@@ -197,8 +205,9 @@ interface ReturnRow {
   method_code?: string | null;
   /** What the order paid in all. */
   total_mxn_cents?: number | string;
-  /** The store that keeps the request; only the board reads it (FC 127 O4). */
+  /** The store that received the return, and the one that sold the order (FC 131). */
   location_id?: number;
+  order_location_id?: number;
 }
 
 /** A line of a request, with what its sale kept for the refund (FC 113 T2.4). */
@@ -306,7 +315,10 @@ async function withLines(
       ...refundWayOf(row),
       ...(row.location_id === undefined
         ? {}
-        : { locationId: Number(row.location_id) }),
+        : {
+            locationId: Number(row.location_id),
+            orderLocationId: Number(row.order_location_id),
+          }),
     };
   });
 }
@@ -314,7 +326,7 @@ async function withLines(
 /** One request by id, as the contract names it. */
 async function viewOf(db: TxQuery, id: number): Promise<ReturnView> {
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ?',
     [id]
   );
   return (await withLines(db, rows))[0];
@@ -396,8 +408,8 @@ export async function requestReturn(
     request: ReturnRequest;
     now: Date;
     /**
-     * The store of the counter whose staff asks for one of its sales (FC 076 F3, FC 127 P1);
-     * absent when the buyer asks.
+     * The store whose staff receives the merchandise at the counter, of a sale of any store or of
+     * the online one (FC 076 F3, FC 131); absent when the buyer asks.
      */
     counterLocationId?: number;
   },
@@ -409,19 +421,19 @@ export async function requestReturn(
     user_id: string | null;
     status_id: number;
     delivered_at: Date | null;
-    channel: string;
     method_code: string | null;
   }>(
-    'SELECT id, location_id, user_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE',
+    'SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE',
     [input.orderNumber]
   );
   if (order === undefined) return 'ORDER_NOT_FOUND';
-  // The counter's route reaches only counter sales; the buyer's route only the buyer's own.
+  // The staff may ask for any order; the buyer only for their own.
   const counter = input.counterLocationId !== undefined;
-  if (counter && order.channel !== 'pos') return 'ORDER_NOT_FOUND';
-  // The till and the terminal that charged a sale are the ones that pay it back (FC 127 P1).
-  if (counter && Number(order.location_id) !== input.counterLocationId)
-    return 'RETURN_LOCATION_MISMATCH';
+  const receiver = input.counterLocationId ?? Number(order.location_id);
+  // The store may have been switched off since the person chose it (FC 131 C2).
+  if (counter && (await activeLocations(tx, [receiver])).length === 0) {
+    return 'LOCATION_NOT_FOUND';
+  }
   const skus = input.request.items.map((line) => line.sku);
   if (new Set(skus).size !== skus.length) return 'RETURN_PAYLOAD_INVALID';
   const lines = await tx.query<SoldLine>(
@@ -440,7 +452,7 @@ export async function requestReturn(
     'INSERT INTO order_returns (order_id, location_id, reason, comment, requested_by) VALUES (?, ?, ?, ?, ?)',
     [
       order.id,
-      order.location_id,
+      receiver,
       input.request.reason,
       comment === '' ? null : comment,
       input.userId,
@@ -461,6 +473,83 @@ export async function requestReturn(
     ip: actor.ip,
   });
   return viewOf(tx, insertId);
+}
+
+/**
+ * The return still in REQUESTED that asks for exactly these units of an order and waits in another
+ * store (FC 131 P1): the buyer asked for it from their account and brought the merchandise here.
+ * It is read before the transaction, so the request is locked before its order, as everywhere.
+ *
+ * @param db - Database port.
+ * @param asked - The order, the lines and the store that has the merchandise.
+ * @returns `order_returns.id`, or null when a new request is to be made.
+ */
+export async function findReturnToMove(
+  db: TxQuery,
+  asked: {
+    orderNumber: string;
+    items: ReturnRequest['items'];
+    locationId: number;
+  }
+): Promise<number | null> {
+  const lines = await db.query<{
+    return_id: number;
+    sku: string;
+    quantity: number;
+  }>(
+    "SELECT ri.return_id, i.sku, ri.quantity FROM orders o JOIN order_returns r ON r.order_id = o.id JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE o.order_number = ? AND r.status = 'REQUESTED' AND r.location_id <> ? ORDER BY ri.return_id",
+    [asked.orderNumber, asked.locationId]
+  );
+  const wanted = new Map(asked.items.map((item) => [item.sku, item.quantity]));
+  const same = [...new Set(lines.map((line) => line.return_id))].find((id) => {
+    const own = lines.filter((line) => line.return_id === id);
+    return (
+      own.length === asked.items.length &&
+      own.every((line) => wanted.get(line.sku) === Number(line.quantity))
+    );
+  });
+  return same === undefined ? null : Number(same);
+}
+
+/**
+ * Moves a return nobody has prepared to the store that has its merchandise (FC 131 P1): that store
+ * inspects it, puts it on its shelf and pays its cash.
+ *
+ * @param tx - Transaction of the request.
+ * @param id - `order_returns.id`, from {@link findReturnToMove}.
+ * @param locationId - The store that has the merchandise, already chosen for the person.
+ * @param actor - Who receives it, for the audit entry.
+ * @returns The request in its new store, or why it did not move.
+ */
+export async function reassignReturn(
+  tx: TxQuery,
+  id: number,
+  locationId: number,
+  actor: Actor
+): Promise<ReturnView | ReturnRefusal> {
+  const [row] = await tx.query<{ status: string; location_id: number }>(
+    'SELECT status, location_id FROM order_returns WHERE id = ? FOR UPDATE',
+    [id]
+  );
+  // Someone prepared it since it was found: the store that did keeps it.
+  if (row?.status !== 'REQUESTED') return 'RETURN_STATUS_CONFLICT';
+  if ((await activeLocations(tx, [locationId])).length === 0) {
+    return 'LOCATION_NOT_FOUND';
+  }
+  await tx.query('UPDATE order_returns SET location_id = ? WHERE id = ?', [
+    locationId,
+    id,
+  ]);
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: 'RETURN_REASSIGNED_LOCATION',
+    entityType: 'order_returns',
+    entityId: String(id),
+    before: { locationId: Number(row.location_id) },
+    after: { locationId },
+    ip: actor.ip,
+  });
+  return viewOf(tx, id);
 }
 
 /** The filter of the board: one stage or all, blocked orders or not, and the page. */
@@ -530,7 +619,7 @@ async function searchReturns(
       read: (after, size) => {
         const at = after === null ? null : new Date(after.t);
         return db.query<ReturnSearchRow>(
-          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+          String.raw`SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id, o.customer_name_enc, o.customer_email_enc, (CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR r.status IN (?) OR r.reason IN (?) OR r.comment LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = r.id AND i.sku LIKE ? ESCAPE '\\') OR u.email LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR o.customer_email_hmac = ? OR o.channel IN (?)) AS sql_hit FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id LEFT JOIN users u ON u.id = o.user_id WHERE (r.location_id IN (?) OR o.location_id IN (?)) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
           [
             search.pattern,
             stages,
@@ -541,6 +630,7 @@ async function searchReturns(
             search.pattern,
             search.emailHmac,
             channels,
+            filter.locationIds,
             filter.locationIds,
             filter.status,
             filter.status,
@@ -584,8 +674,9 @@ export async function listReturns(
   const at = filter.cursor === null ? null : new Date(filter.cursor.t);
   const id = filter.cursor?.i ?? null;
   const rows = await db.query<ReturnRow>(
-    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE r.location_id IN (?) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
+    'SELECT r.id, o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.restock, r.created_at, r.prepared_at, r.confirmed_at, o.channel, o.items_total_mxn_cents, o.discount_mxn_cents, o.total_mxn_cents, m.code AS method_code, p.code AS processor_code, r.location_id, o.location_id AS order_location_id FROM order_returns r JOIN orders o ON o.id = r.order_id LEFT JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN payment_processors p ON p.id = m.processor_id WHERE (r.location_id IN (?) OR o.location_id IN (?)) AND (? IS NULL OR r.status = ?) AND (? IS NULL OR o.channel = ?) AND (? = 1 OR o.blocked_at IS NULL) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?',
     [
+      filter.locationIds,
       filter.locationIds,
       filter.status,
       filter.status,
@@ -772,7 +863,8 @@ async function coversWholeSale(
 }
 
 /**
- * Whether the staff may act on a request: only in the stores they reach (FC 127 T1.3).
+ * Whether the staff may prepare a request: only in the store that received it, which has the
+ * merchandise to inspect (FC 127 T1.3, FC 131).
  *
  * @param db - Database port.
  * @param actor - The session.
@@ -789,6 +881,51 @@ export async function refuseReturnStore(
     [id]
   );
   return refuseStoreOf(db, actor, row);
+}
+
+/**
+ * Whether a person may confirm a request (FC 131 T1.4): on the terminal, only in the store whose
+ * terminal charged the sale; any other way, in the store that received it. And never who prepared
+ * it. Once prepared, a request no longer changes store, so this is read before the transaction.
+ *
+ * @param db - Database port.
+ * @param actor - The session.
+ * @param id - `order_returns.id`.
+ * @param inCash - Whether the exception of a cancelled card is asked for: paid from a drawer, it is
+ *   of the store that received the return.
+ * @returns Null when they may, or the request does not exist; otherwise the refusal.
+ */
+export async function refuseReturnConfirmation(
+  db: TxQuery,
+  actor: StoreActor,
+  id: number,
+  inCash: boolean
+): Promise<StoreRefusal | 'DUAL_CONTROL_VIOLATION_REJECT' | null> {
+  const [row] = await db.query<{
+    location_id: number;
+    order_location_id: number;
+    prepared_by: string | null;
+    method_code: string | null;
+  }>(
+    'SELECT r.location_id, o.location_id AS order_location_id, r.prepared_by, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ?',
+    [id]
+  );
+  if (row === undefined) return null;
+  const terminal = isTerminalSale(row.method_code) && !inCash;
+  const [origin, receiver] = await Promise.all([
+    refuseStoreOf(db, actor, { location_id: row.order_location_id }),
+    refuseStoreOf(db, actor, row),
+  ]);
+  const verdict = decideCrossStoreConfirmation({
+    terminal,
+    reachesOrigin: origin === null,
+    reachesReceiver: receiver === null,
+    anotherPerson: row.prepared_by !== actor.userId,
+  });
+  if (verdict === 'CROSS_RETURN_CONFIRM_OK') return null;
+  if (verdict !== 'LOCATION_ACCESS_FORBIDDEN') return verdict;
+  // The refusal of the store says whether it is off or only out of reach.
+  return terminal ? origin : receiver;
 }
 
 /**
@@ -868,7 +1005,7 @@ type OrderProcessor = ProcessorCode | 'LOCAL';
 interface RefundIntent {
   returnId: number;
   orderId: number;
-  /** The store that sold it: only its till may pay it back (FC 127 P1). */
+  /** The store that received the merchandise: its till pays the cash back (FC 131). */
   locationId: number;
   orderNumber: string;
   processor: OrderProcessor;
@@ -973,7 +1110,7 @@ async function beginRefund(
   | { kind: 'go'; intent: RefundIntent }
 > {
   const [row] = await tx.query<ConfirmationRow>(
-    'SELECT r.order_id, o.location_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE',
+    'SELECT r.order_id, r.location_id, o.order_number, r.status, r.prepared_by, r.refund_mxn_cents, o.total_mxn_cents, o.payment_resource_id, m.code AS method_code, p.code AS processor_code FROM order_returns r JOIN orders o ON o.id = r.order_id JOIN payment_methods m ON m.id = o.payment_method_id JOIN payment_processors p ON p.id = m.processor_id WHERE r.id = ? FOR UPDATE',
     [id]
   );
   if (row === undefined) return { kind: 'refusal', code: 'RETURN_NOT_FOUND' };
@@ -1135,7 +1272,7 @@ async function finishRefund(
   const restocks = Number(row.restock) === 1;
   // Every lock before the first plain read (the cash counted below): MariaDB 11.8 refuses to lock
   // a row that changed after the transaction read anything.
-  if (restocks) await lockOrderStock(tx, [intent.orderId]);
+  if (restocks) await lockReturnRestockStock(tx, intent.returnId);
   if (drawer !== undefined) {
     const refused = await payFromDrawer(tx, drawer, intent, confirmer.userId);
     if (refused !== null) return refused;

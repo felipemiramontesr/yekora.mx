@@ -108,6 +108,8 @@ function till() {
     sales: 0,
     audit: [] as string[],
     member: [CENTRE],
+    /** The stores switched off since the person chose one (FC 131 C2). */
+    off: [] as number[],
   };
   const open = (store: unknown) =>
     state.shifts.filter((s) => s.status === 'OPEN' && s.location_id === store);
@@ -127,6 +129,11 @@ function till() {
         notes: null,
       });
       return { affectedRows: 1 };
+    }
+    if (sql.startsWith('SELECT id FROM store_locations WHERE id IN')) {
+      return (p[0] as number[])
+        .filter((id) => !state.off.includes(id))
+        .map((id) => ({ id }));
     }
     if (sql.startsWith('SELECT l.id, l.code')) {
       return [CENTRE, NORTH].map((id) => ({
@@ -235,6 +242,15 @@ describe('the till shifts (FC 076 F1)', { timeout: 30_000 }, () => {
     expect(again.json()).toMatchObject({ detail: 'POS_SHIFT_ALREADY_OPEN' });
     const current = await app.inject('/v1/admin/pos/shifts/current');
     expect(current.body).not.toMatch(/expected/i);
+  });
+
+  it('opens none in a store switched off since it was chosen (FC 131 C2)', async () => {
+    const { state, post } = await setup();
+    state.off = [CENTRE];
+    const refused = await post('open', { openingCashMxnCents: 50000 });
+    expect(refused.statusCode).toBe(404);
+    expect(refused.json()).toMatchObject({ detail: 'LOCATION_NOT_FOUND' });
+    expect(state.shifts).toEqual([]);
   });
 
   it('lets a database failure surface, and asks for a key and a valid body', async () => {

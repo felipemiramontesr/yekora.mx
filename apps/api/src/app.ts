@@ -40,6 +40,7 @@ import { registerAdminRoleRoutes } from './routes/adminRoles';
 import { registerReturnRoutes } from './routes/returns';
 import { registerStaffUserRoutes } from './routes/staffUsers';
 import { registerAdminLocationRoutes } from './routes/adminLocations';
+import { registerAdminTransferRoutes } from './routes/adminTransfers';
 import { registerAdminShippingRoutes } from './routes/adminShipping';
 import { registerAdminInventoryRoutes } from './routes/adminInventory';
 import { registerAdminCampaignRoutes } from './routes/adminCampaigns';
@@ -454,6 +455,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAdminLocationRoutes(app, { db: deps.db, now });
   // FC 084 F1: the stock of every product and its append-only ledger (inventory:*).
   registerAdminInventoryRoutes(app, { db: deps.db, now });
+  // FC 131 F0: the transfers between stores (inventory:*); editing or erasing one is a 405.
+  registerAdminTransferRoutes(app, { db: deps.db, now });
   // FC 085 F1: scheduled offers and discount coupons (pricing:*); erasing them is a 405.
   registerAdminPricingRoutes(app, { db: deps.db, now });
   // FC 087 F1: the CRM (crm:*): directory, card, notes and tags; erasing them is a 405.

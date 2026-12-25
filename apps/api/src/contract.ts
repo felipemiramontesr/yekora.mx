@@ -299,6 +299,13 @@ import {
   locationSchema,
   locationUpdateRequestSchema,
 } from '../../../lib/account/locationTypes';
+import {
+  transferCreateSchema,
+  transferPageSchema,
+  transferQuerySchema,
+  transferReceiveSchema,
+  transferSchema,
+} from '../../../lib/account/transferTypes';
 import type { Permission } from './lib/permissions';
 import { problemSchema, refundProblemSchema } from './lib/problem';
 import { cartQuoteRequestSchema } from './routes/cart';
@@ -1854,10 +1861,11 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'POST',
     path: '/v1/admin/returns/pos',
     summary:
-      'The staff asks for the return of a counter sale (Idempotency-Key, audited)',
+      'The staff receives a return at the counter, of an order of any store; 200 when one the buyer had asked for moves to this store (Idempotency-Key, audited)',
     permission: 'returns:prepare',
     request: { body: posReturnRequestSchema },
     responses: {
+      200: returnSchema,
       201: returnSchema,
       400: problemSchema,
       404: problemSchema,
@@ -2024,15 +2032,98 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       ...SIGNED_IN_REFUSALS,
     },
   },
+  // FC 131 F0: the transfers between stores. Each person sees those of the stores they work in.
+  {
+    method: 'GET',
+    path: '/v1/admin/inventory/transfers',
+    summary:
+      'One page of the transfers that leave or reach the stores of the actor, newest first, continued by cursor',
+    permission: 'inventory:read',
+    request: { query: transferQuerySchema },
+    responses: {
+      200: transferPageSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/inventory/transfers/:id',
+    summary: 'One transfer, for whoever works in either of its stores',
+    permission: 'inventory:read',
+    request: { params: idParams },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/inventory/transfers',
+    summary:
+      'Asks to move merchandise between two stores (once per key, audited)',
+    permission: 'inventory:write',
+    request: { headers: mutationHeaders, body: transferCreateSchema },
+    responses: {
+      201: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/inventory/transfers/:id/receive',
+    summary:
+      'Receives a transfer another person sent: what arrived enters the store (once per key, audited)',
+    permission: 'inventory:write',
+    request: {
+      params: idParams,
+      headers: mutationHeaders,
+      body: transferReceiveSchema,
+    },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  ...(
+    [
+      ['dispatch', 'Sends a transfer: its units leave the origin'],
+      ['cancel', 'Withdraws a transfer that was not sent'],
+    ] as const
+  ).map(([step, summary]): RouteContract => ({
+    method: 'POST',
+    path: `/v1/admin/inventory/transfers/:id/${step}`,
+    summary: `${summary} (once per key, audited)`,
+    permission: 'inventory:write',
+    request: { params: idParams, headers: mutationHeaders },
+    responses: {
+      200: transferSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  })),
   // FC 084 T2.2: the ledger is append-only, so every change of it is refused.
   ...[
     '/v1/admin/inventory/movements',
     '/v1/admin/inventory/movements/:id',
+    '/v1/admin/inventory/transfers',
+    '/v1/admin/inventory/transfers/:id',
   ].flatMap((path) =>
     (['PUT', 'PATCH', 'DELETE'] as const).map((method): RouteContract => ({
       method,
       path,
-      summary: 'Refused: a recorded movement is never changed',
+      summary: 'Refused: a recorded movement or transfer is never changed',
       permission: 'public',
       request: {},
       responses: { 405: problemSchema },

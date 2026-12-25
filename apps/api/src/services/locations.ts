@@ -7,9 +7,12 @@
  *   of T1.4 (locationGates.ts). A list that names none shows every store the person reaches.
  * - MariaDB refuses two web warehouses. Zero is refused here, under a lock on every store, because
  *   no constraint can ask for at least one row.
- * - In block 4A a new store is born inactive and cannot be switched on: the panel has no way to
- *   choose a store until 4B, so a second active one would leave the owner without the till and
- *   the inventory (O4, P7).
+ * - A new store is born inactive and cannot be switched on yet: the panel has no way to choose a
+ *   store until FC 131 F1, so a second active one would leave the owner without the till and the
+ *   inventory (FC 127 O4, P7).
+ * - A store with something open is not switched off (FC 131 T1.5). Whoever opens a till, sends a
+ *   transfer or takes a return reads the store again under a lock ({@link activeLocations}), so
+ *   neither can slip in while the other happens.
  *
  * @module
  */
@@ -19,13 +22,18 @@ import type {
 } from '../../../../lib/account/locationTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
-import { decideLocationAccess, resolveLocation } from './locationGates';
+import {
+  decideDeactivation,
+  decideLocationAccess,
+  resolveLocation,
+} from './locationGates';
 
 /** Why a store was not created or changed. */
 export type LocationRefusal =
   | 'LOCATION_NOT_FOUND'
   | 'LOCATION_CODE_TAKEN'
   | 'LOCATION_ACTIVATION_DEFERRED_4B'
+  | 'LOCATION_HAS_ACTIVE_OPERATIONS'
   | 'WEB_LOCATION_INACTIVE'
   | 'WEB_FULFILLMENT_LOCATION_REQUIRED';
 
@@ -231,6 +239,25 @@ export async function webWarehouseId(db: TxQuery): Promise<number> {
   return Number(store.id);
 }
 
+/**
+ * Which of some stores are active, locked against {@link updateLocation} for the rest of the
+ * transaction (FC 131 C2): the store a request chose may have been switched off since.
+ *
+ * @param tx - Transaction of the request.
+ * @param ids - The stores.
+ * @returns The active ones, by id.
+ */
+export async function activeLocations(
+  tx: TxQuery,
+  ids: readonly number[]
+): Promise<number[]> {
+  const rows = await tx.query<{ id: number }>(
+    'SELECT id FROM store_locations WHERE id IN (?) AND is_active = 1 ORDER BY id LOCK IN SHARE MODE',
+    [ids]
+  );
+  return rows.map((row) => Number(row.id));
+}
+
 /** Every store, locked: two people editing them wait for each other (P2). */
 async function lockLocations(tx: TxQuery): Promise<LocationView[]> {
   const rows = await tx.query<LocationRow>(
@@ -299,6 +326,27 @@ function refuseChange(
 }
 
 /**
+ * What is still open in a store (FC 131 T1.5 H, T, P), read once every store is locked: orders in
+ * PENDING_PAYMENT, PAID, NEEDS_REVIEW, PREPARING or SHIPPED (1, 2, 6, 7, 8) and returns not
+ * refunded yet that it received or whose sale it charged.
+ */
+async function operationsOf(tx: TxQuery, id: number) {
+  const [row] = await tx.query<{
+    open_till: number;
+    in_transit: number;
+    pending: number;
+  }>(
+    "SELECT EXISTS (SELECT 1 FROM pos_shifts WHERE location_id = ? AND status = 'OPEN') AS open_till, EXISTS (SELECT 1 FROM stock_transfers WHERE status = 'IN_TRANSIT' AND (from_location_id = ? OR to_location_id = ?)) AS in_transit, (EXISTS (SELECT 1 FROM orders WHERE location_id = ? AND status_id IN (1, 2, 6, 7, 8)) OR EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING') AND (r.location_id = ? OR o.location_id = ?))) AS pending",
+    [id, id, id, id, id, id]
+  );
+  return {
+    openTill: Number(row.open_till) === 1,
+    inTransit: Number(row.in_transit) === 1,
+    pending: Number(row.pending) === 1,
+  };
+}
+
+/**
  * Renames a store, switches it off or makes it the web warehouse. The mark moves in one
  * transaction with every store locked, so there is never a moment with none or with two (P2).
  *
@@ -318,6 +366,13 @@ export async function updateLocation(
   if (before === undefined) return 'LOCATION_NOT_FOUND';
   const refusal = refuseChange(before, change);
   if (refusal !== null) return refusal;
+  if (before.isActive && change.isActive === false) {
+    const verdict = decideDeactivation({
+      web: before.isWebFulfillment,
+      ...(await operationsOf(tx, id)),
+    });
+    if (verdict !== 'LOCATION_DEACTIVATE_OK') return verdict;
+  }
   const after: LocationView = {
     ...before,
     name: change.name ?? before.name,

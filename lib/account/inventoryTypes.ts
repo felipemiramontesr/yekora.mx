@@ -34,6 +34,8 @@ export const MOVEMENT_TYPES = [
   'POS_SALE',
   'ORDER_REFUND_RESTOCK',
   'RETURN_RESTOCK',
+  'TRANSFER_OUT',
+  'TRANSFER_IN',
 ] as const;
 
 /** One kind of movement. */

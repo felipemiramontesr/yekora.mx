@@ -15,8 +15,8 @@
  *   retryable at once.
  *
  * The guard of app.ts has already checked the session, the authenticator and the permission. The
- * staff then only reaches the requests of its stores (FC 127 T1.3), and a counter sale is returned
- * in the store that sold it (P1).
+ * staff then only reaches the requests its stores received or whose sale they charged (FC 127 T1.3,
+ * FC 131 T1.4), and any active store may receive the return of an order of any other.
  *
  * @module
  */
@@ -45,11 +45,14 @@ import {
   answerRefundFailure,
   confirmReturn,
   listReturns,
+  findReturnToMove,
   prepareReturn,
   readProcessorRefunded,
+  reassignReturn,
   RETURN_REFUSALS,
   type ReturnRefusal,
   requestReturn,
+  refuseReturnConfirmation,
   refuseReturnStore,
 } from '../services/returnsService';
 import {
@@ -80,6 +83,12 @@ interface ReturnsDeps {
   /** Whether cash may replace a cancelled card (FC 126): off until the bank authorizes it in writing. */
   cancelledCardCash: boolean;
 }
+
+/** Status and title of what may refuse a confirmation before it starts (FC 131 T1.4). */
+const CONFIRM_REFUSALS = {
+  ...STORE_REFUSALS,
+  DUAL_CONTROL_VIOLATION_REJECT: RETURN_REFUSALS.DUAL_CONTROL_VIOLATION_REJECT,
+};
 
 /** A refusal of the services as the answer of a mutation. */
 function refusalOf(code: ReturnRefusal): MutationAnswer {
@@ -130,7 +139,8 @@ export function registerReturnRoutes(
     }
   );
 
-  // FC 076 F3: the staff asks for the return of a counter sale; the rest of the flow is the same.
+  // FC 076 F3, FC 131: the staff receives a return at the counter, of any store or of the online one;
+  // the rest of the flow is the same. One the buyer already asked for moves to this store (200).
   app.post('/v1/admin/returns/pos', async (request, reply) => {
     const key = checkIdempotencyKey(request.headers['idempotency-key']);
     if (key.code !== 'IDEMP_KEY_ACCEPTED') {
@@ -150,21 +160,30 @@ export function registerReturnRoutes(
     if (typeof store === 'string') {
       return refuse(reply, ...STORE_REFUSALS[store], store);
     }
+    const waiting = await findReturnToMove(deps.db, {
+      orderNumber,
+      items: asked.items,
+      locationId: store,
+    });
     return runOnce(deps, request, reply, key.key, async (tx, userId) => {
-      const outcome = await requestReturn(
-        tx,
-        {
-          orderNumber,
-          userId,
-          request: asked,
-          now: deps.now(),
-          counterLocationId: store,
-        },
-        { userId, ip: request.ip }
-      );
+      const actor = { userId, ip: request.ip };
+      const outcome =
+        waiting === null
+          ? await requestReturn(
+              tx,
+              {
+                orderNumber,
+                userId,
+                request: asked,
+                now: deps.now(),
+                counterLocationId: store,
+              },
+              actor
+            )
+          : await reassignReturn(tx, waiting, store, actor);
       return typeof outcome === 'string'
         ? refusalOf(outcome)
-        : { status: 201, body: outcome };
+        : { status: waiting === null ? 201 : 200, body: outcome };
     });
   });
 
@@ -270,11 +289,16 @@ export function registerReturnRoutes(
       return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
     }
     const user = request.user as SessionUser;
-    const outside = await refuseReturnStore(deps.db, user, params.data.id);
-    if (outside !== null) {
-      return refuse(reply, ...STORE_REFUSALS[outside], outside);
-    }
     const { cancelledCardException, ...sent } = body.data;
+    const refused = await refuseReturnConfirmation(
+      deps.db,
+      user,
+      params.data.id,
+      cancelledCardException === true
+    );
+    if (refused !== null) {
+      return refuse(reply, ...CONFIRM_REFUSALS[refused], refused);
+    }
     const answer = await confirmReturn(
       deps,
       params.data.id,

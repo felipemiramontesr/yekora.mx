@@ -59,9 +59,12 @@ const PERMISSIONS: Record<string, string[]> = {
 
 const store = {
   delivered: true,
-  /** The store of the order and of its request. */
+  /** The store that keeps the request, the one that sold the order, and the active ones. */
   location: 4,
-  channel: 'online',
+  origin: 4,
+  active: [4],
+  /** The lines of a request the buyer made that waits in another store (FC 131 P1). */
+  waiting: [] as object[],
   status: 'REQUESTED',
   preparedBy: null as string | null,
   processor: 'STRIPE',
@@ -71,6 +74,8 @@ const store = {
   refunded: 0 as number | null,
   inserted: [] as unknown[][],
   audit: [] as unknown[][],
+  /** The store a new request was given. */
+  receiver: null as unknown,
   /** The parameters of the last read of the board. */
   board: [] as readonly unknown[],
   keys: new Map<string, Record<string, unknown>>(),
@@ -99,6 +104,29 @@ const HANDLERS: [string, Handler][] = [
   [
     'SELECT location_id FROM order_returns',
     () => [{ location_id: store.location }],
+  ],
+  [
+    'SELECT id FROM store_locations WHERE id IN',
+    (p) =>
+      store.active
+        .filter((id) => (p[0] as number[]).includes(id))
+        .map((id) => ({ id })),
+  ],
+  ['SELECT ri.return_id, i.sku, ri.quantity FROM orders', () => store.waiting],
+  [
+    'SELECT status, location_id FROM order_returns',
+    () => [{ status: store.status, location_id: 7 }],
+  ],
+  [
+    'SELECT r.location_id, o.location_id AS order_location_id',
+    () => [
+      {
+        location_id: store.location,
+        order_location_id: store.origin,
+        prepared_by: store.preparedBy,
+        method_code: store.method,
+      },
+    ],
   ],
   [
     'SELECT s.id, s.user_id',
@@ -149,15 +177,14 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT id, location_id, user_id, status_id, delivered_at, channel',
+    'SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code',
     (p) =>
       p[0] === NUMBER
         ? [
             {
               id: 7,
-              location_id: store.location,
+              location_id: store.origin,
               user_id: BUYER,
-              channel: store.channel,
               status_id: store.delivered ? 9 : 8,
               delivered_at: store.delivered
                 ? new Date('2026-11-10T12:00:00Z')
@@ -170,7 +197,13 @@ const HANDLERS: [string, Handler][] = [
     'SELECT i.id, i.sku',
     () => [{ id: 11, sku: 'TENT', quantity: 2, allows_return: 1, returned: 0 }],
   ],
-  ['INSERT INTO order_returns', () => ({ insertId: 5 })],
+  [
+    'INSERT INTO order_returns',
+    (p) => {
+      store.receiver = p[1];
+      return { insertId: 5 };
+    },
+  ],
   [
     'INSERT INTO order_return_items',
     (p) => {
@@ -200,7 +233,7 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT r.order_id, o.location_id, o.order_number',
+    'SELECT r.order_id, r.location_id, o.order_number',
     () => [
       {
         order_id: 7,
@@ -300,6 +333,10 @@ afterAll(async () => {
 beforeEach(() => {
   store.delivered = true;
   store.location = 4;
+  store.origin = 4;
+  store.active = [4];
+  store.waiting = [];
+  store.receiver = null;
   store.status = 'REQUESTED';
   store.preparedBy = null;
   store.processor = 'STRIPE';
@@ -464,7 +501,7 @@ describe('GET /v1/admin/returns', () => {
       who: 's',
     });
     expect(counter.statusCode).toBe(200);
-    expect(store.board.slice(3, 5)).toEqual(['pos', 'pos']);
+    expect(store.board.slice(4, 6)).toEqual(['pos', 'pos']);
     const bad = await send('GET', '/v1/admin/returns?channel=web', {
       who: 's',
     });
@@ -719,7 +756,7 @@ describe('the store of a return (FC 127 T1.3, P1)', () => {
     expect(store.status).toBe('REQUESTED');
   });
 
-  it('returns a counter sale only where it was sold', async () => {
+  it('receives here an order of any store, unless this one is off (FC 131)', async () => {
     const ask = (key: string, locationId?: number) =>
       send('POST', '/v1/admin/returns/pos', {
         key,
@@ -730,16 +767,34 @@ describe('the store of a return (FC 127 T1.3, P1)', () => {
           locationId,
         },
       });
-    store.channel = 'pos';
     const unknown = await ask('away-1', 9);
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().detail).toBe('LOCATION_NOT_FOUND');
-    store.location = 7;
-    const away = await ask('away-2');
-    expect(away.statusCode).toBe(409);
-    expect(away.json().detail).toBe('RETURN_LOCATION_MISMATCH');
+    store.origin = 7;
+    store.active = [];
+    const off = await ask('away-2');
+    expect(off.statusCode).toBe(404);
+    expect(off.json().detail).toBe('LOCATION_NOT_FOUND');
     expect(store.inserted).toEqual([]);
-    store.channel = 'online';
+    store.active = [4];
+    expect((await ask('away-3')).statusCode).toBe(201);
+    expect(store.receiver).toBe(4);
+  });
+
+  it('moves here the request the buyer had made for another store: 200, and no second one (FC 131 P1)', async () => {
+    store.waiting = [{ return_id: 5, sku: 'TENT', quantity: 1 }];
+    const answer = await send('POST', '/v1/admin/returns/pos', {
+      key: 'moved-1',
+      payload: {
+        orderNumber: NUMBER,
+        items: [{ sku: 'TENT', quantity: 1 }],
+        reason: 'DEFECT',
+      },
+    });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toMatchObject({ id: 5 });
+    expect(store.inserted).toEqual([]);
+    expect(store.audit.flat()).toContain('RETURN_REASSIGNED_LOCATION');
   });
 });
 
@@ -774,16 +829,17 @@ describe('POST /v1/admin/returns/pos (FC 076 F3)', () => {
     ).toBe(400);
   });
 
-  it('creates the request of a counter sale for the staff', async () => {
-    store.channel = 'pos';
+  it('creates the request for the staff', async () => {
     const answer = await ask(body, 'pos-key-5');
-    store.channel = 'online';
     expect(answer.statusCode).toBe(201);
     expect(answer.json()).toMatchObject({ id: 5 });
   });
 
-  it('answers 404 for an order that is not of the counter', async () => {
-    const answer = await ask(body, 'pos-key-4');
+  it('answers 404 for an order that does not exist', async () => {
+    const answer = await ask(
+      { ...body, orderNumber: 'YEK-2026-ZZ99ZZ99' },
+      'pos-key-4'
+    );
     expect(answer.statusCode).toBe(404);
     expect(answer.json()).toMatchObject({ detail: 'ORDER_NOT_FOUND' });
   });

@@ -7,10 +7,13 @@ import { describe, expect, it } from 'vitest';
 import type { TxQuery } from './db';
 import {
   lockOrderStock,
+  lockReturnRestockStock,
+  lockStoreStock,
   recordInitialStock,
   recordRefundRestock,
   recordReturnRestock,
   recordSale,
+  recordTransfer,
 } from './inventoryLedger';
 
 function recording(answers: Record<string, unknown[]> = {}) {
@@ -64,6 +67,65 @@ describe('the movements the store writes on its own', () => {
     const { tx, sql } = recording();
     await lockOrderStock(tx, [9]);
     expect(sql).toHaveLength(1);
+  });
+
+  it('locks what a store has of some products, by id, and opens the missing rows only when asked (FC 131)', async () => {
+    const held = [
+      { product_id: '3', stock: '8', reserved_stock: '2' },
+      { product_id: 5, stock: 0, reserved_stock: 0 },
+    ];
+    const { tx, sql } = recording({ 'SELECT product_id, stock': held });
+    await expect(lockStoreStock(tx, 8, [5, 3])).resolves.toEqual(
+      new Map([
+        [3, { stock: 8, reserved: 2 }],
+        [5, { stock: 0, reserved: 0 }],
+      ])
+    );
+    expect(sql.map(({ params }) => params)).toEqual([[[3, 5]], [8, [3, 5]]]);
+    expect(sql[0].text).toMatch(/ORDER BY id LOCK IN SHARE MODE$/);
+    expect(sql[1].text).toMatch(/ORDER BY product_id FOR UPDATE$/);
+    await lockStoreStock(tx, 8, [5, 3], true);
+    expect(sql[3].text).toContain('ON DUPLICATE KEY UPDATE');
+    expect(sql[3].params).toEqual([
+      [
+        [8, 3],
+        [8, 5],
+      ],
+    ]);
+  });
+
+  it('locks the stock of the store that received a return, and nothing without products (FC 131)', async () => {
+    const empty = recording();
+    await lockReturnRestockStock(empty.tx, 3);
+    expect(empty.sql).toHaveLength(1);
+    const { tx, sql } = recording({
+      'SELECT DISTINCT r.location_id': [
+        { location_id: '8', product_id: '5' },
+        { location_id: '8', product_id: '3' },
+      ],
+    });
+    await lockReturnRestockStock(tx, 3);
+    expect(sql[2].text).toContain('INSERT INTO location_stock');
+    expect(sql[3].params).toEqual([8, [3, 5]]);
+  });
+
+  it('records each end of a transfer, with its number as the reason (FC 131)', async () => {
+    const { tx, sql } = recording();
+    await recordTransfer(tx, {
+      transferId: 6,
+      type: 'TRANSFER_OUT',
+      actorId: 'sender',
+    });
+    await recordTransfer(tx, {
+      transferId: 6,
+      type: 'TRANSFER_IN',
+      actorId: 'receiver',
+    });
+    expect(sql[0].text).toContain("'TRANSFER_OUT', -CAST(");
+    expect(sql[0].params).toEqual(['Traspaso #6', 'sender', 6]);
+    // A product of which nothing arrived enters nowhere.
+    expect(sql[1].text).toMatch(/quantity_received > 0$/);
+    expect(sql[1].params).toEqual(['Traspaso #6', 'receiver', 6]);
   });
 
   it('names an online sale and a counter sale, with the cashier when there is one', async () => {

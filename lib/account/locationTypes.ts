@@ -28,6 +28,9 @@ export const locationQueryField = {
 /** The store a row of a list belongs to; optional for answers older than FC 127 (Q03). */
 export const locationRowField = { locationId: locationId.optional() };
 
+/** A second store a row names, besides its own (FC 131): optional for the same reason. */
+export const orderLocationField = { orderLocationId: locationId.optional() };
+
 /** The stores a person of the staff works in; replacing them is one request, never empty. */
 export const locationIdsSchema = z.array(locationId).min(1).max(MAX_LOCATIONS);
 

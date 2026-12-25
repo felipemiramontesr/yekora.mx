@@ -44,6 +44,7 @@ const STORES = [
 ];
 
 const store = {
+  openTill: 0,
   keys: new Map<string, Record<string, unknown>>(),
   created: 0,
 };
@@ -104,6 +105,10 @@ const HANDLERS: [string, Handler][] = [
   ['SELECT l.id, l.code', () => STORES],
   ['SELECT id, code, name', () => STORES],
   [
+    'SELECT EXISTS',
+    () => [{ open_till: store.openTill, in_transit: 0, pending: 0 }],
+  ],
+  [
     'INSERT INTO store_locations',
     () => {
       store.created += 1;
@@ -150,6 +155,7 @@ afterAll(async () => {
 beforeEach(() => {
   store.keys.clear();
   store.created = 0;
+  store.openTill = 0;
 });
 
 const URL = '/v1/admin/locations';
@@ -285,6 +291,21 @@ describe('PATCH /v1/admin/locations/:id', () => {
       payload: { name: 'Nada' },
     });
     expect(missing.statusCode).toBe(404);
+  });
+
+  it('does not switch off a store with something open (FC 131 T1.5)', async () => {
+    const off = (key: string) =>
+      send('PATCH', `${URL}/7`, {
+        who: 'w',
+        key,
+        payload: { isActive: false },
+      });
+    store.openTill = 1;
+    const refused = await off('k-9');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().detail).toBe('LOCATION_HAS_ACTIVE_OPERATIONS');
+    store.openTill = 0;
+    expect((await off('k-10')).json()).toMatchObject({ isActive: false });
   });
 
   it('is a 400 without a key, with a bad id or with nothing to change', async () => {

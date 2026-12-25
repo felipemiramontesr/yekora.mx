@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { TxQuery } from './db';
 import { decideLocationAccess, resolveLocation } from './locationGates';
 import {
+  activeLocations,
   chooseLocation,
   chooseLocations,
   createLocation,
@@ -34,7 +35,10 @@ const STORES = [
   { id: 9, code: 'SUR', name: 'Sur', is_web_fulfillment: 0, is_active: 0 },
 ];
 
-function fakeDb(member: number[] = [], stores = STORES) {
+/** Nothing open in the store a request switches off (FC 131 T1.5). */
+const QUIET = { open_till: 0, in_transit: 0, pending: '0' };
+
+function fakeDb(member: number[] = [], stores = STORES, operations = QUIET) {
   const log: { sql: string; params: readonly unknown[] }[] = [];
   const db: TxQuery = {
     async query<Row>(sql: string, params: readonly unknown[] = []) {
@@ -46,6 +50,7 @@ function fakeDb(member: number[] = [], stores = STORES) {
         })) as Row[];
       }
       if (sql.startsWith('SELECT id, code')) return STORES as Row[];
+      if (sql.startsWith('SELECT EXISTS')) return [operations] as Row[];
       if (sql.includes('FROM store_locations WHERE is_web_fulfillment = 1')) {
         return stores.filter(
           (store) => store.is_web_fulfillment === 1
@@ -152,6 +157,14 @@ describe('which store a request means (T1.4)', () => {
     }));
     await expect(webWarehouseId(fakeDb().db)).resolves.toBe(4);
     await expect(webWarehouseId(fakeDb([], moved).db)).resolves.toBe(7);
+  });
+});
+
+describe('activeLocations (FC 131 C2)', () => {
+  it('answers which of some stores are active, locked for the transaction', async () => {
+    const { db, log } = fakeDb();
+    await expect(activeLocations(db, [4, 7, 9])).resolves.toEqual([4, 7]);
+    expect(log[0].sql).toMatch(/LOCK IN SHARE MODE$/);
   });
 });
 
@@ -266,6 +279,27 @@ describe('updateLocation', () => {
     ).resolves.toMatchObject({ isActive: false });
     expect(off.wrote('UPDATE')[0].params).toEqual(['Norte', 0, 0, 7]);
   });
+
+  it.each([
+    ['its till open', { open_till: 1 }],
+    ['a transfer on its way', { in_transit: 1 }],
+    ['orders or returns to finish', { pending: '1' }],
+  ])(
+    'does not switch off a store with %s, but renames it (FC 131 T1.5)',
+    async (_name, open) => {
+      const busy = () => fakeDb([], STORES, { ...QUIET, ...open });
+      const { db, log, wrote } = busy();
+      await expect(
+        updateLocation(db, 7, { isActive: false }, ACTOR)
+      ).resolves.toBe('LOCATION_HAS_ACTIVE_OPERATIONS');
+      // Every store is locked before looking at what is open.
+      expect(log[0].sql).toMatch(/FOR UPDATE$/);
+      expect([...wrote('UPDATE'), ...wrote('INSERT')]).toEqual([]);
+      await expect(
+        updateLocation(busy().db, 7, { name: 'Norte 2' }, ACTOR)
+      ).resolves.toMatchObject({ name: 'Norte 2', isActive: true });
+    }
+  );
 });
 
 describe('the stores of a person', () => {

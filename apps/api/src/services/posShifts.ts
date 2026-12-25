@@ -16,7 +16,12 @@ import type {
 } from '../../../../lib/account/posTypes';
 import { recordAudit } from './audit';
 import type { TxQuery } from './db';
-import { refuseStoreOf, type StoreActor, type StoreRefusal } from './locations';
+import {
+  activeLocations,
+  refuseStoreOf,
+  type StoreActor,
+  type StoreRefusal,
+} from './locations';
 import {
   type CloseCode,
   decideShiftClose,
@@ -70,20 +75,24 @@ export async function currentShift(
 
 /**
  * Opens the shift of a store (T0.2, FC 127 T1.2): the unique key of the database refuses a second
- * open one in the same store, even when two requests arrive at once.
+ * open one in the same store, even when two requests arrive at once. The store is read again under
+ * a lock first: a till opened in one just switched off could never be closed (FC 131 C2).
  *
  * @param tx - Transaction.
  * @param locationId - The store, already chosen for the actor.
  * @param openingCashMxnCents - The cash the drawer starts with.
  * @param actor - Who opens.
- * @returns The new shift, or `POS_SHIFT_ALREADY_OPEN`.
+ * @returns The new shift, `POS_SHIFT_ALREADY_OPEN`, or `LOCATION_NOT_FOUND` when the store is off.
  */
 export async function openShift(
   tx: TxQuery,
   locationId: number,
   openingCashMxnCents: number,
   actor: PosActor
-): Promise<Shift | 'POS_SHIFT_ALREADY_OPEN'> {
+): Promise<Shift | 'POS_SHIFT_ALREADY_OPEN' | 'LOCATION_NOT_FOUND'> {
+  if ((await activeLocations(tx, [locationId])).length === 0) {
+    return 'LOCATION_NOT_FOUND';
+  }
   try {
     await tx.query(
       'INSERT INTO pos_shifts (location_id, cashier_user_id, opening_cash_mxn_cents) VALUES (?, ?, ?)',

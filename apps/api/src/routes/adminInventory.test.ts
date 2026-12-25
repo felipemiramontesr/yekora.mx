@@ -244,11 +244,20 @@ describe('permissions of the inventory (T2.5)', () => {
     for (const url of [
       '/v1/admin/inventory/summary',
       '/v1/admin/inventory/movements',
+      '/v1/admin/inventory/transfers',
     ]) {
       expect((await get(url)).statusCode).toBe(200);
       expect((await get(url, 'b')).statusCode).toBe(403);
     }
     expect((await record({}, { who: 'r' })).statusCode).toBe(403);
+    for (const step of ['', '/6/dispatch', '/6/receive', '/6/cancel']) {
+      const refused = await app.inject({
+        method: 'POST',
+        url: `/v1/admin/inventory/transfers${step}`,
+        headers: { cookie: session('r') },
+      });
+      expect(refused.json()).toMatchObject({ detail: 'PERMISSION_DENIED' });
+    }
     expect(store.movements).toEqual([]);
   });
 });

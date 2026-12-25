@@ -101,6 +101,114 @@ export async function lockOrderStock(
   );
 }
 
+/** What a store has of a product: its units, and how many of them an order holds. */
+interface HeldStock {
+  stock: number;
+  reserved: number;
+}
+
+/**
+ * Locks the stock of some products in one store, the products first and always by id, like
+ * {@link lockOrderStock}. With `opening`, a product that never was in that store gets its row at
+ * zero, so any store can receive any product (FC 131 F07).
+ *
+ * @param tx - Transaction.
+ * @param locationId - The store.
+ * @param productIds - The products, each one once.
+ * @param opening - Whether to open the rows that are missing, for units about to enter.
+ * @returns What the store has of each one; a product it never had is absent.
+ */
+export async function lockStoreStock(
+  tx: TxQuery,
+  locationId: number,
+  productIds: readonly number[],
+  opening = false
+): Promise<ReadonlyMap<number, HeldStock>> {
+  const products = [...productIds].sort((a, b) => a - b);
+  await tx.query(
+    'SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE',
+    [products]
+  );
+  if (opening) {
+    await tx.query(
+      'INSERT INTO location_stock (location_id, product_id) VALUES ? ON DUPLICATE KEY UPDATE product_id = product_id',
+      [products.map((productId) => [locationId, productId])]
+    );
+  }
+  const rows = await tx.query<{
+    product_id: number;
+    stock: number;
+    reserved_stock: number;
+  }>(
+    'SELECT product_id, stock, reserved_stock FROM location_stock WHERE location_id = ? AND product_id IN (?) ORDER BY product_id FOR UPDATE',
+    [locationId, products]
+  );
+  return new Map(
+    rows.map((row) => [
+      Number(row.product_id),
+      { stock: Number(row.stock), reserved: Number(row.reserved_stock) },
+    ])
+  );
+}
+
+/**
+ * Locks the stock a confirmed return is about to add to, in the store that received it, which may
+ * never have had those products (FC 131 T2.6).
+ *
+ * @param tx - Transaction.
+ * @param returnId - `order_returns.id`, already locked.
+ */
+export async function lockReturnRestockStock(
+  tx: TxQuery,
+  returnId: number
+): Promise<void> {
+  const back = await tx.query<{ location_id: number; product_id: number }>(
+    'SELECT DISTINCT r.location_id, i.product_id FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE r.id = ? LOCK IN SHARE MODE',
+    [returnId]
+  );
+  // The refund of a late payment has no products (FC 086).
+  if (back.length === 0) return;
+  await lockStoreStock(
+    tx,
+    Number(back[0].location_id),
+    back.map((row) => Number(row.product_id)),
+    true
+  );
+}
+
+/**
+ * The movements of a transfer between stores, one per product, after its units left the origin or
+ * entered the destination (FC 131). A product of which nothing arrived enters nowhere.
+ *
+ * @param tx - The transaction that changed the stock.
+ * @param transfer - The transfer, which end of it moved and who moved it.
+ */
+export async function recordTransfer(
+  tx: TxQuery,
+  transfer: {
+    transferId: number;
+    type: Extract<MovementType, 'TRANSFER_OUT' | 'TRANSFER_IN'>;
+    actorId: string;
+  }
+): Promise<void> {
+  const params = [
+    `Traspaso #${transfer.transferId}`,
+    transfer.actorId,
+    transfer.transferId,
+  ];
+  if (transfer.type === 'TRANSFER_OUT') {
+    await tx.query(
+      "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_transfer_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'TRANSFER_OUT', -CAST(i.quantity_requested AS SIGNED), ls.stock + i.quantity_requested, ls.stock, ?, t.id, ?, UTC_TIMESTAMP() FROM stock_transfers t JOIN stock_transfer_items i ON i.transfer_id = t.id JOIN location_stock ls ON ls.location_id = t.from_location_id AND ls.product_id = i.product_id WHERE t.id = ?",
+      params
+    );
+    return;
+  }
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, reference_transfer_id, actor_user_id, created_at) SELECT ls.location_id, ls.product_id, 'TRANSFER_IN', i.quantity_received, ls.stock - i.quantity_received, ls.stock, ?, t.id, ?, UTC_TIMESTAMP() FROM stock_transfers t JOIN stock_transfer_items i ON i.transfer_id = t.id JOIN location_stock ls ON ls.location_id = t.to_location_id AND ls.product_id = i.product_id WHERE t.id = ? AND i.quantity_received > 0",
+    params
+  );
+}
+
 /**
  * The movements of a sale, one per line, after its units left the stock.
  *

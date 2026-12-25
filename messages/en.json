@@ -3174,7 +3174,9 @@
         "ONLINE_SALE": "Online sale",
         "POS_SALE": "Counter sale",
         "ORDER_REFUND_RESTOCK": "Refund restock",
-        "RETURN_RESTOCK": "Return restock"
+        "RETURN_RESTOCK": "Return restock",
+        "TRANSFER_OUT": "Transfer out",
+        "TRANSFER_IN": "Transfer in"
       },
       "form": {
         "title": "Record inventory movement",

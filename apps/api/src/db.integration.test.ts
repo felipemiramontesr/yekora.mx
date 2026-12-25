@@ -142,10 +142,21 @@ import {
 import { readStoredOverrides } from './services/mailWords';
 import {
   confirmReturn,
+  findReturnToMove,
   listReturns,
   prepareReturn,
+  reassignReturn,
+  refuseReturnConfirmation,
   requestReturn,
 } from './services/returnsService';
+import {
+  cancelTransfer,
+  createTransfer,
+  dispatchTransfer,
+  getTransfer,
+  listTransfers,
+  receiveTransfer,
+} from './services/stockTransfers';
 import { ensureCustomer, linkedCustomer } from './services/stripeCustomer';
 import { runIdempotent } from './services/idempotency';
 import { inspectMedia, readMedia, storeMedia } from './services/media';
@@ -7915,7 +7926,7 @@ describe('two stores with their own stock and till, on real SQL (FC 127 F1, T2.3
     ]);
   });
 
-  it('keeps a till open in each store at once, sells from its own stock and pays back only there', async () => {
+  it('keeps a till open in each store at once, sells from its own stock and pays back there', async () => {
     const open = (locationId: number) =>
       db.transaction((tx) => openShift(tx, locationId, 1_000_000, actor()));
     const opened = await Promise.all([open(WEB), open(north), open(north)]);
@@ -7930,9 +7941,6 @@ describe('two stores with their own stock and till, on real SQL (FC 127 F1, T2.3
       { stock: 0, reserved: 0 },
       { stock: 2, reserved: 0 },
     ]);
-    expect(await askBack(sale.orderNumber, WEB)).toBe(
-      'RETURN_LOCATION_MISMATCH'
-    );
     const asked = await askBack(sale.orderNumber, north);
     if (typeof asked === 'string') throw new Error(asked);
     await db.transaction((tx) =>
@@ -8075,6 +8083,652 @@ describe('two stores with their own stock and till, on real SQL (FC 127 F1, T2.3
         reserved_stock: 0,
       });
     }
+  });
+});
+
+describe('transfers and returns between any two stores, on real SQL (migration 042, FC 131 F0)', () => {
+  const secrets = {
+    piiKey: Buffer.alloc(32, 1),
+    emailPepper: 'e'.repeat(32),
+    tokenPepper: 't'.repeat(32),
+  };
+  const SKUS = ['ITEST-131A', 'ITEST-131B'] as const;
+  /** Who asks, sends or sells, and who receives or confirms. */
+  const SENDER = 'f1310000-0000-4000-8000-000000000001';
+  const RECEIVER = 'f1310000-0000-4000-8000-000000000002';
+  let north = 0;
+  const ids: number[] = [];
+  const orders: string[] = [];
+
+  const actorOf = (userId: string, ...reached: number[]) => ({
+    userId,
+    ip: null,
+    reached,
+    now: new Date(),
+  });
+  const everywhere = (userId: string) => actorOf(userId, WEB, north);
+  /** The view of a step that had to happen; any refusal fails the test with its code. */
+  const done = <T>(outcome: T | string): T => {
+    if (typeof outcome === 'string') throw new Error(outcome);
+    return outcome;
+  };
+  const ask = async (
+    from: number,
+    to: number,
+    items: { productId: number; quantity: number }[]
+  ) =>
+    done(
+      await db.transaction((tx) =>
+        createTransfer(
+          tx,
+          {
+            fromLocationId: from,
+            toLocationId: to,
+            reason: 'Surtir la tienda de prueba',
+            items,
+          },
+          everywhere(SENDER)
+        )
+      )
+    ).id;
+  const dispatch = (id: number, actor = everywhere(SENDER)) =>
+    db.transaction((tx) => dispatchTransfer(tx, id, actor));
+  const receive = (
+    id: number,
+    arrived: [number, number][],
+    discrepancyNote?: string,
+    actor = everywhere(RECEIVER)
+  ) =>
+    db.transaction((tx) =>
+      receiveTransfer(
+        tx,
+        id,
+        {
+          items: arrived.map(([productId, quantityReceived]) => ({
+            productId,
+            quantityReceived,
+          })),
+          discrepancyNote,
+        },
+        actor
+      )
+    );
+  const add = (locationId: number, productId: number, units: number) =>
+    db.transaction((tx) =>
+      recordManualMovement(
+        tx,
+        locationId,
+        {
+          productId,
+          movementType: 'STOCK_IN',
+          quantityDelta: units,
+          reason: 'Conteo de la suite 131',
+        },
+        { userId: SENDER, ip: null }
+      )
+    );
+  const switchOff = (id: number) =>
+    db.transaction((tx) => updateLocation(tx, id, { isActive: false }, till));
+  /** Only SQL switches a store on until F1. */
+  const switchOn = () =>
+    db.query('UPDATE store_locations SET is_active = 1 WHERE id = ?', [north]);
+  const till = {
+    userId: SENDER,
+    roles: ['owner'],
+    supervisor: true,
+    ip: '127.0.0.1',
+  };
+  const openTill = (locationId: number) =>
+    db.transaction((tx) => openShift(tx, locationId, 1_000_000, till));
+  const closeTills = async () => {
+    await db.query(
+      "UPDATE pos_shifts SET status = 'CLOSED', closed_at = UTC_TIMESTAMP(), closed_by_user_id = cashier_user_id, expected_cash_mxn_cents = 0, counted_cash_mxn_cents = 0, cash_difference_mxn_cents = 0 WHERE cashier_user_id = ? AND status = 'OPEN'",
+      [SENDER]
+    );
+  };
+  const sell = async (locationId: number, terminal = false) => {
+    const sale = done(
+      await db.transaction((tx) =>
+        sellAtCounter(
+          tx,
+          {
+            items: [{ sku: SKUS[0], quantity: 1 }],
+            payment: terminal
+              ? {
+                  method: 'POS_CARD_MANUAL',
+                  terminalAuthCode: '131131',
+                  cardLastFour: '4242',
+                  cardBrand: 'VISA',
+                  voucherFolio: 'F-131',
+                  confirmedAmountMxnCents: PRICE,
+                }
+              : { method: 'POS_CASH', tenderedMxnCents: 100_000_000 },
+          },
+          {
+            locationId,
+            actor: till,
+            secrets,
+            mode: 'sandbox',
+            now: new Date(),
+          }
+        )
+      )
+    );
+    orders.push(sale.orderNumber);
+    return sale;
+  };
+  const LINE: { sku: string; quantity: number }[] = [
+    { sku: SKUS[0], quantity: 1 },
+  ];
+  const bringBack = (orderNumber: string, counterLocationId: number) =>
+    db.transaction((tx) =>
+      requestReturn(
+        tx,
+        {
+          orderNumber,
+          userId: SENDER,
+          request: { items: LINE, reason: 'DEFECT' },
+          now: new Date(),
+          counterLocationId,
+        },
+        { userId: SENDER, ip: null }
+      )
+    );
+  const prepare = (id: number, refundMxnCents: number) =>
+    db.transaction((tx) =>
+      prepareReturn(
+        tx,
+        id,
+        { refundMxnCents, restock: true, processorRefundedCents: 0 },
+        { userId: SENDER, ip: null },
+        new Date()
+      )
+    );
+  const confirm = (
+    id: number,
+    refundMethod: 'CASH' | 'TERMINAL',
+    manualReference: string | null = null
+  ) =>
+    confirmReturn(
+      { db, processors: {}, now: () => new Date() },
+      id,
+      { userId: RECEIVER, canConfirm: true, manualReference, refundMethod },
+      null
+    );
+  const both = async (sku: string = SKUS[0]) => [
+    (await stockOf(sku)).stock,
+    (await stockOf(sku, north)).stock,
+  ];
+
+  beforeAll(async () => {
+    for (const [id, email] of [
+      [SENDER, 'sender-131@example.test'],
+      [RECEIVER, 'receiver-131@example.test'],
+    ]) {
+      await db.query(
+        "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, '$argon2id$real-sql', 'Prueba 131')",
+        [id, email]
+      );
+    }
+    const store = await db.query(
+      "INSERT INTO store_locations (code, name) VALUES ('PRUEBA_131', 'Tienda 131')"
+    );
+    north = (store as unknown as { insertId: number }).insertId;
+    await addProduct(SKUS[0], 'itest-131a', 0);
+    await addProduct(SKUS[1], 'itest-131b', 0);
+    const rows = await db.query<{ id: number }>(
+      'SELECT id FROM products WHERE sku IN (?) ORDER BY sku',
+      [[...SKUS]]
+    );
+    ids.push(...rows.map((row) => row.id));
+  });
+
+  afterAll(async () => {
+    await db.query(
+      'DELETE m FROM pos_cash_movements m JOIN pos_shifts s ON s.id = m.shift_id WHERE s.cashier_user_id = ?',
+      [SENDER]
+    );
+    await db.query('DELETE FROM inventory_movements WHERE product_id IN (?)', [
+      ids,
+    ]);
+    await db.query('DELETE FROM stock_transfers WHERE requested_by = ?', [
+      SENDER,
+    ]);
+    await db.query(
+      'DELETE ri FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE i.product_id IN (?)',
+      [ids]
+    );
+    await db.query('DELETE FROM order_returns WHERE requested_by = ?', [
+      SENDER,
+    ]);
+    await db.query('DELETE FROM order_items WHERE product_id IN (?)', [ids]);
+    await db.query('DELETE FROM orders WHERE order_number IN (?)', [orders]);
+    await db.query('DELETE FROM pos_shifts WHERE cashier_user_id = ?', [
+      SENDER,
+    ]);
+    for (const id of ids) await dropProduct(id);
+    await db.query('DELETE FROM user_locations WHERE user_id IN (?)', [
+      [SENDER, RECEIVER],
+    ]);
+    await db.query('DELETE FROM store_locations WHERE id = ?', [north]);
+    await db.query('DELETE FROM audit_log WHERE user_id IN (?)', [
+      [SENDER, RECEIVER],
+    ]);
+    await db.query('DELETE FROM users WHERE id IN (?)', [[SENDER, RECEIVER]]);
+  });
+
+  /** A row of stock_transfers written by hand; what a case does not name is what REQUESTED needs. */
+  const raw = (over: Record<string, unknown>) => {
+    const row: Record<string, unknown> = {
+      from: WEB,
+      to: north,
+      status: 'REQUESTED',
+      ...over,
+    };
+    return db.query(
+      "INSERT INTO stock_transfers (from_location_id, to_location_id, status, reason, discrepancy_note, requested_by, dispatched_by, dispatched_at, received_by, received_at, cancelled_by, cancelled_at) VALUES (?, ?, ?, 'Prueba', ?, ?, ?, ?, ?, ?, ?, ?)",
+      [
+        row.from,
+        row.to,
+        row.status,
+        row.note ?? null,
+        SENDER,
+        row.dispatchedBy ?? null,
+        row.dispatchedAt ?? null,
+        row.receivedBy ?? null,
+        row.receivedAt ?? null,
+        row.cancelledBy ?? null,
+        row.cancelledAt ?? null,
+      ]
+    );
+  };
+  const sent = { dispatchedBy: SENDER, dispatchedAt: NOW };
+  const received = { receivedBy: RECEIVER, receivedAt: NOW };
+  const cancelled = { cancelledBy: SENDER, cancelledAt: NOW };
+
+  it.each([
+    ['from a store to itself', { to: 'same' }, 'distinct'],
+    ['in an unknown stage', { status: 'LOST' }, 'status'],
+    [
+      'received by who sent it',
+      { status: 'RECEIVED', ...sent, ...received, receivedBy: SENDER },
+      'dual_receive',
+    ],
+    ['only asked for, yet sent', { ...sent }, 'requested'],
+    ['only asked for, yet cancelled', { ...cancelled }, 'requested'],
+    ['on its way without a sender', { status: 'IN_TRANSIT' }, 'in_transit'],
+    [
+      'on its way, yet received',
+      { status: 'IN_TRANSIT', ...sent, ...received },
+      'in_transit',
+    ],
+    [
+      'received without a sender',
+      { status: 'RECEIVED', ...received },
+      'completed',
+    ],
+    [
+      'with a difference and no receiver',
+      { status: 'DISCREPANCY', ...sent, note: 'Faltó una pieza' },
+      'completed',
+    ],
+    [
+      'cancelled after it was sent',
+      { status: 'CANCELLED', ...cancelled, ...sent },
+      'cancelled',
+    ],
+    ['cancelled by nobody', { status: 'CANCELLED' }, 'cancelled'],
+    [
+      'with a difference and no note',
+      { status: 'DISCREPANCY', ...sent, ...received },
+      'discrepancy_note',
+    ],
+    [
+      'with a difference and an empty note',
+      { status: 'DISCREPANCY', ...sent, ...received, note: '  ab   ' },
+      'discrepancy_note',
+    ],
+  ])(
+    'the database refuses a transfer %s',
+    async (_name, over: Record<string, unknown>, check) => {
+      await expect(
+        raw(over.to === 'same' ? { ...over, to: WEB } : over)
+      ).rejects.toThrow(`ck_stock_transfers_${check}`);
+    }
+  );
+
+  it('refuses a line of nothing, more units than were asked for and a movement with the wrong sign', async () => {
+    const id = await ask(WEB, north, [{ productId: ids[0], quantity: 2 }]);
+    const line = (requested: number, arrived: number | null) =>
+      db.query(
+        'INSERT INTO stock_transfer_items (transfer_id, product_id, quantity_requested, quantity_received) VALUES (?, ?, ?, ?)',
+        [id, ids[1], requested, arrived]
+      );
+    await expect(line(0, null)).rejects.toThrow(
+      'ck_stock_transfer_items_requested'
+    );
+    await expect(line(2, 3)).rejects.toThrow(
+      'ck_stock_transfer_items_received'
+    );
+    await expect(
+      db.query(
+        "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reference_transfer_id) VALUES (?, ?, 'TRANSFER_OUT', 1, 0, 1, ?)",
+        [WEB, ids[0], id]
+      )
+    ).rejects.toThrow('ck_inventory_movements_delta_sign');
+    await db.transaction((tx) => cancelTransfer(tx, id, everywhere(SENDER)));
+  });
+
+  it('sends only what no order holds, receives with four eyes and keeps every unit accounted for (T1.1, T1.2)', async () => {
+    await add(WEB, ids[0], 10);
+    await add(WEB, ids[1], 3);
+    await db.query(
+      'UPDATE location_stock SET reserved_stock = 4 WHERE location_id = ? AND product_id = ?',
+      [WEB, ids[0]]
+    );
+    const tooMany = await ask(WEB, north, [{ productId: ids[0], quantity: 7 }]);
+    expect(await dispatch(tooMany)).toBe('TRANSFER_STOCK_INSUFFICIENT');
+    expect(await stockOf(SKUS[0])).toEqual({ stock: 10, reserved: 4 });
+
+    const id = await ask(WEB, north, [
+      { productId: ids[1], quantity: 3 },
+      { productId: ids[0], quantity: 6 },
+    ]);
+    // Whoever works only at the destination cannot send it.
+    expect(await dispatch(id, actorOf(SENDER, north))).toBe(
+      'LOCATION_ACCESS_FORBIDDEN'
+    );
+    expect(done(await dispatch(id))).toMatchObject({
+      status: 'IN_TRANSIT',
+      fromLocationId: WEB,
+      toLocationName: 'Tienda 131',
+      dispatchedByYou: true,
+    });
+    expect(await stockOf(SKUS[0])).toEqual({ stock: 4, reserved: 4 });
+    expect(await dispatch(id)).toBe('TRANSFER_STATUS_CONFLICT');
+    expect(
+      await db.transaction((tx) => cancelTransfer(tx, id, everywhere(SENDER)))
+    ).toBe('TRANSFER_STATUS_CONFLICT');
+
+    const arrived: [number, number][] = [
+      [ids[0], 5],
+      [ids[1], 0],
+    ];
+    const note = 'Llegó una caja abierta';
+    expect(await receive(id, arrived, note, everywhere(SENDER))).toBe(
+      'TRANSFER_FOUR_EYES_REQUIRED'
+    );
+    expect(await receive(id, arrived)).toBe('TRANSFER_NOTE_REQUIRED');
+    const end = done(await receive(id, arrived, note));
+    expect(end).toMatchObject({ status: 'DISCREPANCY', discrepancyNote: note });
+    expect(end.items.map((item) => item.quantityReceived).sort()).toEqual([
+      0, 5,
+    ]);
+    // 6 left the origin and 5 entered here; the missing one is only in the transfer (C4).
+    expect(await both()).toEqual([4, 5]);
+    expect(await both(SKUS[1])).toEqual([0, 0]);
+    const ledger = await db.query<Record<string, unknown>>(
+      'SELECT location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id FROM inventory_movements WHERE reference_transfer_id = ? ORDER BY movement_type, product_id',
+      [id]
+    );
+    const reason = `Traspaso #${id}`;
+    const out = {
+      location_id: WEB,
+      movement_type: 'TRANSFER_OUT',
+      reason,
+      actor_user_id: SENDER,
+    };
+    expect(ledger).toEqual([
+      {
+        location_id: north,
+        product_id: ids[0],
+        movement_type: 'TRANSFER_IN',
+        quantity_delta: 5,
+        stock_before: 0,
+        stock_after: 5,
+        reason,
+        actor_user_id: RECEIVER,
+      },
+      {
+        ...out,
+        product_id: ids[0],
+        quantity_delta: -6,
+        stock_before: 10,
+        stock_after: 4,
+      },
+      {
+        ...out,
+        product_id: ids[1],
+        quantity_delta: -3,
+        stock_before: 3,
+        stock_after: 0,
+      },
+    ]);
+    const seen = await listTransfers(db, {
+      userId: RECEIVER,
+      locationIds: [north],
+      status: 'DISCREPANCY',
+      limit: 5,
+      cursor: null,
+    });
+    expect(seen.items.map((item) => item.id)).toEqual([id]);
+    await expect(
+      getTransfer(db, id, { userId: RECEIVER, reached: [-1] })
+    ).resolves.toBeNull();
+    await db.query(
+      'UPDATE location_stock SET reserved_stock = 0 WHERE location_id = ? AND product_id = ?',
+      [WEB, ids[0]]
+    );
+  });
+
+  it('keeps the account of whoever moved merchandise, and the way down refuses to forget it (P3)', async () => {
+    expect(await hasStaffHistory(db, RECEIVER)).toBe(true);
+    const down = readFileSync('migrations/042_down.sql', 'utf8');
+    const guard = down.slice(
+      down.indexOf('BEGIN NOT ATOMIC'),
+      down.indexOf('END;\n\nALTER') + 4
+    );
+    expect(guard).toContain('SIGNAL');
+    await expect(db.query(guard)).rejects.toThrow(
+      '042_down: there are transfers between stores'
+    );
+  });
+
+  it('gives the last units to one transfer, and never deadlocks when they cross (T2.4)', async () => {
+    const [first, second] = [
+      await ask(WEB, north, [{ productId: ids[0], quantity: 4 }]),
+      await ask(WEB, north, [{ productId: ids[0], quantity: 4 }]),
+    ];
+    const outcomes = await Promise.all([dispatch(first), dispatch(second)]);
+    expect(outcomes.filter((one) => typeof one === 'string')).toEqual([
+      'TRANSFER_STOCK_INSUFFICIENT',
+    ]);
+    const gone = typeof outcomes[0] === 'string' ? second : first;
+    // Two people receive it at once: it enters once.
+    const twice = await Promise.all([
+      receive(gone, [[ids[0], 4]]),
+      receive(gone, [[ids[0], 4]]),
+    ]);
+    expect(twice.filter((one) => typeof one === 'string')).toEqual([
+      'TRANSFER_STATUS_CONFLICT',
+    ]);
+    expect(await both()).toEqual([0, 9]);
+
+    for (const id of ids) {
+      await add(WEB, id, 20);
+      await add(north, id, 20);
+    }
+    const lines = ids.map((productId) => ({ productId, quantity: 1 }));
+    const crossing = [
+      await ask(WEB, north, lines),
+      await ask(north, WEB, [...lines].reverse()),
+      await ask(WEB, north, [...lines].reverse()),
+      await ask(north, WEB, lines),
+    ];
+    const before = [await both(), await both(SKUS[1])];
+    const sentAll = await Promise.all([
+      ...crossing.map((id) => dispatch(id)),
+      add(WEB, ids[1], 1),
+      add(north, ids[0], 1),
+    ]);
+    expect(sentAll.filter((one) => typeof one === 'string')).toEqual([]);
+    const all = await Promise.all(
+      crossing.map((id) =>
+        receive(
+          id,
+          ids.map((productId) => [productId, 1])
+        )
+      )
+    );
+    expect(all.filter((one) => typeof one === 'string')).toEqual([]);
+    expect([await both(), await both(SKUS[1])]).toEqual([
+      [before[0][0], before[0][1] + 1],
+      [before[1][0] + 1, before[1][1]],
+    ]);
+  });
+
+  it('never leaves a till open or a transfer on its way in a store switched off (T1.5, C2)', async () => {
+    const stillOpen = 'LOCATION_HAS_ACTIVE_OPERATIONS';
+    for (let round = 0; round < 6; round += 1) {
+      const [off, shift] = await Promise.all([
+        switchOff(north),
+        openTill(north),
+      ]);
+      // Exactly one of the two happens.
+      expect([off, shift].filter((one) => typeof one === 'string')).toEqual([
+        typeof off === 'string' ? stillOpen : 'LOCATION_NOT_FOUND',
+      ]);
+      await closeTills();
+      await switchOn();
+    }
+    for (let round = 0; round < 6; round += 1) {
+      const id = await ask(WEB, north, [{ productId: ids[1], quantity: 1 }]);
+      const [off, on] = await Promise.all([switchOff(north), dispatch(id)]);
+      expect([off, on].filter((one) => typeof one === 'string')).toEqual([
+        typeof off === 'string' ? stillOpen : 'TRANSFER_LOCATION_INACTIVE',
+      ]);
+      await switchOn();
+      if (typeof on !== 'string') {
+        expect(await switchOff(north)).toBe(stillOpen);
+        done(await receive(id, [[ids[1], 1]]));
+      }
+    }
+  });
+
+  it('takes back here what another store sold: this shelf, this till, once (T1.4, T2.5, T2.6)', async () => {
+    done(await openTill(north));
+    const sale = await sell(north);
+    // Two stores ask for the only unit at once: one request.
+    const asked = await Promise.all([
+      bringBack(sale.orderNumber, WEB),
+      bringBack(sale.orderNumber, north),
+    ]);
+    expect(asked.filter((one) => typeof one === 'string')).toEqual([
+      'INVALID_QUANTITY_REJECT',
+    ]);
+    const made = asked.find((one) => typeof one !== 'string');
+    if (made === undefined || typeof made === 'string') throw new Error();
+    if (made.locationId === north) {
+      done(
+        await db.transaction((tx) =>
+          reassignReturn(tx, made.id, WEB, { userId: SENDER, ip: null })
+        )
+      );
+    }
+    // Neither store may be switched off meanwhile: the one that sold it, here.
+    await closeTills();
+    expect(await switchOff(north)).toBe('LOCATION_HAS_ACTIVE_OPERATIONS');
+    done(await prepare(made.id, sale.totalMxnCents));
+    // Prepared, it no longer changes store.
+    expect(
+      await db.transaction((tx) =>
+        reassignReturn(tx, made.id, north, { userId: SENDER, ip: null })
+      )
+    ).toBe('RETURN_STATUS_CONFLICT');
+    // The cash leaves the store that received it: without its till there is none.
+    done(await openTill(north));
+    expect((await confirm(made.id, 'CASH')).body).toMatchObject({
+      detail: 'POS_SHIFT_CLOSED_REJECT',
+    });
+    done(await openTill(WEB));
+    const before = await both();
+    const closed = await Promise.all([
+      confirm(made.id, 'CASH'),
+      confirm(made.id, 'CASH'),
+    ]);
+    expect(closed.map((one) => one.status)).toContain(200);
+    expect(await both()).toEqual([before[0] + 1, before[1]]);
+    const paid = await db.query<{ location_id: number }>(
+      'SELECT s.location_id FROM pos_cash_movements m JOIN pos_shifts s ON s.id = m.shift_id WHERE m.return_id = ?',
+      [made.id]
+    );
+    expect(paid).toEqual([{ location_id: WEB }]);
+    // The board of either store shows it, with both.
+    for (const store of [WEB, north]) {
+      const board = await listReturns(db, {
+        locationIds: [store],
+        status: 'REFUNDED',
+        channel: 'pos',
+        includeBlocked: false,
+        limit: 50,
+        cursor: null,
+      });
+      expect(board.items.find((item) => item.id === made.id)).toMatchObject({
+        locationId: WEB,
+        orderLocationId: north,
+      });
+    }
+  });
+
+  it('confirms a charge of a terminal only in the store that made it, and opens the row of a product that store never had (T1.4, F07)', async () => {
+    await closeTills();
+    done(await openTill(north));
+    const sale = await sell(north, true);
+    await db.query(
+      'DELETE FROM location_stock WHERE location_id = ? AND product_id = ?',
+      [WEB, ids[0]]
+    );
+    const made = done(await bringBack(sale.orderNumber, WEB));
+    done(await prepare(made.id, sale.totalMxnCents));
+    const refusal = async (store: number, inCash = false) => {
+      await db.transaction((tx) => replaceUserLocations(tx, RECEIVER, [store]));
+      return refuseReturnConfirmation(
+        db,
+        { userId: RECEIVER, roles: ['staff_orders'] },
+        made.id,
+        inCash
+      );
+    };
+    expect(await refusal(WEB)).toBe('LOCATION_ACCESS_FORBIDDEN');
+    expect(await refusal(WEB, true)).toBeNull();
+    expect(await refusal(north)).toBeNull();
+    expect((await confirm(made.id, 'TERMINAL', 'REV-131')).status).toBe(200);
+    expect(await stockOf(SKUS[0])).toEqual({ stock: 1, reserved: 0 });
+  });
+
+  it('moves to this store the return the buyer asked for elsewhere (P1)', async () => {
+    const sale = await sell(north);
+    const made = done(await bringBack(sale.orderNumber, north));
+    const find = (locationId: number, items = LINE) =>
+      findReturnToMove(db, {
+        orderNumber: sale.orderNumber,
+        items,
+        locationId,
+      });
+    expect(await find(north)).toBeNull();
+    expect(await find(WEB, [{ sku: SKUS[1], quantity: 1 }])).toBeNull();
+    expect(await find(WEB)).toBe(made.id);
+    const moved = done(
+      await db.transaction((tx) =>
+        reassignReturn(tx, made.id, WEB, { userId: SENDER, ip: null })
+      )
+    );
+    expect(moved).toMatchObject({ locationId: WEB, orderLocationId: north });
+    const [trail] = await db.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'RETURN_REASSIGNED_LOCATION' AND entity_id = ?",
+      [String(made.id)]
+    );
+    expect(Number(trail.n)).toBe(1);
   });
 });
 

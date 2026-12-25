@@ -8,7 +8,8 @@
  *   rest (T1.3).
  * - `POST /v1/admin/locations` (`locations:manage`) creates one, inactive (O4).
  * - `PATCH /v1/admin/locations/:id` (`locations:manage`) renames it, switches it off or makes it
- *   the web warehouse; there is always exactly one (P2).
+ *   the web warehouse; there is always exactly one (P2). One with something open is not switched
+ *   off (FC 131 T1.5).
  * Writes run once per `Idempotency-Key`, in the order key, payload, mutation, and record their
  * `audit_log` entry in the same transaction.
  *
@@ -51,6 +52,10 @@ const REFUSALS: Readonly<Record<LocationRefusal, readonly [number, string]>> = {
   LOCATION_ACTIVATION_DEFERRED_4B: [
     409,
     'A store cannot be switched on until the panel can choose one',
+  ],
+  LOCATION_HAS_ACTIVE_OPERATIONS: [
+    409,
+    'The store has an open till, a transfer on its way, or orders or returns to finish',
   ],
   WEB_LOCATION_INACTIVE: [409, 'The online store needs an active store'],
   WEB_FULFILLMENT_LOCATION_REQUIRED: [
