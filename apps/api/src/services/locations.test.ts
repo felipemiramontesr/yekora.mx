@@ -1,6 +1,6 @@
 /**
  * FC 127 evidence of the stores: the 8 rows of T1.3 and of T1.4, what each person sees and which
- * store a request means, a new store born inactive (O4), activation refused until 4B (P7), exactly
+ * store a request means, a new store born inactive (O4) and switched on later (FC 131 F1), exactly
  * one web warehouse (P2) and the stores of a person of the staff (O5).
  */
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import {
   chooseLocation,
   chooseLocations,
   createLocation,
+  listActiveLocationDirectory,
   listLocations,
   namesUnknownLocation,
   refuseOrderStore,
@@ -182,6 +183,24 @@ describe('listLocations', () => {
   });
 });
 
+describe('listActiveLocationDirectory', () => {
+  it('asks for the active stores only and says their id, code and name (FC 131, Enmienda 2)', async () => {
+    const asked: string[] = [];
+    const db = {
+      query: async (sql: string) => {
+        asked.push(sql);
+        return [{ id: '7', code: 'NORTE', name: 'Norte' }];
+      },
+    } as unknown as Parameters<typeof listActiveLocationDirectory>[0];
+    await expect(listActiveLocationDirectory(db)).resolves.toEqual([
+      { id: 7, code: 'NORTE', name: 'Norte' },
+    ]);
+    expect(asked).toEqual([
+      'SELECT id, code, name FROM store_locations WHERE is_active = 1 ORDER BY id',
+    ]);
+  });
+});
+
 describe('createLocation', () => {
   it('creates a store inactive and never as the web warehouse, with its audit entry (O4)', async () => {
     const { db, wrote } = fakeDb();
@@ -215,12 +234,6 @@ describe('updateLocation', () => {
   it.each([
     ['an unknown store', 5, { name: 'Nada' }, 'LOCATION_NOT_FOUND'],
     [
-      'switching on a store (P7)',
-      9,
-      { isActive: true },
-      'LOCATION_ACTIVATION_DEFERRED_4B',
-    ],
-    [
       'switching off the web warehouse',
       4,
       { isActive: false },
@@ -249,6 +262,24 @@ describe('updateLocation', () => {
     await expect(updateLocation(db, id, change, ACTOR)).resolves.toBe(refusal);
     expect(log[0].sql).toMatch(/FOR UPDATE$/);
     expect([...wrote('UPDATE'), ...wrote('INSERT')]).toEqual([]);
+  });
+
+  it('switches on a store, with its audit entry and without asking what is open in it (FC 131 F1)', async () => {
+    const { db, wrote } = fakeDb();
+    await expect(
+      updateLocation(db, 9, { isActive: true }, ACTOR)
+    ).resolves.toMatchObject({
+      id: 9,
+      isActive: true,
+      isWebFulfillment: false,
+    });
+    expect(wrote('UPDATE store_locations')[0].params).toEqual(
+      expect.arrayContaining([1, 9])
+    );
+    expect(wrote('INSERT INTO audit_log')[0].params).toEqual(
+      expect.arrayContaining(['LOCATION_UPDATED', 'store_locations', '9'])
+    );
+    expect(wrote('SELECT EXISTS')).toEqual([]);
   });
 
   it('moves the mark to another active store: off the old one first, then on the new one (P2)', async () => {

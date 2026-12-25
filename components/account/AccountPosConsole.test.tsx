@@ -18,6 +18,7 @@ import {
   readShift,
   sell,
 } from '@/lib/api/posClient';
+import { listLocations } from '@/lib/api/locationsClient';
 import { readStoreStatus } from '@/lib/maintenance/status';
 import { AccountPosConsole } from './AccountPosConsole';
 
@@ -25,6 +26,7 @@ vi.mock('@/lib/maintenance/status', () => ({ readStoreStatus: vi.fn() }));
 const status = vi.mocked(readStoreStatus);
 const STORE_OPEN = { active: false, endsAt: null, message: { es: '', en: '' } };
 
+vi.mock('@/lib/api/locationsClient', () => ({ listLocations: vi.fn() }));
 vi.mock('@/lib/api/posClient', () => ({
   readShift: vi.fn(),
   openTill: vi.fn(),
@@ -63,10 +65,26 @@ const NONE = { ...PACK, sku: 'EMPTY', available: 0 };
 const ok = <T,>(data: T) => ({ ok: true as const, data });
 const no = (reason: string) => ({ ok: false as const, reason }) as never;
 
+/** The session works in stores with these ids and names. */
+const worksIn = (...names: [number, string][]) =>
+  vi.mocked(listLocations).mockResolvedValue({
+    ok: true,
+    data: {
+      items: names.map(([id, name]) => ({
+        id,
+        code: name.toUpperCase(),
+        name,
+        isWebFulfillment: false,
+        isActive: true,
+      })),
+    },
+  });
+
 const show = (locale: Locale = 'es-MX') =>
   render(
     <AccountPosConsole
       texts={getMessages(locale).account.pos}
+      storeTexts={getMessages(locale).account.locations.picker}
       locale={locale}
     />
   );
@@ -93,6 +111,7 @@ beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   status.mockReset();
   status.mockResolvedValue(STORE_OPEN);
+  worksIn();
 });
 afterEach(cleanup);
 
@@ -102,6 +121,75 @@ function dismiss(text: string) {
   fireEvent.click(within(notice).getByRole('button', { name: t.dismiss }));
   expect(screen.queryByText(text)).toBeNull();
 }
+
+describe('the till of a store (FC 131)', () => {
+  const picker = getMessages('es-MX').account.locations.picker;
+
+  it('asks in which store before it shows a till, and names it in every request', async () => {
+    worksIn([4, 'Bodega'], [7, 'Norte']);
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    show();
+    expect(await screen.findByText(t.chooseStore)).toBeTruthy();
+    expect(api.shift).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(picker.label), {
+      target: { value: '7' },
+    });
+    await screen.findByRole('form', { name: t.openTitle });
+    expect(api.shift).toHaveBeenLastCalledWith(7);
+    field(t.openingCash, '500');
+    api.open.mockResolvedValue(ok(SHIFT));
+    submit(t.openTitle);
+    await screen.findByText(/Turno abierto/);
+    expect(api.open).toHaveBeenLastCalledWith({
+      openingCashMxnCents: 50000,
+      locationId: 7,
+    });
+    await addToCart();
+    expect(api.products).toHaveBeenLastCalledWith('', 7);
+    field(t.tendered, '1160');
+    api.sell.mockResolvedValue(
+      ok({
+        orderNumber: 'YEK-2026-AAAA0001',
+        method: 'POS_CASH',
+        totalMxnCents: 116000,
+        changeMxnCents: 0,
+      })
+    );
+    submit(t.chargeTitle);
+    await screen.findByText(/YEK-2026-AAAA0001 quedó registrada/);
+    expect(api.sell).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locationId: 7 })
+    );
+  });
+
+  it('starts over with the till of the other store, and with none when no store is chosen', async () => {
+    worksIn([4, 'Bodega'], [7, 'Norte']);
+    api.shift.mockResolvedValueOnce(ok({ shift: SHIFT }));
+    show();
+    const choice = await screen.findByLabelText(picker.label);
+    fireEvent.change(choice, { target: { value: '4' } });
+    await screen.findByText(/Turno abierto/);
+    await addToCart();
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    fireEvent.change(choice, { target: { value: '7' } });
+    await screen.findByRole('form', { name: t.openTitle });
+    expect(screen.queryByRole('form', { name: t.chargeTitle })).toBeNull();
+    fireEvent.change(choice, { target: { value: '' } });
+    expect(screen.getByText(t.chooseStore)).toBeTruthy();
+    expect(screen.queryByRole('form', { name: t.openTitle })).toBeNull();
+  });
+
+  it('opens the only store without asking', async () => {
+    worksIn([4, 'Bodega']);
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    show();
+    await screen.findByRole('form', { name: t.openTitle });
+    expect(api.shift).toHaveBeenLastCalledWith(4);
+    expect(
+      screen.getByText(picker.only.replace('{name}', 'Bodega'))
+    ).toBeTruthy();
+  });
+});
 
 describe('the point of sale screen (FC 076 F4)', () => {
   it('opens the till when it is closed, refusing a bad amount and naming a refusal', async () => {
@@ -121,7 +209,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     api.open.mockResolvedValue(ok(SHIFT));
     submit(t.openTitle);
     expect(await screen.findByText(/Turno abierto/)).toBeTruthy();
-    expect(api.open).toHaveBeenLastCalledWith(50000);
+    expect(api.open).toHaveBeenLastCalledWith({ openingCashMxnCents: 50000 });
     const opened = 'Listo. El turno quedó abierto con $500.00 MXN en caja.';
     expect(screen.getByText(opened)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
@@ -252,7 +340,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     field(t.search, 'moch');
     submit(t.searchTitle);
     expect(await screen.findByText(t.errors.offline)).toBeTruthy();
-    expect(api.products).toHaveBeenLastCalledWith('moch');
+    expect(api.products).toHaveBeenLastCalledWith('moch', undefined);
   });
 
   it('records a movement of cash, after checking amount and reason', async () => {

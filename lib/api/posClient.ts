@@ -16,6 +16,7 @@ import {
   closedShiftSchema,
   type closeShiftSchema,
   currentShiftSchema,
+  type openShiftSchema,
   posProductsSchema,
   posSaleResultSchema,
   type posSaleSchema,
@@ -47,6 +48,9 @@ const CODES = [
   'INVALID_REQUEST',
   'SERVICE_UNAVAILABLE',
   'STORE_MAINTENANCE',
+  'LOCATION_REQUIRED',
+  'LOCATION_NOT_FOUND',
+  'LOCATION_ACCESS_FORBIDDEN',
   'SECOND_FACTOR_REQUIRED',
   'SESSION_INVALID_OR_EXPIRED',
 ] as const;
@@ -84,33 +88,45 @@ function request<T>(
   );
 }
 
+/** The query of a reading, with only what was given. */
+function queryOf(given: Record<string, string | undefined>): string {
+  const pairs = Object.entries(given).flatMap(([name, value]) =>
+    value ? [`${name}=${encodeURIComponent(value)}`] : []
+  );
+  return pairs.length === 0 ? '' : `?${pairs.join('&')}`;
+}
+
 /**
- * The open shift, if any.
+ * The open shift of a store, if any.
  *
+ * @param locationId - The store; without it, the only one the person reaches (FC 131).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The shift or null, or why it cannot be read.
  */
-export function readShift(fetchImpl: typeof fetch = fetch) {
-  return request('shifts/current', currentShiftSchema, undefined, fetchImpl);
+export function readShift(
+  locationId?: number,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    `shifts/current${queryOf({ locationId: locationId?.toString() })}`,
+    currentShiftSchema,
+    undefined,
+    fetchImpl
+  );
 }
 
 /**
  * Opens the till.
  *
- * @param openingCashMxnCents - The cash the drawer starts with.
+ * @param opening - The cash the drawer starts with, and the store (FC 131).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The shift, or why it was refused.
  */
 export function openTill(
-  openingCashMxnCents: number,
+  opening: z.input<typeof openShiftSchema>,
   fetchImpl: typeof fetch = fetch
 ) {
-  return request(
-    'shifts/open',
-    posShiftSchema,
-    { openingCashMxnCents },
-    fetchImpl
-  );
+  return request('shifts/open', posShiftSchema, opening, fetchImpl);
 }
 
 /**
@@ -157,22 +173,26 @@ export function closeTill(
  * The products of the counter.
  *
  * @param search - Part of a SKU or a name; empty for all.
+ * @param locationId - The store that sells; without it, the only one the person reaches (FC 131).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The products with what is left to sell, or why there are none.
  */
 export function listCounterProducts(
   search: string,
+  locationId?: number,
   fetchImpl: typeof fetch = fetch
 ) {
-  const trimmed = search.trim();
-  const query = trimmed === '' ? '' : `?q=${encodeURIComponent(trimmed)}`;
+  const query = queryOf({
+    q: search.trim(),
+    locationId: locationId?.toString(),
+  });
   return request(`products${query}`, posProductsSchema, undefined, fetchImpl);
 }
 
 /**
  * Sells at the counter.
  *
- * @param sale - Lines, payment and, if wanted, the e-mail of the receipt.
+ * @param sale - Lines, payment, the store (FC 131) and, if wanted, the e-mail of the receipt.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The sale, or why it was refused.
  */

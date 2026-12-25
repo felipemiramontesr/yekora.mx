@@ -1700,7 +1700,9 @@
         "ROLE_ALREADY_EXISTS": "A role with that identifier already exists.",
         "ROLE_ID_RESERVED": "That identifier belongs to the system; choose another.",
         "MATRIX_INVARIANT_VIOLATED": "The matrix breaks a rule of the permissions: check the changes.",
-        "ROLE_INVARIANT_VIOLATED": "The administrator role cannot be changed that way."
+        "ROLE_INVARIANT_VIOLATED": "The administrator role cannot be changed that way.",
+        "LOCATION_REQUIRED": "First choose the stores where this person works.",
+        "LOCATION_NOT_FOUND": "One of those stores does not exist or is switched off. Reload the page."
       },
       "exampleLabel": "Example",
       "fields": {
@@ -1884,7 +1886,16 @@
         "placeholder": "Name, email, role or status",
         "clear": "Clear the search",
         "noMatches": "No account holds those words."
-      }
+      },
+      "stores": "Stores",
+      "storesField": "Stores where they work",
+      "storesHint": "The owner and the administrators reach every store.",
+      "noStores": "Choose at least one store.",
+      "changeStores": "Change stores",
+      "storesLegend": "Stores of {name}",
+      "saveStores": "Save stores",
+      "storesSaved": "Done. The stores of {name} were saved.",
+      "storesOff": "This person also has a store that is switched off. If you save, they will no longer have it; once you switch it on you can tick it again."
     },
     "exampleLabel": "Example",
     "fields": {
@@ -2234,6 +2245,10 @@
         "operations": {
           "name": "Store operations",
           "description": "Owner and administrators: the payments mode, its change, its history and the maintenance mode."
+        },
+        "locations": {
+          "name": "Stores",
+          "description": "Owner and administrators: add stores, rename them, switch them on or off and choose which one the online store sells from."
         }
       }
     },
@@ -2407,7 +2422,10 @@
         "timeout": "The server took too long. Try again.",
         "invalid": "The server's answer could not be read. Try again.",
         "STORE_MAINTENANCE": "The store is under maintenance: a counter return cannot be recorded for now. Try again when it ends.",
-        "unknown": "Something failed. Try again."
+        "unknown": "Something failed. Try again.",
+        "LOCATION_REQUIRED": "You work in several stores: choose one. If you do not see the list, reload the page.",
+        "LOCATION_NOT_FOUND": "That store does not exist or is switched off.",
+        "LOCATION_ACCESS_FORBIDDEN": "You do not work in that store."
       },
       "preparing": "Preparing the refund of order {number}…",
       "confirming": "Confirming the refund of order {number}…",
@@ -2418,7 +2436,14 @@
         "placeholder": "Order, SKU, reason, stage, buyer or e-mail",
         "clear": "Clear the search",
         "noMatches": "No returns hold those words."
-      }
+      },
+      "receivedBy": "Received by",
+      "soldBy": "Sold by",
+      "receivingStore": "Store that receives the merchandise",
+      "receivingRequired": "Choose the store that receives the merchandise.",
+      "waitReceiver": "This step belongs to {store}, the store that received the merchandise.",
+      "waitTerminal": "The refund on the terminal belongs to {store}, the store that charged the sale.",
+      "otherStore": "another store"
     },
     "returnRequest": {
       "open": "Request a return",
@@ -2609,14 +2634,18 @@
         "timeout": "The server took too long. Check the sale before repeating it.",
         "invalid": "The answer of the server could not be read.",
         "STORE_MAINTENANCE": "The store is under maintenance: the counter cannot sell for now. The shift and the till keep working.",
-        "unknown": "Something failed. Try again."
+        "unknown": "Something failed. Try again.",
+        "LOCATION_REQUIRED": "You work in several stores: choose one. If you do not see the list, reload the page.",
+        "LOCATION_NOT_FOUND": "That store does not exist or is switched off.",
+        "LOCATION_ACCESS_FORBIDDEN": "You do not work in that store."
       },
       "dismiss": "Close notice",
       "opening": "Opening the shift with {amount} in the drawer…",
       "opened": "Done. The shift is open with {amount} in the drawer.",
       "moving": "Recording the movement of {amount}…",
       "closing": "Closing the shift…",
-      "chargingNotice": "Charging {total}…"
+      "chargingNotice": "Charging {total}…",
+      "chooseStore": "Choose the store to see its till."
     },
     "security": {
       "title": "Security",
@@ -3107,10 +3136,11 @@
     },
     "inventory": {
       "title": "Inventory & Ledger",
-      "intro": "Check physical, reserved, and available stock per product, and record stock-ins, shrinkage, or adjustments in the immutable ledger.",
+      "intro": "Check physical, reserved, and available stock per product, record stock-ins, shrinkage, or adjustments in the immutable ledger, and move merchandise between your stores.",
       "tabs": {
         "summary": "Stock",
-        "kardex": "Ledger"
+        "kardex": "Ledger",
+        "transfers": "Transfers"
       },
       "filters": {
         "lowStockOnly": "Low stock only (fewer than 5 available)",
@@ -3215,9 +3245,114 @@
         "INVALID_CURSOR": "The pagination cursor is invalid. Returned to the first page.",
         "RATE_LIMITED": "Too many requests in one minute. Wait a moment and try again.",
         "NETWORK": "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
-        "GENERIC": "Could not complete the inventory operation. Please try again."
+        "GENERIC": "Could not complete the inventory operation. Please try again.",
+        "TRANSFER_NOT_FOUND": "That transfer no longer exists. Reload the page.",
+        "TRANSFER_STATUS_CONFLICT": "The transfer has already moved to another stage. Reload the page.",
+        "TRANSFER_LOCATION_INACTIVE": "One of the two stores is switched off.",
+        "TRANSFER_PRODUCT_NOT_FOUND": "A product of the transfer no longer exists.",
+        "TRANSFER_STOCK_INSUFFICIENT": "The store it leaves does not have enough available units. Units held for orders cannot be moved.",
+        "TRANSFER_FOUR_EYES_REQUIRED": "Someone else has to receive what you sent.",
+        "TRANSFER_QUANTITY_INVALID": "Check the units of each product: they cannot be more than were sent.",
+        "TRANSFER_NOTE_REQUIRED": "Units are missing: say why, in 5 to 255 characters, with no e-mails or phone numbers.",
+        "TRANSFER_VALIDATION_ERROR": "Check the stores, the products and the units.",
+        "LOCATION_REQUIRED": "You work in several stores: choose one.",
+        "LOCATION_NOT_FOUND": "That store does not exist or is switched off.",
+        "LOCATION_ACCESS_FORBIDDEN": "You do not work in that store."
       },
-      "dismiss": "Close notice"
+      "dismiss": "Close notice",
+      "store": "Store",
+      "transfers": {
+        "title": "Transfers between stores",
+        "intro": "A transfer is requested, sent and received. The units leave one store when they are sent and enter the other when they are received. Whoever sends cannot be the one who receives.",
+        "needTwo": "You need at least two stores switched on to move merchandise between them.",
+        "filterLabel": "Show",
+        "filterDescription": "Every stage or just one.",
+        "filterExample": "On its way",
+        "filterAll": "Every stage",
+        "stages": {
+          "REQUESTED": "Requested",
+          "IN_TRANSIT": "On its way",
+          "RECEIVED": "Received in full",
+          "DISCREPANCY": "Received with units missing",
+          "CANCELLED": "Cancelled"
+        },
+        "empty": "There are no transfers with this filter.",
+        "number": "Transfer #{id}",
+        "route": "From {from} to {to}",
+        "askedAt": "Requested on {date}",
+        "sentAt": "Sent on {date}",
+        "receivedAt": "Received on {date}",
+        "cancelledAt": "Cancelled on {date}",
+        "reasonLabel": "Reason",
+        "noteLabel": "Note on the missing units",
+        "itemsLabel": "Merchandise",
+        "itemAsked": "{units} units",
+        "itemReceived": "{received} of {units} arrived",
+        "waitOrigin": "{store} still has to send the merchandise.",
+        "waitDestination": "{store} still has to receive the merchandise.",
+        "fourEyes": "You sent this transfer: someone else has to receive it.",
+        "lossNote": "Do not record shrinkage for the missing units: they already left the inventory when they were sent. If they turn up later, record a stock-in at the store where they are and write “Transfer #{id}” in the reason.",
+        "steps": {
+          "dispatch": "Send merchandise",
+          "cancel": "Cancel transfer",
+          "receive": "Receive merchandise"
+        },
+        "ask": {
+          "dispatch": "Is the merchandise leaving {from} now? It will be taken off its stock and the transfer can no longer be cancelled.",
+          "cancel": "Cancel transfer #{id}? No unit has moved."
+        },
+        "confirm": "Yes, continue",
+        "back": "Go back",
+        "working": "Saving transfer #{id}…",
+        "done": {
+          "dispatch": "Done. Transfer #{id} is on its way to {to}.",
+          "cancel": "Done. Transfer #{id} was cancelled.",
+          "receive": "Done. Transfer #{id} arrived in full at {to}.",
+          "discrepancy": "Done. Transfer #{id} was received with units missing."
+        },
+        "receive": {
+          "title": "Receive transfer #{id}",
+          "intro": "Count the units that arrived of each product. If none did, enter 0.",
+          "units": "Units of {sku} that arrived",
+          "unitsDescription": "{units} were sent. You cannot receive more.",
+          "unitsExample": "{units}",
+          "note": "Why units are missing",
+          "noteDescription": "5 to 255 characters, with no e-mails or phone numbers.",
+          "noteExample": "The box arrived open",
+          "submit": "Confirm what arrived"
+        },
+        "request": {
+          "open": "Request a transfer",
+          "title": "Request a transfer",
+          "from": "Store it leaves",
+          "fromDescription": "The store that has the merchandise.",
+          "fromExample": "Warehouse",
+          "to": "Store it goes to",
+          "toDescription": "The store that receives it. You must work in one of the two.",
+          "toExample": "Downtown Store",
+          "choose": "Choose a store",
+          "reason": "Reason for the transfer",
+          "reasonDescription": "5 to 255 characters, with no e-mails or phone numbers.",
+          "reasonExample": "Stock the store for the weekend",
+          "add": "Add",
+          "available": "available: {n}",
+          "lines": "Merchandise of the transfer",
+          "noLines": "Search for a product and add it.",
+          "units": "Units of {sku}",
+          "unitsDescription": "A whole number, from 1 up.",
+          "unitsExample": "5",
+          "remove": "Remove",
+          "submit": "Request transfer",
+          "working": "Requesting the transfer…",
+          "done": "Done. Transfer #{id} was requested. {from} still has to send the merchandise.",
+          "search": {
+            "label": "Search for a product",
+            "placeholder": "SKU or name",
+            "clear": "Clear the search",
+            "noMatches": "No products match those words."
+          }
+        }
+      }
     },
     "pricing": {
       "title": "Pricing & promotions",
@@ -4125,7 +4260,81 @@
         "unknown": "Something went wrong. Try again."
       }
     },
-    "dismiss": "Close notice"
+    "dismiss": "Close notice",
+    "locations": {
+      "title": "Stores",
+      "intro": "All your stores are here. A new store starts switched off: switch it on when it is ready to sell. The online store always sells what a single one of them holds.",
+      "loading": "Loading the stores…",
+      "dismiss": "Close notice",
+      "picker": {
+        "label": "Store",
+        "description": "Choose the store you are working with.",
+        "example": "Downtown Store",
+        "all": "All my stores",
+        "choose": "Choose a store",
+        "only": "Store: {name}"
+      },
+      "caption": "Your stores",
+      "name": "Name",
+      "code": "Code",
+      "state": "Status",
+      "online": "Online store",
+      "actions": "Actions",
+      "active": "On",
+      "inactive": "Off",
+      "sellsOnline": "Sells online",
+      "notOnline": "Counter only",
+      "steps": {
+        "rename": "Rename",
+        "on": "Switch on",
+        "off": "Switch off",
+        "web": "Sell online from here"
+      },
+      "ask": {
+        "on": "Switch on {name}? From then on it can be chosen at the till, in the inventory, the transfers and the staff.",
+        "off": "Switch off {name}? It will no longer sell, move merchandise or take returns. Its stock and history are kept.",
+        "web": "Sell online from {name}? The online store will show and sell only what {name} holds: anything it lacks will read as sold out."
+      },
+      "confirm": "Yes, continue",
+      "save": "Save name",
+      "cancel": "Cancel",
+      "saving": "Saving the changes to {name}…",
+      "done": {
+        "rename": "Done. The store is now called {name}.",
+        "on": "Done. {name} is on.",
+        "off": "Done. {name} is off.",
+        "web": "Done. The online store now sells from {name}."
+      },
+      "create": {
+        "title": "Add a store",
+        "submit": "Add store",
+        "creating": "Adding {name}…",
+        "created": "Done. {name} was added, switched off. Switch it on when it is ready."
+      },
+      "fields": {
+        "name": {
+          "description": "What your team calls it, 2 to 120 letters.",
+          "example": "Downtown Store"
+        },
+        "code": {
+          "description": "A short code that never changes: it starts with a letter and takes capitals, digits or underscores.",
+          "example": "STORE_2"
+        }
+      },
+      "errors": {
+        "LOCATION_NOT_FOUND": "That store no longer exists. Reload the page.",
+        "LOCATION_CODE_TAKEN": "Another store already uses that code. Enter a different one.",
+        "LOCATION_HAS_ACTIVE_OPERATIONS": "It cannot be switched off yet: it has an open till, a transfer on its way, or orders or returns to finish.",
+        "WEB_LOCATION_INACTIVE": "Switch the store on first; then it can sell online.",
+        "WEB_FULFILLMENT_LOCATION_REQUIRED": "The online store sells from here. Choose another store to sell online first.",
+        "INVALID_REQUEST": "Check the code and the name.",
+        "PERMISSION_DENIED": "Your account cannot change the stores.",
+        "rate_limited": "Too many attempts in a row. Wait a few minutes.",
+        "offline": "You seem to be offline.",
+        "timeout": "The server took too long. Try again without changing the data.",
+        "unknown": "Something went wrong. Try again."
+      }
+    }
   },
   "breadcrumbs": {
     "label": "You are here",

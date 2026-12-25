@@ -295,6 +295,7 @@ import {
 } from '../../../lib/account/shippingAdminTypes';
 import {
   locationCreateRequestSchema,
+  locationDirectorySchema,
   locationListSchema,
   locationSchema,
   locationUpdateRequestSchema,
@@ -2542,6 +2543,14 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     responses: { 200: locationListSchema, ...SIGNED_IN_REFUSALS },
   },
   {
+    method: 'GET',
+    path: '/v1/admin/locations/directory',
+    summary: 'The active stores by id, code and name, for anyone of the staff',
+    permission: 'inventory:read',
+    request: {},
+    responses: { 200: locationDirectorySchema, ...SIGNED_IN_REFUSALS },
+  },
+  {
     method: 'POST',
     path: '/v1/admin/locations',
     summary: 'Creates a store, inactive (audited)',
@@ -2558,7 +2567,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'PATCH',
     path: '/v1/admin/locations/:id',
     summary:
-      'Renames a store, switches it off or makes it the one the online store sells from (audited)',
+      'Renames a store, switches it on or off or makes it the one the online store sells from (audited)',
     permission: 'locations:manage',
     request: {
       params: idParams,

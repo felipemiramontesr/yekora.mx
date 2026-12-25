@@ -14,6 +14,7 @@ import {
   RotateCcw,
   ScanBarcode,
   Star,
+  Store,
   ShieldCheck,
   Truck,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ const ICONS: Record<AdminCard['key'], ComponentType<{ size: number }>> = {
   retention: Archive,
   mailTemplates: Mail,
   operations: Gauge,
+  locations: Store,
 };
 
 /** The view a card opens. */

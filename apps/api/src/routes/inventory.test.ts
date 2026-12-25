@@ -183,6 +183,7 @@ const INVENTORY = [
   '│   └── /weight-rules (PUT)',
   // FC 127: the stores (inventory:read to look, locations:manage to change).
   '├── /v1/admin/locations (GET, HEAD, POST)',
+  '│   ├── /directory (GET, HEAD)',
   '│   └── /:id (PATCH)',
   // FC 087: the CRM (crm:read to look, crm:write to change); erasing a note or a tag is a 405,
   // and taking a tag off a customer is a POST (804_AN).

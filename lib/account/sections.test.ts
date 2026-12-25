@@ -72,6 +72,12 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     const operator = { roles: ['admin'], permissions: ['users:manage'] };
     expect(canOpen(operator, 'operations')).toBe(true);
     expect(canOpen(operator, 'admin')).toBe(true);
+    // FC 131: the stores open with `locations:manage` and with nothing else.
+    expect(canOpen(buyer, 'locations')).toBe(false);
+    expect(canOpen(operator, 'locations')).toBe(false);
+    const keeper = { roles: ['admin'], permissions: ['locations:manage'] };
+    expect(canOpen(keeper, 'locations')).toBe(true);
+    expect(canOpen(keeper, 'admin')).toBe(true);
     // FC 102: the mail panel opens with `mail:templates` (the owner and the administrators).
     expect(canOpen(buyer, 'mail-templates')).toBe(false);
     expect(canOpen(operator, 'mail-templates')).toBe(false);
@@ -101,6 +107,9 @@ describe('sections of the account area (FC 044 T1.4, FC 047)', () => {
     ]);
     expect(keys({ roles: [], permissions: ['users:manage'] })).toEqual([
       'operations',
+    ]);
+    expect(keys({ roles: [], permissions: ['locations:manage'] })).toEqual([
+      'locations',
     ]);
     expect(keys({ roles: ['owner'], permissions: [] })).toEqual([]);
     expect(

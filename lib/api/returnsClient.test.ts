@@ -80,6 +80,12 @@ describe('client of the returns screens (FC 073 F0)', () => {
     expect(fetchImpl.mock.calls[1][0]).toBe(
       'https://apiv1.yekora.mx/v1/admin/returns?status=PREPARED&channel=pos&cursor=abc'
     );
+    // FC 131: one store, at either end of the return.
+    const ofStore = answering(200, page);
+    await listReturns({ locationId: 7, q: 'ana' }, ofStore);
+    expect(ofStore.mock.calls[0][0]).toBe(
+      'https://apiv1.yekora.mx/v1/admin/returns?locationId=7&q=ana'
+    );
     // FC 105 F2: the language goes only with words to look for.
     await listReturns({ q: 'ana ruiz', lang: 'es-MX' }, fetchImpl);
     await listReturns({ q: '', lang: 'es-MX' }, fetchImpl);

@@ -8,7 +8,6 @@ import {
   History,
 } from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
-import type { Locale, Messages } from '@/app/i18n';
 import {
   type InventoryFailure,
   listMovements,
@@ -28,38 +27,47 @@ import {
   signFits,
   type StockRow,
 } from '@/lib/account/inventoryTypes';
+import type { LocationView } from '@/lib/account/locationTypes';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
 import { ConsoleTabs, ListState, useListPage } from './consoleParts';
 import { DataTable, useServerSearch } from '../ui/DataTable';
+import {
+  failureText,
+  type InventoryWords,
+  StockTransfersPanel,
+} from './StockTransfersPanel';
+import {
+  StorePicker,
+  type StorePickerTexts,
+  useReachedStores,
+} from './StorePicker';
 import { FIELD } from './usersShared';
 import { WithThumb } from '../catalog/ProductThumb';
 import { Button } from '../ui/Button';
 
 /** The words of the console (`account.inventory`). */
-type InventoryTexts = Messages['account']['inventory'];
+type InventoryTexts = InventoryWords['texts'];
 
-/** What every part of the console reads. */
-interface Words {
-  texts: InventoryTexts;
-  pager: Messages['account']['cursorPager'];
-  /** The word that introduces an example, and the one shown while a list arrives. */
-  exampleLabel: string;
-  loading: string;
-  locale: Locale;
+/** What every part of the console reads: its words and the stores of the session (FC 131). */
+interface Words extends InventoryWords {
+  /** The active stores the session works in. */
+  stores: readonly LocationView[];
 }
 
-/** The words of a refusal: by name, the limit and the network; the rest generic. */
-function failureText(texts: InventoryTexts, reason: InventoryFailure): string {
-  if (reason === 'rate_limited') return texts.errors.RATE_LIMITED;
-  if (reason === 'offline' || reason === 'timeout') return texts.errors.NETWORK;
-  if (reason === 'PERMISSION_DENIED') return texts.errors.INV_FORBIDDEN;
-  return reason in texts.errors
-    ? texts.errors[reason as keyof InventoryTexts['errors']]
-    : texts.errors.GENERIC;
-}
+/** The name of the store of a row; its number while the stores are not known. */
+const storeName = (words: Words, id: number | undefined): string =>
+  words.stores.find((store) => store.id === id)?.name ?? `#${id}`;
+
+/** The cell of the store of a row, only for whoever works in several (FC 131). */
+const storeCell = (words: Words, id: number | undefined): string[] =>
+  words.stores.length > 1 ? [storeName(words, id)] : [];
+
+/** The heading of that column, under the same condition. */
+const storeHeading = (words: Words): string[] =>
+  words.stores.length > 1 ? [words.texts.store] : [];
 
 /** How the lists of the console read a refusal, and the notice of a cursor gone stale. */
 const refusalsOf = (texts: InventoryTexts) => ({
@@ -152,6 +160,10 @@ function MovementForm({
         // The button is enabled only with a quantity the movement accepts.
         quantityDelta: delta as number,
         reason: reason.trim(),
+        // The movement happens in the store of the row it was opened from (FC 131).
+        ...(product.locationId === undefined
+          ? {}
+          : { locationId: product.locationId }),
       },
       key
     );
@@ -191,6 +203,12 @@ function MovementForm({
           {`${product.sku} · ${locale === 'en' ? product.nameEn : product.nameEs}`}
         </WithThumb>
       </p>
+      {words.stores.length > 1 && (
+        <p>
+          <span className="font-semibold">{texts.store}: </span>
+          {storeName(words, product.locationId)}
+        </p>
+      )}
       <p className="text-sm">
         {fill(texts.form.currentStock, {
           stock: product.stock,
@@ -340,10 +358,12 @@ function FilterButtons({
 /** «Existencias»: the stock of every product, and the way to its ledger and to a movement. */
 function StockTab({
   words,
+  store,
   canWrite,
   onLedger,
 }: Readonly<{
   words: Words;
+  store: number | undefined;
   canWrite: boolean;
   onLedger: (sku: string) => void;
 }>) {
@@ -354,7 +374,14 @@ function StockTab({
   const stack = useCursorStack();
   const { search, query } = useServerSearch(texts.summary.search, stack.reset);
   const list = useListPage<StockRow, InventoryFailure>(
-    (cursor) => listStock({ ...filters, q: query, lang: locale, cursor }),
+    (cursor) =>
+      listStock({
+        ...filters,
+        q: query,
+        lang: locale,
+        locationId: store,
+        cursor,
+      }),
     stack,
     refusalsOf(texts),
     JSON.stringify([filters, query])
@@ -422,24 +449,25 @@ function StockTab({
           search={search}
           busy={list.busy}
           empty={<p>{texts.summary.empty}</p>}
-          columns={(
-            [
-              'sku',
-              'product',
-              'physical',
-              'reserved',
-              'available',
-              'status',
-              'actions',
-            ] as const
-          ).map((column) => texts.summary[column])}
+          columns={[
+            texts.summary.sku,
+            texts.summary.product,
+            ...storeHeading(words),
+            texts.summary.physical,
+            texts.summary.reserved,
+            texts.summary.available,
+            texts.summary.status,
+            texts.summary.actions,
+          ]}
           rows={list.page.items.map((row) => ({
-            key: row.productId,
+            // A product has one row in each store.
+            key: `${row.productId}-${row.locationId}`,
             cells: [
               row.sku,
               <WithThumb key="product" sku={row.sku}>
                 {locale === 'en' ? row.nameEn : row.nameEs}
               </WithThumb>,
+              ...storeCell(words, row.locationId),
               row.stock,
               row.reservedStock,
               row.stock - row.reservedStock,
@@ -503,7 +531,11 @@ const reasonOf = (row: MovementRow) =>
     : '—';
 
 /** «Kardex»: the movements, newest first, of every product or of one SKU. */
-function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
+function LedgerTab({
+  words,
+  store,
+  sku,
+}: Readonly<{ words: Words; store: number | undefined; sku: string }>) {
   const { texts, locale, exampleLabel } = words;
   const base = useId();
   const [filters, setFilters] = useState<{ sku: string; type: string }>({
@@ -519,6 +551,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
         movementType: (filters.type || undefined) as MovementType | undefined,
         q: query,
         lang: locale,
+        locationId: store,
         cursor,
       }),
     stack,
@@ -604,17 +637,16 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
           search={search}
           busy={list.busy}
           empty={<p>{texts.kardex.empty}</p>}
-          columns={(
-            [
-              'date',
-              'product',
-              'type',
-              'delta',
-              'balance',
-              'reason',
-              'reference',
-            ] as const
-          ).map((column) => texts.kardex[column])}
+          columns={[
+            texts.kardex.date,
+            texts.kardex.product,
+            ...storeHeading(words),
+            texts.kardex.type,
+            texts.kardex.delta,
+            texts.kardex.balance,
+            texts.kardex.reason,
+            texts.kardex.reference,
+          ]}
           rows={list.page.items.map((row) => ({
             key: row.id,
             cells: [
@@ -622,6 +654,7 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
               <WithThumb key="product" sku={row.sku}>
                 {`${row.sku} · ${locale === 'en' ? row.nameEn : row.nameEs}`}
               </WithThumb>,
+              ...storeCell(words, row.locationId),
               texts.types[row.movementType],
               row.quantityDelta > 0
                 ? `+${row.quantityDelta}`
@@ -643,24 +676,33 @@ function LedgerTab({ words, sku }: Readonly<{ words: Words; sku: string }>) {
   );
 }
 
-/** The two tabs of the console. */
-const TABS = ['summary', 'kardex'] as const;
+/** The tabs of the console. */
+const TABS = ['summary', 'kardex', 'transfers'] as const;
 
 /**
  * «Inventario y Kardex» of `/cuenta/inventario/` (FC 084 F1): the stock of every product and the
  * append-only ledger of its movements. A movement by hand is offered only with
- * `inventory:write`, as a convenience: the API decides.
+ * `inventory:write`, as a convenience: the API decides. Whoever works in several stores chooses one
+ * above the tabs, or sees them all at once, and moves merchandise between them in «Traspasos»
+ * (FC 131).
  *
+ * @param storeTexts - `account.locations.picker` texts.
  * @param canWrite - Whether the account may record movements.
- * @param words - The texts (`account.inventory`, `account.cursorPager`, the word that introduces
+ * @param given - The texts (`account.inventory`, `account.cursorPager`, the word that introduces
  *   an example and the one shown while a list arrives) and the language of the page, for names
  *   and dates.
  */
 export function AccountInventoryConsole({
+  storeTexts,
   canWrite,
-  ...words
-}: Readonly<Words & { canWrite: boolean }>) {
-  const { texts } = words;
+  ...given
+}: Readonly<
+  InventoryWords & { storeTexts: StorePickerTexts; canWrite: boolean }
+>) {
+  const { texts } = given;
+  const reached = useReachedStores();
+  const [store, setStore] = useState<number>();
+  const words = { ...given, stores: reached.stores };
   const [open, setOpen] = useState<{
     tab: (typeof TABS)[number];
     sku: string;
@@ -672,6 +714,14 @@ export function AccountInventoryConsole({
         <h2 className="text-xl font-semibold">{texts.title}</h2>
         <p className="text-petroleo/80">{texts.intro}</p>
       </div>
+      <StorePicker
+        texts={storeTexts}
+        exampleLabel={given.exampleLabel}
+        stores={reached.stores}
+        value={store}
+        onChange={setStore}
+        every
+      />
       <ConsoleTabs
         label={texts.title}
         prefix="inventory"
@@ -679,14 +729,27 @@ export function AccountInventoryConsole({
         open={open.tab}
         onOpen={(name) => setOpen({ tab: name, sku: '' })}
       >
-        {open.tab === 'summary' ? (
+        {/* Another store is another list: each tab starts again with it. */}
+        {open.tab === 'summary' && (
           <StockTab
+            key={store}
             words={words}
+            store={store}
             canWrite={canWrite}
             onLedger={(sku) => setOpen({ tab: 'kardex', sku })}
           />
-        ) : (
-          <LedgerTab words={words} sku={open.sku} />
+        )}
+        {open.tab === 'kardex' && (
+          <LedgerTab key={store} words={words} store={store} sku={open.sku} />
+        )}
+        {open.tab === 'transfers' && (
+          <StockTransfersPanel
+            key={store}
+            words={words}
+            canWrite={canWrite}
+            reached={reached}
+            store={store}
+          />
         )}
       </ConsoleTabs>
     </div>

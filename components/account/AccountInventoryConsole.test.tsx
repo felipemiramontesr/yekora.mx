@@ -14,11 +14,18 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages, type Locale } from '@/app/i18n';
 import * as client from '@/lib/api/inventoryClient';
+import {
+  listLocationDirectory,
+  listLocations,
+} from '@/lib/api/locationsClient';
+import { listTransfers } from '@/lib/api/transfersClient';
 import type { MovementRow, StockRow } from '@/lib/account/inventoryTypes';
 import { fill } from '@/lib/catalog/format';
 import { AccountInventoryConsole } from './AccountInventoryConsole';
 
 vi.mock('@/lib/api/inventoryClient');
+vi.mock('@/lib/api/locationsClient');
+vi.mock('@/lib/api/transfersClient');
 
 const api = vi.mocked(client);
 const account = getMessages('es-MX').account;
@@ -52,6 +59,27 @@ const movement = (patch: Partial<MovementRow> = {}): MovementRow => ({
   ...patch,
 });
 
+/** Two stores of the business: the warehouse, which sells online, and another one. */
+const STORES = [
+  {
+    id: 4,
+    code: 'BODEGA',
+    name: 'Bodega',
+    isWebFulfillment: true,
+    isActive: true,
+  },
+  {
+    id: 7,
+    code: 'NORTE',
+    name: 'Norte',
+    isWebFulfillment: false,
+    isActive: true,
+  },
+];
+/** The session works in these stores. */
+const worksIn = (items: typeof STORES) =>
+  vi.mocked(listLocations).mockResolvedValue({ ok: true, data: { items } });
+
 const page = <T,>(items: T[], nextCursor: string | null = null) => ({
   ok: true as const,
   data: { items, nextCursor, hasMore: nextCursor !== null, limit: 50 },
@@ -77,6 +105,7 @@ function show(canWrite = true, locale: Locale = 'es-MX') {
   return render(
     <AccountInventoryConsole
       texts={words.inventory}
+      storeTexts={words.locations.picker}
       pager={words.cursorPager}
       exampleLabel={words.catalog.exampleLabel}
       loading={words.catalog.loading}
@@ -106,10 +135,111 @@ beforeEach(() => {
   api.listStock.mockResolvedValue(page([row()]));
   api.listMovements.mockResolvedValue(page([movement()]));
   api.recordMovement.mockResolvedValue(recorded(17));
+  worksIn([]);
+  vi.mocked(listLocationDirectory).mockResolvedValue({
+    ok: false,
+    reason: 'offline',
+  });
+  vi.mocked(listTransfers).mockResolvedValue(page([]));
 });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+describe('several stores (FC 131)', () => {
+  const picker = account.locations.picker;
+
+  it('says the store of each row, lists one store when it is chosen, and records the movement where the row is', async () => {
+    worksIn(STORES);
+    api.listStock.mockResolvedValue(
+      page([row({ locationId: 4 }), row({ locationId: 7, stock: 1 })])
+    );
+    show();
+    const choice = await screen.findByLabelText(picker.label);
+    expect(screen.getByRole('columnheader', { name: t.store })).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((line) => line.querySelectorAll('td')[2].textContent)
+    ).toEqual(['Bodega', 'Norte']);
+    expect(api.listStock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locationId: undefined })
+    );
+    api.listStock.mockResolvedValue(page([row({ locationId: 7 })]));
+    fireEvent.change(choice, { target: { value: '7' } });
+    await waitFor(() =>
+      expect(api.listStock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ locationId: 7 })
+      )
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: t.summary.recordMovement })
+    );
+    expect(screen.getByText(`${t.store}:`).parentElement?.textContent).toBe(
+      `${t.store}: Norte`
+    );
+    type(t.form.quantityLabelIn, '5');
+    type(t.form.reasonLabel, 'Recepción F-104');
+    send();
+    await waitFor(() =>
+      expect(api.recordMovement).toHaveBeenCalledWith(
+        expect.objectContaining({ productId: 1, locationId: 7 }),
+        expect.any(String)
+      )
+    );
+  });
+
+  it('says the store of each movement, and its number when it no longer has a name', async () => {
+    worksIn(STORES);
+    api.listMovements.mockResolvedValue(
+      page([
+        movement({ locationId: 7, movementType: 'TRANSFER_IN' }),
+        movement({ id: 2, locationId: 9 }),
+      ])
+    );
+    show();
+    await screen.findByLabelText(picker.label);
+    fireEvent.click(screen.getByRole('tab', { name: t.tabs.kardex }));
+    expect(
+      await screen.findByText(t.types.TRANSFER_IN, { selector: 'td span' })
+    ).toBeTruthy();
+    expect(screen.getByText('Norte', { selector: 'td span' })).toBeTruthy();
+    expect(screen.getByText('#9')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(picker.label), {
+      target: { value: '4' },
+    });
+    await waitFor(() =>
+      expect(api.listMovements).toHaveBeenLastCalledWith(
+        expect.objectContaining({ locationId: 4 })
+      )
+    );
+  });
+
+  it('opens the transfers of the store chosen', async () => {
+    worksIn(STORES);
+    show();
+    fireEvent.change(await screen.findByLabelText(picker.label), {
+      target: { value: '7' },
+    });
+    fireEvent.click(screen.getByRole('tab', { name: t.tabs.transfers }));
+    expect(await screen.findByText(t.transfers.empty)).toBeTruthy();
+    expect(listTransfers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locationId: 7 })
+    );
+  });
+
+  it('only names the store when there is one, and adds no column', async () => {
+    worksIn(STORES.slice(0, 1));
+    show();
+    expect(
+      await screen.findByText(fill(picker.only, { name: 'Bodega' }))
+    ).toBeTruthy();
+    await screen.findByText('YEK-MOCH-01');
+    expect(screen.queryByRole('columnheader', { name: t.store })).toBeNull();
+    expect(screen.queryByLabelText(picker.label)).toBeNull();
+  });
 });
 
 describe('«Existencias»', () => {

@@ -62,6 +62,19 @@ describe('the lists', () => {
   });
 });
 
+describe('one store (FC 131)', () => {
+  it('names it in both lists, and not when it was not chosen', async () => {
+    const asked = answering(200, empty);
+    await listStock({ locationId: 7 }, asked);
+    expect(addressOf(asked)).toBe('/v1/admin/inventory/summary?locationId=7');
+    const ledger = answering(200, empty);
+    await listMovements({ locationId: 7 }, ledger);
+    expect(addressOf(ledger)).toBe(
+      '/v1/admin/inventory/movements?locationId=7'
+    );
+  });
+});
+
 describe('recording a movement', () => {
   it('sends the movement with the key given, or a new UUIDv4', async () => {
     const given = answering(201, recorded);

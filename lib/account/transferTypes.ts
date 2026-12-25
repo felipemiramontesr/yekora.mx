@@ -15,7 +15,7 @@ import { MAX_STOCK } from './inventoryTypes';
 import { locationQueryField } from './locationTypes';
 
 /** The stages of a transfer; the last three are final. */
-const TRANSFER_STATUSES = [
+export const TRANSFER_STATUSES = [
   'REQUESTED',
   'IN_TRANSIT',
   'RECEIVED',

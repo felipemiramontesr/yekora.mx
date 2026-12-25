@@ -66,7 +66,7 @@ interface StaffActor {
   ip: string | null;
 }
 
-/** An account row with its roles joined by commas. */
+/** An account row with its roles, and its stores, joined by commas. */
 interface AccountRow {
   id: string;
   email: string;
@@ -75,6 +75,8 @@ interface AccountRow {
   created_at: Date;
   roles: string;
   totp_enabled: number;
+  /** Null for a person without a store. */
+  location_ids: string | null;
 }
 
 const toStaffUser = (row: AccountRow): AdminUser => ({
@@ -85,6 +87,7 @@ const toStaffUser = (row: AccountRow): AdminUser => ({
   isActive: Number(row.is_active) === 1,
   totpEnabled: Number(row.totp_enabled) === 1,
   createdAt: row.created_at.toISOString(),
+  locationIds: row.location_ids?.split(',').map(Number) ?? [],
 });
 
 /**
@@ -102,10 +105,10 @@ export async function listStaff(
 ): Promise<AdminUser[]> {
   const rows = asOwner
     ? await db.query<AccountRow>(
-        "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 ORDER BY SUM(ur.role_id = 'owner') DESC, SUM(ur.role_id = 'admin') DESC, u.email"
+        "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 ORDER BY SUM(ur.role_id = 'owner') DESC, SUM(ur.role_id = 'admin') DESC, u.email"
       )
     : await db.query<AccountRow>(
-        "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 AND SUM(ur.role_id <> 'customer' AND r.assignable_by_admin = 0) = 0 ORDER BY u.email"
+        "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 AND SUM(ur.role_id <> 'customer' AND r.assignable_by_admin = 0) = 0 ORDER BY u.email"
       );
   return rows.map(toStaffUser);
 }
@@ -113,7 +116,7 @@ export async function listStaff(
 /** One account with its roles, as the panel shows it after a write. */
 async function accountOf(tx: TxQuery, id: string): Promise<AdminUser> {
   const [row] = await tx.query<AccountRow>(
-    'SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at',
+    'SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at',
     [id]
   );
   return toStaffUser(row);

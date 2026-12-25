@@ -7,9 +7,8 @@
  *   of T1.4 (locationGates.ts). A list that names none shows every store the person reaches.
  * - MariaDB refuses two web warehouses. Zero is refused here, under a lock on every store, because
  *   no constraint can ask for at least one row.
- * - A new store is born inactive and cannot be switched on yet: the panel has no way to choose a
- *   store until FC 131 F1, so a second active one would leave the owner without the till and the
- *   inventory (FC 127 O4, P7).
+ * - A new store is born inactive (FC 127 O4) and is switched on from the panel, whose consoles
+ *   choose a store since FC 131 F1.
  * - A store with something open is not switched off (FC 131 T1.5). Whoever opens a till, sends a
  *   transfer or takes a return reads the store again under a lock ({@link activeLocations}), so
  *   neither can slip in while the other happens.
@@ -18,6 +17,7 @@
  */
 import type {
   LocationChange,
+  LocationName,
   LocationView,
 } from '../../../../lib/account/locationTypes';
 import { recordAudit } from './audit';
@@ -32,7 +32,6 @@ import {
 export type LocationRefusal =
   | 'LOCATION_NOT_FOUND'
   | 'LOCATION_CODE_TAKEN'
-  | 'LOCATION_ACTIVATION_DEFERRED_4B'
   | 'LOCATION_HAS_ACTIVE_OPERATIONS'
   | 'WEB_LOCATION_INACTIVE'
   | 'WEB_FULFILLMENT_LOCATION_REQUIRED';
@@ -124,6 +123,27 @@ export async function listLocations(
         accessTo(row, actor.roles) === 'LOCATION_ACCESS_ALLOWED'
     )
     .map(viewOf);
+}
+
+/**
+ * The active stores by name, for anyone of the staff (FC 131, Enmienda 2): whom to ask for
+ * merchandise and what the store of a sale is called. Unlike {@link listLocations} it does not
+ * depend on who reads, so it carries nothing but the id, the code and the name.
+ *
+ * @param db - Database port.
+ * @returns The stores, by id.
+ */
+export async function listActiveLocationDirectory(
+  db: TxQuery
+): Promise<LocationName[]> {
+  const rows = await db.query<Pick<LocationRow, 'id' | 'code' | 'name'>>(
+    'SELECT id, code, name FROM store_locations WHERE is_active = 1 ORDER BY id'
+  );
+  return rows.map((row) => ({
+    id: Number(row.id),
+    code: row.code,
+    name: row.name,
+  }));
 }
 
 /**
@@ -311,9 +331,6 @@ function refuseChange(
   store: LocationView,
   change: LocationChange
 ): LocationRefusal | null {
-  if (change.isActive === true && !store.isActive) {
-    return 'LOCATION_ACTIVATION_DEFERRED_4B';
-  }
   const leavesWeb =
     change.isActive === false || change.isWebFulfillment === false;
   if (store.isWebFulfillment && leavesWeb) {
@@ -347,7 +364,7 @@ async function operationsOf(tx: TxQuery, id: number) {
 }
 
 /**
- * Renames a store, switches it off or makes it the web warehouse. The mark moves in one
+ * Renames a store, switches it on or off or makes it the web warehouse. The mark moves in one
  * transaction with every store locked, so there is never a moment with none or with two (P2).
  *
  * @param tx - Transaction of the request.

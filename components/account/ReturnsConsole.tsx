@@ -31,6 +31,7 @@ import {
   requestCounterReturn,
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
+import { listLocationDirectory } from '@/lib/api/locationsClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { WithThumb } from '../catalog/ProductThumb';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
@@ -46,6 +47,12 @@ import {
   isDraftComplete,
 } from './CancelledCardException';
 import { Button } from '../ui/Button';
+import {
+  type ReachedStores,
+  StorePicker,
+  type StorePickerTexts,
+  useReachedStores,
+} from './StorePicker';
 
 /** `account.returns` texts. */
 export type ReturnsTexts = Messages['account']['returns'];
@@ -158,6 +165,66 @@ function needsWriteOff(item: ReturnView, restock: boolean): boolean {
   return item.fullOrderOnly === true && FAULTS.has(item.reason) && returns;
 }
 
+/** The names of the active stores by their id; empty when the session may not read them (FC 131). */
+type StoreNames = ReadonlyMap<number, string>;
+
+/**
+ * Which store the next step of a request belongs to when the session does not reach it, in words
+ * (FC 131 T1.4): a refund on the terminal to the store that charged the sale, everything else to
+ * the store that received the merchandise. Null when the step may be this person's.
+ *
+ * @param item - The request.
+ * @param texts - The board's texts.
+ * @param names - The names of the stores.
+ * @param reaches - Whether the session reaches a store.
+ * @returns What to say instead of the step, or null.
+ */
+function belongsElsewhere(
+  item: ReturnView,
+  texts: ReturnsTexts,
+  names: StoreNames,
+  reaches: ReachedStores['reaches']
+): string | null {
+  const onTerminal =
+    item.status !== 'REQUESTED' &&
+    item.expectedRefundMethod === 'TERMINAL' &&
+    item.cancelledCardExceptionAllowed !== true;
+  const owner = onTerminal ? item.orderLocationId : item.locationId;
+  if (owner === undefined || reaches(owner)) return null;
+  return fill(onTerminal ? texts.waitTerminal : texts.waitReceiver, {
+    store: names.get(owner) ?? texts.otherStore,
+  });
+}
+
+/** Which store received a return and which one sold the order, for a business with several. */
+function StoresOf({
+  item,
+  texts,
+  names,
+}: Readonly<{ item: ReturnView; texts: ReturnsTexts; names: StoreNames }>) {
+  const received = names.get(item.locationId ?? 0);
+  const sold = names.get(item.orderLocationId ?? 0);
+  if (names.size < 2 || received === undefined || sold === undefined) {
+    return null;
+  }
+  return (
+    <p className="flex flex-wrap gap-2 text-sm">
+      {[
+        [texts.receivedBy, received],
+        [texts.soldBy, sold],
+      ].map(([label, name]) => (
+        <span
+          key={label}
+          className="rounded-full border border-petroleo/40 px-3 py-0.5"
+        >
+          <span className="font-semibold">{label}: </span>
+          {name}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /**
  * One request of the board with the step its stage offers (FC 073 F1, T1.2a and T1.2b): «Preparar»
  * on a request just asked, «Confirmar» on a prepared one (and «Reintentar» when the processor did
@@ -168,12 +235,16 @@ function ReturnCard({
   item,
   texts,
   locale,
+  names,
+  reaches,
   grants,
   onChanged,
 }: Readonly<{
   item: ReturnView;
   texts: ReturnsTexts;
   locale: Locale;
+  names: StoreNames;
+  reaches: ReachedStores['reaches'];
   grants: { canPrepare: boolean; canConfirm: boolean };
   onChanged: (next: ReturnView) => void;
 }>) {
@@ -193,6 +264,10 @@ function ReturnCard({
   const confirmLabel =
     actions.confirm === 'retry' ? texts.retry : texts.confirm;
   const stepLabel = actions.prepare ? texts.prepare : confirmLabel;
+  const offered = actions.prepare || actions.confirm !== null;
+  const elsewhere = offered
+    ? belongsElsewhere(item, texts, names, reaches)
+    : null;
   // FC 126 D9: the way is the one the order was paid with; only the exception swaps it for cash.
   const exceptional =
     item.cancelledCardExceptionAllowed === true && exception.active;
@@ -294,6 +369,7 @@ function ReturnCard({
         <span className="font-semibold">{texts.channelLabel}: </span>
         {texts.channels[item.counter ? 'pos' : 'online']}
       </p>
+      <StoresOf item={item} texts={texts} names={names} />
       {item.comment && (
         <p>
           <span className="font-semibold">{texts.commentLabel}: </span>
@@ -336,7 +412,8 @@ function ReturnCard({
           autoDismissMs={null}
         />
       )}
-      {form === null && (actions.prepare || actions.confirm !== null) && (
+      {elsewhere !== null && <p>{elsewhere}</p>}
+      {form === null && offered && elsewhere === null && (
         <Button
           icon={ArrowRight}
           type="button"
@@ -505,14 +582,24 @@ const FIRST_ROW: ReturnedDraft = { key: 1, sku: '', units: '1' };
  * The staff asks for the return of a counter sale (FC 076 F3): the order of the receipt, its
  * products with their units and the reason. A sale charged on the terminal only goes back whole
  * (FC 126 D10), so the form takes as many products as the receipt has. The request then follows
- * the board like any other.
+ * the board like any other. The merchandise may be of an order of any store, or of the online one:
+ * the store that receives it is the one chosen here (FC 131).
  */
 function CounterReturn({
   texts,
+  storeTexts,
+  stores,
   onCreated,
-}: Readonly<{ texts: ReturnsTexts; onCreated: () => void }>) {
+}: Readonly<{
+  texts: ReturnsTexts;
+  storeTexts: StorePickerTexts;
+  stores: ReachedStores['stores'];
+  onCreated: () => void;
+}>) {
   const base = useId();
   const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<number>();
+  const store = stores.length === 1 ? stores[0].id : picked;
   const [orderNumber, setOrderNumber] = useState('');
   const [rows, setRows] = useState([FIRST_ROW]);
   const [reason, setReason] = useState('');
@@ -535,6 +622,10 @@ function CounterReturn({
       setNote({ tone: 'error', text: texts.counterInvalid });
       return;
     }
+    if (stores.length > 1 && store === undefined) {
+      setNote({ tone: 'error', text: texts.receivingRequired });
+      return;
+    }
     const number = { number: orderNumber.trim() };
     setBusy(true);
     setNote({ tone: 'pending', text: fill(texts.counterCreating, number) });
@@ -542,6 +633,7 @@ function CounterReturn({
       orderNumber: number.number,
       items,
       reason: why,
+      ...(store === undefined ? {} : { locationId: store }),
     });
     setBusy(false);
     if (!result.ok) {
@@ -599,6 +691,14 @@ function CounterReturn({
           className="flex flex-col gap-3"
         >
           <h3 className="font-semibold">{texts.counterTitle}</h3>
+          <StorePicker
+            texts={storeTexts}
+            exampleLabel={texts.exampleLabel}
+            stores={stores}
+            value={store}
+            onChange={setPicked}
+            label={texts.receivingStore}
+          />
           {field('counterOrder', orderNumber, setOrderNumber)}
           {rows.map((row, index) => (
             <div key={row.key} className="flex flex-col gap-3">
@@ -710,9 +810,12 @@ function CounterReturn({
  * It lists the requests a page at a time, newest first, every stage and channel or just one (the channel since FC 105 F3b), and offers each its step to
  * whoever holds the permission: one person prepares the refund (the amount, and whether the
  * pieces go back to the inventory) and another confirms it. A refund made by hand at Mercado Pago
- * is confirmed with its reference.
+ * is confirmed with its reference. With several stores it says which one received each return and
+ * which one sold it, and offers a step only to whoever works where it is taken (FC 131); without
+ * the names of the stores the board works the same and leaves them out.
  *
  * @param texts - `account.returns` texts.
+ * @param storeTexts - `account.locations.picker` texts.
  * @param pager - The words of «Anterior» and «Siguiente» (`account.cursorPager`).
  * @param locale - Language of the page, for the dates and the amounts.
  * @param canPrepare - The session holds `returns:prepare`.
@@ -720,12 +823,14 @@ function CounterReturn({
  */
 export function ReturnsConsole({
   texts,
+  storeTexts,
   pager,
   locale,
   canPrepare,
   canConfirm,
 }: Readonly<{
   texts: ReturnsTexts;
+  storeTexts: StorePickerTexts;
   pager: Messages['account']['cursorPager'];
   locale: Locale;
   canPrepare: boolean;
@@ -744,6 +849,20 @@ export function ReturnsConsole({
   const [busy, setBusy] = useState(true);
   const { search, query } = useServerSearch(texts.search, stack.reset);
   const { cursor } = stack;
+  const { stores, reaches } = useReachedStores();
+  const [store, setStore] = useState<number>();
+  const [names, setNames] = useState<StoreNames>(new Map());
+
+  useEffect(() => {
+    let current = true;
+    void listLocationDirectory().then((result) => {
+      if (!current || !result.ok) return;
+      setNames(new Map(result.data.items.map(({ id, name }) => [id, name])));
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -751,6 +870,7 @@ export function ReturnsConsole({
     void listReturns({
       status: stage === '' ? undefined : stage,
       channel: channel === '' ? undefined : channel,
+      locationId: store,
       q: query,
       lang: locale,
       cursor,
@@ -771,7 +891,7 @@ export function ReturnsConsole({
     return () => {
       current = false;
     };
-  }, [stage, channel, query, locale, cursor, reload]);
+  }, [stage, channel, store, query, locale, cursor, reload]);
 
   /** Shows a request as the API answered it after a step. */
   function replace(next: ReturnView) {
@@ -785,6 +905,8 @@ export function ReturnsConsole({
       {canPrepare && (
         <CounterReturn
           texts={texts}
+          storeTexts={storeTexts}
+          stores={stores}
           onCreated={() => {
             // The new request is the newest: the board starts again from its first page.
             stack.reset();
@@ -792,6 +914,17 @@ export function ReturnsConsole({
           }}
         />
       )}
+      <StorePicker
+        texts={storeTexts}
+        exampleLabel={texts.exampleLabel}
+        stores={stores}
+        value={store}
+        onChange={(chosen) => {
+          setStore(chosen);
+          stack.reset();
+        }}
+        every
+      />
       <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <Field
           id={filterId}
@@ -876,6 +1009,8 @@ export function ReturnsConsole({
                 item={item}
                 texts={texts}
                 locale={locale}
+                names={names}
+                reaches={reaches}
                 grants={{ canPrepare, canConfirm }}
                 onChanged={replace}
               />

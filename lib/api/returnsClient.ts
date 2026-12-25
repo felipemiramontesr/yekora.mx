@@ -58,6 +58,9 @@ const CODES = [
   'POS_SHIFT_CLOSED_REJECT',
   'INSUFFICIENT_DRAWER_CASH_REJECT',
   'STORE_MAINTENANCE',
+  'LOCATION_REQUIRED',
+  'LOCATION_NOT_FOUND',
+  'LOCATION_ACCESS_FORBIDDEN',
   'IDEMP_KEY_MISSING',
   'IDEMP_KEY_INVALID',
   'PERMISSION_DENIED',
@@ -149,7 +152,8 @@ export function requestReturn(
  * The board: one page of requests, newest first, every stage or just one.
  *
  * @param filter - One stage to show (or none for all), what was searched (FC 105 F2; the language
- *   goes only with words) and where the previous page ended.
+ *   goes only with words), one store, which received the return or sold the order (FC 131), and
+ *   where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The requests and the cursor of the next page, or why there are none.
  */
@@ -157,6 +161,7 @@ export function listReturns(
   filter: {
     status?: z.infer<typeof returnSchema>['status'];
     channel?: ReturnChannel;
+    locationId?: number;
     q?: string;
     lang?: string;
     cursor?: string;
@@ -166,6 +171,9 @@ export function listReturns(
   const params = new URLSearchParams();
   if (filter.status !== undefined) params.set('status', filter.status);
   if (filter.channel !== undefined) params.set('channel', filter.channel);
+  if (filter.locationId !== undefined) {
+    params.set('locationId', String(filter.locationId));
+  }
   if (filter.q) {
     params.set('q', filter.q);
     if (filter.lang !== undefined) params.set('lang', filter.lang);
@@ -234,9 +242,10 @@ export function confirmReturn(
 }
 
 /**
- * The staff asks for the return of a counter sale (FC 076), with a fresh Idempotency-Key.
+ * The staff receives a return at the counter (FC 076), of an order of any store (FC 131), with a
+ * fresh Idempotency-Key.
  *
- * @param input - Order number, lines, reason and an optional comment.
+ * @param input - Order number, lines, reason, the store that receives and an optional comment.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The request as the board shows it, or why it was refused.
  */

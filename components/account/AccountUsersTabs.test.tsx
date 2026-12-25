@@ -28,6 +28,10 @@ vi.mock('@/lib/api/staffClient', () => ({
   updateStaffRole: vi.fn(),
 }));
 
+vi.mock('@/lib/api/locationsClient', () => ({
+  // A role that may not list the stores gets none: the panel works as with one (FC 131).
+  listLocations: vi.fn(async () => ({ ok: false, reason: 'unknown' })),
+}));
 vi.mock('@/lib/api/accountSecurityClient', () => ({
   recoverCustomer2fa: vi.fn(),
 }));

@@ -106,6 +106,7 @@ function fakeDb(over: Partial<Scenario> = {}) {
     is_active: 1,
     created_at: NOW,
     totp_enabled: 0,
+    location_ids: null,
   };
   async function query<Row>(
     sql: string,
@@ -192,6 +193,17 @@ describe('listStaff (T2.2: an administrator does not see the owner or the admini
       created_at: NOW,
       roles: 'customer,staff_orders',
       totp_enabled: '1',
+      location_ids: '4,7',
+    },
+    {
+      id: 'u-2',
+      email: 'leo@example.test',
+      full_name: 'Leo',
+      is_active: '1',
+      created_at: NOW,
+      roles: 'customer,staff_orders',
+      totp_enabled: '0',
+      location_ids: null,
     },
   ];
 
@@ -206,7 +218,10 @@ describe('listStaff (T2.2: an administrator does not see the owner or the admini
         isActive: true,
         totpEnabled: true,
         createdAt: NOW.toISOString(),
+        // FC 131: the stores each person works in, so the panel never replaces them blindly.
+        locationIds: [4, 7],
       },
+      expect.objectContaining({ id: 'u-2', locationIds: [] }),
     ]);
     expect(owner.log[0].sql).not.toContain('assignable_by_admin');
     const admin = fakeDb({ list: [] });

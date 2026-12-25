@@ -14,10 +14,12 @@ import type { Db, Transactional } from '../services/db';
 const KEY = Buffer.alloc(32, 7);
 const NOW = new Date('2026-12-23T18:00:00Z');
 
-/** Cookies: `w` the owner, `s` a seller, `n` an owner without the authenticator. */
+/** Cookies: `w` the owner, `s` a seller, `c` a role without `inventory:read`, `n` an owner
+ * without the authenticator. */
 const PEOPLE: Record<string, { role: string; permissions: string[] }> = {
   w: { role: 'owner', permissions: ['inventory:read', 'locations:manage'] },
   s: { role: 'staff_orders', permissions: ['inventory:read'] },
+  c: { role: 'counter', permissions: ['returns:view'] },
   n: { role: 'owner', permissions: ['inventory:read', 'locations:manage'] },
 };
 const LETTER_OF = new Map(
@@ -103,6 +105,10 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   ['SELECT l.id, l.code', () => STORES],
+  [
+    'SELECT id, code, name FROM store_locations WHERE is_active = 1',
+    () => STORES.map(({ id, code, name }) => ({ id, code, name })),
+  ],
   ['SELECT id, code, name', () => STORES],
   [
     'SELECT EXISTS',
@@ -185,6 +191,7 @@ const send = (
 describe('the guard of the stores', () => {
   it.each([
     ['GET', URL, undefined],
+    ['GET', `${URL}/directory`, undefined],
     ['POST', URL, { code: 'CENTRO', name: 'Centro' }],
     ['PATCH', `${URL}/7`, { name: 'Norte 2' }],
   ] as const)(
@@ -222,6 +229,28 @@ describe('the guard of the stores', () => {
       expect(refused.statusCode).toBe(403);
       expect(refused.json().detail).toBe('PERMISSION_DENIED');
     }
+  });
+});
+
+describe('GET /v1/admin/locations/directory', () => {
+  it('names every active store to a seller who works in one of them, and says nothing else (FC 131, Enmienda 2)', async () => {
+    const answer = await send('GET', `${URL}/directory`, { who: 's' });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toEqual({
+      items: [
+        { id: 4, code: 'BODEGA', name: 'Bodega' },
+        { id: 7, code: 'NORTE', name: 'Norte' },
+      ],
+    });
+    // Its own list still shows only the store it works in (FC 127 T1.3).
+    const own = await send('GET', URL, { who: 's' });
+    expect(own.json().items).toHaveLength(1);
+  });
+
+  it('refuses a role without inventory:read', async () => {
+    const refused = await send('GET', `${URL}/directory`, { who: 'c' });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().detail).toBe('PERMISSION_DENIED');
   });
 });
 

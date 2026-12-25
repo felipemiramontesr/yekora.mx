@@ -17,7 +17,16 @@ import {
   prepareReturn,
   requestCounterReturn,
 } from '@/lib/api/returnsClient';
+import {
+  listLocationDirectory,
+  listLocations,
+} from '@/lib/api/locationsClient';
 import { ReturnsConsole } from './ReturnsConsole';
+
+vi.mock('@/lib/api/locationsClient', () => ({
+  listLocations: vi.fn(),
+  listLocationDirectory: vi.fn(),
+}));
 
 vi.mock('@/lib/api/returnsClient', () => ({
   listReturns: vi.fn(),
@@ -59,6 +68,34 @@ const page = (items: ReturnView[], nextCursor: string | null = null) => ({
 });
 
 const PAGER = getMessages('es-MX').account.cursorPager;
+const PICKER = getMessages('es-MX').account.locations.picker;
+
+/** Two stores of the business: the warehouse, which sells online, and another one. */
+const STORES = [
+  {
+    id: 4,
+    code: 'BODEGA',
+    name: 'Bodega',
+    isWebFulfillment: true,
+    isActive: true,
+  },
+  {
+    id: 7,
+    code: 'NORTE',
+    name: 'Norte',
+    isWebFulfillment: false,
+    isActive: true,
+  },
+];
+
+/** The session works in these stores; the directory names both. */
+function worksIn(items: typeof STORES) {
+  vi.mocked(listLocations).mockResolvedValue({ ok: true, data: { items } });
+  vi.mocked(listLocationDirectory).mockResolvedValue({
+    ok: true,
+    data: { items: STORES.map(({ id, code, name }) => ({ id, code, name })) },
+  });
+}
 
 const BOTH = { canPrepare: true, canConfirm: true };
 
@@ -71,6 +108,7 @@ const open = async (
   render(
     <ReturnsConsole
       texts={getMessages(locale).account.returns}
+      storeTexts={PICKER}
       pager={getMessages(locale).account.cursorPager}
       locale={locale}
       {...grants}
@@ -88,6 +126,9 @@ beforeEach(() => {
   api.prepare.mockReset();
   api.confirm.mockReset();
   api.counter.mockReset();
+  // A role without `inventory:read` learns neither its stores nor their names.
+  vi.mocked(listLocations).mockResolvedValue(no('PERMISSION_DENIED'));
+  vi.mocked(listLocationDirectory).mockResolvedValue(no('PERMISSION_DENIED'));
 });
 afterEach(cleanup);
 
@@ -135,7 +176,15 @@ describe('board of returns (FC 073 F1)', () => {
     api.list.mockResolvedValue(
       page([request({ suggestedNetMxnCents: 166500 }), request({ id: 8 })])
     );
-    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    render(
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
+    );
     expect(
       await screen.findByText(
         'Neto pagado sugerido (con descuento prorrateado): $1,665.00 MXN'
@@ -146,15 +195,39 @@ describe('board of returns (FC 073 F1)', () => {
 
   it('says so when there are no requests, and why when the board cannot load', async () => {
     api.list.mockResolvedValue(page([]));
-    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    render(
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
+    );
     expect(await screen.findByText(t.empty)).toBeTruthy();
     cleanup();
     api.list.mockResolvedValue(no('PERMISSION_DENIED'));
-    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    render(
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
+    );
     expect(await screen.findByText(t.errors.PERMISSION_DENIED)).toBeTruthy();
     cleanup();
     api.list.mockResolvedValue(no('SOMETHING_NEW'));
-    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    render(
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
+    );
     expect(await screen.findByText(t.errors.unknown)).toBeTruthy();
   });
 
@@ -515,7 +588,15 @@ describe('board of returns (FC 073 F1)', () => {
 
   it('walks the board by cursor and starts again from its first page when the stage changes (FC 084 T2.6)', async () => {
     api.list.mockResolvedValue(page([request()], 'second'));
-    render(<ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />);
+    render(
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
+    );
     await screen.findByText(fill(PAGER.pageNumber, { page: 1 }));
     expect(
       (
@@ -555,7 +636,13 @@ describe('board of returns (FC 073 F1)', () => {
       })
     );
     const { unmount } = render(
-      <ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...BOTH} />
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...BOTH}
+      />
     );
     unmount();
     late(page([request()]));
@@ -569,7 +656,13 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
   const openEmpty = async (grants = BOTH) => {
     api.list.mockResolvedValue(page([]));
     render(
-      <ReturnsConsole texts={t} pager={PAGER} locale="es-MX" {...grants} />
+      <ReturnsConsole
+        texts={t}
+        storeTexts={PICKER}
+        pager={PAGER}
+        locale="es-MX"
+        {...grants}
+      />
     );
     await screen.findByText(t.empty);
   };
@@ -804,5 +897,122 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
   it('offers no counter return to who cannot prepare', async () => {
     await openEmpty({ canPrepare: false, canConfirm: true });
     expect(screen.queryByRole('button', { name: t.counterTitle })).toBeNull();
+  });
+});
+
+describe('returns between stores (FC 131)', () => {
+  const crossed = (overrides: Partial<ReturnView> = {}) =>
+    request({
+      counter: true,
+      processor: 'LOCAL',
+      locationId: 7,
+      orderLocationId: 4,
+      ...overrides,
+    });
+  const prepared = { status: 'PREPARED', refundMxnCents: 100 } as const;
+  const wait = (text: string, store: string) => fill(text, { store });
+
+  it('says which store received the return and which one sold it, and lists one store when chosen', async () => {
+    worksIn(STORES);
+    await open([crossed()]);
+    expect(
+      (await screen.findByText(`${t.receivedBy}:`)).parentElement?.textContent
+    ).toBe(`${t.receivedBy}: Norte`);
+    expect(screen.getByText(`${t.soldBy}:`).parentElement?.textContent).toBe(
+      `${t.soldBy}: Bodega`
+    );
+    fireEvent.change(screen.getByLabelText(PICKER.label), {
+      target: { value: '7' },
+    });
+    await waitFor(() =>
+      expect(api.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ locationId: 7 })
+      )
+    );
+  });
+
+  it('works without the names of the stores for a role that may not read them', async () => {
+    await open([crossed(), request({ id: 8, locationId: 7 })]);
+    expect(screen.queryByText(`${t.receivedBy}:`)).toBeNull();
+    expect(screen.getAllByRole('button', { name: t.prepare })).toHaveLength(2);
+  });
+
+  it('offers a refund on the terminal only to whoever works in the store that charged it (T1.4)', async () => {
+    const terminal = crossed({ ...prepared, expectedRefundMethod: 'TERMINAL' });
+    worksIn(STORES.slice(1));
+    await open([terminal]);
+    expect(
+      await screen.findByText(wait(t.waitTerminal, 'Bodega'))
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t.confirm })).toBeNull();
+    cleanup();
+    worksIn(STORES.slice(0, 1));
+    await open([terminal]);
+    await screen.findByText(fill(PICKER.only, { name: 'Bodega' }));
+    expect(screen.getByRole('button', { name: t.confirm })).toBeTruthy();
+    // While the cash for a cancelled card is allowed, the receiving store may take the step.
+    cleanup();
+    worksIn(STORES.slice(1));
+    await open([{ ...terminal, cancelledCardExceptionAllowed: true }]);
+    await screen.findByText(fill(PICKER.only, { name: 'Norte' }));
+    expect(screen.getByRole('button', { name: t.confirm })).toBeTruthy();
+  });
+
+  it('leaves the preparation and the cash to the store that received it', async () => {
+    worksIn(STORES.slice(0, 1));
+    await open([
+      crossed(),
+      crossed({ ...prepared, id: 8, expectedRefundMethod: 'CASH' }),
+      crossed({ id: 9, locationId: 11 }),
+      crossed({ id: 10, status: 'REFUNDED', refundMxnCents: 100 }),
+    ]);
+    expect(
+      await screen.findAllByText(wait(t.waitReceiver, 'Norte'))
+    ).toHaveLength(2);
+    // A store switched off since has no name in the directory.
+    expect(screen.getByText(wait(t.waitReceiver, t.otherStore))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t.prepare })).toBeNull();
+    expect(screen.queryByRole('button', { name: t.confirm })).toBeNull();
+  });
+
+  it('receives a return in the store chosen, and asks for it when it is missing', async () => {
+    worksIn(STORES);
+    await open([]);
+    await screen.findByLabelText(PICKER.label);
+    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type(t.counterOrder, 'YEK-2026-AAAA0001');
+    type(t.counterSku, 'E2E-0001');
+    type(t.reasonLabel, 'DEFECT');
+    const send = () =>
+      fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
+    send();
+    expect(screen.getByText(t.receivingRequired)).toBeTruthy();
+    expect(api.counter).not.toHaveBeenCalled();
+    type(t.receivingStore, '7');
+    api.counter.mockResolvedValue(ok(crossed()));
+    send();
+    await waitFor(() =>
+      expect(api.counter).toHaveBeenCalledWith(
+        expect.objectContaining({ locationId: 7 })
+      )
+    );
+  });
+
+  it('receives in the only store without asking', async () => {
+    worksIn(STORES.slice(1));
+    await open([]);
+    await screen.findByText(fill(PICKER.only, { name: 'Norte' }));
+    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
+    fireEvent.change(screen.getByLabelText(t.reasonLabel), {
+      target: { value: 'DEFECT' },
+    });
+    api.counter.mockResolvedValue(no('LOCATION_NOT_FOUND'));
+    fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
+    expect(await screen.findByText(t.errors.LOCATION_NOT_FOUND)).toBeTruthy();
+    expect(api.counter).toHaveBeenCalledWith(
+      expect.objectContaining({ locationId: 7 })
+    );
   });
 });

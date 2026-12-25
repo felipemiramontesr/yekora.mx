@@ -50,6 +50,22 @@ export const locationListSchema = z.strictObject({
   items: z.array(locationSchema),
 });
 
+/**
+ * Answer of `GET /v1/admin/locations/directory` (FC 131): the active stores by name, for whoever
+ * asks another store for merchandise or reads where a sale was charged. It says nothing else of a
+ * store the reader does not work in.
+ */
+export const locationDirectorySchema = z.strictObject({
+  items: z.array(
+    z.strictObject({ id: locationId, code: z.string(), name: z.string() })
+  ),
+});
+
+/** One store of the directory. */
+export type LocationName = z.infer<
+  typeof locationDirectorySchema
+>['items'][number];
+
 const name = z.string().trim().min(2).max(120);
 
 /** Body of `POST /v1/admin/locations`. The store is born inactive (FC 127 O4). */
@@ -58,7 +74,7 @@ export const locationCreateRequestSchema = z.strictObject({
   name,
 });
 
-/** Body of `PATCH /v1/admin/locations/:id`: rename it, switch it off or make it the web warehouse. */
+/** Body of `PATCH /v1/admin/locations/:id`: rename it, switch it on or off or make it the web warehouse. */
 export const locationUpdateRequestSchema = z
   .strictObject({
     name: name.optional(),
@@ -69,6 +85,9 @@ export const locationUpdateRequestSchema = z
 
 /** One store. */
 export type LocationView = z.infer<typeof locationSchema>;
+
+/** What a new store carries. */
+export type LocationCreate = z.infer<typeof locationCreateRequestSchema>;
 
 /** What a change of a store may carry. */
 export type LocationChange = z.infer<typeof locationUpdateRequestSchema>;

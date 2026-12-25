@@ -6,9 +6,11 @@
  * - `GET /v1/admin/locations` (`inventory:read`, which every role of the staff holds) lists the
  *   stores the actor may see: all of them for the owner and the administrators, their own for the
  *   rest (T1.3).
+ * - `GET /v1/admin/locations/directory` (`inventory:read`) names every active store, and nothing
+ *   else of it, to anyone of the staff (FC 131, Enmienda 2).
  * - `POST /v1/admin/locations` (`locations:manage`) creates one, inactive (O4).
- * - `PATCH /v1/admin/locations/:id` (`locations:manage`) renames it, switches it off or makes it
- *   the web warehouse; there is always exactly one (P2). One with something open is not switched
+ * - `PATCH /v1/admin/locations/:id` (`locations:manage`) renames it, switches it on or off or makes
+ *   it the web warehouse; there is always exactly one (P2). One with something open is not switched
  *   off (FC 131 T1.5).
  * Writes run once per `Idempotency-Key`, in the order key, payload, mutation, and record their
  * `audit_log` entry in the same transaction.
@@ -18,6 +20,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   locationCreateRequestSchema,
+  locationDirectorySchema,
   locationListSchema,
   locationUpdateRequestSchema,
   type LocationView,
@@ -31,6 +34,7 @@ import {
 import type { SessionUser } from '../services/identity';
 import {
   createLocation,
+  listActiveLocationDirectory,
   listLocations,
   type LocationRefusal,
   updateLocation,
@@ -49,10 +53,6 @@ interface AdminLocationsDeps {
 const REFUSALS: Readonly<Record<LocationRefusal, readonly [number, string]>> = {
   LOCATION_NOT_FOUND: [404, 'Not found'],
   LOCATION_CODE_TAKEN: [409, 'Another store has that code'],
-  LOCATION_ACTIVATION_DEFERRED_4B: [
-    409,
-    'A store cannot be switched on until the panel can choose one',
-  ],
   LOCATION_HAS_ACTIVE_OPERATIONS: [
     409,
     'The store has an open till, a transfer on its way, or orders or returns to finish',
@@ -89,6 +89,12 @@ export function registerAdminLocationRoutes(
   app.get('/v1/admin/locations', async (request) =>
     locationListSchema.parse({
       items: await listLocations(deps.db, request.user as SessionUser),
+    })
+  );
+
+  app.get('/v1/admin/locations/directory', async () =>
+    locationDirectorySchema.parse({
+      items: await listActiveLocationDirectory(deps.db),
     })
   );
 

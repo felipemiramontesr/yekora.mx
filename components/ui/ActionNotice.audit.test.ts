@@ -59,6 +59,12 @@ const MUTATING: Record<string, Pinned> = {
     alert: 1,
     why: 'loading and failure of a read, and a search that found nothing',
   },
+  'components/account/AccountLocationsConsole.tsx': READ,
+  'components/account/StockTransfersPanel.tsx': {
+    output: 1,
+    alert: 1,
+    why: 'a search of products that found nothing, and its failure',
+  },
   'components/account/AccountMaintenancePanel.tsx': READ,
   'components/account/AccountOperationsConsole.tsx': {
     output: 3,
@@ -66,9 +72,9 @@ const MUTATING: Record<string, Pinned> = {
     why: 'two reads with their failures, the degraded health of the gateway, and the ticket to copy',
   },
   'components/account/AccountPosConsole.tsx': {
-    output: 3,
+    output: 4,
     alert: 1,
-    why: 'the maintenance window of the counter, the read of the shift, and the warning before mixing final sales on the terminal (FC 126)',
+    why: 'the maintenance window of the counter, the reads of the stores and of the shift, and the warning before mixing final sales on the terminal (FC 126)',
   },
   'components/account/AccountPricingConsole.tsx': SEARCHED,
   'components/account/OrderCancelAction.tsx': NONE,

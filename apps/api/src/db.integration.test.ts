@@ -30,6 +30,7 @@ import { createRole, listRoles, patchRole } from './services/adminRoles';
 import {
   webWarehouseId,
   createLocation,
+  listActiveLocationDirectory,
   listLocations,
   namesUnknownLocation,
   replaceUserLocations,
@@ -3649,6 +3650,16 @@ describe('the staff, the roles and the matrix on real SQL (migration 018, staffU
       updateStaff(tx, { id: created.id, roles: ['staff_catalog'] }, asOwner)
     );
     expect(changed).toMatchObject({ roles: ['customer', 'staff_catalog'] });
+    // FC 131: the list says the stores of each person, as the table holds them.
+    const works = await db.query<{ location_id: number }>(
+      'SELECT location_id FROM user_locations WHERE user_id = ? ORDER BY location_id',
+      [created.id]
+    );
+    const listed = await listStaff(db, true);
+    expect(works.length).toBeGreaterThan(0);
+    expect(listed.find(({ id }) => id === created.id)?.locationIds).toEqual(
+      works.map((row) => Number(row.location_id))
+    );
     await cleanUp();
   });
 
@@ -7725,16 +7736,21 @@ describe('the stores on real SQL (migration 039, locations.ts, FC 127 F0)', () =
     expect(created).toMatchObject({ isActive: false, isWebFulfillment: false });
     const change = (id: number, body: Parameters<typeof updateLocation>[2]) =>
       db.transaction((tx) => updateLocation(tx, id, body, actor));
-    await expect(change(created.id, { isActive: true })).resolves.toBe(
-      'LOCATION_ACTIVATION_DEFERRED_4B'
-    );
+    const named = async () =>
+      (await listActiveLocationDirectory(db)).filter(
+        (store) => store.id === created.id
+      );
     await expect(namesUnknownLocation(db, [created.id])).resolves.toBe(true);
+    await expect(named()).resolves.toEqual([]);
 
-    // Block 4A never switches a store on: here SQL does it, to prove the rest for N stores.
-    await db.query('UPDATE store_locations SET is_active = 1 WHERE id = ?', [
-      created.id,
-    ]);
+    // FC 131 F1: the panel switches it on, and the directory names it from then on.
+    await expect(change(created.id, { isActive: true })).resolves.toMatchObject(
+      { isActive: true, isWebFulfillment: false }
+    );
     await expect(namesUnknownLocation(db, [created.id])).resolves.toBe(false);
+    await expect(named()).resolves.toEqual([
+      { id: created.id, code: CODE, name: 'Prueba' },
+    ]);
     await db.transaction((tx) =>
       replaceUserLocations(tx, actor.userId, [created.id])
     );
@@ -8169,9 +8185,8 @@ describe('transfers and returns between any two stores, on real SQL (migration 0
     );
   const switchOff = (id: number) =>
     db.transaction((tx) => updateLocation(tx, id, { isActive: false }, till));
-  /** Only SQL switches a store on until F1. */
   const switchOn = () =>
-    db.query('UPDATE store_locations SET is_active = 1 WHERE id = ?', [north]);
+    db.transaction((tx) => updateLocation(tx, north, { isActive: true }, till));
   const till = {
     userId: SENDER,
     roles: ['owner'],

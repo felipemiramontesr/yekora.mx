@@ -36,6 +36,9 @@ const CODES = [
   'INV_STOCK_CAP_EXCEEDED',
   'INV_REASON_INVALID',
   'INV_VALIDATION_ERROR',
+  'LOCATION_REQUIRED',
+  'LOCATION_NOT_FOUND',
+  'LOCATION_ACCESS_FORBIDDEN',
   'INVALID_CURSOR',
   'PERMISSION_DENIED',
 ] as const;
@@ -61,7 +64,7 @@ function list<T>(
  * One page of the stock of every product, by name.
  *
  * @param filters - Text to search with the language of its words (FC 105 F2), only the low ones,
- *   and where the previous page ended.
+ *   one store (every one the person reaches without it, FC 131) and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
@@ -70,6 +73,7 @@ export function listStock(
     q?: string;
     lang?: string;
     lowStockOnly?: boolean;
+    locationId?: number;
     cursor?: string;
   },
   fetchImpl: typeof fetch = fetch
@@ -80,6 +84,7 @@ export function listStock(
       q: filters.q,
       lang: filters.q ? filters.lang : undefined,
       lowStockOnly: filters.lowStockOnly ? 'true' : undefined,
+      locationId: filters.locationId?.toString(),
       cursor: filters.cursor,
     },
     stockPageSchema,
@@ -91,7 +96,7 @@ export function listStock(
  * One page of the ledger, newest first.
  *
  * @param filters - One SKU, one kind of movement, the search with the language of its words
- *   (FC 105 F2), and where the previous page ended.
+ *   (FC 105 F2), one store (FC 131), and where the previous page ended.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
@@ -99,6 +104,7 @@ export function listMovements(
   filters: {
     sku?: string;
     movementType?: MovementType;
+    locationId?: number;
     q?: string;
     lang?: string;
     cursor?: string;
@@ -112,6 +118,7 @@ export function listMovements(
       q: filters.q,
       lang: filters.q ? filters.lang : undefined,
       movementType: filters.movementType,
+      locationId: filters.locationId?.toString(),
       cursor: filters.cursor,
     },
     movementPageSchema,
@@ -122,7 +129,7 @@ export function listMovements(
 /**
  * Records a stock-in, shrinkage or adjustment.
  *
- * @param movement - The product, the kind, the signed units and the reason.
+ * @param movement - The product, the kind, the signed units, the reason and the store.
  * @param idempotencyKey - The same for a repeat of a request that got no answer.
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns What the movement left, or why it was refused.

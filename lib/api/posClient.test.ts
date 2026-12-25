@@ -26,7 +26,7 @@ const headersOf = (init: RequestInit | undefined) =>
 describe('client of the point of sale (FC 076 F4)', () => {
   it('reads with the cookie and no Idempotency-Key', async () => {
     const shift = answering(200, { shift: null });
-    await expect(readShift(shift)).resolves.toEqual({
+    await expect(readShift(undefined, shift)).resolves.toEqual({
       ok: true,
       data: { shift: null },
     });
@@ -35,8 +35,8 @@ describe('client of the point of sale (FC 076 F4)', () => {
     expect(init?.method).toBe('GET');
     expect(headersOf(init)['Idempotency-Key']).toBeUndefined();
     const products = answering(200, { items: [] });
-    await listCounterProducts('  mo chila ', products);
-    await listCounterProducts('   ', products);
+    await listCounterProducts('  mo chila ', undefined, products);
+    await listCounterProducts('   ', undefined, products);
     expect(products.mock.calls.map(([u]) => u)).toEqual([
       `${API}/products?q=mo%20chila`,
       `${API}/products`,
@@ -52,9 +52,31 @@ describe('client of the point of sale (FC 076 F4)', () => {
     );
   });
 
+  it('names the store it reads and the one it opens the till of (FC 131)', async () => {
+    const shift = answering(200, { shift: null });
+    await readShift(7, shift);
+    const products = answering(200, { items: [] });
+    await listCounterProducts('mochila', 7, products);
+    await listCounterProducts('', 7, products);
+    const opened = answering(404, { detail: 'LOCATION_NOT_FOUND' });
+    await expect(
+      openTill({ openingCashMxnCents: 100, locationId: 7 }, opened)
+    ).resolves.toEqual({ ok: false, reason: 'LOCATION_NOT_FOUND' });
+    expect(
+      [...shift.mock.calls, ...products.mock.calls].map(([url]) => url)
+    ).toEqual([
+      `${API}/shifts/current?locationId=7`,
+      `${API}/products?q=mochila&locationId=7`,
+      `${API}/products?locationId=7`,
+    ]);
+    expect(opened.mock.calls[0][1]?.body).toBe(
+      '{"openingCashMxnCents":100,"locationId":7}'
+    );
+  });
+
   it('writes each action with a fresh Idempotency-Key to its route', async () => {
     const f = answering(400, { detail: 'INVALID_REQUEST' });
-    await openTill(100, f);
+    await openTill({ openingCashMxnCents: 100 }, f);
     await moveTillCash(
       { shiftId: 1, type: 'IN', amountMxnCents: 1, reason: 'x' },
       f
@@ -79,13 +101,20 @@ describe('client of the point of sale (FC 076 F4)', () => {
 
   it('names a refusal by its code, and keeps unknown ones and floods apart', async () => {
     await expect(
-      openTill(1, answering(409, { detail: 'POS_SHIFT_ALREADY_OPEN' }))
+      openTill(
+        { openingCashMxnCents: 1 },
+        answering(409, { detail: 'POS_SHIFT_ALREADY_OPEN' })
+      )
     ).resolves.toEqual({ ok: false, reason: 'POS_SHIFT_ALREADY_OPEN' });
-    await expect(openTill(1, answering(500, undefined))).resolves.toEqual({
+    await expect(
+      openTill({ openingCashMxnCents: 1 }, answering(500, undefined))
+    ).resolves.toEqual({
       ok: false,
       reason: 'unknown',
     });
-    await expect(openTill(1, answering(429, undefined))).resolves.toEqual({
+    await expect(
+      openTill({ openingCashMxnCents: 1 }, answering(429, undefined))
+    ).resolves.toEqual({
       ok: false,
       reason: 'rate_limited',
     });

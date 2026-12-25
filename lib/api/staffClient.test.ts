@@ -53,6 +53,14 @@ describe('client of the panel of users and roles (FC 072 F2)', () => {
     expect(init?.body).toBeUndefined();
   });
 
+  it('sends the stores of a person and names their refusals (FC 131)', async () => {
+    const required = answering(400, { detail: 'LOCATION_REQUIRED' });
+    await expect(
+      updateStaffUser(SELLER.id, { locationIds: [4, 7] }, required)
+    ).resolves.toEqual({ ok: false, reason: 'LOCATION_REQUIRED' });
+    expect(required.mock.calls[0][1]?.body).toBe('{"locationIds":[4,7]}');
+  });
+
   it('lists the roles with their permissions and the catalog of the matrix', async () => {
     const fetchImpl = answering(200, {
       items: [ROLE],

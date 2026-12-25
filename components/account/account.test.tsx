@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
+import { listLocations } from '@/lib/api/locationsClient';
 import type { OrderDetail } from '@/lib/account/orderTypes';
 import {
   cancelAccountOrder,
@@ -155,6 +156,30 @@ vi.mock('@/lib/api/returnsClient', () => ({
   requestReturn: vi.fn(),
   prepareReturn: vi.fn(),
   confirmReturn: vi.fn(),
+}));
+
+vi.mock('@/lib/api/locationsClient', () => ({
+  // The consoles ask for the stores on opening; here one store is enough (FC 131).
+  listLocations: vi.fn(async () => ({
+    ok: true,
+    data: {
+      items: [
+        {
+          id: 4,
+          code: 'BODEGA',
+          name: 'Bodega',
+          isWebFulfillment: true,
+          isActive: true,
+        },
+      ],
+    },
+  })),
+  listLocationDirectory: vi.fn(async () => ({
+    ok: true,
+    data: { items: [{ id: 4, code: 'BODEGA', name: 'Bodega' }] },
+  })),
+  createLocation: vi.fn(),
+  updateLocation: vi.fn(),
 }));
 
 vi.mock('@/lib/api/inventoryClient', () => ({
@@ -2077,6 +2102,112 @@ describe('panel of users and roles, the staff tab (FC 072 F2, T1.1, T2.1, T2.2)'
     expect(api.inviteStaffUser).not.toHaveBeenCalled();
   });
 
+  /** The next panel opens in a business with two stores (FC 131). */
+  function severalStores() {
+    const store = (id: number, name: string) => ({
+      id,
+      code: `TIENDA_${id}`,
+      name,
+      isWebFulfillment: id === 4,
+      isActive: true,
+    });
+    vi.mocked(listLocations).mockResolvedValueOnce({
+      ok: true,
+      data: { items: [store(4, 'Bodega'), store(7, 'Tienda Centro')] },
+    });
+  }
+
+  it('asks in which stores a person works when there are several, and sends them (FC 131)', async () => {
+    severalStores();
+    await openPanel(OWNER, OWNER_ROW);
+    const stores = await within(inviteForm()).findByRole('group', {
+      name: t.storesField,
+    });
+    type(t.name, 'Leo Vendedor');
+    type(t.email, 'leo@example.test');
+    fireEvent.click(within(inviteForm()).getByLabelText('Vendedor'));
+    press(t.invite);
+    expect(await screen.findByText(t.noStores)).toBeTruthy();
+    expect(api.inviteStaffUser).not.toHaveBeenCalled();
+    fireEvent.click(within(stores).getByLabelText('Tienda Centro'));
+    api.inviteStaffUser.mockResolvedValue(ok(LEO));
+    api.listStaffUsers.mockResolvedValue(accounts(OWNER_ROW, LEO));
+    press(t.invite);
+    await waitFor(() =>
+      expect(api.inviteStaffUser).toHaveBeenCalledWith({
+        email: 'leo@example.test',
+        fullName: 'Leo Vendedor',
+        roles: ['staff_orders'],
+        locationIds: [7],
+      })
+    );
+    expect(await screen.findByText('leo@example.test')).toBeTruthy();
+  });
+
+  it('changes the stores of a person starting from the ones held, never with none (FC 131)', async () => {
+    severalStores();
+    const works = { ...LEO, locationIds: [4] };
+    await openPanel(
+      OWNER,
+      OWNER_ROW,
+      { ...ZOE, locationIds: [4] } as never,
+      works
+    );
+    const open = await screen.findByRole('button', {
+      name: `${t.changeStores}: Leo Vendedor`,
+    });
+    // An administrator reaches every store: there is nothing to choose.
+    expect(
+      screen.queryByRole('button', { name: `${t.changeStores}: Zoe Admin` })
+    ).toBeNull();
+    fireEvent.click(open);
+    const form = screen
+      .getByText('Tiendas de Leo Vendedor')
+      .closest('form') as HTMLElement;
+    const box = (name: string) =>
+      within(form).getByLabelText(name) as HTMLInputElement;
+    expect([box('Bodega').checked, box('Tienda Centro').checked]).toEqual([
+      true,
+      false,
+    ]);
+    expect(within(form).queryByText(t.storesOff)).toBeNull();
+    const save = within(form).getByRole('button', { name: t.saveStores });
+    fireEvent.click(box('Bodega'));
+    fireEvent.click(save);
+    expect(await screen.findByText(t.noStores)).toBeTruthy();
+    expect(api.updateStaffUser).not.toHaveBeenCalled();
+    fireEvent.click(box('Tienda Centro'));
+    api.updateStaffUser.mockResolvedValue(ok({ ...works, locationIds: [7] }));
+    fireEvent.click(save);
+    await screen.findByText(
+      'Listo. Quedaron guardadas las tiendas de Leo Vendedor.'
+    );
+    expect(api.updateStaffUser).toHaveBeenCalledWith(LEO.id, {
+      locationIds: [7],
+    });
+    await waitFor(() =>
+      expect(screen.queryByText('Tiendas de Leo Vendedor')).toBeNull()
+    );
+  });
+
+  it('warns before saving takes away a store that is switched off, and offers no change without knowing the stores (FC 131)', async () => {
+    severalStores();
+    await openPanel(OWNER, { ...LEO, locationIds: [7, 9] } as never, {
+      ...LEO,
+      id: 'a0000000-0000-4000-8000-000000000009',
+      fullName: 'Ana Antes',
+    });
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: `${t.changeStores}: Leo Vendedor`,
+      })
+    );
+    expect(screen.getByText(t.storesOff)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: `${t.changeStores}: Ana Antes` })
+    ).toBeNull();
+  });
+
   it('keeps what was typed and names the refusal when the invitation is refused', async () => {
     await openPanel(OWNER, OWNER_ROW, LEO);
     type(t.name, 'Leo Vendedor');
@@ -2563,6 +2694,26 @@ describe('shipping console of the area (FC 061 F1, T2.4)', () => {
     await screen.findByText(/Hola, /);
     expect(screen.queryByText(account.operations.title)).toBeNull();
     expect(readModeHistory).not.toHaveBeenCalled();
+  });
+
+  it('opens /tiendas/ under Administración with locations:manage, and its orders instead without it (FC 131)', async () => {
+    globalThis.history.replaceState(null, '', '/cuenta/tiendas/');
+    api.me.mockResolvedValue(
+      ok({ ...ADMIN, permissions: ['account:self', 'locations:manage'] })
+    );
+    renderApp();
+    await screen.findByText(account.locations.intro, {}, LAZY_CONSOLE);
+    expect(
+      screen
+        .getByText(account.adminHub.cards.locations.name, { selector: 'li' })
+        .getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByText(account.dashboard.admin)).toBeTruthy();
+    cleanup();
+    api.me.mockResolvedValue(ok(BUYER));
+    renderApp();
+    await screen.findByText(/Hola, /);
+    expect(screen.queryByText(account.locations.intro)).toBeNull();
   });
 
   it.each([

@@ -38,6 +38,11 @@ import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { WithThumb } from '../catalog/ProductThumb';
 import { Button } from '../ui/Button';
+import {
+  StorePicker,
+  type StorePickerTexts,
+  useReachedStores,
+} from './StorePicker';
 
 /** `account.pos` texts. */
 export type PosTexts = Messages['account']['pos'];
@@ -122,14 +127,20 @@ function MoneyField({
   );
 }
 
+/** The store a request names, only when it is known (FC 131). */
+const inStore = (store: number | undefined) =>
+  store === undefined ? {} : { locationId: store };
+
 /** The till closed: the opening cash starts the shift. */
 function OpenTill({
   texts,
   locale,
+  store,
   onOpened,
 }: Readonly<{
   texts: PosTexts;
   locale: Locale;
+  store: number | undefined;
   onOpened: (shift: Shift) => void;
 }>) {
   const base = useId();
@@ -149,7 +160,10 @@ function OpenTill({
       tone: 'pending',
       text: fill(texts.opening, { amount: formatMoney(cents, 'MXN', locale) }),
     });
-    const result = await openTill(cents);
+    const result = await openTill({
+      openingCashMxnCents: cents,
+      ...inStore(store),
+    });
     setBusy(false);
     if (result.ok) onOpened(result.data);
     else setNote({ tone: 'error', text: failureText(texts, result.reason) });
@@ -477,7 +491,8 @@ function Receipt({
 function Sale({
   texts,
   locale,
-}: Readonly<{ texts: PosTexts; locale: Locale }>) {
+  store,
+}: Readonly<{ texts: PosTexts; locale: Locale; store: number | undefined }>) {
   const base = useId();
   const [search, setSearch] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -501,7 +516,7 @@ function Sale({
 
   async function find(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = await listCounterProducts(search);
+    const result = await listCounterProducts(search, store);
     if (!result.ok) {
       setNote({ tone: 'error', text: failureText(texts, result.reason) });
       return;
@@ -535,6 +550,7 @@ function Sale({
         quantity: line.quantity,
       })),
       payment: paymentOf(draft, total),
+      ...inStore(store),
       ...(email === '' ? {} : { customerEmail: email }),
     });
     setBusy(false);
@@ -723,35 +739,112 @@ function Sale({
 }
 
 /**
+ * The till of one store: closed it opens a shift, open it sells, moves cash and closes.
+ *
+ * @param texts - `account.pos` texts.
+ * @param locale - Language of the page, for names and amounts.
+ * @param store - The store, or none when the session did not say: the API then takes the only one
+ *   the person reaches.
+ */
+function Till({
+  texts,
+  locale,
+  store,
+}: Readonly<{ texts: PosTexts; locale: Locale; store: number | undefined }>) {
+  const [shift, setShift] = useState<Shift | null | undefined>(undefined);
+  const [note, setNote] = useState<NoticeState>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const result = await readShift(store);
+    if (result.ok) setShift(result.data.shift);
+    else setFailed(failureText(texts, result.reason));
+  }, [texts, store]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <>
+      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
+      {failed !== null && (
+        <p role="alert" className="text-red-800">
+          {failed}
+        </p>
+      )}
+      {shift === undefined && failed === null && (
+        <output className="block">{texts.loading}</output>
+      )}
+      {shift === null && (
+        <OpenTill
+          texts={texts}
+          locale={locale}
+          store={store}
+          onOpened={(opened) => {
+            setNote({
+              tone: 'success',
+              text: fill(texts.opened, {
+                amount: formatMoney(opened.openingCashMxnCents, 'MXN', locale),
+              }),
+            });
+            setShift(opened);
+          }}
+        />
+      )}
+      {shift && (
+        <>
+          <p>
+            {fill(texts.shiftOpen, {
+              amount: formatMoney(shift.openingCashMxnCents, 'MXN', locale),
+            })}
+          </p>
+          <Sale texts={texts} locale={locale} store={store} />
+          <Movements texts={texts} locale={locale} shift={shift} />
+          <CloseTill
+            texts={texts}
+            locale={locale}
+            shift={shift}
+            onClosed={(message) => {
+              setNote({ tone: 'success', text: message });
+              setShift(null);
+            }}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * The point of sale of `{area}pos/` (FC 076 F4, K-79): shown only to an account with `pos:sell` or
  * `pos:shift`, and only as a convenience, since the API refuses everyone else. With the till
  * closed it opens a shift; with it open it sells from the shared stock (cash with its change, or
  * the Banorte terminal with the voucher data), prints the receipt, moves cash in and out and
  * closes with a blind count. Each step says what it does while it runs and, once the API
- * answered, the amounts it recorded, until the cashier closes the notice (FC 100 F1).
+ * answered, the amounts it recorded, until the cashier closes the notice (FC 100 F1). Whoever
+ * works in several stores says in which one before seeing a till (FC 131): it is never guessed,
+ * because the money of one drawer would be counted in another.
  *
  * @param texts - `account.pos` texts.
+ * @param storeTexts - `account.locations.picker` texts.
  * @param locale - Language of the page, for names and amounts.
  */
 export function AccountPosConsole({
   texts,
+  storeTexts,
   locale,
-}: Readonly<{ texts: PosTexts; locale: Locale }>) {
-  const [shift, setShift] = useState<Shift | null | undefined>(undefined);
-  const [note, setNote] = useState<NoticeState>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+}: Readonly<{
+  texts: PosTexts;
+  storeTexts: StorePickerTexts;
+  locale: Locale;
+}>) {
+  const { ready, stores } = useReachedStores();
+  const [picked, setPicked] = useState<number>();
+  const store = stores.length === 1 ? stores[0].id : picked;
+  const choosing = stores.length > 1 && store === undefined;
   // FC 099 T2.2: during a maintenance window the sale and the return wait; the till goes on.
   const [closedUntil, setClosedUntil] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const result = await readShift();
-    if (result.ok) setShift(result.data.shift);
-    else setFailed(failureText(texts, result.reason));
-  }, [texts]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   useEffect(() => {
     let live = true;
@@ -779,49 +872,17 @@ export function AccountPosConsole({
           })}
         </output>
       )}
-      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      {failed !== null && (
-        <p role="alert" className="text-red-800">
-          {failed}
-        </p>
-      )}
-      {shift === undefined && failed === null && (
-        <output className="block">{texts.loading}</output>
-      )}
-      {shift === null && (
-        <OpenTill
-          texts={texts}
-          locale={locale}
-          onOpened={(opened) => {
-            setNote({
-              tone: 'success',
-              text: fill(texts.opened, {
-                amount: formatMoney(opened.openingCashMxnCents, 'MXN', locale),
-              }),
-            });
-            setShift(opened);
-          }}
-        />
-      )}
-      {shift && (
-        <>
-          <p>
-            {fill(texts.shiftOpen, {
-              amount: formatMoney(shift.openingCashMxnCents, 'MXN', locale),
-            })}
-          </p>
-          <Sale texts={texts} locale={locale} />
-          <Movements texts={texts} locale={locale} shift={shift} />
-          <CloseTill
-            texts={texts}
-            locale={locale}
-            shift={shift}
-            onClosed={(message) => {
-              setNote({ tone: 'success', text: message });
-              setShift(null);
-            }}
-          />
-        </>
+      {!ready && <output className="block">{texts.loading}</output>}
+      <StorePicker
+        texts={storeTexts}
+        exampleLabel={texts.exampleLabel}
+        stores={stores}
+        value={store}
+        onChange={setPicked}
+      />
+      {choosing && <p>{texts.chooseStore}</p>}
+      {ready && !choosing && (
+        <Till key={store} texts={texts} locale={locale} store={store} />
       )}
     </section>
   );

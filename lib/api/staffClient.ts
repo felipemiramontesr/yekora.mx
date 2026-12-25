@@ -53,6 +53,8 @@ const CODES = [
   'ROLE_ID_RESERVED',
   'MATRIX_INVARIANT_VIOLATED',
   'ROLE_INVARIANT_VIOLATED',
+  'LOCATION_REQUIRED',
+  'LOCATION_NOT_FOUND',
   'INVALID_REQUEST',
   'SESSION_INVALID_OR_EXPIRED',
 ] as const;
@@ -130,7 +132,7 @@ export function listStaffRoles(fetchImpl: typeof fetch = fetch) {
  * invitation, a 24-hour link to choose a password. No password is sent or shown (FC 072 T2.4,
  * FC 100 T0.1).
  *
- * @param input - E-mail, name and roles.
+ * @param input - E-mail, name, roles and the stores where the person works (FC 131).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The account, or why it was refused.
  */
@@ -142,7 +144,7 @@ export function inviteStaffUser(
 }
 
 /**
- * Switches an account of the staff on or off, or replaces its roles.
+ * Switches an account of the staff on or off, or replaces its roles or its stores.
  *
  * @param id - The account.
  * @param change - What to change.

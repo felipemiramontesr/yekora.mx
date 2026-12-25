@@ -1700,7 +1700,9 @@
         "ROLE_ALREADY_EXISTS": "Ya existe un rol con ese identificador.",
         "ROLE_ID_RESERVED": "Ese identificador pertenece al sistema; elige otro.",
         "MATRIX_INVARIANT_VIOLATED": "La matriz rompe una regla de los permisos: revisa los cambios.",
-        "ROLE_INVARIANT_VIOLATED": "El rol de administrador no se puede cambiar de esa manera."
+        "ROLE_INVARIANT_VIOLATED": "El rol de administrador no se puede cambiar de esa manera.",
+        "LOCATION_REQUIRED": "Elige primero las tiendas donde trabaja esta persona.",
+        "LOCATION_NOT_FOUND": "Una de esas tiendas no existe o está apagada. Recarga la página."
       },
       "exampleLabel": "Ejemplo",
       "fields": {
@@ -1884,7 +1886,16 @@
         "placeholder": "Nombre, correo, rol o estado",
         "clear": "Borrar la búsqueda",
         "noMatches": "No hay cuentas con esas palabras."
-      }
+      },
+      "stores": "Tiendas",
+      "storesField": "Tiendas donde trabaja",
+      "storesHint": "El dueño y los administradores llegan a todas las tiendas.",
+      "noStores": "Elige al menos una tienda.",
+      "changeStores": "Cambiar tiendas",
+      "storesLegend": "Tiendas de {name}",
+      "saveStores": "Guardar tiendas",
+      "storesSaved": "Listo. Quedaron guardadas las tiendas de {name}.",
+      "storesOff": "Esta persona también tiene una tienda que está apagada. Si guardas, dejará de tenerla; cuando la enciendas podrás marcarla otra vez."
     },
     "exampleLabel": "Ejemplo",
     "fields": {
@@ -2234,6 +2245,10 @@
         "operations": {
           "name": "Operación de la tienda",
           "description": "Dueño y administradores: el modo de pagos, su cambio, su historial y el modo mantenimiento."
+        },
+        "locations": {
+          "name": "Tiendas",
+          "description": "Dueño y administradores: agrega tiendas, cámbiales el nombre, enciéndelas o apágalas y elige de cuál vende la tienda en línea."
         }
       }
     },
@@ -2407,7 +2422,10 @@
         "timeout": "El servidor tardó demasiado. Inténtalo de nuevo.",
         "invalid": "La respuesta del servidor no se pudo leer. Inténtalo de nuevo.",
         "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede registrar una devolución de mostrador. Inténtalo cuando termine.",
-        "unknown": "Algo falló. Inténtalo de nuevo."
+        "unknown": "Algo falló. Inténtalo de nuevo.",
+        "LOCATION_REQUIRED": "Trabajas en varias tiendas: elige en cuál. Si no ves la lista, recarga la página.",
+        "LOCATION_NOT_FOUND": "Esa tienda no existe o está apagada.",
+        "LOCATION_ACCESS_FORBIDDEN": "No trabajas en esa tienda."
       },
       "preparing": "Preparando el reembolso del pedido {number}…",
       "confirming": "Confirmando el reembolso del pedido {number}…",
@@ -2418,7 +2436,14 @@
         "placeholder": "Pedido, SKU, motivo, etapa, comprador o correo",
         "clear": "Borrar la búsqueda",
         "noMatches": "No hay devoluciones con esas palabras."
-      }
+      },
+      "receivedBy": "Recibe",
+      "soldBy": "Vendió",
+      "receivingStore": "Tienda que recibe la mercancía",
+      "receivingRequired": "Elige la tienda que recibe la mercancía.",
+      "waitReceiver": "Este paso le toca a {store}, la tienda que recibió la mercancía.",
+      "waitTerminal": "El reembolso en la terminal le toca a {store}, la tienda que hizo el cobro.",
+      "otherStore": "otra tienda"
     },
     "returnRequest": {
       "open": "Solicitar devolución",
@@ -2609,14 +2634,18 @@
         "timeout": "El servidor tardó demasiado. Revisa la venta antes de repetirla.",
         "invalid": "La respuesta del servidor no se pudo leer.",
         "STORE_MAINTENANCE": "La tienda está en mantenimiento: por ahora no se puede vender en mostrador. El turno y la caja siguen funcionando.",
-        "unknown": "Algo falló. Inténtalo de nuevo."
+        "unknown": "Algo falló. Inténtalo de nuevo.",
+        "LOCATION_REQUIRED": "Trabajas en varias tiendas: elige en cuál. Si no ves la lista, recarga la página.",
+        "LOCATION_NOT_FOUND": "Esa tienda no existe o está apagada.",
+        "LOCATION_ACCESS_FORBIDDEN": "No trabajas en esa tienda."
       },
       "dismiss": "Cerrar aviso",
       "opening": "Abriendo el turno con {amount} en caja…",
       "opened": "Listo. El turno quedó abierto con {amount} en caja.",
       "moving": "Registrando el movimiento de {amount}…",
       "closing": "Cerrando el turno…",
-      "chargingNotice": "Cobrando {total}…"
+      "chargingNotice": "Cobrando {total}…",
+      "chooseStore": "Elige la tienda para ver su caja."
     },
     "security": {
       "title": "Seguridad",
@@ -3107,10 +3136,11 @@
     },
     "inventory": {
       "title": "Inventario y Kardex",
-      "intro": "Consulta las existencias físicas, reservadas y disponibles de cada producto, y registra entradas, mermas o ajustes con historial inmutable.",
+      "intro": "Consulta las existencias físicas, reservadas y disponibles de cada producto, registra entradas, mermas o ajustes con historial inmutable y mueve mercancía entre tus tiendas.",
       "tabs": {
         "summary": "Existencias",
-        "kardex": "Kardex"
+        "kardex": "Kardex",
+        "transfers": "Traspasos"
       },
       "filters": {
         "lowStockOnly": "Solo stock bajo (menos de 5 disponibles)",
@@ -3215,9 +3245,114 @@
         "INVALID_CURSOR": "El cursor de paginación no es válido. Volvimos al inicio de la lista.",
         "RATE_LIMITED": "Demasiadas solicitudes en un minuto. Espera un momento e inténtalo de nuevo.",
         "NETWORK": "No se pudo confirmar la conexión. Reintenta sin cambiar los datos para evitar duplicados.",
-        "GENERIC": "No fue posible completar la operación de inventario. Inténtalo de nuevo."
+        "GENERIC": "No fue posible completar la operación de inventario. Inténtalo de nuevo.",
+        "TRANSFER_NOT_FOUND": "Ese traspaso ya no existe. Recarga la página.",
+        "TRANSFER_STATUS_CONFLICT": "El traspaso ya cambió de etapa. Recarga la página.",
+        "TRANSFER_LOCATION_INACTIVE": "Una de las dos tiendas está apagada.",
+        "TRANSFER_PRODUCT_NOT_FOUND": "Un producto del traspaso ya no existe.",
+        "TRANSFER_STOCK_INSUFFICIENT": "La tienda de salida no tiene suficientes piezas disponibles. Las apartadas por pedidos no se pueden mover.",
+        "TRANSFER_FOUR_EYES_REQUIRED": "Otra persona debe recibir lo que tú enviaste.",
+        "TRANSFER_QUANTITY_INVALID": "Revisa las piezas de cada producto: no pueden ser más de las enviadas.",
+        "TRANSFER_NOTE_REQUIRED": "Faltan piezas: escribe por qué, de 5 a 255 caracteres, sin correos ni teléfonos.",
+        "TRANSFER_VALIDATION_ERROR": "Revisa las tiendas, los productos y las piezas.",
+        "LOCATION_REQUIRED": "Trabajas en varias tiendas: elige en cuál.",
+        "LOCATION_NOT_FOUND": "Esa tienda no existe o está apagada.",
+        "LOCATION_ACCESS_FORBIDDEN": "No trabajas en esa tienda."
       },
-      "dismiss": "Cerrar aviso"
+      "dismiss": "Cerrar aviso",
+      "store": "Tienda",
+      "transfers": {
+        "title": "Traspasos entre tiendas",
+        "intro": "Un traspaso se pide, se envía y se recibe. Las piezas salen de una tienda al enviarlas y entran a la otra al recibirlas. Quien envía no puede ser quien recibe.",
+        "needTwo": "Necesitas al menos dos tiendas encendidas para mover mercancía entre ellas.",
+        "filterLabel": "Mostrar",
+        "filterDescription": "Todas las etapas o una sola.",
+        "filterExample": "En camino",
+        "filterAll": "Todas las etapas",
+        "stages": {
+          "REQUESTED": "Pedido",
+          "IN_TRANSIT": "En camino",
+          "RECEIVED": "Recibido completo",
+          "DISCREPANCY": "Recibido con faltante",
+          "CANCELLED": "Cancelado"
+        },
+        "empty": "No hay traspasos con este filtro.",
+        "number": "Traspaso #{id}",
+        "route": "De {from} a {to}",
+        "askedAt": "Pedido el {date}",
+        "sentAt": "Enviado el {date}",
+        "receivedAt": "Recibido el {date}",
+        "cancelledAt": "Cancelado el {date}",
+        "reasonLabel": "Motivo",
+        "noteLabel": "Nota del faltante",
+        "itemsLabel": "Mercancía",
+        "itemAsked": "{units} piezas",
+        "itemReceived": "llegaron {received} de {units}",
+        "waitOrigin": "Falta que {store} envíe la mercancía.",
+        "waitDestination": "Falta que {store} reciba la mercancía.",
+        "fourEyes": "Tú enviaste este traspaso: otra persona debe recibirlo.",
+        "lossNote": "No registres una merma por las piezas que faltaron: ya salieron del inventario al enviarlas. Si aparecen después, registra una entrada en la tienda donde estén y escribe «Traspaso #{id}» en el motivo.",
+        "steps": {
+          "dispatch": "Enviar mercancía",
+          "cancel": "Cancelar traspaso",
+          "receive": "Recibir mercancía"
+        },
+        "ask": {
+          "dispatch": "¿La mercancía ya sale de {from}? Se descontará de su inventario y el traspaso ya no se podrá cancelar.",
+          "cancel": "¿Cancelar el traspaso #{id}? No se ha movido ninguna pieza."
+        },
+        "confirm": "Sí, continuar",
+        "back": "Volver",
+        "working": "Guardando el traspaso #{id}…",
+        "done": {
+          "dispatch": "Listo. El traspaso #{id} va en camino a {to}.",
+          "cancel": "Listo. El traspaso #{id} quedó cancelado.",
+          "receive": "Listo. El traspaso #{id} llegó completo a {to}.",
+          "discrepancy": "Listo. El traspaso #{id} quedó recibido con faltante."
+        },
+        "receive": {
+          "title": "Recibir el traspaso #{id}",
+          "intro": "Cuenta las piezas que llegaron de cada producto. Si no llegó ninguna, escribe 0.",
+          "units": "Piezas que llegaron de {sku}",
+          "unitsDescription": "Se enviaron {units}. No puedes recibir más.",
+          "unitsExample": "{units}",
+          "note": "Por qué faltan piezas",
+          "noteDescription": "De 5 a 255 caracteres, sin correos ni teléfonos.",
+          "noteExample": "La caja llegó abierta",
+          "submit": "Confirmar lo recibido"
+        },
+        "request": {
+          "open": "Pedir traspaso",
+          "title": "Pedir un traspaso",
+          "from": "De qué tienda sale",
+          "fromDescription": "La tienda que tiene la mercancía.",
+          "fromExample": "Bodega",
+          "to": "A qué tienda llega",
+          "toDescription": "La tienda que la recibe. Debes trabajar en una de las dos.",
+          "toExample": "Tienda Centro",
+          "choose": "Elige una tienda",
+          "reason": "Motivo del traspaso",
+          "reasonDescription": "De 5 a 255 caracteres, sin correos ni teléfonos.",
+          "reasonExample": "Surtir la tienda para el fin de semana",
+          "add": "Agregar",
+          "available": "disponibles: {n}",
+          "lines": "Mercancía del traspaso",
+          "noLines": "Busca un producto y agrégalo.",
+          "units": "Piezas de {sku}",
+          "unitsDescription": "Un número entero, de 1 en adelante.",
+          "unitsExample": "5",
+          "remove": "Quitar",
+          "submit": "Pedir traspaso",
+          "working": "Pidiendo el traspaso…",
+          "done": "Listo. Quedó pedido el traspaso #{id}. Falta que {from} envíe la mercancía.",
+          "search": {
+            "label": "Buscar producto",
+            "placeholder": "SKU o nombre",
+            "clear": "Borrar la búsqueda",
+            "noMatches": "No hay productos con esas palabras."
+          }
+        }
+      }
     },
     "pricing": {
       "title": "Precios y promociones",
@@ -4125,7 +4260,81 @@
         "unknown": "Algo salió mal. Inténtalo otra vez."
       }
     },
-    "dismiss": "Cerrar aviso"
+    "dismiss": "Cerrar aviso",
+    "locations": {
+      "title": "Tiendas",
+      "intro": "Aquí ves todas tus tiendas. Una tienda nueva empieza apagada: enciéndela cuando esté lista para vender. La tienda en línea siempre vende lo que hay en una sola de ellas.",
+      "loading": "Cargando las tiendas…",
+      "dismiss": "Cerrar aviso",
+      "picker": {
+        "label": "Tienda",
+        "description": "Elige con qué tienda vas a trabajar.",
+        "example": "Tienda Centro",
+        "all": "Todas mis tiendas",
+        "choose": "Elige una tienda",
+        "only": "Tienda: {name}"
+      },
+      "caption": "Tus tiendas",
+      "name": "Nombre",
+      "code": "Clave",
+      "state": "Estado",
+      "online": "Tienda en línea",
+      "actions": "Acciones",
+      "active": "Encendida",
+      "inactive": "Apagada",
+      "sellsOnline": "Vende en línea",
+      "notOnline": "Solo mostrador",
+      "steps": {
+        "rename": "Cambiar nombre",
+        "on": "Encender",
+        "off": "Apagar",
+        "web": "Vender en línea desde aquí"
+      },
+      "ask": {
+        "on": "¿Encender {name}? Desde ese momento se puede elegir en la caja, el inventario, los traspasos y el personal.",
+        "off": "¿Apagar {name}? Ya no se podrá vender, mover mercancía ni recibir devoluciones en ella. Sus existencias y su historial se conservan.",
+        "web": "¿Vender en línea desde {name}? La tienda en línea mostrará y venderá solo lo que hay en {name}: lo que no esté ahí saldrá agotado."
+      },
+      "confirm": "Sí, continuar",
+      "save": "Guardar nombre",
+      "cancel": "Cancelar",
+      "saving": "Guardando los cambios de {name}…",
+      "done": {
+        "rename": "Listo. La tienda ahora se llama {name}.",
+        "on": "Listo. {name} quedó encendida.",
+        "off": "Listo. {name} quedó apagada.",
+        "web": "Listo. La tienda en línea ahora vende desde {name}."
+      },
+      "create": {
+        "title": "Agregar una tienda",
+        "submit": "Agregar tienda",
+        "creating": "Agregando {name}…",
+        "created": "Listo. {name} quedó agregada y apagada. Enciéndela cuando esté lista."
+      },
+      "fields": {
+        "name": {
+          "description": "Como la conoce tu equipo, de 2 a 120 letras.",
+          "example": "Tienda Centro"
+        },
+        "code": {
+          "description": "Una clave corta que no cambia: empieza con letra y lleva mayúsculas, números o guion bajo.",
+          "example": "TIENDA_2"
+        }
+      },
+      "errors": {
+        "LOCATION_NOT_FOUND": "Esa tienda ya no existe. Recarga la página.",
+        "LOCATION_CODE_TAKEN": "Otra tienda ya usa esa clave. Escribe una distinta.",
+        "LOCATION_HAS_ACTIVE_OPERATIONS": "No se puede apagar todavía: tiene la caja abierta, un traspaso en camino, o pedidos o devoluciones sin terminar.",
+        "WEB_LOCATION_INACTIVE": "Primero enciende la tienda; después podrá vender en línea.",
+        "WEB_FULFILLMENT_LOCATION_REQUIRED": "La tienda en línea vende desde aquí. Elige antes otra tienda para vender en línea.",
+        "INVALID_REQUEST": "Revisa la clave y el nombre.",
+        "PERMISSION_DENIED": "Tu cuenta no puede cambiar las tiendas.",
+        "rate_limited": "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        "offline": "Parece que no tienes conexión.",
+        "timeout": "El servidor tardó demasiado. Inténtalo de nuevo sin cambiar los datos.",
+        "unknown": "Algo falló. Inténtalo de nuevo."
+      }
+    }
   },
   "breadcrumbs": {
     "label": "Estás en",

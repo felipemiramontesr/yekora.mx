@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { locationIdsSchema } from './locationTypes';
 
 /** Path parameter of one account. */
 export const adminUserParams = z.object({ id: z.uuid() });
@@ -23,6 +24,12 @@ export const adminUserSchema = z.object({
   totpEnabled: z.boolean(),
   /** ISO 8601, UTC. */
   createdAt: z.iso.datetime(),
+  /**
+   * The stores the person was given, the inactive ones included; empty for none (FC 131). Replacing
+   * them starts from these, so no access is taken away without knowing. Optional for answers older
+   * than it (Q03).
+   */
+  locationIds: z.array(locationIdsSchema.element).optional(),
 });
 
 /** Answer of `GET /v1/admin/users`: owners first, then administrators, then the rest of the staff by e-mail. */

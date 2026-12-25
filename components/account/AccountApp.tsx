@@ -82,6 +82,7 @@ import type { FiscalTexts } from './invoiceShared';
 import type { StaffSession, UsersTexts } from './AccountUsersConsole';
 import type { PosTexts } from './AccountPosConsole';
 import type { ReturnsTexts } from './ReturnsConsole';
+import type { StorePickerTexts } from './StorePicker';
 import type { ShippingAdminTexts } from './ShippingAdminConsole';
 import type { CatalogTexts } from './catalog/catalogTexts';
 
@@ -107,6 +108,7 @@ const CONSOLE_CHUNKS = {
   retention: () => import('./AdminRetentionConsole'),
   'mail-templates': () => import('./AccountMailTemplatesConsole'),
   operations: () => import('./AccountOperationsConsole'),
+  locations: () => import('./AccountLocationsConsole'),
   shipping: () => import('./ShippingAdminConsole'),
 } satisfies ConsoleChunks;
 
@@ -202,10 +204,14 @@ const AccountPrivacy = dynamic<{
 });
 
 /** The point of sale, in its own chunk (FC 076): only the counter staff opens it. */
-const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
-  () => CONSOLE_CHUNKS.pos().then((module) => module.AccountPosConsole),
-  { ssr: false, loading: () => <ConsoleSkeleton /> }
-);
+const AccountPosConsole = dynamic<{
+  texts: PosTexts;
+  storeTexts: StorePickerTexts;
+  locale: Locale;
+}>(() => CONSOLE_CHUNKS.pos().then((module) => module.AccountPosConsole), {
+  ssr: false,
+  loading: () => <ConsoleSkeleton />,
+});
 
 /**
  * The board of returns, in its own chunk (FC 073): only an account with `returns:view` opens it,
@@ -213,6 +219,7 @@ const AccountPosConsole = dynamic<{ texts: PosTexts; locale: Locale }>(
  */
 const ReturnsConsole = dynamic<{
   texts: ReturnsTexts;
+  storeTexts: StorePickerTexts;
   pager: Messages['account']['cursorPager'];
   locale: Locale;
   canPrepare: boolean;
@@ -227,6 +234,7 @@ const ReturnsConsole = dynamic<{
  */
 const InventoryConsole = dynamic<{
   texts: Messages['account']['inventory'];
+  storeTexts: StorePickerTexts;
   pager: Messages['account']['cursorPager'];
   exampleLabel: string;
   loading: string;
@@ -332,6 +340,19 @@ const OperationsConsole = dynamic<{
     CONSOLE_CHUNKS.operations().then(
       (module) => module.AccountOperationsConsole
     ),
+  { ssr: false, loading: () => <ConsoleSkeleton /> }
+);
+
+/**
+ * The stores, in their own chunk (FC 131): only the owner and the administrators
+ * (`locations:manage`) open them, so nobody else downloads them with `/cuenta/`.
+ */
+const LocationsConsole = dynamic<{
+  texts: Messages['account']['locations'];
+  exampleLabel: string;
+}>(
+  () =>
+    CONSOLE_CHUNKS.locations().then((module) => module.AccountLocationsConsole),
   { ssr: false, loading: () => <ConsoleSkeleton /> }
 );
 
@@ -811,6 +832,7 @@ const CARD_CRUMBS: Partial<
   inventory: 'inventory',
   pricing: 'pricing',
   'mail-templates': 'mailTemplates',
+  locations: 'locations',
 };
 
 /** The consoles whose crumb is a short name of their own (`account.nav`). */
@@ -947,6 +969,7 @@ function Dashboard({
     tab === 'retention' ||
     tab === 'mail-templates' ||
     tab === 'operations' ||
+    tab === 'locations' ||
     tab === 'shipping';
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
@@ -1086,11 +1109,16 @@ function Dashboard({
         <AccountUsersConsole texts={texts.account.users} session={user} />
       )}
       {tab === 'pos' && (
-        <AccountPosConsole texts={texts.account.pos} locale={locale} />
+        <AccountPosConsole
+          texts={texts.account.pos}
+          storeTexts={texts.account.locations.picker}
+          locale={locale}
+        />
       )}
       {tab === 'returns' && (
         <ReturnsConsole
           texts={texts.account.returns}
+          storeTexts={texts.account.locations.picker}
           pager={texts.account.cursorPager}
           locale={locale}
           canPrepare={user.permissions.includes('returns:prepare')}
@@ -1100,6 +1128,7 @@ function Dashboard({
       {tab === 'inventory' && (
         <InventoryConsole
           texts={texts.account.inventory}
+          storeTexts={texts.account.locations.picker}
           pager={texts.account.cursorPager}
           exampleLabel={texts.account.catalog.exampleLabel}
           loading={texts.account.catalog.loading}
@@ -1158,6 +1187,12 @@ function Dashboard({
           exampleLabel={texts.account.catalog.exampleLabel}
           locale={locale}
           isOwner={isOwner(user)}
+        />
+      )}
+      {tab === 'locations' && (
+        <LocationsConsole
+          texts={texts.account.locations}
+          exampleLabel={texts.account.catalog.exampleLabel}
         />
       )}
       {tab === 'shipping' && (

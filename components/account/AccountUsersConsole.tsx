@@ -1,6 +1,6 @@
 'use client';
 
-import { Power, Save, Send, UserCog, UserPlus, X } from 'lucide-react';
+import { Power, Save, Send, Store, UserCog, UserPlus, X } from 'lucide-react';
 import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
 import type { AdminUser } from '@/lib/account/adminUserTypes';
 import { type RoleView, withinAuthority } from '@/lib/account/staffTypes';
@@ -27,6 +27,7 @@ import {
 } from './usersShared';
 import { ConsoleTabs } from './consoleParts';
 import { Button } from '../ui/Button';
+import { type ReachedStores, useReachedStores } from './StorePicker';
 
 export type { UsersTexts } from './usersShared';
 
@@ -55,6 +56,14 @@ function rolesOf(form: HTMLFormElement): string[] {
   return Array.from(
     form.querySelectorAll<HTMLInputElement>('input[name="roles"]:checked'),
     (box) => box.value
+  );
+}
+
+/** The stores ticked in a form. */
+function storesOf(form: HTMLFormElement): number[] {
+  return Array.from(
+    form.querySelectorAll<HTMLInputElement>('input[name="stores"]:checked'),
+    (box) => Number(box.value)
   );
 }
 
@@ -151,14 +160,20 @@ export function AccountUsersConsole({
   );
 }
 
-/** A change of one account from its row: switch it on or off, or replace its roles. */
-type StaffChange = { isActive?: boolean; roles?: string[] };
+/** A change of one account from its row: switch it on or off, or replace its roles or its stores. */
+type StaffChange = {
+  isActive?: boolean;
+  roles?: string[];
+  locationIds?: number[];
+};
 
 /**
  * The staff tab: it lists the staff the session may see (the owner protected: no control changes
  * it, T2.1), brings a person in by e-mail with its roles (the API mails a 24-hour invitation; no
  * password is ever typed or shown here, T2.4), resends the invitation of someone who has not
- * finished joining (FC 100 O1) and switches an account on or off or changes its roles. Every write
+ * finished joining (FC 100 O1) and switches an account on or off or changes its roles. With several
+ * stores it also says in which ones the person works (FC 131); with one there is nothing to choose
+ * and the API gives it. Every write
  * says what it is doing and, once the API answered, what happened and to whom (FC 100 T1.2).
  */
 function StaffPanel({
@@ -173,6 +188,7 @@ function StaffPanel({
   const [accounts, setAccounts] = useState<AdminUser[] | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState(false);
+  const { stores } = useReachedStores();
   // FC 103 T1.3: the form waits for the first read, so the list arriving never pushes it down.
   const [settled, setSettled] = useState(false);
   const close = useCallback(() => setNotice(null), []);
@@ -222,7 +238,7 @@ function StaffPanel({
     return true;
   }
 
-  /** Switches an account on or off, or replaces its roles, and names it in the confirmation. */
+  /** Switches an account on or off, or replaces its roles or stores, and names it when done. */
   function change(account: AdminUser, update: StaffChange) {
     const name = account.fullName;
     return run(
@@ -232,6 +248,7 @@ function StaffPanel({
         if (update.roles) {
           return fill(texts.rolesSaved, { name, roles: rolesOfAccount(after) });
         }
+        if (update.locationIds) return fill(texts.storesSaved, { name });
         return fill(after.isActive ? texts.activated : texts.deactivated, {
           name,
         });
@@ -259,8 +276,19 @@ function StaffPanel({
       setNotice({ tone: 'error', text: texts.noRoles });
       return;
     }
+    const locationIds = storesOf(form);
+    if (stores.length > 1 && locationIds.length === 0) {
+      setNotice({ tone: 'error', text: texts.noStores });
+      return;
+    }
     const invited = await run(
-      () => inviteStaffUser({ email, fullName, roles: chosen }),
+      () =>
+        inviteStaffUser({
+          email,
+          fullName,
+          roles: chosen,
+          ...(locationIds.length === 0 ? {} : { locationIds }),
+        }),
       fill(texts.invitingTo, { email }),
       (account) =>
         fill(texts.invited, {
@@ -290,8 +318,10 @@ function StaffPanel({
           accounts={accounts}
           rolesOf={rolesOfAccount}
           grantable={grantable}
+          stores={stores}
           busy={busy}
           onChange={change}
+          onMissing={(text) => setNotice({ tone: 'error', text })}
           onResend={resend}
         />
       )}
@@ -341,11 +371,15 @@ function StaffPanel({
               />
             )}
           </Field>
-          <RoleChoices
-            legend={texts.rolesField}
-            roles={grantable}
-            chosen={[]}
-          />
+          <Choices name="roles" legend={texts.rolesField} options={grantable} />
+          {stores.length > 1 && (
+            <Choices
+              name="stores"
+              legend={texts.storesField}
+              hint={texts.storesHint}
+              options={stores}
+            />
+          )}
           <Button
             icon={UserPlus}
             type="submit"
@@ -361,32 +395,118 @@ function StaffPanel({
   );
 }
 
-/** A group of checkboxes, one for each role that may be given; `chosen` are the ones already held. */
-function RoleChoices({
+/** A group of checkboxes, one for each role or store that may be given; `chosen` are those held. */
+function Choices<Id extends string | number>({
+  name,
   legend,
-  roles,
-  chosen,
+  hint,
+  options,
+  chosen = [],
 }: Readonly<{
+  name: 'roles' | 'stores';
   legend: string;
-  roles: readonly RoleView[];
-  chosen: readonly string[];
+  hint?: string;
+  options: readonly { id: Id; name: string }[];
+  chosen?: readonly Id[];
 }>) {
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="font-medium">{legend}</legend>
-      {roles.map((role) => (
-        <label key={role.id} className="flex min-h-11 items-center gap-3">
+      {hint && <p className="text-sm">{hint}</p>}
+      {options.map((option) => (
+        <label key={option.id} className="flex min-h-11 items-center gap-3">
           <input
             type="checkbox"
-            name="roles"
-            value={role.id}
-            defaultChecked={chosen.includes(role.id)}
+            name={name}
+            value={option.id}
+            defaultChecked={chosen.includes(option.id)}
             className="size-5 accent-petroleo"
           />
-          {role.name}
+          {option.name}
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/**
+ * The form under a row that replaces the roles or the stores of an account. It starts from the ones
+ * held; saving with none is refused here, as the API would. A store that is switched off cannot be
+ * given again, so the form says beforehand that saving takes it away (FC 131).
+ */
+function EditForm({
+  texts,
+  account,
+  kind,
+  grantable,
+  stores,
+  busy,
+  onChange,
+  onMissing,
+  onClose,
+}: Readonly<{
+  texts: UsersTexts;
+  account: AdminUser;
+  kind: 'roles' | 'stores';
+  grantable: readonly RoleView[];
+  stores: ReachedStores['stores'];
+  busy: boolean;
+  onChange: (account: AdminUser, change: StaffChange) => Promise<boolean>;
+  onMissing: (text: string) => void;
+  onClose: () => void;
+}>) {
+  const name = { name: account.fullName };
+  const works = account.locationIds ?? [];
+  const losesOne = works.some((id) => stores.every((store) => store.id !== id));
+
+  async function save(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const change =
+      kind === 'roles'
+        ? { roles: rolesOf(form) }
+        : { locationIds: storesOf(form) };
+    if (Object.values(change).some((given) => given.length === 0)) {
+      onMissing(kind === 'roles' ? texts.noRoles : texts.noStores);
+      return;
+    }
+    if (await onChange(account, change)) onClose();
+  }
+
+  return (
+    <form
+      onSubmit={(event) => void save(event)}
+      className="flex flex-col gap-2"
+    >
+      {kind === 'roles' ? (
+        <Choices
+          name="roles"
+          legend={fill(texts.rolesLegend, name)}
+          options={grantable}
+          chosen={account.roles}
+        />
+      ) : (
+        <Choices
+          name="stores"
+          legend={fill(texts.storesLegend, name)}
+          options={stores}
+          chosen={works}
+        />
+      )}
+      {kind === 'stores' && losesOne && (
+        <p className="rounded-xl border-2 border-amber-700 bg-amber-50 p-4">
+          {texts.storesOff}
+        </p>
+      )}
+      <span className="flex gap-3">
+        <Button icon={Save} type="submit" disabled={busy} variant="link">
+          {kind === 'roles' ? texts.saveRoles : texts.saveStores}
+        </Button>
+        <Button icon={X} type="button" onClick={onClose} variant="link">
+          {texts.cancel}
+        </Button>
+      </span>
+    </form>
   );
 }
 
@@ -396,30 +516,27 @@ function StaffTable({
   accounts,
   rolesOf: rolesNamed,
   grantable,
+  stores,
   busy,
   onChange,
+  onMissing,
   onResend,
 }: Readonly<{
   texts: UsersTexts;
   accounts: AdminUser[];
   rolesOf: (account: AdminUser) => string;
   grantable: readonly RoleView[];
+  stores: ReachedStores['stores'];
   busy: boolean;
   onChange: (account: AdminUser, change: StaffChange) => Promise<boolean>;
+  onMissing: (text: string) => void;
   onResend: (account: AdminUser) => void;
 }>) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    kind: 'roles' | 'stores';
+  } | null>(null);
   const search = useLocalSearch(texts.search);
-
-  async function saveRoles(
-    event: SubmitEvent<HTMLFormElement>,
-    account: AdminUser
-  ) {
-    event.preventDefault();
-    const chosen = rolesOf(event.currentTarget);
-    if (chosen.length === 0) return;
-    if (await onChange(account, { roles: chosen })) setEditing(null);
-  }
 
   return (
     <DataTable
@@ -439,7 +556,11 @@ function StaffTable({
         const owner = account.roles.includes('owner');
         // Each control names its account: several rows carry the same two actions.
         const toggle = account.isActive ? texts.deactivate : texts.activate;
-        const held = account.roles.filter((role) => role !== 'customer');
+        // An administrator reaches every store, and without knowing the ones held nothing is replaced.
+        const choosesStores =
+          stores.length > 1 &&
+          account.locationIds !== undefined &&
+          !account.roles.includes('admin');
         return {
           key: account.id,
           cells: [
@@ -484,43 +605,41 @@ function StaffTable({
                     type="button"
                     disabled={busy}
                     aria-label={`${texts.changeRoles}: ${account.fullName}`}
-                    onClick={() => setEditing(account.id)}
+                    onClick={() =>
+                      setEditing({ id: account.id, kind: 'roles' })
+                    }
                     variant="link"
                   >
                     {texts.changeRoles}
                   </Button>
+                  {choosesStores && (
+                    <Button
+                      icon={Store}
+                      type="button"
+                      disabled={busy}
+                      aria-label={`${texts.changeStores}: ${account.fullName}`}
+                      onClick={() =>
+                        setEditing({ id: account.id, kind: 'stores' })
+                      }
+                      variant="link"
+                    >
+                      {texts.changeStores}
+                    </Button>
+                  )}
                 </span>
-                {editing === account.id && (
-                  <form
-                    onSubmit={(event) => void saveRoles(event, account)}
-                    className="flex flex-col gap-2"
-                  >
-                    <RoleChoices
-                      legend={fill(texts.rolesLegend, {
-                        name: account.fullName,
-                      })}
-                      roles={grantable}
-                      chosen={held}
-                    />
-                    <span className="flex gap-3">
-                      <Button
-                        icon={Save}
-                        type="submit"
-                        disabled={busy}
-                        variant="link"
-                      >
-                        {texts.saveRoles}
-                      </Button>
-                      <Button
-                        icon={X}
-                        type="button"
-                        onClick={() => setEditing(null)}
-                        variant="link"
-                      >
-                        {texts.cancel}
-                      </Button>
-                    </span>
-                  </form>
+                {editing?.id === account.id && (
+                  <EditForm
+                    key={editing.kind}
+                    texts={texts}
+                    account={account}
+                    kind={editing.kind}
+                    grantable={grantable}
+                    stores={stores}
+                    busy={busy}
+                    onChange={onChange}
+                    onMissing={onMissing}
+                    onClose={() => setEditing(null)}
+                  />
                 )}
               </span>
             ),

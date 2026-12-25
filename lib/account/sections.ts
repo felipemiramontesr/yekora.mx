@@ -37,6 +37,7 @@ type AccountSection =
   | 'retention'
   | 'mail-templates'
   | 'operations'
+  | 'locations'
   | 'shipping';
 
 /** The permission that opens the panel's orders. */
@@ -71,6 +72,9 @@ const MAIL_TEMPLATES_PERMISSION = 'mail:templates';
  * same that the API demands of the payments mode switch and its history.
  */
 const OPERATIONS_PERMISSION = 'users:manage';
+
+/** The permission that opens the stores (FC 131): the owner and the administrators. */
+const LOCATIONS_PERMISSION = 'locations:manage';
 
 /** The permission that opens the moderation of the reviews (FC 094). */
 const REVIEWS_PERMISSION = 'reviews:moderate';
@@ -119,6 +123,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
     ACCESS.retention(user) ||
     ACCESS['mail-templates'](user) ||
     ACCESS.operations(user) ||
+    ACCESS.locations(user) ||
     ACCESS.pos(user),
   panel: (user) => user.permissions.includes(PANEL_PERMISSION),
   catalog: (user) => user.permissions.includes(CATALOG_PERMISSION),
@@ -136,6 +141,7 @@ const ACCESS: Readonly<Record<AccountSection, (user: Who) => boolean>> = {
   'mail-templates': (user) =>
     user.permissions.includes(MAIL_TEMPLATES_PERMISSION),
   operations: (user) => user.permissions.includes(OPERATIONS_PERMISSION),
+  locations: (user) => user.permissions.includes(LOCATIONS_PERMISSION),
 };
 
 /** An entry of the account menu. */
@@ -193,7 +199,8 @@ export interface AdminCard {
     | 'reviews'
     | 'retention'
     | 'mailTemplates'
-    | 'operations';
+    | 'operations'
+    | 'locations';
   /** The console it opens. */
   tab:
     | 'panel'
@@ -210,6 +217,7 @@ export interface AdminCard {
     | 'retention'
     | 'mail-templates'
     | 'operations'
+    | 'locations'
     | 'pos';
   /** No card opens a tab of its console: «Productos» opens the centre of the catalog (FC 078). */
   section: null;
@@ -225,6 +233,12 @@ const CARDS: readonly (AdminCard & { grantedBy: AccountSection })[] = [
     tab: 'inventory',
     section: null,
     grantedBy: 'inventory',
+  },
+  {
+    key: 'locations',
+    tab: 'locations',
+    section: null,
+    grantedBy: 'locations',
   },
   { key: 'pricing', tab: 'pricing', section: null, grantedBy: 'pricing' },
   { key: 'crm', tab: 'crm', section: null, grantedBy: 'crm' },
@@ -272,7 +286,7 @@ const CARDS: readonly (AdminCard & { grantedBy: AccountSection })[] = [
 /**
  * The cards of the administration hub an account is shown (FC 052 T2.4): each one if and only if
  * the account holds its own privilege: «Pedidos» with `orders:read`, «Productos» (the whole catalog, FC 078)
- * with `catalog:write`, «Envíos» with `shipping:manage`, «Devoluciones» with `returns:view`, «Facturación» with `invoices:read`, «Usuarios, roles y permisos» with `sellers:manage`, «Inventario y Kardex» with `inventory:read`, «Precios y promociones» with `pricing:read`, «Clientes (CRM)» with `crm:read`, «Campañas de correo» with `campaigns:read`, «Correos de la tienda» with `mail:templates` (FC 102), «Operación de la tienda» with `users:manage` (FC 099).
+ * with `catalog:write`, «Envíos» with `shipping:manage`, «Devoluciones» with `returns:view`, «Facturación» with `invoices:read`, «Usuarios, roles y permisos» with `sellers:manage`, «Inventario y Kardex» with `inventory:read`, «Tiendas» with `locations:manage` (FC 131), «Precios y promociones» with `pricing:read`, «Clientes (CRM)» with `crm:read`, «Campañas de correo» with `campaigns:read`, «Correos de la tienda» with `mail:templates` (FC 102), «Operación de la tienda» with `users:manage` (FC 099).
  *
  * @param user - Its roles and permissions.
  * @returns The cards, in order.

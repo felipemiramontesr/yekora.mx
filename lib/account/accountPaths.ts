@@ -37,6 +37,7 @@
  *   every kind of mail the store sends, in both languages, with its preview;
  * - `{area}operacion/` the operations console (FC 099, `users:manage`, the owner and the
  *   administrators): the payments mode, its switch and its history;
+ * - `{area}tiendas/` the stores (FC 131, `locations:manage`, the owner and the administrators);
  * - `{area}envios/` the shipping console (FC 061, `shipping:manage`): strategy, free shipping and the
  *   rate of each state. The sub-path is the same in both languages.
  *
@@ -72,6 +73,7 @@ export interface AccountView {
     | 'retention'
     | 'mail-templates'
     | 'operations'
+    | 'locations'
     | 'shipping';
   /** The open order, or null for the list. */
   orderNumber: string | null;
@@ -103,6 +105,7 @@ export const ACCOUNT_SEGMENTS = {
   retention: 'retencion',
   'mail-templates': 'correos',
   operations: 'operacion',
+  locations: 'tiendas',
   pos: 'pos',
   fiscal: 'datos-fiscales',
   invoicing: 'facturacion',

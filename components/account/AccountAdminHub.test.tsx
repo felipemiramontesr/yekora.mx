@@ -49,6 +49,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
         'orders:retention',
         'mail:templates',
         'users:manage',
+        'locations:manage',
       ],
     });
     expect(screen.getByRole('heading', { name: texts.title })).toBeTruthy();
@@ -57,7 +58,7 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       expect(screen.getByText(card.name)).toBeTruthy();
       expect(screen.getByText(card.description)).toBeTruthy();
     }
-    expect(screen.getAllByText(texts.open)).toHaveLength(15);
+    expect(screen.getAllByText(texts.open)).toHaveLength(16);
   });
 
   it.each([
@@ -108,6 +109,11 @@ describe('administration hub (FC 052 T1.1, T2.4)', () => {
       'users:manage',
       { ...none, permissions: ['users:manage'] },
       ['Operación de la tienda'],
+    ],
+    [
+      'locations:manage',
+      { ...none, permissions: ['locations:manage'] },
+      ['Tiendas'],
     ],
     ['pos:sell', { ...none, permissions: ['pos:sell'] }, ['Punto de venta']],
     ['pos:shift', { ...none, permissions: ['pos:shift'] }, ['Punto de venta']],
