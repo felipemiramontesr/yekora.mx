@@ -102821,6 +102821,11 @@ var locationSchema = external_exports.strictObject({
 var locationListSchema = external_exports.strictObject({
   items: external_exports.array(locationSchema)
 });
+var locationDirectorySchema = external_exports.strictObject({
+  items: external_exports.array(
+    external_exports.strictObject({ id: locationId, code: external_exports.string(), name: external_exports.string() })
+  )
+});
 var name = external_exports.string().trim().min(2).max(120);
 var locationCreateRequestSchema = external_exports.strictObject({
   code: external_exports.string().regex(/^[A-Z][A-Z0-9_]{1,31}$/),
@@ -104133,7 +104138,13 @@ var adminUserSchema = external_exports.object({
   /** Whether the authenticator is on; until then the account cannot use the panel. */
   totpEnabled: external_exports.boolean(),
   /** ISO 8601, UTC. */
-  createdAt: external_exports.iso.datetime()
+  createdAt: external_exports.iso.datetime(),
+  /**
+   * The stores the person was given, the inactive ones included; empty for none (FC 131). Replacing
+   * them starts from these, so no access is taken away without knowing. Optional for answers older
+   * than it (Q03).
+   */
+  locationIds: external_exports.array(locationIdsSchema.element).optional()
 });
 var adminUserListSchema = external_exports.object({
   items: external_exports.array(adminUserSchema)
@@ -106320,7 +106331,9 @@ var en_default2 = {
         ROLE_ALREADY_EXISTS: "A role with that identifier already exists.",
         ROLE_ID_RESERVED: "That identifier belongs to the system; choose another.",
         MATRIX_INVARIANT_VIOLATED: "The matrix breaks a rule of the permissions: check the changes.",
-        ROLE_INVARIANT_VIOLATED: "The administrator role cannot be changed that way."
+        ROLE_INVARIANT_VIOLATED: "The administrator role cannot be changed that way.",
+        LOCATION_REQUIRED: "First choose the stores where this person works.",
+        LOCATION_NOT_FOUND: "One of those stores does not exist or is switched off. Reload the page."
       },
       exampleLabel: "Example",
       fields: {
@@ -106504,7 +106517,16 @@ var en_default2 = {
         placeholder: "Name, email, role or status",
         clear: "Clear the search",
         noMatches: "No account holds those words."
-      }
+      },
+      stores: "Stores",
+      storesField: "Stores where they work",
+      storesHint: "The owner and the administrators reach every store.",
+      noStores: "Choose at least one store.",
+      changeStores: "Change stores",
+      storesLegend: "Stores of {name}",
+      saveStores: "Save stores",
+      storesSaved: "Done. The stores of {name} were saved.",
+      storesOff: "This person also has a store that is switched off. If you save, they will no longer have it; once you switch it on you can tick it again."
     },
     exampleLabel: "Example",
     fields: {
@@ -106854,6 +106876,10 @@ var en_default2 = {
         operations: {
           name: "Store operations",
           description: "Owner and administrators: the payments mode, its change, its history and the maintenance mode."
+        },
+        locations: {
+          name: "Stores",
+          description: "Owner and administrators: add stores, rename them, switch them on or off and choose which one the online store sells from."
         }
       }
     },
@@ -107027,7 +107053,10 @@ var en_default2 = {
         timeout: "The server took too long. Try again.",
         invalid: "The server's answer could not be read. Try again.",
         STORE_MAINTENANCE: "The store is under maintenance: a counter return cannot be recorded for now. Try again when it ends.",
-        unknown: "Something failed. Try again."
+        unknown: "Something failed. Try again.",
+        LOCATION_REQUIRED: "You work in several stores: choose one. If you do not see the list, reload the page.",
+        LOCATION_NOT_FOUND: "That store does not exist or is switched off.",
+        LOCATION_ACCESS_FORBIDDEN: "You do not work in that store."
       },
       preparing: "Preparing the refund of order {number}\u2026",
       confirming: "Confirming the refund of order {number}\u2026",
@@ -107038,7 +107067,14 @@ var en_default2 = {
         placeholder: "Order, SKU, reason, stage, buyer or e-mail",
         clear: "Clear the search",
         noMatches: "No returns hold those words."
-      }
+      },
+      receivedBy: "Received by",
+      soldBy: "Sold by",
+      receivingStore: "Store that receives the merchandise",
+      receivingRequired: "Choose the store that receives the merchandise.",
+      waitReceiver: "This step belongs to {store}, the store that received the merchandise.",
+      waitTerminal: "The refund on the terminal belongs to {store}, the store that charged the sale.",
+      otherStore: "another store"
     },
     returnRequest: {
       open: "Request a return",
@@ -107229,14 +107265,18 @@ var en_default2 = {
         timeout: "The server took too long. Check the sale before repeating it.",
         invalid: "The answer of the server could not be read.",
         STORE_MAINTENANCE: "The store is under maintenance: the counter cannot sell for now. The shift and the till keep working.",
-        unknown: "Something failed. Try again."
+        unknown: "Something failed. Try again.",
+        LOCATION_REQUIRED: "You work in several stores: choose one. If you do not see the list, reload the page.",
+        LOCATION_NOT_FOUND: "That store does not exist or is switched off.",
+        LOCATION_ACCESS_FORBIDDEN: "You do not work in that store."
       },
       dismiss: "Close notice",
       opening: "Opening the shift with {amount} in the drawer\u2026",
       opened: "Done. The shift is open with {amount} in the drawer.",
       moving: "Recording the movement of {amount}\u2026",
       closing: "Closing the shift\u2026",
-      chargingNotice: "Charging {total}\u2026"
+      chargingNotice: "Charging {total}\u2026",
+      chooseStore: "Choose the store to see its till."
     },
     security: {
       title: "Security",
@@ -107727,10 +107767,11 @@ var en_default2 = {
     },
     inventory: {
       title: "Inventory & Ledger",
-      intro: "Check physical, reserved, and available stock per product, and record stock-ins, shrinkage, or adjustments in the immutable ledger.",
+      intro: "Check physical, reserved, and available stock per product, record stock-ins, shrinkage, or adjustments in the immutable ledger, and move merchandise between your stores.",
       tabs: {
         summary: "Stock",
-        kardex: "Ledger"
+        kardex: "Ledger",
+        transfers: "Transfers"
       },
       filters: {
         lowStockOnly: "Low stock only (fewer than 5 available)",
@@ -107835,9 +107876,114 @@ var en_default2 = {
         INVALID_CURSOR: "The pagination cursor is invalid. Returned to the first page.",
         RATE_LIMITED: "Too many requests in one minute. Wait a moment and try again.",
         NETWORK: "Could not confirm the connection. Retry without changing the fields to avoid duplicates.",
-        GENERIC: "Could not complete the inventory operation. Please try again."
+        GENERIC: "Could not complete the inventory operation. Please try again.",
+        TRANSFER_NOT_FOUND: "That transfer no longer exists. Reload the page.",
+        TRANSFER_STATUS_CONFLICT: "The transfer has already moved to another stage. Reload the page.",
+        TRANSFER_LOCATION_INACTIVE: "One of the two stores is switched off.",
+        TRANSFER_PRODUCT_NOT_FOUND: "A product of the transfer no longer exists.",
+        TRANSFER_STOCK_INSUFFICIENT: "The store it leaves does not have enough available units. Units held for orders cannot be moved.",
+        TRANSFER_FOUR_EYES_REQUIRED: "Someone else has to receive what you sent.",
+        TRANSFER_QUANTITY_INVALID: "Check the units of each product: they cannot be more than were sent.",
+        TRANSFER_NOTE_REQUIRED: "Units are missing: say why, in 5 to 255 characters, with no e-mails or phone numbers.",
+        TRANSFER_VALIDATION_ERROR: "Check the stores, the products and the units.",
+        LOCATION_REQUIRED: "You work in several stores: choose one.",
+        LOCATION_NOT_FOUND: "That store does not exist or is switched off.",
+        LOCATION_ACCESS_FORBIDDEN: "You do not work in that store."
       },
-      dismiss: "Close notice"
+      dismiss: "Close notice",
+      store: "Store",
+      transfers: {
+        title: "Transfers between stores",
+        intro: "A transfer is requested, sent and received. The units leave one store when they are sent and enter the other when they are received. Whoever sends cannot be the one who receives.",
+        needTwo: "You need at least two stores switched on to move merchandise between them.",
+        filterLabel: "Show",
+        filterDescription: "Every stage or just one.",
+        filterExample: "On its way",
+        filterAll: "Every stage",
+        stages: {
+          REQUESTED: "Requested",
+          IN_TRANSIT: "On its way",
+          RECEIVED: "Received in full",
+          DISCREPANCY: "Received with units missing",
+          CANCELLED: "Cancelled"
+        },
+        empty: "There are no transfers with this filter.",
+        number: "Transfer #{id}",
+        route: "From {from} to {to}",
+        askedAt: "Requested on {date}",
+        sentAt: "Sent on {date}",
+        receivedAt: "Received on {date}",
+        cancelledAt: "Cancelled on {date}",
+        reasonLabel: "Reason",
+        noteLabel: "Note on the missing units",
+        itemsLabel: "Merchandise",
+        itemAsked: "{units} units",
+        itemReceived: "{received} of {units} arrived",
+        waitOrigin: "{store} still has to send the merchandise.",
+        waitDestination: "{store} still has to receive the merchandise.",
+        fourEyes: "You sent this transfer: someone else has to receive it.",
+        lossNote: "Do not record shrinkage for the missing units: they already left the inventory when they were sent. If they turn up later, record a stock-in at the store where they are and write \u201CTransfer #{id}\u201D in the reason.",
+        steps: {
+          dispatch: "Send merchandise",
+          cancel: "Cancel transfer",
+          receive: "Receive merchandise"
+        },
+        ask: {
+          dispatch: "Is the merchandise leaving {from} now? It will be taken off its stock and the transfer can no longer be cancelled.",
+          cancel: "Cancel transfer #{id}? No unit has moved."
+        },
+        confirm: "Yes, continue",
+        back: "Go back",
+        working: "Saving transfer #{id}\u2026",
+        done: {
+          dispatch: "Done. Transfer #{id} is on its way to {to}.",
+          cancel: "Done. Transfer #{id} was cancelled.",
+          receive: "Done. Transfer #{id} arrived in full at {to}.",
+          discrepancy: "Done. Transfer #{id} was received with units missing."
+        },
+        receive: {
+          title: "Receive transfer #{id}",
+          intro: "Count the units that arrived of each product. If none did, enter 0.",
+          units: "Units of {sku} that arrived",
+          unitsDescription: "{units} were sent. You cannot receive more.",
+          unitsExample: "{units}",
+          note: "Why units are missing",
+          noteDescription: "5 to 255 characters, with no e-mails or phone numbers.",
+          noteExample: "The box arrived open",
+          submit: "Confirm what arrived"
+        },
+        request: {
+          open: "Request a transfer",
+          title: "Request a transfer",
+          from: "Store it leaves",
+          fromDescription: "The store that has the merchandise.",
+          fromExample: "Warehouse",
+          to: "Store it goes to",
+          toDescription: "The store that receives it. You must work in one of the two.",
+          toExample: "Downtown Store",
+          choose: "Choose a store",
+          reason: "Reason for the transfer",
+          reasonDescription: "5 to 255 characters, with no e-mails or phone numbers.",
+          reasonExample: "Stock the store for the weekend",
+          add: "Add",
+          available: "available: {n}",
+          lines: "Merchandise of the transfer",
+          noLines: "Search for a product and add it.",
+          units: "Units of {sku}",
+          unitsDescription: "A whole number, from 1 up.",
+          unitsExample: "5",
+          remove: "Remove",
+          submit: "Request transfer",
+          working: "Requesting the transfer\u2026",
+          done: "Done. Transfer #{id} was requested. {from} still has to send the merchandise.",
+          search: {
+            label: "Search for a product",
+            placeholder: "SKU or name",
+            clear: "Clear the search",
+            noMatches: "No products match those words."
+          }
+        }
+      }
     },
     pricing: {
       title: "Pricing & promotions",
@@ -108745,7 +108891,81 @@ var en_default2 = {
         unknown: "Something went wrong. Try again."
       }
     },
-    dismiss: "Close notice"
+    dismiss: "Close notice",
+    locations: {
+      title: "Stores",
+      intro: "All your stores are here. A new store starts switched off: switch it on when it is ready to sell. The online store always sells what a single one of them holds.",
+      loading: "Loading the stores\u2026",
+      dismiss: "Close notice",
+      picker: {
+        label: "Store",
+        description: "Choose the store you are working with.",
+        example: "Downtown Store",
+        all: "All my stores",
+        choose: "Choose a store",
+        only: "Store: {name}"
+      },
+      caption: "Your stores",
+      name: "Name",
+      code: "Code",
+      state: "Status",
+      online: "Online store",
+      actions: "Actions",
+      active: "On",
+      inactive: "Off",
+      sellsOnline: "Sells online",
+      notOnline: "Counter only",
+      steps: {
+        rename: "Rename",
+        on: "Switch on",
+        off: "Switch off",
+        web: "Sell online from here"
+      },
+      ask: {
+        on: "Switch on {name}? From then on it can be chosen at the till, in the inventory, the transfers and the staff.",
+        off: "Switch off {name}? It will no longer sell, move merchandise or take returns. Its stock and history are kept.",
+        web: "Sell online from {name}? The online store will show and sell only what {name} holds: anything it lacks will read as sold out."
+      },
+      confirm: "Yes, continue",
+      save: "Save name",
+      cancel: "Cancel",
+      saving: "Saving the changes to {name}\u2026",
+      done: {
+        rename: "Done. The store is now called {name}.",
+        on: "Done. {name} is on.",
+        off: "Done. {name} is off.",
+        web: "Done. The online store now sells from {name}."
+      },
+      create: {
+        title: "Add a store",
+        submit: "Add store",
+        creating: "Adding {name}\u2026",
+        created: "Done. {name} was added, switched off. Switch it on when it is ready."
+      },
+      fields: {
+        name: {
+          description: "What your team calls it, 2 to 120 letters.",
+          example: "Downtown Store"
+        },
+        code: {
+          description: "A short code that never changes: it starts with a letter and takes capitals, digits or underscores.",
+          example: "STORE_2"
+        }
+      },
+      errors: {
+        LOCATION_NOT_FOUND: "That store no longer exists. Reload the page.",
+        LOCATION_CODE_TAKEN: "Another store already uses that code. Enter a different one.",
+        LOCATION_HAS_ACTIVE_OPERATIONS: "It cannot be switched off yet: it has an open till, a transfer on its way, or orders or returns to finish.",
+        WEB_LOCATION_INACTIVE: "Switch the store on first; then it can sell online.",
+        WEB_FULFILLMENT_LOCATION_REQUIRED: "The online store sells from here. Choose another store to sell online first.",
+        INVALID_REQUEST: "Check the code and the name.",
+        PERMISSION_DENIED: "Your account cannot change the stores.",
+        rate_limited: "Too many attempts in a row. Wait a few minutes.",
+        offline: "You seem to be offline.",
+        timeout: "The server took too long. Try again without changing the data.",
+        unknown: "Something went wrong. Try again."
+      }
+    }
   },
   breadcrumbs: {
     label: "You are here",
@@ -110544,7 +110764,9 @@ var es_MX_default = {
         ROLE_ALREADY_EXISTS: "Ya existe un rol con ese identificador.",
         ROLE_ID_RESERVED: "Ese identificador pertenece al sistema; elige otro.",
         MATRIX_INVARIANT_VIOLATED: "La matriz rompe una regla de los permisos: revisa los cambios.",
-        ROLE_INVARIANT_VIOLATED: "El rol de administrador no se puede cambiar de esa manera."
+        ROLE_INVARIANT_VIOLATED: "El rol de administrador no se puede cambiar de esa manera.",
+        LOCATION_REQUIRED: "Elige primero las tiendas donde trabaja esta persona.",
+        LOCATION_NOT_FOUND: "Una de esas tiendas no existe o est\xE1 apagada. Recarga la p\xE1gina."
       },
       exampleLabel: "Ejemplo",
       fields: {
@@ -110728,7 +110950,16 @@ var es_MX_default = {
         placeholder: "Nombre, correo, rol o estado",
         clear: "Borrar la b\xFAsqueda",
         noMatches: "No hay cuentas con esas palabras."
-      }
+      },
+      stores: "Tiendas",
+      storesField: "Tiendas donde trabaja",
+      storesHint: "El due\xF1o y los administradores llegan a todas las tiendas.",
+      noStores: "Elige al menos una tienda.",
+      changeStores: "Cambiar tiendas",
+      storesLegend: "Tiendas de {name}",
+      saveStores: "Guardar tiendas",
+      storesSaved: "Listo. Quedaron guardadas las tiendas de {name}.",
+      storesOff: "Esta persona tambi\xE9n tiene una tienda que est\xE1 apagada. Si guardas, dejar\xE1 de tenerla; cuando la enciendas podr\xE1s marcarla otra vez."
     },
     exampleLabel: "Ejemplo",
     fields: {
@@ -111078,6 +111309,10 @@ var es_MX_default = {
         operations: {
           name: "Operaci\xF3n de la tienda",
           description: "Due\xF1o y administradores: el modo de pagos, su cambio, su historial y el modo mantenimiento."
+        },
+        locations: {
+          name: "Tiendas",
+          description: "Due\xF1o y administradores: agrega tiendas, c\xE1mbiales el nombre, enci\xE9ndelas o ap\xE1galas y elige de cu\xE1l vende la tienda en l\xEDnea."
         }
       }
     },
@@ -111251,7 +111486,10 @@ var es_MX_default = {
         timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo.",
         invalid: "La respuesta del servidor no se pudo leer. Int\xE9ntalo de nuevo.",
         STORE_MAINTENANCE: "La tienda est\xE1 en mantenimiento: por ahora no se puede registrar una devoluci\xF3n de mostrador. Int\xE9ntalo cuando termine.",
-        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo.",
+        LOCATION_REQUIRED: "Trabajas en varias tiendas: elige en cu\xE1l. Si no ves la lista, recarga la p\xE1gina.",
+        LOCATION_NOT_FOUND: "Esa tienda no existe o est\xE1 apagada.",
+        LOCATION_ACCESS_FORBIDDEN: "No trabajas en esa tienda."
       },
       preparing: "Preparando el reembolso del pedido {number}\u2026",
       confirming: "Confirmando el reembolso del pedido {number}\u2026",
@@ -111262,7 +111500,14 @@ var es_MX_default = {
         placeholder: "Pedido, SKU, motivo, etapa, comprador o correo",
         clear: "Borrar la b\xFAsqueda",
         noMatches: "No hay devoluciones con esas palabras."
-      }
+      },
+      receivedBy: "Recibe",
+      soldBy: "Vendi\xF3",
+      receivingStore: "Tienda que recibe la mercanc\xEDa",
+      receivingRequired: "Elige la tienda que recibe la mercanc\xEDa.",
+      waitReceiver: "Este paso le toca a {store}, la tienda que recibi\xF3 la mercanc\xEDa.",
+      waitTerminal: "El reembolso en la terminal le toca a {store}, la tienda que hizo el cobro.",
+      otherStore: "otra tienda"
     },
     returnRequest: {
       open: "Solicitar devoluci\xF3n",
@@ -111453,14 +111698,18 @@ var es_MX_default = {
         timeout: "El servidor tard\xF3 demasiado. Revisa la venta antes de repetirla.",
         invalid: "La respuesta del servidor no se pudo leer.",
         STORE_MAINTENANCE: "La tienda est\xE1 en mantenimiento: por ahora no se puede vender en mostrador. El turno y la caja siguen funcionando.",
-        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo.",
+        LOCATION_REQUIRED: "Trabajas en varias tiendas: elige en cu\xE1l. Si no ves la lista, recarga la p\xE1gina.",
+        LOCATION_NOT_FOUND: "Esa tienda no existe o est\xE1 apagada.",
+        LOCATION_ACCESS_FORBIDDEN: "No trabajas en esa tienda."
       },
       dismiss: "Cerrar aviso",
       opening: "Abriendo el turno con {amount} en caja\u2026",
       opened: "Listo. El turno qued\xF3 abierto con {amount} en caja.",
       moving: "Registrando el movimiento de {amount}\u2026",
       closing: "Cerrando el turno\u2026",
-      chargingNotice: "Cobrando {total}\u2026"
+      chargingNotice: "Cobrando {total}\u2026",
+      chooseStore: "Elige la tienda para ver su caja."
     },
     security: {
       title: "Seguridad",
@@ -111951,10 +112200,11 @@ var es_MX_default = {
     },
     inventory: {
       title: "Inventario y Kardex",
-      intro: "Consulta las existencias f\xEDsicas, reservadas y disponibles de cada producto, y registra entradas, mermas o ajustes con historial inmutable.",
+      intro: "Consulta las existencias f\xEDsicas, reservadas y disponibles de cada producto, registra entradas, mermas o ajustes con historial inmutable y mueve mercanc\xEDa entre tus tiendas.",
       tabs: {
         summary: "Existencias",
-        kardex: "Kardex"
+        kardex: "Kardex",
+        transfers: "Traspasos"
       },
       filters: {
         lowStockOnly: "Solo stock bajo (menos de 5 disponibles)",
@@ -112059,9 +112309,114 @@ var es_MX_default = {
         INVALID_CURSOR: "El cursor de paginaci\xF3n no es v\xE1lido. Volvimos al inicio de la lista.",
         RATE_LIMITED: "Demasiadas solicitudes en un minuto. Espera un momento e int\xE9ntalo de nuevo.",
         NETWORK: "No se pudo confirmar la conexi\xF3n. Reintenta sin cambiar los datos para evitar duplicados.",
-        GENERIC: "No fue posible completar la operaci\xF3n de inventario. Int\xE9ntalo de nuevo."
+        GENERIC: "No fue posible completar la operaci\xF3n de inventario. Int\xE9ntalo de nuevo.",
+        TRANSFER_NOT_FOUND: "Ese traspaso ya no existe. Recarga la p\xE1gina.",
+        TRANSFER_STATUS_CONFLICT: "El traspaso ya cambi\xF3 de etapa. Recarga la p\xE1gina.",
+        TRANSFER_LOCATION_INACTIVE: "Una de las dos tiendas est\xE1 apagada.",
+        TRANSFER_PRODUCT_NOT_FOUND: "Un producto del traspaso ya no existe.",
+        TRANSFER_STOCK_INSUFFICIENT: "La tienda de salida no tiene suficientes piezas disponibles. Las apartadas por pedidos no se pueden mover.",
+        TRANSFER_FOUR_EYES_REQUIRED: "Otra persona debe recibir lo que t\xFA enviaste.",
+        TRANSFER_QUANTITY_INVALID: "Revisa las piezas de cada producto: no pueden ser m\xE1s de las enviadas.",
+        TRANSFER_NOTE_REQUIRED: "Faltan piezas: escribe por qu\xE9, de 5 a 255 caracteres, sin correos ni tel\xE9fonos.",
+        TRANSFER_VALIDATION_ERROR: "Revisa las tiendas, los productos y las piezas.",
+        LOCATION_REQUIRED: "Trabajas en varias tiendas: elige en cu\xE1l.",
+        LOCATION_NOT_FOUND: "Esa tienda no existe o est\xE1 apagada.",
+        LOCATION_ACCESS_FORBIDDEN: "No trabajas en esa tienda."
       },
-      dismiss: "Cerrar aviso"
+      dismiss: "Cerrar aviso",
+      store: "Tienda",
+      transfers: {
+        title: "Traspasos entre tiendas",
+        intro: "Un traspaso se pide, se env\xEDa y se recibe. Las piezas salen de una tienda al enviarlas y entran a la otra al recibirlas. Quien env\xEDa no puede ser quien recibe.",
+        needTwo: "Necesitas al menos dos tiendas encendidas para mover mercanc\xEDa entre ellas.",
+        filterLabel: "Mostrar",
+        filterDescription: "Todas las etapas o una sola.",
+        filterExample: "En camino",
+        filterAll: "Todas las etapas",
+        stages: {
+          REQUESTED: "Pedido",
+          IN_TRANSIT: "En camino",
+          RECEIVED: "Recibido completo",
+          DISCREPANCY: "Recibido con faltante",
+          CANCELLED: "Cancelado"
+        },
+        empty: "No hay traspasos con este filtro.",
+        number: "Traspaso #{id}",
+        route: "De {from} a {to}",
+        askedAt: "Pedido el {date}",
+        sentAt: "Enviado el {date}",
+        receivedAt: "Recibido el {date}",
+        cancelledAt: "Cancelado el {date}",
+        reasonLabel: "Motivo",
+        noteLabel: "Nota del faltante",
+        itemsLabel: "Mercanc\xEDa",
+        itemAsked: "{units} piezas",
+        itemReceived: "llegaron {received} de {units}",
+        waitOrigin: "Falta que {store} env\xEDe la mercanc\xEDa.",
+        waitDestination: "Falta que {store} reciba la mercanc\xEDa.",
+        fourEyes: "T\xFA enviaste este traspaso: otra persona debe recibirlo.",
+        lossNote: "No registres una merma por las piezas que faltaron: ya salieron del inventario al enviarlas. Si aparecen despu\xE9s, registra una entrada en la tienda donde est\xE9n y escribe \xABTraspaso #{id}\xBB en el motivo.",
+        steps: {
+          dispatch: "Enviar mercanc\xEDa",
+          cancel: "Cancelar traspaso",
+          receive: "Recibir mercanc\xEDa"
+        },
+        ask: {
+          dispatch: "\xBFLa mercanc\xEDa ya sale de {from}? Se descontar\xE1 de su inventario y el traspaso ya no se podr\xE1 cancelar.",
+          cancel: "\xBFCancelar el traspaso #{id}? No se ha movido ninguna pieza."
+        },
+        confirm: "S\xED, continuar",
+        back: "Volver",
+        working: "Guardando el traspaso #{id}\u2026",
+        done: {
+          dispatch: "Listo. El traspaso #{id} va en camino a {to}.",
+          cancel: "Listo. El traspaso #{id} qued\xF3 cancelado.",
+          receive: "Listo. El traspaso #{id} lleg\xF3 completo a {to}.",
+          discrepancy: "Listo. El traspaso #{id} qued\xF3 recibido con faltante."
+        },
+        receive: {
+          title: "Recibir el traspaso #{id}",
+          intro: "Cuenta las piezas que llegaron de cada producto. Si no lleg\xF3 ninguna, escribe 0.",
+          units: "Piezas que llegaron de {sku}",
+          unitsDescription: "Se enviaron {units}. No puedes recibir m\xE1s.",
+          unitsExample: "{units}",
+          note: "Por qu\xE9 faltan piezas",
+          noteDescription: "De 5 a 255 caracteres, sin correos ni tel\xE9fonos.",
+          noteExample: "La caja lleg\xF3 abierta",
+          submit: "Confirmar lo recibido"
+        },
+        request: {
+          open: "Pedir traspaso",
+          title: "Pedir un traspaso",
+          from: "De qu\xE9 tienda sale",
+          fromDescription: "La tienda que tiene la mercanc\xEDa.",
+          fromExample: "Bodega",
+          to: "A qu\xE9 tienda llega",
+          toDescription: "La tienda que la recibe. Debes trabajar en una de las dos.",
+          toExample: "Tienda Centro",
+          choose: "Elige una tienda",
+          reason: "Motivo del traspaso",
+          reasonDescription: "De 5 a 255 caracteres, sin correos ni tel\xE9fonos.",
+          reasonExample: "Surtir la tienda para el fin de semana",
+          add: "Agregar",
+          available: "disponibles: {n}",
+          lines: "Mercanc\xEDa del traspaso",
+          noLines: "Busca un producto y agr\xE9galo.",
+          units: "Piezas de {sku}",
+          unitsDescription: "Un n\xFAmero entero, de 1 en adelante.",
+          unitsExample: "5",
+          remove: "Quitar",
+          submit: "Pedir traspaso",
+          working: "Pidiendo el traspaso\u2026",
+          done: "Listo. Qued\xF3 pedido el traspaso #{id}. Falta que {from} env\xEDe la mercanc\xEDa.",
+          search: {
+            label: "Buscar producto",
+            placeholder: "SKU o nombre",
+            clear: "Borrar la b\xFAsqueda",
+            noMatches: "No hay productos con esas palabras."
+          }
+        }
+      }
     },
     pricing: {
       title: "Precios y promociones",
@@ -112969,7 +113324,81 @@ var es_MX_default = {
         unknown: "Algo sali\xF3 mal. Int\xE9ntalo otra vez."
       }
     },
-    dismiss: "Cerrar aviso"
+    dismiss: "Cerrar aviso",
+    locations: {
+      title: "Tiendas",
+      intro: "Aqu\xED ves todas tus tiendas. Una tienda nueva empieza apagada: enci\xE9ndela cuando est\xE9 lista para vender. La tienda en l\xEDnea siempre vende lo que hay en una sola de ellas.",
+      loading: "Cargando las tiendas\u2026",
+      dismiss: "Cerrar aviso",
+      picker: {
+        label: "Tienda",
+        description: "Elige con qu\xE9 tienda vas a trabajar.",
+        example: "Tienda Centro",
+        all: "Todas mis tiendas",
+        choose: "Elige una tienda",
+        only: "Tienda: {name}"
+      },
+      caption: "Tus tiendas",
+      name: "Nombre",
+      code: "Clave",
+      state: "Estado",
+      online: "Tienda en l\xEDnea",
+      actions: "Acciones",
+      active: "Encendida",
+      inactive: "Apagada",
+      sellsOnline: "Vende en l\xEDnea",
+      notOnline: "Solo mostrador",
+      steps: {
+        rename: "Cambiar nombre",
+        on: "Encender",
+        off: "Apagar",
+        web: "Vender en l\xEDnea desde aqu\xED"
+      },
+      ask: {
+        on: "\xBFEncender {name}? Desde ese momento se puede elegir en la caja, el inventario, los traspasos y el personal.",
+        off: "\xBFApagar {name}? Ya no se podr\xE1 vender, mover mercanc\xEDa ni recibir devoluciones en ella. Sus existencias y su historial se conservan.",
+        web: "\xBFVender en l\xEDnea desde {name}? La tienda en l\xEDnea mostrar\xE1 y vender\xE1 solo lo que hay en {name}: lo que no est\xE9 ah\xED saldr\xE1 agotado."
+      },
+      confirm: "S\xED, continuar",
+      save: "Guardar nombre",
+      cancel: "Cancelar",
+      saving: "Guardando los cambios de {name}\u2026",
+      done: {
+        rename: "Listo. La tienda ahora se llama {name}.",
+        on: "Listo. {name} qued\xF3 encendida.",
+        off: "Listo. {name} qued\xF3 apagada.",
+        web: "Listo. La tienda en l\xEDnea ahora vende desde {name}."
+      },
+      create: {
+        title: "Agregar una tienda",
+        submit: "Agregar tienda",
+        creating: "Agregando {name}\u2026",
+        created: "Listo. {name} qued\xF3 agregada y apagada. Enci\xE9ndela cuando est\xE9 lista."
+      },
+      fields: {
+        name: {
+          description: "Como la conoce tu equipo, de 2 a 120 letras.",
+          example: "Tienda Centro"
+        },
+        code: {
+          description: "Una clave corta que no cambia: empieza con letra y lleva may\xFAsculas, n\xFAmeros o guion bajo.",
+          example: "TIENDA_2"
+        }
+      },
+      errors: {
+        LOCATION_NOT_FOUND: "Esa tienda ya no existe. Recarga la p\xE1gina.",
+        LOCATION_CODE_TAKEN: "Otra tienda ya usa esa clave. Escribe una distinta.",
+        LOCATION_HAS_ACTIVE_OPERATIONS: "No se puede apagar todav\xEDa: tiene la caja abierta, un traspaso en camino, o pedidos o devoluciones sin terminar.",
+        WEB_LOCATION_INACTIVE: "Primero enciende la tienda; despu\xE9s podr\xE1 vender en l\xEDnea.",
+        WEB_FULFILLMENT_LOCATION_REQUIRED: "La tienda en l\xEDnea vende desde aqu\xED. Elige antes otra tienda para vender en l\xEDnea.",
+        INVALID_REQUEST: "Revisa la clave y el nombre.",
+        PERMISSION_DENIED: "Tu cuenta no puede cambiar las tiendas.",
+        rate_limited: "Hubo demasiados intentos seguidos. Espera unos minutos.",
+        offline: "Parece que no tienes conexi\xF3n.",
+        timeout: "El servidor tard\xF3 demasiado. Int\xE9ntalo de nuevo sin cambiar los datos.",
+        unknown: "Algo fall\xF3. Int\xE9ntalo de nuevo."
+      }
+    }
   },
   breadcrumbs: {
     label: "Est\xE1s en",
@@ -115424,6 +115853,16 @@ async function listLocations(db, actor) {
     (row5) => isSovereign(actor.roles) || accessTo(row5, actor.roles) === "LOCATION_ACCESS_ALLOWED"
   ).map(viewOf2);
 }
+async function listActiveLocationDirectory(db) {
+  const rows = await db.query(
+    "SELECT id, code, name FROM store_locations WHERE is_active = 1 ORDER BY id"
+  );
+  return rows.map((row5) => ({
+    id: Number(row5.id),
+    code: row5.code,
+    name: row5.name
+  }));
+}
 async function chooseLocation(db, actor, asked) {
   const rows = await storesOf(db, actor.userId);
   const reached = rows.filter(
@@ -115510,9 +115949,6 @@ async function createLocation(tx, input2, actor) {
   return created;
 }
 function refuseChange(store, change) {
-  if (change.isActive === true && !store.isActive) {
-    return "LOCATION_ACTIVATION_DEFERRED_4B";
-  }
   const leavesWeb = change.isActive === false || change.isWebFulfillment === false;
   if (store.isWebFulfillment && leavesWeb) {
     return "WEB_FULFILLMENT_LOCATION_REQUIRED";
@@ -118583,6 +119019,14 @@ var ROUTE_CONTRACTS = [
     responses: { 200: locationListSchema, ...SIGNED_IN_REFUSALS }
   },
   {
+    method: "GET",
+    path: "/v1/admin/locations/directory",
+    summary: "The active stores by id, code and name, for anyone of the staff",
+    permission: "inventory:read",
+    request: {},
+    responses: { 200: locationDirectorySchema, ...SIGNED_IN_REFUSALS }
+  },
+  {
     method: "POST",
     path: "/v1/admin/locations",
     summary: "Creates a store, inactive (audited)",
@@ -118598,7 +119042,7 @@ var ROUTE_CONTRACTS = [
   {
     method: "PATCH",
     path: "/v1/admin/locations/:id",
-    summary: "Renames a store, switches it off or makes it the one the online store sells from (audited)",
+    summary: "Renames a store, switches it on or off or makes it the one the online store sells from (audited)",
     permission: "locations:manage",
     request: {
       params: idParams,
@@ -128641,19 +129085,20 @@ var toStaffUser = (row5) => ({
   roles: row5.roles.split(","),
   isActive: Number(row5.is_active) === 1,
   totpEnabled: Number(row5.totp_enabled) === 1,
-  createdAt: row5.created_at.toISOString()
+  createdAt: row5.created_at.toISOString(),
+  locationIds: row5.location_ids?.split(",").map(Number) ?? []
 });
 async function listStaff(db, asOwner) {
   const rows = asOwner ? await db.query(
-    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 ORDER BY SUM(ur.role_id = 'owner') DESC, SUM(ur.role_id = 'admin') DESC, u.email"
+    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 ORDER BY SUM(ur.role_id = 'owner') DESC, SUM(ur.role_id = 'admin') DESC, u.email"
   ) : await db.query(
-    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 AND SUM(ur.role_id <> 'customer' AND r.assignable_by_admin = 0) = 0 ORDER BY u.email"
+    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id LEFT JOIN two_factor_auth t ON t.user_id = u.id GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at HAVING SUM(ur.role_id <> 'customer') > 0 AND SUM(ur.role_id <> 'customer' AND r.assignable_by_admin = 0) = 0 ORDER BY u.email"
   );
   return rows.map(toStaffUser);
 }
 async function accountOf(tx, id2) {
   const [row5] = await tx.query(
-    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at",
+    "SELECT u.id, u.email, u.full_name, u.is_active, u.created_at, GROUP_CONCAT(ur.role_id ORDER BY ur.role_id) AS roles, COALESCE(MAX(t.is_totp_enabled), 0) AS totp_enabled, (SELECT GROUP_CONCAT(ul.location_id ORDER BY ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS location_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN two_factor_auth t ON t.user_id = u.id WHERE u.id = ? GROUP BY u.id, u.email, u.full_name, u.is_active, u.created_at",
     [id2]
   );
   return toStaffUser(row5);
@@ -129025,10 +129470,6 @@ function registerStaffUserRoutes(app, deps) {
 var REFUSALS7 = {
   LOCATION_NOT_FOUND: [404, "Not found"],
   LOCATION_CODE_TAKEN: [409, "Another store has that code"],
-  LOCATION_ACTIVATION_DEFERRED_4B: [
-    409,
-    "A store cannot be switched on until the panel can choose one"
-  ],
   LOCATION_HAS_ACTIVE_OPERATIONS: [
     409,
     "The store has an open till, a transfer on its way, or orders or returns to finish"
@@ -129051,6 +129492,12 @@ function registerAdminLocationRoutes(app, deps) {
     "/v1/admin/locations",
     async (request2) => locationListSchema.parse({
       items: await listLocations(deps.db, request2.user)
+    })
+  );
+  app.get(
+    "/v1/admin/locations/directory",
+    async () => locationDirectorySchema.parse({
+      items: await listActiveLocationDirectory(deps.db)
     })
   );
   app.post("/v1/admin/locations", async (request2, reply) => {
@@ -152162,7 +152609,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "0411b139db47ed9be3e3ee81a7a9e5a7e6f11a22" : void 0;
+var sha = true ? "9463cbad61952c980d498ca74673fc17091f38bd" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
