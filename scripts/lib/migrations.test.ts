@@ -856,3 +856,55 @@ describe('041, the state of the automatic publication (FC 130 F0, T2.1)', () => 
     );
   });
 });
+
+describe('042, the transfers between any two stores (FC 131 F0)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('042_V')
+  );
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+  const sql = withoutComments(String(file));
+  const down = withoutComments('042_down.sql');
+
+  it('closes every stage of a transfer in the table itself: 8 checks, and 2 for its products', () => {
+    expect(file).toBe(
+      '042_V0.176.0_FC131-F0_20261224_stock_transfers_and_cross_store_returns.sql'
+    );
+    expect(sql.match(/CONSTRAINT ck_stock_transfers_/g)).toHaveLength(8);
+    expect(sql.match(/CONSTRAINT ck_stock_transfer_items_/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/ENUM/i);
+  });
+
+  it('names no store by its number and changes no row that exists', () => {
+    expect(sql).not.toMatch(/location_id\s*=\s*\d/);
+    expect(sql).not.toMatch(/\b(?:INSERT|UPDATE [a-z]|DELETE FROM)\b/);
+  });
+
+  it('gives the ledger its two kinds with their sign, and keeps every one it had', () => {
+    for (const kind of [
+      'INITIAL_STOCK',
+      'STOCK_IN',
+      'SHRINKAGE',
+      'MANUAL_ADJUSTMENT',
+      'ONLINE_SALE',
+      'POS_SALE',
+      'ORDER_REFUND_RESTOCK',
+      'RETURN_RESTOCK',
+    ]) {
+      // Once in the list of kinds and once in the rule of its sign, on both ways.
+      for (const text of [sql, down]) {
+        expect(text.split(`'${kind}'`)).toHaveLength(3);
+      }
+    }
+    expect(sql).toContain("'POS_SALE', 'TRANSFER_OUT') AND quantity_delta < 0");
+    expect(sql).toMatch(/'TRANSFER_IN'\)\s+AND quantity_delta > 0/);
+  });
+
+  it('refuses to go down with any transfer, before anything changes (P3)', () => {
+    expect(down.indexOf('SIGNAL')).toBeGreaterThan(-1);
+    expect(down.indexOf('SIGNAL')).toBeLessThan(down.indexOf('ALTER TABLE'));
+    expect(down).toMatch(
+      /DROP TABLE IF EXISTS stock_transfer_items;\s+DROP TABLE IF EXISTS stock_transfers;\s*$/
+    );
+  });
+});
