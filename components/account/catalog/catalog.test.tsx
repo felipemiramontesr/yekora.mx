@@ -493,6 +493,9 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
       />
     );
     expect(await screen.findByText(p.pendingOne)).toBeTruthy();
+    // FC 130 T2.10: it goes out by itself, and the button is still there for who will not wait.
+    expect(inBar().getByText(p.pendingAuto)).toBeTruthy();
+    expect(inBar().getByRole('button', { name: p.now })).toBeTruthy();
   });
 
   it('counts what waits over every tab and publishes it from the bar', async () => {
@@ -505,6 +508,7 @@ describe('publish (FC 029 T2.5, FC 116)', () => {
       await screen.findByText(fill(p.pendingMany, { n: '3' }))
     ).toBeTruthy();
     expect(inBar().getByText(p.stale)).toBeTruthy();
+    expect(inBar().queryByText(p.pendingAuto)).toBeNull();
     expect(inBar().getByText(p.livePrices)).toBeTruthy();
     api.getPublishStatus.mockResolvedValue(
       status({

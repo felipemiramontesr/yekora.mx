@@ -86,6 +86,8 @@ function detailsOf(
       justPublished &&
       status.lastPublishedAt !== null &&
       publishedText(texts, status.lastPublishedAt, locale),
+    // After a day it did not go out by itself: only the reminder is true then.
+    state === 'pending' && !staleReminder && texts.pendingAuto,
     staleReminder && texts.stale,
     !publishing && waiting && texts.livePrices,
     !publishing && postPublishWarning && texts.checkFailed,

@@ -9,7 +9,7 @@ import type { CatalogTexts } from './catalogTexts';
 import type { Publication } from './usePublishStatus';
 
 /**
- * «Publicar cambios» (FC 029 T2.5, FC 116): what publishing does, what is live without it, how to
+ * «Publicar cambios» (FC 029 T2.5, FC 116, FC 130): that changes go out by themselves, what is live without it, how to
  * prepare a product without showing it, and the real state of the publication as the server works
  * it out. While that state cannot be read, the store may still be published: the API has the last
  * word.

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Response } from '@playwright/test';
 import {
   evaluatePerformanceBudget,
   PERF_MAX_CLS,
@@ -221,12 +221,15 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
   await mockQuoteApi(page);
   const photos: number[] = [];
   const types: string[] = [];
-  page.on('response', async (response) => {
-    if (response.url().includes('/v1/media/')) {
-      photos.push((await response.body()).length);
-      types.push(response.headers()['content-type'] ?? '');
-    }
-  });
+  const reading: Promise<void>[] = [];
+  const weigh = async (response: Response) => {
+    photos.push((await response.body()).length);
+    types.push(response.headers()['content-type'] ?? '');
+  };
+  const onResponse = (response: Response) => {
+    if (response.url().includes('/v1/media/')) reading.push(weigh(response));
+  };
+  page.on('response', onResponse);
   await page.goto('/');
   const box = page.getByRole('combobox', { name: 'Buscar en la tienda' });
   await box.fill('e2e');
@@ -251,6 +254,11 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
       .locator('img')
   ).toHaveCount(0);
 
+  // The browser drops the bodies of a page it leaves (FC 130 F1): every photo is read before.
+  page.off('response', onResponse);
+  await Promise.all(reading);
+  expect(photos.length).toBeGreaterThan(0);
+  page.on('response', onResponse);
   await page.goto('/catalogo/e2e-arnes-alpino/');
   await page.getByRole('button', { name: 'Agregar a la mochila' }).click();
   const thumb = page.getByRole('dialog').locator('li img').first();
@@ -275,7 +283,7 @@ test('a product with a photo shows it as a lazy thumbnail in a fixed box, in the
       })
   );
   expect(shift).toBeLessThanOrEqual(PERF_MAX_CLS);
-  expect(photos.length).toBeGreaterThan(0);
+  await Promise.all(reading);
   expect(Math.max(...photos)).toBeLessThan(50_000);
   expect(new Set(types)).toEqual(new Set(['image/webp']));
 });
