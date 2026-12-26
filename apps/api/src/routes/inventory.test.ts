@@ -93,6 +93,8 @@ const INVENTORY = [
   // FC 094: the reviews of the account, written from a delivered order.
   '├── /v1/account/reviews (GET, HEAD, POST)',
   '│   └── /:id (PATCH)',
+  // FC 134: the buyer reads their own returns.
+  '├── /v1/account/returns (GET, HEAD)',
   // FC 072: the staff of the panel; FC 079: the owner's recovery of a customer's second factor.
   // Fastify prints the branch where its first route was registered.
   // FC 100: resend the invitation of an account that has not finished joining.

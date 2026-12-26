@@ -6,6 +6,9 @@
  *   (T1.1 O); the rows of the table decide the rest (409 for a missing delivery, an expired window
  *   or a product that cannot be returned, 400 for units that cannot come back). One `Idempotency-Key`
  *   per request.
+ * - `GET /v1/account/returns` (`account:self`): the buyer's own requests, newest first (FC 134).
+ *   Another account's or a blocked order's are not in the list; the answer goes out through the
+ *   buyer's schema, so a field of the staff can never slip in.
  * - `GET /v1/admin/returns` (`returns:view`): the board, newest first, optionally of one stage.
  * - `POST /v1/admin/returns/:id/prepare` (`returns:prepare`): the operator sets the amount and
  *   whether the units go back to the shelf. One `Idempotency-Key`.
@@ -22,6 +25,8 @@
  */
 import type { FastifyInstance } from 'fastify';
 import {
+  buyerReturnListQuery,
+  buyerReturnListSchema,
   posReturnRequestSchema,
   returnConfirmRequestSchema,
   returnListQuery,
@@ -44,6 +49,7 @@ import type { PaymentProcessorPort } from '../services/paymentPort';
 import {
   answerRefundFailure,
   confirmReturn,
+  listBuyerReturns,
   listReturns,
   findReturnToMove,
   prepareReturn,
@@ -103,7 +109,7 @@ const withException = (view: ReturnView, enabled: boolean): ReturnView => ({
 });
 
 /**
- * Registers the four routes of the returns.
+ * Registers the routes of the returns.
  *
  * @param app - Fastify instance.
  * @param deps - Database, clock and the processors.
@@ -138,6 +144,24 @@ export function registerReturnRoutes(
       });
     }
   );
+
+  app.get('/v1/account/returns', async (request, reply) => {
+    const query = judgeListQuery(request.query, {
+      query: buyerReturnListQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema,
+    });
+    if (!query.ok) return refuse(reply, 400, 'Invalid query', query.code);
+    return buyerReturnListSchema.parse(
+      await listBuyerReturns(deps.db, {
+        userId: (request.user as SessionUser).userId,
+        status: query.filters.status ?? null,
+        limit: query.limit,
+        cursor: query.cursor,
+      })
+    );
+  });
 
   // FC 076 F3, FC 131: the staff receives a return at the counter, of any store or of the online one;
   // the rest of the flow is the same. One the buyer already asked for moves to this store (200).

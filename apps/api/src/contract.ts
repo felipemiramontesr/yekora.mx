@@ -278,6 +278,8 @@ import {
   staffUpdateRequestSchema,
 } from '../../../lib/account/staffTypes';
 import {
+  buyerReturnListQuery,
+  buyerReturnListSchema,
   posReturnRequestSchema,
   returnConfirmRequestSchema,
   returnListQuery,
@@ -1842,6 +1844,19 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/account/returns',
+    summary:
+      "The signed-in buyer's own returns, newest first, optionally of one stage",
+    permission: 'account:self',
+    request: { query: buyerReturnListQuery },
+    responses: {
+      200: buyerReturnListSchema,
+      400: problemSchema,
       ...SIGNED_IN_REFUSALS,
     },
   },

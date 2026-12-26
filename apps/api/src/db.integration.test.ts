@@ -144,6 +144,7 @@ import { readStoredOverrides } from './services/mailWords';
 import {
   confirmReturn,
   findReturnToMove,
+  listBuyerReturns,
   listReturns,
   prepareReturn,
   reassignReturn,
@@ -229,6 +230,7 @@ import {
   patchPromotion,
 } from './services/pricing';
 import { crmCustomerDetailSchema } from '../../../lib/account/crmTypes';
+import { buyerReturnListSchema } from '../../../lib/account/returnTypes';
 import {
   addNote,
   assignTag,
@@ -3321,6 +3323,128 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
         [order.id]
       )
     ).rejects.toThrow('ck_order_returns_prepared');
+    await undo();
+  });
+
+  it('the buyer reads their own returns and only what is theirs to read (FC 134 T1.1)', async () => {
+    const { buyer, order, item, undo } = await deliveredOrder();
+    const other = await user('returns.other@example.test', 'Otra compradora');
+    const staff = await user('returns.staff@example.test', 'Mostrador');
+    const second = await user('returns.second@example.test', 'Confirma');
+    const [line] = await db.query<{ id: number }>(
+      'SELECT id FROM order_items WHERE order_id = ? ORDER BY id LIMIT 1',
+      [order.id]
+    );
+    /** One request as the stages leave it; `at` is its minute, and two share one. */
+    const insert = async (
+      status: string,
+      reason: string,
+      by: string | null,
+      at: number,
+      confirmed: boolean
+    ) => {
+      const prepared = status !== 'REQUESTED';
+      const when = new Date(Date.UTC(2026, 11, 1, 12, at));
+      const answer = await db.query(
+        'INSERT INTO order_returns (location_id, order_id, status, reason, comment, requested_by, refund_mxn_cents, restock, prepared_by, prepared_at, confirmed_by, confirmed_at, created_at) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          order.id,
+          status,
+          reason,
+          `nota de ${status}`,
+          by,
+          prepared ? 100 : null,
+          prepared ? 0 : null,
+          prepared ? staff : null,
+          prepared ? when : null,
+          confirmed ? second : null,
+          confirmed ? when : null,
+          when,
+        ]
+      );
+      return Number((answer as unknown as { insertId: number }).insertId);
+    };
+    const asked = await insert('REQUESTED', 'DEFECT', buyer, 1, false);
+    await db.query(
+      'INSERT INTO order_return_items (return_id, order_item_id, quantity) VALUES (?, ?, 1)',
+      [asked, line.id]
+    );
+    const counter = await insert('PREPARED', 'CHANGED_MIND', staff, 2, false);
+    const paying = await insert('REFUNDING', 'DEFECT', buyer, 2, true);
+    const late = await insert('REFUNDED', 'LATE_PAYMENT', null, 3, true);
+
+    const read = (
+      userId: string,
+      over: Partial<Parameters<typeof listBuyerReturns>[1]> = {}
+    ) =>
+      listBuyerReturns(db, {
+        userId,
+        status: null,
+        limit: 50,
+        cursor: null,
+        ...over,
+      });
+    const mine = await read(buyer);
+    // Newest first, the id breaking the tie; who wrote the comment and the stage decide the rest.
+    expect(
+      mine.items.map((row) => [row.id, row.comment, row.refundMxnCents])
+    ).toEqual([
+      [late, null, 100],
+      [paying, 'nota de REFUNDING', 100],
+      [counter, null, null],
+      [asked, 'nota de REQUESTED', null],
+    ]);
+    expect(mine.items.map((row) => row.items)).toEqual([
+      [],
+      [],
+      [],
+      [{ sku: item.sku, quantity: 1 }],
+    ]);
+    expect(() => buyerReturnListSchema.parse(mine)).not.toThrow();
+    expect(mine.items[0]).not.toHaveProperty('preparedAt');
+    const oneByOne = await walk<
+      (typeof mine.items)[number],
+      { t: string; i: number }
+    >((cursor) => read(buyer, { limit: 1, cursor }));
+    expect(oneByOne).toEqual(mine.items);
+    const prepared = await read(buyer, { status: 'PREPARED' });
+    expect(prepared.items.map((row) => row.id)).toEqual([counter]);
+
+    // A01: neither another account nor the staff who received it finds it here.
+    expect((await read(other)).items).toEqual([]);
+    expect((await read(staff)).items).toEqual([]);
+    await db.query('UPDATE orders SET blocked_at = NOW() WHERE id = ?', [
+      order.id,
+    ]);
+    expect((await read(buyer)).items).toEqual([]);
+    await db.query('UPDATE orders SET blocked_at = NULL WHERE id = ?', [
+      order.id,
+    ]);
+
+    // The plan (EXPLAIN): the buyer's orders by their index, and the returns by their order's.
+    const seen: { sql: string; params: unknown[] }[] = [];
+    const spy = {
+      ...db,
+      query: async <T>(sql: string, params?: unknown[]) => {
+        seen.push({ sql, params: params ?? [] });
+        return db.query<T>(sql, params);
+      },
+    } as typeof db;
+    await listBuyerReturns(spy, {
+      userId: buyer,
+      status: null,
+      limit: 20,
+      cursor: null,
+    });
+    expect(seen).toHaveLength(2);
+    const plan = await db.query<{
+      table: string;
+      possible_keys: string | null;
+    }>(`EXPLAIN ${seen[0].sql}`, seen[0].params);
+    const keysOf = (table: string) =>
+      plan.find((row) => row.table === table)?.possible_keys ?? '';
+    expect(keysOf('o')).toContain('ix_orders_user_created_id');
+    expect(keysOf('r')).toContain('ix_order_returns_order');
     await undo();
   });
 

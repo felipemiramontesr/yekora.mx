@@ -133,6 +133,36 @@ export const returnListQuery = z.strictObject({
   ...locationQueryField,
 });
 
+/**
+ * One request as its buyer reads it (FC 134 T1.1): nine fields and none of the staff's. The
+ * comment is only the buyer's own words, and the amount only appears once a second person
+ * confirmed it (REFUNDING, REFUNDED), so nobody reads a figure that may still change.
+ */
+const buyerReturnSchema = z.strictObject({
+  id: z.number().int().positive(),
+  orderNumber: z.string(),
+  status: z.enum(RETURN_STATUSES),
+  reason: z.enum(BOARD_REASONS),
+  comment: z.string().nullable(),
+  /** Empty for the refund of a late payment, which gives back money and no merchandise. */
+  items: z.array(returnLineSchema),
+  refundMxnCents: z.number().int().positive().nullable(),
+  createdAt: z.string(),
+  confirmedAt: z.string().nullable(),
+});
+
+/** One request as its buyer reads it, as a type. */
+export type BuyerReturnView = z.infer<typeof buyerReturnSchema>;
+
+/** The buyer's own requests, newest first, one page at a time (`GET /v1/account/returns`). */
+export const buyerReturnListSchema = cursorPage(buyerReturnSchema);
+
+/** The filter of the buyer's list, and its paging: 20 a page by default, 50 at most. */
+export const buyerReturnListQuery = z.strictObject({
+  status: z.enum(RETURN_STATUSES).optional(),
+  ...cursorFields(50),
+});
+
 /** What an operator sets when preparing: the amount to refund and whether the units go back. */
 export const returnPrepareRequestSchema = z.strictObject({
   refundMxnCents: z.number().int().min(1).max(100_000_000),

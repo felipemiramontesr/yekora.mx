@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 import { ROUTE_CONTRACTS } from './contract';
+import { buyerReturnListSchema } from '../../../lib/account/returnTypes';
 import { problemSchema } from './lib/problem';
 import type { Db, Transactional } from './services/db';
 
@@ -218,6 +219,22 @@ describe('API contract answers (FC 027 Q03, T2.2)', () => {
     );
     expect(res.statusCode).toBe(status);
     expect(route?.responses[status].safeParse(res.json()).success).toBe(true);
+  });
+
+  it('shows the buyer nine fields of a return, none of the staff (FC 134 T1.1)', () => {
+    expect(
+      Object.keys(buyerReturnListSchema.shape.items.element.shape)
+    ).toEqual([
+      'id',
+      'orderNumber',
+      'status',
+      'reason',
+      'comment',
+      'items',
+      'refundMxnCents',
+      'createdAt',
+      'confirmedAt',
+    ]);
   });
 
   it('describes a missing FIX as the declared problem', async () => {

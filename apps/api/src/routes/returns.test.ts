@@ -462,6 +462,56 @@ describe('POST /v1/account/orders/:order_number/returns', () => {
   });
 });
 
+describe('GET /v1/account/returns (FC 134 T1.1)', () => {
+  const MINE = '/v1/account/returns';
+
+  it('gives the buyer nine fields of their own requests, asked for by their session and nothing else', async () => {
+    const answer = await send('GET', `${MINE}?status=REQUESTED`, { who: 'b' });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toEqual({
+      items: [
+        {
+          id: 5,
+          orderNumber: NUMBER,
+          status: 'REQUESTED',
+          reason: 'DEFECT',
+          comment: null,
+          items: [{ sku: 'TENT', quantity: 1 }],
+          refundMxnCents: null,
+          createdAt: NOW.toISOString(),
+          confirmedAt: null,
+        },
+      ],
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
+    });
+    expect(store.board.slice(0, 3)).toEqual([BUYER, 'REQUESTED', 'REQUESTED']);
+  });
+
+  it('lists every stage without a filter and refuses what the list does not take', async () => {
+    expect((await send('GET', MINE, { who: 'b' })).statusCode).toBe(200);
+    expect(store.board.slice(0, 3)).toEqual([BUYER, null, null]);
+    const refused = await Promise.all(
+      [
+        ['status=NOPE', 'INVALID_QUERY_PARAMS'],
+        ['userId=owner-1', 'INVALID_QUERY_PARAMS'],
+        ['includeBlocked=1', 'INVALID_QUERY_PARAMS'],
+        ['limit=51', 'INVALID_LIMIT'],
+        ['cursor=abc', 'INVALID_CURSOR'],
+      ].map(async ([query, code]) => {
+        const bad = await send('GET', `${MINE}?${query}`, { who: 'b' });
+        return [bad.statusCode, bad.json().detail === code];
+      })
+    );
+    expect(refused).toEqual(Array.from({ length: 5 }, () => [400, true]));
+  });
+
+  it('is a 401 without a session', async () => {
+    expect((await send('GET', MINE, { who: null })).statusCode).toBe(401);
+  });
+});
+
 describe('GET /v1/admin/returns', () => {
   it('lists the board for returns:view, filtered by stage', async () => {
     const answer = await send('GET', '/v1/admin/returns?status=REQUESTED', {

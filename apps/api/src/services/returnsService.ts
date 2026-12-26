@@ -25,11 +25,15 @@
  * in the store that made it (T1.4). A return the buyer already asked for moves to the store they
  * brought it to ({@link reassignReturn}).
  *
+ * FC 134 lets the buyer read their own requests ({@link listBuyerReturns}), without what the staff
+ * writes or has not settled yet.
+ *
  * Nothing here keeps personal data: the audit entries carry ids, amounts and codes.
  *
  * @module
  */
 import type {
+  BuyerReturnView,
   ProcessorErrorBody,
   ReturnChannel,
   ReturnRequest,
@@ -578,7 +582,7 @@ interface ReturnSearchRow extends ReturnRow {
 }
 
 /** The sort key of a request. */
-const returnKeyOf = (row: ReturnRow) => ({
+const returnKeyOf = (row: Pick<ReturnRow, 'id' | 'created_at'>) => ({
   t: new Date(row.created_at).toISOString(),
   i: Number(row.id),
 });
@@ -692,6 +696,73 @@ export async function listReturns(
   );
   const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
+}
+
+/** A request as the buyer's list reads it: only the columns the buyer may see. */
+type BuyerReturnRow = Pick<
+  ReturnRow,
+  | 'id'
+  | 'order_number'
+  | 'status'
+  | 'reason'
+  | 'comment'
+  | 'refund_mxn_cents'
+  | 'created_at'
+  | 'confirmed_at'
+>;
+
+/**
+ * The buyer's own requests, newest first (FC 134 T1.1). Another account's requests and those of a
+ * blocked order are simply not there, with no hint that they exist. SQL itself withholds what the
+ * buyer must not read: a comment someone else wrote (a counter return, a late payment) and an
+ * amount that a second person has not confirmed yet.
+ *
+ * @param db - Database port.
+ * @param filter - The buyer, one stage or null for all, and the page.
+ * @returns The requests of the page and the cursor of the next one.
+ */
+export async function listBuyerReturns(
+  db: Db,
+  filter: { userId: string } & Pick<ReturnFilter, 'status' | 'limit' | 'cursor'>
+) {
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id = filter.cursor?.i ?? null;
+  const rows = await db.query<BuyerReturnRow>(
+    "SELECT r.id, o.order_number, r.status, r.reason, CASE WHEN r.requested_by = o.user_id THEN r.comment ELSE NULL END AS comment, CASE WHEN r.status IN ('REFUNDING', 'REFUNDED') THEN r.refund_mxn_cents ELSE NULL END AS refund_mxn_cents, r.created_at, r.confirmed_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? AND o.blocked_at IS NULL AND (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    [
+      filter.userId,
+      filter.status,
+      filter.status,
+      at,
+      at,
+      at,
+      id,
+      filter.limit + 1,
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
+  const lines =
+    page.length === 0
+      ? []
+      : await db.query<Pick<ReturnedLine, 'return_id' | 'sku' | 'quantity'>>(
+          'SELECT ri.return_id, i.sku, ri.quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id',
+          [page.map((row) => row.id)]
+        );
+  const items = page.map((row): BuyerReturnView => ({
+    id: row.id,
+    orderNumber: row.order_number,
+    status: row.status,
+    reason: row.reason,
+    comment: row.comment,
+    items: lines
+      .filter((line) => line.return_id === row.id)
+      .map(({ sku, quantity }) => ({ sku, quantity: Number(quantity) })),
+    refundMxnCents:
+      row.refund_mxn_cents === null ? null : Number(row.refund_mxn_cents),
+    createdAt: iso(row.created_at) as string,
+    confirmedAt: iso(row.confirmed_at),
+  }));
+  return { items, ...rest };
 }
 
 /** A refund call that failed (FC 109): the code of T1.1 and what the processor said, sanitized. */

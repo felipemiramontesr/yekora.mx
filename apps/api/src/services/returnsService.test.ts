@@ -14,6 +14,7 @@ import {
   confirmReturn,
   findReturnToMove,
   isReturnRefund,
+  listBuyerReturns,
   listReturns,
   prepareReturn,
   readProcessorRefunded,
@@ -437,6 +438,73 @@ describe('requestReturn (T1.1 on every line)', () => {
     ]);
     await expect(result).resolves.toBe('PRODUCT_NON_RETURNABLE_REJECT');
     expect(harness.wrote('INSERT')).toEqual([]);
+  });
+});
+
+describe('listBuyerReturns (FC 134 T1.1)', () => {
+  it('reads one page of the buyer with its lines in one more query, and continues by cursor', async () => {
+    const { db, log } = fakeDb(
+      scenario({
+        rows: [
+          {
+            ...VIEW_ROW,
+            id: 6,
+            status: 'REFUNDED',
+            refund_mxn_cents: '35000',
+            confirmed_at: NOW,
+          },
+          { ...VIEW_ROW, id: 5, comment: 'No cierra' },
+          { ...VIEW_ROW, id: 4 },
+        ],
+      })
+    );
+    const page = await listBuyerReturns(db, {
+      userId: 'buyer-1',
+      status: null,
+      limit: 2,
+      cursor: { t: NOW.toISOString(), i: 9 },
+    });
+    expect(page.items).toEqual([
+      {
+        id: 6,
+        orderNumber: 'YEK-2026-ABCD1234',
+        status: 'REFUNDED',
+        reason: 'DEFECT',
+        comment: null,
+        items: [{ sku: 'LAMP', quantity: 1 }],
+        refundMxnCents: 35000,
+        createdAt: NOW.toISOString(),
+        confirmedAt: NOW.toISOString(),
+      },
+      {
+        id: 5,
+        orderNumber: 'YEK-2026-ABCD1234',
+        status: 'REQUESTED',
+        reason: 'DEFECT',
+        comment: 'No cierra',
+        items: [{ sku: 'TENT', quantity: 1 }],
+        refundMxnCents: null,
+        createdAt: NOW.toISOString(),
+        confirmedAt: null,
+      },
+    ]);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).not.toBeNull();
+    expect(log).toHaveLength(2);
+    expect(log[0].params).toEqual(['buyer-1', null, null, NOW, NOW, NOW, 9, 3]);
+    expect(log[1].params).toEqual([[6, 5]]);
+  });
+
+  it('asks for no lines when the buyer has no requests', async () => {
+    const { db, log } = fakeDb(scenario({ rows: [] }));
+    const page = await listBuyerReturns(db, {
+      userId: 'buyer-1',
+      status: 'PREPARED',
+      limit: 20,
+      cursor: null,
+    });
+    expect(page).toMatchObject({ items: [], hasMore: false, nextCursor: null });
+    expect(log).toHaveLength(1);
   });
 });
 
