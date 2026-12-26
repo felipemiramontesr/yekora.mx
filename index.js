@@ -104340,6 +104340,23 @@ var returnListQuery = external_exports.strictObject({
   ...searchFields,
   ...locationQueryField
 });
+var buyerReturnSchema = external_exports.strictObject({
+  id: external_exports.number().int().positive(),
+  orderNumber: external_exports.string(),
+  status: external_exports.enum(RETURN_STATUSES),
+  reason: external_exports.enum(BOARD_REASONS),
+  comment: external_exports.string().nullable(),
+  /** Empty for the refund of a late payment, which gives back money and no merchandise. */
+  items: external_exports.array(returnLineSchema),
+  refundMxnCents: external_exports.number().int().positive().nullable(),
+  createdAt: external_exports.string(),
+  confirmedAt: external_exports.string().nullable()
+});
+var buyerReturnListSchema = cursorPage(buyerReturnSchema);
+var buyerReturnListQuery = external_exports.strictObject({
+  status: external_exports.enum(RETURN_STATUSES).optional(),
+  ...cursorFields(50)
+});
 var returnPrepareRequestSchema = external_exports.strictObject({
   refundMxnCents: external_exports.number().int().min(1).max(1e8),
   restock: external_exports.boolean()
@@ -118357,6 +118374,18 @@ var ROUTE_CONTRACTS = [
   },
   {
     method: "GET",
+    path: "/v1/account/returns",
+    summary: "The signed-in buyer's own returns, newest first, optionally of one stage",
+    permission: "account:self",
+    request: { query: buyerReturnListQuery },
+    responses: {
+      200: buyerReturnListSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
     path: "/v1/admin/returns",
     summary: "The board of returns, newest first, optionally of one stage",
     permission: "returns:view",
@@ -128344,6 +128373,40 @@ async function listReturns(db, filter, search = null) {
   const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
   return { items: await withLines(db, page), ...rest };
 }
+async function listBuyerReturns(db, filter) {
+  const at = filter.cursor === null ? null : new Date(filter.cursor.t);
+  const id2 = filter.cursor?.i ?? null;
+  const rows = await db.query(
+    "SELECT r.id, o.order_number, r.status, r.reason, CASE WHEN r.requested_by = o.user_id THEN r.comment ELSE NULL END AS comment, CASE WHEN r.status IN ('REFUNDING', 'REFUNDED') THEN r.refund_mxn_cents ELSE NULL END AS refund_mxn_cents, r.created_at, r.confirmed_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? AND o.blocked_at IS NULL AND (? IS NULL OR r.status = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+    [
+      filter.userId,
+      filter.status,
+      filter.status,
+      at,
+      at,
+      at,
+      id2,
+      filter.limit + 1
+    ]
+  );
+  const { rows: page, ...rest } = pageOf(rows, filter.limit, returnKeyOf);
+  const lines = page.length === 0 ? [] : await db.query(
+    "SELECT ri.return_id, i.sku, ri.quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
+    [page.map((row5) => row5.id)]
+  );
+  const items = page.map((row5) => ({
+    id: row5.id,
+    orderNumber: row5.order_number,
+    status: row5.status,
+    reason: row5.reason,
+    comment: row5.comment,
+    items: lines.filter((line) => line.return_id === row5.id).map(({ sku, quantity: quantity2 }) => ({ sku, quantity: Number(quantity2) })),
+    refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
+    createdAt: iso6(row5.created_at),
+    confirmedAt: iso6(row5.confirmed_at)
+  }));
+  return { items, ...rest };
+}
 function refundFailureOf(error63, step) {
   const detail = error63.detail;
   return {
@@ -128809,6 +128872,23 @@ function registerReturnRoutes(app, deps) {
       });
     }
   );
+  app.get("/v1/account/returns", async (request2, reply) => {
+    const query = judgeListQuery(request2.query, {
+      query: buyerReturnListQuery,
+      defaultLimit: 20,
+      maxLimit: 50,
+      cursor: timeCursorSchema
+    });
+    if (!query.ok) return refuse(reply, 400, "Invalid query", query.code);
+    return buyerReturnListSchema.parse(
+      await listBuyerReturns(deps.db, {
+        userId: request2.user.userId,
+        status: query.filters.status ?? null,
+        limit: query.limit,
+        cursor: query.cursor
+      })
+    );
+  });
   app.post("/v1/admin/returns/pos", async (request2, reply) => {
     const key = checkIdempotencyKey(request2.headers["idempotency-key"]);
     if (key.code !== "IDEMP_KEY_ACCEPTED") {
@@ -152609,7 +152689,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "c9136d12b25feebb89efd5e610abf3d02d041909" : void 0;
+var sha = true ? "588fb49fec42844a49854ecbf391dd17b0976ccc" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
