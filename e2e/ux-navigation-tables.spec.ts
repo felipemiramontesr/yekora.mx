@@ -5,7 +5,11 @@ import {
   PERF_MAX_CLS,
   PERF_MAX_INP_MS,
 } from '../lib/seo/seoGate';
-import { mockAccountApi, openAccountMenu } from './support/accountApi';
+import {
+  mockAccountApi,
+  openAccountMenu,
+  openAccountPath,
+} from './support/accountApi';
 import { mockQuoteApi } from './support/quoteApi';
 import { test } from './support/test';
 
@@ -158,13 +162,7 @@ test('a list paged by cursor asks the API for any word it shows, and says when t
 }) => {
   await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() =>
-    globalThis.history.pushState(null, '', '/cuenta/devoluciones/')
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, '/cuenta/devoluciones/');
   const first = page
     .getByRole('listitem')
     .filter({ hasText: 'Pedido YEK-2026-E2E00001' });

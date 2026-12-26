@@ -7,6 +7,7 @@ import {
   mockCatalogApi,
   mockReviewsApi,
   openAccountMenu,
+  openAccountPath,
 } from './support/accountApi';
 import { solidPng } from './support/imageFixtures';
 
@@ -67,11 +68,7 @@ async function checkAndClose(
 /** Opens a view of the signed-in area by its address, the way the area routes without reloading. */
 async function openArea(page: Page, address: string) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
 }
 
 test('the buyer: a refusal of the sign-in and the profile saved, each named (FC 100 F2 · account)', async ({

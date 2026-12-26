@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 
 /**
  * FC 088 F2 · The e-mail campaigns in a real browser (T2.7, T0.2): the owner reads the health of
@@ -15,13 +15,7 @@ import { mockAccountApi } from './support/accountApi';
 async function openArea(page: Page, home: string, address: string) {
   await mockAccountApi(page, { signedIn: 'owner' });
   await page.goto(home);
-  await expect(
-    page.getByRole('main').getByText(/^(Hola|Hello), /)
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
 }
 
 /** Answers the public unsubscribe as the API does, and records every request that reaches it. */

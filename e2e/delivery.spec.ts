@@ -1,6 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_HOME, mockAccountApi } from './support/accountApi';
+import {
+  E2E_HOME,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 078 and FC 122 · Where the store delivers, in the header. A visitor sees no place at all and
@@ -101,12 +105,7 @@ test('an account chooses another of its addresses from the header (FC 078 T2.6)'
   await expect(
     page.getByRole('banner').getByRole('link', { name: /Agrega tu dirección/ })
   ).toBeVisible();
-  await page.evaluate(() =>
-    globalThis.history.pushState(null, '', '/cuenta/datos/')
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, '/cuenta/datos/');
   // An address takes the name and phone of the account: they are saved first.
   const profile = page.getByRole('form', { name: 'Tus datos' });
   await profile.getByLabel('Teléfono').fill('4929421780');

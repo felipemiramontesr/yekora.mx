@@ -11,6 +11,7 @@ import {
   mockAccountApi,
   openAccountMenu,
   openLanguage,
+  openAccountPath,
 } from './support/accountApi';
 
 /**
@@ -338,11 +339,7 @@ test('a new card typed at Stripe replaces the one saved: back from Stripe the ac
 
   // Stripe sends the person back to the page of the cards with the mark of a card just added.
   await page.goto('/cuenta/');
-  await expect(page.getByText('Hola, Ana E2E')).toBeVisible();
-  await page.evaluate(() => {
-    history.pushState(null, '', '/cuenta/metodos-pago/?setup=done');
-    dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/cuenta/metodos-pago/?setup=done');
   await expect(
     page.getByText('Tu tarjeta nueva reemplazó a la anterior.')
   ).toBeVisible();

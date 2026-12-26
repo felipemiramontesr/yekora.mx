@@ -6,6 +6,7 @@ import {
   mockAccountApi,
   mockCatalogApi,
   openAccountMenu,
+  openAccountPath,
 } from './support/accountApi';
 
 /**
@@ -19,14 +20,7 @@ import {
 /** Opens a path of the area without reloading, as a click inside the page would. */
 async function goTo(page: Page, path: string) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(
-    (target) => globalThis.history.pushState(null, '', target),
-    path
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, path);
 }
 
 /** The row of the list (or the card of it on a narrow screen) that mentions `text`. */

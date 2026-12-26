@@ -8,6 +8,7 @@ import {
   E2E_SESSIONS,
   e2eSecurity,
   mockAccountApi,
+  openAccountPath,
 } from './support/accountApi';
 
 /**
@@ -21,11 +22,7 @@ const NEXT = 'Cumbre-Alta9$Norte';
 /** Opens «Seguridad» from «Mi información», as a person does. */
 async function openSecurity(page: Page) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/cuenta/datos/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/cuenta/datos/');
   await page.getByRole('main').getByRole('link', { name: 'Seguridad' }).click();
   await expect(page).toHaveURL(/\/cuenta\/seguridad\/$/);
   await expect(page.getByText('Sesión actual')).toBeVisible();
@@ -206,11 +203,7 @@ test('the owner turns off the second factor of a customer, who then signs in wit
 
   await mockAccountApi(page, { signedIn: 'owner', customer: factor });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/cuenta/usuarios/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/cuenta/usuarios/');
   await page.getByRole('tab', { name: 'Recuperar 2FA' }).click();
   await page
     .getByLabel('Correo electrónico del cliente')
@@ -255,11 +248,7 @@ test('has the section in English at its address (FC 079 T2.5)', async ({
 }) => {
   await mockAccountApi(page, { signedIn: 'buyer' });
   await page.goto('/en/account/');
-  await expect(page.getByRole('main').getByText(/^Hello, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/en/account/seguridad/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/en/account/seguridad/');
   await expect(page.getByText('Current session')).toBeVisible();
   await expect(card(page, 'Two-step verification')).toBeVisible();
 });

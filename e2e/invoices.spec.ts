@@ -1,23 +1,16 @@
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_ORDER, mockAccountApi } from './support/accountApi';
+import {
+  E2E_ORDER,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 077 F4 · Invoicing in a real browser, against the emulated account API
  * (e2e/support/accountApi.ts): the owner saves the fiscal data, asks for the invoice of an order,
  * uploads its two files from the queue and downloads them from the order.
  */
-
-/** Opens a path of the area without reloading, as a click inside the page would. */
-async function goTo(page: Page, path: string) {
-  await page.evaluate(
-    (target) => globalThis.history.pushState(null, '', target),
-    path
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
-}
 
 test('fiscal data, request from the order, upload from the queue and download (FC 077)', async ({
   page,
@@ -26,7 +19,7 @@ test('fiscal data, request from the order, upload from the queue and download (F
   await page.goto('/cuenta/');
   await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
 
-  await goTo(page, '/cuenta/datos-fiscales/');
+  await openAccountPath(page, '/cuenta/datos-fiscales/');
   const profile = page.getByRole('form', { name: 'Datos para factura' });
   await profile.getByLabel('RFC', { exact: true }).fill('XAXX010101000');
   await profile.getByLabel('Nombre o razón social').fill('La Rosa');
@@ -39,7 +32,7 @@ test('fiscal data, request from the order, upload from the queue and download (F
     )
   ).toBeVisible();
 
-  await goTo(page, `/cuenta/${E2E_ORDER}/`);
+  await openAccountPath(page, `/cuenta/${E2E_ORDER}/`);
   await page.getByRole('button', { name: 'Pedir factura' }).click();
   const ask = page.getByRole('form', { name: 'Pedir factura' });
   await expect(ask.getByLabel('RFC', { exact: true })).toHaveValue(
@@ -53,7 +46,7 @@ test('fiscal data, request from the order, upload from the queue and download (F
     )
   ).toBeVisible();
 
-  await goTo(page, '/cuenta/facturacion/');
+  await openAccountPath(page, '/cuenta/facturacion/');
   const upload = page.getByRole('form', {
     name: `Subir factura del pedido ${E2E_ORDER}`,
   });
@@ -75,7 +68,7 @@ test('fiscal data, request from the order, upload from the queue and download (F
     )
   ).toBeVisible();
 
-  await goTo(page, `/cuenta/${E2E_ORDER}/`);
+  await openAccountPath(page, `/cuenta/${E2E_ORDER}/`);
   await expect(
     page.getByRole('link', { name: 'Descargar PDF' })
   ).toHaveAttribute('href', new RegExp(`${E2E_ORDER}/invoice/pdf$`));

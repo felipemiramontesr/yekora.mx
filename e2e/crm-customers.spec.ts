@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 
 /**
  * FC 087 F2 · The CRM in a real browser (T2.7): the owner finds a customer by the start of the
@@ -13,13 +13,7 @@ import { mockAccountApi } from './support/accountApi';
 async function openArea(page: Page, home: string, address: string) {
   await mockAccountApi(page, { signedIn: 'owner' });
   await page.goto(home);
-  await expect(
-    page.getByRole('main').getByText(/^(Hola|Hello), /)
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
 }
 
 test('the owner finds a customer, writes a note, and gives and takes off a tag (FC 087 T1.2, T1.3, T2.7)', async ({

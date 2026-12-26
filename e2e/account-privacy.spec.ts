@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_ORDER, E2E_TYPED, mockAccountApi } from './support/accountApi';
+import {
+  E2E_ORDER,
+  E2E_TYPED,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 080 F4 · «Privacidad» of the account in a real browser, against the emulated account API
@@ -13,11 +18,7 @@ import { E2E_ORDER, E2E_TYPED, mockAccountApi } from './support/accountApi';
 /** Opens «Privacidad» from «Mi información», as a person does. */
 async function openPrivacy(page: Page) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/cuenta/datos/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/cuenta/datos/');
   await page
     .getByRole('main')
     .getByRole('link', { name: 'Privacidad', exact: true })
@@ -152,11 +153,7 @@ test('has the section in English at its address (FC 080 T2.5)', async ({
 }) => {
   await mockAccountApi(page, { signedIn: 'buyer' });
   await page.goto('/en/account/');
-  await expect(page.getByRole('main').getByText(/^Hello, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/en/account/privacidad/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/en/account/privacidad/');
   await expect(card(page, 'Your data')).toBeVisible();
   await expect(card(page, 'Cancel my account')).toBeVisible();
 });

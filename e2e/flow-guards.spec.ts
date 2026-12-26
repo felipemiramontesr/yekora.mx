@@ -85,17 +85,128 @@ test('a reset link with no token opens the form that asks for a new one, saying 
   await expect(page).toHaveURL(/\/cuenta\/$/);
 });
 
+/** Opens the pack panel from the header. */
+async function openPanel(page: Page) {
+  await page
+    .getByRole('banner')
+    .getByRole('link', { name: /mochila|pack/i })
+    .click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** A name of 96 letters, as the longest of the catalog may be. */
+const LONG_NAME =
+  'Mochila de expedición con respaldo ajustable y cubierta impermeable para travesías de varios días';
+
+/** Holds the quotes of the page until told to let them go. */
+async function holdQuote(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/cart/quote**', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  return release;
+}
+
+const PACK = [
+  { sku: 'E2E-0001', quantity: 1 },
+  // Two are left: the quote answers with a notice and a button under its line.
+  { sku: 'E2E-0002', quantity: 5 },
+];
+
+for (const [width, height] of [
+  [320, 640],
+  [390, 664],
+  [1366, 768],
+] as const) {
+  for (const [path, pay] of [
+    ['/catalogo/', 'Continuar al pago'],
+    ['/en/catalog/', 'Continue to payment'],
+  ] as const) {
+    test(`the way to pay stays where it is when the quote arrives, at ${width} × ${height} in ${path} (FC 135 T1.1)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await mockQuoteApi(page);
+      const release = await holdQuote(page);
+      await openWith(page, PACK, path);
+      const panel = await openPanel(page);
+      const link = panel.getByRole('link', { name: pay });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      const top = async () => (await link.boundingBox())?.y ?? Number.NaN;
+      const before = await top();
+      const body = panel.locator('[data-cart-body]');
+      const heightOf = () => body.evaluate((node) => node.scrollHeight);
+      const empty = await heightOf();
+      release();
+      await expect(panel.locator('[data-tax-note]')).toBeAttached();
+      // The longest name wraps in several lines, as the quote of that product would bring it.
+      await panel
+        .locator('li p')
+        .first()
+        .evaluate((node, name) => {
+          node.textContent = name;
+        }, LONG_NAME);
+      // What grew is the part that scrolls, and the way to pay did not move.
+      expect(await heightOf()).toBeGreaterThan(empty);
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+      await expect(link).toBeInViewport({ ratio: 1 });
+    });
+  }
+}
+
+test('a phone on its side scrolls the whole panel, down to the way to pay (FC 135 T1.1)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 360 });
+  await mockQuoteApi(page);
+  await openWith(page, PACK, '/catalogo/');
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-tax-note]')).toBeAttached();
+  const { outer, inner } = await panel
+    .locator('[data-cart-body]')
+    .evaluate((node) => {
+      const around = node.parentElement as HTMLElement;
+      return {
+        outer: around.scrollHeight - around.clientHeight,
+        inner: node.scrollHeight - node.clientHeight,
+      };
+    });
+  expect(outer).toBeGreaterThan(0);
+  // The body keeps its full height: nothing squeezed, no scroll inside another.
+  expect(inner).toBeLessThanOrEqual(0);
+  const link = panel.getByRole('link', { name: 'Continuar al pago' });
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toBeInViewport({ ratio: 1 });
+});
+
+test('an empty pack offers no way to pay in its panel (FC 135 T2.2)', async ({
+  page,
+}) => {
+  await mockQuoteApi(page);
+  await page.goto('/catalogo/');
+  const panel = await openPanel(page);
+  await expect(panel.getByText('Tu mochila está vacía')).toBeVisible();
+  await expect(
+    panel.getByRole('link', { name: 'Ver mochila completa' })
+  ).toBeVisible();
+  await expect(
+    panel.getByRole('link', { name: 'Continuar al pago' })
+  ).toHaveCount(0);
+});
+
 test('«Continuar al pago» closes the pack panel as it goes to /checkout/ (K-86)', async ({
   page,
 }) => {
   await mockQuoteApi(page);
   await openWith(page, [{ sku: 'E2E-0001', quantity: 1 }], '/catalogo/');
-  await page
-    .getByRole('banner')
-    .getByRole('link', { name: /mochila/i })
-    .click();
-  const panel = page.getByRole('dialog');
-  await expect(panel).toBeVisible();
+  const panel = await openPanel(page);
   await panel.getByRole('link', { name: 'Continuar al pago' }).click();
   await expect(page).toHaveURL(/\/checkout\/$/);
   await expect(panel).toBeHidden();

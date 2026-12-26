@@ -1,6 +1,10 @@
 import { expect } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_ORDER, mockAccountApi } from './support/accountApi';
+import {
+  E2E_ORDER,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 068 F1 · The fulfillment of an order in a real browser, against the emulated account API
@@ -17,14 +21,7 @@ test('the owner prepares, ships and delivers an order from its panel page (FC 06
 }) => {
   await mockAccountApi(page, { signedIn: 'owner' });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(
-    (path) => globalThis.history.pushState(null, '', path),
-    `${panel}${E2E_ORDER}/`
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, `${panel}${E2E_ORDER}/`);
   await expect(
     page.getByRole('region', { name: 'Cumplimiento del pedido' })
   ).toBeVisible();
@@ -69,14 +66,7 @@ test('staff who only read orders see the order and no controls', async ({
 }) => {
   await mockAccountApi(page, { signedIn: 'staff' });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(
-    (path) => globalThis.history.pushState(null, '', path),
-    `${panel}${E2E_ORDER}/`
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, `${panel}${E2E_ORDER}/`);
   await expect(page.getByText(`Pedido ${E2E_ORDER}`)).toBeVisible();
   await expect(
     page.getByRole('region', { name: 'Cumplimiento del pedido' })

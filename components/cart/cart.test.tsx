@@ -230,6 +230,35 @@ describe('cart button and panel', () => {
     expect(panel().hasAttribute('open')).toBe(false);
   });
 
+  it('keeps the way to pay in a foot outside the part that scrolls, and only with something to pay (FC 135 T1.1)', async () => {
+    showButton();
+    fireEvent.click(cartLink());
+    const foot = () =>
+      panel().querySelector<HTMLElement>('[data-cart-footer]') as HTMLElement;
+    const body = panel().querySelector<HTMLElement>(
+      '[data-cart-body]'
+    ) as HTMLElement;
+    const named = { name: 'Continuar al pago' };
+    // Empty: no way to pay, and the full page of the cart still one step away.
+    expect(within(panel()).queryByRole('link', named)).toBeNull();
+    expect(
+      within(foot()).getByRole('link', { name: 'Ver mochila completa' })
+    ).toBeTruthy();
+    act(() => {
+      getCartStore().addItem('TENT');
+    });
+    expect(await within(foot()).findByRole('link', named)).toBeTruthy();
+    expect(within(body).queryByRole('link', named)).toBeNull();
+    expect(foot().parentElement).toBe(body.parentElement);
+    // Only a window high enough fixes the foot; a lower one scrolls the whole panel.
+    expect(body.className).toContain(
+      '[@media(min-height:500px)]:overflow-y-auto'
+    );
+    expect(body.parentElement?.className).toContain(
+      'overflow-y-auto bg-marfil p-5 [@media(min-height:500px)]:overflow-hidden'
+    );
+  });
+
   it('keeps the pack editable during a maintenance window, but the way to pay waits and says why (FC 099 F2)', async () => {
     maintenance.active = true;
     getCartStore().addItem('TENT');
@@ -242,6 +271,7 @@ describe('cart button and panel', () => {
     expect(
       within(panel()).queryByRole('link', { name: 'Continuar al pago' })
     ).toBeNull();
+    expect(toCheckout.closest('[data-cart-footer]')).not.toBeNull();
     const note = document.getElementById(
       toCheckout.getAttribute('aria-describedby') ?? ''
     );

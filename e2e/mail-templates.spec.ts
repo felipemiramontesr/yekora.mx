@@ -1,7 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi, mockMailTemplatesApi } from './support/accountApi';
+import {
+  mockAccountApi,
+  mockMailTemplatesApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 102 F2 (T2.4, T2.5) · «Enviarme una prueba» of the mail panel in a real browser. The API is
@@ -18,13 +22,7 @@ async function openPanel(page: Page, home: string, address: string) {
   await mockAccountApi(page, { signedIn: 'owner' });
   const tests = await mockMailTemplatesApi(page);
   await page.goto(home);
-  await expect(
-    page.getByRole('main').getByText(/^(Hola|Hello), /)
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
   return tests;
 }
 

@@ -3,7 +3,7 @@ import type { AdminUser } from '../lib/account/adminUserTypes';
 import type { LocationView } from '../lib/account/locationTypes';
 import type { ReturnView } from '../lib/account/returnTypes';
 import type { TransferView } from '../lib/account/transferTypes';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 import { test } from './support/test';
 
 /**
@@ -436,13 +436,7 @@ async function enter(page: Page, world: World, who: Person, path: string) {
   await expect(
     page.getByRole('main').getByText(`Hola, ${who.name}`)
   ).toBeVisible();
-  await page.evaluate(
-    (target) => globalThis.history.pushState(null, '', target),
-    path
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, path);
   // Each console is a chunk of its own: it arrives before anything in it is judged.
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { level: 2 }).first()).toBeVisible({
@@ -453,6 +447,29 @@ async function enter(page: Page, world: World, who: Person, path: string) {
 
 // Every person who takes a turn opens the area again, up to three times in one test.
 test.describe.configure({ timeout: 90_000 });
+
+test('an address of the area waits for the session, not for the greeting kept in the tab (FC 135 T1.2)', async ({
+  page,
+}) => {
+  const world = newWorld([{ ...BODEGA }, { ...STORE_1 }]);
+  await openWorld(page, world);
+  // The first visit leaves the greeting in the cache of the tab.
+  await enter(page, world, OWNER, '/cuenta/tiendas/');
+  await page.route('**/v1/account/me', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return route.fallback();
+  });
+  await page.goto('/cuenta/');
+  // The skeleton already greets while nobody confirmed the session.
+  await expect(
+    page.locator('[data-session-skeleton]').getByText(/^Hola, /)
+  ).toBeVisible();
+  await openAccountPath(page, '/cuenta/tiendas/');
+  await expect(page).toHaveURL(/\/cuenta\/tiendas\/$/);
+  await expect(
+    page.getByRole('main').getByRole('form', { name: 'Agregar una tienda' })
+  ).toBeVisible({ timeout: 20_000 });
+});
 
 test('the owner adds a second store, switches it on, invites someone to work in it and changes their stores (FC 131)', async ({
   page,

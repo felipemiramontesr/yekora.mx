@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 
 /**
  * FC 089 F1 · An administrator shapes the roles of support below it, in a real browser (T2.5):
@@ -15,13 +15,7 @@ import { mockAccountApi } from './support/accountApi';
 async function openPanel(page: Page, home: string, address: string) {
   await mockAccountApi(page, { signedIn: 'admin' });
   await page.goto(home);
-  await expect(
-    page.getByRole('main').getByText(/^(Hola|Hello), /)
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
 }
 
 test('an administrator creates a role of support, edits its permissions and gives it to a person (FC 089 T1.1–T1.3, T2.5)', async ({

@@ -5,6 +5,7 @@ import {
   E2E_REVIEWABLE,
   mockAccountApi,
   mockReviewsApi,
+  openAccountPath,
 } from './support/accountApi';
 
 /**
@@ -36,11 +37,7 @@ async function mockCatalogApi(page: Page) {
 /** Opens the area signed in and then an address of it, as a person following a link does. */
 async function openArea(page: Page, path: string) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, path);
+  await openAccountPath(page, path);
 }
 
 test('the product page draws the summary and the latest reviews, and filters them by stars (FC 094 T2.6)', async ({
@@ -221,10 +218,6 @@ test('the hub offers the moderation to whoever holds the permission', async ({
 }) => {
   await mockAccountApi(page, { signedIn: 'owner' });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() => {
-    globalThis.history.pushState(null, '', '/cuenta/administracion/');
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await openAccountPath(page, '/cuenta/administracion/');
   await expect(page.getByRole('link', { name: /Reseñas/ })).toBeVisible();
 });

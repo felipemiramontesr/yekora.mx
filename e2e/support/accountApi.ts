@@ -2755,6 +2755,32 @@ export async function openAccountMenu(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until the API confirmed the session (FC 135 T1.2). The greeting is no proof: the skeleton
+ * paints it from the cache of the tab. The trail of the area is only drawn with a session.
+ */
+export async function waitForConfirmedSession(page: Page) {
+  await expect(
+    page.getByRole('main').getByRole('navigation', {
+      name: /^(Dónde estás en tu cuenta|Where you are in your account)$/,
+    })
+  ).toBeVisible();
+  await expect(page.locator('[data-session-skeleton]')).toHaveCount(0);
+}
+
+/**
+ * Opens an address of the area without reloading, as Back or Forward would: the static server has
+ * no fallback for the paths inside it. It waits for the session first, because before that the
+ * area answers any move to an inside page by going back to its start (FC 101 F1).
+ */
+export async function openAccountPath(page: Page, path: string) {
+  await waitForConfirmedSession(page);
+  await page.evaluate((target) => {
+    globalThis.history.pushState(null, '', target);
+    globalThis.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+/**
  * The language of the header (FC 133): in the strip of disciplines from `lg` up; below, a row of the
  * account menu, which is opened first.
  */

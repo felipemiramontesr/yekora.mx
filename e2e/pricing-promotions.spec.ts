@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 import { mockLiveCatalog } from './support/liveCatalog';
 
 /**
@@ -30,13 +30,7 @@ async function openConsole(page: Page) {
     }
   });
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(() =>
-    globalThis.history.pushState(null, '', '/cuenta/promociones/')
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, '/cuenta/promociones/');
   return { main: page.getByRole('main'), sent };
 }
 

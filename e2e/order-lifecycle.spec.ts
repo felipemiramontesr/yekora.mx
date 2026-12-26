@@ -1,6 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_ORDER, mockAccountApi } from './support/accountApi';
+import {
+  E2E_ORDER,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 086 · The exits of an order in a real browser, against the emulated account API
@@ -12,14 +16,7 @@ import { E2E_ORDER, mockAccountApi } from './support/accountApi';
 /** Opens a path of the area without reloading, as a click inside the page would. */
 async function goTo(page: Page, path: string) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(
-    (target) => globalThis.history.pushState(null, '', target),
-    path
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, path);
 }
 
 test('the buyer cancels an order waiting for its payment, after confirming inline (FC 086 T2.5)', async ({

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { mockAccountApi } from './support/accountApi';
+import { mockAccountApi, openAccountPath } from './support/accountApi';
 
 /**
  * FC 095 F2 · The retention console in a real browser (T2.5): only the owner reaches it; the
@@ -18,13 +18,7 @@ async function openArea(
 ) {
   await mockAccountApi(page, { signedIn: persona });
   await page.goto(home);
-  await expect(
-    page.getByRole('main').getByText(/^(Hola|Hello), /)
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, address);
+  await openAccountPath(page, address);
 }
 
 test('the owner opens the console from the hub, holds an order and erases the rest (FC 095 T2.5)', async ({

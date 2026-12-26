@@ -1,6 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
-import { E2E_ORDER, mockAccountApi } from './support/accountApi';
+import {
+  E2E_ORDER,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 
 /**
  * FC 073 · The returns in a real browser, against the emulated account API
@@ -12,14 +16,7 @@ import { E2E_ORDER, mockAccountApi } from './support/accountApi';
 /** Opens a path of the area without reloading, as a click inside the page would. */
 async function goTo(page: Page, path: string) {
   await page.goto('/cuenta/');
-  await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await page.evaluate(
-    (target) => globalThis.history.pushState(null, '', target),
-    path
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, path);
 }
 
 test('the buyer asks for a return from a delivered order, and the offer closes once every unit is asked (FC 073 F2, T1.1)', async ({
@@ -105,13 +102,7 @@ test('the board of returns has its own address in English (FC 073 T0.2)', async 
 }) => {
   await mockAccountApi(page, { signedIn: 'owner', seedReturns: true });
   await page.goto('/en/account/');
-  await expect(page.getByRole('main').getByText(/^Hello, /)).toBeVisible();
-  await page.evaluate(() =>
-    globalThis.history.pushState(null, '', '/en/account/devoluciones/')
-  );
-  await page.evaluate(() =>
-    globalThis.dispatchEvent(new PopStateEvent('popstate'))
-  );
+  await openAccountPath(page, '/en/account/devoluciones/');
   await expect(
     page.getByRole('heading', { name: 'Return requests' })
   ).toBeVisible();

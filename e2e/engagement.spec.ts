@@ -1,7 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './support/test';
 import fixture from './fixtures/catalog.json' with { type: 'json' };
-import { E2E_CODE, E2E_ORDER, mockAccountApi } from './support/accountApi';
+import {
+  E2E_CODE,
+  E2E_ORDER,
+  mockAccountApi,
+  openAccountPath,
+} from './support/accountApi';
 import { mockLiveCatalog } from './support/liveCatalog';
 import { mockQuoteApi } from './support/quoteApi';
 
@@ -41,19 +46,6 @@ async function signIn(page: Page) {
   await page.getByRole('button', { name: 'Continuar' }).click();
   await page.getByLabel('Código').fill(E2E_CODE);
   await page.getByRole('button', { name: 'Confirmar' }).click();
-}
-
-/** Opens an address of the area as the page does when a person follows a link inside it. */
-async function inArea(page: Page, path: string) {
-  // The cached greeting («Hola, Ana») shows before the API confirms the session, and until then
-  // Back or Forward to an inside page leaves it (FC 101 F1): wait for the confirmed full name.
-  await expect(
-    page.getByRole('main').getByText('Hola, Ana E2E', { exact: true })
-  ).toBeVisible();
-  await page.evaluate((target) => {
-    globalThis.history.pushState(null, '', target);
-    globalThis.dispatchEvent(new PopStateEvent('popstate'));
-  }, path);
 }
 
 /** Opens the area signed in, so the browser holds the hint of a session. */
@@ -139,7 +131,7 @@ test('the heart saves a product and the wishlist tab shows it at today’s price
 
   await page.goto('/cuenta/');
   await expect(page.getByRole('main').getByText(/^Hola, /)).toBeVisible();
-  await inArea(page, '/cuenta/deseos/');
+  await openAccountPath(page, '/cuenta/deseos/');
   const saved = page.getByRole('region', { name: 'Productos guardados' });
   await expect(saved.getByText('Arnés alpino (prueba E2E)')).toBeVisible();
   await expect(saved.getByText(/\$4,850\.00 MXN/)).toBeVisible();
@@ -180,7 +172,7 @@ test('«Volver a comprar» puts the order back in the pack at today’s price (F
 }) => {
   await mockQuoteApi(page);
   await withSession(page);
-  await inArea(page, `/cuenta/${E2E_ORDER}/`);
+  await openAccountPath(page, `/cuenta/${E2E_ORDER}/`);
   await page.getByRole('button', { name: 'Volver a comprar' }).click();
   await expect(
     page.getByText(/Agregamos 1 producto\(s\) a tu mochila/)
