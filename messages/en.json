@@ -409,6 +409,10 @@
       "dismiss": "Close notice",
       "savingNotice": "Changing your delivery to {address}…"
     },
+    "ordersLink": {
+      "returns": "Returns",
+      "orders": "& Orders"
+    },
     "accountMenu": {
       "enter": "Sign in",
       "createAccount": "Create account",
@@ -1058,7 +1062,7 @@
     "dashboard": {
       "greeting": "Hello, {name}",
       "signingOut": "Signing out…",
-      "orders": "My orders",
+      "orders": "Orders and returns",
       "panel": "Panel: orders",
       "forgetDevice": "Forget this device",
       "forgettingDevice": "Forgetting…",
@@ -2444,6 +2448,36 @@
       "waitReceiver": "This step belongs to {store}, the store that received the merchandise.",
       "waitTerminal": "The refund on the terminal belongs to {store}, the store that charged the sale.",
       "otherStore": "another store"
+    },
+    "buyerReturns": {
+      "tabsLabel": "What to see",
+      "ordersTab": "Orders",
+      "returnsTab": "Returns",
+      "loading": "Loading your returns…",
+      "empty": "You have not asked for any return yet. To ask for one, open a delivered order and choose “Request a return”.",
+      "caption": "Your returns, newest first",
+      "order": "Order",
+      "date": "Date",
+      "stage": "Status",
+      "reason": "Reason",
+      "contents": "Products",
+      "amount": "Refund",
+      "line": "{sku} × {quantity}",
+      "comment": "Your comment: {comment}",
+      "noItems": "Only the money goes back; there are no products to return.",
+      "pendingAmount": "To be determined",
+      "stages": {
+        "REQUESTED": "Under review",
+        "PREPARED": "Under review",
+        "REFUNDING": "Refund in progress",
+        "REFUNDED": "Refunded"
+      },
+      "reasons": {
+        "DEFECT": "The product arrived defective",
+        "NOT_AS_DESCRIBED": "It is not as described",
+        "CHANGED_MIND": "I changed my mind",
+        "LATE_PAYMENT": "Payment received after the order closed (refund)"
+      }
     },
     "returnRequest": {
       "open": "Request a return",

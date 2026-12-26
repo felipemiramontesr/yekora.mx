@@ -44,7 +44,11 @@ import {
 } from '@/lib/api/fulfillmentClient';
 import { listPaymentMethods } from '@/lib/api/paymentMethodsClient';
 import { readShift } from '@/lib/api/posClient';
-import { listReturns, requestReturn } from '@/lib/api/returnsClient';
+import {
+  listBuyerReturns,
+  listReturns,
+  requestReturn,
+} from '@/lib/api/returnsClient';
 import { listStock } from '@/lib/api/inventoryClient';
 import { listCrmTags, listCustomers } from '@/lib/api/crmClient';
 import { listCampaigns, readDeliverability } from '@/lib/api/campaignsClient';
@@ -152,6 +156,7 @@ vi.mock('@/lib/api/posClient', () => ({
 }));
 
 vi.mock('@/lib/api/returnsClient', () => ({
+  listBuyerReturns: vi.fn(),
   listReturns: vi.fn(),
   requestReturn: vi.fn(),
   prepareReturn: vi.fn(),
@@ -1371,6 +1376,43 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     renderApp();
     await screen.findByText(account.errors.not_found);
     expect(screen.queryByText(account.orders.paidAt)).toBeNull();
+  });
+
+  it('holds the orders and the returns in two tabs, and an order opened from a return comes back to it (FC 134)', async () => {
+    api.me.mockResolvedValue(ok(BUYER));
+    api.readOrder.mockResolvedValue(ok(DETAIL));
+    vi.mocked(listBuyerReturns).mockResolvedValue(
+      ok({
+        items: [
+          {
+            id: 1,
+            orderNumber: ORDER,
+            status: 'REQUESTED' as const,
+            reason: 'DEFECT' as const,
+            comment: null,
+            items: [{ sku: 'PACK', quantity: 1 }],
+            refundMxnCents: null,
+            createdAt: '2026-12-01T18:00:00.000Z',
+            confirmedAt: null,
+          },
+        ],
+        nextCursor: null,
+        hasMore: false,
+        limit: 20,
+      })
+    );
+    renderApp();
+    expect(
+      await screen.findByRole('heading', { name: 'Pedidos y devoluciones' })
+    ).toBeTruthy();
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    expect(tab('Pedidos').getAttribute('aria-selected')).toBe('true');
+    expect(listBuyerReturns).not.toHaveBeenCalled();
+    fireEvent.click(tab('Devoluciones'));
+    fireEvent.click(await screen.findByRole('link', { name: /AB12CD34/ }));
+    expect(globalThis.location.pathname).toBe(`/cuenta/${ORDER}/`);
+    fireEvent.click(await screen.findByText(account.orders.back));
+    expect(tab('Devoluciones').getAttribute('aria-selected')).toBe('true');
   });
 
   it('keeps a buyer out of the panel even when the path names it', async () => {

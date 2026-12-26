@@ -3,7 +3,7 @@
  * by the area itself and by the account menu of the header, so the two can never disagree. The API
  * refuses what a person may not open anyway; this only decides what is offered.
  *
- * The menu offers five entries: «Mis pedidos», «Mis deseos» (FC 093), «Mi información», «Métodos de pago» (FC 054) and, to whoever may open at least
+ * The menu offers five entries: «Pedidos y devoluciones», «Mis deseos» (FC 093), «Mi información», «Métodos de pago» (FC 054) and, to whoever may open at least
  * one console, «Administración», a page with a card for each console the account may open. The
  * consoles themselves (the panel's orders, the catalog, the shipping and the users) are no longer entries
  * of the menu, but the area still opens them by their own address.
@@ -163,7 +163,7 @@ const MENU: readonly MenuSection[] = [
  * The entries the account menu offers.
  *
  * @param user - Its roles and permissions.
- * @returns «Mis pedidos», «Mis deseos», «Mi información» and «Métodos de pago» always, and «Administración» when the account may open
+ * @returns «Pedidos y devoluciones», «Mis deseos», «Mi información» and «Métodos de pago» always, and «Administración» when the account may open
  *   at least one console (FC 052 T1.1: `orders:read` ∨ `catalog:write` ∨ the owner role).
  */
 export function sectionsOf(user: Who): MenuSection[] {

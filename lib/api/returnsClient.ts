@@ -1,6 +1,6 @@
 /**
- * Client of the returns screens (FC 073 F0, K-80 second part): what the buyer's order page and
- * the panel's board ask of `/v1/account/orders/:order_number/returns` and `/v1/admin/returns`. The
+ * Client of the returns screens (FC 073 F0, K-80 second part): what the buyer's order page, the
+ * buyer's list (`/v1/account/returns`, FC 134) and the panel's board ask of `/v1/account/orders/:order_number/returns` and `/v1/admin/returns`. The
  * API (FC 071) decides every rule; this client only carries the request and names the refusal.
  *
  * The two writes that ask for an `Idempotency-Key` (a request and a preparation) send a fresh one
@@ -15,6 +15,7 @@
  */
 import type { z } from 'zod';
 import {
+  buyerReturnListSchema,
   type ProcessorErrorBody,
   processorErrorSchema,
   type ReturnChannel,
@@ -143,6 +144,30 @@ export function requestReturn(
     'POST',
     input,
     { idempotent: true },
+    fetchImpl,
+    refusal
+  );
+}
+
+/**
+ * The buyer's own returns, newest first, one page at a time (FC 134).
+ *
+ * @param cursor - Where the previous page ended, or nothing for the first one.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The requests and the cursor of the next page, or why there are none.
+ */
+export function listBuyerReturns(
+  cursor?: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  const search =
+    cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`;
+  return request(
+    `/v1/account/returns${search}`,
+    buyerReturnListSchema,
+    'GET',
+    undefined,
+    { idempotent: false },
     fetchImpl,
     refusal
   );

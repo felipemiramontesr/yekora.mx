@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { PERF_MAX_CLS } from '../lib/seo/seoGate';
 import { test } from './support/test';
 import {
@@ -533,33 +533,29 @@ const layoutShift = (page: Page) =>
       })
   );
 
-for (const width of [360, 768, 1024, 1366]) {
-  const inStrip = width >= 1024;
-  test(`at ${width} px the one language in view is in the ${inStrip ? 'strip, under the bag' : 'account menu'} (FC 133 T1.2, T1.3)`, async ({
+for (const width of [360, 768, 1024, 1279, 1280, 1366]) {
+  const inStrip = width >= 1280;
+  const inBar = width >= 1024;
+  test(`at ${width} px the one language in view is in the ${inStrip ? 'strip' : 'account menu'}, and the orders and returns in the ${inBar ? 'bar' : 'menu'} (FC 134 T1.2, T1.3, T1.5)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/nosotros/');
+    const banner = page.getByRole('banner');
     const switches = page.getByRole('navigation', { name: 'Idioma' });
-    const inMenu = page.getByRole('banner').locator(switches);
-    // Closed, the menu hides its own; only the strip shows one.
+    const orders = page.getByRole('link', { name: 'Devoluciones y pedidos' });
+    // Closed, the menu hides its own; only the strip and the bar show one.
     await expect(switches).toHaveCount(inStrip ? 1 : 0);
+    await expect(orders).toHaveCount(inBar ? 1 : 0);
     await openAccountMenu(page);
     // Hidden with `display: none`, the other one has no role, no focus and no place.
     await expect(switches).toHaveCount(1);
-    await expect(inMenu).toHaveCount(inStrip ? 0 : 1);
+    await expect(orders).toHaveCount(1);
+    await expect(banner.locator(switches)).toHaveCount(inStrip ? 0 : 1);
+    await expect(banner.locator('details').locator(orders)).toHaveCount(
+      inBar ? 0 : 1
+    );
     await expect(switches.getByRole('link')).toHaveCount(2);
-    if (!inStrip) return;
-    const right = async (target: Locator) => {
-      const box = await target.boundingBox();
-      return (box?.x ?? 0) + (box?.width ?? 0);
-    };
-    const bag = page
-      .getByRole('banner')
-      .getByRole('link', { name: /^Abrir (la |tu )?mochila/ });
-    expect(
-      Math.abs((await right(switches)) - (await right(bag)))
-    ).toBeLessThanOrEqual(2);
     // Never inside the nav of the disciplines, which keeps its 44 px.
     const disciplines = page
       .getByRole('navigation', { name: 'Disciplinas' })
@@ -569,6 +565,95 @@ for (const width of [360, 768, 1024, 1366]) {
     expect(await layoutShift(page)).toBeLessThanOrEqual(PERF_MAX_CLS);
   });
 }
+
+/** Where the strip and the bar stand: the ends of the language and of the magnifier, and the start of the account. */
+const edges = (page: Page) =>
+  page.evaluate(() => {
+    const box = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .map((node) => node.getBoundingClientRect())
+        .find(({ width }) => width > 0) as DOMRect;
+    return {
+      language: box('nav[aria-label="Idioma"], nav[aria-label="Language"]')
+        .right,
+      magnifier: box('header form[role="search"] button[type="submit"]').right,
+      account: box('header details > summary').left,
+      overflow:
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    };
+  });
+
+for (const width of [1280, 1366, 1920]) {
+  for (const path of ['/nosotros/', '/en/about/']) {
+    test(`at ${width} px the language of ${path} ends under the magnifier and clear of the account, with or without a session (FC 134 T1.4)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(path);
+      const visitor = await edges(page);
+      // A session with a name that does not fit: nothing of the bar may move for it. The API is
+      // slow, so the name kept by the browser stays while the bar is measured.
+      await mockAccountApi(page, { signedIn: 'buyer', latencyMs: 4000 });
+      await page.evaluate(() =>
+        localStorage.setItem(
+          'yekora_session_first_name_v1',
+          'Maximilianoalejandro'
+        )
+      );
+      await page.goto(path);
+      await expect(page.getByRole('banner').locator('summary')).toContainText(
+        'Maximilianoalejandro'
+      );
+      const session = await edges(page);
+      for (const seen of [visitor, session]) {
+        expect(Math.abs(seen.language - seen.magnifier)).toBeLessThanOrEqual(2);
+        expect(seen.account - seen.language).toBeGreaterThanOrEqual(16);
+        expect(seen.overflow).toBeLessThanOrEqual(0);
+      }
+      expect(session.magnifier).toBe(visitor.magnifier);
+      expect(await layoutShift(page)).toBeLessThanOrEqual(PERF_MAX_CLS);
+    });
+  }
+}
+
+test('a visitor follows «Devoluciones y pedidos», signs in and reads both lists in one panel (FC 134)', async ({
+  page,
+}) => {
+  await mockAccountApi(page, { seedReturns: true });
+  await page.goto('/nosotros/');
+  const orders = page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Devoluciones y pedidos' });
+  if ((await orders.count()) === 0) await openAccountMenu(page);
+  await orders.click();
+  await expect(page).toHaveURL(/\/cuenta\/$/);
+  await page.getByLabel('Correo electrónico').fill('ana@example.test');
+  await page
+    .getByLabel('Contraseña', { exact: true })
+    .fill('correct horse battery');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByLabel('Código').fill(E2E_CODE);
+  await page.getByRole('button', { name: 'Confirmar' }).click();
+  const main = page.getByRole('main');
+  await expect(
+    main.getByRole('heading', { name: 'Pedidos y devoluciones' })
+  ).toBeVisible();
+  await expect(main.getByRole('tab', { name: 'Pedidos' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await main.getByRole('tab', { name: 'Devoluciones' }).click();
+  const rows = main.getByRole('row').filter({ hasText: E2E_ORDER });
+  await expect(rows.first()).toContainText('En revisión');
+  await expect(rows.first()).toContainText('Por definir');
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(violations.map((violation) => violation.id)).toEqual([]);
+  await rows.first().getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/cuenta/${E2E_ORDER}/$`));
+});
 
 test('the language switch is not in the footer, and each code is a target of 44 × 44 px (FC 052 T2.3, FC 133)', async ({
   page,
@@ -589,7 +674,7 @@ test('the language switch is not in the footer, and each code is a target of 44 
   await expect(page).toHaveURL(/\/en\/about\/$/);
 });
 
-test('the search box takes 85 % of its cell on a desktop bar and the whole row on a phone (FC 052 T2.5)', async ({
+test('the search box takes 85 % of its cell on a tablet bar, all of it from xl up and the whole row on a phone (FC 052 T2.5, FC 134 T1.4)', async ({
   page,
 }) => {
   const share = async () =>
@@ -599,10 +684,12 @@ test('the search box takes 85 % of its cell on a desktop bar and the whole row o
       const inner = form?.getBoundingClientRect().width ?? 0;
       return inner / (cell?.getBoundingClientRect().width ?? 1);
     });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1200, height: 900 });
   await page.goto('/');
   expect(await share()).toBeGreaterThan(0.83);
   expect(await share()).toBeLessThan(0.87);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await share()).toBeGreaterThan(0.98);
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await share()).toBeGreaterThan(0.98);
 });
@@ -724,7 +811,7 @@ test('the area shows only a breadcrumb: the sections are in the header menu (FC 
     name: 'Dónde estás en tu cuenta',
   });
   await expect(crumbs).toContainText('Mi cuenta');
-  await expect(crumbs.getByText('Mis pedidos')).toHaveAttribute(
+  await expect(crumbs.getByText('Pedidos y devoluciones')).toHaveAttribute(
     'aria-current',
     'page'
   );

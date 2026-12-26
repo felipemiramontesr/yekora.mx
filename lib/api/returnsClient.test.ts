@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   confirmReturn,
+  listBuyerReturns,
   listReturns,
   prepareReturn,
   requestCounterReturn,
@@ -98,6 +99,43 @@ describe('client of the returns screens (FC 073 F0)', () => {
     const [, init] = fetchImpl.mock.calls[0];
     expect(keyOf(init)).toBeUndefined();
     expect(init?.body).toBeUndefined();
+  });
+
+  it('reads the buyer’s own returns by cursor, and refuses an answer with a field of the staff (FC 134)', async () => {
+    const mine = {
+      id: 7,
+      orderNumber: 'YEK-2026-AAAA0001',
+      status: 'REFUNDED',
+      reason: 'LATE_PAYMENT',
+      comment: null,
+      items: [],
+      refundMxnCents: 48500,
+      createdAt: '2026-12-01T18:00:00.000Z',
+      confirmedAt: '2026-12-02T18:00:00.000Z',
+    };
+    const page = (item: object) => ({
+      items: [item],
+      nextCursor: null,
+      hasMore: false,
+      limit: 20,
+    });
+    const fetchImpl = answering(200, page(mine));
+    await expect(listBuyerReturns(undefined, fetchImpl)).resolves.toEqual({
+      ok: true,
+      data: page(mine),
+    });
+    await listBuyerReturns('a+b', fetchImpl);
+    expect(fetchImpl.mock.calls.map((call) => call[0])).toEqual([
+      'https://apiv1.yekora.mx/v1/account/returns',
+      'https://apiv1.yekora.mx/v1/account/returns?cursor=a%2Bb',
+    ]);
+    expect(keyOf(fetchImpl.mock.calls[0][1])).toBeUndefined();
+    await expect(
+      listBuyerReturns(
+        undefined,
+        answering(200, page({ ...mine, preparedAt: null }))
+      )
+    ).resolves.toEqual({ ok: false, reason: 'invalid' });
   });
 
   it('prepares with a fresh Idempotency-Key (T2.2)', async () => {

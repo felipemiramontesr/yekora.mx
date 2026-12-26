@@ -1405,6 +1405,9 @@ function answerAccount(
   ) {
     return answerInvoicing(route, world.invoicing);
   }
+  if (path === '/v1/account/returns') {
+    return answerBuyerReturns(route, world.returns);
+  }
   if (/^\/v1\/account\/orders\/[^/]+\/returns$/.test(path)) {
     return answerReturnRequest(route, world.fulfillment, world.returns);
   }
@@ -2465,6 +2468,32 @@ function answerReturnRequest(
   returns.rows.push(row);
   return json(route, 201, row);
 }
+
+/**
+ * Answers the buyer's `GET /v1/account/returns` (FC 134) as the API does: nine fields, newest first,
+ * and the amount only once the refund was confirmed.
+ */
+function answerBuyerReturns(route: Route, returns: Returns) {
+  return json(route, 200, {
+    items: [...returns.rows].reverse().map((row) => ({
+      id: row.id,
+      orderNumber: row.orderNumber,
+      status: row.status,
+      reason: row.reason,
+      comment: row.comment,
+      items: row.items,
+      refundMxnCents: row.status.startsWith('REFUND')
+        ? row.refundMxnCents
+        : null,
+      createdAt: row.createdAt,
+      confirmedAt: row.confirmedAt,
+    })),
+    nextCursor: null,
+    hasMore: false,
+    limit: 20,
+  });
+}
+
 /** The till of the interceptor (FC 076): the open shift, if any, and the cash of its drawer. */
 interface Till {
   opening: number | null;
@@ -2781,7 +2810,7 @@ export async function openAccountPath(page: Page, path: string) {
 }
 
 /**
- * The language of the header (FC 133): in the strip of disciplines from `lg` up; below, a row of the
+ * The language of the header (FC 133, FC 134): in the strip of disciplines from `xl` up; below, a row of the
  * account menu, which is opened first.
  */
 export async function openLanguage(page: Page) {

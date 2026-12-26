@@ -7,14 +7,14 @@ import {
   UserRound,
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { type MouseEvent, useState } from 'react';
+import { useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { accountPath } from '@/lib/account/accountPaths';
 import { signOutFromHeader } from '@/lib/account/headerSession';
-import { navigateAccount } from '@/lib/account/scrollManager';
 import { isOwner, sectionsOf } from '@/lib/account/sections';
 import { forgetDevice } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
+import { useAreaFollow } from './HeaderOrdersLink';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { MenuDisclosure } from './MenuDisclosure';
 import { useHeaderAccount } from './useHeaderAccount';
@@ -23,6 +23,10 @@ import { Button } from './ui/Button';
 /** The classes of a link or button row of the menu. */
 const ROW =
   'tap-target w-full justify-start gap-3 rounded-md px-3 text-left hover:bg-marfil/10';
+
+/** The row of the page the person is on. */
+const CURRENT =
+  'aria-[current=page]:border-l-[3px] aria-[current=page]:border-ocre aria-[current=page]:bg-ocre/15';
 
 /** The actions of the menu, at the left like its rows: `!` wins over the centring of the button. */
 const ACTION = 'w-full !justify-start text-left';
@@ -35,8 +39,11 @@ const ACTION = 'w-full !justify-start text-left';
  * it holds the greeting, every section of «Mi cuenta» the account may open (the same rule as the
  * area itself, lib/account/sections), the language, «Olvidar este dispositivo» and «Salir».
  * From `xl` up the trigger shows the greeting and «Mi cuenta», like the big stores do; below, only
- * the icon, with the same words read by assistive technology. From `lg` up the language is in the
- * strip of disciplines, so its row here is not drawn (FC 133 T1.3).
+ * the icon, with the same words read by assistive technology. From `xl` up the language is in the
+ * strip of disciplines, so its row here is not drawn (FC 133 T1.3, FC 134 T1.5).
+ *
+ * «Devoluciones y pedidos» comes first, with or without a session, while the bar has no room for it
+ * (below `lg`); from there up it is in the bar and never twice (FC 134 T1.3).
  *
  * @param locale - Language of the page.
  * @param area - Path of the account area in that language.
@@ -63,25 +70,26 @@ export function AccountMenu({
   const [note, setNote] = useState('');
   const menu = messages.accountMenu;
   const signedIn = firstName !== null;
-  const sections = user ? sectionsOf(user) : (['orders'] as const);
+  // The orders have their own entry, first of all and only while the bar does not show it.
+  const sections = user
+    ? sectionsOf(user).filter((section) => section !== 'orders')
+    : [];
 
   // The sections of the area are paths the area routes by itself (Apache serves it for each of
   // them; the static export has no page per path), so they are plain anchors. Inside the area a
   // click changes the view without reloading it, the same way as the area's own links (FC 103
-  // T1.1): never a synthetic popstate, which the area would take for Back. Anywhere else, or with a
-  // modifier key, it is an ordinary navigation.
-  const inArea = pathname?.startsWith(area) ?? false;
-  function follow(event: MouseEvent<HTMLAnchorElement>, href: string) {
-    const modified =
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey;
-    if (!inArea || modified) return;
-    event.preventDefault();
-    navigateAccount(href);
-  }
+  // T1.1); anywhere else, or with a modifier key, it is an ordinary navigation.
+  const follow = useAreaFollow(area);
+  const ordersLink = (
+    <a
+      href={area}
+      aria-current={signedIn && pathname === area ? 'page' : undefined}
+      onClick={(event) => follow(event, area)}
+      className={`${ROW} ${CURRENT}`}
+    >
+      {`${messages.ordersLink.returns} ${messages.ordersLink.orders}`}
+    </a>
+  );
 
   async function leave() {
     setBusy('leaving');
@@ -106,7 +114,7 @@ export function AccountMenu({
         <span className="flex flex-col text-left leading-tight max-xl:sr-only">
           <span
             data-visitor={signedIn ? undefined : ''}
-            className="max-w-[9rem] truncate text-xs text-marfil/80"
+            className="max-w-[9rem] truncate text-xs text-marfil/80 xl:max-w-[8rem]"
           >
             {signedIn ? fill(menu.greeting, { name: firstName }) : menu.enter}
           </span>
@@ -131,6 +139,7 @@ export function AccountMenu({
             </p>
             <nav aria-label={messages.account}>
               <ul className="flex flex-col">
+                <li className="lg:hidden">{ordersLink}</li>
                 {sections.map((section) => {
                   const href = accountPath(area, {
                     tab: section,
@@ -142,7 +151,7 @@ export function AccountMenu({
                         href={href}
                         aria-current={pathname === href ? 'page' : undefined}
                         onClick={(event) => follow(event, href)}
-                        className={`${ROW} aria-[current=page]:border-l-[3px] aria-[current=page]:border-ocre aria-[current=page]:bg-ocre/15`}
+                        className={`${ROW} ${CURRENT}`}
                       >
                         {dashboard[section]}
                       </a>
@@ -154,6 +163,7 @@ export function AccountMenu({
           </>
         ) : (
           <div className="flex flex-col gap-1">
+            <div className="lg:hidden">{ordersLink}</div>
             <a
               href={area}
               onClick={(event) => follow(event, area)}
@@ -170,7 +180,7 @@ export function AccountMenu({
             </a>
           </div>
         )}
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-marfil/15 px-3 pt-3 lg:hidden">
+        <div className="mt-1 flex items-center justify-between gap-3 border-t border-marfil/15 px-3 pt-3 xl:hidden">
           <span>{menu.language}</span>
           <LanguageSwitcher locale={locale} messages={languageMessages} />
         </div>

@@ -84,7 +84,7 @@ test('a view opens at the top with the focus on its heading below the header, an
   await openAccountMenu(page);
   const orders = page
     .getByRole('banner')
-    .getByRole('link', { name: 'Mis pedidos' });
+    .getByRole('link', { name: 'Devoluciones y pedidos' });
   await orders.scrollIntoViewIfNeeded();
   const left = await page.evaluate(() => globalThis.scrollY);
   await orders.click();
@@ -361,7 +361,7 @@ test('the area keeps still and answers in time: CLS ≤ 0.05 and INP ≤ 200 ms 
   await expect(
     page.getByRole('region', { name: 'Matriz de permisos por rol' })
   ).toBeVisible();
-  await fromMenu(page, 'Mis pedidos');
+  await fromMenu(page, 'Devoluciones y pedidos');
   await expect(page).toHaveURL(/\/cuenta\/$/);
 
   const vitals = await page.evaluate(

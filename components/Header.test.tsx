@@ -25,13 +25,14 @@ describe('Header', () => {
     expect(html).toMatch(/aria-label="YĒKORA, go to home"[^>]*href="\/en\/"/);
   });
 
-  it('lays the bar out from left to right: logo, search, account, cart; the delivery place is filled in the browser (FC 047 T2.1, FC 055 T2.4)', () => {
+  it('lays the bar out from left to right: logo, search, account, orders and returns, cart; the delivery place is filled in the browser (FC 047 T2.1, FC 055 T2.4)', () => {
     const order = [
       'YĒKORA, go to home',
       'role="search"',
       'My account',
+      '&amp; Orders',
       'Open your pack',
-    ].map((text) => html.indexOf(text));
+    ].map((text) => html.lastIndexOf(text, html.indexOf('</header>')));
     expect(order.every((position) => position >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -48,10 +49,10 @@ describe('Header', () => {
     expect(spanish).toContain('action="/catalogo/"');
   });
 
-  it('gives the search 85 % of its cell, centred, from md up, and its whole row on a phone (FC 052 T2.5)', () => {
+  it('gives the search 85 % of its cell, centred, from md up, the whole cell from xl up and its whole row on a phone (FC 052 T2.5, FC 134 T1.4)', () => {
     // The cell that holds the search is the one that grows; the search sits inside it at 90 %.
     expect(html).toMatch(
-      /<div class="md:mx-auto md:w-\[85%\]">[\s\S]*?role="search"/
+      /<div class="md:mx-auto md:w-\[85%\] xl:mx-0 xl:w-full">[\s\S]*?role="search"/
     );
     expect(html).not.toMatch(/<form[^>]*class="[^"]*w-\[90%\]/);
   });
@@ -89,7 +90,7 @@ describe('Header', () => {
     );
   });
 
-  it('closes the strip with the language from lg up, beside the disciplines and outside their nav (FC 133 T1.2)', () => {
+  it('closes the strip with the language from xl up, under the magnifier, beside the disciplines and outside their nav (FC 133 T1.2, FC 134 T1.4)', () => {
     const strip = html.slice(html.indexOf('</header>'));
     const disciplines = strip.indexOf('aria-label="Disciplines"');
     const end = strip.indexOf('</nav>');
@@ -98,11 +99,13 @@ describe('Header', () => {
     expect(end).toBeGreaterThan(disciplines);
     expect(language).toBeGreaterThan(end);
     expect(strip.slice(end, language)).toContain(
-      'class="hidden shrink-0 lg:block"'
+      'class="hidden shrink-0 xl:mr-[21rem] xl:block"'
     );
-    // Below lg the row of the account menu is the one drawn, never both.
+    // The group at the right of the bar has the width the strip leaves, less the gap before it.
     const bar = html.slice(0, html.indexOf('</header>'));
-    expect(bar).toMatch(/lg:hidden"><span>Language<\/span><nav/);
+    expect(bar).toContain('xl:w-[20rem] xl:justify-end');
+    // Below xl the row of the account menu is the one drawn, never both.
+    expect(bar).toMatch(/xl:hidden"><span>Language<\/span><nav/);
   });
 });
 
@@ -135,9 +138,14 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
       'legal texts open in a new tab (target="_blank"), the one of the simplified notice too (FC 082)',
   },
   'components/AccountMenu.tsx': {
-    count: 3,
+    count: 4,
     reason:
       'the sections of the account area are paths it routes itself (no page per path in the export); inside the area a click changes the view without a reload',
+  },
+  'components/account/BuyerReturnsList.tsx': {
+    count: 1,
+    reason:
+      'the order of each return (FC 134), a path of the area, opened without a reload like the list of orders',
   },
   'components/account/catalog/CatalogConsole.tsx': {
     count: 1,

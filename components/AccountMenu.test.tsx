@@ -7,16 +7,27 @@ import {
   screen,
   within,
 } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import { signOutFromHeader } from '@/lib/account/headerSession';
 import { ACCOUNT_NAVIGATION_EVENT } from '@/lib/account/scrollManager';
 import { forgetDevice } from '@/lib/api/accountClient';
 import { AccountMenu } from './AccountMenu';
+import { HeaderOrdersLink } from './HeaderOrdersLink';
 import { useHeaderAccount } from './useHeaderAccount';
 
 let pathname: string | null = '/cuenta/';
 vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
+// The router of the site is not here: a link is an anchor, and what matters is who takes its click.
+vi.mock('next/link', () => ({
+  default: ({
+    prefetch,
+    ...rest
+  }: ComponentProps<'a'> & { prefetch?: boolean }) => (
+    <a data-prefetch={prefetch} {...rest} />
+  ),
+}));
 vi.mock('./useHeaderAccount', () => ({ useHeaderAccount: vi.fn() }));
 vi.mock('@/lib/account/headerSession', () => ({ signOutFromHeader: vi.fn() }));
 vi.mock('@/lib/api/accountClient', () => ({ forgetDevice: vi.fn() }));
@@ -76,6 +87,12 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     ).toBe('/cuenta/?action=register');
     expect(screen.getByRole('link', { name: 'ES, Español' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Salir' })).toBeNull();
+    // FC 134 T1.3: the orders and returns come first, only while the bar does not show them.
+    const [first] = screen.getAllByRole('link');
+    expect(first.textContent).toBe('Devoluciones y pedidos');
+    expect(first.getAttribute('href')).toBe('/cuenta/');
+    expect(first.getAttribute('aria-current')).toBeNull();
+    expect(first.parentElement?.className).toBe('lg:hidden');
   });
 
   it('greets by first name and, until the API confirms the account, offers only the orders', () => {
@@ -89,19 +106,37 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent)
-    ).toEqual(['Mis pedidos']);
+    ).toEqual(['Devoluciones y pedidos']);
     expect(screen.getByText('Ana')).toBeTruthy();
   });
 
   it('offers a buyer their orders, marks the page they are on, and never shows the e-mail', () => {
     account.mockReturnValue({ firstName: 'Ana', user: BUYER });
     renderMenu();
-    const orders = screen.getByRole('link', { name: 'Mis pedidos' });
+    const orders = screen.getByRole('link', { name: 'Devoluciones y pedidos' });
     expect(orders.getAttribute('aria-current')).toBe('page');
+    expect(orders.parentElement?.className).toBe('lg:hidden');
     expect(screen.getByText('Ana Flores Baca')).toBeTruthy();
     expect(screen.queryByText(/example\.test/)).toBeNull();
     expect(screen.queryByText('Owner')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Catálogo' })).toBeNull();
+  });
+
+  it('marks the open section, and no longer the orders', () => {
+    account.mockReturnValue({ firstName: 'Ana', user: BUYER });
+    renderMenu();
+    pathname = screen
+      .getByRole('link', { name: 'Métodos de pago' })
+      .getAttribute('href');
+    cleanup();
+    renderMenu();
+    const marked = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(marked.map((link) => link.textContent)).toContain('Métodos de pago');
+    expect(marked.map((link) => link.textContent)).not.toContain(
+      'Devoluciones y pedidos'
+    );
   });
 
   it('offers the sections of an owner by permission and role, with the badge', () => {
@@ -121,7 +156,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
         .getAllByRole('link')
         .map((link) => link.textContent)
     ).toEqual([
-      'Mis pedidos',
+      'Devoluciones y pedidos',
       'Lista de deseos',
       'Mi información',
       'Métodos de pago',
@@ -135,7 +170,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(screen.getByText('Owner')).toBeTruthy();
     expect(
       screen
-        .getByRole('link', { name: 'Mis pedidos' })
+        .getByRole('link', { name: 'Devoluciones y pedidos' })
         .getAttribute('aria-current')
     ).toBeNull();
   });
@@ -164,7 +199,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(screen.getByRole('button', { name: 'Salir' })).toBeTruthy();
   });
 
-  it('draws both actions like the other rows, readable on petroleo, and leaves the language to the strip from lg up (FC 133)', () => {
+  it('draws both actions like the other rows, readable on petroleo, and leaves the language to the strip from xl up (FC 133, FC 134 T1.5)', () => {
     account.mockReturnValue({ firstName: 'Ana', user: BUYER });
     renderMenu();
     for (const name of [messages.account.dashboard.forgetDevice, 'Salir']) {
@@ -178,7 +213,10 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(
       screen.getByRole('navigation', { name: 'Idioma' }).parentElement
         ?.className
-    ).toContain('lg:hidden');
+    ).toContain('xl:hidden');
+    expect(screen.getByText('Hola, Ana').className).toContain(
+      'xl:max-w-[8rem]'
+    );
   });
 
   it('forgets this device and says so, or says it could not', async () => {
@@ -279,14 +317,14 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
       expect(names).toEqual(
         offered
           ? [
-              'Mis pedidos',
+              'Devoluciones y pedidos',
               'Lista de deseos',
               'Mi información',
               'Métodos de pago',
               'Administración',
             ]
           : [
-              'Mis pedidos',
+              'Devoluciones y pedidos',
               'Lista de deseos',
               'Mi información',
               'Métodos de pago',
@@ -303,7 +341,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     }
   );
 
-  it('opens the sign-up form from inside the area too', () => {
+  it('opens the sign-up form and the orders from inside the area too', () => {
     account.mockReturnValue({ firstName: null, user: null });
     const push = vi.spyOn(globalThis.history, 'pushState');
     renderMenu();
@@ -315,6 +353,39 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
       false
     );
     expect(push).toHaveBeenLastCalledWith(null, '', '/cuenta/');
+    const orders = screen.getByRole('link', { name: 'Devoluciones y pedidos' });
+    expect(fireEvent.click(orders)).toBe(false);
+    expect(push).toHaveBeenCalledTimes(3);
+    push.mockRestore();
+  });
+});
+
+describe('«Devoluciones y pedidos» of the bar (FC 134 T1.2)', () => {
+  const link = () => {
+    render(
+      <HeaderOrdersLink area="/cuenta/" messages={messages.header.ordersLink} />
+    );
+    return screen.getByRole('link', { name: 'Devoluciones y pedidos' });
+  };
+
+  it('is drawn only from lg up and changes the view when the person is already in the area', () => {
+    pathname = '/cuenta/seguridad/';
+    const push = vi.spyOn(globalThis.history, 'pushState');
+    const orders = link();
+    expect(orders.className).toContain('hidden');
+    expect(orders.className).toContain('lg:inline-flex');
+    expect(fireEvent.click(orders)).toBe(false);
+    expect(push).toHaveBeenCalledWith(null, '', '/cuenta/');
+    push.mockRestore();
+  });
+
+  it('is an ordinary link from any other page', () => {
+    pathname = '/catalogo/';
+    const push = vi.spyOn(globalThis.history, 'pushState');
+    const orders = link();
+    expect(orders.getAttribute('href')).toBe('/cuenta/');
+    expect(fireEvent.click(orders)).toBe(true);
+    expect(push).not.toHaveBeenCalled();
     push.mockRestore();
   });
 });

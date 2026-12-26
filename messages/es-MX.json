@@ -409,6 +409,10 @@
       "dismiss": "Cerrar aviso",
       "savingNotice": "Cambiando tu entrega a {address}…"
     },
+    "ordersLink": {
+      "returns": "Devoluciones",
+      "orders": "y pedidos"
+    },
     "accountMenu": {
       "enter": "Entrar",
       "createAccount": "Crear cuenta",
@@ -1058,7 +1062,7 @@
     "dashboard": {
       "greeting": "Hola, {name}",
       "signingOut": "Saliendo…",
-      "orders": "Mis pedidos",
+      "orders": "Pedidos y devoluciones",
       "panel": "Panel: pedidos",
       "forgetDevice": "Olvidar este dispositivo",
       "forgettingDevice": "Olvidando…",
@@ -2444,6 +2448,36 @@
       "waitReceiver": "Este paso le toca a {store}, la tienda que recibió la mercancía.",
       "waitTerminal": "El reembolso en la terminal le toca a {store}, la tienda que hizo el cobro.",
       "otherStore": "otra tienda"
+    },
+    "buyerReturns": {
+      "tabsLabel": "Qué quieres ver",
+      "ordersTab": "Pedidos",
+      "returnsTab": "Devoluciones",
+      "loading": "Cargando tus devoluciones…",
+      "empty": "Aún no has pedido ninguna devolución. Para pedir una, abre un pedido ya entregado y elige «Solicitar devolución».",
+      "caption": "Tus devoluciones, de la más reciente a la más antigua",
+      "order": "Pedido",
+      "date": "Fecha",
+      "stage": "Estado",
+      "reason": "Motivo",
+      "contents": "Productos",
+      "amount": "Reembolso",
+      "line": "{sku} × {quantity}",
+      "comment": "Tu comentario: {comment}",
+      "noItems": "Solo se devuelve el dinero; no hay productos que regresar.",
+      "pendingAmount": "Por definir",
+      "stages": {
+        "REQUESTED": "En revisión",
+        "PREPARED": "En revisión",
+        "REFUNDING": "Reembolso en proceso",
+        "REFUNDED": "Reembolsada"
+      },
+      "reasons": {
+        "DEFECT": "El producto llegó defectuoso",
+        "NOT_AS_DESCRIBED": "No es como se describía",
+        "CHANGED_MIND": "Cambié de opinión",
+        "LATE_PAYMENT": "Pago recibido después del cierre del pedido (reembolso)"
+      }
     },
     "returnRequest": {
       "open": "Solicitar devolución",

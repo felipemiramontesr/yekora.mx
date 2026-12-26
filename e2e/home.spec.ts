@@ -6,7 +6,7 @@ import { isolatedContext, test } from './support/test';
 // a language (FC 092), never by the language of the browser.
 
 /**
- * FC 133: the language of the header. From `lg` up it closes the strip of disciplines, always in
+ * FC 133, FC 134: the language of the header. From `xl` up it closes the strip of disciplines, always in
  * view; below, it is a row of the account menu, a <details> that is opened first.
  */
 async function headerNav(page: Page, name: string | RegExp) {

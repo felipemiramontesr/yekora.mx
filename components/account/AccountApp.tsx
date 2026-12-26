@@ -69,6 +69,8 @@ import {
   SignInForm,
 } from './AccountForms';
 import { OrderDetailView, OrderList } from './AccountOrders';
+import { BuyerReturnsList } from './BuyerReturnsList';
+import { ConsoleTabs } from './consoleParts';
 import { AccountAdminHub } from './AccountAdminHub';
 import { AccountPaymentMethods } from './AccountPaymentMethods';
 import { AccountProfileAddresses } from './AccountProfileAddresses';
@@ -974,6 +976,14 @@ function Dashboard({
   const scope = tab === 'panel' ? 'admin' : 'account';
   const isOrders = tab === 'orders' || tab === 'panel';
   const open = (orderNumber: string | null) => onNavigate({ tab, orderNumber });
+  // Kept here, so going back from an order returns to the tab it was opened from.
+  const [ownTab, setOwnTab] = useState<'orders' | 'returns'>('orders');
+  const listProps = {
+    locale,
+    texts,
+    hrefOf: (orderNumber: string) => accountPath(area, { tab, orderNumber }),
+    onOpen: open,
+  };
   // FC 103 T2.2: while the person reads, the consoles this session may open arrive one by one, so
   // the next one opens at once; a buyer fetches none of the staff's.
   useEffect(() => preloadWhenIdle(user, CONSOLE_CHUNKS), [user]);
@@ -1213,15 +1223,35 @@ function Dashboard({
           canPrepareRefund={user.permissions.includes('returns:prepare')}
         />
       )}
-      {isOrders && !view.orderNumber && (
-        <OrderList
-          key={scope}
-          scope={scope}
-          locale={locale}
-          texts={texts}
-          hrefOf={(orderNumber) => accountPath(area, { tab, orderNumber })}
-          onOpen={open}
-        />
+      {tab === 'panel' && !view.orderNumber && (
+        <OrderList {...listProps} key="admin" scope="admin" />
+      )}
+      {tab === 'orders' && !view.orderNumber && (
+        // FC 134: the buyer's orders and returns, in one panel of two tabs.
+        <section className="flex flex-col gap-4">
+          <h2 className="text-2xl font-semibold">{dashboard.orders}</h2>
+          <ConsoleTabs
+            label={texts.account.buyerReturns.tabsLabel}
+            prefix="own"
+            tabs={[
+              ['orders', texts.account.buyerReturns.ordersTab],
+              ['returns', texts.account.buyerReturns.returnsTab],
+            ]}
+            open={ownTab}
+            onOpen={setOwnTab}
+          >
+            {ownTab === 'orders' ? (
+              <OrderList {...listProps} key="account" scope="account" />
+            ) : (
+              <BuyerReturnsList
+                locale={locale}
+                account={texts.account}
+                hrefOf={listProps.hrefOf}
+                onOpen={open}
+              />
+            )}
+          </ConsoleTabs>
+        </section>
       )}
     </div>
   );

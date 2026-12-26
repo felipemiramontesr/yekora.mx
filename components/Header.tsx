@@ -6,6 +6,7 @@ import { disciplinePath, routeFor, searchIndexPath } from '@/lib/routes';
 import { AccountMenu } from './AccountMenu';
 import { CartButton } from './cart/CartButton';
 import { DeliveryIndicator } from './DeliveryIndicator';
+import { HeaderOrdersLink } from './HeaderOrdersLink';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { SearchCombobox } from './SearchCombobox';
 
@@ -20,8 +21,10 @@ interface HeaderProps {
 /**
  * The strip of disciplines under the bar (FC 047 T2.1): each one leads to its own page (FC 091
  * F2, Enmienda 3), where its products are listed. On a phone it scrolls sideways and fades at its edge, so nothing is
- * hidden and nothing wraps onto a second line. From `lg` up the language closes the strip, its right
- * edge under the one of the bag (FC 133 T1.2): beside the disciplines, never inside their `<nav>`.
+ * hidden and nothing wraps onto a second line. From `xl` up the language closes the strip, its right
+ * edge under the one of the magnifier of the search (FC 134 T1.4): the 21rem it leaves are the 20rem
+ * of the group at the right of the bar and the gap before it. It is beside the disciplines, never
+ * inside their `<nav>`.
  */
 function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
   return (
@@ -44,7 +47,7 @@ function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
             ))}
           </ul>
         </nav>
-        <div className="hidden shrink-0 lg:block">
+        <div className="hidden shrink-0 xl:mr-[21rem] xl:block">
           <LanguageSwitcher
             locale={locale}
             messages={messages.languageSwitcher}
@@ -58,8 +61,10 @@ function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
 /**
  * Site header (FC 047), laid out like the big stores and dressed as Yekora: from left to right the
  * logo, where we deliver (FC 078: a button of two lines), the product search, the account
- * menu and the cart; under the bar, the strip of disciplines, which the language closes from `lg` up
- * (below it, the language is in the account menu, FC 133). On a
+ * menu, the orders and returns (from `lg` up, FC 134) and the cart; under the bar, the strip of
+ * disciplines, which the language closes from `xl` up (below it, the language is in the account
+ * menu). From `xl` up those last three share a group of a fixed width, so the search ends at the
+ * same place for a visitor and for a session, whatever their name. On a
  * phone the bar becomes rows: logo, account and cart; the search at full width; the delivery strip.
  * No hamburger: everything a person needs has a place in view. The bar stays on screen while the
  * page scrolls; the strip of disciplines does not, so it never eats the height of a phone.
@@ -101,8 +106,9 @@ export function Header({ locale, messages }: Readonly<HeaderProps>) {
           />
           <div className="order-4 w-full md:order-3 md:w-auto md:min-w-0 md:flex-1">
             {/* FC 052 T2.5, FC 078: from `md` the search takes 85 % of its cell, centred, so the
-                elements of the bar breathe; on a phone it keeps its own full row. */}
-            <div className="md:mx-auto md:w-[85%]">
+                elements of the bar breathe; on a phone it keeps its own full row. FC 134: from `xl` it
+                takes the whole cell, so its magnifier ends where the language of the strip does. */}
+            <div className="md:mx-auto md:w-[85%] xl:mx-0 xl:w-full">
               <SearchCombobox
                 locale={locale}
                 action={routeFor('catalog', locale)}
@@ -111,7 +117,7 @@ export function Header({ locale, messages }: Readonly<HeaderProps>) {
               />
             </div>
           </div>
-          <div className="order-2 md:order-4">
+          <div className="order-2 flex shrink-0 items-center gap-x-3 md:order-4 lg:gap-x-4 xl:w-[20rem] xl:justify-end">
             <AccountMenu
               locale={locale}
               area={routeFor('account', locale)}
@@ -119,8 +125,10 @@ export function Header({ locale, messages }: Readonly<HeaderProps>) {
               dashboard={messages.account.dashboard}
               languageMessages={messages.languageSwitcher}
             />
-          </div>
-          <div className="order-3 md:order-5">
+            <HeaderOrdersLink
+              area={routeFor('account', locale)}
+              messages={messages.header.ordersLink}
+            />
             <CartButton
               locale={locale}
               messages={messages.cart}
