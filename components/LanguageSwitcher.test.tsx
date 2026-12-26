@@ -100,12 +100,8 @@ describe('LanguageSwitcher', () => {
         messages={getMessages('es-MX').languageSwitcher}
       />
     );
-    const nav = screen.getByRole('navigation', { name: 'Idioma' });
-    // The pill is 46 px high (44 px inside its 1 px border) and each link fills it, at least 44 px
-    // wide (min-w-11).
-    expect(nav.className).toContain('h-[46px]');
     for (const link of screen.getAllByRole('link')) {
-      expect(link.className).toContain('h-full');
+      expect(link.className).toContain('min-h-11');
       expect(link.className).toContain('min-w-11');
       // No transparent layer: what can be pressed is what is seen.
       expect(link.className).not.toContain('after:');
@@ -123,9 +119,10 @@ describe('LanguageSwitcher', () => {
     const current = screen.getByRole('link', { name: /English/ });
     const other = screen.getByRole('link', { name: /Español/ });
     expect(current.getAttribute('aria-current')).toBe('true');
-    expect(current.className).toContain('bg-marfil');
+    // FC 133: a light veil and an underline, no longer a filled pill.
+    expect(current.className).toContain('bg-marfil/15 text-marfil underline');
     expect(other.getAttribute('aria-current')).toBeNull();
-    expect(other.className).not.toContain('bg-marfil');
+    expect(other.className).not.toContain('underline');
   });
 
   it('keeps the same product on a product page (FC 008)', () => {

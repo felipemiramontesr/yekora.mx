@@ -15,7 +15,8 @@ interface FooterProps {
 /**
  * Site footer: brand lockup and promise, the social profiles of the store (plain links that open in
  * a new tab, FC 112), the disciplines (each one leads to its products), About and the legal pages (privacy, cookies, terms, shipping and returns) in the current language. The
- * language switch lives only in the account menu (FC 052 T2.2).
+ * language switch is never here: it lives in the strip of disciplines and, below `lg`, in the
+ * account menu (FC 133).
  */
 export function Footer({ locale, messages }: Readonly<FooterProps>) {
   const { footer } = messages;

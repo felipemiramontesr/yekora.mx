@@ -164,6 +164,23 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(screen.getByRole('button', { name: 'Salir' })).toBeTruthy();
   });
 
+  it('draws both actions like the other rows, readable on petroleo, and leaves the language to the strip from lg up (FC 133)', () => {
+    account.mockReturnValue({ firstName: 'Ana', user: BUYER });
+    renderMenu();
+    for (const name of [messages.account.dashboard.forgetDevice, 'Salir']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.className).toContain('text-marfil hover:bg-marfil/10');
+      expect(button.className).toContain('text-sm');
+      expect(button.className).toContain('!justify-start text-left');
+      expect(button.className).not.toContain('truncate');
+      expect(button.querySelector('svg.shrink-0')).toBeTruthy();
+    }
+    expect(
+      screen.getByRole('navigation', { name: 'Idioma' }).parentElement
+        ?.className
+    ).toContain('lg:hidden');
+  });
+
   it('forgets this device and says so, or says it could not', async () => {
     account.mockReturnValue({ firstName: 'Ana', user: BUYER });
     renderMenu();

@@ -26,19 +26,16 @@ function cspViolations(page: Page): string[] {
 const cards = (page: Page) => page.locator('main :not(ol) > li');
 
 /**
- * FC 047: the navigation that lives in the account menu of the header (the language, and the
- * sections of the account), a <details> that is opened first. The disciplines are not here: they
- * are the strip under the bar, always in view.
+ * FC 133: the language of the header. From `lg` up it closes the strip of disciplines, always in
+ * view; below, it is a row of the account menu, a <details> that is opened first.
  */
 async function headerNav(page: Page, name: string | RegExp) {
-  const menu = page.getByRole('banner').locator('details');
-  const closed = await menu.evaluate((d) => !(d as HTMLDetailsElement).open);
-  // Opened only when closed: a second click on the summary would fold it again.
-  if (closed) await menu.locator('summary').click();
-  return page
-    .getByRole('navigation', { name })
-    .filter({ visible: true })
-    .first();
+  const nav = page.getByRole('navigation', { name }).filter({ visible: true });
+  // Out of sight means folded in the menu: opened once, since a second click would fold it again.
+  if ((await nav.count()) === 0) {
+    await page.getByRole('banner').locator('details > summary').click();
+  }
+  return nav.first();
 }
 // The catalog's selects, by their exact name (the footer also has a «Disciplinas» nav).
 const filter = (page: Page, name: string) =>

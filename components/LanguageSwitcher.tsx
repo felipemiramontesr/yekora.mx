@@ -32,10 +32,10 @@ function rememberLocale(target: Locale): void {
 }
 
 /**
- * The language switch (FC 046 T2.1, FC 052 T2.3): a small pill that shows only the two-letter codes,
- * `ES | EN`, with the active one filled. Each code is a target of at least 44 × 44 px on its own,
- * visible, with no layer reaching out of it (Ω chose a full touch target over a smaller pill, after
- * 33 px of width proved all that fits when the pill is halved). Each code is still a real link to
+ * The language switch (FC 046 T2.1, FC 052 T2.3, FC 133): only the two-letter codes, `ES EN`, drawn
+ * quietly on petroleo, with the active one underlined over a light veil. Each code is a target of at
+ * least 44 × 44 px on its own, visible, with no layer reaching out of it (Ω chose a full touch
+ * target over a smaller one). Each code is still a real link to
  * the same page in that language, so it works without JavaScript between the two root documents. Its accessible name is the visible
  * code followed by the full name of the language («ES, Español»): the code first, so a person who
  * says what they see («click ES») is understood (WCAG 2.5.3 Label in Name, which axe checks).
@@ -54,7 +54,7 @@ export function LanguageSwitcher({
   return (
     <nav
       aria-label={messages.label}
-      className="inline-flex h-[46px] items-center rounded-full border border-marfil/30 text-xs font-semibold tracking-wider"
+      className="inline-flex items-center gap-1 text-xs font-semibold tracking-wider"
     >
       {locales.map((target) => {
         const href = translatePath(pathname, target);
@@ -72,10 +72,10 @@ export function LanguageSwitcher({
             lang={target}
             aria-label={`${messages.codes[target]}, ${messages.names[target]}`}
             aria-current={target === locale ? 'true' : undefined}
-            className={`flex h-full min-w-11 items-center justify-center rounded-full px-3 ${
+            className={`flex min-h-11 min-w-11 items-center justify-center rounded-md px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocre ${
               target === locale
-                ? 'bg-marfil text-petroleo'
-                : 'text-marfil/80 hover:text-marfil'
+                ? 'bg-marfil/15 text-marfil underline decoration-ocre decoration-2 underline-offset-4'
+                : 'text-marfil/80 hover:bg-marfil/10 hover:text-marfil'
             }`}
           >
             {messages.codes[target]}

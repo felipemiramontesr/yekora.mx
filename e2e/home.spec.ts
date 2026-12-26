@@ -6,19 +6,16 @@ import { isolatedContext, test } from './support/test';
 // a language (FC 092), never by the language of the browser.
 
 /**
- * FC 047: the navigation that lives in the account menu of the header (the language, and the
- * sections of the account), a <details> that is opened first. The disciplines are not here: they
- * are the strip under the bar, always in view.
+ * FC 133: the language of the header. From `lg` up it closes the strip of disciplines, always in
+ * view; below, it is a row of the account menu, a <details> that is opened first.
  */
 async function headerNav(page: Page, name: string | RegExp) {
-  const menu = page.getByRole('banner').locator('details');
-  const closed = await menu.evaluate((d) => !(d as HTMLDetailsElement).open);
-  // Opened only when closed: a second click on the summary would fold it again.
-  if (closed) await menu.locator('summary').click();
-  return page
-    .getByRole('navigation', { name })
-    .filter({ visible: true })
-    .first();
+  const nav = page.getByRole('navigation', { name }).filter({ visible: true });
+  // Out of sight means folded in the menu: opened once, since a second click would fold it again.
+  if ((await nav.count()) === 0) {
+    await page.getByRole('banner').locator('details > summary').click();
+  }
+  return nav.first();
 }
 
 test('the root is the Spanish home page, whatever the browser language', async ({
@@ -340,6 +337,22 @@ test('the account menu opens without client JavaScript and holds the language (F
   await expect(
     page.getByRole('link', { name: 'Cañonismo' }).first()
   ).toBeVisible();
+  await context.close();
+});
+
+test('on a desktop the language is in the strip and works without client JavaScript (FC 133 T2.5)', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await isolatedContext(browser, {
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: { width: 1280, height: 800 },
+  });
+  const page = await context.newPage();
+  await page.goto('/nosotros/');
+  await page.getByRole('link', { name: 'EN, English' }).click();
+  await expect(page).toHaveURL(/\/en\/about\/$/);
   await context.close();
 });
 

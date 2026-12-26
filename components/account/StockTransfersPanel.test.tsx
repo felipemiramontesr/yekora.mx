@@ -276,7 +276,7 @@ describe('sending and cancelling', () => {
         step,
         expect.any(String)
       );
-      expect(api.listTransfers).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(api.listTransfers).toHaveBeenCalledTimes(2));
       press(texts.dismiss);
       expect(screen.queryByText(done)).toBeNull();
     }

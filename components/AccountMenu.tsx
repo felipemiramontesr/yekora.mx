@@ -24,6 +24,9 @@ import { Button } from './ui/Button';
 const ROW =
   'tap-target w-full justify-start gap-3 rounded-md px-3 text-left hover:bg-marfil/10';
 
+/** The actions of the menu, at the left like its rows: `!` wins over the centring of the button. */
+const ACTION = 'w-full !justify-start text-left';
+
 /**
  * The account menu of the header (FC 047 T1.1, T2.4), for everybody: the one place of the account
  * and of the language. Prerendered, it is the signed-out state for all, and it opens without
@@ -32,7 +35,8 @@ const ROW =
  * it holds the greeting, every section of «Mi cuenta» the account may open (the same rule as the
  * area itself, lib/account/sections), the language, «Olvidar este dispositivo» and «Salir».
  * From `xl` up the trigger shows the greeting and «Mi cuenta», like the big stores do; below, only
- * the icon, with the same words read by assistive technology.
+ * the icon, with the same words read by assistive technology. From `lg` up the language is in the
+ * strip of disciplines, so its row here is not drawn (FC 133 T1.3).
  *
  * @param locale - Language of the page.
  * @param area - Path of the account area in that language.
@@ -166,7 +170,7 @@ export function AccountMenu({
             </a>
           </div>
         )}
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-marfil/15 px-3 pt-3">
+        <div className="mt-1 flex items-center justify-between gap-3 border-t border-marfil/15 px-3 pt-3 lg:hidden">
           <span>{menu.language}</span>
           <LanguageSwitcher locale={locale} messages={languageMessages} />
         </div>
@@ -176,10 +180,11 @@ export function AccountMenu({
               type="button"
               disabled={busy !== null}
               onClick={() => void forget()}
-              variant="primary"
-              className="w-full justify-start"
+              variant="onDark"
+              size="sm"
+              icon={MonitorSmartphone}
+              className={ACTION}
             >
-              <MonitorSmartphone aria-hidden="true" size={18} />
               {busy === 'forgetting'
                 ? dashboard.forgettingDevice
                 : dashboard.forgetDevice}
@@ -188,10 +193,11 @@ export function AccountMenu({
               type="button"
               disabled={busy !== null}
               onClick={() => void leave()}
-              variant="secondary"
-              className="w-full justify-start"
+              variant="onDark"
+              size="sm"
+              icon={LogOut}
+              className={ACTION}
             >
-              <LogOut aria-hidden="true" size={18} />
               {busy === 'leaving' ? dashboard.signingOut : messages.signOut}
             </Button>
             {/* <output> carries the status role natively: the note is announced when it appears. */}

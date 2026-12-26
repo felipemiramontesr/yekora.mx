@@ -6,6 +6,7 @@ import { disciplinePath, routeFor, searchIndexPath } from '@/lib/routes';
 import { AccountMenu } from './AccountMenu';
 import { CartButton } from './cart/CartButton';
 import { DeliveryIndicator } from './DeliveryIndicator';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { SearchCombobox } from './SearchCombobox';
 
 /** Props of {@link Header}. */
@@ -19,34 +20,46 @@ interface HeaderProps {
 /**
  * The strip of disciplines under the bar (FC 047 T2.1): each one leads to its own page (FC 091
  * F2, Enmienda 3), where its products are listed. On a phone it scrolls sideways and fades at its edge, so nothing is
- * hidden and nothing wraps onto a second line.
+ * hidden and nothing wraps onto a second line. From `lg` up the language closes the strip, its right
+ * edge under the one of the bag (FC 133 T1.2): beside the disciplines, never inside their `<nav>`.
  */
 function DisciplineBar({ locale, messages }: Readonly<HeaderProps>) {
   return (
-    <nav
-      aria-label={messages.header.disciplinesLabel}
-      className="bg-petroleo text-marfil"
-    >
-      <ul className="mx-auto flex max-w-adaptive gap-1 overflow-x-auto px-4 text-sm [mask-image:linear-gradient(to_right,black_90%,transparent)] [scrollbar-width:none] md:[mask-image:none]">
-        {disciplines.map((discipline) => (
-          <li key={discipline} className="shrink-0">
-            <Link
-              href={disciplinePath(discipline, locale)}
-              className="tap-target px-3 underline-offset-4 hover:underline"
-            >
-              {messages.disciplines[discipline]}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <div className="bg-petroleo text-marfil">
+      <div className="mx-auto flex max-w-adaptive items-center justify-between gap-4 px-4">
+        <nav
+          aria-label={messages.header.disciplinesLabel}
+          className="min-w-0 flex-1"
+        >
+          <ul className="flex gap-1 overflow-x-auto text-sm [mask-image:linear-gradient(to_right,black_90%,transparent)] [scrollbar-width:none] md:[mask-image:none]">
+            {disciplines.map((discipline) => (
+              <li key={discipline} className="shrink-0">
+                <Link
+                  href={disciplinePath(discipline, locale)}
+                  className="tap-target px-3 underline-offset-4 hover:underline"
+                >
+                  {messages.disciplines[discipline]}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="hidden shrink-0 lg:block">
+          <LanguageSwitcher
+            locale={locale}
+            messages={messages.languageSwitcher}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
 /**
  * Site header (FC 047), laid out like the big stores and dressed as Yekora: from left to right the
  * logo, where we deliver (FC 078: a button of two lines), the product search, the account
- * menu (which also holds the language) and the cart; under the bar, the strip of disciplines. On a
+ * menu and the cart; under the bar, the strip of disciplines, which the language closes from `lg` up
+ * (below it, the language is in the account menu, FC 133). On a
  * phone the bar becomes rows: logo, account and cart; the search at full width; the delivery strip.
  * No hamburger: everything a person needs has a place in view. The bar stays on screen while the
  * page scrolls; the strip of disciplines does not, so it never eats the height of a phone.

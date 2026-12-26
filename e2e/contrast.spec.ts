@@ -1,6 +1,10 @@
 import { inflateSync } from 'node:zlib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { mockAccountApi, openAccountMenu } from './support/accountApi';
+import {
+  mockAccountApi,
+  openAccountMenu,
+  openLanguage,
+} from './support/accountApi';
 import { test } from './support/test';
 
 /**
@@ -221,3 +225,129 @@ test('the groups of the permissions matrix are petroleo on marfil, at WCAG AA or
   await expect(group).toHaveCSS('background-color', 'rgb(248, 245, 238)');
   expect(await ownContrast(group)).toBeGreaterThanOrEqual(WCAG_AA);
 });
+
+/**
+ * Contrast between the words of an element and what is really behind them: every veil, from the
+ * element up to its first opaque ancestor, laid one over another (Porter-Duff `source-over`). It
+ * waits for the change of color to end, so a hover is judged by where it arrives.
+ */
+async function effectiveContrast(target: Locator): Promise<number> {
+  const { text, layers } = await target.evaluate(async (node) => {
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    await Promise.allSettled(node.getAnimations().map((a) => a.finished));
+    const found: string[] = [];
+    for (let at: Element | null = node; at !== null; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      found.push(color);
+      if (/^rgb\(/.test(color)) break;
+    }
+    return { text: getComputedStyle(node).color, layers: found };
+  });
+  const parse = (color: string) =>
+    (color.match(/[\d.]+/g) ?? []).map(Number) as [
+      number,
+      number,
+      number,
+      number?,
+    ];
+  const over = (under: readonly number[], color: string) => {
+    const [r, g, b, a = 1] = parse(color);
+    return [r, g, b].map((value, i) => a * value + (1 - a) * under[i]);
+  };
+  const back = layers.reverse().reduce(over, [255, 255, 255]);
+  const [tl, bl] = [over(back, text), back].map(([r, g, b]) =>
+    luminance(r, g, b)
+  );
+  return (Math.max(tl, bl) + 0.05) / (Math.min(tl, bl) + 0.05);
+}
+
+/** Its contrast at rest, with the keyboard on it and with the pointer over it. */
+async function expectReadable(page: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  await page.mouse.move(0, 0);
+  const rest = await effectiveContrast(target);
+  await page.keyboard.press('Shift');
+  await target.focus();
+  const focus = await effectiveContrast(target);
+  await target.hover();
+  const hover = await effectiveContrast(target);
+  for (const ratio of [rest, focus, hover]) {
+    expect(ratio).toBeGreaterThanOrEqual(WCAG_AA);
+  }
+}
+
+for (const width of [360, 768, 1366]) {
+  for (const [path, forget, leave] of [
+    ['/cuenta/', 'Olvidar este dispositivo', 'Salir'],
+    ['/en/account/', 'Forget this device', 'Sign out'],
+  ] as const) {
+    test(`the actions of the account menu fit one line and stay readable at ${width} px in ${path} (FC 133 T1.1)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await mockAccountApi(page, { signedIn: 'buyer' });
+      await page.goto(path);
+      await expect(
+        page
+          .getByRole('main')
+          .getByText(/^(Hola|Hello), /)
+          .first()
+      ).toBeVisible();
+      await openAccountMenu(page);
+      for (const name of [forget, leave]) {
+        const button = page
+          .getByRole('banner')
+          .getByRole('button', { name, exact: true });
+        await expectReadable(page, button);
+        // The words alone: the pictogram beside them has a line of its own.
+        const { lines, overflow, indent, gap } = await button.evaluate(
+          (node) => {
+            const words = document.createRange();
+            words.selectNodeContents(node.lastChild as Text);
+            const box = words.getBoundingClientRect();
+            const icon = node.querySelector('svg')?.getBoundingClientRect();
+            return {
+              lines: words.getClientRects().length,
+              overflow: node.scrollWidth - node.clientWidth,
+              indent: (icon?.left ?? 0) - node.getBoundingClientRect().left,
+              gap: box.left - (icon?.right ?? 0),
+            };
+          }
+        );
+        expect(lines).toBe(1);
+        expect(overflow).toBeLessThanOrEqual(0);
+        // At the left like the rows above, not centred, with the words beside the pictogram.
+        expect(indent).toBeLessThanOrEqual(13);
+        expect(gap).toBeLessThanOrEqual(12);
+      }
+    });
+  }
+}
+
+test('the button of the page without a connection stays readable on petroleo (FC 133 T2.1)', async ({
+  page,
+}) => {
+  for (const [path, name] of [
+    ['/offline/', 'Reintentar'],
+    ['/en/offline/', 'Try again'],
+  ] as const) {
+    await page.goto(path);
+    await expectReadable(page, page.getByRole('button', { name }));
+  }
+});
+
+for (const width of [360, 1366]) {
+  test(`both codes of the language stay readable at ${width} px (FC 133 T2.1)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/nosotros/');
+    const language = await openLanguage(page);
+    for (const name of ['ES, Español', 'EN, English']) {
+      await expectReadable(page, language.getByRole('link', { name }));
+    }
+  });
+}

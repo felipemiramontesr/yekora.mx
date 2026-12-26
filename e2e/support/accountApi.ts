@@ -2754,6 +2754,18 @@ export async function openAccountMenu(page: Page): Promise<void> {
   }
 }
 
+/**
+ * The language of the header (FC 133): in the strip of disciplines from `lg` up; below, a row of the
+ * account menu, which is opened first.
+ */
+export async function openLanguage(page: Page) {
+  const nav = page
+    .getByRole('navigation', { name: /^(Idioma|Language)$/ })
+    .filter({ visible: true });
+  if ((await nav.count()) === 0) await openAccountMenu(page);
+  return nav;
+}
+
 /** A review of the emulated API (FC 094): what the buyer, the public list and the queue read. */
 interface E2eReview {
   id: number;

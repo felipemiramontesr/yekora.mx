@@ -1,6 +1,6 @@
 /**
  * FC 105 F4 (T2.5) · the static anti-drift audit of the buttons. Every button of the store is a
- * {@link Button}: one shape, one focus ring, five looks, a touch target of 44 px and a name it
+ * {@link Button}: one shape, one focus ring, six looks, a touch target of 44 px and a name it
  * cannot lose (T1.3). Only a closed set of exactly seven files keeps a `<button` of its own, each
  * for a reason the contract names. A new `<button` in any other component fails this suite until
  * it uses Button; a file of the set that no longer needs its own button fails it too, so the set

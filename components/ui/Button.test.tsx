@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * FC 105 F0 evidence of the one button of the store (T0.2, T1.3): five closed looks, two sizes
+ * FC 105 F0 evidence of the one button of the store (T0.2, T1.3): six closed looks, two sizes
  * with a touch target of 44 px, the focus ring, a decorative pictogram, `type="button"` by
  * default, and the four rows of `ButtonIconAccessGate(T, A)`.
  */
@@ -56,9 +56,11 @@ describe('Button', () => {
   it.each([
     ['primary', 'bg-petroleo text-marfil'],
     ['secondary', 'border-petroleo/30 bg-white text-petroleo'],
+    ['secondary', 'hover:bg-marfil'],
     ['danger', 'bg-red-700 text-white'],
     ['link', 'underline'],
     ['ghost', 'aria-[current=true]:bg-petroleo/10'],
+    ['onDark', 'text-marfil hover:bg-marfil/10'],
   ] as const)('draws the %s look', (variant, classes) => {
     render(<Button variant={variant}>Acción</Button>);
     expect(screen.getByRole('button').className).toContain(classes);

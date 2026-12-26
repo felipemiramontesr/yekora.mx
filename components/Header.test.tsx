@@ -76,7 +76,7 @@ describe('Header', () => {
     );
   });
 
-  it('has no «Catalog» or «About» link, no hamburger and no language switch in the bar', () => {
+  it('has no «Catalog» or «About» link, no hamburger, and the only language of the bar is inside the account menu', () => {
     const bar = html.slice(0, html.indexOf('</header>'));
     expect(bar).not.toMatch(/>Catalog</);
     expect(bar).not.toMatch(/>About</);
@@ -87,6 +87,22 @@ describe('Header', () => {
     expect(bar.indexOf('<details')).toBeLessThan(
       bar.indexOf('aria-label="EN, English"')
     );
+  });
+
+  it('closes the strip with the language from lg up, beside the disciplines and outside their nav (FC 133 T1.2)', () => {
+    const strip = html.slice(html.indexOf('</header>'));
+    const disciplines = strip.indexOf('aria-label="Disciplines"');
+    const end = strip.indexOf('</nav>');
+    const language = strip.indexOf('aria-label="Language"');
+    expect(disciplines).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(disciplines);
+    expect(language).toBeGreaterThan(end);
+    expect(strip.slice(end, language)).toContain(
+      'class="hidden shrink-0 lg:block"'
+    );
+    // Below lg the row of the account menu is the one drawn, never both.
+    const bar = html.slice(0, html.indexOf('</header>'));
+    expect(bar).toMatch(/lg:hidden"><span>Language<\/span><nav/);
   });
 });
 

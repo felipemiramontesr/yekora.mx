@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { PERF_MAX_CLS } from '../lib/seo/seoGate';
 import { test } from './support/test';
 import {
   E2E_BACKUP_CODES,
@@ -9,6 +10,7 @@ import {
   E2E_VISA,
   mockAccountApi,
   openAccountMenu,
+  openLanguage,
 } from './support/accountApi';
 
 /**
@@ -472,12 +474,7 @@ test('with a session, switching language never shows the sign-in form nor the vi
       sessionStorage.setItem('__seen', '[]');
       sessionStorage.setItem('__frames', '0');
     });
-    await openAccountMenu(page);
-    await page
-      .getByRole('banner')
-      .getByRole('navigation', { name: /Idioma|Language/ })
-      .getByRole('link', { name: from })
-      .click();
+    await (await openLanguage(page)).getByRole('link', { name: from }).click();
     await expect(page).toHaveURL(to);
     // Two chained 900 ms session reads plus a cold page under three parallel
     // browsers can pass 5 s; the promise under test is the frames, not the clock.
@@ -520,7 +517,63 @@ test('a visitor still sees the sign-in form and «Entrar» at once, and a stale 
   ).toBeNull();
 });
 
-test('the language switch is only in the account menu, and each code is a target of 44 × 44 px (FC 052 T2.2, T2.3)', async ({
+/** The layout shift of the page so far; 0 where the engine does not measure it (WebKit). */
+const layoutShift = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) {
+          resolve(0);
+          return;
+        }
+        let total = 0;
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            total += (entry as PerformanceEntry & { value: number }).value;
+          }
+        }).observe({ type: 'layout-shift', buffered: true });
+        setTimeout(() => resolve(total), 500);
+      })
+  );
+
+for (const width of [360, 768, 1024, 1366]) {
+  const inStrip = width >= 1024;
+  test(`at ${width} px the one language in view is in the ${inStrip ? 'strip, under the bag' : 'account menu'} (FC 133 T1.2, T1.3)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/nosotros/');
+    const switches = page.getByRole('navigation', { name: 'Idioma' });
+    const inMenu = page.getByRole('banner').locator(switches);
+    // Closed, the menu hides its own; only the strip shows one.
+    await expect(switches).toHaveCount(inStrip ? 1 : 0);
+    await openAccountMenu(page);
+    // Hidden with `display: none`, the other one has no role, no focus and no place.
+    await expect(switches).toHaveCount(1);
+    await expect(inMenu).toHaveCount(inStrip ? 0 : 1);
+    await expect(switches.getByRole('link')).toHaveCount(2);
+    if (!inStrip) return;
+    const right = async (target: Locator) => {
+      const box = await target.boundingBox();
+      return (box?.x ?? 0) + (box?.width ?? 0);
+    };
+    const bag = page
+      .getByRole('banner')
+      .getByRole('link', { name: /^Abrir (la |tu )?mochila/ });
+    expect(
+      Math.abs((await right(switches)) - (await right(bag)))
+    ).toBeLessThanOrEqual(2);
+    // Never inside the nav of the disciplines, which keeps its 44 px.
+    const disciplines = page
+      .getByRole('navigation', { name: 'Disciplinas' })
+      .first();
+    await expect(disciplines.getByRole('navigation')).toHaveCount(0);
+    expect(Math.round((await disciplines.boundingBox())?.height ?? 0)).toBe(44);
+    expect(await layoutShift(page)).toBeLessThanOrEqual(PERF_MAX_CLS);
+  });
+}
+
+test('the language switch is not in the footer, and each code is a target of 44 × 44 px (FC 052 T2.3, FC 133)', async ({
   page,
 }) => {
   await page.goto('/nosotros/');
@@ -528,10 +581,7 @@ test('the language switch is only in the account menu, and each code is a target
   await expect(
     page.getByRole('contentinfo').getByRole('navigation', { name: 'Idioma' })
   ).toHaveCount(0);
-  await openAccountMenu(page);
-  const switcher = page
-    .getByRole('banner')
-    .getByRole('navigation', { name: 'Idioma' });
+  const switcher = await openLanguage(page);
   // Each code, as drawn, is at least 44 × 44 px: what can be pressed is what is seen.
   for (const name of ['ES, Español', 'EN, English']) {
     const box = await switcher.getByRole('link', { name }).boundingBox();
@@ -724,10 +774,9 @@ test('pointing at the other language warms its page up, and the header opens the
     page.locator('head link[rel="preconnect"][href="https://apiv1.yekora.mx"]')
   ).toHaveCount(1);
   await expect(page.locator('head link[rel="prefetch"]')).toHaveCount(0);
-  await openAccountMenu(page);
-  await page
-    .getByRole('banner')
-    .getByRole('navigation', { name: 'Idioma' })
+  await (
+    await openLanguage(page)
+  )
     .getByRole('link', { name: 'EN, English' })
     .hover();
   await expect(

@@ -7,9 +7,11 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
  * - `secondary`: the actions beside it, white with a petroleo outline;
  * - `danger`: an action that removes or cancels;
  * - `link`: an action that reads as a link inside a sentence or a row;
- * - `ghost`: no fill, for tabs, rows that can be chosen, tokens, menus, arrows and icon-only actions.
+ * - `ghost`: no fill, for tabs, rows that can be chosen, tokens, menus, arrows and icon-only actions;
+ * - `onDark`: the same, over a petroleo surface such as the account menu (FC 133).
  */
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'link' | 'ghost';
+type ButtonVariant =
+  'primary' | 'secondary' | 'danger' | 'link' | 'ghost' | 'onDark';
 
 /** The size of a {@link Button}: both keep a touch target of 44 px. */
 type ButtonSize = 'md' | 'sm';
@@ -22,15 +24,19 @@ type ButtonSize = 'md' | 'sm';
 const BASE =
   'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocre disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-/** The classes of each variant. Contrast (WCAG 2.1 AA): marfil on petroleo 10.6:1, white on red-700 6.5:1. */
+/**
+ * The classes of each variant. Contrast (WCAG 2.1 AA): marfil on petroleo 10.8:1, white on red-700 6.5:1.
+ * The hover of `secondary` is opaque (FC 133): a veil of petroleo hid its words over petroleo.
+ */
 const VARIANTS: Readonly<Record<ButtonVariant, string>> = {
   primary: 'bg-petroleo text-marfil hover:bg-petroleo/90',
   secondary:
-    'border border-petroleo/30 bg-white text-petroleo hover:border-petroleo hover:bg-petroleo/5',
+    'border border-petroleo/30 bg-white text-petroleo hover:border-petroleo hover:bg-marfil',
   danger: 'bg-red-700 text-white hover:bg-red-800',
   link: 'text-petroleo underline underline-offset-4 hover:text-petroleo/80',
   ghost:
     'text-petroleo hover:bg-petroleo/10 aria-[current=true]:bg-petroleo/10 aria-selected:bg-petroleo/10',
+  onDark: 'text-marfil hover:bg-marfil/10',
 };
 
 /** The classes of each size; `link` takes no padding so it sits in its sentence. */
@@ -93,7 +99,7 @@ function hasWords(node: ReactNode): boolean {
 }
 
 /**
- * The one button of the store (FC 105 F0, T0.2): one shape, one focus ring, five looks and two
+ * The one button of the store (FC 105 F0, T0.2): one shape, one focus ring, six looks and two
  * sizes, every one with a touch target of 44 px. Its type is `button` unless told otherwise, so
  * it never submits a form by accident. A pictogram is decorative (`aria-hidden`): the words, or
  * `aria-label` when there are none, name it (T1.3). The type of its props already refuses a
@@ -130,7 +136,14 @@ export function Button({
       className={`${BASE} ${VARIANTS[variant]} ${sizing} ${className}`.trim()}
       {...rest}
     >
-      {Icon && <Icon aria-hidden="true" focusable="false" size={18} />}
+      {Icon && (
+        <Icon
+          aria-hidden="true"
+          focusable="false"
+          size={18}
+          className="shrink-0"
+        />
+      )}
       {children}
     </button>
   );
