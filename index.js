@@ -105057,6 +105057,10 @@ var en_default2 = {
       dismiss: "Close notice",
       savingNotice: "Changing your delivery to {address}\u2026"
     },
+    ordersLink: {
+      returns: "Returns",
+      orders: "& Orders"
+    },
     accountMenu: {
       enter: "Sign in",
       createAccount: "Create account",
@@ -105706,7 +105710,7 @@ var en_default2 = {
     dashboard: {
       greeting: "Hello, {name}",
       signingOut: "Signing out\u2026",
-      orders: "My orders",
+      orders: "Orders and returns",
       panel: "Panel: orders",
       forgetDevice: "Forget this device",
       forgettingDevice: "Forgetting\u2026",
@@ -107092,6 +107096,36 @@ var en_default2 = {
       waitReceiver: "This step belongs to {store}, the store that received the merchandise.",
       waitTerminal: "The refund on the terminal belongs to {store}, the store that charged the sale.",
       otherStore: "another store"
+    },
+    buyerReturns: {
+      tabsLabel: "What to see",
+      ordersTab: "Orders",
+      returnsTab: "Returns",
+      loading: "Loading your returns\u2026",
+      empty: "You have not asked for any return yet. To ask for one, open a delivered order and choose \u201CRequest a return\u201D.",
+      caption: "Your returns, newest first",
+      order: "Order",
+      date: "Date",
+      stage: "Status",
+      reason: "Reason",
+      contents: "Products",
+      amount: "Refund",
+      line: "{sku} \xD7 {quantity}",
+      comment: "Your comment: {comment}",
+      noItems: "Only the money goes back; there are no products to return.",
+      pendingAmount: "To be determined",
+      stages: {
+        REQUESTED: "Under review",
+        PREPARED: "Under review",
+        REFUNDING: "Refund in progress",
+        REFUNDED: "Refunded"
+      },
+      reasons: {
+        DEFECT: "The product arrived defective",
+        NOT_AS_DESCRIBED: "It is not as described",
+        CHANGED_MIND: "I changed my mind",
+        LATE_PAYMENT: "Payment received after the order closed (refund)"
+      }
     },
     returnRequest: {
       open: "Request a return",
@@ -109490,6 +109524,10 @@ var es_MX_default = {
       dismiss: "Cerrar aviso",
       savingNotice: "Cambiando tu entrega a {address}\u2026"
     },
+    ordersLink: {
+      returns: "Devoluciones",
+      orders: "y pedidos"
+    },
     accountMenu: {
       enter: "Entrar",
       createAccount: "Crear cuenta",
@@ -110139,7 +110177,7 @@ var es_MX_default = {
     dashboard: {
       greeting: "Hola, {name}",
       signingOut: "Saliendo\u2026",
-      orders: "Mis pedidos",
+      orders: "Pedidos y devoluciones",
       panel: "Panel: pedidos",
       forgetDevice: "Olvidar este dispositivo",
       forgettingDevice: "Olvidando\u2026",
@@ -111525,6 +111563,36 @@ var es_MX_default = {
       waitReceiver: "Este paso le toca a {store}, la tienda que recibi\xF3 la mercanc\xEDa.",
       waitTerminal: "El reembolso en la terminal le toca a {store}, la tienda que hizo el cobro.",
       otherStore: "otra tienda"
+    },
+    buyerReturns: {
+      tabsLabel: "Qu\xE9 quieres ver",
+      ordersTab: "Pedidos",
+      returnsTab: "Devoluciones",
+      loading: "Cargando tus devoluciones\u2026",
+      empty: "A\xFAn no has pedido ninguna devoluci\xF3n. Para pedir una, abre un pedido ya entregado y elige \xABSolicitar devoluci\xF3n\xBB.",
+      caption: "Tus devoluciones, de la m\xE1s reciente a la m\xE1s antigua",
+      order: "Pedido",
+      date: "Fecha",
+      stage: "Estado",
+      reason: "Motivo",
+      contents: "Productos",
+      amount: "Reembolso",
+      line: "{sku} \xD7 {quantity}",
+      comment: "Tu comentario: {comment}",
+      noItems: "Solo se devuelve el dinero; no hay productos que regresar.",
+      pendingAmount: "Por definir",
+      stages: {
+        REQUESTED: "En revisi\xF3n",
+        PREPARED: "En revisi\xF3n",
+        REFUNDING: "Reembolso en proceso",
+        REFUNDED: "Reembolsada"
+      },
+      reasons: {
+        DEFECT: "El producto lleg\xF3 defectuoso",
+        NOT_AS_DESCRIBED: "No es como se describ\xEDa",
+        CHANGED_MIND: "Cambi\xE9 de opini\xF3n",
+        LATE_PAYMENT: "Pago recibido despu\xE9s del cierre del pedido (reembolso)"
+      }
     },
     returnRequest: {
       open: "Solicitar devoluci\xF3n",
@@ -152689,7 +152757,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "588fb49fec42844a49854ecbf391dd17b0976ccc" : void 0;
+var sha = true ? "9eb132faed8ea9b868a7121f970139518ed37aa0" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
