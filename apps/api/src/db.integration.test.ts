@@ -3448,6 +3448,94 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     await undo();
   });
 
+  it('the copy of personal data takes the returns of the owner, never those a clerk received (FC 136 T1.1 to T1.4)', async () => {
+    const { buyer, order, undo } = await deliveredOrder();
+    const clerk = await user('returns.clerk@example.test', 'Caja');
+    const lead = await user('returns.lead@example.test', 'Encargada');
+    const second = await user('returns.second@example.test', 'Confirma');
+    const copyOf = async (userId: string) =>
+      (
+        await exportAccount(
+          db,
+          payments.checkout?.piiKey as Buffer,
+          userId,
+          new Date()
+        )
+      ).returns;
+    const opensOf = async (userId: string) =>
+      (await pendingOperations(db, userId)).hasOpenReturns;
+
+    // Asked for by the buyer: theirs, and no staff work.
+    const answer = await db.query(
+      "INSERT INTO order_returns (location_id, order_id, status, reason, comment, requested_by) VALUES ((SELECT id FROM store_locations WHERE is_web_fulfillment = 1), ?, 'REQUESTED', 'DEFECT', 'La costura vino abierta', ?)",
+      [order.id, buyer]
+    );
+    const { insertId } = answer as unknown as { insertId: number };
+    expect(await copyOf(buyer)).toMatchObject([
+      { comment: 'La costura vino abierta', refundMxnCents: null },
+    ]);
+    expect(await opensOf(buyer)).toBe(true);
+    expect(await hasStaffHistory(db, buyer)).toBe(false);
+    expect(await hasStaffHistory(db, clerk)).toBe(false);
+
+    // Received at the counter: still the buyer's, with the note and without who wrote it.
+    await db.query(
+      "UPDATE order_returns SET requested_by = ?, comment = 'Llegó sin caja' WHERE id = ?",
+      [clerk, insertId]
+    );
+    const [mine] = await copyOf(buyer);
+    expect(mine).toEqual({
+      orderNumber: order.order_number,
+      status: 'REQUESTED',
+      reason: 'DEFECT',
+      comment: 'Llegó sin caja',
+      refundMxnCents: null,
+      createdAt: expect.any(String),
+    });
+    expect(await opensOf(buyer)).toBe(true);
+    expect(await hasStaffHistory(db, buyer)).toBe(false);
+    // The clerk holds no staff role here, as someone who left the job.
+    const foreign = async () => {
+      expect(await copyOf(clerk)).toEqual([]);
+      expect(await opensOf(clerk)).toBe(false);
+      expect(await hasStaffHistory(db, clerk)).toBe(true);
+    };
+    await foreign();
+
+    // The amount waits for the second person.
+    await db.query(
+      "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = 100, restock = 0, prepared_by = ?, prepared_at = NOW() WHERE id = ?",
+      [lead, insertId]
+    );
+    expect(await copyOf(buyer)).toMatchObject([
+      { status: 'PREPARED', refundMxnCents: null },
+    ]);
+    for (const [status, open] of [
+      ['REFUNDING', true],
+      ['REFUNDED', false],
+    ] as const) {
+      await db.query(
+        'UPDATE order_returns SET status = ?, confirmed_by = ?, confirmed_at = NOW() WHERE id = ?',
+        [status, second, insertId]
+      );
+      expect(await copyOf(buyer)).toMatchObject([
+        { status, refundMxnCents: 100 },
+      ]);
+      expect(await opensOf(buyer)).toBe(open);
+      await foreign();
+    }
+
+    // The order of a guest has no owner: it is in nobody's copy, and still the clerk's work.
+    await db.query('UPDATE orders SET user_id = NULL WHERE id = ?', [order.id]);
+    await db.query(
+      "UPDATE order_returns SET status = 'PREPARED', confirmed_by = NULL, confirmed_at = NULL WHERE id = ?",
+      [insertId]
+    );
+    expect(await copyOf(buyer)).toEqual([]);
+    await foreign();
+    await undo();
+  });
+
   it('a request goes from the buyer to the refund: four eyes, stock back, order REFUNDED, one notice (T1.1, T1.2, T2.2, T2.3, T2.4)', async () => {
     const { buyer, order, item, undo } = await deliveredOrder();
     const preparer = await user('returns.preparer@example.test', 'Vendedor');

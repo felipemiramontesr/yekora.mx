@@ -227,7 +227,14 @@ async function invoicesOf(db: Db, key: Buffer, userId: string) {
   }));
 }
 
-/** The returns of the account's orders, or the ones it asked for. */
+/**
+ * The returns of the account's own orders (FC 136 T1.1, T1.2).
+ *
+ * Only the owner of the order counts, never who asked for the return: the staff who receives one at
+ * the counter would otherwise take a customer's return in the copy of their own account. The amount
+ * travels once a second person confirmed it. The comment stays, whoever wrote it and without saying
+ * who, as `crmNotes` does: it is data the store keeps about the person (right of access, LFPDPPP).
+ */
 async function returnsOf(db: Db, userId: string) {
   const rows = await db.query<{
     order_number: string;
@@ -237,15 +244,18 @@ async function returnsOf(db: Db, userId: string) {
     refund_mxn_cents: number | null;
     created_at: Date;
   }>(
-    'SELECT o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.created_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? OR r.requested_by = ? ORDER BY r.id',
-    [userId, userId]
+    "SELECT o.order_number, r.status, r.reason, r.comment, CASE WHEN r.status IN ('REFUNDING', 'REFUNDED') THEN r.refund_mxn_cents ELSE NULL END AS refund_mxn_cents, r.created_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? ORDER BY r.id",
+    [userId]
   );
   return rows.map((returned) => ({
     orderNumber: returned.order_number,
     status: returned.status,
     reason: returned.reason,
     comment: returned.comment,
-    refundMxnCents: returned.refund_mxn_cents,
+    refundMxnCents:
+      returned.refund_mxn_cents === null
+        ? null
+        : Number(returned.refund_mxn_cents),
     createdAt: returned.created_at.toISOString(),
   }));
 }
@@ -333,7 +343,8 @@ export async function exportAccount(
 }
 
 /**
- * Whether the account ever acted as staff: those columns forbid deleting it (T1.3a C).
+ * Whether the account ever acted as staff: those columns forbid deleting it (T1.3a C). A return asked
+ * for on someone else's order is staff work too (FC 136 T1.4); on one's own order it is not.
  *
  * @param tx - Transaction.
  * @param userId - The account.
@@ -344,8 +355,8 @@ export async function hasStaffHistory(
   userId: string
 ): Promise<boolean> {
   const [row] = await tx.query<{ n: number }>(
-    'SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM stock_transfers WHERE requested_by = ? OR dispatched_by = ? OR received_by = ? OR cancelled_by = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n',
-    Array.from({ length: 23 }, () => userId)
+    'SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.requested_by = ? AND (o.user_id IS NULL OR o.user_id <> ?)) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM stock_transfers WHERE requested_by = ? OR dispatched_by = ? OR received_by = ? OR cancelled_by = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n',
+    Array.from({ length: 25 }, () => userId)
   );
   return Number(row.n) === 1;
 }
@@ -368,8 +379,8 @@ export async function pendingOperations(
     returns: number;
     invoices: number;
   }>(
-    "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (o.user_id = ? OR r.requested_by = ?) AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
-    Array.from({ length: 5 }, () => userId)
+    "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
+    Array.from({ length: 4 }, () => userId)
   );
   return {
     hasActiveOrders: Number(row.orders) === 1,

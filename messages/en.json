@@ -2173,7 +2173,7 @@
         "intro": "This order received a late payment or an alert and requires a manual decision. You can approve it as paid (deducts inventory and notifies the buyer) or prepare a refund so a second operator confirms it under four-eyes control.",
         "noteLabel": "Operational note",
         "noteField": {
-          "description": "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data).",
+          "description": "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data). If you prepare a refund, the buyer may read this note in their personal data copy.",
           "example": "Payment confirmed in Stripe and warehouse stock verified"
         },
         "approvePaid": "Approve as paid",
@@ -3581,7 +3581,7 @@
         "notesTitle": "Internal staff notes",
         "noNotes": "No notes recorded for this customer yet.",
         "noteLabel": "New note",
-        "noteDescription": "Record an internal operational follow-up (3 to 1000 characters, no payment credentials or passwords).",
+        "noteDescription": "Record an objective operational follow-up (3 to 1000 characters, no payment credentials or passwords). The buyer may read this note in their personal data copy.",
         "noteExample": "Prefers DHL delivery to work address",
         "addNote": "Save note",
         "ordersTitle": "Recent orders",

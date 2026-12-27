@@ -190,6 +190,14 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
         refund_mxn_cents: 1000,
         created_at: WHEN,
       },
+      {
+        order_number: NUMBER,
+        status: 'PREPARED',
+        reason: 'CHANGED_MIND',
+        comment: 'La caja llegó abierta',
+        refund_mxn_cents: null,
+        created_at: WHEN,
+      },
     ],
   ],
   [
@@ -293,8 +301,19 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
   ],
 ];
 
+/** Every statement of the test, to check whose rows it asks for. */
+const asked: { text: string; params: readonly unknown[] }[] = [];
+
+/** The one statement that starts so. */
+function statement(start: string) {
+  const found = asked.filter((one) => one.text.startsWith(start));
+  expect(found).toHaveLength(1);
+  return found[0];
+}
+
 const db: Db & Transactional = {
   async query<Row>(text: string, params: readonly unknown[] = []) {
+    asked.push({ text, params });
     if (store.fail && text.startsWith(store.fail)) throw new Error('down');
     const handler = HANDLERS.find(([start]) => text.startsWith(start));
     return (handler ? handler[1](params) : []) as Row[];
@@ -340,6 +359,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  asked.length = 0;
   Object.assign(store, {
     hash: currentHash,
     role: 'customer',
@@ -458,7 +478,29 @@ describe('the copy of one’s data (FC 080 T1.2, T0.2, T2.4)', () => {
     });
     expect(copy.orders[1].paidAt).toBeNull();
     expect(copy.invoices[0]).toMatchObject({ legalName: 'LA ROSA' });
-    expect(copy.returns[0]).toMatchObject({ status: 'REFUNDED' });
+    // FC 136: only the owner's orders, the amount once confirmed, the note without its author.
+    expect(copy.returns).toEqual([
+      {
+        orderNumber: NUMBER,
+        status: 'REFUNDED',
+        reason: 'DEFECT',
+        comment: null,
+        refundMxnCents: 1000,
+        createdAt: WHEN.toISOString(),
+      },
+      {
+        orderNumber: NUMBER,
+        status: 'PREPARED',
+        reason: 'CHANGED_MIND',
+        comment: 'La caja llegó abierta',
+        refundMxnCents: null,
+        createdAt: WHEN.toISOString(),
+      },
+    ]);
+    const returns = statement('SELECT o.order_number, r.status, r.reason');
+    expect(returns.text).toContain('WHERE o.user_id = ? ORDER BY');
+    expect(returns.text).not.toContain('requested_by');
+    expect(returns.params).toEqual([ANA]);
     expect(copy.crmNotes).toEqual([
       { body: 'Prefiere DHL', createdAt: WHEN.toISOString() },
     ]);
@@ -669,6 +711,24 @@ describe('cancelling the account (FC 080 T1.3a, T1.3b, T2.1, T2.2, T2.6)', () =>
       untouched();
     }
   );
+
+  it('asks for the returns by the owner of the order and for the counter work by who received it (FC 136 T1.3, T1.4)', async () => {
+    store.open = { orders: 0, returns: 1, invoices: 0 };
+    await cancel();
+    const history = statement('SELECT (EXISTS');
+    expect(history.text).toContain(
+      'r.requested_by = ? AND (o.user_id IS NULL OR o.user_id <> ?)'
+    );
+    const open = statement('SELECT EXISTS (SELECT 1 FROM orders');
+    expect(open.text).not.toContain('requested_by');
+    for (const [one, length] of [
+      [history, 25],
+      [open, 4],
+    ] as const) {
+      expect(one.text.split('?')).toHaveLength(length + 1);
+      expect(one.params).toEqual(Array.from({ length }, () => ANA));
+    }
+  });
 
   it('refuses a bare request and an inactive account, and fails loudly otherwise', async () => {
     expect((await send('POST', 'cancel-account', {})).json().detail).toBe(

@@ -2173,7 +2173,7 @@
         "intro": "Este pedido recibió un pago tardío o una alerta y requiere decisión manual. Puedes aprobarlo como pagado (descuenta inventario y confirma al comprador) o preparar su reembolso para que un segundo operador lo confirme con doble firma.",
         "noteLabel": "Nota operativa",
         "noteField": {
-          "description": "Explica brevemente el motivo de la decisión para la bitácora (entre 5 y 300 caracteres, sin datos personales).",
+          "description": "Explica brevemente el motivo de la decisión para la bitácora (entre 5 y 300 caracteres, sin datos personales). Si preparas un reembolso, el cliente podrá leer esta nota en su copia de datos personales.",
           "example": "Pago confirmado en Stripe y existencia verificada en bodega"
         },
         "approvePaid": "Aprobar como pagado",
@@ -3581,7 +3581,7 @@
         "notesTitle": "Notas internas del equipo",
         "noNotes": "Todavía no hay notas registradas para este cliente.",
         "noteLabel": "Nueva nota",
-        "noteDescription": "Anota un seguimiento operativo interno (entre 3 y 1000 caracteres, sin datos bancarios ni contraseñas).",
+        "noteDescription": "Anota un seguimiento operativo objetivo (entre 3 y 1000 caracteres, sin datos bancarios ni contraseñas). El cliente podrá leer esta nota en su copia de datos personales.",
         "noteExample": "Prefiere envío por DHL a domicilio laboral",
         "addNote": "Guardar nota",
         "ordersTitle": "Pedidos recientes",
