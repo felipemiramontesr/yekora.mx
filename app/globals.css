@@ -10,6 +10,16 @@ body {
   padding-bottom: var(--cookie-banner-height, 0);
 }
 
+/* FC 137: the page of the cart keeps the way to pay fixed at the bottom of a window this high, on
+   top of the cookie notice; its height adds to the space at the end. */
+@media (min-height: 500px) {
+  body {
+    padding-bottom: calc(
+      var(--cookie-banner-height, 0px) + var(--cart-bar-height, 0px)
+    );
+  }
+}
+
 /* FC 126: when the page holds a document to sign, printing prints that document alone. */
 @media print {
   body:has([data-print-document]) * {
@@ -40,6 +50,25 @@ body {
     main * {
       scroll-margin-top: calc(60px + 1rem);
     }
+  }
+
+  /* FC 137 T2.3 (WCAG 2.2, 2.4.11): what takes the focus stops above whatever is fixed at the
+     bottom, the cookie notice and the bar of the cart. What lives in the bar is always in sight. */
+  main *,
+  footer * {
+    scroll-margin-bottom: calc(var(--cookie-banner-height, 0px) + 1rem);
+  }
+  @media (min-height: 500px) {
+    main *,
+    footer * {
+      scroll-margin-bottom: calc(
+        var(--cookie-banner-height, 0px) + var(--cart-bar-height, 0px) + 1rem
+      );
+    }
+  }
+  [data-cart-checkout-bar],
+  [data-cart-checkout-bar] * {
+    scroll-margin-bottom: 0;
   }
 }
 

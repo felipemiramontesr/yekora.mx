@@ -25,6 +25,7 @@ import { getDestinationStore } from '@/lib/cart/destinationStore';
 import type { CartQuote } from '@/lib/cart/cartTypes';
 import { AddToCartButton } from './AddToCartButton';
 import { CartButton } from './CartButton';
+import { CartContents } from './CartContents';
 import { CartSummary } from './CartSummary';
 
 // FC 099 F2: the store's status, open unless a case opens a maintenance window.
@@ -277,6 +278,96 @@ describe('cart button and panel', () => {
     );
     expect(note?.textContent).toBe(getMessages('es-MX').cart.maintenance);
     expect(panel().hasAttribute('open')).toBe(true);
+  });
+
+  describe('the bar of the page of the cart (FC 137)', () => {
+    const height = () =>
+      document.documentElement.style.getPropertyValue('--cart-bar-height');
+    const bar = () =>
+      document.querySelector<HTMLElement>('[data-cart-checkout-bar]');
+    const showPage = () => {
+      const { cart, catalog } = getMessages('es-MX');
+      return render(
+        <CartContents
+          locale="es-MX"
+          messages={cart}
+          priceMessages={catalog.price}
+        />
+      );
+    };
+
+    it('measures itself while it is there, follows its size and gives the space back (T1.1)', () => {
+      let resized: () => void = () => undefined;
+      const disconnect = vi.fn();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe = vi.fn();
+          disconnect = disconnect;
+        }
+      );
+      const offset = vi
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockReturnValue(73);
+      getCartStore().addItem('TENT');
+      const { unmount } = showPage();
+      expect(
+        within(bar() as HTMLElement).getByRole('link', {
+          name: 'Continuar al pago',
+        })
+      ).toBeTruthy();
+      expect(height()).toBe('73px');
+      offset.mockReturnValue(105);
+      resized();
+      expect(height()).toBe('105px');
+      // Emptied: neither the bar nor its space.
+      act(() => {
+        getCartStore().removeItem('TENT');
+      });
+      expect(bar()).toBeNull();
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(height()).toBe('');
+      act(() => {
+        getCartStore().addItem('TENT');
+      });
+      expect(height()).toBe('105px');
+      unmount();
+      expect(height()).toBe('');
+      offset.mockRestore();
+    });
+
+    it('still keeps its first size where nothing observes sizes, with the reason of a maintenance window inside (T2.4)', () => {
+      vi.stubGlobal('ResizeObserver', undefined);
+      maintenance.active = true;
+      getCartStore().addItem('TENT');
+      const { unmount } = showPage();
+      const inside = within(bar() as HTMLElement);
+      expect(
+        inside
+          .getByRole('button', { name: 'Continuar al pago' })
+          .hasAttribute('disabled')
+      ).toBe(true);
+      expect(
+        inside.getByText(getMessages('es-MX').cart.maintenance)
+      ).toBeTruthy();
+      expect(height()).toBe('0px');
+      unmount();
+      expect(height()).toBe('');
+    });
+
+    it('is never in the panel, which has its own foot (T2.5)', async () => {
+      getCartStore().addItem('TENT');
+      showButton();
+      fireEvent.click(cartLink());
+      expect(
+        await within(panel()).findByRole('link', { name: 'Continuar al pago' })
+      ).toBeTruthy();
+      expect(bar()).toBeNull();
+      expect(height()).toBe('');
+    });
   });
 
   it('closes with its button, with Esc and with a click on the backdrop', () => {
