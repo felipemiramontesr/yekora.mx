@@ -106821,7 +106821,7 @@ var en_default2 = {
         intro: "This order received a late payment or an alert and requires a manual decision. You can approve it as paid (deducts inventory and notifies the buyer) or prepare a refund so a second operator confirms it under four-eyes control.",
         noteLabel: "Operational note",
         noteField: {
-          description: "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data).",
+          description: "Briefly explain the reason for the decision for the audit log (5 to 300 characters, no personal data). If you prepare a refund, the buyer may read this note in their personal data copy.",
           example: "Payment confirmed in Stripe and warehouse stock verified"
         },
         approvePaid: "Approve as paid",
@@ -108229,7 +108229,7 @@ var en_default2 = {
         notesTitle: "Internal staff notes",
         noNotes: "No notes recorded for this customer yet.",
         noteLabel: "New note",
-        noteDescription: "Record an internal operational follow-up (3 to 1000 characters, no payment credentials or passwords).",
+        noteDescription: "Record an objective operational follow-up (3 to 1000 characters, no payment credentials or passwords). The buyer may read this note in their personal data copy.",
         noteExample: "Prefers DHL delivery to work address",
         addNote: "Save note",
         ordersTitle: "Recent orders",
@@ -111288,7 +111288,7 @@ var es_MX_default = {
         intro: "Este pedido recibi\xF3 un pago tard\xEDo o una alerta y requiere decisi\xF3n manual. Puedes aprobarlo como pagado (descuenta inventario y confirma al comprador) o preparar su reembolso para que un segundo operador lo confirme con doble firma.",
         noteLabel: "Nota operativa",
         noteField: {
-          description: "Explica brevemente el motivo de la decisi\xF3n para la bit\xE1cora (entre 5 y 300 caracteres, sin datos personales).",
+          description: "Explica brevemente el motivo de la decisi\xF3n para la bit\xE1cora (entre 5 y 300 caracteres, sin datos personales). Si preparas un reembolso, el cliente podr\xE1 leer esta nota en su copia de datos personales.",
           example: "Pago confirmado en Stripe y existencia verificada en bodega"
         },
         approvePaid: "Aprobar como pagado",
@@ -112696,7 +112696,7 @@ var es_MX_default = {
         notesTitle: "Notas internas del equipo",
         noNotes: "Todav\xEDa no hay notas registradas para este cliente.",
         noteLabel: "Nueva nota",
-        noteDescription: "Anota un seguimiento operativo interno (entre 3 y 1000 caracteres, sin datos bancarios ni contrase\xF1as).",
+        noteDescription: "Anota un seguimiento operativo objetivo (entre 3 y 1000 caracteres, sin datos bancarios ni contrase\xF1as). El cliente podr\xE1 leer esta nota en su copia de datos personales.",
         noteExample: "Prefiere env\xEDo por DHL a domicilio laboral",
         addNote: "Guardar nota",
         ordersTitle: "Pedidos recientes",
@@ -120842,15 +120842,15 @@ async function invoicesOf(db, key, userId) {
 }
 async function returnsOf(db, userId) {
   const rows = await db.query(
-    "SELECT o.order_number, r.status, r.reason, r.comment, r.refund_mxn_cents, r.created_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? OR r.requested_by = ? ORDER BY r.id",
-    [userId, userId]
+    "SELECT o.order_number, r.status, r.reason, r.comment, CASE WHEN r.status IN ('REFUNDING', 'REFUNDED') THEN r.refund_mxn_cents ELSE NULL END AS refund_mxn_cents, r.created_at FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? ORDER BY r.id",
+    [userId]
   );
   return rows.map((returned) => ({
     orderNumber: returned.order_number,
     status: returned.status,
     reason: returned.reason,
     comment: returned.comment,
-    refundMxnCents: returned.refund_mxn_cents,
+    refundMxnCents: returned.refund_mxn_cents === null ? null : Number(returned.refund_mxn_cents),
     createdAt: returned.created_at.toISOString()
   }));
 }
@@ -120907,15 +120907,15 @@ async function exportAccount(db, key, userId, now) {
 }
 async function hasStaffHistory(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM stock_transfers WHERE requested_by = ? OR dispatched_by = ? OR received_by = ? OR cancelled_by = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n",
-    Array.from({ length: 23 }, () => userId)
+    "SELECT (EXISTS (SELECT 1 FROM order_returns WHERE prepared_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.requested_by = ? AND (o.user_id IS NULL OR o.user_id <> ?)) OR EXISTS (SELECT 1 FROM invoice_requests WHERE fulfilled_by_user_id = ? OR cancelled_by_user_id = ?) OR EXISTS (SELECT 1 FROM order_invoices WHERE uploaded_by_user_id = ?) OR EXISTS (SELECT 1 FROM payments_mode_tickets WHERE requested_by = ? OR confirmed_by = ?) OR EXISTS (SELECT 1 FROM pos_shifts WHERE cashier_user_id = ? OR closed_by_user_id = ?) OR EXISTS (SELECT 1 FROM pos_cash_movements WHERE authorized_by_user_id = ?) OR EXISTS (SELECT 1 FROM orders WHERE pos_cashier_id = ?) OR EXISTS (SELECT 1 FROM inventory_movements WHERE actor_user_id = ?) OR EXISTS (SELECT 1 FROM stock_transfers WHERE requested_by = ? OR dispatched_by = ? OR received_by = ? OR cancelled_by = ?) OR EXISTS (SELECT 1 FROM product_promotions WHERE created_by = ?) OR EXISTS (SELECT 1 FROM coupons WHERE created_by = ?) OR EXISTS (SELECT 1 FROM crm_tags WHERE created_by = ?) OR EXISTS (SELECT 1 FROM customer_tag_links WHERE assigned_by = ?) OR EXISTS (SELECT 1 FROM customer_notes WHERE author_user_id = ?) OR EXISTS (SELECT 1 FROM email_campaigns WHERE created_by = ? OR launched_by = ?)) AS n",
+    Array.from({ length: 25 }, () => userId)
   );
   return Number(row5.n) === 1;
 }
 async function pendingOperations(tx, userId) {
   const [row5] = await tx.query(
-    "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE (o.user_id = ? OR r.requested_by = ?) AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
-    Array.from({ length: 5 }, () => userId)
+    "SELECT EXISTS (SELECT 1 FROM orders WHERE user_id = ? AND status_id IN (1, 2, 6, 7, 8)) AS orders, EXISTS (SELECT 1 FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE o.user_id = ? AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING')) AS returns, EXISTS (SELECT 1 FROM invoice_requests r JOIN orders o ON o.id = r.order_id WHERE (r.user_id = ? OR o.user_id = ?) AND r.status = 'PENDING') AS invoices",
+    Array.from({ length: 4 }, () => userId)
   );
   return {
     hasActiveOrders: Number(row5.orders) === 1,
@@ -152757,7 +152757,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9eb132faed8ea9b868a7121f970139518ed37aa0" : void 0;
+var sha = true ? "a1453a855ab33d61ec668e64e7762e91550316fb" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
