@@ -2415,8 +2415,28 @@ function looseHttpdImages(path: string, text: string): string[] {
 }
 
 /**
+ * FC 140 T1.1 P: the line that downloads the Apache image before it is run, in 3 attempts with 5
+ * and 10 seconds between them. The last failure fails the step.
+ */
+const HTTPD_IMAGE_PULL =
+  'for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done';
+
+/** Whether a script downloads the Apache image, with its attempts, before its first `docker run`. */
+function pullsHttpdFirst(run: string): boolean {
+  const lines = run.split(/\r?\n/u).map((line) => line.trim());
+  const pull = lines.indexOf(HTTPD_IMAGE_PULL);
+  return (
+    pull !== -1 &&
+    pull <
+      lines.findIndex(
+        (line) => !line.startsWith('#') && line.includes('docker run')
+      )
+  );
+}
+
+/**
  * One step of deploy.yml under FC 121 T1.1: it never declares HTTPD_IMAGE again (V), and a
- * `docker run` of Apache takes `"$HTTPD_IMAGE"` (R).
+ * `docker run` of Apache takes `"$HTTPD_IMAGE"` (R), downloaded before with its attempts (FC 140 P).
  *
  * @param job - Name of its job, for the message.
  * @param step - The step as parsed.
@@ -2432,8 +2452,17 @@ function httpdStepViolations(
   }
   const run = step.run ?? '';
   const servesApache = run.includes('docker run') && /httpd|apache2/u.test(run);
-  if (servesApache && !run.includes('"$HTTPD_IMAGE"')) {
+  // The download names the image too, so it does not count as the image that is run.
+  if (
+    servesApache &&
+    !run.replaceAll(HTTPD_IMAGE_PULL, '').includes('"$HTTPD_IMAGE"')
+  ) {
     violations.push(`${label} must serve Apache from "$HTTPD_IMAGE"`);
+  }
+  if (servesApache && !pullsHttpdFirst(run)) {
+    violations.push(
+      `${label} must download "$HTTPD_IMAGE" in 3 attempts before it serves Apache`
+    );
   }
   return violations;
 }
@@ -2442,7 +2471,8 @@ function httpdStepViolations(
  * FC 121 (A08 t): the Apache of the E2E and Lighthouse servers is one pinned image.
  * V: deploy.yml declares `HTTPD_IMAGE: httpd:2.4@sha256:<64 hex>` in its top `env:` and no job
  * or step declares it again (a shadow would swap the image under the same name). R: every
- * `docker run` that serves Apache, however many there are, takes `"$HTTPD_IMAGE"`. U: no
+ * `docker run` that serves Apache, however many there are, takes `"$HTTPD_IMAGE"`. P (FC 140):
+ * that step downloads the image first, in 3 attempts. U: no
  * workflow names an `httpd:` image without its digest. Whether the digest is that of the
  * multi-arch index is not in the text: F0 proves it from the registry and F1 audits it.
  *

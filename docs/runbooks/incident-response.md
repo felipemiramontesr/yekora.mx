@@ -121,6 +121,24 @@ fails (keeping the previous site online) when it cannot.
 | `/health` shows an older `sha` than `main` | Hostinger did not pull `api-release`. Check that the app tracks branch `api-release`, redeploy it in hPanel, and re-run the `api-release` job      |
 | `/v1/exchange-rate` 503                    | No Banxico FIX stored yet (or `BANXICO_TOKEN` missing or revoked). Prices still show in MXN; fix the token in the app's environment                |
 
+**The API sleeps, it does not crash (FC 140).** Hostinger runs Node.js apps on demand: after 3 to 6
+minutes without traffic (measured 2026-12-28) it stops the process, and the next request starts it
+again. Several `yekora/api-release` statuses on one commit are those starts, not a failure. A start
+adds 1 to 1.8 s to that request. While it sleeps no timer runs, so retried mail, the snapshot of the
+offers and the automatic publication wait for the next request and then catch up by themselves:
+they are late, never lost.
+
+To keep it awake, Ω created a cron job in hPanel (Websites → apiv1.yekora.mx → Advanced → Cron Jobs →
+Custom) on 2026-12-28. If it is ever missing, create it again:
+
+- Schedule: `*/2 * * * *`
+- Command: `curl -fsS -m 20 -o /dev/null https://apiv1.yekora.mx/health`
+- It prints nothing when it works. Leave the hourly backup job (`5 * * * *`) as it is.
+
+The plan allows this job, but Hostinger does not guarantee that it keeps the process running; its
+official answer for a permanent process is a VPS. The store must never depend on it: without the job
+the only effect is the delay above.
+
 **Rollback of the API:** revert the bad commit on `main` (Procedure A). The pipeline publishes the
 reverted bundle to `api-release` and the smoke test checks that `/health` reports its SHA. Hostinger
 never builds: what runs is always a bundle certified by CI.

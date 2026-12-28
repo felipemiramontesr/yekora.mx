@@ -656,6 +656,8 @@ jobs:
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         # The suites run against what Hostinger serves, not the dev server (FC 003 F2).
         run: |
+          # Docker Hub may fail for a moment: 3 attempts, 5 s and 10 s apart (FC 140).
+          for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done
           docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
@@ -749,6 +751,8 @@ jobs:
         run: bun scripts/verifySeoOut.ts out
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         run: |
+          # Docker Hub may fail for a moment: 3 attempts, 5 s and 10 s apart (FC 140).
+          for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done
           docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
@@ -818,6 +822,8 @@ jobs:
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         # The suites run against what Hostinger serves, not the dev server (FC 003 F2).
         run: |
+          # Docker Hub may fail for a moment: 3 attempts, 5 s and 10 s apart (FC 140).
+          for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done
           docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null
@@ -1471,6 +1477,8 @@ jobs:
           path: out
       - name: Serve out/ with Apache (httpd 2.4 + mod_rewrite + .htaccess, as on Hostinger)
         run: |
+          # Docker Hub may fail for a moment: 3 attempts, 5 s and 10 s apart (FC 140).
+          for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done
           docker run -d --name yekora-httpd -p 3100:80             -v "$PWD/out:/usr/local/apache2/htdocs:ro"             -v "$PWD/e2e/apache/yekora.conf:/usr/local/apache2/conf/extra/yekora.conf:ro"             "$HTTPD_IMAGE"             sh -c 'echo "Include conf/extra/yekora.conf" >> conf/httpd.conf && exec httpd-foreground'
           # Up to 60 s for Apache; the last curl, outside the loop, fails the step if it never answered.
           for attempt in $(seq 1 30); do curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null && break; sleep 2; done; curl -fsS http://localhost:3100 --connect-timeout 5 --max-time 10 > /dev/null

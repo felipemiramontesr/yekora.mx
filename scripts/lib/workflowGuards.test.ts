@@ -2811,7 +2811,14 @@ describe('httpdImageDigestViolations (A08 t, FC 121 T1.1)', () => {
   const breakV = (w: string) =>
     w.replace('  HTTPD_IMAGE: ', '  HTTPD_IMAGE_OLD: ');
   // R ⊥: one Apache server no longer takes the pinned variable.
-  const breakR = (w: string) => w.replace('"$HTTPD_IMAGE"', '"$APACHE"');
+  const breakR = (w: string) =>
+    w.replace('"$HTTPD_IMAGE"             sh', '"$APACHE"             sh');
+  const PULL =
+    'for attempt in 1 2 3; do docker pull "$HTTPD_IMAGE" && break; [ "$attempt" -eq 3 ] && exit 1; sleep $((attempt * 5)); done';
+  const NO_PULL =
+    'must download "$HTTPD_IMAGE" in 3 attempts before it serves Apache';
+  // P ⊥: one Apache server no longer downloads its image with its attempts.
+  const breakP = (w: string) => w.replace(PULL, 'true');
   const looseElsewhere = new Map([
     [
       '.github/workflows/other.yml',
@@ -2856,6 +2863,63 @@ describe('httpdImageDigestViolations (A08 t, FC 121 T1.1)', () => {
     );
   });
 
+  // FC 140 T1.1, D P R: D the pinned digest, P the download in 3 attempts, R the image it runs.
+  it.each([
+    [false, false, false],
+    [false, false, true],
+    [false, true, false],
+    [false, true, true],
+    [true, false, false],
+    [true, false, true],
+    [true, true, false],
+    [true, true, true],
+  ])('D=%s P=%s R=%s', (d, p, r) => {
+    let workflow = lf;
+    if (!d) workflow = breakV(workflow);
+    if (!p) workflow = breakP(workflow);
+    if (!r) workflow = breakR(workflow);
+    const found = httpdImageDigestViolations(workflow, new Map());
+    expect(found.length === 0).toBe(d && p && r);
+    expect(found.includes(NO_V)).toBe(!d);
+    expect(found.some((f) => f.endsWith(NO_PULL))).toBe(!p);
+    expect(
+      found.some((f) => f.endsWith('must serve Apache from "$HTTPD_IMAGE"'))
+    ).toBe(!r);
+  });
+
+  it('the real deploy.yml downloads the image in its four Apache servers', () => {
+    expect(lf.split(PULL)).toHaveLength(5);
+    expect(lf.split('docker run -d --name yekora-httpd')).toHaveLength(5);
+  });
+
+  it.each([
+    ['with no attempts', 'docker pull "$HTTPD_IMAGE"'],
+    ['that hides the last failure', PULL.replace('exit 1', 'exit 0')],
+    ['without end', PULL.replace('in 1 2 3', 'in $(seq 1 99)')],
+    ['commented out', `# ${PULL}`],
+  ])('refuses a download %s', (_case, line) => {
+    expect(
+      httpdImageDigestViolations(lf.replace(PULL, line), new Map())
+    ).toEqual([expect.stringContaining(NO_PULL)]);
+  });
+
+  it('refuses a download after the server, and does not take a comment for the server', () => {
+    const step = (...run: string[]) =>
+      [
+        `env:\n  HTTPD_IMAGE: ${PIN}`,
+        'jobs:\n  e2e:\n    steps:\n      - name: Serve\n        run: |',
+        ...run.map((line) => `          ${line}`),
+        '',
+      ].join('\n');
+    const serve = 'docker run -d --name yekora-httpd "$HTTPD_IMAGE"';
+    expect(httpdImageDigestViolations(step(serve, PULL), new Map())).toEqual([
+      `the step «Serve» of e2e ${NO_PULL}`,
+    ]);
+    expect(
+      httpdImageDigestViolations(step('# docker run', PULL, serve), new Map())
+    ).toEqual([]);
+  });
+
   it('refuses a top env with a short digest, a loose tag or no value', () => {
     for (const value of [
       'httpd:2.4@sha256:abc',
@@ -2882,7 +2946,7 @@ describe('httpdImageDigestViolations (A08 t, FC 121 T1.1)', () => {
       '      - name: Serve',
       '        env:',
       `          HTTPD_IMAGE: ${PIN}`,
-      '        run: docker run -d "$HTTPD_IMAGE"',
+      '        run: docker run -d mariadb:11.8.9',
       '      - env:',
       `          HTTPD_IMAGE: ${PIN}`,
       '        run: echo',
@@ -2912,7 +2976,9 @@ describe('httpdImageDigestViolations (A08 t, FC 121 T1.1)', () => {
     ].join('\n');
     expect(httpdImageDigestViolations(fifth, new Map())).toEqual([
       'the step «Fifth Apache» of extra must serve Apache from "$HTTPD_IMAGE"',
+      `the step «Fifth Apache» of extra ${NO_PULL}`,
       'the step «Apache by its digest» of extra must serve Apache from "$HTTPD_IMAGE"',
+      `the step «Apache by its digest» of extra ${NO_PULL}`,
       'deploy.yml names the image httpd:2.4 without its @sha256 digest',
     ]);
   });

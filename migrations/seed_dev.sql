@@ -1,7 +1,8 @@
 -- DEVELOPMENT AND TEST DATA ONLY (FC 008 F1). Never applied in production: scripts/migrateDb.ts
 -- --seed-dev refuses any host but localhost. These products are fictitious placeholders for
 -- building and testing the catalog; real products are loaded by an Admin account (K-07).
--- Idempotent: INSERT IGNORE by unique sku / (product_id, sort_order).
+-- Idempotent: INSERT IGNORE by unique key, and the opening movements only for a product without any.
+-- No photos (FC 140): product_media needs the bytes of each one in media_blobs.
 -- FC 011: every product carries weight (g), dimensions (mm) and a shipping class; migration 002
 -- makes them mandatory, so these fictitious ones include plausible boxed values.
 
@@ -52,10 +53,6 @@ FROM products p
   JOIN location_stock ls ON ls.product_id = p.id
 WHERE p.sku IN ('DEV-0001', 'DEV-0002') AND ls.stock > 0
   AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.product_id = p.id);
-
-INSERT IGNORE INTO product_images (product_id, path, alt_es, alt_en, sort_order)
-SELECT p.id, '/images/products/dev-arnes-alpino-1.webp', 'Arnés alpino de prueba', 'Test alpine harness', 1
-FROM products p WHERE p.sku = 'DEV-0002';
 
 -- Canonical FIX row of the FC (485000 MXN cents / 18.5000 = 26216 USD cents).
 INSERT IGNORE INTO exchange_rates (series_id, determination_date, rate_decimal)

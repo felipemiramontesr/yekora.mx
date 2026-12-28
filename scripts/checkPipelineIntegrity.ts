@@ -53,6 +53,7 @@
  *   t) FC 121: the Apache of the E2E and Lighthouse servers is HTTPD_IMAGE, declared once in the
  *      top env of deploy.yml as httpd:2.4 pinned by digest and never declared again by a job or a
  *      step; every docker run of Apache takes it, and no workflow names a loose httpd: image.
+ *      FC 140: the step downloads it first, in 3 attempts, and fails after the third.
  *   u) FC 138: every `gh label` and `gh issue` of a workflow knows its repository (an earlier checkout
  *      of its job, GH_REPO or --repo), and dependabot-automerge.yml never checks out the code.
  * CLI: `bun scripts/checkPipelineIntegrity.ts` — exit 0 = intact · exit 1 = tampered or unpinned.
@@ -384,5 +385,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish, catalog-data read only with its provenance and one SSH road to Hostinger that retries only the network and proves A1 over a live connection, a catalog-only fast lane that skips tests only on a certified commit, one Apache image for the test servers, pinned by digest, and a known repository for every gh label and gh issue.'
+  '[OK] A08 pipeline integrity: valid YAML with unique keys, no legacy workflow, pinned actions, one CI job per layer, eight E2E shards, no wait-on, service workers blocked but in the PWA suite, lockfile in sync, migrations and sandbox purge workflows manual-only and the only ones on self-hosted, daily dependency audit, Dependabot policy and patch-only auto-merge in place, E2E without networkidle, API waits on a healthy database, catalog console loaded on demand, restore drill in the CI and hourly RPO check in place, network-only deploy retry, the origin road from its secret, the deploy key confined to the api-release publish, catalog-data read only with its provenance and one SSH road to Hostinger that retries only the network and proves A1 over a live connection, a catalog-only fast lane that skips tests only on a certified commit, one Apache image for the test servers, pinned by digest and downloaded in 3 attempts, and a known repository for every gh label and gh issue.'
 );

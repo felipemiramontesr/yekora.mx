@@ -14,6 +14,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import mysql from 'mysql2/promise';
 import {
   afterAll,
   afterEach,
@@ -270,13 +271,14 @@ if (DB_NAME !== 'yekora_ci') {
   );
 }
 
-const db = createDb({
+const CONNECTION = {
   host: process.env.DB_HOST ?? '127.0.0.1',
   port: Number(process.env.DB_PORT ?? 3306),
   user: process.env.DB_USER ?? 'root',
   password: process.env.DB_PASSWORD ?? '',
   database: DB_NAME,
-});
+};
+const db = createDb(CONNECTION);
 
 const NOW = new Date('2026-11-02T18:00:00Z');
 /** The web warehouse, read once: no store is known by its number (FC 127). */
@@ -9274,5 +9276,47 @@ describe('the automatic publication of the catalog (autoPublish.ts, FC 130)', ()
     ['a second row', 'id = 2'],
   ])('refuses %s', async (_case, change) => {
     await expect(set(change)).rejects.toThrow();
+  });
+});
+
+describe('the development seed (migrations/seed_dev.sql, FC 140 T2.1)', () => {
+  const FIX = "series_id = 'SF43718' AND determination_date = '2026-10-16'";
+
+  // The database is shared: what the seed leaves must not reach the suites that come after.
+  afterAll(async () => {
+    const mine = "(SELECT id FROM products WHERE sku LIKE 'DEV-%')";
+    await db.query(
+      `DELETE FROM inventory_movements WHERE product_id IN ${mine}`
+    );
+    await db.query(`DELETE FROM location_stock WHERE product_id IN ${mine}`);
+    await db.query("DELETE FROM products WHERE sku LIKE 'DEV-%'");
+    await db.query(`DELETE FROM exchange_rates WHERE ${FIX}`);
+  });
+
+  it('loads whole on the current schema, and a second time adds nothing', async () => {
+    const seed = readFileSync('migrations/seed_dev.sql', 'utf8');
+    // As scripts/migrateDb.ts --seed-dev runs it: the whole file in one query.
+    const connection = await mysql.createConnection({
+      ...CONNECTION,
+      multipleStatements: true,
+      charset: 'utf8mb4',
+    });
+    try {
+      for (const run of ['first', 'second']) {
+        await connection.query(seed);
+        const [left] = await db.query<Record<string, number>>(
+          `SELECT (SELECT COUNT(*) FROM products WHERE sku LIKE 'DEV-%') AS products, (SELECT COUNT(*) FROM location_stock s JOIN products p ON p.id = s.product_id WHERE p.sku LIKE 'DEV-%') AS stock, (SELECT COUNT(*) FROM inventory_movements m JOIN products p ON p.id = m.product_id WHERE p.sku LIKE 'DEV-%' AND m.movement_type = 'INITIAL_STOCK') AS movements, (SELECT COUNT(*) FROM exchange_rates WHERE ${FIX}) AS rates`
+        );
+        expect({ run, ...left }).toEqual({
+          run,
+          products: 3,
+          stock: 3,
+          movements: 2,
+          rates: 1,
+        });
+      }
+    } finally {
+      await connection.end();
+    }
   });
 });
