@@ -1255,6 +1255,80 @@ function parityViolations(
   return violations;
 }
 
+/** Any use of the checkout action, whatever its version. */
+const CHECKOUT = 'actions/checkout@';
+
+/** FC 138 T1.1: the `gh` commands that read the repository from the folder they run in. */
+const GH_REPO_COMMAND = /\bgh\s+(?:label|issue)\b/u;
+
+/** FC 138 T1.1 F: a line that names the repository itself, by a flag or by the variable. */
+const GH_REPO_INLINE =
+  /(?:^|\s)(?:-R|--repo)[\s=]+["']?[^\s"']|\bGH_REPO=["']?[^\s"']/u;
+
+/** What {@link ghRepoContextViolations} reads of a workflow, of a job and of a step. */
+interface RepoScope {
+  env?: Record<string, unknown> | null;
+}
+
+/** A step, as far as {@link ghRepoContextViolations} reads it. */
+interface RepoStep extends RepoScope {
+  name?: string;
+  uses?: string;
+  run?: string;
+}
+
+/** Whether this level declares GH_REPO with something in it. */
+function declaresRepo(scope: RepoScope | null | undefined): boolean {
+  const value = scope?.env?.GH_REPO;
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/**
+ * The commands of a script that need a repository and do not name it. A command split with `\`
+ * reads as one line, and what follows a `#` is a comment.
+ */
+function linesWithoutRepo(run: string): string[] {
+  return run
+    .replaceAll(/\\\r?\n/gu, ' ')
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => !line.startsWith('#') && GH_REPO_COMMAND.test(line))
+    .filter((line) => !GH_REPO_INLINE.test(line.replace(/\s#.*$/u, '')));
+}
+
+/**
+ * FC 138 (A08 u, T1.1): every `gh label` and `gh issue` of a workflow knows its repository, from a
+ * checkout earlier in its job, from a GH_REPO of the workflow, the job or the step, or from the line
+ * itself. Without one `gh` fails with «not a git repository», the whole job turns red and what
+ * the step had to say is never said.
+ *
+ * @param workflow - Text of the workflow.
+ * @returns Human-readable violations; empty when conformant.
+ */
+export function ghRepoContextViolations(workflow: string): string[] {
+  const invalid = yamlSyntaxViolations(workflow);
+  if (invalid.length > 0) return invalid;
+  const doc = parse(workflow) as
+    | (RepoScope & {
+        jobs?: Record<string, (RepoScope & { steps?: RepoStep[] }) | null>;
+      })
+    | null;
+  const violations: string[] = [];
+  for (const [name, job] of Object.entries(doc?.jobs ?? {})) {
+    let known = declaresRepo(doc) || declaresRepo(job);
+    for (const step of job?.steps ?? []) {
+      if (step.uses?.startsWith(CHECKOUT)) known = true;
+      if (known || declaresRepo(step)) continue;
+      for (const line of linesWithoutRepo(step.run ?? '')) {
+        violations.push(
+          `the step «${step.name ?? '(unnamed)'}» of ${name} runs gh with no repository (GH_REPO, --repo or an earlier checkout): ${line}`
+        );
+      }
+    }
+  }
+  return violations;
+}
+
 /** The pinned release of dependabot/fetch-metadata (v3.1.0) that FC 037 reviewed. */
 const FETCH_METADATA =
   'dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98';
@@ -1263,7 +1337,8 @@ const FETCH_METADATA =
  * Every violation of the Dependabot auto-merge workflow (FC 037, K-52, Ω's option a, A08): only
  * Dependabot's own PRs, only patches, only through GitHub auto-merge behind the Global
  * Certification check, enabled with SECURITY_AUTOFIX_TOKEN (so the merge deploys), and the
- * repository token never writes code.
+ * repository token never writes code. FC 138 (T1.2): it never checks out the code of the PR, so its
+ * `gh` commands name the repository themselves.
  *
  * @param workflow - Text of dependabot-automerge.yml.
  * @returns Human-readable violations; empty when conformant.
@@ -1325,6 +1400,12 @@ export function dependabotAutomergeViolations(workflow: string): string[] {
   for (const uses of unpinnedActions(workflow)) {
     violations.push(`${uses} is not pinned by full commit SHA`);
   }
+  if (
+    lines.some((line) => /^(?:- )?uses: *["']?actions\/checkout@/u.test(line))
+  ) {
+    violations.push('it must never check out the code of a Dependabot PR');
+  }
+  violations.push(...ghRepoContextViolations(workflow));
   violations.push(...jobTimeoutViolations(workflow, { automerge: 5 }));
   return violations;
 }

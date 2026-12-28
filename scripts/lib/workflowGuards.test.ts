@@ -12,6 +12,7 @@ import {
   dependabotViolations,
   dependencyViolations,
   deployWorkflowViolations,
+  ghRepoContextViolations,
   lazyAdminChunkViolations,
   mentionsSelfHosted,
   migrationsWorkflowViolations,
@@ -892,6 +893,142 @@ describe('dependabotAutomergeViolations (FC 037 · patches only, Ω decides the 
       'the only trigger must be pull_request, found: none'
     );
   });
+});
+
+describe('ghRepoContextViolations (FC 138 · A08 u)', () => {
+  const HOLD = 'gh label create x --force';
+  const CHECKOUT = `      - uses: actions/checkout@${SHA}\n`;
+  const ENV = '    env:\n      GH_REPO: ${{ github.repository }}\n';
+  /** A job whose step runs these lines, with these texts before it and around it. */
+  const workflow = (
+    run: string,
+    { before = '', after = '', job = '', top = '', env = '' } = {}
+  ) =>
+    `${top}jobs:\n  hold:\n${job}    steps:\n${before}      - name: Hold\n${env}        run: |\n${run
+      .split('\n')
+      .map((line) => `          ${line}\n`)
+      .join('')}${after}`;
+  const stepEnv = (value: string) =>
+    `        env:\n          GH_REPO: ${value}\n`;
+  const FROM_CONTEXT = stepEnv('${{ github.repository }}');
+  const MISSING =
+    'the step «Hold» of hold runs gh with no repository (GH_REPO, --repo or an earlier checkout): ';
+
+  it.each([
+    // C, E, F of T1.1
+    [false, false, false],
+    [false, false, true],
+    [false, true, false],
+    [false, true, true],
+    [true, false, false],
+    [true, false, true],
+    [true, true, false],
+    [true, true, true],
+  ])(
+    'T1.1: checkout before %s, GH_REPO %s, named in the line %s',
+    (checkout, variable, inline) => {
+      const run = inline ? `${HOLD} --repo o/r` : HOLD;
+      const text = workflow(run, {
+        before: checkout ? CHECKOUT : '',
+        env: variable ? FROM_CONTEXT : '',
+      });
+      expect(ghRepoContextViolations(text)).toEqual(
+        checkout || variable || inline ? [] : [`${MISSING}${run}`]
+      );
+    }
+  );
+
+  it('takes GH_REPO from the workflow or from the job, never an empty one', () => {
+    const top = 'env:\n  GH_REPO: o/r\n';
+    expect(ghRepoContextViolations(workflow(HOLD, { top }))).toEqual([]);
+    expect(ghRepoContextViolations(workflow(HOLD, { job: ENV }))).toEqual([]);
+    for (const value of ["''", "'  '", '']) {
+      expect(
+        ghRepoContextViolations(workflow(HOLD, { env: stepEnv(value) }))
+      ).toHaveLength(1);
+    }
+  });
+
+  it('a checkout after the command, or in another job, does not count', () => {
+    expect(
+      ghRepoContextViolations(workflow(HOLD, { after: CHECKOUT }))
+    ).toHaveLength(1);
+    const elsewhere = `${workflow(HOLD)}  other:\n    steps:\n${CHECKOUT}`;
+    expect(ghRepoContextViolations(elsewhere)).toHaveLength(1);
+  });
+
+  it.each([
+    'gh issue list -R o/r',
+    'gh issue list --repo="o/r"',
+    'GH_REPO=o/r gh issue list',
+    'gh issue create --title x \\\n  --repo o/r',
+    '# gh label create x',
+    'gh pr comment "${PR_URL}" --body x',
+    'echo done',
+  ])('accepts %j', (run) => {
+    expect(ghRepoContextViolations(workflow(run))).toEqual([]);
+  });
+
+  it.each([
+    'gh issue list # --repo o/r',
+    'NUMBER=$(gh issue list --label security)',
+    'GH_REPO="" gh label list',
+  ])('refuses %j', (run) => {
+    expect(ghRepoContextViolations(workflow(run))).toEqual([
+      `${MISSING}${run}`,
+    ]);
+  });
+
+  it('names a step with no name, and reads a file with no jobs, no steps or no valid YAML', () => {
+    expect(
+      ghRepoContextViolations(
+        `jobs:\n  hold:\n    steps:\n      - run: ${HOLD}\n`
+      )
+    ).toEqual([`${MISSING.replace('Hold', '(unnamed)')}${HOLD}`]);
+    for (const text of [
+      '',
+      'name: x\n',
+      'jobs:\n  hold:\n',
+      'jobs:\n  hold:\n    uses: ./x.yml\n',
+    ]) {
+      expect(ghRepoContextViolations(text)).toEqual([]);
+    }
+    expect(ghRepoContextViolations('jobs:\n  a: 1\n  a: 2\n')).toEqual([
+      expect.stringMatching(/^invalid YAML: /),
+    ]);
+  });
+
+  it('the real workflows of Dependabot and of the daily audit are conformant', () => {
+    expect(ghRepoContextViolations(automerge)).toEqual([]);
+    expect(ghRepoContextViolations(auditCron)).toEqual([]);
+  });
+
+  it.each([
+    [false, false, false],
+    [false, false, true],
+    [false, true, false],
+    [false, true, true],
+    [true, false, false],
+    [true, false, true],
+    [true, true, false],
+    [true, true, true],
+  ])(
+    'T1.2: the hold for Ω with a checkout %s, GH_REPO %s, named in the line %s',
+    (checkout, variable, inline) => {
+      const line = '          GH_REPO: ${{ github.repository }}\n';
+      const steps = '    steps:\n';
+      const create = 'gh label create requires-omega-approval';
+      let text = automerge.replaceAll('\r\n', '\n');
+      for (const part of [line, steps, create]) expect(text).toContain(part);
+      if (!variable) text = text.replace(line, '');
+      if (inline) text = text.replace(create, `${create} --repo "\${REPO}"`);
+      if (checkout) text = text.replace(steps, `${steps}${CHECKOUT}`);
+      const found = dependabotAutomergeViolations(text);
+      const forbidden = 'it must never check out the code of a Dependabot PR';
+      expect(found.includes(forbidden)).toBe(checkout);
+      expect(found.length === 0).toBe(!checkout && (variable || inline));
+    }
+  );
 });
 
 describe('dependabotViolations (FC 016 · Archon policy, T2)', () => {
