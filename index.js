@@ -4223,23 +4223,26 @@ var require_LocalStore = __commonJS({
       const nowInMs = Date.now();
       let current = this.lru.get(ip);
       if (!current) {
-        current = { current: 1, ttl: timeWindow, iterationStartMs: nowInMs };
-      } else if (current.iterationStartMs + timeWindow <= nowInMs) {
+        current = { current: 1, ttl: timeWindow, windowTtl: timeWindow, iterationStartMs: nowInMs };
+      } else if (current.iterationStartMs + current.windowTtl <= nowInMs) {
         current.current = 1;
         current.ttl = timeWindow;
+        current.windowTtl = timeWindow;
         current.iterationStartMs = nowInMs;
       } else {
         ++current.current;
         if (this.continueExceeding && current.current > max) {
           current.ttl = timeWindow;
+          current.windowTtl = timeWindow;
           current.iterationStartMs = nowInMs;
         } else if (this.exponentialBackoff && current.current > max) {
           const backoffExponent = current.current - max - 1;
           const ttl = timeWindow * 2 ** backoffExponent;
           current.ttl = Number.isSafeInteger(ttl) ? ttl : Number.MAX_SAFE_INTEGER;
+          current.windowTtl = current.ttl;
           current.iterationStartMs = nowInMs;
         } else {
-          current.ttl = timeWindow - (nowInMs - current.iterationStartMs);
+          current.ttl = current.windowTtl - (nowInMs - current.iterationStartMs);
         }
       }
       this.lru.set(ip, current);
@@ -4248,24 +4251,24 @@ var require_LocalStore = __commonJS({
     LocalStore.prototype.read = function(ip, cb, timeWindow, max) {
       const nowInMs = Date.now();
       const current = this.lru.get(ip);
-      if (!current || current.iterationStartMs + timeWindow <= nowInMs) {
+      if (!current || current.iterationStartMs + current.windowTtl <= nowInMs) {
         cb(null, { current: 0, ttl: 0 });
         return;
       }
-      const ttl = timeWindow - (nowInMs - current.iterationStartMs);
+      const ttl = current.windowTtl - (nowInMs - current.iterationStartMs);
       cb(null, { current: current.current, ttl });
     };
     LocalStore.prototype.decr = function(ip, cb, timeWindow, max) {
       const nowInMs = Date.now();
       const current = this.lru.get(ip);
-      if (!current || current.iterationStartMs + timeWindow <= nowInMs) {
+      if (!current || current.iterationStartMs + current.windowTtl <= nowInMs) {
         cb(null, { current: 0, ttl: 0 });
         return;
       }
       if (current.current > 0) {
         --current.current;
       }
-      const ttl = timeWindow - (nowInMs - current.iterationStartMs);
+      const ttl = current.windowTtl - (nowInMs - current.iterationStartMs);
       this.lru.set(ip, current);
       cb(null, { current: current.current, ttl });
     };
@@ -4450,6 +4453,12 @@ var require_rate_limit = __commonJS({
       }
       return address.correctForm();
     }
+    function normalizeAllowList(allowList) {
+      if (Array.isArray(allowList)) {
+        return new Set(allowList);
+      }
+      return allowList || null;
+    }
     function normalizeIPv6Subnet(ipv6Subnet) {
       if (Number.isFinite(ipv6Subnet) && ipv6Subnet >= 0 && ipv6Subnet <= 128) {
         return Math.trunc(ipv6Subnet);
@@ -4501,7 +4510,7 @@ var require_rate_limit = __commonJS({
         globalParams.timeWindow = defaultTimeWindow;
       }
       globalParams.hook = settings.hook || defaultHook;
-      globalParams.allowList = settings.allowList || null;
+      globalParams.allowList = normalizeAllowList(settings.allowList);
       globalParams.ban = Number.isFinite(settings.ban) && settings.ban >= 0 ? Math.trunc(settings.ban) : -1;
       globalParams.onBanReach = typeof settings.onBanReach === "function" ? settings.onBanReach : defaultOnFn;
       globalParams.onExceeding = typeof settings.onExceeding === "function" ? settings.onExceeding : defaultOnFn;
@@ -4579,6 +4588,7 @@ var require_rate_limit = __commonJS({
       } else {
         result.ban = -1;
       }
+      result.allowList = normalizeAllowList(result.allowList);
       result.ipv6Subnet = normalizeIPv6Subnet(result.ipv6Subnet);
       if (result.groupId !== void 0 && typeof result.groupId !== "string") {
         throw new Error("groupId must be a string");
@@ -4620,7 +4630,7 @@ var require_rate_limit = __commonJS({
               key
             };
           }
-        } else if (params.allowList.indexOf(key) !== -1) {
+        } else if (params.allowList.has(key)) {
           return {
             isAllowed: true,
             key
@@ -74000,7 +74010,7 @@ var require_sql_charset = __commonJS({
     "use strict";
     var StringParser = require_string();
     var SUBSTITUTE = "?";
-    var NON_ASCII = /[\u0080-￿]/;
+    var NON_ASCII2 = /[\u0080-￿]/;
     var UNKNOWN = 0;
     var SAFE = 1;
     var UNSAFE = 2;
@@ -74126,7 +74136,7 @@ var require_sql_charset = __commonJS({
       if (check2 === null) {
         return sql;
       }
-      const firstNonAscii = sql.search(NON_ASCII);
+      const firstNonAscii = sql.search(NON_ASCII2);
       if (firstNonAscii === -1) {
         return sql;
       }
@@ -79344,12 +79354,12 @@ var require_pipelining = __commonJS({
     "use strict";
     var ServerStatus = require_server_status();
     var SESSION_NEUTRAL_STATEMENT = /^\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|VALUES|TABLE|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i;
-    var NON_ASCII = /[\u0080-\uffff]/;
+    var NON_ASCII2 = /[\u0080-\uffff]/;
     function isSessionNeutral(sql, multipleStatements) {
       return typeof sql === "string" && SESSION_NEUTRAL_STATEMENT.test(sql) && !(multipleStatements && sql.includes(";"));
     }
     function isCharsetIndependent(sql) {
-      return typeof sql === "string" && !NON_ASCII.test(sql);
+      return typeof sql === "string" && !NON_ASCII2.test(sql);
     }
     function isTransactionOpen(serverStatus) {
       return Boolean(serverStatus & ServerStatus.SERVER_STATUS_IN_TRANS) || !(serverStatus & ServerStatus.SERVER_STATUS_AUTOCOMMIT);
@@ -124774,8 +124784,9 @@ var HTML_PATTERNS = [
   {
     id: "html-inline-event-handler",
     description: "Inline event handler attributes: onclick=, onerror=, onload=, etc.",
-    // \bon ensures we match a word boundary so "phonetic=" is not caught
-    pattern: /\bon\w{1,30}\s*=/i
+    // Attribute position only: start of input, whitespace, `/`, a closing quote, or an entity for one.
+    // `\b` alone also matches after `?`/`&` in URLs.
+    pattern: /(?:^|[\s"'/<]|&(?:quot|apos|sol);?)on\w{1,30}\s*=/i
   },
   {
     id: "html-entity-obfuscated-script",
@@ -124941,12 +124952,13 @@ var SVG_PATTERNS = [
   {
     id: "svg-event-handler",
     description: "SVG-specific event handler attributes: onload=, onerror=, onactivate=, etc.",
-    pattern: /\bon(?:load|error|activate|begin|end|repeat|focus|blur|click|mouse\w{1,20}|key\w{1,20})\s*=/i
+    // Attribute position only, including &quot; &apos; &sol; before on*=.
+    pattern: /(?:^|[\s"'/<]|&(?:quot|apos|sol);?)on(?:load|error|activate|begin|end|repeat|focus|blur|click|mouse\w{1,20}|key\w{1,20})\s*=/i
   },
   {
     id: "svg-handler-generic",
     description: "Generic on* handler catch-all for SVG attributes",
-    pattern: /\bon\w{1,30}\s*=/i
+    pattern: /(?:^|[\s"'/<]|&(?:quot|apos|sol);?)on\w{1,30}\s*=/i
   },
   {
     id: "svg-filter-feimage",
@@ -137373,10 +137385,12 @@ var Cookies = class {
           }
           cookie2.domain = domain2;
           break;
-        case "max-age":
-          cookie2.expires = new Date(Date.now() + (Number(value) || 0) * 1e3);
+        case "max-age": {
+          const delta = Number(value) || 0;
+          cookie2.expires = delta > 0 ? new Date(Date.now() + delta * 1e3) : /* @__PURE__ */ new Date(0);
           hasMaxAge = true;
           break;
+        }
         case "secure":
           cookie2.secure = true;
           break;
@@ -137503,7 +137517,7 @@ var cookies_default = Cookies;
 
 // ../../node_modules/nodemailer/dist/esm/package-info.js
 var name2 = "nodemailer";
-var version2 = "10.6.7";
+var version2 = "10.6.11";
 var homepage = "https://nodemailer.com/";
 
 // ../../node_modules/nodemailer/dist/esm/fetch/index.js
@@ -138165,6 +138179,35 @@ var getLogger = (options, defaults) => {
   });
   return response2;
 };
+function percentDecode(value) {
+  const input2 = Buffer.from(value);
+  if (!value.includes("%")) {
+    return input2;
+  }
+  let length = 0;
+  for (let i = 0; i < input2.length; i++) {
+    if (input2[i] === 37 && i + 2 < input2.length) {
+      const high = hexValue(input2[i + 1]);
+      const low = high >= 0 ? hexValue(input2[i + 2]) : -1;
+      if (low >= 0) {
+        input2[length++] = high * 16 + low;
+        i += 2;
+        continue;
+      }
+    }
+    input2[length++] = input2[i];
+  }
+  return input2.subarray(0, length);
+}
+function hexValue(code2) {
+  if (code2 >= 48 && code2 <= 57) {
+    return code2 - 48;
+  }
+  if (code2 >= 65 && code2 <= 70) {
+    return code2 - 65 + 10;
+  }
+  return code2 >= 97 && code2 <= 102 ? code2 - 97 + 10 : -1;
+}
 var callbackPromise = (resolve3, reject) => function(...args) {
   const err = args.shift();
   if (err) {
@@ -138210,15 +138253,10 @@ var parseDataURI = (uri) => {
   }
   let bufferData;
   try {
-    if (encoding === "base64") {
-      const base64Data = data.includes("%") ? data.replace(/%([0-9a-f]{2})/gi, (match, hex3) => String.fromCharCode(parseInt(hex3, 16))) : data;
-      bufferData = Buffer.from(base64Data, "base64");
+    if (encoding !== "base64") {
+      bufferData = percentDecode(data);
     } else {
-      try {
-        bufferData = Buffer.from(decodeURIComponent(data));
-      } catch (_decodeError) {
-        bufferData = Buffer.from(data);
-      }
+      bufferData = Buffer.from(data.includes("%") ? percentDecode(data).toString("latin1") : data, "base64");
     }
   } catch (_bufferError) {
     bufferData = Buffer.alloc(0);
@@ -138427,6 +138465,7 @@ function createDefaultLogger(levels) {
   return logger;
 }
 var URL_PARSER_UNSAFE = /[/\\?#%\x00-\x20\x7F]/;
+var NON_ASCII = /[^\x00-\x7F]/;
 var MAX_DOMAIN_LENGTH = 253;
 var MAX_LABEL_LENGTH = 63;
 function exceedsDomainLimits(domain2) {
@@ -138443,7 +138482,8 @@ function exceedsDomainLimits(domain2) {
   return total > MAX_DOMAIN_LENGTH;
 }
 function normalizeDomain(domain2, toUnicode2) {
-  if (typeof import_node_url2.default.domainToASCII === "function" && typeof import_node_url2.default.domainToUnicode === "function" && !URL_PARSER_UNSAFE.test(domain2)) {
+  const hasMapper = typeof import_node_url2.default.domainToASCII === "function" && typeof import_node_url2.default.domainToUnicode === "function";
+  if (hasMapper && !URL_PARSER_UNSAFE.test(domain2)) {
     const ascii = import_node_url2.default.domainToASCII(domain2);
     const mapped = ascii && toUnicode2 ? import_node_url2.default.domainToUnicode(ascii) : ascii;
     if (mapped) {
@@ -138451,6 +138491,9 @@ function normalizeDomain(domain2, toUnicode2) {
     }
   }
   domain2 = domain2.toLowerCase();
+  if (hasMapper && NON_ASCII.test(domain2)) {
+    return domain2;
+  }
   if (exceedsDomainLimits(domain2)) {
     return domain2;
   }
@@ -141381,6 +141424,7 @@ var TOKEN_NO_BREAK = 2;
 var TOKEN_DIRTY = 4;
 var TOKEN_ESCAPES = 8;
 var TOKEN_STARTS_ESCAPED = 16;
+var TOKEN_BROKEN = 32;
 var TokenList = class {
   constructor(str) {
     this.str = str;
@@ -141452,6 +141496,12 @@ var TokenList = class {
     return (this.slots[index * 3] & TOKEN_NO_BREAK) !== 0;
   }
   /**
+   * Whether the value of a text run is joined across a character that ended it, see TOKEN_BROKEN
+   */
+  broken(index) {
+    return (this.slots[index * 3] & TOKEN_BROKEN) !== 0;
+  }
+  /**
    * Value of a token
    */
   value(index) {
@@ -141478,6 +141528,42 @@ function _quoteLocalPart(address) {
   }
   return '"' + user.replace(/["\\]/g, "\\$&") + '"@' + address.substr(lastAt + 1);
 }
+function _countAddrSpecAts(value, ats, afterAt) {
+  let literal2 = false;
+  for (let i = 0; i < value.length; i++) {
+    const code2 = value.charCodeAt(i);
+    if (literal2) {
+      literal2 = code2 !== 93;
+    } else if (code2 === 91 && afterAt) {
+      literal2 = true;
+    } else if (code2 === 64) {
+      if (++ats > 1) {
+        return -1;
+      }
+      afterAt = true;
+    } else if (_isSpaceCode(code2)) {
+      ats = 0;
+    } else {
+      afterAt = false;
+    }
+  }
+  return ats;
+}
+function _localHoldsAt(address) {
+  const at = _domainAt(address);
+  let quoted = false;
+  for (let i = 0; i < at; i++) {
+    const chr = address.charAt(i);
+    if (quoted && chr === "\\") {
+      i++;
+    } else if (chr === '"') {
+      quoted = !quoted;
+    } else if (chr === "@" && !quoted) {
+      return true;
+    }
+  }
+  return false;
+}
 var HAS_WHITESPACE = /\s/;
 var QUOTED_LOCAL_ADDR = /^("(?:[^"\\]|\\[\s\S])*"@\S+)(?:\s+([\s\S]+))?$/;
 var ADDR_SPEC = /^[^@\s]+@[^@\s]+$/;
@@ -141500,7 +141586,22 @@ function _isFoldingGap(str, from, to) {
       return false;
     }
   }
-  return true;
+  return !_hasHardBreak(str, from, to);
+}
+function _hasHardBreak(str, from, to) {
+  for (let i = from; i < to; i++) {
+    const code2 = str.charCodeAt(i);
+    if (code2 === 13 || code2 === 10) {
+      const next = code2 === 13 && str.charCodeAt(i + 1) === 10 ? i + 2 : i + 1;
+      if (next >= to || str.charCodeAt(next) !== 32 && str.charCodeAt(next) !== 9) {
+        return true;
+      }
+      i = next;
+    } else if (code2 < 32 && code2 !== 9) {
+      return true;
+    }
+  }
+  return false;
 }
 function _isDroppedCode(code2) {
   return code2 < 32 || code2 === 127 || _isSpaceCode(code2);
@@ -141689,6 +141790,7 @@ function _recoverAddrSpec(data) {
     return false;
   }
   let address;
+  let splitAtDot = false;
   let rest;
   const quoted = data.address.match(QUOTED_LOCAL_ADDR);
   if (quoted) {
@@ -141709,12 +141811,31 @@ function _recoverAddrSpec(data) {
     if (addrIndex < 0) {
       return false;
     }
+    splitAtDot = _dotAtEdge(parts[addrIndex], parts.slice(0, addrIndex).join(" "), parts.slice(addrIndex + 1).join(" "));
     address = parts.splice(addrIndex, 1)[0];
     rest = parts;
   }
   data.address = address;
   data.text = [data.text].concat(rest).filter((part2) => part2).join(" ");
-  return rest.some((part2) => part2 !== address && part2.indexOf("@") >= 0);
+  return splitAtDot || rest.some((part2) => part2 !== address && part2.indexOf("@") >= 0);
+}
+function _dotJoins(left, right) {
+  left = left.trimEnd();
+  right = right.trimStart();
+  if (!left || !right) {
+    return false;
+  }
+  const leftEnd = left.charCodeAt(left.length - 1);
+  const rightStart = right.charCodeAt(0);
+  if (leftEnd === 46) {
+    const beyond2 = left.slice(0, -1).trimEnd();
+    return beyond2 !== "" && _isAtextCode(beyond2.charCodeAt(beyond2.length - 1)) && _isAtextCode(rightStart);
+  }
+  const beyond = right.slice(1).trimStart();
+  return rightStart === 46 && beyond !== "" && _isAtextCode(beyond.charCodeAt(0)) && _isAtextCode(leftEnd);
+}
+function _dotAtEdge(address, before, after) {
+  return _dotJoins(before, address) || _dotJoins(address, after);
 }
 function _stripAddressComments(address) {
   const comments = [];
@@ -141809,6 +141930,7 @@ function _stripAddressComments(address) {
   }
   if (depth) {
     comments.push(comment.trim());
+    ambiguous = ambiguous || comment.indexOf("@") >= 0;
   }
   return { address: result.trim(), comments: comments.filter((text4) => text4), ambiguous };
 }
@@ -141822,15 +141944,21 @@ function _collectAddressParts(tokens, from, to) {
     textEndsDot: [],
     quotedLocalAt: [],
     ambiguous: false,
-    atAfterAddress: false
+    atAfterAddress: false,
+    quotedAtGlued: false,
+    textBroken: false,
+    textSecondAt: false
   };
   let insideQuotes = false;
   let commentGlued = false;
   let lastTextPureQuoted = false;
   let lastTextHasAt = false;
   let lastTextOpen = false;
+  let lastTextAts = 0;
+  let angleHeldAddress = true;
   let gapFrom = 0;
   let gapsFolding = true;
+  let textEnd = 0;
   const lastChars = { address: "", comment: "", text: "" };
   for (let i = from; i < to; i++) {
     const value = tokens.value(i);
@@ -141842,6 +141970,7 @@ function _collectAddressParts(tokens, from, to) {
           state = "address";
           insideQuotes = false;
           lastTextOpen = false;
+          angleHeldAddress = false;
           break;
         case "(":
           if (!(prevOperator === ")" && prevNoBreak)) {
@@ -141867,17 +141996,51 @@ function _collectAddressParts(tokens, from, to) {
           break;
       }
     } else {
-      const opensAfterEmptyQuotedString = prevOperator === '"' && prevNoBreak && i > from + 1 && tokens.operatorAt(i - 2) === '"';
+      const emptyPairOpener = prevNoBreak && i > from + 1 ? tokens.operatorAt(i - 2) : "";
+      const opensAfterEmptyQuotedString = prevOperator === '"' && emptyPairOpener === '"';
+      const afterEmptyAngleAddr = prevOperator === ">" && prevNoBreak && !angleHeldAddress;
+      if (state === "text" && !insideQuotes && lastTextHasAt && (opensAfterEmptyQuotedString || afterEmptyAngleAddr)) {
+        data.ambiguous = true;
+      }
+      if (state === "address" && !angleHeldAddress) {
+        angleHeldAddress = _stripAddressComments(value).address !== "";
+      }
+      if (tokens.broken(i)) {
+        if (state === "address") {
+          data.ambiguous = true;
+        } else {
+          data.textBroken = true;
+        }
+      }
       const parts = data[state];
       const valueAt = value.indexOf("@");
       const secondAt = lastTextHasAt && prevOperator === ")" && valueAt >= 0;
-      const joinsDomain = !secondAt && lastTextOpen && lastTextHasAt && prevOperator === ")" && (lastChars.text === "." || value.charAt(0) === ".") && gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i));
+      const foldingGaps = gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i));
+      const domainDot = !secondAt && lastTextOpen && lastTextHasAt && prevOperator === ")" && (lastChars.text === "." || value.charAt(0) === ".");
       const localDot = lastChars.text === "." || value.charAt(0) === ".";
-      const joinsLocal = state === "text" && !insideQuotes && lastTextOpen && !lastTextHasAt && prevOperator === ")" && localDot && valueAt >= 0 && gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i));
+      const localJoin = state === "text" && !insideQuotes && lastTextOpen && !lastTextHasAt && prevOperator === ")" && localDot && valueAt >= 0;
+      const crossesBreak = (domainDot || localJoin) && _hasHardBreak(tokens.str, textEnd, tokens.contentStart(i));
+      if (crossesBreak) {
+        data.textBroken = true;
+      }
+      const joinsDomain = domainDot && foldingGaps && !crossesBreak;
+      const joinsLocal = localJoin && foldingGaps && !crossesBreak;
       if (state === "text" && !insideQuotes && commentGlued && lastTextOpen && !lastTextHasAt && prevOperator === ")" && prevNoBreak && !localDot && valueAt > 0 && _isAtextCode(value.charCodeAt(0))) {
         data.ambiguous = true;
       }
       const joins = joinsDomain || joinsLocal || !secondAt && prevNoBreak && parts.length > 0 && (prevOperator !== ")" || lastChars[state] === "@" || value.charAt(0) === "@");
+      if (joins && state === "text" && !insideQuotes && lastTextPureQuoted && valueAt < 0 && data.text[data.text.length - 1].indexOf("@") >= 0) {
+        data.quotedAtGlued = true;
+      }
+      if (state === "text" && !insideQuotes) {
+        lastTextAts = _countAddrSpecAts(value, joins ? lastTextAts : 0, joins && lastChars.text === "@");
+        if (lastTextAts < 0) {
+          data.textSecondAt = true;
+          lastTextAts = 0;
+        }
+      } else if (state === "text" && !joins) {
+        lastTextAts = 0;
+      }
       if (joins) {
         const last = data[state].length - 1;
         if (state === "text" && !insideQuotes) {
@@ -141911,6 +142074,7 @@ function _collectAddressParts(tokens, from, to) {
         lastTextHasAt = joins && lastTextHasAt || !insideQuotes && valueAt >= 0;
         lastTextOpen = true;
         gapFrom = tokens.contentEnd(i);
+        textEnd = gapFrom;
         gapsFolding = true;
       }
     }
@@ -141930,7 +142094,7 @@ function _groupName(tokens, from, to) {
   return _collectAddressParts(tokens, from, to).data.text.join(" ");
 }
 function _entryText(tokens, from, to) {
-  return tokens.str.slice(tokens.contentStart(from), tokens.contentEnd(to - 1)).replace(/\s+/g, " ");
+  return tokens.str.slice(tokens.contentStart(from), tokens.contentEnd(to - 1)).replace(/[\x00-\x08\x0e-\x1f]+/g, "").replace(/\s+/g, " ");
 }
 function _handleAddress(tokens, from, to) {
   const collected = _collectAddressParts(tokens, from, to);
@@ -141942,6 +142106,9 @@ function _handleAddress(tokens, from, to) {
   for (const part2 of data.address) {
     const stripped = _stripAddressComments(part2);
     noMailbox = noMailbox || stripped.ambiguous;
+    if (addressParts.length && part2.indexOf("@") >= 0 && (stripped.address !== addressParts[0] || stripped.comments.some((text4) => text4.indexOf("@") >= 0))) {
+      noMailbox = true;
+    }
     for (const comment of stripped.comments) {
       addressComments.push(comment);
     }
@@ -141951,6 +142118,7 @@ function _handleAddress(tokens, from, to) {
   }
   data.address = addressParts;
   const fromText = !data.address.length && data.text.length > 0 && !textFromComment;
+  noMailbox = noMailbox || fromText && (data.quotedAtGlued || data.textBroken || data.textSecondAt);
   let addressRun = -1;
   if (fromText) {
     const candidates = data.text.map((part2) => _collapseAtSpacing(part2));
@@ -141959,6 +142127,7 @@ function _handleAddress(tokens, from, to) {
       const quotedLocal = data.textWasQuoted[i] && local >= 0 && QUOTED_LOCAL_DOMAIN.test(data.text[i].slice(local)) ? _quoteLocalPart(data.text[i]) : "";
       if (quotedLocal || !data.textWasQuoted[i] && _isAddrSpec(candidates[i])) {
         noMailbox = noMailbox || i > 0 && data.textEndsDot[i - 1];
+        noMailbox = noMailbox || _dotAtEdge(candidates[i], "", i + 1 < data.text.length && !data.textWasQuoted[i + 1] ? data.text[i + 1] : "");
         addressRun = i;
         data.address = [quotedLocal || candidates[i]];
         data.text.splice(i, 1);
@@ -141983,7 +142152,11 @@ function _handleAddress(tokens, from, to) {
               addressRun = i;
               extracted = true;
               remainder = part2.slice(0, at) + " " + part2.slice(at + match[0].length);
-              noMailbox = noMailbox || part2.slice(0, at).trimEnd().endsWith(".");
+              const before = part2.slice(0, at).trimEnd();
+              noMailbox = noMailbox || before.endsWith(".") || !before && i > 0 && data.textEndsDot[i - 1];
+              const after = part2.slice(at + match[0].length).trimStart();
+              const nextRun = i + 1 < data.text.length && !data.textWasQuoted[i + 1] ? data.text[i + 1] : "";
+              noMailbox = noMailbox || _dotAtEdge(data.address[0], "", after || nextRun);
             }
           }
           data.text[i] = remainder.trim();
@@ -142006,6 +142179,18 @@ function _handleAddress(tokens, from, to) {
     data.text = data.text.concat(data.address.splice(1));
   }
   const addressFromQuotedText = !data.address.length && data.textWasQuoted.some((wasQuoted) => wasQuoted);
+  if (addressFromQuotedText) {
+    let lastAt = -1;
+    data.text.forEach((part2, k) => {
+      if (part2.indexOf("@") >= 0) {
+        lastAt = k;
+      }
+    });
+    const next = lastAt >= 0 ? data.text[lastAt + 1] : void 0;
+    if (next !== void 0 && (data.text[lastAt].trimEnd().endsWith(".") || next.trimStart().startsWith("."))) {
+      noMailbox = true;
+    }
+  }
   data.text = data.text.join(" ");
   data.address = data.address.join(" ");
   if (addressFromQuotedText && data.text.indexOf("@") >= 0) {
@@ -142017,6 +142202,7 @@ function _handleAddress(tokens, from, to) {
     data.text = addressComments.join(" ");
     textFromComment = true;
   }
+  noMailbox = noMailbox || _localHoldsAt(data.address || (textFromComment ? "" : data.text));
   if (noMailbox) {
     return { address: "", name: _entryText(tokens, from, to) };
   }
@@ -142081,7 +142267,7 @@ var Tokenizer = class {
     const slots = list.slots;
     let kept = 0;
     for (let i = 0, count = list.length; i < count; i++) {
-      const kind = slots[i * 3];
+      let kind = slots[i * 3];
       let start2 = slots[i * 3 + 1];
       let end = slots[i * 3 + 2];
       if (kind & TOKEN_DIRTY) {
@@ -142090,6 +142276,9 @@ var Tokenizer = class {
           continue;
         }
         list.cleaned.set(kept, value);
+        if (!(kind & TOKEN_ESCAPES) && _hasHardBreak(str, list.contentStart(i), list.contentEnd(i))) {
+          kind |= TOKEN_BROKEN;
+        }
       } else if (!(kind & TOKEN_OPERATOR)) {
         while (start2 < end && _isSpaceCode(str.charCodeAt(start2))) {
           start2++;
@@ -142296,12 +142485,12 @@ var Tokenizer = class {
     this.innerEscaped = false;
   }
 };
-function _mergeNameFragments(list) {
+function _mergeNameFragments(list, whole) {
   const merged = [];
   for (let i = list.length - 1; i >= 0; i--) {
     const current = list[i];
     const next = merged.length ? merged[merged.length - 1] : null;
-    if (next && current.address === "" && current.name && !current.group && next.address && next.name) {
+    if (next && current.address === "" && current.name && !current.group && !whole.has(current) && next.address && next.name) {
       next.name = current.name + ", " + next.name;
     } else {
       merged.push(current);
@@ -142314,6 +142503,7 @@ function _parseAddressList(str) {
   const parsedAddresses = [];
   let group = null;
   let members2 = [];
+  const whole = /* @__PURE__ */ new Set();
   let from = 0;
   for (let i = 0, len = tokens.length; i <= len; i++) {
     const operator = i < len ? tokens.operatorAt(i) : "";
@@ -142330,6 +142520,9 @@ function _parseAddressList(str) {
     }
     if (i > from) {
       const address = _handleAddress(tokens, from, i);
+      if (!address.address && _indexOfAt(tokens.str, tokens.contentStart(from), tokens.contentEnd(i - 1)) >= 0) {
+        whole.add(address);
+      }
       if (group) {
         members2.push(address);
       } else {
@@ -142338,12 +142531,12 @@ function _parseAddressList(str) {
     }
     from = i + 1;
     if (group && (operator === ";" || i === len)) {
-      group.group = _mergeNameFragments(members2);
+      group.group = _mergeNameFragments(members2, whole);
       parsedAddresses.push(group);
       group = null;
     }
   }
-  return _mergeNameFragments(parsedAddresses);
+  return _mergeNameFragments(parsedAddresses, whole);
 }
 function addressparser(str, options) {
   const parsedAddresses = _parseAddressList(str);
@@ -148646,6 +148839,12 @@ var services = {
     "port": 465,
     "secure": true
   },
+  "Sequenzy": {
+    "description": "Sequenzy",
+    "host": "smtp.sequenzy.com",
+    "port": 465,
+    "secure": true
+  },
   "SES": {
     "description": "AWS SES US East (N. Virginia)",
     "host": "email-smtp.us-east-1.amazonaws.com",
@@ -152757,7 +152956,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "efc1ddff047ed4d362a3a4edbf92feb37530b95a" : void 0;
+var sha = true ? "5717c405e62fc1b4da330b12aa34a1ce3c522be2" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
