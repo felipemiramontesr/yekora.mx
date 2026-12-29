@@ -3315,6 +3315,61 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     await undo();
   });
 
+  it('a final sale comes back for a change of mind only online and within five business days, and for a defect always (FC 142 T1.1)', async () => {
+    const { buyer, order, item, undo } = await deliveredOrder();
+    await db.query(
+      'UPDATE order_items SET allows_return = 0 WHERE order_id = ?',
+      [order.id]
+    );
+    const ask = async (
+      channel: 'online' | 'pos',
+      daysAgo: number,
+      reason: 'DEFECT' | 'CHANGED_MIND'
+    ) => {
+      const now = new Date();
+      await db.query(
+        'UPDATE orders SET channel = ?, delivered_at = ? WHERE id = ?',
+        [channel, new Date(now.getTime() - daysAgo * 86_400_000), order.id]
+      );
+      const read = await findOrder(db, order.order_number);
+      expect(read?.order.channel).toBe(channel);
+      const answer = await db.transaction((tx) =>
+        requestReturn(
+          tx,
+          {
+            orderNumber: order.order_number,
+            userId: buyer,
+            request: { items: [{ sku: item.sku, quantity: 1 }], reason },
+            now,
+          },
+          { userId: buyer, ip: null }
+        )
+      );
+      if (typeof answer === 'string') return answer;
+      expect(answer.restockForbidden).toBe(true);
+      await db.query('DELETE FROM order_return_items WHERE return_id = ?', [
+        answer.id,
+      ]);
+      await db.query('DELETE FROM order_returns WHERE id = ?', [answer.id]);
+      return 'TAKEN_BACK';
+    };
+    const refused = 'PRODUCT_NON_RETURNABLE_REJECT';
+    // Five business days take at least 5 natural days and, with every holiday, never 20.
+    expect(await ask('online', 1, 'CHANGED_MIND')).toBe('TAKEN_BACK');
+    expect(await ask('online', 20, 'CHANGED_MIND')).toBe(refused);
+    expect(await ask('pos', 1, 'CHANGED_MIND')).toBe(refused);
+    expect(await ask('pos', 20, 'DEFECT')).toBe('TAKEN_BACK');
+    expect(await ask('online', 31, 'DEFECT')).toBe('WINDOW_EXPIRED_REJECT');
+    await db.query("UPDATE orders SET channel = 'online' WHERE id = ?", [
+      order.id,
+    ]);
+    await db.query(
+      'UPDATE order_items SET allows_return = 1 WHERE order_id = ?',
+      [order.id]
+    );
+    await undo();
+  });
+
   it('the database refuses the same user as preparer and confirmer, and a prepared request without its amount (T2.1)', async () => {
     const { buyer, order, undo } = await deliveredOrder();
     await expect(
@@ -4571,12 +4626,12 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     });
     expect(await ask(2, 'DEFECT')).toBe('TERMINAL_PARTIAL_RETURN_FORBIDDEN');
 
-    const prepare = (refundMxnCents: number) =>
+    const prepare = (refundMxnCents: number, restock = false) =>
       db.transaction((tx) =>
         prepareReturn(
           tx,
           asked.id,
-          { refundMxnCents, restock: true, processorRefundedCents: 0 },
+          { refundMxnCents, restock, processorRefundedCents: 0 },
           { userId: cashier, ip: null },
           new Date()
         )
@@ -4584,7 +4639,15 @@ describe('the point of sale on real SQL (migration 020, FC 076)', () => {
     expect(await prepare(totalMxnCents - 1)).toBe(
       'TERMINAL_PARTIAL_RETURN_FORBIDDEN'
     );
-    expect(await prepare(totalMxnCents)).toMatchObject({ status: 'PREPARED' });
+    // FC 142 T1.2: the refund goes on, but a final sale never returns to the shelf by itself.
+    expect(asked.restockForbidden).toBe(true);
+    expect(await prepare(totalMxnCents, true)).toBe(
+      'FINAL_SALE_RESTOCK_FORBIDDEN'
+    );
+    expect(await prepare(totalMxnCents)).toMatchObject({
+      status: 'PREPARED',
+      restock: false,
+    });
 
     const signedReceiptFolio = `EXCEP-${orderNumber}-${asked.id}`;
     const confirm = (enabled: boolean | null) =>

@@ -1,12 +1,12 @@
 /**
  * The gates of the returns: whether a line of an order may be returned (FC 071 T0.2 and T1.1) and
  * whether a refund may be confirmed (T1.2); and, since FC 126, by which way a counter sale is paid
- * back (its T1.1), when cash may replace a cancelled card (its T1.3) and which lines a sale charged
- * on the terminal gives back (its T1.4).
+ * back (its T1.1) and when cash may replace a cancelled card (its T1.3). FC 142 says which lines
+ * come back by their product, the reason and the channel (its T1.1).
  *
  * The gate answers with the first thing that fails, in the order of the table: the order is not the
  * buyer's, it was not delivered, the window of 30 natural days since the delivery is over, the
- * product did not allow returns when it was bought, or the units asked are not the ones that can
+ * line may not come back for that reason and channel, or the units asked are not the ones that can
  * still come back. Everything else is decided elsewhere.
  *
  * @module
@@ -35,7 +35,7 @@ interface EligibilityInputs {
   delivered: boolean;
   /** W: the request is inside the window. */
   withinWindow: boolean;
-  /** A: the line allowed returns when it was bought. */
+  /** A: the line may come back for this reason and channel ({@link isLineReturnable}). */
   allowsReturn: boolean;
   /** Q: the units asked do not exceed the ones bought and not yet returned. */
   validQuantity: boolean;
@@ -219,17 +219,32 @@ export function decideCancelledCard(inputs: {
     : 'EXCEPTION_PROOF_REQUIRED';
 }
 
+/** What decides whether a line may come back inside the window: A, L, O and V of FC 142 T1.1. */
+interface LineTerms {
+  /** A: the line allowed returns when it was bought; false for a final sale. */
+  allowsReturn: boolean;
+  /** Why it comes back; L is a defect or a product not as described. */
+  reason: string;
+  /** O: the order was bought online, not at the counter. */
+  onlineChannel: boolean;
+  /** V: the five business days since the delivery are not over. */
+  withinRevocation: boolean;
+}
+
 /**
- * FC 126 T1.4 · TerminalLineReturnable(A, L): a terminal sale goes back whole, so a final-sale line
- * on the same ticket must not block the return of a defective product (LFPC art. 92).
+ * FC 142 T1.1 · A ∨ L ∨ (O ∧ V), inside the window W that {@link decideReturnLine} judges first. A
+ * defective or wrong product always comes back, in every channel (LFPC arts. 82 and 92); a final
+ * sale comes back for a change of mind only when bought online and within five business days (LFPC
+ * art. 56).
  *
- * @param allowsReturn - A: the line allowed returns when it was bought.
- * @param reason - Why it comes back; L is a defect or a product not as described.
+ * @param terms - The four conditions.
  * @returns True when the line may be part of the return.
  */
-export function isTerminalLineReturnable(
-  allowsReturn: boolean,
-  reason: string
-): boolean {
-  return allowsReturn || reason === 'DEFECT' || reason === 'NOT_AS_DESCRIBED';
+export function isLineReturnable(terms: LineTerms): boolean {
+  return (
+    terms.allowsReturn ||
+    terms.reason === 'DEFECT' ||
+    terms.reason === 'NOT_AS_DESCRIBED' ||
+    (terms.onlineChannel && terms.withinRevocation)
+  );
 }

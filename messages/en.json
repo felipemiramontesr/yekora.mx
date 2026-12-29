@@ -337,8 +337,8 @@
         {
           "title": "Return window",
           "paragraphs": [
-            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
-            "For health, hygiene, and safety reasons, final sale items not eligible for voluntary return or exchange include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty if the item has a manufacturing defect.",
+            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), including for final sale items. Saturdays, Sundays and mandatory public holidays do not count.",
+            "For health, hygiene, and safety reasons, final sale items, which are not eligible for voluntary return or exchange in our physical store, nor for online purchases once those 5 business days are over, include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, vertical safety and personal protective equipment (harnesses, anchors, helmets, slings, belay devices, carabiners, ropes and pulleys), or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty or your right to return the item if it has a manufacturing defect or is not what you ordered.",
             "To exercise a 30-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
           ]
         },
@@ -360,7 +360,7 @@
           "title": "Warranties",
           "paragraphs": [
             "All products carry a statutory warranty of no less than 90 calendar days from physical delivery. If the manufacturer's official policy provides a longer term, that extended period is honored.",
-            "As a responsible outdoor equipment distributor, YĒKORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days; from day 31 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
+            "As a responsible outdoor equipment distributor, YĒKORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days, including for final sale items with manufacturing defects; from day 31 through the end of the warranty period, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
           ]
         },
         {
@@ -581,7 +581,7 @@
       "wishFull": "Your wishlist is full (100 products). Remove one to save another.",
       "alertFull": "You already have 50 active alerts. Remove one to ask for another.",
       "returnable": "Accepts returns within 30 calendar days of delivery.",
-      "finalSale": "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
+      "finalSale": "Final sale: no change-of-mind returns in our physical store; if you buy online, you have 5 business days from delivery. If it arrives defective or is not what you ordered, you can return it like any other product, and your warranty still applies.",
       "sku": "SKU",
       "brand": "Brand",
       "gallery": {
@@ -1466,7 +1466,7 @@
             "example": "120"
           },
           "allowsReturn": {
-            "description": "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, or customization.",
+            "description": "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, customization, or safety: harnesses, anchors, helmets, slings, belay devices, carabiners, ropes, pulleys and other protective equipment.",
             "example": "Ticked"
           }
         },
@@ -2350,6 +2350,7 @@
       "retryNote": "Last time the processor did not confirm the refund. Retrying uses the same reference, so the money is not refunded twice.",
       "amount": "Amount to refund (MXN)",
       "restock": "Put the pieces back in the inventory",
+      "restockForbidden": "This return includes a final sale product, such as safety equipment. No piece goes back to the inventory by itself, not even the others. Inspect them and, if they can be sold, enter them by hand in “Inventory and Kardex”.",
       "manualReference": "Reference of the refund made at Mercado Pago",
       "manualNote": "This order was paid with Mercado Pago: the refund is made by hand there and you write its reference here.",
       "processorDetail": {
@@ -2401,10 +2402,11 @@
       "errors": {
         "REFUND_METHOD_MISMATCH": "The refund has to go back the way the order was paid. Reload the page.",
         "TERMINAL_PARTIAL_RETURN_FORBIDDEN": "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
+        "FINAL_SALE_RESTOCK_FORBIDDEN": "This return includes a final sale product and cannot go back to the inventory by itself. Reload the page and prepare it without that box ticked.",
         "TERMINAL_EXCEPTION_DISABLED": "A charge made on the terminal cannot be paid back in cash for now.",
         "EXCEPTION_PERMISSION_FORBIDDEN": "Only the owner or an administrator can authorize cash for a cancelled card.",
         "EXCEPTION_PROOF_REQUIRED": "Write the reference of the terminal’s refusal and the reason (at least 10 letters), and have the receipt signed.",
-        "PRODUCT_NON_RETURNABLE_REJECT": "A product of the request is a final sale and cannot be returned for a change of mind.",
+        "PRODUCT_NON_RETURNABLE_REJECT": "A product of the request is a final sale. A change of mind is only accepted for online purchases, within 5 business days of delivery.",
         "WINDOW_EXPIRED_REJECT": "The 30 calendar days to return this order are over.",
         "REFUND_METHOD_REQUIRED": "We could not tell how this counter sale was paid. Reload the page.",
         "POS_SHIFT_CLOSED_REJECT": "Open a till shift before giving cash.",
@@ -2488,6 +2490,8 @@
       "title": "Request a return",
       "intro": "Choose the pieces you want to return, how many of each and why. We review your request and, if it applies, we refund your money.",
       "window": "You have 30 calendar days from delivery to ask for it; for this order, until {date}.",
+      "finalSaleOpen": "Final sale ({skus}): you can return it for a change of mind until {date}, {days} business days from delivery; Saturdays, Sundays and mandatory public holidays do not count. If it arrived defective or is not what you ordered, you have until {limit}.",
+      "finalSaleClosed": "Final sale ({skus}): it can only be returned if it arrived defective or is not what you ordered, until {limit}.",
       "unitsFor": "Pieces of {sku} you return (up to {max})",
       "reasonLabel": "Reason",
       "reasonPlaceholder": "Choose a reason",
@@ -2521,7 +2525,7 @@
       "errors": {
         "ORDER_NOT_DELIVERED_REJECT": "This order has not been delivered yet, so it cannot be returned.",
         "WINDOW_EXPIRED_REJECT": "The 30 calendar days to return this order are over.",
-        "PRODUCT_NON_RETURNABLE_REJECT": "One of these products is a final sale and does not accept returns.",
+        "PRODUCT_NON_RETURNABLE_REJECT": "One of these products is a final sale and can no longer be returned for a change of mind. If it arrived defective or is not what you ordered, choose that reason.",
         "INVALID_QUANTITY_REJECT": "You asked for more pieces than are left to return.",
         "RETURN_PAYLOAD_INVALID": "Check the data of the request.",
         "ORDER_NOT_FOUND": "We could not find this order.",

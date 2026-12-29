@@ -68,12 +68,12 @@ describe('ProductView', () => {
     expect(show('en', false)).toContain('Final sale');
     expect(show('es-MX', true)).toContain('Acepta devolución');
     expect(show('es-MX', false)).toContain('Venta final');
-    // FC 082 T2.6: final sale closes the voluntary return, never the warranty for a defect.
+    // FC 142 T2.3: the rule of each channel, and a defect or a wrong product always comes back.
     expect(show('es-MX', false)).toContain(
-      'no admite cambio ni devolución voluntaria (tu garantía por defecto de fábrica se conserva)'
+      'si compras en línea, tienes 5 días hábiles desde la entrega. Si llega con defecto o no es lo que pediste, puedes devolverlo'
     );
     expect(show('en', false)).toContain(
-      'no voluntary return or exchange (statutory warranty for manufacturing defects applies)'
+      'if you buy online, you have 5 business days from delivery. If it arrives defective or is not what you ordered, you can return it'
     );
   });
 

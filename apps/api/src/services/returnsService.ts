@@ -32,6 +32,7 @@
  *
  * @module
  */
+import { withinRevocationWindow } from '../../../../lib/account/returnRules';
 import type {
   BuyerReturnView,
   ProcessorErrorBody,
@@ -68,8 +69,8 @@ import {
   decideCounterRefund,
   decideReturnLine,
   type EligibilityCode,
+  isLineReturnable,
   isProofComplete,
-  isTerminalLineReturnable,
   isTerminalSale,
   type RefundMethod,
   withinReturnWindow,
@@ -97,6 +98,7 @@ export type ReturnRefusal =
   | 'REFUND_METHOD_REQUIRED'
   | 'REFUND_METHOD_MISMATCH'
   | 'TERMINAL_PARTIAL_RETURN_FORBIDDEN'
+  | 'FINAL_SALE_RESTOCK_FORBIDDEN'
   | 'TERMINAL_EXCEPTION_DISABLED'
   | 'EXCEPTION_PERMISSION_FORBIDDEN'
   | 'EXCEPTION_PROOF_REQUIRED'
@@ -123,6 +125,10 @@ export const RETURN_REFUSALS: Readonly<
     'The request names a line twice or one the order lacks',
   ],
   RETURN_STATUS_CONFLICT: [409, 'The request is not in a stage that allows it'],
+  FINAL_SALE_RESTOCK_FORBIDDEN: [
+    409,
+    'A final sale cannot go back to the stock by itself',
+  ],
   RETURN_NOT_PREPARED_REJECT: [409, 'The refund has not been prepared'],
   UNAUTHORIZED_CONFIRMER_REJECT: [403, 'You cannot confirm refunds'],
   DUAL_CONTROL_VIOLATION_REJECT: [
@@ -227,6 +233,8 @@ interface ReturnedLine {
   item_discount_mxn_cents: number | null;
   /** Units of the same line in earlier requests that were not rejected. */
   prior_quantity: number;
+  /** 0 when the line was sold as a final sale (FC 142 T1.2). */
+  allows_return: number;
 }
 
 /**
@@ -292,7 +300,7 @@ async function withLines(
 ): Promise<ReturnView[]> {
   if (rows.length === 0) return [];
   const lines = await db.query<ReturnedLine>(
-    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
+    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity, i.allows_return FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
     [rows.map((row) => row.id)]
   );
   return rows.map((row) => {
@@ -311,6 +319,9 @@ async function withLines(
       refundMxnCents:
         row.refund_mxn_cents === null ? null : Number(row.refund_mxn_cents),
       restock: row.restock === null ? null : Number(row.restock) === 1,
+      ...(own.some((line) => Number(line.allows_return) === 0)
+        ? { restockForbidden: true }
+        : {}),
       createdAt: iso(row.created_at) as string,
       preparedAt: iso(row.prepared_at),
       confirmedAt: iso(row.confirmed_at),
@@ -346,12 +357,14 @@ interface SoldLine {
 }
 
 /**
- * The lines a request gives back, each through T1.1. A sale charged on the terminal only goes back
+ * The lines a request gives back, each through T1.1: a final sale by its reason and channel (FC 142
+ * T1.1). A sale charged on the terminal only goes back
  * whole (FC 126 T1.1 F, T1.4): every line and every unit, with no earlier return.
  *
  * @param lines - Every line of the order.
  * @param request - What was asked.
- * @param order - The conditions of T1.1 the whole order shares, and whether it is a terminal sale.
+ * @param order - The conditions of T1.1 the whole order shares: bought online (O), inside the five
+ * business days (V), and whether it is a terminal sale.
  * @returns The rows to write, or why the request is refused.
  */
 function chooseLines(
@@ -361,22 +374,26 @@ function chooseLines(
     owner: boolean;
     delivered: boolean;
     withinWindow: boolean;
+    onlineChannel: boolean;
+    withinRevocation: boolean;
     terminal: boolean;
   }
 ): { id: number; quantity: number }[] | ReturnRefusal {
-  const { terminal, ...shared } = order;
+  const { terminal, onlineChannel, withinRevocation, ...shared } = order;
   const chosen: { id: number; quantity: number }[] = [];
   for (const asked of request.items) {
     const line = lines.find((candidate) => candidate.sku === asked.sku);
     if (line === undefined) {
       return order.owner ? 'RETURN_PAYLOAD_INVALID' : 'DATA_DOMAIN_FORBIDDEN';
     }
-    const allows = Number(line.allows_return) === 1;
     const verdict = decideReturnLine({
       ...shared,
-      allowsReturn: terminal
-        ? isTerminalLineReturnable(allows, request.reason)
-        : allows,
+      allowsReturn: isLineReturnable({
+        allowsReturn: Number(line.allows_return) === 1,
+        reason: request.reason,
+        onlineChannel,
+        withinRevocation,
+      }),
       // The units of a terminal sale are judged below, over the whole sale.
       validQuantity:
         terminal ||
@@ -426,8 +443,9 @@ export async function requestReturn(
     status_id: number;
     delivered_at: Date | null;
     method_code: string | null;
+    channel: string;
   }>(
-    'SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE',
+    'SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code, channel FROM orders WHERE order_number = ? FOR UPDATE',
     [input.orderNumber]
   );
   if (order === undefined) return 'ORDER_NOT_FOUND';
@@ -448,6 +466,11 @@ export async function requestReturn(
     owner: counter || order.user_id === input.userId,
     delivered: Number(order.status_id) === 9,
     withinWindow: withinReturnWindow(order.delivered_at, input.now),
+    onlineChannel: order.channel === 'online',
+    withinRevocation: withinRevocationWindow(
+      iso(order.delivered_at),
+      input.now
+    ),
     terminal: isTerminalSale(order.method_code),
   });
   if (typeof chosen === 'string') return chosen;
@@ -999,10 +1022,21 @@ export async function refuseReturnConfirmation(
   return terminal ? origin : receiver;
 }
 
+/** FC 142 T1.2 N: whether a request gives back a product sold as a final sale. */
+async function holdsFinalSale(tx: TxQuery, id: number): Promise<boolean> {
+  const [row] = await tx.query<{ found: number }>(
+    'SELECT EXISTS(SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = ? AND i.allows_return = 0) AS found',
+    [id]
+  );
+  return Number(row.found) === 1;
+}
+
 /**
  * An operator prepares the refund of a request: the amount and whether the units go back to the
  * shelf. The amount cannot exceed what the order paid minus what is already refunded or being
- * refunded, here or at the processor (T2.2).
+ * refunded, here or at the processor (T2.2). A final sale is never put back on the shelf by the
+ * refund itself (FC 142 T1.2): nobody can see whether a harness took a fall, so a person inspects it
+ * and enters it by hand. The refund goes on either way.
  *
  * @param tx - The caller's transaction.
  * @param id - `order_returns.id`.
@@ -1048,6 +1082,9 @@ export async function prepareReturn(
     !(await coversWholeSale(tx, row, id, input.refundMxnCents))
   ) {
     return 'TERMINAL_PARTIAL_RETURN_FORBIDDEN';
+  }
+  if (input.restock && (await holdsFinalSale(tx, id))) {
+    return 'FINAL_SALE_RESTOCK_FORBIDDEN';
   }
   await tx.query(
     "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = ?, restock = ?, prepared_by = ?, prepared_at = ? WHERE id = ?",

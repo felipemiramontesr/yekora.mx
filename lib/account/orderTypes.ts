@@ -71,6 +71,11 @@ export const orderDetailSchema = orderSummarySchema.extend({
   /** When it left and when it arrived, ISO 8601, null while they have not happened. */
   shippedAt: z.string().nullable(),
   deliveredAt: z.string().nullable(),
+  /**
+   * Where it was sold (FC 142): only an online purchase may be revoked within five business days.
+   * Optional, so older answers still parse (Q03); the buyer's page reads its absence as online.
+   */
+  channel: z.enum(['online', 'pos']).optional(),
 });
 
 /** The detail of one order. */

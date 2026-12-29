@@ -8,6 +8,9 @@ import {
   canRequestReturn,
   returnableUnits,
   returnWindowEndsAt,
+  REVOCATION_BUSINESS_DAYS,
+  revocationWindowEndsAt,
+  withinRevocationWindow,
 } from '@/lib/account/returnRules';
 import type { ReturnRequest } from '@/lib/account/returnTypes';
 import { requestReturn, type ReturnsFailure } from '@/lib/api/returnsClient';
@@ -35,12 +38,40 @@ function failureText(texts: ReturnRequestTexts, reason: ReturnsFailure) {
     : texts.errors.unknown;
 }
 
-/** The day the window closes, as a date in the page's language. */
-function deadlineOf(deliveredAt: string, locale: Locale): string {
+/** A moment as its day in Mexico City, in the page's language. */
+function dayOf(moment: Date, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, {
     dateStyle: 'long',
     timeZone: 'America/Mexico_City',
-  }).format(returnWindowEndsAt(deliveredAt));
+  }).format(moment);
+}
+
+/**
+ * What the final-sale lines of an order allow today (FC 142 T2.4): bought online and inside the five
+ * business days, the exact day the buyer may still change their mind; otherwise, only a defect or a
+ * wrong product. Null when the order has none.
+ */
+function finalSaleNote(
+  order: OrderDetail,
+  texts: ReturnRequestTexts,
+  locale: Locale,
+  now: Date
+): string | null {
+  const skus = order.lines
+    .filter((line) => !line.allowsReturn && returnableUnits(line) > 0)
+    .map((line) => line.sku);
+  if (skus.length === 0) return null;
+  // The offer exists only for a delivered order, so the date is there.
+  const deliveredAt = order.deliveredAt as string;
+  // The channel is absent only while an older API answers: the account's orders are online ones.
+  const revocable =
+    order.channel !== 'pos' && withinRevocationWindow(deliveredAt, now);
+  return fill(revocable ? texts.finalSaleOpen : texts.finalSaleClosed, {
+    skus: skus.join(', '),
+    days: REVOCATION_BUSINESS_DAYS,
+    date: dayOf(revocationWindowEndsAt(deliveredAt), locale),
+    limit: dayOf(returnWindowEndsAt(deliveredAt), locale),
+  });
 }
 
 /**
@@ -49,7 +80,8 @@ function deadlineOf(deliveredAt: string, locale: Locale): string {
  * The buyer chooses how many pieces of each line come back, why, and may add a comment; the API
  * (FC 071) decides again and its refusal is the one that counts. When the request is sent the
  * page says so and asks the order to be read again, so the units already asked disappear from
- * the offer. While it is sent the page names the order it is asking for (FC 100 F1).
+ * the offer. A final-sale line says until which day it may be revoked, or that only a defect or a
+ * wrong product brings it back (FC 142 T2.4). While it is sent the page names the order it is asking for (FC 100 F1).
  *
  * @param order - The order as the buyer reads it.
  * @param texts - `account.returnRequest` texts.
@@ -77,7 +109,9 @@ export function OrderReturnRequest({
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<NoticeState>(null);
-  const offered = canRequestReturn(order, new Date());
+  const now = new Date();
+  const offered = canRequestReturn(order, now);
+  const finalSale = offered ? finalSaleNote(order, texts, locale, now) : null;
   const lines = order.lines.filter((line) => returnableUnits(line) > 0);
 
   /** The lines the buyer chose, or why the choice is not valid. */
@@ -177,9 +211,17 @@ export function OrderReturnRequest({
           <p className="text-sm text-petroleo/80">
             {fill(texts.window, {
               // The offer exists only for a delivered order, so the date is there.
-              date: deadlineOf(order.deliveredAt as string, locale),
+              date: dayOf(
+                returnWindowEndsAt(order.deliveredAt as string),
+                locale
+              ),
             })}
           </p>
+          {finalSale !== null && (
+            <p data-final-sale className="rounded-xl bg-arena/30 p-4 text-sm">
+              {finalSale}
+            </p>
+          )}
           {lines.map((line) => (
             <div key={line.sku} className="flex items-start gap-3">
               <ProductThumb sku={line.sku} size="md" />

@@ -54,6 +54,8 @@ interface Scenario {
   gaps: { missing: string; others: string };
   /** The stores switched off since the person chose one (FC 131 C2). */
   off: number[];
+  /** Whether a line of the request was sold as a final sale (FC 142 T1.2 N). */
+  finalSale: boolean;
 }
 
 const VIEW_ROW = {
@@ -76,6 +78,7 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
       user_id: 'buyer-1',
       status_id: 9,
       delivered_at: DELIVERED,
+      channel: 'online',
     },
     lines: [
       { id: 11, sku: 'TENT', quantity: 2, allows_return: 1, returned: 0 },
@@ -94,6 +97,7 @@ function scenario(over: Partial<Scenario> = {}): Scenario {
     copies: {},
     gaps: { missing: '0', others: '0' },
     off: [],
+    finalSale: false,
     ...over,
   };
 }
@@ -129,6 +133,10 @@ function fakeDb(s: Scenario) {
           .map((id) => ({ id })),
     ],
     ['SELECT i.id, i.sku', () => s.lines],
+    [
+      'SELECT EXISTS(SELECT 1 FROM order_return_items',
+      () => [{ found: s.finalSale ? '1' : '0' }],
+    ],
     ['INSERT INTO order_returns', () => ({ insertId: 5 })],
     ['INSERT INTO order_return_items', () => ({ affectedRows: 1 })],
     ['INSERT INTO audit_log', () => ({ affectedRows: 1 })],
@@ -278,7 +286,8 @@ describe('requestReturn (T1.1 on every line)', () => {
     s: Scenario,
     items: { sku: string; quantity: number }[],
     userId = 'buyer-1',
-    comment?: string
+    comment?: string,
+    reason: 'DEFECT' | 'CHANGED_MIND' = 'DEFECT'
   ) => {
     const harness = fakeDb(s);
     return {
@@ -288,7 +297,7 @@ describe('requestReturn (T1.1 on every line)', () => {
         {
           orderNumber: 'YEK-2026-ABCD1234',
           userId,
-          request: { items, reason: 'DEFECT', comment },
+          request: { items, reason, comment },
           now: NOW,
         },
         ACTOR
@@ -413,10 +422,37 @@ describe('requestReturn (T1.1 on every line)', () => {
     ).resolves.toBe('DATA_DOMAIN_FORBIDDEN');
   });
 
-  it('refuses a product that did not allow returns when it was bought', async () => {
+  /** The buyer changed their mind about these lines. */
+  const regret = (s: Scenario, items: { sku: string; quantity: number }[]) =>
+    ask(s, items, 'buyer-1', undefined, 'CHANGED_MIND');
+
+  it.each([
+    ['online, the last business day', 'online', '2026-11-13', true],
+    ['online, one business day late', 'online', '2026-11-12', false],
+    ['at the counter, the same day', 'pos', '2026-11-23', false],
+  ])(
+    'takes a final sale back for a change of mind %s (%s): FC 142 T1.1 O, V',
+    async (_case, channel, delivered, taken) => {
+      // From the 13th: 17, 18, 19, 20 and 23, since the 16th is a holiday.
+      const s = scenario();
+      s.order = {
+        ...s.order,
+        channel,
+        delivered_at: new Date(`${delivered}T15:00:00.000Z`),
+      };
+      const answer = await regret(s, [{ sku: 'LAMP', quantity: 1 }]).result;
+      expect(answer).toEqual(
+        taken
+          ? expect.objectContaining({ id: 5 })
+          : 'PRODUCT_NON_RETURNABLE_REJECT'
+      );
+    }
+  );
+
+  it('takes a defective final sale back online once the business days are over (FC 142 T1.1 L)', async () => {
     await expect(
       ask(scenario(), [{ sku: 'LAMP', quantity: 1 }]).result
-    ).resolves.toBe('PRODUCT_NON_RETURNABLE_REJECT');
+    ).resolves.toMatchObject({ id: 5 });
   });
 
   it('refuses an SKU the order lacks and a line asked twice', async () => {
@@ -432,7 +468,7 @@ describe('requestReturn (T1.1 on every line)', () => {
   });
 
   it('refuses the whole request when one line fails, and writes nothing', async () => {
-    const { harness, result } = ask(scenario(), [
+    const { harness, result } = regret(scenario(), [
       { sku: 'TENT', quantity: 1 },
       { sku: 'LAMP', quantity: 1 },
     ]);
@@ -778,6 +814,42 @@ describe('prepareReturn (T2.2 balance)', () => {
     expect(
       harness.wrote("UPDATE order_returns SET status = 'PREPARED'")[0].params[1]
     ).toBe(0);
+  });
+
+  it.each([
+    [true, true, false],
+    [true, false, true],
+    [false, true, true],
+    [false, false, true],
+  ])(
+    'restock=%s with a final sale=%s is prepared: %s (FC 142 T1.2)',
+    async (restock, finalSale, prepared) => {
+      const { harness, result } = prepare(
+        scenario({ finalSale }),
+        45000,
+        restock
+      );
+      expect(await result).toEqual(
+        prepared
+          ? expect.objectContaining({ id: 5 })
+          : 'FINAL_SALE_RESTOCK_FORBIDDEN'
+      );
+      expect(harness.wrote('UPDATE order_returns')).toHaveLength(
+        prepared ? 1 : 0
+      );
+    }
+  );
+
+  it('tells the board that a final sale cannot go back to the shelf, and says nothing otherwise (FC 142 T1.2)', async () => {
+    const locked = await prepare(
+      scenario({ copies: { allows_return: '0' } }),
+      45000,
+      false
+    ).result;
+    expect(locked).toMatchObject({ restockForbidden: true });
+    expect(await prepare(scenario()).result).not.toHaveProperty(
+      'restockForbidden'
+    );
   });
 
   it('accepts exactly what is left of the order and refuses one cent more', async () => {
@@ -1434,6 +1506,7 @@ describe('returns of the counter (FC 076 F3, T0.5, T2.6)', () => {
     user_id: null,
     status_id: 9,
     delivered_at: DELIVERED,
+    channel: 'pos',
   };
 
   it('receives in this store a sale of any store, asked for by its staff (FC 131)', async () => {

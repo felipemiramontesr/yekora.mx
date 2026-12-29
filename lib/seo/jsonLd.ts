@@ -175,16 +175,20 @@ function lastOfferDay(endsAt: string): string {
 
 /**
  * The return policy of a product as FC 082 states it: 30 days in Mexico by mail, the buyer pays
- * the shipping of a voluntary return, a defect returns free; a final sale cannot be returned.
+ * the shipping of a voluntary return, a defect returns free. A final sale depends on where it is
+ * bought and, online, on five business days, which no fixed number of days can state (FC 142): it
+ * points to the page that explains it.
  *
  * @param allowsReturn - Whether the product may be returned after delivery.
+ * @param locale - Language of the page, for the link.
  */
-function returnPolicy(allowsReturn: boolean): JsonLdNode {
+function returnPolicy(allowsReturn: boolean, locale: Locale): JsonLdNode {
   if (!allowsReturn) {
     return {
       '@type': 'MerchantReturnPolicy',
       applicableCountry: 'MX',
-      returnPolicyCategory: `${SCHEMA}/MerchantReturnNotPermitted`,
+      returnPolicyCategory: `${SCHEMA}/MerchantReturnUnspecified`,
+      merchantReturnLink: `${SITE_ORIGIN}${routeFor('shipping', locale)}`,
     };
   }
   return {
@@ -268,7 +272,7 @@ export function productLd(product: Product, locale: Locale): JsonLdNode {
       availability: `${SCHEMA}/${product.inStock ? 'InStock' : 'OutOfStock'}`,
       itemCondition: `${SCHEMA}/NewCondition`,
       ...(onOffer ? { priceValidUntil: lastOfferDay(onOffer) } : {}),
-      hasMerchantReturnPolicy: returnPolicy(product.allowsReturn),
+      hasMerchantReturnPolicy: returnPolicy(product.allowsReturn, locale),
       shippingDetails: {
         '@type': 'OfferShippingDetails',
         shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'MX' },

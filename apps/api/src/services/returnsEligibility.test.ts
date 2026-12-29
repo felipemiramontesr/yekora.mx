@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decideReturnLine,
   type EligibilityCode,
+  isLineReturnable,
   withinReturnWindow,
 } from './returnsEligibility';
 
@@ -61,6 +62,54 @@ describe('T1.1 · ReturnEligibilityGate(O, D, W, A, Q), the 32 rows', () => {
     expect(
       decideReturnLine({ ...base, allowsReturn: false, validQuantity: false })
     ).toBe('PRODUCT_NON_RETURNABLE_REJECT');
+  });
+});
+
+describe('FC 142 T1.1 · W ∧ (A ∨ L ∨ (O ∧ V)), the 32 rows', () => {
+  const rows = Array.from({ length: 32 }, (_, index) => {
+    const bits = [4, 3, 2, 1, 0].map((shift) => ((index >> shift) & 1) === 0);
+    return { bits, label: bits.map((bit) => (bit ? '⊤' : '⊥')).join('') };
+  });
+  /** The rows of the table that take the line back, in the order W, A, L, O, V. */
+  const TAKEN_BACK = new Set([
+    ...['⊤⊤⊤⊤⊤', '⊤⊤⊤⊤⊥', '⊤⊤⊤⊥⊤', '⊤⊤⊤⊥⊥'],
+    ...['⊤⊤⊥⊤⊤', '⊤⊤⊥⊤⊥', '⊤⊤⊥⊥⊤', '⊤⊤⊥⊥⊥'],
+    ...['⊤⊥⊤⊤⊤', '⊤⊥⊤⊤⊥', '⊤⊥⊤⊥⊤', '⊤⊥⊤⊥⊥'],
+    '⊤⊥⊥⊤⊤',
+  ]);
+
+  it.each(rows)('$label', ({ bits, label }) => {
+    const [withinWindow, allowsReturn, attended, onlineChannel, revocable] =
+      bits;
+    const code = decideReturnLine({
+      owner: true,
+      delivered: true,
+      withinWindow,
+      allowsReturn: isLineReturnable({
+        allowsReturn,
+        reason: attended ? 'DEFECT' : 'CHANGED_MIND',
+        onlineChannel,
+        withinRevocation: revocable,
+      }),
+      validQuantity: true,
+    });
+    expect(code === 'RETURN_ELIGIBLE_OK').toBe(TAKEN_BACK.has(label));
+  });
+
+  it.each([
+    ['DEFECT', true],
+    ['NOT_AS_DESCRIBED', true],
+    ['CHANGED_MIND', false],
+    ['OTHER', false],
+  ])('L: %s brings a final sale back at any time: %s', (reason, taken) => {
+    expect(
+      isLineReturnable({
+        allowsReturn: false,
+        reason,
+        onlineChannel: false,
+        withinRevocation: true,
+      })
+    ).toBe(taken);
   });
 });
 

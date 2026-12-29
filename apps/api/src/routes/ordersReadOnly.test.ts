@@ -222,7 +222,9 @@ const HANDLERS: [string, Handler][] = [
   [
     'SELECT o.id, o.user_id',
     (p) =>
-      [...ORDERS, BLOCKED_ORDER].filter((row) => row.order_number === p[0]),
+      [...ORDERS, BLOCKED_ORDER]
+        .filter((row) => row.order_number === p[0])
+        .map((row) => ({ channel: 'online', ...row })),
   ],
   [
     'SELECT i.sku',
@@ -441,6 +443,8 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       orderNumber: OWN,
+      // FC 142: the page tells the buyer the term of a final sale bought online.
+      channel: 'online',
       discountMxnCents: 100,
       couponCode: 'PRUE10',
       lines: [

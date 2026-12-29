@@ -2334,6 +2334,11 @@ describe('the help of «¿Acepta devolución?» (FC 082 T2.5)', () => {
         'primera capa térmica',
         'limpieza',
         'personalización',
+        // FC 142 T2.3: the gear that holds a life.
+        'seguridad',
+        'arneses',
+        'cascos',
+        'cuerdas',
       ],
     ],
     [
@@ -2344,6 +2349,10 @@ describe('the help of «¿Acepta devolución?» (FC 082 T2.5)', () => {
         'thermal base layers',
         'cleaning',
         'customization',
+        'safety',
+        'harnesses',
+        'helmets',
+        'ropes',
       ],
     ],
   ] as const)(

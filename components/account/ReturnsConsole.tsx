@@ -251,7 +251,9 @@ function ReturnCard({
   const base = useId();
   const [form, setForm] = useState<'prepare' | 'confirm' | null>(null);
   const [amount, setAmount] = useState('');
-  const [restock, setRestock] = useState(true);
+  // FC 142 T1.2: a final sale never goes back to the shelf by itself; the API refuses it too.
+  const locked = item.restockForbidden === true;
+  const [restock, setRestock] = useState(!locked);
   const [reference, setReference] = useState('');
   const [exception, setException] = useState(NO_EXCEPTION);
   const [busy, setBusy] = useState(false);
@@ -461,10 +463,20 @@ function ReturnCard({
             <input
               type="checkbox"
               checked={restock}
+              disabled={locked}
+              aria-describedby={locked ? `${base}-restock` : undefined}
               onChange={(event) => setRestock(event.target.checked)}
             />
             {texts.restock}
           </label>
+          {locked && (
+            <p
+              id={`${base}-restock`}
+              className="rounded-xl border-2 border-amber-700 bg-amber-50 p-4"
+            >
+              {texts.restockForbidden}
+            </p>
+          )}
           {writeOff}
           <div className="flex flex-wrap gap-3">
             <Button

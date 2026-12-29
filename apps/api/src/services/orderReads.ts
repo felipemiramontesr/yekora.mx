@@ -314,6 +314,7 @@ export async function findOrder(
       user_id: string | null;
       discount_mxn_cents: number | string;
       coupon_code: string | null;
+      channel: 'online' | 'pos';
       blocked_at: Date | null;
       carrier: string | null;
       tracking_number: string | null;
@@ -322,7 +323,7 @@ export async function findOrder(
       delivered_at: Date | null;
     }
   >(
-    'SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?',
+    'SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.channel, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?',
     [orderNumber]
   );
   if (row === undefined) return null;
@@ -366,6 +367,7 @@ export async function findOrder(
       trackingUrl: row.tracking_url,
       shippedAt: row.shipped_at === null ? null : iso(row.shipped_at),
       deliveredAt: row.delivered_at === null ? null : iso(row.delivered_at),
+      channel: row.channel,
       lines: lines.map((line) => ({
         sku: line.sku,
         nameEs: line.name_es,

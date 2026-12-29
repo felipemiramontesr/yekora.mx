@@ -87,6 +87,11 @@ export const returnSchema = z.strictObject({
   items: z.array(returnLineSchema),
   refundMxnCents: z.number().int().positive().nullable(),
   restock: z.boolean().nullable(),
+  /**
+   * FC 142 T1.2: true when a line was a final sale, so nothing of the request goes back to the
+   * shelf by itself. Sent only when true, so a board opened before the change still reads the rest.
+   */
+  restockForbidden: z.boolean().optional(),
   createdAt: z.string(),
   preparedAt: z.string().nullable(),
   confirmedAt: z.string().nullable(),

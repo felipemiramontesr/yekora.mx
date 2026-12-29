@@ -49,27 +49,122 @@ export function withinReturnWindow(
   );
 }
 
+/**
+ * The business days the law gives to revoke a purchase made online, counted from the delivery
+ * (LFPC art. 56). It covers final-sale products too: the law only excepts services (FC 142).
+ */
+export const REVOCATION_BUSINESS_DAYS = 5;
+
+/** The holidays of LFT art. 74 that fall on the same date every year, as `month-day` (I, IV, V, VIII). */
+const FIXED_HOLIDAYS: ReadonlySet<string> = new Set([
+  '1-1',
+  '5-1',
+  '9-16',
+  '12-25',
+]);
+
+/** The ones moved to a Monday: which Monday of which month (II, III, VI). */
+const MONDAY_HOLIDAYS: Readonly<Record<number, number>> = { 2: 1, 3: 3, 11: 3 };
+
+/** The first year whose October 1st is a holiday for the change of the presidency (VII). */
+const FIRST_PRESIDENTIAL_YEAR = 2024;
+
+/**
+ * FC 142 T1.3 H: whether a date is a mandatory day of rest in Mexico (LFT art. 74, reform of
+ * 2024-09-30). Every one follows from a rule, so there is no table to update each year. The day of
+ * an ordinary election (IX) is a Sunday, which is never a business day anyway.
+ *
+ * @param year - Four-digit year.
+ * @param month - Month, from 1 to 12.
+ * @param day - Day of the month.
+ * @returns True on a holiday, whatever the day of the week.
+ */
+function isMexicanHoliday(year: number, month: number, day: number): boolean {
+  if (FIXED_HOLIDAYS.has(`${month}-${day}`)) return true;
+  if (month === 10 && day === 1) {
+    return (
+      year >= FIRST_PRESIDENTIAL_YEAR &&
+      (year - FIRST_PRESIDENTIAL_YEAR) % 6 === 0
+    );
+  }
+  const isMonday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() === 1;
+  return isMonday && MONDAY_HOLIDAYS[month] === Math.ceil(day / 7);
+}
+
+/** FC 142 T1.3: a day counts when it is neither a weekend nor a holiday. `day` is a UTC midnight. */
+function isBusinessDay(day: Date): boolean {
+  const weekday = day.getUTCDay();
+  return (
+    weekday !== 0 &&
+    weekday !== 6 &&
+    !isMexicanHoliday(
+      day.getUTCFullYear(),
+      day.getUTCMonth() + 1,
+      day.getUTCDate()
+    )
+  );
+}
+
+/** Mexico City keeps UTC-6 all year since 2022, when it dropped daylight saving time. */
+const MEXICO_CITY_BEHIND_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * When the right to revoke an online purchase ends (FC 142, LFPC art. 56): the last millisecond,
+ * in Mexico City, of the fifth business day after the day it was delivered. The delivery day does
+ * not count. It takes between 5 and 11 natural days or more, so no fixed number can stand for it.
+ *
+ * @param deliveredAt - `deliveredAt` of the order, ISO 8601.
+ * @returns The last moment the buyer may change their mind about a final sale bought online.
+ */
+export function revocationWindowEndsAt(deliveredAt: string): Date {
+  // The calendar of Mexico City is walked as UTC midnights, so no clock can repeat or skip a day.
+  const local = new Date(deliveredAt).getTime() - MEXICO_CITY_BEHIND_MS;
+  let day = new Date(Math.floor(local / DAY_MS) * DAY_MS);
+  let counted = 0;
+  while (counted < REVOCATION_BUSINESS_DAYS) {
+    day = new Date(day.getTime() + DAY_MS);
+    if (isBusinessDay(day)) counted += 1;
+  }
+  return new Date(day.getTime() + DAY_MS - 1 + MEXICO_CITY_BEHIND_MS);
+}
+
+/**
+ * FC 142 T1.1 V: whether `now` is still inside the five business days, inclusive.
+ *
+ * @param deliveredAt - `deliveredAt` of the order, ISO 8601, or null when it was not delivered.
+ * @param now - Current time.
+ * @returns False without a delivery, or when the right is over.
+ */
+export function withinRevocationWindow(
+  deliveredAt: string | null | undefined,
+  now: Date
+): boolean {
+  return (
+    typeof deliveredAt === 'string' &&
+    now.getTime() <= revocationWindowEndsAt(deliveredAt).getTime()
+  );
+}
+
 /** What a line of an order says about being returned. */
 type ReturnableLine = Pick<
   OrderDetail['lines'][number],
-  'quantity' | 'allowsReturn' | 'returnedQuantity'
+  'quantity' | 'returnedQuantity'
 >;
 
 /**
- * The units of a line that can still come back: none when the product was sold as a final sale,
- * otherwise what was bought minus what any request already asked (T1.1 R and Q).
+ * The units of a line that can still come back: what was bought minus what any request already
+ * asked (T1.1 Q). A final sale counts too since FC 142: a defective or wrong product always comes
+ * back, and one bought online may be revoked. Whether the reason is enough is the API's to say.
  *
  * @param line - A line of the order.
  * @returns A whole number from 0 to the units bought.
  */
 export function returnableUnits(line: ReturnableLine): number {
-  return line.allowsReturn
-    ? Math.max(0, line.quantity - line.returnedQuantity)
-    : 0;
+  return Math.max(0, line.quantity - line.returnedQuantity);
 }
 
 /**
- * Whether the order page offers «Solicitar devolución» (T1.1 D, W, R and Q on the page): the
+ * Whether the order page offers «Solicitar devolución» (T1.1 D, W and Q on the page): the
  * order was delivered, it is inside the window of 30 natural days, and at least one line has units
  * left to return. The owner (O) is the API's: the page only ever shows the buyer's own orders.
  *

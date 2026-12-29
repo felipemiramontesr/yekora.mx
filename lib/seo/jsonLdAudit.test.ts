@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { routeFor } from '../routes';
 import { jsonLdProblems } from './jsonLdAudit';
 
 const ORIGIN = 'https://yekora.mx';
@@ -19,6 +20,11 @@ const RETURNABLE = {
   applicableCountry: 'MX',
   returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
   merchantReturnDays: 30,
+};
+const FINAL_SALE = {
+  applicableCountry: 'MX',
+  returnPolicyCategory: 'https://schema.org/MerchantReturnUnspecified',
+  merchantReturnLink: `${ORIGIN}${routeFor('shipping', 'es-MX')}`,
 };
 const product = (offer: Record<string, unknown> = {}, extra = {}) => ({
   '@context': 'https://schema.org',
@@ -48,11 +54,7 @@ describe('T1.1 J · JSON-LD of a page against what it shows (FC 091)', () => {
         [
           product({
             availability: 'https://schema.org/OutOfStock',
-            hasMerchantReturnPolicy: {
-              applicableCountry: 'MX',
-              returnPolicyCategory:
-                'https://schema.org/MerchantReturnNotPermitted',
-            },
+            hasMerchantReturnPolicy: FINAL_SALE,
           }),
         ],
         true,
@@ -92,6 +94,42 @@ describe('T1.1 J · JSON-LD of a page against what it shows (FC 091)', () => {
       '/catalogo/arnes/: availability is not the visible one',
       '/catalogo/arnes/: return policy is not the visible one',
     ]);
+  });
+
+  it('asks a final sale for the policy in the language of its page, and for no days (FC 142 T2.4)', () => {
+    const problems = (policy: unknown, path: string) =>
+      jsonLdProblems(
+        {
+          path,
+          url: `${ORIGIN}${path}`,
+          html: page(shown(undefined, undefined, 'final-sale')).html,
+        },
+        [
+          product(
+            { hasMerchantReturnPolicy: policy, url: `${ORIGIN}${path}` },
+            { url: `${ORIGIN}${path}` }
+          ),
+        ],
+        true,
+        ORIGIN
+      );
+    const english = {
+      ...FINAL_SALE,
+      merchantReturnLink: `${ORIGIN}${routeFor('shipping', 'en')}`,
+    };
+    const [es, en] = ['/catalogo/arnes/', '/en/catalog/arnes/'];
+    expect(problems(FINAL_SALE, es)).toEqual([]);
+    expect(problems(english, en)).toEqual([]);
+    for (const [policy, path] of [
+      [english, es],
+      [FINAL_SALE, en],
+      [{ ...FINAL_SALE, merchantReturnDays: 5 }, es],
+      [{ ...FINAL_SALE, merchantReturnLink: undefined }, es],
+    ] as const) {
+      expect(problems(policy, path)).toEqual([
+        `${path}: return policy is not the visible one`,
+      ]);
+    }
   });
 
   it('refuses a return policy that is not the one shown', () => {

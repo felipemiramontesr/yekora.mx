@@ -25,7 +25,10 @@ describe('ShippingReturnsView', () => {
         'Tienes 30 días naturales a partir de la entrega para devolver un producto',
         'dentro de los 5 días hábiles siguientes a la entrega física',
         'corriendo a tu cargo los gastos de flete de retorno',
-        'salvo en los artículos de venta final',
+        // FC 142 T2.3: online the five days cover a final sale too, and the safety gear is one.
+        'también si el artículo es de venta final',
+        'No cuentan los sábados, los domingos ni los días de descanso obligatorio',
+        'arneses, anclajes, cascos, cintas, aseguradores, mosquetones, cuerdas y poleas',
         'artículos de cuidado personal',
         'primera capa térmica de contacto directo',
         'productos de limpieza y mantenimiento técnico',
@@ -38,7 +41,11 @@ describe('ShippingReturnsView', () => {
         'a partir del día 31',
         'para artículos de venta final con defecto de fábrica',
       ],
-      ['60 días naturales', 'garantía oficial de su fabricante'],
+      [
+        '60 días naturales',
+        'salvo en los artículos de venta final',
+        'garantía oficial de su fabricante',
+      ],
     ],
     [
       'en',
@@ -46,7 +53,9 @@ describe('ShippingReturnsView', () => {
         'You have 30 calendar days from delivery to return a product',
         'within 5 business days following physical delivery',
         'return shipping costs borne by you',
-        'except for final sale items',
+        'including for final sale items',
+        'Saturdays, Sundays and mandatory public holidays do not count',
+        'harnesses, anchors, helmets, slings, belay devices, carabiners, ropes and pulleys',
         'personal care products',
         'direct-contact thermal base layers',
         'technical cleaning and maintenance supplies',
@@ -58,7 +67,11 @@ describe('ShippingReturnsView', () => {
         'from day 31',
         'final sale items with manufacturing defects',
       ],
-      ['60 calendar days', 'official warranty. '],
+      [
+        '60 calendar days',
+        'except for final sale items',
+        'official warranty. ',
+      ],
     ],
   ] as const)(
     'states the windows, the final sale and the warranty (FC 082 T2.1–T2.3): %s',

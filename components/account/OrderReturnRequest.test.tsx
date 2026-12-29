@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages, type Locale } from '@/app/i18n';
 import type { OrderDetail } from '@/lib/account/orderTypes';
 import { requestReturn } from '@/lib/api/returnsClient';
+import { revocationWindowEndsAt } from '@/lib/account/returnRules';
 import { fill } from '@/lib/catalog/format';
 import { OrderReturnRequest } from './OrderReturnRequest';
 
@@ -116,8 +117,54 @@ describe('«Solicitar devolución» on the order page (FC 073 F2, T1.1, T2.4)', 
     expect(
       screen.getByLabelText(/Piezas de PACK-30 que devuelves \(hasta 2\)/)
     ).toBeTruthy();
-    expect(screen.queryByLabelText(/FINAL-1/)).toBeNull();
+    // FC 142 T1.1 L: a final sale can come back too, for a defect.
+    expect(
+      screen.getByLabelText(/Piezas de FINAL-1 que devuelves \(hasta 1\)/)
+    ).toBeTruthy();
     expect(screen.getByText(/Tienes 30 días naturales/)).toBeTruthy();
+  });
+
+  /** The note about the final-sale lines, or null without one. */
+  const finalSaleNote = () =>
+    document.querySelector('[data-final-sale]')?.textContent ?? null;
+
+  it.each(['es-MX', 'en'] as const)(
+    'says until which day a final sale bought online may be revoked, in %s (FC 142 T2.4)',
+    (locale) => {
+      const deliveredAt = ago(1);
+      show(order({ deliveredAt, channel: 'online' }), locale);
+      const texts = getMessages(locale).account.returnRequest;
+      fireEvent.click(screen.getByRole('button', { name: texts.open }));
+      const day = new Intl.DateTimeFormat(locale, {
+        dateStyle: 'long',
+        timeZone: 'America/Mexico_City',
+      }).format(revocationWindowEndsAt(deliveredAt));
+      expect(finalSaleNote()).toContain('FINAL-1');
+      expect(finalSaleNote()).toContain(day);
+      expect(finalSaleNote()).toMatch(/5 (días hábiles|business days)/);
+      expect(finalSaleNote()).not.toContain('{');
+    }
+  );
+
+  it.each([
+    ['an older API that names no channel', undefined, 1, true],
+    ['online, once the business days are over', 'online', 29, false],
+    ['at the counter, the day after', 'pos', 1, false],
+  ] as const)(
+    'offers the change of mind of a final sale only online and in time: %s',
+    (_case, channel, days, open) => {
+      show(order({ deliveredAt: ago(days), channel }));
+      openForm();
+      expect(finalSaleNote()?.includes('cambio de opinión')).toBe(open);
+      expect(finalSaleNote()).toContain('defectuoso');
+    }
+  );
+
+  it('says nothing about final sales when none is left to return', () => {
+    const [pack, final] = order().lines;
+    show(order({ lines: [pack, { ...final, returnedQuantity: 1 }] }));
+    openForm();
+    expect(finalSaleNote()).toBeNull();
   });
 
   it('sends the chosen units, the reason and the trimmed comment, then asks for the order again', async () => {

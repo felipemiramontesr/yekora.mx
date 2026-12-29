@@ -7,6 +7,7 @@
  * @module
  */
 import { RETURN_WINDOW_DAYS } from '../account/returnRules';
+import { routeFor } from '../routes';
 
 const SCHEMA = 'https://schema.org';
 
@@ -40,11 +41,22 @@ function failed(path: string, checks: [boolean, string][]): string[] {
   return checks.filter(([bad]) => bad).map(([, what]) => `${path}: ${what}`);
 }
 
-function returnPolicyMatches(policy: unknown, shown: string | null): boolean {
+/**
+ * Whether the policy is the one the page shows. A final sale states no days, since they depend on
+ * the channel and on business days, and links the policy in the page's own language (FC 142 T2.4).
+ */
+function returnPolicyMatches(
+  policy: unknown,
+  shown: string | null,
+  page: { path: string; origin: string }
+): boolean {
   if (!isNode(policy) || policy.applicableCountry !== 'MX') return false;
   if (shown === 'final-sale')
     return (
-      policy.returnPolicyCategory === `${SCHEMA}/MerchantReturnNotPermitted`
+      policy.returnPolicyCategory === `${SCHEMA}/MerchantReturnUnspecified` &&
+      policy.merchantReturnDays === undefined &&
+      policy.merchantReturnLink ===
+        `${page.origin}${routeFor('shipping', page.path.startsWith('/en/') ? 'en' : 'es-MX')}`
     );
   return (
     shown === 'returnable' &&
@@ -58,7 +70,8 @@ function productProblems(
   path: string,
   url: string,
   product: JsonNode,
-  shown: Visible
+  shown: Visible,
+  origin: string
 ): string[] {
   const offer = product.offers;
   if (!isNode(offer)) return [`${path}: Product without an offer`];
@@ -83,7 +96,10 @@ function productProblems(
       'availability is not the visible one',
     ],
     [
-      !returnPolicyMatches(offer.hasMerchantReturnPolicy, shown.returnPolicy),
+      !returnPolicyMatches(offer.hasMerchantReturnPolicy, shown.returnPolicy, {
+        path,
+        origin,
+      }),
       'return policy is not the visible one',
     ],
   ]);
@@ -161,7 +177,8 @@ export function jsonLdProblems(
         page.path,
         page.url,
         products[0],
-        readVisible(page.html)
+        readVisible(page.html),
+        origin
       )
     );
   }

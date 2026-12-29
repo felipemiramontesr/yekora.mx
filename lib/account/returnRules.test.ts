@@ -3,8 +3,10 @@ import {
   boardActionsOf,
   canRequestReturn,
   returnableUnits,
+  revocationWindowEndsAt,
   showsManualReference,
   withinReturnWindow,
+  withinRevocationWindow,
 } from './returnRules';
 
 const DELIVERED_AT = '2026-10-01T12:00:00.000Z';
@@ -12,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const at = (days: number, extraMs = 0) =>
   new Date(new Date(DELIVERED_AT).getTime() + days * DAY_MS + extraMs);
 
-const LINE = { quantity: 2, allowsReturn: true, returnedQuantity: 0 };
+const LINE = { quantity: 2, returnedQuantity: 0 };
 const order = (
   overrides: Partial<Parameters<typeof canRequestReturn>[0]> = {}
 ) => ({
@@ -37,11 +39,10 @@ describe('the window of 30 natural days (FC 073 T2.4)', () => {
 
 describe('the units a line can still return (FC 073 T1.1 R, Q)', () => {
   it.each([
-    [{ quantity: 3, allowsReturn: true, returnedQuantity: 0 }, 3],
-    [{ quantity: 3, allowsReturn: true, returnedQuantity: 2 }, 1],
-    [{ quantity: 3, allowsReturn: true, returnedQuantity: 3 }, 0],
-    [{ quantity: 3, allowsReturn: true, returnedQuantity: 5 }, 0],
-    [{ quantity: 3, allowsReturn: false, returnedQuantity: 0 }, 0],
+    [{ quantity: 3, returnedQuantity: 0 }, 3],
+    [{ quantity: 3, returnedQuantity: 2 }, 1],
+    [{ quantity: 3, returnedQuantity: 3 }, 0],
+    [{ quantity: 3, returnedQuantity: 5 }, 0],
   ])('%j gives %i', (line, units) => {
     expect(returnableUnits(line)).toBe(units);
   });
@@ -58,7 +59,6 @@ describe('the button of the order page (FC 073 T1.1)', () => {
     ['no fulfillment field', order({ fulfillment: undefined }), 10],
     ['window over', order(), 61],
     ['no delivery date', order({ deliveredAt: null }), 10],
-    ['a final sale', order({ lines: [{ ...LINE, allowsReturn: false }] }), 10],
     [
       'everything already asked',
       order({ lines: [{ ...LINE, returnedQuantity: 2 }] }),
@@ -67,6 +67,11 @@ describe('the button of the order page (FC 073 T1.1)', () => {
     ['no lines', order({ lines: [] }), 10],
   ])('hides when %s', (_case, subject, days) => {
     expect(canRequestReturn(subject, at(days))).toBe(false);
+  });
+
+  it('shows for a final sale too: a defect always brings it back (FC 142 T1.1 L)', () => {
+    const finalSale = { ...LINE, allowsReturn: false };
+    expect(canRequestReturn(order({ lines: [finalSale] }), at(10))).toBe(true);
   });
 
   it('shows when only one of the lines still has units', () => {
@@ -155,4 +160,81 @@ describe('the manual reference of a confirmation (FC 109 T1.2: (¬C ∧ M) ∨ (
       expect(showsManualReference(counter, processor, method)).toBe(shown);
     }
   );
+});
+
+describe('the business days of Mexico (FC 142 T1.3)', () => {
+  /** Whether a day counts: a delivery on it ends later than one on the day before. */
+  const counts = (date: string) => {
+    const noon = Date.parse(`${date}T18:00:00.000Z`);
+    const [before, on] = [noon - DAY_MS, noon].map((moment) =>
+      revocationWindowEndsAt(new Date(moment).toISOString()).getTime()
+    );
+    return on > before;
+  };
+
+  it.each([
+    ['I, New Year', '2027-01-01'],
+    ['II, the first Monday of February', '2027-02-01'],
+    ['III, the third Monday of March', '2027-03-15'],
+    ['IV, Labour Day', '2028-05-01'],
+    ['V, Independence Day', '2027-09-16'],
+    ['VI, the third Monday of November', '2027-11-15'],
+    ['VII, the change of the presidency', '2030-10-01'],
+    ['VIII, Christmas', '2028-12-25'],
+  ])('rests on %s', (_name, date) => {
+    expect(counts(date)).toBe(false);
+  });
+
+  it.each([
+    ['the date the first holiday of February was moved from', '2027-02-05'],
+    ['the second Monday of February', '2027-02-08'],
+    ['the second Monday of March', '2027-03-08'],
+    ['a Tuesday of the third week of November', '2027-11-16'],
+    ['October 1st without a change of the presidency', '2029-10-01'],
+    ['October 1st of a year before the reform', '2018-10-01'],
+    ['a Monday of a month without holidays', '2027-06-07'],
+  ])('works on %s', (_name, date) => {
+    expect(counts(date)).toBe(true);
+  });
+
+  it.each([
+    ['an ordinary week', '2027-01-10', '2027-01-15'],
+    ['Christmas and New Year in between', '2026-12-24', '2027-01-04'],
+    ['a weekend and a holiday on Monday', '2027-01-29', '2027-02-08'],
+    ['a delivery on a Saturday', '2027-06-05', '2027-06-11'],
+  ])('ends after five business days across %s', (_case, delivered, last) => {
+    const end = revocationWindowEndsAt(`${delivered}T18:00:00.000Z`);
+    expect(end.getTime()).toBe(Date.parse(`${last}T23:59:59.999-06:00`));
+  });
+
+  it('takes the delivery day from Mexico City, not from UTC', () => {
+    // 23:30 of Sunday the 10th in Mexico City is already Monday the 11th in UTC.
+    expect(revocationWindowEndsAt('2027-01-11T05:30:00.000Z')).toEqual(
+      revocationWindowEndsAt('2027-01-10T18:00:00.000Z')
+    );
+    expect(revocationWindowEndsAt('2027-01-11T06:00:00.000Z')).toEqual(
+      new Date('2027-01-18T23:59:59.999-06:00')
+    );
+  });
+
+  it('always ends inside the window of 30 natural days', () => {
+    for (let day = 0; day < 366; day += 1) {
+      const delivered = at(day);
+      expect(
+        withinReturnWindow(
+          delivered.toISOString(),
+          revocationWindowEndsAt(delivered.toISOString())
+        )
+      ).toBe(true);
+    }
+  });
+
+  it('is open to the last millisecond, and closed without a delivery (V)', () => {
+    const delivered = '2027-01-10T18:00:00.000Z';
+    const end = revocationWindowEndsAt(delivered).getTime();
+    expect(withinRevocationWindow(delivered, new Date(end))).toBe(true);
+    expect(withinRevocationWindow(delivered, new Date(end + 1))).toBe(false);
+    expect(withinRevocationWindow(null, new Date(end))).toBe(false);
+    expect(withinRevocationWindow(undefined, new Date(end))).toBe(false);
+  });
 });

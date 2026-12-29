@@ -13298,6 +13298,10 @@
                     },
                     "deliveredAt": {
                       "type": ["string", "null"]
+                    },
+                    "channel": {
+                      "type": "string",
+                      "enum": ["online", "pos"]
                     }
                   },
                   "required": [
@@ -18966,6 +18970,10 @@
                     },
                     "deliveredAt": {
                       "type": ["string", "null"]
+                    },
+                    "channel": {
+                      "type": "string",
+                      "enum": ["online", "pos"]
                     }
                   },
                   "required": [
@@ -22114,6 +22122,9 @@
                     "restock": {
                       "type": ["boolean", "null"]
                     },
+                    "restockForbidden": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -22787,6 +22798,9 @@
                           "restock": {
                             "type": ["boolean", "null"]
                           },
+                          "restockForbidden": {
+                            "type": "boolean"
+                          },
                           "createdAt": {
                             "type": "string"
                           },
@@ -23152,6 +23166,9 @@
                     "restock": {
                       "type": ["boolean", "null"]
                     },
+                    "restockForbidden": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -23290,6 +23307,9 @@
                     },
                     "restock": {
                       "type": ["boolean", "null"]
+                    },
+                    "restockForbidden": {
+                      "type": "boolean"
                     },
                     "createdAt": {
                       "type": "string"
@@ -26008,6 +26028,9 @@
                     "restock": {
                       "type": ["boolean", "null"]
                     },
+                    "restockForbidden": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -26475,6 +26498,9 @@
                     },
                     "restock": {
                       "type": ["boolean", "null"]
+                    },
+                    "restockForbidden": {
+                      "type": "boolean"
                     },
                     "createdAt": {
                       "type": "string"

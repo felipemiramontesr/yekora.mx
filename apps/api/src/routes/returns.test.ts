@@ -59,6 +59,7 @@ const PERMISSIONS: Record<string, string[]> = {
 
 const store = {
   delivered: true,
+  finalSale: false,
   /** The store that keeps the request, the one that sold the order, and the active ones. */
   location: 4,
   origin: 4,
@@ -211,6 +212,10 @@ const HANDLERS: [string, Handler][] = [
       return { affectedRows: 1 };
     },
   ],
+  [
+    'SELECT EXISTS(SELECT 1 FROM order_return_items',
+    () => [{ found: store.finalSale ? 1 : 0 }],
+  ],
   ['SELECT ri.return_id', () => [{ return_id: 5, sku: 'TENT', quantity: 1 }]],
   [
     'SELECT r.id, o.order_number, r.status',
@@ -332,6 +337,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   store.delivered = true;
+  store.finalSale = false;
   store.location = 4;
   store.origin = 4;
   store.active = [4];
@@ -445,6 +451,7 @@ describe('POST /v1/account/orders/:order_number/returns', () => {
     expect(early.statusCode).toBe(409);
     expect(early.json().detail).toBe('ORDER_NOT_DELIVERED_REJECT');
     store.delivered = true;
+    store.finalSale = false;
     const foreign = await send('POST', ASK, {
       who: 'w',
       key: 'k-7',
@@ -628,6 +635,17 @@ describe('POST /v1/admin/returns/:id/prepare', () => {
       restock: true,
     });
     expect(store.audit.flat()).toContain('RETURN_PREPARED');
+  });
+
+  it('answers 409 when the stock of a final sale is asked back (FC 142 T1.2)', async () => {
+    store.finalSale = true;
+    const answer = await send('POST', '/v1/admin/returns/5/prepare', {
+      who: 's',
+      key: 'p-final',
+      payload: PREPARE,
+    });
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json().detail).toBe('FINAL_SALE_RESTOCK_FORBIDDEN');
   });
 
   it('counts what Stripe already refunded: 409 when the amount would pass the total, 502 with what Stripe said when it refuses the key (T2.2, FC 109)', async () => {

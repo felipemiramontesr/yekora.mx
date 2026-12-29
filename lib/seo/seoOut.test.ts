@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { routeFor } from '../routes';
 import { auditSeoOut, type OutPage } from './seoOut';
 
 const REQUIRED_SOCIAL = [
@@ -282,7 +283,8 @@ describe('auditSeoOut (FC 091 T1.1)', () => {
       availability: 'https://schema.org/InStock',
       hasMerchantReturnPolicy: {
         applicableCountry: 'MX',
-        returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnUnspecified',
+        merchantReturnLink: `${ORIGIN}${routeFor('shipping', 'es-MX')}`,
       },
     };
     const productPage = (price: string): OutPage => ({

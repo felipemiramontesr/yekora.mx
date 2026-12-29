@@ -244,7 +244,7 @@ describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
     ).not.toHaveProperty('priceValidUntil');
   });
 
-  it('marks a final sale as not returnable and a product without stock as out of stock', () => {
+  it('points a final sale to its policy, with no days, and marks a product without stock as out of stock (FC 142 T2.4)', () => {
     const offer = offerOf(
       productLd(product({ allowsReturn: false, inStock: false }), 'es-MX')
     );
@@ -252,8 +252,15 @@ describe('product (FC 091 T2.2, FC 082, FC 085)', () => {
     expect(offer.hasMerchantReturnPolicy).toEqual({
       '@type': 'MerchantReturnPolicy',
       applicableCountry: 'MX',
-      returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+      returnPolicyCategory: 'https://schema.org/MerchantReturnUnspecified',
+      merchantReturnLink: 'https://yekora.mx/envios-y-devoluciones/',
     });
+    expect(
+      offerOf(productLd(product({ allowsReturn: false }), 'en'))
+    ).toHaveProperty(
+      'hasMerchantReturnPolicy.merchantReturnLink',
+      'https://yekora.mx/en/shipping-and-returns/'
+    );
   });
 });
 

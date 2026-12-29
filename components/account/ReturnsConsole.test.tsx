@@ -346,6 +346,32 @@ describe('board of returns (FC 073 F1)', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
+  it.each(['es-MX', 'en'] as const)(
+    'never offers the stock of a final sale back, says why and what to do, in %s (FC 142 T1.2)',
+    async (locale) => {
+      const texts = getMessages(locale).account.returns;
+      await open([request({ restockForbidden: true })], BOTH, locale);
+      fireEvent.click(screen.getByRole('button', { name: texts.prepare }));
+      const box = screen.getByLabelText<HTMLInputElement>(texts.restock);
+      expect(box.checked).toBe(false);
+      expect(box.disabled).toBe(true);
+      const note = document.getElementById(
+        box.getAttribute('aria-describedby') as string
+      );
+      expect(note?.textContent).toBe(texts.restockForbidden);
+      api.prepare.mockResolvedValue(no('FINAL_SALE_RESTOCK_FORBIDDEN'));
+      fireEvent.change(screen.getByLabelText(texts.amount), {
+        target: { value: '485.00' },
+      });
+      fireEvent.submit(box.closest('form') as HTMLFormElement);
+      await screen.findByText(texts.errors.FINAL_SALE_RESTOCK_FORBIDDEN);
+      expect(api.prepare).toHaveBeenCalledWith(7, {
+        refundMxnCents: 48500,
+        restock: false,
+      });
+    }
+  );
+
   it('prepares a refund: the amount in pesos travels as cents, with the restock choice', async () => {
     await open([
       request(),
