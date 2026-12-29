@@ -185,13 +185,15 @@ describe('fetchSupplierImage (FC 115)', () => {
 
   it.each([
     ['not found', 404],
+    ['a store that turns the server away', 403],
+    ['a store that asks to slow down', 429],
     ['another success', 204],
     ['a redirect to nowhere', 302],
   ])('reads %s as a failure', async (_case, status) => {
     const { media } = service(getting(answer('', { status })));
     expect(await media.fetchSupplierImage(PHOTO)).toMatchObject({
       code: 'MEDIA_SUPPLIER_FETCH_FAILED',
-      trace: { outcome: 'bad_status' },
+      trace: { outcome: `bad_status_${status}` },
     });
   });
 

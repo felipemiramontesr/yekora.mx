@@ -1093,6 +1093,47 @@ describe('account area · saved cards (FC 054 F1, T2.4, T2.6)', () => {
   });
 });
 
+describe('account area · the discount of an order (FC 141 T1.1, T1.2)', () => {
+  const COUPON = {
+    ...DETAIL,
+    itemsTotalMxnCents: 51900,
+    shippingTotalMxnCents: 15000,
+    totalMxnCents: 66900,
+  };
+  const valueOf = (term: string) =>
+    screen.getByText(term, { selector: 'dt' }).nextElementSibling?.textContent;
+  const open = async (order: OrderDetail) => {
+    globalThis.history.replaceState(null, '', `/cuenta/${ORDER}/`);
+    api.me.mockResolvedValue(ok(BUYER));
+    api.readOrder.mockResolvedValue(ok(order));
+    renderApp();
+    await screen.findByText(account.orders.itemsTotal, { selector: 'dt' });
+  };
+
+  it.each([
+    ['PRUE10', 'Descuento (PRUE10)'],
+    [null, 'Descuento'],
+    ['', 'Descuento'],
+  ])(
+    'adds up for the buyer with the coupon %j: products, discount and total',
+    async (couponCode, label) => {
+      await open({ ...COUPON, discountMxnCents: 100, couponCode });
+      expect(valueOf(account.orders.itemsTotal)).toBe('$520.00 MXN');
+      expect(valueOf(label)).toBe('−$1.00 MXN');
+      expect(valueOf(account.orders.total)).toBe('$669.00 MXN');
+    }
+  );
+
+  it.each([
+    ['no discount', { discountMxnCents: 0, couponCode: null }],
+    ['the answer of an older API', {}],
+  ])('shows no discount row with %s', async (_case, fields) => {
+    await open({ ...COUPON, ...fields });
+    expect(valueOf(account.orders.itemsTotal)).toBe('$519.00 MXN');
+    expect(screen.queryByText(/^Descuento/)).toBeNull();
+  });
+});
+
 describe('account area · tracking and fulfillment of an order (FC 068 F1, T2.3)', () => {
   const SHIPPED_DETAIL = {
     ...DETAIL,

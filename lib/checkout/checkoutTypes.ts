@@ -157,7 +157,15 @@ export const orderViewSchema = z.object({
   orderNumber: z.string(),
   status: z.enum(ORDER_STATUS_CODES),
   method: z.enum(ORDER_METHOD_CODES),
+  /** What the products cost after the discount, VAT included. */
   itemsTotalMxnCents: z.number().int().nonnegative(),
+  /**
+   * What the coupon took off the products (FC 141). Optional: the site and the API are published
+   * in parallel, so an older answer without it still parses (Q03).
+   */
+  discountMxnCents: z.number().int().nonnegative().optional(),
+  /** The coupon of the order, or null without one (FC 141); absent in older answers (Q03). */
+  couponCode: z.string().nullish(),
   shippingTotalMxnCents: z.number().int().nonnegative(),
   totalMxnCents: z.number().int().positive(),
   /** End of the payment window, ISO 8601. */
@@ -175,6 +183,38 @@ export const orderViewSchema = z.object({
 
 /** The buyer's view of one order. */
 export type OrderView = z.infer<typeof orderViewSchema>;
+
+/** How the summary of an order reads its products and its discount. */
+interface OrderBreakdown {
+  /** The products before the discount: the sum of the lines the buyer sees. */
+  grossMxnCents: number;
+  /** What was taken off, or 0 when the summary shows no discount row (T1.1). */
+  discountMxnCents: number;
+  /** The coupon the row names, or null when it only says «Descuento» (T1.2). */
+  code: string | null;
+}
+
+/**
+ * The products and the discount of an order as its summary shows them (FC 141 T1.1, T1.2). The
+ * lines keep their full price and the stored total is already net, so without this the two did not
+ * add up for the buyer. The order pages and the order e-mail all read it from here.
+ *
+ * @param order - The net total of the products, the discount and the coupon, as the API sends them.
+ * @returns The gross total, the discount and the code to name.
+ */
+export function orderBreakdown(
+  order: Pick<
+    OrderView,
+    'itemsTotalMxnCents' | 'discountMxnCents' | 'couponCode'
+  >
+): OrderBreakdown {
+  const discountMxnCents = order.discountMxnCents ?? 0;
+  return {
+    grossMxnCents: order.itemsTotalMxnCents + discountMxnCents,
+    discountMxnCents,
+    code: order.couponCode || null,
+  };
+}
 
 /** Where the processors send the buyer back, per language (pages of FC 012 F3). */
 export const CHECKOUT_RETURN_PATHS = {

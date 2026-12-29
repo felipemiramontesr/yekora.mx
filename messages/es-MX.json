@@ -830,6 +830,8 @@
       "order": "Pedido {number}",
       "method": "Método de pago",
       "items": "Productos (IVA incluido)",
+      "discount": "Descuento",
+      "discountLine": "Descuento ({code})",
       "shipping": "Envío",
       "total": "Total",
       "lines": "Lo que compraste",
@@ -1119,6 +1121,8 @@
       "deliveredAt": "Entregado el",
       "expiresAt": "Fecha límite de pago",
       "itemsTotal": "Productos (IVA incluido)",
+      "discount": "Descuento",
+      "discountLine": "Descuento ({code})",
       "shipping": "Envío",
       "lines": "Productos",
       "product": "Producto",
@@ -1543,8 +1547,8 @@
         },
         "fields": {
           "link": {
-            "description": "Pega el enlace directo de una imagen de cualquier sitio, o el de un producto de una tienda Shopify. Usa solo fotos que tengas permiso de publicar.",
-            "example": "https://tienda.com/products/mosqueton"
+            "description": "Pega el enlace directo de una imagen (por ejemplo, uno de cdn.shopify.com): es lo que mejor funciona. También puedes pegar el enlace de un producto de una tienda Shopify, pero algunas tiendas bloquean la consulta. Usa solo fotos que tengas permiso de publicar.",
+            "example": "https://cdn.shopify.com/s/files/mosqueton.jpg"
           },
           "altEs": {
             "description": "Describe la foto, en español, para quien no puede verla.",

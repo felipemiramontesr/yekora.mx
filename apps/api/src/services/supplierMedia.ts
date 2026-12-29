@@ -372,7 +372,8 @@ export function createSupplierMedia(ports: SupplierPorts = {}): SupplierMedia {
     });
     if (answer.status === 200) return answer;
     if (answer.status < 300 || answer.status > 399 || answer.location === null)
-      throw unreachable('bad_status');
+      // FC 141 T1.3: the status stays in the audit entry; the browser reads one opaque code (A10).
+      throw unreachable(`bad_status_${answer.status}`);
     if (redirects === MAX_REDIRECTS) throw unreachable('too_many_redirects');
     const next = judgeSupplierUrl(answer.location, url);
     if (!next.ok)

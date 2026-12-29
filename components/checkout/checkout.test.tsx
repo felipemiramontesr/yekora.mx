@@ -619,6 +619,45 @@ describe('OrderStatus (return pages)', () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ['es-MX', 'PRUE10', 'Descuento (PRUE10)'],
+    ['en', 'PRUE10', 'Discount (PRUE10)'],
+    ['es-MX', null, 'Descuento'],
+  ] as const)(
+    'shows what the coupon took off in %s with the code %s (FC 141 T1.1, T1.2)',
+    async (locale, couponCode, label) => {
+      readOrder.mockResolvedValue({
+        ok: true,
+        order: {
+          ...ORDER,
+          status: 'PAID',
+          itemsTotalMxnCents: 51900,
+          discountMxnCents: 100,
+          couponCode,
+          totalMxnCents: 66900,
+        },
+      });
+      renderStatus('success', locale);
+      const row = await screen.findByText(label, { selector: 'dt' });
+      expect(row.nextElementSibling?.textContent).toBe('−$1.00 MXN');
+      expect(screen.getByText('$520.00 MXN')).toBeTruthy();
+      expect(screen.getByText('$669.00 MXN')).toBeTruthy();
+    }
+  );
+
+  it.each([{ discountMxnCents: 0, couponCode: null }, {}])(
+    'shows no discount row without one, or from an older API: %j (FC 141 T2.2)',
+    async (fields) => {
+      readOrder.mockResolvedValue({
+        ok: true,
+        order: { ...ORDER, status: 'PAID', ...fields },
+      });
+      renderStatus('success');
+      await screen.findByText('$1,850.00 MXN');
+      expect(document.querySelector('[data-discount]')).toBeNull();
+    }
+  );
+
   it('shows no product list when the order carries none', async () => {
     readOrder.mockResolvedValue({
       ok: true,

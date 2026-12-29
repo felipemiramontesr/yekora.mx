@@ -8,6 +8,7 @@
  *
  * @module
  */
+import { orderBreakdown } from '../../../../lib/checkout/checkoutTypes';
 import { evaluateCancelBlockedNotice } from '../lib/retentionGates';
 import { decryptTotpSecret } from './authCrypto';
 import { decryptPii } from './checkoutCrypto';
@@ -623,6 +624,9 @@ interface OrderData {
   method_es: string;
   method_en: string;
   items_total_mxn_cents: number;
+  /** What the coupon took off (FC 141); the samples of the panel carry none. */
+  discount_mxn_cents?: number;
+  coupon_code?: string | null;
   shipping_total_mxn_cents: number;
   items_tax_mxn_cents: number;
   shipping_tax_mxn_cents: number;
@@ -759,7 +763,7 @@ async function renderOrder(
 ): Promise<RenderedMail> {
   if (keys.piiKey === null) throw new Error('CHECKOUT_PII_KEY is not set');
   const [order] = await db.query<OrderData>(
-    'SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?',
+    'SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?',
     [event.orderId]
   );
   if (order === undefined) throw new Error('Order not found');
@@ -832,6 +836,11 @@ async function renderOrder(
     overrides?.[locale]
   );
   const { subject, content } = copy;
+  const { grossMxnCents, discountMxnCents, code } = orderBreakdown({
+    itemsTotalMxnCents: Number(order.items_total_mxn_cents),
+    discountMxnCents: Number(order.discount_mxn_cents ?? 0),
+    couponCode: order.coupon_code,
+  });
   const block: OrderBlock = {
     number,
     date,
@@ -843,7 +852,10 @@ async function renderOrder(
       unitPrice: money(item.unit_price_mxn_cents, locale),
       lineTotal: money(item.line_total_mxn_cents, locale),
     })),
-    itemsTotal: money(order.items_total_mxn_cents, locale),
+    itemsTotal: money(grossMxnCents, locale),
+    ...(discountMxnCents > 0
+      ? { discount: { amount: `−${money(discountMxnCents, locale)}`, code } }
+      : {}),
     shipping: money(order.shipping_total_mxn_cents, locale),
     tax: money(
       Number(order.items_tax_mxn_cents) + Number(order.shipping_tax_mxn_cents),

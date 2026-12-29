@@ -830,6 +830,8 @@
       "order": "Order {number}",
       "method": "Payment method",
       "items": "Items (VAT included)",
+      "discount": "Discount",
+      "discountLine": "Discount ({code})",
       "shipping": "Shipping",
       "total": "Total",
       "lines": "What you bought",
@@ -1119,6 +1121,8 @@
       "deliveredAt": "Delivered on",
       "expiresAt": "Pay by",
       "itemsTotal": "Products (VAT included)",
+      "discount": "Discount",
+      "discountLine": "Discount ({code})",
       "shipping": "Shipping",
       "lines": "Products",
       "product": "Product",
@@ -1543,8 +1547,8 @@
         },
         "fields": {
           "link": {
-            "description": "Paste the direct link of an image from any site, or the link of a product of a Shopify store. Only use photos you are allowed to publish.",
-            "example": "https://store.com/products/carabiner"
+            "description": "Paste the direct link of an image (for example, one from cdn.shopify.com): it works best. You can also paste the link of a product of a Shopify store, but some stores block the request. Only use photos you are allowed to publish.",
+            "example": "https://cdn.shopify.com/s/files/carabiner.jpg"
           },
           "altEn": {
             "description": "Describe the photo, in English, for those who cannot see it.",

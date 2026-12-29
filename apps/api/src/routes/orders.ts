@@ -38,6 +38,8 @@ interface OrderRow {
   status: string;
   method: string;
   items_total_mxn_cents: number;
+  discount_mxn_cents: number | string;
+  coupon_code: string | null;
   shipping_total_mxn_cents: number;
   total_mxn_cents: number;
   expires_at: Date;
@@ -135,7 +137,7 @@ export function registerOrderRoutes(
 
       await expireOverdueOrders(deps.db, deps.now());
       const [row] = await deps.db.query<OrderRow>(
-        'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL',
+        'SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL',
         [orderNumber]
       );
       if (
@@ -167,6 +169,8 @@ export function registerOrderRoutes(
         fulfillment,
         method: row.method,
         itemsTotalMxnCents: Number(row.items_total_mxn_cents),
+        discountMxnCents: Number(row.discount_mxn_cents),
+        couponCode: row.coupon_code,
         shippingTotalMxnCents: Number(row.shipping_total_mxn_cents),
         totalMxnCents: Number(row.total_mxn_cents),
         expiresAt: new Date(row.expires_at).toISOString(),

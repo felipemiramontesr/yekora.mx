@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { orderViewSchema } from '../../../../lib/checkout/checkoutTypes';
 import { buildApp } from '../app';
 import { loadConfig } from '../config';
 import { tokenHash } from '../services/checkoutCrypto';
@@ -42,6 +43,8 @@ function orderDb(paidAt: Date | null = null) {
     status: paidAt === null ? 'PENDING_PAYMENT' : 'PAID',
     method: 'OXXO',
     items_total_mxn_cents: '185000',
+    discount_mxn_cents: '0',
+    coupon_code: null as string | null,
     shipping_total_mxn_cents: '15000',
     total_mxn_cents: '200000',
     expires_at: new Date('2026-10-24T19:00:00Z'),
@@ -65,7 +68,7 @@ function orderDb(paidAt: Date | null = null) {
     },
     close: async () => undefined,
   };
-  return { db, sql };
+  return { db, sql, row };
 }
 
 let app: FastifyInstance;
@@ -102,6 +105,28 @@ afterEach(async () => {
 });
 
 describe('GET /v1/orders/:order_number', () => {
+  it('says what the coupon took off and which one it was (FC 141 T2.2)', async () => {
+    const { db, sql, row } = orderDb();
+    Object.assign(row, { discount_mxn_cents: '100', coupon_code: 'PRUE10' });
+    await makeApp(db);
+    expect((await read()).json()).toMatchObject({
+      itemsTotalMxnCents: 185000,
+      discountMxnCents: 100,
+      couponCode: 'PRUE10',
+    });
+    const reading = sql.find(({ text }) =>
+      text.startsWith('SELECT o.id, o.order_number')
+    );
+    expect(reading?.text).toContain('o.discount_mxn_cents, o.coupon_code');
+  });
+
+  it('is still understood when an older API does not send the discount (FC 141 T2.2, Q03)', async () => {
+    await makeApp(orderDb().db);
+    const { discountMxnCents, couponCode, ...older } = (await read()).json();
+    expect([discountMxnCents, couponCode]).toEqual([0, null]);
+    expect(orderViewSchema.parse(older)).toEqual(older);
+  });
+
   it('shows status, method, amounts and times — no personal data — to the token holder', async () => {
     const { db, sql } = orderDb();
     await makeApp(db);
@@ -112,6 +137,8 @@ describe('GET /v1/orders/:order_number', () => {
       status: 'PENDING_PAYMENT',
       method: 'OXXO',
       itemsTotalMxnCents: 185000,
+      discountMxnCents: 0,
+      couponCode: null,
       shippingTotalMxnCents: 15000,
       totalMxnCents: 200000,
       expiresAt: '2026-10-24T19:00:00.000Z',

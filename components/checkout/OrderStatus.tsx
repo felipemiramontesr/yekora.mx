@@ -6,7 +6,7 @@ import { useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import { fetchOrder } from '@/lib/api/checkoutClient';
 import { getCartStore } from '@/lib/cart/cartStore';
-import type { OrderView } from '@/lib/checkout/checkoutTypes';
+import { orderBreakdown, type OrderView } from '@/lib/checkout/checkoutTypes';
 import { isGatewayUrl } from '@/lib/checkout/gateway';
 import { type OrderAccess, recallOrder } from '@/lib/checkout/orderAccess';
 import { fill, formatMoney } from '@/lib/catalog/format';
@@ -164,6 +164,7 @@ function OrderDetails({
 }: Readonly<OrderDetailsProps>) {
   const texts = messages.return;
   const linesId = useId();
+  const { grossMxnCents, discountMxnCents, code } = orderBreakdown(order);
   const pending = order.status === 'PENDING_PAYMENT';
   const resumable = pending && isGatewayUrl(access.redirectUrl);
   // Back from the cancel page, a pending order is not "waiting for confirmation": it is unpaid.
@@ -194,8 +195,20 @@ function OrderDetails({
         </dd>
         <dt>{texts.items}</dt>
         <dd className="text-right">
-          {formatMoney(order.itemsTotalMxnCents, 'MXN', locale)}
+          {formatMoney(grossMxnCents, 'MXN', locale)}
         </dd>
+        {discountMxnCents > 0 && (
+          <>
+            <dt>
+              {code === null
+                ? texts.discount
+                : fill(texts.discountLine, { code })}
+            </dt>
+            <dd data-discount className="text-right">
+              {`−${formatMoney(discountMxnCents, 'MXN', locale)}`}
+            </dd>
+          </>
+        )}
         <dt>{texts.shipping}</dt>
         <dd className="text-right">
           {formatMoney(order.shippingTotalMxnCents, 'MXN', locale)}

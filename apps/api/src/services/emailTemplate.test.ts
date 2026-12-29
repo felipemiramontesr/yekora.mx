@@ -295,6 +295,56 @@ describe('the order block (FC 066 T2.3)', () => {
   });
 });
 
+describe('the discount of an order (FC 141 T1.1, T1.2, T2.3)', () => {
+  const ORDER = {
+    number: 'YEK-2026-AB12CD34',
+    date: '28 de diciembre de 2026, 12:00',
+    method: 'Tarjeta',
+    lines: [
+      {
+        name: 'Mosquetón',
+        sku: 'MOSQ',
+        quantity: 1,
+        unitPrice: '$520.00 MXN',
+        lineTotal: '$520.00 MXN',
+      },
+    ],
+    itemsTotal: '$520.00 MXN',
+    shipping: '$150.00 MXN',
+    tax: '$92.28 MXN',
+    total: '$669.00 MXN',
+    address: ['Av. Barones 209'],
+  };
+  const bodies = (
+    locale: 'es-MX' | 'en',
+    discount?: { amount: string; code: string | null }
+  ) => renderEmail({ ...CONTENT, locale, order: { ...ORDER, discount } }, SITE);
+
+  it.each([
+    ['es-MX', 'PRUE10', 'Descuento (PRUE10)', 'Productos (IVA incluido)'],
+    ['en', 'PRUE10', 'Discount (PRUE10)', 'Products (VAT included)'],
+    ['es-MX', null, 'Descuento', 'Productos (IVA incluido)'],
+    ['en', null, 'Discount', 'Products (VAT included)'],
+  ] as const)(
+    'names it under the products in %s with the code %s, in both bodies',
+    (locale, code, label, products) => {
+      const { html, text } = bodies(locale, { amount: '−$1.00 MXN', code });
+      expect(text).toContain(
+        `${products}: $520.00 MXN\n${label}: −$1.00 MXN\n`
+      );
+      expect(html).toContain(`>${label}</td>`);
+      expect(html).toContain('−$1.00 MXN');
+      expect(html.indexOf(products)).toBeLessThan(html.indexOf(`>${label}<`));
+    }
+  );
+
+  it('shows no discount row without one', () => {
+    const { html, text } = bodies('es-MX');
+    expect(html).not.toContain('Descuento');
+    expect(text).not.toContain('Descuento');
+  });
+});
+
 describe('the parcel of an order (FC 068 T2.3 of the template)', () => {
   const ORDER = {
     number: 'YEK-2026-AB12CD34',

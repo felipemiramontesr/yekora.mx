@@ -10,7 +10,10 @@ import {
   readOrder,
 } from '@/lib/api/accountClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
-import { ORDER_STATUS_CODES } from '@/lib/checkout/checkoutTypes';
+import {
+  ORDER_STATUS_CODES,
+  orderBreakdown,
+} from '@/lib/checkout/checkoutTypes';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { DataTable, useServerSearch } from '../ui/DataTable';
 import { FormAlert, failureText } from './AccountForms';
@@ -243,6 +246,7 @@ function OrderFacts({
 }: Readonly<{ order: OrderDetail; locale: Locale; texts: OrderTexts }>) {
   const { orders, statuses } = texts.account;
   const money = (cents: number) => formatMoney(cents, 'MXN', locale);
+  const { grossMxnCents, discountMxnCents, code } = orderBreakdown(order);
   return (
     <>
       <dl className="max-w-lg">
@@ -257,10 +261,17 @@ function OrderFacts({
         ) : (
           <Fact term={orders.paidAt} value={when(order.paidAt, locale)} />
         )}
-        <Fact
-          term={orders.itemsTotal}
-          value={money(order.itemsTotalMxnCents)}
-        />
+        <Fact term={orders.itemsTotal} value={money(grossMxnCents)} />
+        {discountMxnCents > 0 && (
+          <Fact
+            term={
+              code === null
+                ? orders.discount
+                : fill(orders.discountLine, { code })
+            }
+            value={`−${money(discountMxnCents)}`}
+          />
+        )}
         <Fact
           term={orders.shipping}
           value={money(order.shippingTotalMxnCents)}

@@ -77,6 +77,9 @@ const order = (
   status,
   method: 'CARD',
   items_total_mxn_cents: '185000',
+  // FC 141: the first order used a coupon, the rest did not.
+  discount_mxn_cents: id === 1 ? '100' : '0',
+  coupon_code: id === 1 ? 'PRUE10' : null,
   shipping_total_mxn_cents: '15000',
   total_mxn_cents: '200000',
   created_at: new Date('2026-11-01T10:00:00Z'),
@@ -438,6 +441,8 @@ describe('T2.6b a buyer reads only their own orders (T1.2 D)', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       orderNumber: OWN,
+      discountMxnCents: 100,
+      couponCode: 'PRUE10',
       lines: [
         {
           sku: 'PACK',

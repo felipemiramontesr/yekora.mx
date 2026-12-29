@@ -45,8 +45,10 @@ export interface OrderBlock {
   method: string;
   /** The lines of the order. */
   lines: readonly OrderLine[];
-  /** Products, VAT included. */
+  /** Products before the discount, VAT included: what the lines add up to. */
   itemsTotal: string;
+  /** What a coupon took off and its code, null when the order kept none (FC 141). */
+  discount?: { amount: string; code: string | null };
   /** Shipping, VAT included. */
   shipping: string;
   /** VAT contained in the total. */
@@ -133,6 +135,8 @@ const FRAME = {
       unit: 'Precio',
       amount: 'Importe',
       items: 'Productos (IVA incluido)',
+      discount: 'Descuento',
+      discountLine: 'Descuento ({code})',
       shipping: 'Envío (IVA incluido)',
       tax: 'IVA incluido en el total',
       total: 'Total pagado',
@@ -163,6 +167,8 @@ const FRAME = {
       unit: 'Price',
       amount: 'Amount',
       items: 'Products (VAT included)',
+      discount: 'Discount',
+      discountLine: 'Discount ({code})',
       shipping: 'Shipping (VAT included)',
       tax: 'VAT included in the total',
       total: 'Total paid',
@@ -247,11 +253,27 @@ function row(
     .join('')}</tr>`;
 }
 
+/** The words of the order block, in either language. */
+type OrderWords = (typeof FRAME)[MailLocale]['order'];
+
+/** The totals above the last one, as label and amount; the discount only when there is one. */
+function totalsOf(order: OrderBlock, words: OrderWords): [string, string][] {
+  const { discount } = order;
+  const label = discount?.code
+    ? words.discountLine.replace('{code}', discount.code)
+    : words.discount;
+  return [
+    [words.items, order.itemsTotal],
+    ...(discount === undefined
+      ? []
+      : [[label, discount.amount] satisfies [string, string]]),
+    [words.shipping, order.shipping],
+    [words.tax, order.tax],
+  ];
+}
+
 /** The order: summary, lines, totals and delivery address. */
-function orderHtml(
-  order: OrderBlock,
-  words: (typeof FRAME)['es-MX']['order'] | (typeof FRAME)['en']['order']
-): string {
+function orderHtml(order: OrderBlock, words: OrderWords): string {
   const summary = [
     [words.number, order.number],
     [words.date, order.date],
@@ -271,11 +293,9 @@ function orderHtml(
       line.lineTotal,
     ])
   );
-  const totals = [
-    [words.items, order.itemsTotal],
-    [words.shipping, order.shipping],
-    [words.tax, order.tax],
-  ].map(([label, value]) => row([label, '', '', value]));
+  const totals = totalsOf(order, words).map(([label, value]) =>
+    row([label, '', '', value])
+  );
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${summary.map(([label, value]) => row([label, value])).join('')}</table>` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${row([words.product, words.quantity, words.unit, words.amount], { head: true })}${lines.join('')}${totals.join('')}${row([words.total, '', '', order.total], { strong: true })}</table>` +
@@ -285,10 +305,7 @@ function orderHtml(
 }
 
 /** The same order as plain text. */
-function orderText(
-  order: OrderBlock,
-  words: (typeof FRAME)['es-MX']['order'] | (typeof FRAME)['en']['order']
-): string[] {
+function orderText(order: OrderBlock, words: OrderWords): string[] {
   return [
     [
       `${words.number}: ${order.number}`,
@@ -306,9 +323,7 @@ function orderText(
         (line) =>
           `- ${line.name} (${line.sku}) x ${line.quantity} · ${words.unit} ${line.unitPrice} · ${words.amount} ${line.lineTotal}`
       ),
-      `${words.items}: ${order.itemsTotal}`,
-      `${words.shipping}: ${order.shipping}`,
-      `${words.tax}: ${order.tax}`,
+      ...totalsOf(order, words).map(([label, value]) => `${label}: ${value}`),
       `${words.total}: ${order.total}`,
     ].join('\n'),
     `${words.address}:\n${order.address.join('\n')}`,

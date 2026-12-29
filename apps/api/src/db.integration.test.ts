@@ -1012,6 +1012,10 @@ describe('order reads and audit trail on real SQL (orderReads.ts, audit.ts, FC 0
     expect(mine.hasMore).toBe(false);
     expect(mine.items.map((item) => item.orderNumber)).toEqual([paid]);
     const found = await findOrder(db, paid);
+    expect(found?.order).toMatchObject({
+      discountMxnCents: 0,
+      couponCode: null,
+    });
     expect(found?.ownerId).toBe(owner);
     expect(found?.order).toMatchObject({ status: 'PAID', method: 'CARD' });
     expect(found?.order.lines).toEqual([
@@ -5308,6 +5312,12 @@ describe('scheduled offers and coupons on real SQL (migration 025, FC 085 F2)', 
     expect(order).toMatchObject({ coupon_code: 'ITESTUNO' });
     expect(Number(order.discount_mxn_cents)).toBe(18500);
     expect(Number(order.items_total_mxn_cents)).toBe(166500);
+    // FC 141 T2.2: the order page reads the same discount and coupon back.
+    expect((await findOrder(db, orderNumber))?.order).toMatchObject({
+      itemsTotalMxnCents: 166500,
+      discountMxnCents: 18500,
+      couponCode: 'ITESTUNO',
+    });
     expect(await redemptionOf(orderNumber)).toMatchObject({
       status: 'RESERVED',
     });
