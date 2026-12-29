@@ -103294,7 +103294,15 @@ var orderViewSchema = external_exports.object({
   orderNumber: external_exports.string(),
   status: external_exports.enum(ORDER_STATUS_CODES),
   method: external_exports.enum(ORDER_METHOD_CODES),
+  /** What the products cost after the discount, VAT included. */
   itemsTotalMxnCents: external_exports.number().int().nonnegative(),
+  /**
+   * What the coupon took off the products (FC 141). Optional: the site and the API are published
+   * in parallel, so an older answer without it still parses (Q03).
+   */
+  discountMxnCents: external_exports.number().int().nonnegative().optional(),
+  /** The coupon of the order, or null without one (FC 141); absent in older answers (Q03). */
+  couponCode: external_exports.string().nullish(),
   shippingTotalMxnCents: external_exports.number().int().nonnegative(),
   totalMxnCents: external_exports.number().int().positive(),
   /** End of the payment window, ISO 8601. */
@@ -103309,6 +103317,14 @@ var orderViewSchema = external_exports.object({
   /** The products bought (FC 111 A4); optional, so older answers still parse (Q03). */
   lines: external_exports.array(orderViewLineSchema).optional()
 });
+function orderBreakdown(order2) {
+  const discountMxnCents = order2.discountMxnCents ?? 0;
+  return {
+    grossMxnCents: order2.itemsTotalMxnCents + discountMxnCents,
+    discountMxnCents,
+    code: order2.couponCode || null
+  };
+}
 var CHECKOUT_RETURN_PATHS = {
   "es-MX": { success: "/checkout/exito/", cancel: "/checkout/cancelado/" },
   en: { success: "/en/checkout/success/", cancel: "/en/checkout/cancel/" }
@@ -105494,6 +105510,8 @@ var en_default2 = {
       order: "Order {number}",
       method: "Payment method",
       items: "Items (VAT included)",
+      discount: "Discount",
+      discountLine: "Discount ({code})",
       shipping: "Shipping",
       total: "Total",
       lines: "What you bought",
@@ -105783,6 +105801,8 @@ var en_default2 = {
       deliveredAt: "Delivered on",
       expiresAt: "Pay by",
       itemsTotal: "Products (VAT included)",
+      discount: "Discount",
+      discountLine: "Discount ({code})",
       shipping: "Shipping",
       lines: "Products",
       product: "Product",
@@ -106207,8 +106227,8 @@ var en_default2 = {
         },
         fields: {
           link: {
-            description: "Paste the direct link of an image from any site, or the link of a product of a Shopify store. Only use photos you are allowed to publish.",
-            example: "https://store.com/products/carabiner"
+            description: "Paste the direct link of an image (for example, one from cdn.shopify.com): it works best. You can also paste the link of a product of a Shopify store, but some stores block the request. Only use photos you are allowed to publish.",
+            example: "https://cdn.shopify.com/s/files/carabiner.jpg"
           },
           altEn: {
             description: "Describe the photo, in English, for those who cannot see it.",
@@ -109961,6 +109981,8 @@ var es_MX_default = {
       order: "Pedido {number}",
       method: "M\xE9todo de pago",
       items: "Productos (IVA incluido)",
+      discount: "Descuento",
+      discountLine: "Descuento ({code})",
       shipping: "Env\xEDo",
       total: "Total",
       lines: "Lo que compraste",
@@ -110250,6 +110272,8 @@ var es_MX_default = {
       deliveredAt: "Entregado el",
       expiresAt: "Fecha l\xEDmite de pago",
       itemsTotal: "Productos (IVA incluido)",
+      discount: "Descuento",
+      discountLine: "Descuento ({code})",
       shipping: "Env\xEDo",
       lines: "Productos",
       product: "Producto",
@@ -110674,8 +110698,8 @@ var es_MX_default = {
         },
         fields: {
           link: {
-            description: "Pega el enlace directo de una imagen de cualquier sitio, o el de un producto de una tienda Shopify. Usa solo fotos que tengas permiso de publicar.",
-            example: "https://tienda.com/products/mosqueton"
+            description: "Pega el enlace directo de una imagen (por ejemplo, uno de cdn.shopify.com): es lo que mejor funciona. Tambi\xE9n puedes pegar el enlace de un producto de una tienda Shopify, pero algunas tiendas bloquean la consulta. Usa solo fotos que tengas permiso de publicar.",
+            example: "https://cdn.shopify.com/s/files/mosqueton.jpg"
           },
           altEs: {
             description: "Describe la foto, en espa\xF1ol, para quien no puede verla.",
@@ -116993,7 +117017,7 @@ async function listOrders(db, scope, paging3, search = null) {
 }
 async function findOrder(db, orderNumber) {
   const [row5] = await db.query(
-    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
+    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
     [orderNumber]
   );
   if (row5 === void 0) return null;
@@ -117012,6 +117036,8 @@ async function findOrder(db, orderNumber) {
     blocked: row5.blocked_at !== null,
     order: {
       ...summary(row5),
+      discountMxnCents: Number(row5.discount_mxn_cents),
+      couponCode: row5.coupon_code,
       carrier: row5.carrier,
       trackingNumber: row5.tracking_number,
       trackingUrl: row5.tracking_url,
@@ -117081,7 +117107,7 @@ function registerOrderRoutes(app, deps) {
         return notFound2();
       await expireOverdueOrders(deps.db, deps.now());
       const [row5] = await deps.db.query(
-        "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL",
+        "SELECT o.id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.expires_at, o.paid_at, o.access_token_hash FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ? AND o.blocked_at IS NULL",
         [orderNumber]
       );
       if (row5 === void 0 || !(0, import_node_crypto5.timingSafeEqual)(
@@ -117101,6 +117127,8 @@ function registerOrderRoutes(app, deps) {
         fulfillment,
         method: row5.method,
         itemsTotalMxnCents: Number(row5.items_total_mxn_cents),
+        discountMxnCents: Number(row5.discount_mxn_cents),
+        couponCode: row5.coupon_code,
         shippingTotalMxnCents: Number(row5.shipping_total_mxn_cents),
         totalMxnCents: Number(row5.total_mxn_cents),
         expiresAt: new Date(row5.expires_at).toISOString(),
@@ -134253,6 +134281,8 @@ var FRAME = {
       unit: "Precio",
       amount: "Importe",
       items: "Productos (IVA incluido)",
+      discount: "Descuento",
+      discountLine: "Descuento ({code})",
       shipping: "Env\xEDo (IVA incluido)",
       tax: "IVA incluido en el total",
       total: "Total pagado",
@@ -134280,6 +134310,8 @@ var FRAME = {
       unit: "Price",
       amount: "Amount",
       items: "Products (VAT included)",
+      discount: "Discount",
+      discountLine: "Discount ({code})",
       shipping: "Shipping (VAT included)",
       tax: "VAT included in the total",
       total: "Total paid",
@@ -134318,6 +134350,16 @@ function row3(cells, opts = {}) {
     (cell, index) => `<${tag} align="${index === 0 ? "left" : "right"}" style="padding:8px 4px;border-bottom:1px solid ${MARFIL};font-family:${SANS};font-size:14px;line-height:20px;font-weight:${weight};color:${PETROLEO};">${escapeHtml(cell)}</${tag}>`
   ).join("")}</tr>`;
 }
+function totalsOf(order2, words) {
+  const { discount } = order2;
+  const label2 = discount?.code ? words.discountLine.replace("{code}", discount.code) : words.discount;
+  return [
+    [words.items, order2.itemsTotal],
+    ...discount === void 0 ? [] : [[label2, discount.amount]],
+    [words.shipping, order2.shipping],
+    [words.tax, order2.tax]
+  ];
+}
 function orderHtml(order2, words) {
   const summary2 = [
     [words.number, order2.number],
@@ -134336,11 +134378,9 @@ function orderHtml(order2, words) {
       line.lineTotal
     ])
   );
-  const totals = [
-    [words.items, order2.itemsTotal],
-    [words.shipping, order2.shipping],
-    [words.tax, order2.tax]
-  ].map(([label2, value]) => row3([label2, "", "", value]));
+  const totals = totalsOf(order2, words).map(
+    ([label2, value]) => row3([label2, "", "", value])
+  );
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${summary2.map(([label2, value]) => row3([label2, value])).join("")}</table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">${row3([words.product, words.quantity, words.unit, words.amount], { head: true })}${lines.join("")}${totals.join("")}${row3([words.total, "", "", order2.total], { strong: true })}</table><p style="margin:0 0 4px 0;font-family:${SANS};font-size:14px;line-height:20px;font-weight:bold;color:${PETROLEO};">${escapeHtml(words.address)}</p><p style="margin:0 0 24px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${PETROLEO};">${order2.address.map(escapeHtml).join("<br>")}</p>`;
 }
 function orderText(order2, words) {
@@ -134358,9 +134398,7 @@ function orderText(order2, words) {
       ...order2.lines.map(
         (line) => `- ${line.name} (${line.sku}) x ${line.quantity} \xB7 ${words.unit} ${line.unitPrice} \xB7 ${words.amount} ${line.lineTotal}`
       ),
-      `${words.items}: ${order2.itemsTotal}`,
-      `${words.shipping}: ${order2.shipping}`,
-      `${words.tax}: ${order2.tax}`,
+      ...totalsOf(order2, words).map(([label2, value]) => `${label2}: ${value}`),
       `${words.total}: ${order2.total}`
     ].join("\n"),
     `${words.address}:
@@ -135232,7 +135270,7 @@ function addressLines(address, state) {
 async function renderOrder(db, keys, event, overrides) {
   if (keys.piiKey === null) throw new Error("CHECKOUT_PII_KEY is not set");
   const [order2] = await db.query(
-    "SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?",
+    "SELECT o.order_number, o.locale AS order_locale, u.preferred_locale AS account_locale, o.carrier, o.tracking_number, o.tracking_url, o.created_at, m.name_es AS method_es, m.name_en AS method_en, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.items_tax_mxn_cents, o.shipping_tax_mxn_cents, o.total_mxn_cents, o.customer_name_enc, o.customer_email_enc, o.shipping_address_enc FROM orders o JOIN payment_methods m ON m.id = o.payment_method_id LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?",
     [event.orderId]
   );
   if (order2 === void 0) throw new Error("Order not found");
@@ -135297,6 +135335,11 @@ async function renderOrder(db, keys, event, overrides) {
     overrides?.[locale]
   );
   const { subject, content } = copy;
+  const { grossMxnCents, discountMxnCents, code: code2 } = orderBreakdown({
+    itemsTotalMxnCents: Number(order2.items_total_mxn_cents),
+    discountMxnCents: Number(order2.discount_mxn_cents ?? 0),
+    couponCode: order2.coupon_code
+  });
   const block = {
     number: number4,
     date: date5,
@@ -135308,7 +135351,8 @@ async function renderOrder(db, keys, event, overrides) {
       unitPrice: money2(item.unit_price_mxn_cents, locale),
       lineTotal: money2(item.line_total_mxn_cents, locale)
     })),
-    itemsTotal: money2(order2.items_total_mxn_cents, locale),
+    itemsTotal: money2(grossMxnCents, locale),
+    ...discountMxnCents > 0 ? { discount: { amount: `\u2212${money2(discountMxnCents, locale)}`, code: code2 } } : {},
     shipping: money2(order2.shipping_total_mxn_cents, locale),
     tax: money2(
       Number(order2.items_tax_mxn_cents) + Number(order2.shipping_tax_mxn_cents),
@@ -151387,7 +151431,7 @@ function createSupplierMedia(ports = {}) {
     });
     if (answer.status === 200) return answer;
     if (answer.status < 300 || answer.status > 399 || answer.location === null)
-      throw unreachable("bad_status");
+      throw unreachable(`bad_status_${answer.status}`);
     if (redirects === MAX_REDIRECTS2) throw unreachable("too_many_redirects");
     const next = judgeSupplierUrl(answer.location, url2);
     if (!next.ok)
@@ -152964,7 +153008,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "9710163f4c2924eac8e70fc502d472e547665bfb" : void 0;
+var sha = true ? "6a359f309bf7de7df00c8989b3e3faa66929e076" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
