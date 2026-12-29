@@ -104098,7 +104098,12 @@ var orderDetailSchema = orderSummarySchema.extend({
   trackingUrl: external_exports.string().nullable(),
   /** When it left and when it arrived, ISO 8601, null while they have not happened. */
   shippedAt: external_exports.string().nullable(),
-  deliveredAt: external_exports.string().nullable()
+  deliveredAt: external_exports.string().nullable(),
+  /**
+   * Where it was sold (FC 142): only an online purchase may be revoked within five business days.
+   * Optional, so older answers still parse (Q03); the buyer's page reads its absence as online.
+   */
+  channel: external_exports.enum(["online", "pos"]).optional()
 });
 var paging2 = cursorFields(50);
 var accountOrdersQuery = external_exports.strictObject({
@@ -104336,6 +104341,11 @@ var returnSchema = external_exports.strictObject({
   items: external_exports.array(returnLineSchema),
   refundMxnCents: external_exports.number().int().positive().nullable(),
   restock: external_exports.boolean().nullable(),
+  /**
+   * FC 142 T1.2: true when a line was a final sale, so nothing of the request goes back to the
+   * shelf by itself. Sent only when true, so a board opened before the change still reads the rest.
+   */
+  restockForbidden: external_exports.boolean().optional(),
   createdAt: external_exports.string(),
   preparedAt: external_exports.string().nullable(),
   confirmedAt: external_exports.string().nullable(),
@@ -105017,8 +105027,8 @@ var en_default2 = {
         {
           title: "Return window",
           paragraphs: [
-            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), except for final sale items.",
-            "For health, hygiene, and safety reasons, final sale items not eligible for voluntary return or exchange include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty if the item has a manufacturing defect.",
+            "You have 30 calendar days from delivery to return a product. For online purchases, you also hold the statutory right to cancel your purchase within 5 business days following physical delivery, with no liability or penalty (return shipping costs borne by you), including for final sale items. Saturdays, Sundays and mandatory public holidays do not count.",
+            "For health, hygiene, and safety reasons, final sale items, which are not eligible for voluntary return or exchange in our physical store, nor for online purchases once those 5 business days are over, include: personal care products, intimate apparel or direct-contact thermal base layers, technical cleaning and maintenance supplies, vertical safety and personal protective equipment (harnesses, anchors, helmets, slings, belay devices, carabiners, ropes and pulleys), or customized items, provided this condition is disclosed prior to purchase. This exclusion does not waive your warranty or your right to return the item if it has a manufacturing defect or is not what you ordered.",
             "To exercise a 30-day voluntary return, the product must be returned in the same condition as received, with its accessories and original packaging. Return shipping and insurance costs for voluntary returns are borne by the customer."
           ]
         },
@@ -105040,7 +105050,7 @@ var en_default2 = {
           title: "Warranties",
           paragraphs: [
             "All products carry a statutory warranty of no less than 90 calendar days from physical delivery. If the manufacturer's official policy provides a longer term, that extended period is honored.",
-            "As a responsible outdoor equipment distributor, Y\u0112KORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days; from day 31 through the end of the warranty period, or for final sale items with manufacturing defects, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
+            "As a responsible outdoor equipment distributor, Y\u0112KORA directly handles warranty claims and covers necessary transportation costs. Online requests via My account are available during the first 30 days, including for final sale items with manufacturing defects; from day 31 through the end of the warranty period, claims are handled directly via contacto@yekora.mx or at 492 942 1780 at no additional cost."
           ]
         },
         {
@@ -105261,7 +105271,7 @@ var en_default2 = {
       wishFull: "Your wishlist is full (100 products). Remove one to save another.",
       alertFull: "You already have 50 active alerts. Remove one to ask for another.",
       returnable: "Accepts returns within 30 calendar days of delivery.",
-      finalSale: "Final sale: no voluntary return or exchange (statutory warranty for manufacturing defects applies).",
+      finalSale: "Final sale: no change-of-mind returns in our physical store; if you buy online, you have 5 business days from delivery. If it arrives defective or is not what you ordered, you can return it like any other product, and your warranty still applies.",
       sku: "SKU",
       brand: "Brand",
       gallery: {
@@ -106146,7 +106156,7 @@ var en_default2 = {
             example: "120"
           },
           allowsReturn: {
-            description: "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, or customization.",
+            description: "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, customization, or safety: harnesses, anchors, helmets, slings, belay devices, carabiners, ropes, pulleys and other protective equipment.",
             example: "Ticked"
           }
         },
@@ -107030,6 +107040,7 @@ var en_default2 = {
       retryNote: "Last time the processor did not confirm the refund. Retrying uses the same reference, so the money is not refunded twice.",
       amount: "Amount to refund (MXN)",
       restock: "Put the pieces back in the inventory",
+      restockForbidden: "This return includes a final sale product, such as safety equipment. No piece goes back to the inventory by itself, not even the others. Inspect them and, if they can be sold, enter them by hand in \u201CInventory and Kardex\u201D.",
       manualReference: "Reference of the refund made at Mercado Pago",
       manualNote: "This order was paid with Mercado Pago: the refund is made by hand there and you write its reference here.",
       processorDetail: {
@@ -107081,10 +107092,11 @@ var en_default2 = {
       errors: {
         REFUND_METHOD_MISMATCH: "The refund has to go back the way the order was paid. Reload the page.",
         TERMINAL_PARTIAL_RETURN_FORBIDDEN: "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
+        FINAL_SALE_RESTOCK_FORBIDDEN: "This return includes a final sale product and cannot go back to the inventory by itself. Reload the page and prepare it without that box ticked.",
         TERMINAL_EXCEPTION_DISABLED: "A charge made on the terminal cannot be paid back in cash for now.",
         EXCEPTION_PERMISSION_FORBIDDEN: "Only the owner or an administrator can authorize cash for a cancelled card.",
         EXCEPTION_PROOF_REQUIRED: "Write the reference of the terminal\u2019s refusal and the reason (at least 10 letters), and have the receipt signed.",
-        PRODUCT_NON_RETURNABLE_REJECT: "A product of the request is a final sale and cannot be returned for a change of mind.",
+        PRODUCT_NON_RETURNABLE_REJECT: "A product of the request is a final sale. A change of mind is only accepted for online purchases, within 5 business days of delivery.",
         WINDOW_EXPIRED_REJECT: "The 30 calendar days to return this order are over.",
         REFUND_METHOD_REQUIRED: "We could not tell how this counter sale was paid. Reload the page.",
         POS_SHIFT_CLOSED_REJECT: "Open a till shift before giving cash.",
@@ -107168,6 +107180,8 @@ var en_default2 = {
       title: "Request a return",
       intro: "Choose the pieces you want to return, how many of each and why. We review your request and, if it applies, we refund your money.",
       window: "You have 30 calendar days from delivery to ask for it; for this order, until {date}.",
+      finalSaleOpen: "Final sale ({skus}): you can return it for a change of mind until {date}, {days} business days from delivery; Saturdays, Sundays and mandatory public holidays do not count. If it arrived defective or is not what you ordered, you have until {limit}.",
+      finalSaleClosed: "Final sale ({skus}): it can only be returned if it arrived defective or is not what you ordered, until {limit}.",
       unitsFor: "Pieces of {sku} you return (up to {max})",
       reasonLabel: "Reason",
       reasonPlaceholder: "Choose a reason",
@@ -107201,7 +107215,7 @@ var en_default2 = {
       errors: {
         ORDER_NOT_DELIVERED_REJECT: "This order has not been delivered yet, so it cannot be returned.",
         WINDOW_EXPIRED_REJECT: "The 30 calendar days to return this order are over.",
-        PRODUCT_NON_RETURNABLE_REJECT: "One of these products is a final sale and does not accept returns.",
+        PRODUCT_NON_RETURNABLE_REJECT: "One of these products is a final sale and can no longer be returned for a change of mind. If it arrived defective or is not what you ordered, choose that reason.",
         INVALID_QUANTITY_REJECT: "You asked for more pieces than are left to return.",
         RETURN_PAYLOAD_INVALID: "Check the data of the request.",
         ORDER_NOT_FOUND: "We could not find this order.",
@@ -109488,8 +109502,8 @@ var es_MX_default = {
         {
           title: "Plazo para devolver",
           paragraphs: [
-            "Tienes 30 d\xEDas naturales a partir de la entrega para devolver un producto. En compras por internet, cuentas adem\xE1s con el derecho de revocar tu compra dentro de los 5 d\xEDas h\xE1biles siguientes a la entrega f\xEDsica, sin responsabilidad ni penalizaci\xF3n alguna (corriendo a tu cargo los gastos de flete de retorno), salvo en los art\xEDculos de venta final.",
-            "Por razones de salubridad, higiene y seguridad, constituyen venta final y no admiten devoluci\xF3n ni cambio voluntario: art\xEDculos de cuidado personal, prendas de uso \xEDntimo o primera capa t\xE9rmica de contacto directo, productos de limpieza y mantenimiento t\xE9cnico, ni art\xEDculos personalizados o hechos a medida, siempre que se informe antes de comprar. Esta exclusi\xF3n no anula tu garant\xEDa si el producto presenta alg\xFAn defecto de fabricaci\xF3n.",
+            "Tienes 30 d\xEDas naturales a partir de la entrega para devolver un producto. En compras por internet, cuentas adem\xE1s con el derecho de revocar tu compra dentro de los 5 d\xEDas h\xE1biles siguientes a la entrega f\xEDsica, sin responsabilidad ni penalizaci\xF3n alguna (corriendo a tu cargo los gastos de flete de retorno), tambi\xE9n si el art\xEDculo es de venta final. No cuentan los s\xE1bados, los domingos ni los d\xEDas de descanso obligatorio.",
+            "Por razones de salubridad, higiene y seguridad, constituyen venta final y no admiten devoluci\xF3n ni cambio voluntario en tienda f\xEDsica, ni tampoco en compras por internet una vez pasados esos 5 d\xEDas h\xE1biles: art\xEDculos de cuidado personal, prendas de uso \xEDntimo o primera capa t\xE9rmica de contacto directo, productos de limpieza y mantenimiento t\xE9cnico, equipo de seguridad vertical y de protecci\xF3n personal (arneses, anclajes, cascos, cintas, aseguradores, mosquetones, cuerdas y poleas) y art\xEDculos personalizados o hechos a medida, siempre que se informe antes de comprar. Esta exclusi\xF3n no anula tu garant\xEDa ni la devoluci\xF3n si el producto presenta alg\xFAn defecto de fabricaci\xF3n o no es el que pediste.",
             "Para ejercer una devoluci\xF3n voluntaria de 30 d\xEDas, el producto debe enviarse en las mismas condiciones en que lo recibiste, con sus accesorios y su empaque original. Los gastos de flete y seguro de la devoluci\xF3n voluntaria corren por tu cuenta."
           ]
         },
@@ -109511,7 +109525,7 @@ var es_MX_default = {
           title: "Garant\xEDas",
           paragraphs: [
             "Todos los productos cuentan con una garant\xEDa legal no menor a 90 d\xEDas naturales a partir de la entrega f\xEDsica. Si la p\xF3liza oficial del fabricante otorga un plazo mayor, se respeta dicho plazo extendido.",
-            "Como distribuidor responsable de equipo outdoor, Y\u0112KORA atiende directamente las reclamaciones de garant\xEDa y cubre los costos de transporte necesarios. La solicitud en l\xEDnea desde Mi cuenta est\xE1 disponible durante los primeros 30 d\xEDas; a partir del d\xEDa 31 y hasta el t\xE9rmino de la garant\xEDa, o para art\xEDculos de venta final con defecto de f\xE1brica, el tr\xE1mite se realiza directamente v\xEDa contacto@yekora.mx o al 492 942 1780 sin costo adicional."
+            "Como distribuidor responsable de equipo outdoor, Y\u0112KORA atiende directamente las reclamaciones de garant\xEDa y cubre los costos de transporte necesarios. La solicitud en l\xEDnea desde Mi cuenta est\xE1 disponible durante los primeros 30 d\xEDas, tambi\xE9n para art\xEDculos de venta final con defecto de f\xE1brica; a partir del d\xEDa 31 y hasta el t\xE9rmino de la garant\xEDa, el tr\xE1mite se realiza directamente v\xEDa contacto@yekora.mx o al 492 942 1780 sin costo adicional."
           ]
         },
         {
@@ -109732,7 +109746,7 @@ var es_MX_default = {
       wishFull: "Tu lista de deseos est\xE1 llena (100 productos). Quita alguno para guardar otro.",
       alertFull: "Ya tienes 50 avisos activos. Quita alguno para pedir otro.",
       returnable: "Acepta devoluci\xF3n dentro de 30 d\xEDas naturales desde la entrega.",
-      finalSale: "Venta final: no admite cambio ni devoluci\xF3n voluntaria (tu garant\xEDa por defecto de f\xE1brica se conserva).",
+      finalSale: "Venta final: en tienda f\xEDsica no se devuelve por cambio de opini\xF3n; si compras en l\xEDnea, tienes 5 d\xEDas h\xE1biles desde la entrega. Si llega con defecto o no es lo que pediste, puedes devolverlo como cualquier otro producto, y tu garant\xEDa se conserva.",
       sku: "SKU",
       brand: "Marca",
       gallery: {
@@ -110617,7 +110631,7 @@ var es_MX_default = {
             example: "120"
           },
           allowsReturn: {
-            description: "Qu\xEDtala solo en productos de venta final por motivos de higiene, uso \xEDntimo, primera capa t\xE9rmica, limpieza o personalizaci\xF3n.",
+            description: "Qu\xEDtala solo en productos de venta final por motivos de higiene, uso \xEDntimo, primera capa t\xE9rmica, limpieza, personalizaci\xF3n o seguridad: arneses, anclajes, cascos, cintas, aseguradores, mosquetones, cuerdas, poleas y dem\xE1s equipo de protecci\xF3n.",
             example: "Marcada"
           }
         },
@@ -111501,6 +111515,7 @@ var es_MX_default = {
       retryNote: "La \xFAltima vez el procesador no confirm\xF3 el reembolso. Al reintentar se usa la misma referencia, as\xED que el dinero no se devuelve dos veces.",
       amount: "Monto a reembolsar (MXN)",
       restock: "Devolver las piezas al inventario",
+      restockForbidden: "Esta devoluci\xF3n incluye un producto de venta final, por ejemplo equipo de seguridad. Ninguna pieza vuelve sola al inventario, tampoco las dem\xE1s. Rev\xEDsalas y, si se pueden vender, ingr\xE9salas a mano en \xABInventario y Kardex\xBB.",
       manualReference: "Referencia del reembolso hecho en Mercado Pago",
       manualNote: "Este pedido se pag\xF3 con Mercado Pago: el reembolso se hace a mano all\xE1 y aqu\xED escribes su referencia.",
       processorDetail: {
@@ -111552,10 +111567,11 @@ var es_MX_default = {
       errors: {
         REFUND_METHOD_MISMATCH: "El reembolso debe hacerse por el mismo medio con que se pag\xF3. Recarga la p\xE1gina.",
         TERMINAL_PARTIAL_RETURN_FORBIDDEN: "Esta venta se cobr\xF3 con la terminal: solo se puede devolver completa, con todos sus productos y piezas.",
+        FINAL_SALE_RESTOCK_FORBIDDEN: "Esta devoluci\xF3n incluye un producto de venta final y no puede volver sola al inventario. Recarga la p\xE1gina y prep\xE1rala sin marcar esa casilla.",
         TERMINAL_EXCEPTION_DISABLED: "Por ahora no se puede devolver en efectivo un cobro hecho con la terminal.",
         EXCEPTION_PERMISSION_FORBIDDEN: "Solo el due\xF1o o un administrador puede autorizar efectivo por una tarjeta cancelada.",
         EXCEPTION_PROOF_REQUIRED: "Escribe la referencia del rechazo de la terminal y el motivo (al menos 10 letras), y pide la firma del comprobante.",
-        PRODUCT_NON_RETURNABLE_REJECT: "Un producto de la solicitud es de venta final y no admite devoluci\xF3n por cambio de opini\xF3n.",
+        PRODUCT_NON_RETURNABLE_REJECT: "Un producto de la solicitud es de venta final. Por cambio de opini\xF3n solo se acepta en compras en l\xEDnea, dentro de los 5 d\xEDas h\xE1biles desde la entrega.",
         WINDOW_EXPIRED_REJECT: "Ya pasaron los 30 d\xEDas naturales para devolver este pedido.",
         REFUND_METHOD_REQUIRED: "No se pudo saber c\xF3mo se pag\xF3 esta venta de mostrador. Recarga la p\xE1gina.",
         POS_SHIFT_CLOSED_REJECT: "Abre un turno de caja antes de dar efectivo.",
@@ -111639,6 +111655,8 @@ var es_MX_default = {
       title: "Solicitar una devoluci\xF3n",
       intro: "Elige las piezas que quieres devolver, cu\xE1ntas de cada una y por qu\xE9. Revisamos tu solicitud y, si procede, te devolvemos el dinero.",
       window: "Tienes 30 d\xEDas naturales desde la entrega para pedirla; en este pedido, hasta el {date}.",
+      finalSaleOpen: "Venta final ({skus}): por cambio de opini\xF3n puedes devolverlo hasta el {date}, {days} d\xEDas h\xE1biles desde la entrega; no cuentan s\xE1bados, domingos ni d\xEDas de descanso obligatorio. Si lleg\xF3 defectuoso o no es lo que pediste, tienes hasta el {limit}.",
+      finalSaleClosed: "Venta final ({skus}): solo se puede devolver si lleg\xF3 defectuoso o no es lo que pediste, hasta el {limit}.",
       unitsFor: "Piezas de {sku} que devuelves (hasta {max})",
       reasonLabel: "Motivo",
       reasonPlaceholder: "Elige un motivo",
@@ -111672,7 +111690,7 @@ var es_MX_default = {
       errors: {
         ORDER_NOT_DELIVERED_REJECT: "Este pedido todav\xEDa no est\xE1 entregado, as\xED que a\xFAn no se puede devolver.",
         WINDOW_EXPIRED_REJECT: "Ya pasaron los 30 d\xEDas naturales para devolver este pedido.",
-        PRODUCT_NON_RETURNABLE_REJECT: "Alguno de estos productos es de venta final y no admite devoluci\xF3n.",
+        PRODUCT_NON_RETURNABLE_REJECT: "Alguno de estos productos es de venta final y ya no se puede devolver por cambio de opini\xF3n. Si lleg\xF3 defectuoso o no es lo que pediste, elige ese motivo.",
         INVALID_QUANTITY_REJECT: "Pediste m\xE1s piezas de las que quedan por devolver.",
         RETURN_PAYLOAD_INVALID: "Revisa los datos de la solicitud.",
         ORDER_NOT_FOUND: "No encontramos este pedido.",
@@ -117017,7 +117035,7 @@ async function listOrders(db, scope, paging3, search = null) {
 }
 async function findOrder(db, orderNumber) {
   const [row5] = await db.query(
-    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
+    "SELECT o.id, o.user_id, o.order_number, s.code AS status, m.code AS method, o.items_total_mxn_cents, o.discount_mxn_cents, o.coupon_code, o.shipping_total_mxn_cents, o.total_mxn_cents, o.created_at, o.expires_at, o.paid_at, o.is_test, o.carrier, o.tracking_number, o.tracking_url, o.shipped_at, o.delivered_at, o.channel, o.blocked_at FROM orders o JOIN order_statuses s ON s.id = o.status_id JOIN payment_methods m ON m.id = o.payment_method_id WHERE o.order_number = ?",
     [orderNumber]
   );
   if (row5 === void 0) return null;
@@ -117043,6 +117061,7 @@ async function findOrder(db, orderNumber) {
       trackingUrl: row5.tracking_url,
       shippedAt: row5.shipped_at === null ? null : iso3(row5.shipped_at),
       deliveredAt: row5.delivered_at === null ? null : iso3(row5.delivered_at),
+      channel: row5.channel,
       lines: lines.map((line) => ({
         sku: line.sku,
         nameEs: line.name_es,
@@ -127336,6 +127355,45 @@ async function sellAtCounter(tx, sale, context) {
 // ../../lib/account/returnRules.ts
 var RETURN_WINDOW_DAYS = 30;
 var DAY_MS3 = 24 * 60 * 60 * 1e3;
+var REVOCATION_BUSINESS_DAYS = 5;
+var FIXED_HOLIDAYS = /* @__PURE__ */ new Set([
+  "1-1",
+  "5-1",
+  "9-16",
+  "12-25"
+]);
+var MONDAY_HOLIDAYS = { 2: 1, 3: 3, 11: 3 };
+var FIRST_PRESIDENTIAL_YEAR = 2024;
+function isMexicanHoliday(year, month, day) {
+  if (FIXED_HOLIDAYS.has(`${month}-${day}`)) return true;
+  if (month === 10 && day === 1) {
+    return year >= FIRST_PRESIDENTIAL_YEAR && (year - FIRST_PRESIDENTIAL_YEAR) % 6 === 0;
+  }
+  const isMonday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() === 1;
+  return isMonday && MONDAY_HOLIDAYS[month] === Math.ceil(day / 7);
+}
+function isBusinessDay(day) {
+  const weekday = day.getUTCDay();
+  return weekday !== 0 && weekday !== 6 && !isMexicanHoliday(
+    day.getUTCFullYear(),
+    day.getUTCMonth() + 1,
+    day.getUTCDate()
+  );
+}
+var MEXICO_CITY_BEHIND_MS = 6 * 60 * 60 * 1e3;
+function revocationWindowEndsAt(deliveredAt) {
+  const local = new Date(deliveredAt).getTime() - MEXICO_CITY_BEHIND_MS;
+  let day = new Date(Math.floor(local / DAY_MS3) * DAY_MS3);
+  let counted = 0;
+  while (counted < REVOCATION_BUSINESS_DAYS) {
+    day = new Date(day.getTime() + DAY_MS3);
+    if (isBusinessDay(day)) counted += 1;
+  }
+  return new Date(day.getTime() + DAY_MS3 - 1 + MEXICO_CITY_BEHIND_MS);
+}
+function withinRevocationWindow(deliveredAt, now) {
+  return typeof deliveredAt === "string" && now.getTime() <= revocationWindowEndsAt(deliveredAt).getTime();
+}
 function signedReceiptFolioOf(orderNumber, returnId) {
   return `EXCEP-${orderNumber}-${returnId}`;
 }
@@ -128152,8 +128210,8 @@ function decideCancelledCard(inputs) {
   if (inputs.samePerson) return "DUAL_CONTROL_VIOLATION_REJECT";
   return inputs.proven ? "CANCELLED_CARD_CASH_ALLOWED" : "EXCEPTION_PROOF_REQUIRED";
 }
-function isTerminalLineReturnable(allowsReturn, reason) {
-  return allowsReturn || reason === "DEFECT" || reason === "NOT_AS_DESCRIBED";
+function isLineReturnable(terms) {
+  return terms.allowsReturn || terms.reason === "DEFECT" || terms.reason === "NOT_AS_DESCRIBED" || terms.onlineChannel && terms.withinRevocation;
 }
 
 // src/services/returnsService.ts
@@ -128174,6 +128232,10 @@ var RETURN_REFUSALS = {
     "The request names a line twice or one the order lacks"
   ],
   RETURN_STATUS_CONFLICT: [409, "The request is not in a stage that allows it"],
+  FINAL_SALE_RESTOCK_FORBIDDEN: [
+    409,
+    "A final sale cannot go back to the stock by itself"
+  ],
   RETURN_NOT_PREPARED_REJECT: [409, "The refund has not been prepared"],
   UNAUTHORIZED_CONFIRMER_REJECT: [403, "You cannot confirm refunds"],
   DUAL_CONTROL_VIOLATION_REJECT: [
@@ -128255,7 +128317,7 @@ function refundWayOf(row5) {
 async function withLines(db, rows) {
   if (rows.length === 0) return [];
   const lines = await db.query(
-    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
+    "SELECT ri.return_id, i.sku, ri.quantity, i.unit_price_mxn_cents, i.quantity AS sold_quantity, i.discount_mxn_cents AS item_discount_mxn_cents, (SELECT COALESCE(SUM(x.quantity), 0) FROM order_return_items x JOIN order_returns rp ON rp.id = x.return_id WHERE x.order_item_id = ri.order_item_id AND x.return_id < ri.return_id AND rp.status <> 'REJECTED') AS prior_quantity, i.allows_return FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id IN (?) ORDER BY ri.id",
     [rows.map((row5) => row5.id)]
   );
   return rows.map((row5) => {
@@ -128273,6 +128335,7 @@ async function withLines(db, rows) {
       suggestedNetMxnCents: suggestedNet(row5, own2),
       refundMxnCents: row5.refund_mxn_cents === null ? null : Number(row5.refund_mxn_cents),
       restock: row5.restock === null ? null : Number(row5.restock) === 1,
+      ...own2.some((line) => Number(line.allows_return) === 0) ? { restockForbidden: true } : {},
       createdAt: iso6(row5.created_at),
       preparedAt: iso6(row5.prepared_at),
       confirmedAt: iso6(row5.confirmed_at),
@@ -128294,17 +128357,21 @@ async function viewOf3(db, id2) {
   return (await withLines(db, rows))[0];
 }
 function chooseLines(lines, request2, order2) {
-  const { terminal, ...shared } = order2;
+  const { terminal, onlineChannel, withinRevocation, ...shared } = order2;
   const chosen = [];
   for (const asked of request2.items) {
     const line = lines.find((candidate) => candidate.sku === asked.sku);
     if (line === void 0) {
       return order2.owner ? "RETURN_PAYLOAD_INVALID" : "DATA_DOMAIN_FORBIDDEN";
     }
-    const allows = Number(line.allows_return) === 1;
     const verdict = decideReturnLine({
       ...shared,
-      allowsReturn: terminal ? isTerminalLineReturnable(allows, request2.reason) : allows,
+      allowsReturn: isLineReturnable({
+        allowsReturn: Number(line.allows_return) === 1,
+        reason: request2.reason,
+        onlineChannel,
+        withinRevocation
+      }),
       // The units of a terminal sale are judged below, over the whole sale.
       validQuantity: terminal || asked.quantity <= Number(line.quantity) - Number(line.returned)
     });
@@ -128320,7 +128387,7 @@ function chooseLines(lines, request2, order2) {
 }
 async function requestReturn(tx, input2, actor) {
   const [order2] = await tx.query(
-    "SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? FOR UPDATE",
+    "SELECT id, location_id, user_id, status_id, delivered_at, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code, channel FROM orders WHERE order_number = ? FOR UPDATE",
     [input2.orderNumber]
   );
   if (order2 === void 0) return "ORDER_NOT_FOUND";
@@ -128339,6 +128406,11 @@ async function requestReturn(tx, input2, actor) {
     owner: counter || order2.user_id === input2.userId,
     delivered: Number(order2.status_id) === 9,
     withinWindow: withinReturnWindow(order2.delivered_at, input2.now),
+    onlineChannel: order2.channel === "online",
+    withinRevocation: withinRevocationWindow(
+      iso6(order2.delivered_at),
+      input2.now
+    ),
     terminal: isTerminalSale(order2.method_code)
   });
   if (typeof chosen === "string") return chosen;
@@ -128630,6 +128702,13 @@ async function refuseReturnConfirmation(db, actor, id2, inCash) {
   if (verdict !== "LOCATION_ACCESS_FORBIDDEN") return verdict;
   return terminal ? origin2 : receiver;
 }
+async function holdsFinalSale(tx, id2) {
+  const [row5] = await tx.query(
+    "SELECT EXISTS(SELECT 1 FROM order_return_items ri JOIN order_items i ON i.id = ri.order_item_id WHERE ri.return_id = ? AND i.allows_return = 0) AS found",
+    [id2]
+  );
+  return Number(row5.found) === 1;
+}
 async function prepareReturn(tx, id2, input2, actor, now) {
   const [row5] = await tx.query(
     "SELECT r.order_id, r.status, o.total_mxn_cents, (SELECT m.code FROM payment_methods m WHERE m.id = o.payment_method_id) AS method_code FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.id = ? FOR UPDATE",
@@ -128647,6 +128726,9 @@ async function prepareReturn(tx, id2, input2, actor, now) {
   }
   if (isTerminalSale(row5.method_code) && !await coversWholeSale(tx, row5, id2, input2.refundMxnCents)) {
     return "TERMINAL_PARTIAL_RETURN_FORBIDDEN";
+  }
+  if (input2.restock && await holdsFinalSale(tx, id2)) {
+    return "FINAL_SALE_RESTOCK_FORBIDDEN";
   }
   await tx.query(
     "UPDATE order_returns SET status = 'PREPARED', refund_mxn_cents = ?, restock = ?, prepared_by = ?, prepared_at = ? WHERE id = ?",
@@ -153008,7 +153090,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "6a359f309bf7de7df00c8989b3e3faa66929e076" : void 0;
+var sha = true ? "2f4eee8049f3611eac4293292cc7f99d7f72cc4d" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
