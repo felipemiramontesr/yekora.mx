@@ -102915,6 +102915,12 @@ var movementRowSchema = external_exports.object({
   reason: external_exports.string().nullable(),
   orderNumber: external_exports.string().nullable(),
   returnId: external_exports.number().int().positive().nullable(),
+  /**
+   * The transfer between stores that moved the units (FC 139). The API always sends it; it may be
+   * absent because the site and the API are published at once, and an API still on the version
+   * before does not know it.
+   */
+  transferId: external_exports.number().int().positive().nullish(),
   ...locationRowField
 });
 var stockPageSchema = cursorPage(stockRowSchema);
@@ -116370,9 +116376,10 @@ async function listMovements(db, query) {
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
-    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.reference_transfer_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR (m.reference_transfer_id IS NOT NULL AND CONCAT('Transfer #', m.reference_transfer_id) LIKE ? ESCAPE '\\') OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
       query.locationIds,
+      like,
       like,
       like,
       like,
@@ -116411,6 +116418,7 @@ async function listMovements(db, query) {
     reason: row5.reason,
     orderNumber: row5.order_number,
     returnId: row5.reference_return_id === null ? null : Number(row5.reference_return_id),
+    transferId: row5.reference_transfer_id === null ? null : Number(row5.reference_transfer_id),
     locationId: Number(row5.location_id)
   }));
   return { items, ...rest };
@@ -152956,7 +152964,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "0f6f516e21e2d0e7b427fe743ec7f95b69a5fa85" : void 0;
+var sha = true ? "9710163f4c2924eac8e70fc502d472e547665bfb" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
