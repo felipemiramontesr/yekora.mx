@@ -4981,6 +4981,9 @@ describe('the inventory ledger on real SQL (migrations 023 and 024, FC 084 F1)',
     expect(await ledgerOf('shrinkage', 'en')).toEqual([-3]);
     expect(await ledgerOf('itest-kardex')).toEqual([-3, 10]);
     expect(await ledgerOf('zzz-nada')).toEqual([]);
+    // FC 139 T1.2: what no transfer moved names none, and is not found as one.
+    expect(next.items[0].transferId).toBeNull();
+    expect(await ledgerOf('Transfer #', 'en')).toEqual([]);
   });
 });
 
@@ -8787,6 +8790,24 @@ describe('transfers and returns between any two stores, on real SQL (migration 0
         stock_after: 0,
       },
     ]);
+    // FC 139 T1.2: its movements carry its number and are found by its name in both languages,
+    // each one only from its own store.
+    const found = async (q: string, store: number) =>
+      (
+        await listMovements(db, {
+          locationIds: [store],
+          productId: ids[0],
+          q,
+          lang: q.startsWith('Traspaso') ? 'es-MX' : 'en',
+          limit: 50,
+          cursor: null,
+        })
+      ).items.map((row) => [row.movementType, row.transferId]);
+    for (const q of [`Traspaso #${id}`, `Transfer #${id}`, `transfer #${id}`]) {
+      expect(await found(q, WEB)).toEqual([['TRANSFER_OUT', id]]);
+      expect(await found(q, north)).toEqual([['TRANSFER_IN', id]]);
+    }
+    expect(await found(`Transfer #${id}9`, WEB)).toEqual([]);
     const seen = await listTransfers(db, {
       userId: RECEIVER,
       locationIds: [north],

@@ -459,7 +459,8 @@ export async function listStock(
 }
 
 /**
- * One page of the ledger of some stores, newest first.
+ * One page of the ledger of some stores, newest first. The reason of a transfer is stored in
+ * Spanish («Traspaso #12»), so its English name is searched from its number (FC 139 T1.2).
  *
  * @param db - Database port.
  * @param query - The stores, already chosen for the actor, filters, page size and where the previous page ended.
@@ -503,11 +504,13 @@ export async function listMovements(
     reason: string | null;
     order_number: string | null;
     reference_return_id: number | null;
+    reference_transfer_id: number | null;
     location_id: number;
   }>(
-    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+    String.raw`SELECT m.id, m.created_at, m.product_id, p.sku, p.name_es, p.name_en, m.movement_type, m.quantity_delta, m.stock_before, m.stock_after, m.reason, o.order_number, m.reference_return_id, m.reference_transfer_id, m.location_id FROM inventory_movements m JOIN products p ON p.id = m.product_id LEFT JOIN orders o ON o.id = m.reference_order_id WHERE m.location_id IN (?) AND (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR m.reason LIKE ? ESCAPE '\\' OR CONVERT(o.order_number USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '\\' OR (m.reference_transfer_id IS NOT NULL AND CONCAT('Transfer #', m.reference_transfer_id) LIKE ? ESCAPE '\\') OR m.movement_type IN (?)) AND (? IS NULL OR m.product_id = ?) AND (? IS NULL OR p.sku = ?) AND (? IS NULL OR m.movement_type = ?) AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
     [
       query.locationIds,
+      like,
       like,
       like,
       like,
@@ -547,6 +550,10 @@ export async function listMovements(
     orderNumber: row.order_number,
     returnId:
       row.reference_return_id === null ? null : Number(row.reference_return_id),
+    transferId:
+      row.reference_transfer_id === null
+        ? null
+        : Number(row.reference_transfer_id),
     locationId: Number(row.location_id),
   }));
   return { items, ...rest };

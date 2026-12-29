@@ -62,6 +62,35 @@ describe('the lists', () => {
   });
 });
 
+describe('the transfer of a movement (FC 139)', () => {
+  const movement = {
+    id: 1,
+    createdAt: '2026-12-28T18:00:00.000Z',
+    productId: 1,
+    sku: 'YEK-1',
+    nameEs: 'Mochila',
+    nameEn: 'Pack',
+    movementType: 'TRANSFER_OUT',
+    quantityDelta: -2,
+    stockBefore: 5,
+    stockAfter: 3,
+    reason: 'Traspaso #12',
+    orderNumber: null,
+    returnId: null,
+  };
+
+  it.each([
+    ['its number', { transferId: 12 }],
+    ['no transfer', { transferId: null }],
+    ['an API from before, which does not send it', {}],
+  ])('reads the ledger with %s', async (_case, sent) => {
+    const items = [{ ...movement, ...sent }];
+    await expect(
+      listMovements({}, answering(200, { ...empty, items }))
+    ).resolves.toMatchObject({ ok: true, data: { items } });
+  });
+});
+
 describe('one store (FC 131)', () => {
   it('names it in both lists, and not when it was not chosen', async () => {
     const asked = answering(200, empty);

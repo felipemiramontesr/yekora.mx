@@ -511,12 +511,13 @@ function StockTab({
   );
 }
 
-/** What a movement points at: its order, its return, or nothing. */
+/** What a movement points at: its order, its return, its transfer, or nothing. */
 function referenceOf(texts: InventoryTexts, row: MovementRow): string {
   const parts = [
     row.orderNumber &&
       fill(texts.kardex.openOrder, { orderNumber: row.orderNumber }),
     row.returnId && fill(texts.kardex.returnRef, { id: row.returnId }),
+    row.transferId && fill(texts.transfers.number, { id: row.transferId }),
   ].filter(Boolean);
   return parts.join(' · ') || '—';
 }

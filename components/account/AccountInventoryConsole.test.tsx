@@ -56,6 +56,7 @@ const movement = (patch: Partial<MovementRow> = {}): MovementRow => ({
   reason: 'Recepción de proveedor',
   orderNumber: null,
   returnId: null,
+  transferId: null,
   ...patch,
 });
 
@@ -401,6 +402,7 @@ describe('«Kardex»', () => {
             reason: 'Devolución confirmada',
             orderNumber: 'YEK-2026-AB12CD34',
             returnId: 3,
+            transferId: null,
           }),
           movement({
             id: 3,
@@ -434,6 +436,54 @@ describe('«Kardex»', () => {
         expect.objectContaining({ cursor: 'older' })
       )
     );
+  });
+
+  // FC 139 T1.1: O the order, R the return, T the transfer. Only without the three, a dash.
+  it.each(
+    (['es-MX', 'en'] as const).flatMap((locale) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map((bits) => ({
+        locale,
+        order: (bits & 4) !== 0,
+        back: (bits & 2) !== 0,
+        transfer: (bits & 1) !== 0,
+      }))
+    )
+  )(
+    'names what it points at in $locale: order $order, return $back, transfer $transfer',
+    async ({ locale, order, back, transfer }) => {
+      const words = getMessages(locale).account.inventory;
+      api.listMovements.mockResolvedValue(
+        page([
+          movement({
+            orderNumber: order ? 'YEK-2026-AB12CD34' : null,
+            returnId: back ? 3 : null,
+            transferId: transfer ? 12 : null,
+          }),
+        ])
+      );
+      show(true, locale);
+      fireEvent.click(screen.getByRole('tab', { name: words.tabs.kardex }));
+      await screen.findByRole('table');
+      const named = [
+        order &&
+          fill(words.kardex.openOrder, { orderNumber: 'YEK-2026-AB12CD34' }),
+        back && fill(words.kardex.returnRef, { id: 3 }),
+        transfer && (locale === 'en' ? 'Transfer #12' : 'Traspaso #12'),
+      ].filter(Boolean);
+      const cells = screen.getAllByRole('row')[1].querySelectorAll('td');
+      expect(cells[cells.length - 1].lastElementChild?.textContent).toBe(
+        named.join(' · ') || '—'
+      );
+    }
+  );
+
+  it('shows a dash for a movement of an API that does not send the transfer yet', async () => {
+    api.listMovements.mockResolvedValue(
+      page([movement({ transferId: undefined })])
+    );
+    await openLedger();
+    const cells = screen.getAllByRole('row')[1].querySelectorAll('td');
+    expect(cells[cells.length - 1].lastElementChild?.textContent).toBe('—');
   });
 
   it('filters by SKU and type, and clears', async () => {

@@ -1702,6 +1702,7 @@ interface InventoryMovement {
   reason: string | null;
   orderNumber: string | null;
   returnId: number | null;
+  transferId: number | null;
 }
 
 /** The stock and the ledger the inventory console talks to, and the keys it has already seen. */
@@ -1762,6 +1763,7 @@ function newInventory(): Inventory {
       reason: null,
       orderNumber: null,
       returnId: null,
+      transferId: null,
       ...over,
     };
   };
@@ -1862,6 +1864,7 @@ function answerInventory(route: Route, inventory: Inventory) {
     reason: body.reason,
     orderNumber: null,
     returnId: null,
+    transferId: null,
   };
   owner.stock = after;
   inventory.movements.push(movement);

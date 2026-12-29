@@ -143,6 +143,12 @@ const movementRowSchema = z.object({
   reason: z.string().nullable(),
   orderNumber: z.string().nullable(),
   returnId: z.number().int().positive().nullable(),
+  /**
+   * The transfer between stores that moved the units (FC 139). The API always sends it; it may be
+   * absent because the site and the API are published at once, and an API still on the version
+   * before does not know it.
+   */
+  transferId: z.number().int().positive().nullish(),
   ...locationRowField,
 });
 

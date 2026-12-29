@@ -492,7 +492,11 @@ describe('the two lists by cursor (T2.6)', () => {
   });
 
   it('pages the ledger newest first, with the order and the return it came from', async () => {
-    const row = (id: number, returned: number | null) => ({
+    const row = (
+      id: number,
+      returned: number | null,
+      transferred: number | null = null
+    ) => ({
       id,
       created_at: new Date('2026-11-30T10:00:00Z'),
       product_id: 1,
@@ -506,9 +510,10 @@ describe('the two lists by cursor (T2.6)', () => {
       reason: null,
       order_number: 'YEK-2026-AB12CD34',
       reference_return_id: returned,
+      reference_transfer_id: transferred,
       location_id: WEB,
     });
-    store.ledgerRows = [row(8, 5), row(7, null), row(6, null)];
+    store.ledgerRows = [row(8, 5), row(7, null, 12), row(6, null)];
     const res = await get(
       '/v1/admin/inventory/movements?limit=2&productId=1&sku=SKU-1&movementType=RETURN_RESTOCK'
     );
@@ -517,10 +522,16 @@ describe('the two lists by cursor (T2.6)', () => {
         {
           id: 8,
           returnId: 5,
+          transferId: null,
           orderNumber: 'YEK-2026-AB12CD34',
           locationId: WEB,
         },
-        { id: 7, returnId: null, createdAt: '2026-11-30T10:00:00.000Z' },
+        {
+          id: 7,
+          returnId: null,
+          transferId: 12,
+          createdAt: '2026-11-30T10:00:00.000Z',
+        },
       ],
       hasMore: true,
       nextCursor: encodeCursor({ t: '2026-11-30T10:00:00.000Z', i: 7 }),
@@ -528,7 +539,7 @@ describe('the two lists by cursor (T2.6)', () => {
     await get(
       `/v1/admin/inventory/movements?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(14)).toEqual([
+    expect(store.lastList.slice(15)).toEqual([
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),
       new Date('2026-11-30T10:00:00Z'),
