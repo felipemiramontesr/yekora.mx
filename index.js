@@ -102023,6 +102023,10 @@ var fields = {
   /** Whether the product may be returned (FC 073, K-80); a sold line keeps the value it sold with. */
   allowsReturn: external_exports.boolean()
 };
+var featured = {
+  featuredDiscipline: disciplineSlug.nullable().optional(),
+  featuredUntil: external_exports.iso.date().nullable().optional()
+};
 var altText = external_exports.string().trim().max(255).nullable().default(null);
 var versionDigest = external_exports.string().regex(SHA256_HEX).nullable().default(null);
 var MAX_GALLERY_PHOTOS = 5;
@@ -102048,6 +102052,7 @@ var productCreate = external_exports.strictObject({
   // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
   discipline: fields.discipline.optional(),
   disciplines: disciplineList.optional(),
+  ...featured,
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
   facetValueIds: facetIds.default([]),
@@ -102058,6 +102063,7 @@ var productPatch = external_exports.strictObject({
     Object.entries(fields).map(([key, schema2]) => [key, schema2.optional()])
   ),
   disciplines: disciplineList.optional(),
+  ...featured,
   isActive: external_exports.boolean().optional(),
   facetValueIds: facetIds.optional()
 });
@@ -102081,6 +102087,9 @@ var adminProductSchema = external_exports.object({
   discipline: external_exports.string(),
   /** Every one, the main first (FC 114); an API from before them sends none. */
   disciplines: external_exports.array(external_exports.string()).optional(),
+  /** Where it is featured by hand and until which day (FC 144); an API from before sends neither. */
+  featuredDiscipline: external_exports.string().nullable().optional(),
+  featuredUntil: external_exports.string().nullable().optional(),
   brandId: external_exports.number().int().positive().nullable(),
   shippingClass: external_exports.string(),
   weightGrams: external_exports.number().int().positive(),
@@ -102485,7 +102494,14 @@ var itemSchema = external_exports.object({
   /** The same in one word (FC 128); a snapshot made before it existed has none. */
   availability: availabilitySchema.optional(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
-  allowsReturn: external_exports.boolean().default(true)
+  allowsReturn: external_exports.boolean().default(true),
+  /**
+   * When it was added, and the discipline the home page features it in by hand until a day of
+   * Mexico City (FC 144); null without one. A snapshot made before they existed has none of them.
+   */
+  createdAt: external_exports.iso.datetime().optional(),
+  featuredDiscipline: slug.nullable().optional(),
+  featuredUntil: external_exports.iso.date().nullable().optional()
 });
 var mediaPath = external_exports.string().regex(/^\/v1\/media\/[0-9a-f]{64}$/);
 var productSchema = itemSchema.extend({
@@ -106123,6 +106139,10 @@ var en_default2 = {
             description: "The activities the product is for: check one or more. The main one is the one its page and its card show.",
             example: "Climbing and Mountaineering, with Climbing as the main one"
           },
+          featuredUntil: {
+            description: "The last day it appears as featured on the home page, whole, in Mexico City time. Leave it empty for no end. The date is checked every time the store is published, so it may stay in sight until the next publication.",
+            example: "01/15/2027"
+          },
           brand: {
             description: "The product\u2019s brand. If it has none, leave \u201CNo brand\u201D.",
             example: "Cumbre"
@@ -106155,6 +106175,11 @@ var en_default2 = {
         chooseDiscipline: "Choose at least one discipline.",
         mainDiscipline: "Main",
         mainDisciplineOf: "Main: {name}",
+        featureHere: "Feature here",
+        featureHereOf: "Feature here: {name}",
+        featuredUntil: "Feature until (optional)",
+        featuredOthers: "Featured in {name}, it will not appear among the featured products of {others}, because the home page never repeats a product. If it is the only one of any of them, that discipline will have none.",
+        featuredNoStock: "This product has no stock in the online store: it will not appear as featured until it does.",
         chooseShippingClass: "Choose a shipping class",
         disciplineNames: {
           senderismo: "Hiking",
@@ -110590,6 +110615,10 @@ var es_MX_default = {
             description: "Las actividades para las que sirve el producto: marca una o varias. La principal es la que aparece en su p\xE1gina y en su tarjeta.",
             example: "Escalada y Monta\xF1a, con Escalada como principal"
           },
+          featuredUntil: {
+            description: "El \xFAltimo d\xEDa que aparece destacado en la portada, completo, en hora de la Ciudad de M\xE9xico. D\xE9jalo vac\xEDo para que no tenga fin. La fecha se revisa cada vez que se publica la tienda, as\xED que puede seguir a la vista hasta la siguiente publicaci\xF3n.",
+            example: "15/01/2027"
+          },
           brand: {
             description: "La marca del producto. Si no tiene marca, deja \xABSin marca\xBB.",
             example: "Cumbre"
@@ -110622,6 +110651,11 @@ var es_MX_default = {
         chooseDiscipline: "Elige al menos una disciplina.",
         mainDiscipline: "Principal",
         mainDisciplineOf: "Principal: {name}",
+        featureHere: "Destacar aqu\xED",
+        featureHereOf: "Destacar aqu\xED: {name}",
+        featuredUntil: "Destacar hasta (opcional)",
+        featuredOthers: "Al destacarlo en {name} no aparecer\xE1 en los destacados de {others}, porque ning\xFAn producto se repite en la portada. Si es el \xFAnico de alguna de ellas, esa disciplina se quedar\xE1 sin destacados.",
+        featuredNoStock: "Este producto no tiene existencias en la tienda en l\xEDnea: no aparecer\xE1 destacado hasta que las tenga.",
         chooseShippingClass: "Elige una clase de env\xEDo",
         disciplineNames: {
           senderismo: "Senderismo",
@@ -114505,6 +114539,15 @@ function registerCartRoutes(app, deps) {
   );
 }
 
+// ../../lib/account/mexicoTime.ts
+var MEXICO_OFFSET_MS = -6 * 60 * 60 * 1e3;
+function utcToMexico(iso10) {
+  return new Date(new Date(iso10).getTime() + MEXICO_OFFSET_MS).toISOString().slice(0, 16);
+}
+function mexicoDateOf(at) {
+  return utcToMexico(at.toISOString()).slice(0, 10);
+}
+
 // src/lib/reviewGates.ts
 function evaluateReviewEligibility(input2) {
   if (!input2.ownsOrderItem) {
@@ -114587,7 +114630,7 @@ async function listProducts(db, query) {
     filters
   );
   const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -114607,7 +114650,7 @@ function findProductMedia(db, slug3) {
 }
 function findProductDisciplines(db, slug3) {
   return db.query(
-    "SELECT c.slug, c.name_es, c.name_en FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC",
+    "SELECT c.slug, c.name_es, c.name_en, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM products p JOIN product_categories pc ON pc.product_id = p.id JOIN categories c ON c.id = pc.category_id WHERE p.slug = ? AND c.is_active = 1 ORDER BY pc.sort_order ASC, c.id ASC",
     [slug3]
   );
 }
@@ -114619,7 +114662,7 @@ function findProductProperties(db, slug3) {
 }
 async function findProduct(db, slug3) {
   const [product2] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
     [slug3]
   );
   return product2 ?? null;
@@ -115050,7 +115093,16 @@ function disciplinesOf(row5, linked, english) {
     disciplineNames: all.map((one) => english ? one.name_en : one.name_es)
   };
 }
-function present(row5, language, fix, properties, linked) {
+function pinOf(linked, today) {
+  const pin = linked.find(
+    (one) => Number(one.is_featured) === 1 && (one.featured_until === null || one.featured_until >= today)
+  );
+  return {
+    featuredDiscipline: pin?.slug ?? null,
+    featuredUntil: pin?.featured_until ?? null
+  };
+}
+function present(row5, language, fix, properties, linked, today) {
   const english = language === "en";
   const availability = availabilityOf(Number(row5.stock));
   return {
@@ -115067,7 +115119,9 @@ function present(row5, language, fix, properties, linked) {
     ...priceOf(row5, fix),
     inStock: availability !== "none",
     availability,
-    allowsReturn: Number(row5.allows_return) === 1
+    allowsReturn: Number(row5.allows_return) === 1,
+    createdAt: new Date(row5.created_at).toISOString(),
+    ...pinOf(linked, today)
   };
 }
 async function catalogPage(deps, query) {
@@ -115079,13 +115133,14 @@ async function catalogPage(deps, query) {
     deps.rate()
   ]);
   const fix = rate ? Number(rate.rate) : null;
+  const today = mexicoDateOf(deps.now());
   const [properties, linked] = await Promise.all([
     Promise.all(items.map((row5) => findProductProperties(deps.db, row5.slug))),
     Promise.all(items.map((row5) => findProductDisciplines(deps.db, row5.slug)))
   ]);
   return {
     items: items.map(
-      (row5, index) => present(row5, query.lang, fix, properties[index], linked[index])
+      (row5, index) => present(row5, query.lang, fix, properties[index], linked[index], today)
     ),
     page: query.page,
     pageSize: query.pageSize,
@@ -115108,7 +115163,8 @@ async function catalogProduct(deps, slug3, language) {
     language,
     rate ? Number(rate.rate) : null,
     properties,
-    linked
+    linked,
+    mexicoDateOf(deps.now())
   );
   const english = language === "en";
   return {
@@ -132409,7 +132465,19 @@ function registerCatalogEntityRoutes(app, deps) {
   });
 }
 
+// ../../lib/catalog/featuredGates.ts
+function judgePinWrite(atMostOne, member, dated) {
+  return atMostOne && member && dated ? "PIN_WRITE_ALLOWED" : "PIN_WRITE_REJECTED";
+}
+
 // src/services/catalogProducts.ts
+function pinOf2(linked) {
+  const row5 = linked.find((one) => Number(one.is_featured) === 1);
+  return {
+    featuredDiscipline: row5?.slug ?? null,
+    featuredUntil: row5?.featured_until ?? null
+  };
+}
 var productOf = (row5, linked, facetValueIds, gallery) => ({
   id: Number(row5.id),
   sku: row5.sku,
@@ -132424,8 +132492,9 @@ var productOf = (row5, linked, facetValueIds, gallery) => ({
   discipline: row5.discipline,
   disciplines: [
     row5.discipline,
-    ...linked.filter((slug3) => slug3 !== row5.discipline)
+    ...linked.map(({ slug: slug3 }) => slug3).filter((slug3) => slug3 !== row5.discipline)
   ],
+  ...pinOf2(linked),
   brandId: row5.brand_id === null ? null : Number(row5.brand_id),
   shippingClass: row5.shipping_class,
   weightGrams: Number(row5.weight_grams),
@@ -132506,7 +132575,7 @@ var galleryOf = (images) => images.map((image) => ({
 }));
 async function fullProduct(tx, row5) {
   const linked = await tx.query(
-    "SELECT c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC",
+    "SELECT c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC",
     [row5.id]
   );
   const values = await tx.query(
@@ -132519,7 +132588,7 @@ async function fullProduct(tx, row5) {
   );
   return productOf(
     row5,
-    linked.map(({ slug: slug3 }) => slug3),
+    linked,
     values.map((value) => Number(value.value_id)),
     galleryOf(images)
   );
@@ -132529,7 +132598,7 @@ async function fullProducts(db, rows) {
   const ids = rows.map((row5) => row5.id);
   const [linked, values, images] = await Promise.all([
     db.query(
-      "SELECT pc.product_id, c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC",
+      "SELECT pc.product_id, c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC",
       [ids]
     ),
     db.query(
@@ -132544,7 +132613,7 @@ async function fullProducts(db, rows) {
   return rows.map(
     (row5) => productOf(
       row5,
-      linked.filter((link) => Number(link.product_id) === Number(row5.id)).map(({ slug: slug3 }) => slug3),
+      linked.filter((link) => Number(link.product_id) === Number(row5.id)),
       values.filter((value) => Number(value.product_id) === Number(row5.id)).map((value) => Number(value.value_id)),
       galleryOf(
         images.filter((image) => Number(image.product_id) === Number(row5.id))
@@ -132568,37 +132637,62 @@ async function references(tx, fields2) {
   if (!shipping || !brandOk) return null;
   return { shipping: shipping.id };
 }
+async function activeDiscipline(tx, slug3) {
+  const [category] = await tx.query(
+    "SELECT id FROM categories WHERE slug = ? AND is_active = 1",
+    [slug3]
+  );
+  return category && { id: category.id, slug: slug3 };
+}
 async function chosenDisciplines(tx, asked, previous) {
   const main = asked.discipline === void 0 ? previous.slice(0, 1) : [asked.discipline];
   const chosen = asked.disciplines ?? main;
   const found = await Promise.all(
-    chosen.map(async (slug3) => {
-      const [category] = await tx.query(
-        "SELECT id FROM categories WHERE slug = ? AND is_active = 1",
-        [slug3]
-      );
-      return category;
-    })
+    chosen.map((slug3) => activeDiscipline(tx, slug3))
   );
-  const ids = found.filter((category) => category !== void 0);
+  const active = found.filter((category) => category !== void 0);
   const verdict = validateProductDisciplines(
     chosen.length >= 1 && chosen.length <= MAX_DISCIPLINES,
     new Set(chosen).size === chosen.length,
     asked.discipline === void 0 || chosen.includes(asked.discipline),
-    ids.length === chosen.length
+    active.length === chosen.length
   );
   if (verdict !== "PRODUCT_DISCIPLINES_ACCEPTED") return verdict;
   const primary = asked.discipline ?? reconcilePrimaryDiscipline(chosen, previous);
-  const first = ids[chosen.indexOf(primary)].id;
-  return [first, ...ids.map(({ id: id2 }) => id2).filter((id2) => id2 !== first)];
+  const first = active[chosen.indexOf(primary)];
+  return [first, ...active.filter((one) => one !== first)];
 }
-async function relinkDisciplines(tx, productId, ids) {
+async function chosenPin(tx, { featuredDiscipline: slug3, featuredUntil: until = null }, current, disciplines) {
+  const named = typeof slug3 === "string";
+  const places = disciplines.filter((one) => one === slug3).length;
+  const verdict = judgePinWrite(
+    places <= 1,
+    !named || places === 1 && await activeDiscipline(tx, slug3) !== void 0,
+    until === null || named
+  );
+  if (verdict === "PIN_WRITE_REJECTED") return "CAT_VALIDATION_ERROR";
+  if (named) return { slug: slug3, until };
+  const kept = current.featuredDiscipline;
+  return slug3 === void 0 && kept !== null && disciplines.includes(kept) ? { slug: kept, until: current.featuredUntil } : null;
+}
+async function featureProduct(tx, productId, pin) {
+  await tx.query(
+    "UPDATE product_categories SET is_featured = 0, featured_until = NULL WHERE product_id = ? AND is_featured = 1",
+    [productId]
+  );
+  if (pin === null) return;
+  await tx.query(
+    "UPDATE product_categories pc JOIN categories c ON c.id = pc.category_id SET pc.is_featured = 1, pc.featured_until = ? WHERE pc.product_id = ? AND c.slug = ?",
+    [pin.until, productId, pin.slug]
+  );
+}
+async function relinkDisciplines(tx, productId, chosen) {
   await tx.query("DELETE FROM product_categories WHERE product_id = ?", [
     productId
   ]);
   await Promise.all(
-    ids.map(
-      (id2, index) => tx.query(
+    chosen.map(
+      ({ id: id2 }, index) => tx.query(
         "INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)",
         [productId, id2, index]
       )
@@ -132644,6 +132738,13 @@ async function createProduct(tx, input2, userId) {
   if (facets === "CAT_REFERENCE_INVALID") return facets;
   const disciplines = await chosenDisciplines(tx, input2, []);
   if (typeof disciplines === "string") return disciplines;
+  const pin = await chosenPin(
+    tx,
+    input2,
+    { featuredDiscipline: null, featuredUntil: null },
+    disciplines.map(({ slug: slug3 }) => slug3)
+  );
+  if (typeof pin === "string") return pin;
   const refs = await references(tx, input2);
   if (refs === null) return "CAT_REFERENCE_INVALID";
   const photos = await checkedGallery(tx, null, input2.images);
@@ -132653,7 +132754,7 @@ async function createProduct(tx, input2, userId) {
     [
       input2.sku,
       input2.slug,
-      disciplines[0],
+      disciplines[0].id,
       input2.brandId,
       input2.nameEs,
       input2.nameEn,
@@ -132674,6 +132775,7 @@ async function createProduct(tx, input2, userId) {
   );
   await recordInitialStock(tx, id2, input2.stock, userId);
   await relinkDisciplines(tx, id2, disciplines);
+  await featureProduct(tx, id2, pin);
   await relinkFacets(tx, id2, facets);
   await Promise.all(
     input2.images.map((image, index) => placeImage(tx, id2, image, index))
@@ -132687,7 +132789,15 @@ async function updateProduct(tx, id2, patch) {
   const before = await fullProduct(tx, row5);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
   if (facets === "CAT_REFERENCE_INVALID") return facets;
-  const { facetValueIds, isActive, discipline, disciplines, ...fields2 } = patch;
+  const {
+    facetValueIds,
+    isActive,
+    discipline,
+    disciplines,
+    featuredDiscipline,
+    featuredUntil,
+    ...fields2
+  } = patch;
   const next = {
     ...before,
     ...fields2,
@@ -132697,12 +132807,20 @@ async function updateProduct(tx, id2, patch) {
   const asked = { discipline, disciplines };
   const chosen = await chosenDisciplines(tx, asked, before.disciplines);
   if (typeof chosen === "string") return chosen;
+  const relinked = discipline !== void 0 || disciplines !== void 0;
+  const pin = await chosenPin(
+    tx,
+    { featuredDiscipline, featuredUntil },
+    before,
+    relinked ? chosen.map(({ slug: slug3 }) => slug3) : before.disciplines
+  );
+  if (typeof pin === "string") return pin;
   const refs = await references(tx, next);
   if (refs === null) return "CAT_REFERENCE_INVALID";
   await tx.query(
-    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?",
+    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     [
-      chosen[0],
+      chosen[0].id,
       next.brandId,
       next.nameEs,
       next.nameEn,
@@ -132719,11 +132837,9 @@ async function updateProduct(tx, id2, patch) {
       id2
     ]
   );
-  if (discipline === void 0 && disciplines === void 0) {
-    await repairMainDiscipline(tx, id2);
-  } else {
-    await relinkDisciplines(tx, id2, chosen);
-  }
+  if (relinked) await relinkDisciplines(tx, id2, chosen);
+  else await repairMainDiscipline(tx, id2);
+  await featureProduct(tx, id2, pin);
   if (facetValueIds !== void 0) await relinkFacets(tx, id2, facets);
   const after = await fullProduct(tx, await productRow(tx, id2));
   return { before, after };
@@ -152055,7 +152171,7 @@ async function buildApp(deps) {
     }
   });
   registerRobotsRoute(app);
-  const catalog = { db: deps.db, rate: deps.rate };
+  const catalog = { db: deps.db, rate: deps.rate, now };
   const live = createLiveCatalogCache(
     (asOf) => loadLiveCatalog(catalog, asOf),
     now
@@ -152066,7 +152182,7 @@ async function buildApp(deps) {
     if (isEditorialWrite(request2.method, request2.url, reply.statusCode))
       void deps.autoPublish?.markEditorialPending();
   });
-  registerCatalogRoutes(app, { ...catalog, live, now });
+  registerCatalogRoutes(app, { ...catalog, live });
   registerMediaRoutes(app, { db: deps.db });
   const shipping = createTableRateProvider(deps.db);
   registerCartRoutes(app, { db: deps.db, rate: deps.rate, shipping });
@@ -152980,13 +153096,14 @@ var CATALOG_SYNC_INTERVAL_MS = 30 * 6e4;
 function catalogSyncOf(config2, db, rate, fetchImpl) {
   const app = config2.githubApp;
   if (app === null) return null;
+  const now = () => /* @__PURE__ */ new Date();
   return createCatalogSync({
-    catalog: { db, rate },
+    catalog: { db, rate, now },
     token: installationToken(app, fetchImpl),
     repository: app.repository,
     sha: config2.sha,
     version: config2.version,
-    now: () => /* @__PURE__ */ new Date(),
+    now,
     fetchImpl
   });
 }
@@ -153074,7 +153191,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "da134b48f54a5d0f04824dbf63cd43764a26c6ef" : void 0;
+var sha = true ? "3928363ae2ed0bff0a92f23ee27cea9048f6364b" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
