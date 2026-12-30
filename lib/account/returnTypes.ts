@@ -194,12 +194,62 @@ export const returnParams = z.strictObject({
   id: z.coerce.number().int().positive(),
 });
 
+/** The public number of an order, as the receipt prints it. */
+export const orderNumberSchema = z.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/);
+
+/**
+ * An order as the counter looks it up to receive its return (FC 145): only what decides whether
+ * each line may come back. Nothing of the buyer, of the payment or of what anyone wrote, so whoever
+ * only prepares returns learns nothing else from an order of another store.
+ */
+export const counterReturnOrderSchema = z.strictObject({
+  orderNumber: z.string(),
+  channel: z.enum(RETURN_CHANNELS),
+  /** From the status of the order, as the request itself is judged. */
+  delivered: z.boolean(),
+  deliveredAt: z.string().nullable(),
+  /** The 30 natural days since the delivery are not over. */
+  withinWindow: z.boolean(),
+  /** The five business days of an online purchase are not over (FC 142). */
+  withinRevocation: z.boolean(),
+  /** A terminal sale, which only goes back whole (FC 126 D10). */
+  fullOrderOnly: z.boolean(),
+  /** How a counter sale is paid back; null for an online order. */
+  expectedRefundMethod: z.enum(['CASH', 'TERMINAL']).nullable(),
+  orderLocationId: z.number().int().positive().nullable(),
+  lines: z.array(
+    z.strictObject({
+      sku: z.string(),
+      nameEs: z.string(),
+      nameEn: z.string(),
+      quantity: z.number().int().positive(),
+      /** Units given back or asked for by any request. */
+      returnedQuantity: z.number().int().nonnegative(),
+      remainingQuantity: z.number().int().nonnegative(),
+      allowsReturn: z.boolean(),
+      unitPriceMxnCents: z.number().int().nonnegative(),
+    })
+  ),
+  /** The requests nobody prepared yet, which may move to the store that has the merchandise. */
+  openRequests: z.array(
+    z.strictObject({
+      id: z.number().int().positive(),
+      locationId: z.number().int().positive(),
+      reason: z.enum(RETURN_REASONS),
+      items: z.array(returnLineSchema),
+    })
+  ),
+});
+
+/** An order as the counter looks it up, as a type. */
+export type CounterReturnOrder = z.infer<typeof counterReturnOrderSchema>;
+
 /**
  * What the staff sends to receive a return at the counter, of an order of any store or of the online
  * one (FC 076 F3, FC 131).
  */
 export const posReturnRequestSchema = returnRequestSchema.extend({
-  orderNumber: z.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/),
+  orderNumber: orderNumberSchema,
   /** The store that has the merchandise, whichever store sold it. */
   ...locationField,
 });

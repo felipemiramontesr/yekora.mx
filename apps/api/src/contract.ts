@@ -280,6 +280,7 @@ import {
 import {
   buyerReturnListQuery,
   buyerReturnListSchema,
+  counterReturnOrderSchema,
   posReturnRequestSchema,
   returnConfirmRequestSchema,
   returnListQuery,
@@ -1868,6 +1869,20 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: { query: returnListQuery },
     responses: {
       200: returnListSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/returns/pos/orders/:order_number',
+    summary:
+      'An order of any store as the counter needs it to receive its return: its lines with what is left and its open requests, no personal data',
+    permission: 'returns:prepare',
+    request: { params: z.object({ order_number: z.string() }) },
+    responses: {
+      200: counterReturnOrderSchema,
       400: problemSchema,
       404: problemSchema,
       ...SIGNED_IN_REFUSALS,

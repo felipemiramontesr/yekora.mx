@@ -1249,6 +1249,28 @@ describe('account area · tracking and fulfillment of an order (FC 068 F1, T2.3)
     ).toBeNull();
   });
 
+  it('offers the receipt again only on a counter sale, to whoever sells at the counter (FC 145 T2.3)', async () => {
+    const seller = {
+      ...STAFF,
+      permissions: [...STAFF.permissions, 'pos:sell'],
+    };
+    const sale = { ...DETAIL, channel: 'pos' as const };
+    const again = { name: account.pos.showReceipt };
+    for (const [who, order, shown] of [
+      [seller, sale, true],
+      [STAFF, sale, false],
+      [seller, { ...DETAIL, channel: 'online' as const }, false],
+    ] as const) {
+      globalThis.history.replaceState(null, '', `/cuenta/panel/${ORDER}/`);
+      api.me.mockResolvedValue(ok(who));
+      api.readOrder.mockResolvedValue(ok(order));
+      renderApp();
+      await screen.findByText('Clave: PACK');
+      expect(screen.queryByRole('button', again) !== null).toBe(shown);
+      cleanup();
+    }
+  });
+
   it('lets the buyer cancel an order waiting for its payment, and re-reads it (FC 086 F2)', async () => {
     globalThis.history.replaceState(null, '', `/cuenta/${ORDER}/`);
     api.me.mockResolvedValue(ok(BUYER));
@@ -1344,7 +1366,7 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     await screen.findByText(account.orders.alert);
     expect(api.readOrder).toHaveBeenCalledWith('admin', ORDER);
     expect(screen.getByText(account.orders.expiresAt)).toBeTruthy();
-    expect(screen.getByText('PACK')).toBeTruthy();
+    expect(screen.getByText('Clave: PACK')).toBeTruthy();
     expect(screen.getByText(/Sin cambio/)).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: account.orders.back }));
     expect(globalThis.location.pathname).toBe('/cuenta/panel/');
@@ -1375,7 +1397,7 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     api.readOrder.mockResolvedValue(ok(DETAIL));
     const view = renderApp();
     await screen.findByText('Paquete de campamento');
-    expect(screen.getByText('PACK').className).toContain('font-mono');
+    expect(screen.getByText('Clave: PACK').className).toContain('font-mono');
     expect(
       screen.getByRole('columnheader', { name: account.orders.product })
     ).toBeTruthy();
@@ -1407,7 +1429,8 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
     api.readOrder.mockResolvedValue(ok({ ...DETAIL, lines: [bare] }));
     renderApp();
     await screen.findByText(account.orders.alert);
-    expect(screen.getAllByText('PACK')).toHaveLength(2);
+    expect(screen.getByText('PACK')).toBeTruthy();
+    expect(screen.getByText('Clave: PACK')).toBeTruthy();
   });
 
   it('shows a neutral not-found for an order that does not exist or is not theirs, with no hint of which (FC 062 T2.1)', async () => {

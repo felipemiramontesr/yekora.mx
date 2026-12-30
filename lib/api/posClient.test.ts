@@ -46,9 +46,14 @@ describe('client of the point of sale (FC 076 F4)', () => {
       widthMm: 58,
       lines: ['x'],
     });
-    await readReceipt('YEK-2026-AAAA0001', 58, receipt);
+    await readReceipt('YEK-2026-AAAA0001', 58, false, receipt);
     expect(receipt.mock.calls[0][0]).toBe(
       `${API}/orders/YEK-2026-AAAA0001/receipt?width=58`
+    );
+    // FC 145: shown again after the sale, it asks the paper to say so.
+    await readReceipt('YEK-2026-AAAA0001', 80, true, receipt);
+    expect(receipt.mock.calls[1][0]).toBe(
+      `${API}/orders/YEK-2026-AAAA0001/receipt?width=80&reprint=1`
     );
   });
 

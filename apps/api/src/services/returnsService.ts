@@ -25,6 +25,9 @@
  * in the store that made it (T1.4). A return the buyer already asked for moves to the store they
  * brought it to ({@link reassignReturn}).
  *
+ * FC 145 lets the counter look an order up before asking ({@link readCounterOrder}), so nobody types
+ * the SKU of a product.
+ *
  * FC 134 lets the buyer read their own requests ({@link listBuyerReturns}), without what the staff
  * writes or has not settled yet.
  *
@@ -32,9 +35,13 @@
  *
  * @module
  */
-import { withinRevocationWindow } from '../../../../lib/account/returnRules';
+import {
+  isLineReturnable,
+  withinRevocationWindow,
+} from '../../../../lib/account/returnRules';
 import type {
   BuyerReturnView,
+  CounterReturnOrder,
   ProcessorErrorBody,
   ReturnChannel,
   ReturnRequest,
@@ -69,7 +76,6 @@ import {
   decideCounterRefund,
   decideReturnLine,
   type EligibilityCode,
-  isLineReturnable,
   isProofComplete,
   isTerminalSale,
   type RefundMethod,
@@ -464,7 +470,7 @@ export async function requestReturn(
   );
   const chosen = chooseLines(lines, input.request, {
     owner: counter || order.user_id === input.userId,
-    delivered: Number(order.status_id) === 9,
+    delivered: Number(order.status_id) === DELIVERED,
     withinWindow: withinReturnWindow(order.delivered_at, input.now),
     onlineChannel: order.channel === 'online',
     withinRevocation: withinRevocationWindow(
@@ -500,6 +506,114 @@ export async function requestReturn(
     ip: actor.ip,
   });
   return viewOf(tx, insertId);
+}
+
+/** `order_statuses.id` of a delivered order. */
+const DELIVERED = 9;
+
+/** The requests of an order nobody prepared yet, each with its lines. */
+async function openRequestsOf(
+  db: TxQuery,
+  orderId: number
+): Promise<CounterReturnOrder['openRequests']> {
+  const rows = await db.query<{
+    id: number;
+    location_id: number;
+    reason: CounterReturnOrder['openRequests'][number]['reason'];
+    sku: string;
+    quantity: number;
+  }>(
+    "SELECT r.id, r.location_id, r.reason, i.sku, ri.quantity FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE r.order_id = ? AND r.status = 'REQUESTED' ORDER BY r.id, ri.id",
+    [orderId]
+  );
+  const requests = new Map<
+    number,
+    CounterReturnOrder['openRequests'][number]
+  >();
+  for (const row of rows) {
+    const id = Number(row.id);
+    const known = requests.get(id) ?? {
+      id,
+      locationId: Number(row.location_id),
+      reason: row.reason,
+      items: [],
+    };
+    known.items.push({ sku: row.sku, quantity: Number(row.quantity) });
+    requests.set(id, known);
+  }
+  return [...requests.values()];
+}
+
+/**
+ * An order as the counter looks it up to receive its return (FC 145 T1.1), of any store or of the
+ * online one. It reads no column of the buyer, and a blocked order answers like one that does not
+ * exist, so the number of an order tells nothing about who bought it.
+ *
+ * @param db - Database port.
+ * @param orderNumber - Public number of the order, already well formed.
+ * @param now - Current time, for the two windows.
+ * @returns The order with what may still come back, or null when there is none to show.
+ */
+export async function readCounterOrder(
+  db: TxQuery,
+  orderNumber: string,
+  now: Date
+): Promise<CounterReturnOrder | null> {
+  const [order] = await db.query<{
+    id: number;
+    location_id: number | null;
+    status_id: number;
+    delivered_at: Date | null;
+    method_code: string | null;
+    channel: ReturnChannel;
+  }>(
+    'SELECT id, location_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? AND blocked_at IS NULL',
+    [orderNumber]
+  );
+  if (order === undefined) return null;
+  const [lines, openRequests] = await Promise.all([
+    db.query<{
+      sku: string;
+      name_es: string;
+      name_en: string;
+      quantity: number;
+      unit_price_mxn_cents: number | string;
+      allows_return: number;
+      returned: number | string;
+    }>(
+      'SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.allows_return ORDER BY i.id',
+      [order.id]
+    ),
+    openRequestsOf(db, order.id),
+  ]);
+  const deliveredAt = iso(order.delivered_at);
+  return {
+    orderNumber,
+    channel: order.channel,
+    delivered: Number(order.status_id) === DELIVERED,
+    deliveredAt,
+    withinWindow: withinReturnWindow(order.delivered_at, now),
+    withinRevocation: withinRevocationWindow(deliveredAt, now),
+    fullOrderOnly: isTerminalSale(order.method_code),
+    expectedRefundMethod: counterMethodOf(order.method_code),
+    orderLocationId:
+      order.location_id === null ? null : Number(order.location_id),
+    lines: lines.map((line) => {
+      const quantity = Number(line.quantity);
+      const returnedQuantity = Number(line.returned);
+      return {
+        sku: line.sku,
+        nameEs: line.name_es,
+        nameEn: line.name_en,
+        quantity,
+        returnedQuantity,
+        remainingQuantity: Math.max(0, quantity - returnedQuantity),
+        allowsReturn: Number(line.allows_return) === 1,
+        unitPriceMxnCents: Number(line.unit_price_mxn_cents),
+      };
+    }),
+    openRequests,
+  };
 }
 
 /**

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   boardActionsOf,
   canRequestReturn,
+  isCounterLineSelectable,
+  isCrossStoreMoveAllowed,
+  isTerminalSelectionAllowed,
+  isWholeSale,
   returnableUnits,
   revocationWindowEndsAt,
   showsManualReference,
@@ -236,5 +240,80 @@ describe('the business days of Mexico (FC 142 T1.3)', () => {
     expect(withinRevocationWindow(delivered, new Date(end + 1))).toBe(false);
     expect(withinRevocationWindow(null, new Date(end))).toBe(false);
     expect(withinRevocationWindow(undefined, new Date(end))).toBe(false);
+  });
+});
+
+/** The rows of a table of `size` inputs, ⊥ first and the last input fastest, as the contract lists them. */
+const table = (size: number) =>
+  Array.from({ length: 2 ** size }, (_, row) =>
+    Array.from(
+      { length: size },
+      (_, at) => ((row >> (size - 1 - at)) & 1) === 1
+    )
+  );
+
+describe('what the counter may choose of an order (FC 145)', () => {
+  it.each(table(4))(
+    'T1.2 · D %s, W %s, R %s, E %s',
+    (delivered, withinWindow, left, eligible) => {
+      expect(
+        isCounterLineSelectable(
+          { channel: 'pos', delivered, withinWindow, withinRevocation: true },
+          { allowsReturn: eligible, remainingQuantity: left ? 1 : 0 },
+          'CHANGED_MIND'
+        )
+      ).toBe(delivered && withinWindow && left && eligible);
+    }
+  );
+
+  it('T1.2 E follows the reason and the channel of a final sale (FC 142)', () => {
+    const judge = (
+      reason: string,
+      channel: 'online' | 'pos',
+      withinRevocation: boolean
+    ) =>
+      isCounterLineSelectable(
+        { channel, delivered: true, withinWindow: true, withinRevocation },
+        { allowsReturn: false, remainingQuantity: 1 },
+        reason
+      );
+    expect(judge('DEFECT', 'pos', false)).toBe(true);
+    expect(judge('CHANGED_MIND', 'pos', true)).toBe(false);
+    expect(judge('CHANGED_MIND', 'online', true)).toBe(true);
+    expect(judge('CHANGED_MIND', 'online', false)).toBe(false);
+    expect(judge('', 'pos', true)).toBe(false);
+  });
+
+  it.each(table(2))('T1.4 · T %s, F %s', (terminal, whole) => {
+    expect(isTerminalSelectionAllowed(terminal, whole)).toBe(
+      !terminal || whole
+    );
+  });
+
+  it('T1.4 F is every line with the units bought, and none given back before', () => {
+    const lines = [
+      { sku: 'A', quantity: 2, returnedQuantity: 0 },
+      { sku: 'B', quantity: 1, returnedQuantity: 0 },
+    ];
+    const all = [
+      { sku: 'A', quantity: 2 },
+      { sku: 'B', quantity: 1 },
+    ];
+    expect(isWholeSale(lines, all)).toBe(true);
+    expect(isWholeSale(lines, all.slice(0, 1))).toBe(false);
+    expect(isWholeSale(lines, [{ sku: 'A', quantity: 1 }, all[1]])).toBe(false);
+    // What is left is not the whole sale once a piece came back.
+    expect(
+      isWholeSale(
+        [{ ...lines[0], returnedQuantity: 1 }, lines[1]],
+        [{ sku: 'A', quantity: 1 }, all[1]]
+      )
+    ).toBe(false);
+  });
+
+  it.each(table(2))('T1.5 · Q %s, O %s', (requested, elsewhere) => {
+    expect(isCrossStoreMoveAllowed(requested, elsewhere)).toBe(
+      requested && elsewhere
+    );
   });
 });

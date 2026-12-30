@@ -131,9 +131,10 @@ export const posSaleResultSchema = z.strictObject({
   changeMxnCents: z.number().int().min(0),
 });
 
-/** Query of the receipt: the width of the thermal paper. */
+/** Query of the receipt: the width of the paper, and whether it is printed again (FC 145). */
 export const receiptQuery = z.strictObject({
   width: z.enum(['80', '58']).default('80'),
+  reprint: z.literal('1').optional(),
 });
 
 /** The receipt of a counter sale as text lines for the thermal printer. */

@@ -4,6 +4,7 @@ import {
   listBuyerReturns,
   listReturns,
   prepareReturn,
+  readCounterReturnOrder,
   requestCounterReturn,
   requestReturn,
 } from './returnsClient';
@@ -99,6 +100,45 @@ describe('client of the returns screens (FC 073 F0)', () => {
     const [, init] = fetchImpl.mock.calls[0];
     expect(keyOf(init)).toBeUndefined();
     expect(init?.body).toBeUndefined();
+  });
+
+  it('looks an order up for the counter, without a key (FC 145)', async () => {
+    const order = {
+      orderNumber: 'YEK-2026-AAAA0001',
+      channel: 'pos',
+      delivered: true,
+      deliveredAt: '2026-12-01T18:00:00.000Z',
+      withinWindow: true,
+      withinRevocation: false,
+      fullOrderOnly: false,
+      expectedRefundMethod: 'CASH',
+      orderLocationId: 4,
+      lines: [],
+      openRequests: [],
+    };
+    const fetchImpl = answering(200, order);
+    await expect(
+      readCounterReturnOrder('YEK-2026-AAAA0001', fetchImpl)
+    ).resolves.toEqual({ ok: true, data: order });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(
+      'https://apiv1.yekora.mx/v1/admin/returns/pos/orders/YEK-2026-AAAA0001'
+    );
+    expect(init?.method).toBe('GET');
+    expect(keyOf(init)).toBeUndefined();
+    // Anything of the buyer in the answer is outside the contract.
+    await expect(
+      readCounterReturnOrder(
+        'YEK-2026-AAAA0001',
+        answering(200, { ...order, customerName: 'x' })
+      )
+    ).resolves.toEqual({ ok: false, reason: 'invalid' });
+    await expect(
+      readCounterReturnOrder(
+        'YEK-2026-AAAA0001',
+        answering(404, { detail: 'ORDER_NOT_FOUND' })
+      )
+    ).resolves.toEqual({ ok: false, reason: 'ORDER_NOT_FOUND' });
   });
 
   it('reads the buyer’s own returns by cursor, and refuses an answer with a field of the staff (FC 134)', async () => {

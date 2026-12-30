@@ -82,6 +82,8 @@ const MUTATING: Record<string, Pinned> = {
   'components/account/OrderInvoiceRequest.tsx': NONE,
   'components/account/OrderReturnRequest.tsx': NONE,
   'components/account/OrderReviewResolution.tsx': NONE,
+  'components/account/CounterReturn.tsx': NONE,
+  'components/account/PosReceipt.tsx': NONE,
   'components/account/ReturnsConsole.tsx': {
     output: 3,
     alert: 0,

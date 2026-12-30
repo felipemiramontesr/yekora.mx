@@ -1,7 +1,10 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import type { AdminUser } from '../lib/account/adminUserTypes';
 import type { LocationView } from '../lib/account/locationTypes';
-import type { ReturnView } from '../lib/account/returnTypes';
+import type {
+  CounterReturnOrder,
+  ReturnView,
+} from '../lib/account/returnTypes';
 import type { TransferView } from '../lib/account/transferTypes';
 import { mockAccountApi, openAccountPath } from './support/accountApi';
 import { test } from './support/test';
@@ -321,9 +324,51 @@ const returned = (row: Partial<ReturnView>): ReturnView => ({
   ...row,
 });
 
+/** Answers the look up of the counter (FC 145): a cash sale of one piece, with its open requests. */
+function answerLookUp(route: Route, world: World, path: string) {
+  const orderNumber = path.split('/').at(-1) ?? '';
+  if (!orderNumber.startsWith('YEK-2026-E2E')) {
+    return refuse(route, 404, 'ORDER_NOT_FOUND');
+  }
+  const own = world.returns.filter((row) => row.orderNumber === orderNumber);
+  const order: CounterReturnOrder = {
+    orderNumber,
+    channel: 'pos',
+    delivered: true,
+    deliveredAt: '2026-12-20T16:00:00.000Z',
+    withinWindow: true,
+    withinRevocation: true,
+    fullOrderOnly: false,
+    expectedRefundMethod: 'CASH',
+    orderLocationId: STORE_1.id,
+    lines: [
+      {
+        sku: PRODUCT.sku,
+        nameEs: 'Mochila de prueba',
+        nameEn: 'Test backpack',
+        quantity: 1,
+        returnedQuantity: own.length,
+        remainingQuantity: 1 - own.length,
+        allowsReturn: true,
+        unitPriceMxnCents: 116000,
+      },
+    ],
+    openRequests: own
+      .filter((row) => row.status === 'REQUESTED')
+      .map(({ id, locationId, items }) => ({
+        id,
+        locationId: locationId as number,
+        reason: 'CHANGED_MIND',
+        items,
+      })),
+  };
+  return answer(route, 200, order);
+}
+
 /** Answers `/v1/admin/returns`: the board, a counter return, and its two steps by two people. */
 function answerReturns(route: Route, world: World, path: string) {
   const request = route.request();
+  if (path.includes('/pos/orders/')) return answerLookUp(route, world, path);
   if (request.method() === 'GET') {
     const mine = world.returns.filter(
       (row) =>
@@ -333,6 +378,16 @@ function answerReturns(route: Route, world: World, path: string) {
   }
   const body = request.postDataJSON() as Record<string, never>;
   if (path.endsWith('/pos')) {
+    const waiting = world.returns.find(
+      (row) =>
+        row.orderNumber === body.orderNumber &&
+        row.status === 'REQUESTED' &&
+        row.locationId !== body.locationId
+    );
+    if (waiting) {
+      waiting.locationId = body.locationId;
+      return answer(route, 200, waiting);
+    }
     const row = returned({
       id: world.returns.length + 1,
       orderNumber: body.orderNumber,
@@ -588,12 +643,14 @@ test('a store takes back in cash what another one sold, prepared and confirmed b
   await openWorld(page, world);
   let main = await enter(page, world, ROSA, '/cuenta/devoluciones/');
   await main.getByRole('button', { name: 'Devolución de mostrador' }).click();
-  const form = main.getByRole('form', { name: 'Devolución de mostrador' });
+  const form = main.getByRole('region', { name: 'Devolución de mostrador' });
   await expect(form.getByText('Tienda: Tienda Dos')).toBeVisible();
   await form
     .getByLabel('Número de pedido del comprobante')
     .fill('YEK-2026-E2E00001');
-  await form.getByLabel('Clave del producto').fill('E2E-0001');
+  await form.getByRole('button', { name: 'Buscar pedido' }).click();
+  await expect(form.getByText('Clave: E2E-0001')).toBeVisible();
+  await form.getByLabel('Mochila de prueba').check();
   await form.getByLabel('Motivo').selectOption('CHANGED_MIND');
   await form.getByRole('button', { name: 'Crear solicitud' }).click();
   await expect(
@@ -623,6 +680,39 @@ test('a store takes back in cash what another one sold, prepared and confirmed b
   await main.getByRole('button', { name: 'Confirmar reembolso' }).click();
   await expect(main.getByText(/quedó reembolsado por/)).toBeVisible();
   expect(world.returns[0].status).toBe('REFUNDED');
+});
+
+test('a request the buyer made for one store is received in the one they came to (FC 145)', async ({
+  page,
+}) => {
+  const world = newWorld([{ ...BODEGA }, { ...STORE_1 }, { ...STORE_2 }]);
+  world.returns.push(returned({ locationId: STORE_1.id }));
+  await openWorld(page, world);
+  const main = await enter(page, world, ROSA, '/cuenta/devoluciones/');
+  await main.getByRole('button', { name: 'Devolución de mostrador' }).click();
+  const form = main.getByRole('region', { name: 'Devolución de mostrador' });
+  await form
+    .getByLabel('Número de pedido del comprobante')
+    .fill('yek-2026-e2e00001');
+  await form.getByRole('button', { name: 'Buscar pedido' }).click();
+  await expect(
+    form.getByText(/La solicitud espera en Tienda Uno: 1 × E2E-0001/)
+  ).toBeVisible();
+  // Nothing is left to choose, and the page fits a phone.
+  await expect(
+    form.getByRole('button', { name: 'Crear solicitud' })
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+  ).toBeLessThanOrEqual(0);
+  await form.getByRole('button', { name: 'Recibir aquí' }).click();
+  await expect(main.getByText(/ya está en esta tienda/)).toBeVisible();
+  await expect(main.getByText('Recibe: Tienda Dos')).toBeVisible();
+  expect(world.returns).toHaveLength(1);
 });
 
 test('a refund on the terminal waits for the store that charged the sale (FC 131)', async ({

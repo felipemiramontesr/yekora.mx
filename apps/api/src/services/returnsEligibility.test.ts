@@ -3,10 +3,10 @@
  * window of 30 natural days.
  */
 import { describe, expect, it } from 'vitest';
+import { isLineReturnable } from '../../../../lib/account/returnRules';
 import {
   decideReturnLine,
   type EligibilityCode,
-  isLineReturnable,
   withinReturnWindow,
 } from './returnsEligibility';
 

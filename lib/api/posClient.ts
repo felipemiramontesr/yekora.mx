@@ -208,16 +208,18 @@ export function sell(
  *
  * @param orderNumber - The sale.
  * @param widthMm - Paper width.
+ * @param reprint - The receipt was already given once, so it says so (FC 145).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The lines, or why there are none.
  */
 export function readReceipt(
   orderNumber: string,
   widthMm: 80 | 58,
+  reprint = false,
   fetchImpl: typeof fetch = fetch
 ) {
   return request(
-    `orders/${orderNumber}/receipt?width=${widthMm}`,
+    `orders/${orderNumber}/receipt?width=${widthMm}${reprint ? '&reprint=1' : ''}`,
     receiptSchema,
     undefined,
     fetchImpl

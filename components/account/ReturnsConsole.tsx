@@ -1,16 +1,6 @@
 'use client';
 
-import {
-  ArrowRight,
-  Check,
-  Plus,
-  Receipt,
-  SearchX,
-  Store,
-  Trash2,
-  Undo2,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, Receipt, SearchX, X } from 'lucide-react';
 import { type SubmitEvent, useEffect, useId, useState } from 'react';
 import type { Locale, Messages } from '@/app/i18n';
 import {
@@ -28,7 +18,6 @@ import {
   listReturns,
   prepareReturn,
   type RefundStepFailure,
-  requestCounterReturn,
   type ReturnsFailure,
 } from '@/lib/api/returnsClient';
 import { listLocationDirectory } from '@/lib/api/locationsClient';
@@ -46,6 +35,12 @@ import {
   exceptionProofOf,
   isDraftComplete,
 } from './CancelledCardException';
+import {
+  CounterReturn,
+  failureText,
+  type ReturnsTexts,
+  type StoreNames,
+} from './CounterReturn';
 import { Button } from '../ui/Button';
 import {
   type ReachedStores,
@@ -54,14 +49,8 @@ import {
   useReachedStores,
 } from './StorePicker';
 
-/** `account.returns` texts. */
-export type ReturnsTexts = Messages['account']['returns'];
-
 /** The stages of a request, in the order the filter offers them. */
 const STAGES = ['REQUESTED', 'PREPARED', 'REFUNDING', 'REFUNDED'] as const;
-
-/** The reasons of a return, in the order the lists offer them. */
-const REASONS = ['DEFECT', 'NOT_AS_DESCRIBED', 'CHANGED_MIND'] as const;
 
 /** What loading the board gave. */
 type Load =
@@ -87,13 +76,6 @@ const FAULTS: ReadonlySet<ReturnView['reason']> = new Set([
   'DEFECT',
   'NOT_AS_DESCRIBED',
 ]);
-
-/** The message of a refusal: the board names each code; anything else is generic. */
-function failureText(texts: ReturnsTexts, reason: ReturnsFailure) {
-  return reason in texts.errors
-    ? texts.errors[reason as keyof ReturnsTexts['errors']]
-    : texts.errors.unknown;
-}
 
 /**
  * What the processor said, in one line the operator can pass on (FC 109): the HTTP status (or that
@@ -164,9 +146,6 @@ function needsWriteOff(item: ReturnView, restock: boolean): boolean {
   const returns = item.status === 'REQUESTED' ? restock : item.restock === true;
   return item.fullOrderOnly === true && FAULTS.has(item.reason) && returns;
 }
-
-/** The names of the active stores by their id; empty when the session may not read them (FC 131). */
-type StoreNames = ReadonlyMap<number, string>;
 
 /**
  * Which store the next step of a request belongs to when the session does not reach it, in words
@@ -580,242 +559,6 @@ function ReturnCard({
   );
 }
 
-/** One product being returned, as typed; `key` tells the rows apart. */
-interface ReturnedDraft {
-  key: number;
-  sku: string;
-  units: string;
-}
-
-/** The empty row the counter form starts with. */
-const FIRST_ROW: ReturnedDraft = { key: 1, sku: '', units: '1' };
-
-/**
- * The staff asks for the return of a counter sale (FC 076 F3): the order of the receipt, its
- * products with their units and the reason. A sale charged on the terminal only goes back whole
- * (FC 126 D10), so the form takes as many products as the receipt has. The request then follows
- * the board like any other. The merchandise may be of an order of any store, or of the online one:
- * the store that receives it is the one chosen here (FC 131).
- */
-function CounterReturn({
-  texts,
-  storeTexts,
-  stores,
-  onCreated,
-}: Readonly<{
-  texts: ReturnsTexts;
-  storeTexts: StorePickerTexts;
-  stores: ReachedStores['stores'];
-  onCreated: () => void;
-}>) {
-  const base = useId();
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<number>();
-  const store = stores.length === 1 ? stores[0].id : picked;
-  const [orderNumber, setOrderNumber] = useState('');
-  const [rows, setRows] = useState([FIRST_ROW]);
-  const [reason, setReason] = useState('');
-  const [note, setNote] = useState<NoticeState>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const why = REASONS.find((name) => name === reason);
-    const items = rows.map((row) => ({
-      sku: row.sku.trim(),
-      quantity: Number(row.units),
-    }));
-    if (
-      why === undefined ||
-      items.some(
-        (item) => !Number.isInteger(item.quantity) || item.quantity < 1
-      )
-    ) {
-      setNote({ tone: 'error', text: texts.counterInvalid });
-      return;
-    }
-    if (stores.length > 1 && store === undefined) {
-      setNote({ tone: 'error', text: texts.receivingRequired });
-      return;
-    }
-    const number = { number: orderNumber.trim() };
-    setBusy(true);
-    setNote({ tone: 'pending', text: fill(texts.counterCreating, number) });
-    const result = await requestCounterReturn({
-      orderNumber: number.number,
-      items,
-      reason: why,
-      ...(store === undefined ? {} : { locationId: store }),
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
-      return;
-    }
-    setOrderNumber('');
-    setRows([FIRST_ROW]);
-    setReason('');
-    setNote({ tone: 'success', text: fill(texts.counterDone, number) });
-    onCreated();
-  }
-
-  /** Changes one row, leaving the others as they are. */
-  const change = (key: number, next: Partial<ReturnedDraft>) =>
-    setRows((now) =>
-      now.map((row) => (row.key === key ? { ...row, ...next } : row))
-    );
-
-  const field = (
-    key: 'counterOrder' | 'counterSku' | 'counterUnits',
-    value: string,
-    onChange: (next: string) => void,
-    position = 1
-  ) => (
-    <TextField
-      id={`${base}-${key}-${position}`}
-      label={position === 1 ? texts[key] : `${texts[key]} (${position})`}
-      {...texts.fields[key]}
-      exampleLabel={texts.exampleLabel}
-      input={{
-        autoComplete: 'off',
-        value,
-        onChange: (event) => onChange(event.target.value),
-      }}
-    />
-  );
-
-  return (
-    <div className="flex max-w-md flex-col gap-3">
-      {note && (
-        <ActionNotice
-          tone={note.tone}
-          message={note.text}
-          dismissLabel={texts.dismiss}
-          onDismiss={() => setNote(null)}
-          autoDismissMs={null}
-        />
-      )}
-      {open ? (
-        <form
-          noValidate
-          onSubmit={(event) => void submit(event)}
-          aria-label={texts.counterTitle}
-          className="flex flex-col gap-3"
-        >
-          <h3 className="font-semibold">{texts.counterTitle}</h3>
-          <StorePicker
-            texts={storeTexts}
-            exampleLabel={texts.exampleLabel}
-            stores={stores}
-            value={store}
-            onChange={setPicked}
-            label={texts.receivingStore}
-          />
-          {field('counterOrder', orderNumber, setOrderNumber)}
-          {rows.map((row, index) => (
-            <div key={row.key} className="flex flex-col gap-3">
-              {field(
-                'counterSku',
-                row.sku,
-                (sku) => change(row.key, { sku }),
-                index + 1
-              )}
-              {field(
-                'counterUnits',
-                row.units,
-                (units) => change(row.key, { units }),
-                index + 1
-              )}
-              {index > 0 && (
-                <Button
-                  icon={Trash2}
-                  type="button"
-                  variant="link"
-                  onClick={() =>
-                    setRows((now) => now.filter((other) => other !== row))
-                  }
-                >
-                  {fill(texts.counterRemove, { number: index + 1 })}
-                </Button>
-              )}
-            </div>
-          ))}
-          <p className="text-sm text-petroleo/80">{texts.counterWholeNote}</p>
-          <Button
-            icon={Plus}
-            type="button"
-            variant="secondary"
-            className="self-start"
-            onClick={() =>
-              setRows((now) => [
-                ...now,
-                {
-                  ...FIRST_ROW,
-                  key: Math.max(...now.map((row) => row.key)) + 1,
-                },
-              ])
-            }
-          >
-            {texts.counterAdd}
-          </Button>
-          <Field
-            id={`${base}-reason`}
-            label={texts.reasonLabel}
-            {...texts.fields.counterReason}
-            exampleLabel={texts.exampleLabel}
-          >
-            {(control) => (
-              <select
-                {...control}
-                className="min-h-11 rounded-md border border-petroleo/30 bg-white px-3"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              >
-                <option value="">{texts.refundMethodChoose}</option>
-                {REASONS.map((name) => (
-                  <option key={name} value={name}>
-                    {texts.reasons[name]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              icon={Undo2}
-              type="submit"
-              disabled={busy}
-              variant="primary"
-              className="self-start"
-            >
-              {texts.counterSubmit}
-            </Button>
-            <Button
-              icon={X}
-              type="button"
-              onClick={() => setOpen(false)}
-              variant="secondary"
-              className="self-start"
-            >
-              {texts.cancel}
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <Button
-          icon={Store}
-          type="button"
-          onClick={() => setOpen(true)}
-          variant="secondary"
-          className="self-start"
-        >
-          {texts.counterTitle}
-        </Button>
-      )}
-    </div>
-  );
-}
-
 /**
  * The board of returns of `{area}devoluciones/` (FC 073 F1, K-80 second part): shown only to an
  * account with `returns:view`, and only as a convenience, since the API refuses everyone else.
@@ -918,7 +661,9 @@ export function ReturnsConsole({
         <CounterReturn
           texts={texts}
           storeTexts={storeTexts}
+          locale={locale}
           stores={stores}
+          names={names}
           onCreated={() => {
             // The new request is the newest: the board starts again from its first page.
             stack.reset();

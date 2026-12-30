@@ -115,6 +115,8 @@ const INVENTORY = [
   // another person (returns:confirm).
   '├── /v1/admin/returns (GET, HEAD)',
   '│   ├── /pos (POST)',
+  // FC 145: the order the counter looks up to receive its return, with no personal data.
+  '│   │   └── /orders/:order_number (GET, HEAD)',
   '│   ├── /:id/prepare (POST)',
   '│   └── /:id/confirm (POST)',
   // FC 072: the roles of the panel «Usuarios, roles y permisos».

@@ -5,8 +5,6 @@ import {
   Banknote,
   Lock,
   Plus,
-  Printer,
-  Receipt as ReceiptIcon,
   Search,
   Trash2,
   Unlock,
@@ -26,8 +24,6 @@ import {
   listCounterProducts,
   moveTillCash,
   openTill,
-  type PosFailure,
-  readReceipt,
   readShift,
   sell,
 } from '@/lib/api/posClient';
@@ -38,6 +34,7 @@ import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { WithThumb } from '../catalog/ProductThumb';
 import { Button } from '../ui/Button';
+import { PosReceipt, posFailureText } from './PosReceipt';
 import {
   StorePicker,
   type StorePickerTexts,
@@ -65,13 +62,6 @@ const PANEL = 'flex flex-col gap-3 rounded-xl border border-petroleo/20 p-5';
 function centsOf(text: string): number | null {
   const typed = text.trim();
   return PESOS.test(typed) ? Math.round(Number(typed) * 100) : null;
-}
-
-/** The message of a refusal: the screen names each code; anything else is generic. */
-function failureText(texts: PosTexts, reason: PosFailure) {
-  return reason in texts.errors
-    ? texts.errors[reason as keyof PosTexts['errors']]
-    : texts.errors.unknown;
 }
 
 /**
@@ -166,7 +156,7 @@ function OpenTill({
     });
     setBusy(false);
     if (result.ok) onOpened(result.data);
-    else setNote({ tone: 'error', text: failureText(texts, result.reason) });
+    else setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
   }
 
   return (
@@ -234,7 +224,7 @@ function Movements({
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
       return;
     }
     setAmount('');
@@ -343,7 +333,7 @@ function CloseTill({
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
       return;
     }
     onClosed(
@@ -436,57 +426,6 @@ function paymentOf(draft: PaymentDraft, total: number) {
   };
 }
 
-/** The receipt of the last sale, ready to print. */
-function Receipt({
-  texts,
-  orderNumber,
-}: Readonly<{ texts: PosTexts; orderNumber: string }>) {
-  const [lines, setLines] = useState<string[] | null>(null);
-  const [note, setNote] = useState<NoticeState>(null);
-
-  async function show() {
-    const result = await readReceipt(orderNumber, 80);
-    if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
-      return;
-    }
-    setNote(null);
-    setLines(result.data.lines);
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      {lines === null ? (
-        <Button
-          icon={ReceiptIcon}
-          type="button"
-          onClick={() => void show()}
-          variant="secondary"
-          className="self-start"
-        >
-          {texts.showReceipt}
-        </Button>
-      ) : (
-        <>
-          <pre className="overflow-x-auto bg-white p-3 text-xs">
-            {lines.join('\n')}
-          </pre>
-          <Button
-            icon={Printer}
-            type="button"
-            onClick={() => globalThis.print()}
-            variant="secondary"
-            className="self-start"
-          >
-            {texts.print}
-          </Button>
-        </>
-      )}
-    </div>
-  );
-}
-
 /** The sale: search a product, add it, take the payment. */
 function Sale({
   texts,
@@ -518,7 +457,7 @@ function Sale({
     event.preventDefault();
     const result = await listCounterProducts(search, store);
     if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
       return;
     }
     setNote(null);
@@ -555,7 +494,7 @@ function Sale({
     });
     setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: failureText(texts, result.reason) });
+      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
       return;
     }
     setCart([]);
@@ -638,7 +577,7 @@ function Sale({
         ))}
       </ul>
       <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      {sold && <Receipt key={sold} texts={texts} orderNumber={sold} />}
+      {sold && <PosReceipt key={sold} texts={texts} orderNumber={sold} />}
       {cart.length > 0 && (
         <form
           noValidate
@@ -758,7 +697,7 @@ function Till({
   const load = useCallback(async () => {
     const result = await readShift(store);
     if (result.ok) setShift(result.data.shift);
-    else setFailed(failureText(texts, result.reason));
+    else setFailed(posFailureText(texts, result.reason));
   }, [texts, store]);
 
   useEffect(() => {

@@ -51,6 +51,7 @@ const PERMISSIONS: Record<string, string[]> = {
     'returns:confirm',
     'returns:override_cancelled_card',
     'orders:retention',
+    'pos:sell',
   ],
   admin: ['account:self', 'returns:view', 'returns:prepare', 'returns:confirm'],
   staff_orders: ['account:self', 'returns:view', 'returns:prepare'],
@@ -98,10 +99,95 @@ const VIEW = () => ({
   total_mxn_cents: 45000,
 });
 
-type Handler = (params: readonly unknown[]) => unknown;
+type Handler = (params: readonly unknown[], text: string) => unknown;
+
+/** The order the counter looks up or prints again (FC 145): whether it exists, is blocked, and how it was sold. */
+const looked = {
+  exists: true,
+  blocked: false,
+  channel: 'pos',
+  reach: 4,
+  /** Whether the person works in the only store. */
+  member: 1,
+};
+
+/** A read of `orders` that hides a blocked order only when its text asks for it. */
+const visible = (text: string) =>
+  looked.exists &&
+  (!looked.blocked || !text.includes('blocked_at IS NULL')) &&
+  (looked.channel === 'pos' || !text.includes("channel = 'pos'"));
 
 const HANDLERS: [string, Handler][] = [
-  ['SELECT l.id, l.code', () => [{ id: 4, is_active: 1, member: 1 }]],
+  [
+    'SELECT id, location_id, status_id, delivered_at, channel',
+    (p, text) =>
+      p[0] === NUMBER && visible(text)
+        ? [
+            {
+              id: 7,
+              location_id: store.origin,
+              status_id: store.delivered ? 9 : 8,
+              delivered_at: new Date('2026-11-10T12:00:00Z'),
+              channel: looked.channel,
+              method_code: store.method,
+            },
+          ]
+        : [],
+  ],
+  [
+    'SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.allows_return, COALESCE',
+    () => [
+      {
+        sku: 'TENT',
+        name_es: 'Casa de campaña',
+        name_en: 'Tent',
+        quantity: 3,
+        unit_price_mxn_cents: '45000',
+        allows_return: store.finalSale ? 0 : 1,
+        returned: '3',
+      },
+    ],
+  ],
+  [
+    'SELECT r.id, r.location_id, r.reason, i.sku, ri.quantity',
+    () => [
+      { id: 5, location_id: 7, reason: 'DEFECT', sku: 'TENT', quantity: 1 },
+      { id: 5, location_id: 7, reason: 'DEFECT', sku: 'LAMP', quantity: 1 },
+      {
+        id: 6,
+        location_id: 4,
+        reason: 'CHANGED_MIND',
+        sku: 'TENT',
+        quantity: 2,
+      },
+    ],
+  ],
+  [
+    'SELECT location_id FROM orders WHERE order_number',
+    () => (looked.exists ? [{ location_id: looked.reach }] : []),
+  ],
+  [
+    'SELECT id, paid_at',
+    (_p, text) =>
+      visible(text)
+        ? [
+            {
+              id: 7,
+              paid_at: NOW,
+              items_base_mxn_cents: 100000,
+              items_tax_mxn_cents: 16000,
+              total_mxn_cents: 116000,
+              pos_tendered_mxn_cents: 120000,
+              pos_change_mxn_cents: 4000,
+              pos_terminal_last_four: null,
+            },
+          ]
+        : [],
+  ],
+  [
+    'SELECT l.id, l.code',
+    () => [{ id: 4, is_active: 1, member: looked.member }],
+  ],
   [
     'SELECT location_id FROM order_returns',
     () => [{ location_id: store.location }],
@@ -280,7 +366,7 @@ const HANDLERS: [string, Handler][] = [
 const db: Db & Transactional = {
   async query<Row>(text: string, params: readonly unknown[] = []) {
     const handler = HANDLERS.find(([start]) => text.startsWith(start));
-    return (handler ? handler[1](params) : []) as Row[];
+    return (handler ? handler[1](params, text) : []) as Row[];
   },
   ping: async () => undefined,
   transaction(work) {
@@ -983,4 +1069,157 @@ describe('a sale charged on the terminal (FC 126 T1.1, T1.3)', () => {
       await open.close();
     }
   });
+});
+
+/** The rows of a table of four inputs, ⊥ first, as the contract lists them. */
+const ROWS_OF_FOUR = Array.from({ length: 16 }, (_, row) =>
+  [8, 4, 2, 1].map((bit) => (row & bit) !== 0)
+);
+
+describe('GET /v1/admin/returns/pos/orders/:order_number (FC 145)', () => {
+  const PATH = '/v1/admin/returns/pos/orders';
+  const look = (who = 's', number = NUMBER) =>
+    app.inject({ url: `${PATH}/${number}`, headers: { cookie: session(who) } });
+
+  beforeEach(() => {
+    Object.assign(looked, {
+      exists: true,
+      blocked: false,
+      channel: 'pos',
+      reach: 4,
+    });
+    Object.assign(store, { method: 'POS_CASH', origin: 7, finalSale: false });
+  });
+
+  it.each(ROWS_OF_FOUR)(
+    'T1.1 · A %s, F %s, E %s, B %s',
+    async (allowed, formed, exists, blocked) => {
+      Object.assign(looked, { exists, blocked });
+      const answer = await look(
+        allowed ? 's' : 'b',
+        formed ? NUMBER : 'YEK-2026-ab12'
+      );
+      expect(answer.statusCode === 200).toBe(
+        allowed && formed && exists && !blocked
+      );
+      if (!allowed) expect(answer.statusCode).toBe(403);
+      else if (!formed) {
+        expect(answer.json().detail).toBe('RETURN_PAYLOAD_INVALID');
+      } else if (!exists || blocked) {
+        // One answer for both, so a number tells nothing.
+        expect(answer.statusCode).toBe(404);
+        expect(answer.json().detail).toBe('ORDER_NOT_FOUND');
+      }
+    }
+  );
+
+  it('T1.1 A · says no to whoever works in no store', async () => {
+    looked.member = 0;
+    const answer = await look();
+    looked.member = 1;
+    expect(answer.statusCode).toBe(403);
+    expect(answer.json().detail).toBe('LOCATION_ACCESS_FORBIDDEN');
+  });
+
+  it('reads an order of another store without `orders:read`, with what is left and nothing of the buyer', async () => {
+    const answer = await look();
+    expect(answer.json()).toEqual({
+      orderNumber: NUMBER,
+      channel: 'pos',
+      delivered: true,
+      deliveredAt: '2026-11-10T12:00:00.000Z',
+      withinWindow: true,
+      withinRevocation: false,
+      fullOrderOnly: false,
+      expectedRefundMethod: 'CASH',
+      orderLocationId: 7,
+      lines: [
+        {
+          sku: 'TENT',
+          nameEs: 'Casa de campaña',
+          nameEn: 'Tent',
+          quantity: 3,
+          returnedQuantity: 3,
+          remainingQuantity: 0,
+          allowsReturn: true,
+          unitPriceMxnCents: 45000,
+        },
+      ],
+      openRequests: [
+        {
+          id: 5,
+          locationId: 7,
+          reason: 'DEFECT',
+          items: [
+            { sku: 'TENT', quantity: 1 },
+            { sku: 'LAMP', quantity: 1 },
+          ],
+        },
+        {
+          id: 6,
+          locationId: 4,
+          reason: 'CHANGED_MIND',
+          items: [{ sku: 'TENT', quantity: 2 }],
+        },
+      ],
+    });
+  });
+
+  it('says a delivery by the status of the order, not by its date, and a terminal sale as whole', async () => {
+    Object.assign(store, {
+      delivered: false,
+      method: 'POS_CARD_MANUAL',
+      finalSale: true,
+      origin: null,
+    });
+    expect((await look()).json()).toMatchObject({
+      delivered: false,
+      withinWindow: true,
+      fullOrderOnly: true,
+      expectedRefundMethod: 'TERMINAL',
+      orderLocationId: null,
+      lines: [{ allowsReturn: false }],
+    });
+    Object.assign(store, { delivered: true, origin: 4 });
+  });
+
+  it('answers 30 times a minute and then asks to wait', async () => {
+    const limited = await build('false');
+    const ask = () =>
+      limited.inject({
+        url: `${PATH}/${NUMBER}`,
+        headers: { cookie: session('s') },
+      });
+    const answers = await Promise.all(Array.from({ length: 31 }, ask));
+    const codes = answers.map((answer) => answer.statusCode);
+    expect(codes.filter((code) => code === 200)).toHaveLength(30);
+    expect(codes.filter((code) => code === 429)).toHaveLength(1);
+    await limited.close();
+  });
+
+  it.each(ROWS_OF_FOUR)(
+    'T1.3 · the receipt again: P %s, S %s, C %s, B %s',
+    async (sells, reaches, counterSale, blocked) => {
+      Object.assign(looked, {
+        blocked,
+        channel: counterSale ? 'pos' : 'online',
+        reach: reaches ? 4 : 9,
+      });
+      // The store of the owner's role is any; the one that sells and reaches one store is the seller.
+      const permissions = PERMISSIONS.staff_orders;
+      PERMISSIONS.staff_orders = sells
+        ? [...permissions, 'pos:sell']
+        : permissions;
+      const answer = await app.inject({
+        url: `/v1/admin/pos/orders/${NUMBER}/receipt?reprint=1`,
+        headers: { cookie: session('s') },
+      });
+      PERMISSIONS.staff_orders = permissions;
+      const allowed = sells && reaches && counterSale && !blocked;
+      expect(answer.statusCode === 200).toBe(allowed);
+      if (allowed) {
+        expect(answer.json().lines.join('\n')).toContain('REIMPRESION');
+      }
+    }
+  );
 });

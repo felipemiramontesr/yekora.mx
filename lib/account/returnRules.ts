@@ -1,14 +1,15 @@
 /**
  * What the returns screens decide before they ask the API (FC 073, K-80 second part): whether the
  * buyer's order page offers «Solicitar devolución» (T1.1, T2.4) and which step of the board an
- * operator is offered on a request (T1.2a, T1.2b). The screens only explain: the API (FC 071)
+ * operator is offered on a request (T1.2a, T1.2b). Since FC 145, also what the counter may choose of an
+ * order it looked up. The screens only explain: the API (FC 071)
  * decides every rule again and its refusal is the one that counts, so a stale page can never
  * return what the rules forbid.
  *
  * @module
  */
 import type { OrderDetail } from './orderTypes';
-import type { ReturnView } from './returnTypes';
+import type { CounterReturnOrder, ReturnView } from './returnTypes';
 
 /**
  * The window to return what was delivered, in natural days (FC 126 D8). The only copy: the API, the
@@ -199,6 +200,122 @@ export function signedReceiptFolioOf(
   returnId: number
 ): string {
   return `EXCEP-${orderNumber}-${returnId}`;
+}
+
+/** What decides whether a line may come back inside the window: A, L, O and V of FC 142 T1.1. */
+interface LineTerms {
+  /** A: the line allowed returns when it was bought; false for a final sale. */
+  allowsReturn: boolean;
+  /** Why it comes back; L is a defect or a product not as described. */
+  reason: string;
+  /** O: the order was bought online, not at the counter. */
+  onlineChannel: boolean;
+  /** V: the five business days since the delivery are not over. */
+  withinRevocation: boolean;
+}
+
+/**
+ * FC 142 T1.1 · A ∨ L ∨ (O ∧ V), without the window W of 30 days, which is
+ * judged apart. A
+ * defective or wrong product always comes back, in every channel (LFPC arts. 82 and 92); a final
+ * sale comes back for a change of mind only when bought online and within five business days (LFPC
+ * art. 56).
+ *
+ * @param terms - The four conditions.
+ * @returns True when the line may be part of the return.
+ */
+export function isLineReturnable(terms: LineTerms): boolean {
+  return (
+    terms.allowsReturn ||
+    terms.reason === 'DEFECT' ||
+    terms.reason === 'NOT_AS_DESCRIBED' ||
+    (terms.onlineChannel && terms.withinRevocation)
+  );
+}
+
+/** What one line of an order looked up at the counter says about coming back (FC 145). */
+type CounterLine = CounterReturnOrder['lines'][number];
+
+/**
+ * FC 145 T1.2 · CounterLineSelectable(D, W, R, E) = D ∧ W ∧ R ∧ E: whether the counter may mark a
+ * line of the order it looked up. It only explains before anything is sent: the API decides again.
+ *
+ * @param order - The order: D, it was delivered, and W, the 30 natural days are not over.
+ * @param line - The line: R, it has units left that no request asked for.
+ * @param reason - Why it comes back, or empty while it is not chosen; with the line and the
+ *   channel it gives E ({@link isLineReturnable}).
+ * @returns True when the line may be marked.
+ */
+export function isCounterLineSelectable(
+  order: Pick<
+    CounterReturnOrder,
+    'channel' | 'delivered' | 'withinWindow' | 'withinRevocation'
+  >,
+  line: Pick<CounterLine, 'allowsReturn' | 'remainingQuantity'>,
+  reason: string
+): boolean {
+  return (
+    order.delivered &&
+    order.withinWindow &&
+    line.remainingQuantity > 0 &&
+    isLineReturnable({
+      allowsReturn: line.allowsReturn,
+      reason,
+      onlineChannel: order.channel === 'online',
+      withinRevocation: order.withinRevocation,
+    })
+  );
+}
+
+/**
+ * FC 145 T1.4 F: whether a choice gives back the whole sale, as the API asks of a terminal sale:
+ * every line with all the units bought, and none asked for or given back before.
+ *
+ * @param lines - Every line of the order.
+ * @param items - The units chosen.
+ * @returns True when nothing of the sale is left out.
+ */
+export function isWholeSale(
+  lines: readonly Pick<CounterLine, 'sku' | 'quantity' | 'returnedQuantity'>[],
+  items: readonly { sku: string; quantity: number }[]
+): boolean {
+  return lines.every(
+    (line) =>
+      line.returnedQuantity === 0 &&
+      items.some(
+        (item) => item.sku === line.sku && item.quantity === line.quantity
+      )
+  );
+}
+
+/**
+ * FC 145 T1.4 · TerminalFullSelectionEnforced(T, F) = ¬T ∨ F.
+ *
+ * @param terminal - T: the sale was charged on the terminal, which the bank only refunds whole.
+ * @param whole - F: the choice is the whole sale ({@link isWholeSale}).
+ * @returns True when the choice may be sent.
+ */
+export function isTerminalSelectionAllowed(
+  terminal: boolean,
+  whole: boolean
+): boolean {
+  return !terminal || whole;
+}
+
+/**
+ * FC 145 T1.5 · CrossStoreMoveAllowed(Q, O) = Q ∧ O: whether «Recibir aquí» is offered on a request
+ * already made. The merchandise came to another store, so the request moves there (FC 131 P1); it is
+ * not a new choice, so neither T1.2 nor T1.4 applies to it.
+ *
+ * @param requested - Q: nobody prepared it yet.
+ * @param elsewhere - O: it waits in a store other than the one that receives.
+ * @returns True when it may move here.
+ */
+export function isCrossStoreMoveAllowed(
+  requested: boolean,
+  elsewhere: boolean
+): boolean {
+  return requested && elsewhere;
 }
 
 /** What the board offers on one request. */

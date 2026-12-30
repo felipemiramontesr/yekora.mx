@@ -1102,6 +1102,7 @@
       "allStatuses": "All",
       "back": "Back to the list",
       "test": "Test",
+      "skuLine": "SKU: {sku}",
       "detailTitle": "Order {number}",
       "method": "Payment method",
       "placed": "Order date",
@@ -2265,9 +2266,7 @@
       "terminalReference": "Folio of the refund on the terminal",
       "wholeAmount": "The whole sale is refunded: {amount}. A charge made on the terminal cannot be returned in parts.",
       "writeOffReminder": "When you confirm, every piece goes back to the inventory, the defective one too. Record a write-off for that piece right away in “Inventory and Kardex”.",
-      "counterAdd": "Add another product",
-      "counterRemove": "Remove product {number}",
-      "counterWholeNote": "If the sale was charged on the terminal, add every product on the receipt: it can only be returned whole.",
+      "counterWholeNote": "Terminal sale: it can only be returned whole.",
       "exception": {
         "toggle": "The client’s card was cancelled: refund in cash",
         "intro": "Try the refund on the terminal first. If it is refused, copy the reference, print the receipt and have the client sign it before you hand over the cash.",
@@ -2301,11 +2300,29 @@
       "refundTerminal": "On the Banorte terminal",
       "counterTitle": "Counter return",
       "counterOrder": "Order number on the receipt",
-      "counterSku": "Product SKU",
-      "counterUnits": "Pieces returned",
+      "counterLineSku": "SKU: {sku}",
+      "counterUnits": "Pieces returned of {name}",
+      "counterLeft": "Bought: {bought} · Can be returned: {left}",
+      "counterFind": "Find order",
+      "counterSearching": "Looking for order {number}…",
+      "counterBadNumber": "Type the whole number, like YEK-2026-7F3K9QX2.",
+      "counterFound": "Order {number}: choose what is returned",
+      "counterAnother": "Find another order",
+      "counterTerminalTaken": "This sale was charged on the terminal and already has pieces returned or in a request. It can only be returned whole, so it takes no other return.",
+      "counterNothingLeft": "No pieces of this order are left to return.",
+      "counterFinalOnline": "Final sale bought online: a change of mind is only accepted within 5 business days of the delivery.",
+      "counterFinal": "Final sale: it only comes back if it is defective or not as described.",
+      "counterOpenTitle": "This order already has a request",
+      "counterOpenElsewhere": "The request waits at {store}: {items}. If the merchandise is here, receive it in this store.",
+      "counterOpenHere": "This store already has the request: {items}. Find it on the board to prepare it.",
+      "counterOpenUnknown": "There is an open request: {items}. Find it on the board.",
+      "counterOpenChoose": "There is an open request: {items}. Choose above the store that receives the merchandise.",
+      "counterReceiveHere": "Receive here",
+      "counterMoving": "Moving the request of order {number} to this store…",
+      "counterMoved": "Done. The request of order {number} is now in this store; prepare it and have someone else confirm it.",
       "counterSubmit": "Create request",
       "counterDone": "Done. The return request of order {number} was created; now prepare it and have someone else confirm it.",
-      "counterInvalid": "Check the pieces and choose the reason.",
+      "counterInvalid": "Mark at least one product and choose the reason.",
       "title": "Return requests",
       "loading": "Loading the returns…",
       "intro": "Here you see the return requests of the people who bought. One person prepares the refund (the amount and whether the pieces go back to the inventory) and a different one confirms it, so two people review every refund.",
@@ -2367,12 +2384,8 @@
           "description": "As printed on the receipt.",
           "example": "YEK-2026-7F3K9QX2"
         },
-        "counterSku": {
-          "description": "The SKU on the receipt.",
-          "example": "PACK-30"
-        },
         "counterUnits": {
-          "description": "How many pieces are returned.",
+          "description": "How many pieces of this product are returned.",
           "example": "1"
         },
         "counterReason": {
@@ -2401,6 +2414,8 @@
       "preparedDone": "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
       "confirmedDone": "Done. Order {number} was refunded {amount}.",
       "errors": {
+        "ORDER_NOT_FOUND": "We found no order with that number. Check it on the receipt.",
+        "ORDER_NOT_DELIVERED_REJECT": "The order has not been delivered yet: it cannot be returned.",
         "REFUND_METHOD_MISMATCH": "The refund has to go back the way the order was paid. Reload the page.",
         "TERMINAL_PARTIAL_RETURN_FORBIDDEN": "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
         "FINAL_SALE_RESTOCK_FORBIDDEN": "This return includes a final sale product and cannot go back to the inventory by itself. Reload the page and prepare it without that box ticked.",
@@ -2592,9 +2607,16 @@
       "charge": "Record sale",
       "charging": "Recording…",
       "sold": "Done. Sale {number} was recorded for {total}. Change: {change}.",
+      "reprint": "Reprint receipt",
+      "paperWidth": "Paper width",
+      "paper": "{width} mm",
       "showReceipt": "See receipt",
       "print": "Print",
       "fields": {
+        "paperWidth": {
+          "description": "The one of the roll in the receipt printer.",
+          "example": "80 mm"
+        },
         "openingCash": {
           "description": "The cash the drawer starts with.",
           "example": "500.00"

@@ -145,6 +145,7 @@ import { readStoredOverrides } from './services/mailWords';
 import {
   confirmReturn,
   findReturnToMove,
+  readCounterOrder,
   listBuyerReturns,
   listReturns,
   prepareReturn,
@@ -9302,6 +9303,31 @@ describe('transfers and returns between any two stores, on real SQL (migration 0
     expect(await find(north)).toBeNull();
     expect(await find(WEB, [{ sku: SKUS[1], quantity: 1 }])).toBeNull();
     expect(await find(WEB)).toBe(made.id);
+    // FC 145: the counter sees it before it asks, with nothing left to choose.
+    const seen = await readCounterOrder(db, sale.orderNumber, new Date());
+    expect(seen).toMatchObject({
+      channel: 'pos',
+      delivered: true,
+      withinWindow: true,
+      fullOrderOnly: false,
+      expectedRefundMethod: 'CASH',
+      orderLocationId: north,
+      lines: [{ sku: SKUS[0], returnedQuantity: 1 }],
+      openRequests: [
+        { id: made.id, locationId: north, items: LINE, reason: made.reason },
+      ],
+    });
+    const block = (at: Date | null) =>
+      db.query('UPDATE orders SET blocked_at = ? WHERE order_number = ?', [
+        at,
+        sale.orderNumber,
+      ]);
+    const again = () => posReceipt(db, sale.orderNumber, 80, true);
+    expect((await again())?.lines[2].trim()).toBe('REIMPRESION');
+    await block(new Date());
+    expect(await readCounterOrder(db, sale.orderNumber, new Date())).toBeNull();
+    expect(await again()).toBeNull();
+    await block(null);
     const moved = done(
       await db.transaction((tx) =>
         reassignReturn(tx, made.id, WEB, { userId: SENDER, ip: null })

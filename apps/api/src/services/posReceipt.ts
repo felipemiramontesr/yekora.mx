@@ -64,12 +64,14 @@ function payment(order: OrderRow, width: number): string[] {
  * @param db - Database port.
  * @param orderNumber - The order of the sale.
  * @param widthMm - Paper width, 80 or 58.
+ * @param reprint - Printed again after the sale: the paper says so under its title (FC 145).
  * @returns The lines, or null when no counter sale has that number.
  */
 export async function posReceipt(
   db: TxQuery,
   orderNumber: string,
-  widthMm: 80 | 58
+  widthMm: 80 | 58,
+  reprint = false
 ): Promise<z.infer<typeof receiptSchema> | null> {
   const [order] = await db.query<OrderRow>(
     "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos' AND blocked_at IS NULL",
@@ -98,6 +100,7 @@ export async function posReceipt(
     lines: [
       centered('YEKORA', width),
       centered('Comprobante de venta', width),
+      ...(reprint ? [centered('REIMPRESION', width)] : []),
       rule,
       `Folio ${orderNumber}`,
       date,

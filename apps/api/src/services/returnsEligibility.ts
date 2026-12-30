@@ -7,7 +7,8 @@
  * The gate answers with the first thing that fails, in the order of the table: the order is not the
  * buyer's, it was not delivered, the window of 30 natural days since the delivery is over, the
  * line may not come back for that reason and channel, or the units asked are not the ones that can
- * still come back. Everything else is decided elsewhere.
+ * still come back. Everything else is decided elsewhere. The rule of a line is shared with the
+ * browser, in `lib/account/returnRules.ts` (FC 145).
  *
  * @module
  */
@@ -35,7 +36,7 @@ interface EligibilityInputs {
   delivered: boolean;
   /** W: the request is inside the window. */
   withinWindow: boolean;
-  /** A: the line may come back for this reason and channel ({@link isLineReturnable}). */
+  /** A: the line may come back for this reason and channel (`isLineReturnable`). */
   allowsReturn: boolean;
   /** Q: the units asked do not exceed the ones bought and not yet returned. */
   validQuantity: boolean;
@@ -217,34 +218,4 @@ export function decideCancelledCard(inputs: {
   return inputs.proven
     ? 'CANCELLED_CARD_CASH_ALLOWED'
     : 'EXCEPTION_PROOF_REQUIRED';
-}
-
-/** What decides whether a line may come back inside the window: A, L, O and V of FC 142 T1.1. */
-interface LineTerms {
-  /** A: the line allowed returns when it was bought; false for a final sale. */
-  allowsReturn: boolean;
-  /** Why it comes back; L is a defect or a product not as described. */
-  reason: string;
-  /** O: the order was bought online, not at the counter. */
-  onlineChannel: boolean;
-  /** V: the five business days since the delivery are not over. */
-  withinRevocation: boolean;
-}
-
-/**
- * FC 142 T1.1 · A ∨ L ∨ (O ∧ V), inside the window W that {@link decideReturnLine} judges first. A
- * defective or wrong product always comes back, in every channel (LFPC arts. 82 and 92); a final
- * sale comes back for a change of mind only when bought online and within five business days (LFPC
- * art. 56).
- *
- * @param terms - The four conditions.
- * @returns True when the line may be part of the return.
- */
-export function isLineReturnable(terms: LineTerms): boolean {
-  return (
-    terms.allowsReturn ||
-    terms.reason === 'DEFECT' ||
-    terms.reason === 'NOT_AS_DESCRIBED' ||
-    (terms.onlineChannel && terms.withinRevocation)
-  );
 }

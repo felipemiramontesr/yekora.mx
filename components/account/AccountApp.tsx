@@ -83,7 +83,7 @@ import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
 import type { StaffSession, UsersTexts } from './AccountUsersConsole';
 import type { PosTexts } from './AccountPosConsole';
-import type { ReturnsTexts } from './ReturnsConsole';
+import type { ReturnsTexts } from './CounterReturn';
 import type { StorePickerTexts } from './StorePicker';
 import type { ShippingAdminTexts } from './ShippingAdminConsole';
 import type { CatalogTexts } from './catalog/catalogTexts';
@@ -1221,6 +1221,7 @@ function Dashboard({
             scope === 'admin' && user.permissions.includes('orders:manage')
           }
           canPrepareRefund={user.permissions.includes('returns:prepare')}
+          canSellPos={user.permissions.includes('pos:sell')}
         />
       )}
       {tab === 'panel' && !view.orderNumber && (

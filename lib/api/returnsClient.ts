@@ -16,6 +16,7 @@
 import type { z } from 'zod';
 import {
   buyerReturnListSchema,
+  counterReturnOrderSchema,
   type ProcessorErrorBody,
   processorErrorSchema,
   type ReturnChannel,
@@ -264,6 +265,28 @@ export function confirmReturn(
     { idempotent: false },
     fetchImpl,
     refundRefusal
+  );
+}
+
+/**
+ * An order of any store as the counter needs it to receive its return (FC 145).
+ *
+ * @param orderNumber - Public number of the order, `YEK-AAAA-XXXXXXXX`.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns Its lines with what may still come back and its open requests, or why there are none.
+ */
+export function readCounterReturnOrder(
+  orderNumber: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    `/v1/admin/returns/pos/orders/${orderNumber}`,
+    counterReturnOrderSchema,
+    'GET',
+    undefined,
+    { idempotent: false },
+    fetchImpl,
+    refusal
   );
 }
 

@@ -21,6 +21,7 @@ import { OrderCancelAction } from './OrderCancelAction';
 import { OrderFulfillment } from './OrderFulfillment';
 import { WithThumb } from '../catalog/ProductThumb';
 import { OrderInvoiceRequest } from './OrderInvoiceRequest';
+import { PosReceipt } from './PosReceipt';
 import { OrderReorder } from './OrderReorder';
 import { OrderReturnRequest } from './OrderReturnRequest';
 import { OrderReviewResolution } from './OrderReviewResolution';
@@ -323,7 +324,7 @@ function OrderFacts({
                 {(locale === 'en' ? line.nameEn : line.nameEs) ?? line.sku}
               </span>
               <span className="block font-mono text-xs break-all text-petroleo/80">
-                {line.sku}
+                {fill(orders.skuLine, { sku: line.sku })}
               </span>
             </WithThumb>,
             line.quantity,
@@ -384,6 +385,7 @@ export function OrderDetailView({
   onBack,
   canManage = false,
   canPrepareRefund = false,
+  canSellPos = false,
   email = '',
 }: Readonly<{
   scope: OrderScope;
@@ -396,6 +398,8 @@ export function OrderDetailView({
   canManage?: boolean;
   /** Whether the account also holds `returns:prepare`: it may prepare a review's refund (FC 086). */
   canPrepareRefund?: boolean;
+  /** Whether the account holds `pos:sell`: it may print a counter sale's receipt again (FC 145). */
+  canSellPos?: boolean;
   /** The account's e-mail, offered for its invoices (FC 077). */
   email?: string;
 }>) {
@@ -448,6 +452,12 @@ export function OrderDetailView({
       {load.kind === 'ready' && (
         <OrderFacts order={load.data} locale={locale} texts={texts} />
       )}
+      {load.kind === 'ready' &&
+        scope === 'admin' &&
+        canSellPos &&
+        load.data.channel === 'pos' && (
+          <PosReceipt texts={account.pos} orderNumber={orderNumber} reprint />
+        )}
       {load.kind === 'ready' && scope === 'account' && (
         <OrderReorder
           order={load.data}

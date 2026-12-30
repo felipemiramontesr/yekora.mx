@@ -10,6 +10,9 @@
  *   Another account's or a blocked order's are not in the list; the answer goes out through the
  *   buyer's schema, so a field of the staff can never slip in.
  * - `GET /v1/admin/returns` (`returns:view`): the board, newest first, optionally of one stage.
+ * - `GET /v1/admin/returns/pos/orders/:order_number` (`returns:prepare`): an order of any store as
+ *   the counter needs it to receive its return (FC 145): no personal data, 30 a minute, and the same
+ *   404 for a blocked order as for one that does not exist.
  * - `POST /v1/admin/returns/:id/prepare` (`returns:prepare`): the operator sets the amount and
  *   whether the units go back to the shelf. One `Idempotency-Key`.
  * - `POST /v1/admin/returns/:id/confirm` (`returns:confirm`): another operator executes the
@@ -53,6 +56,7 @@ import {
   listReturns,
   findReturnToMove,
   prepareReturn,
+  readCounterOrder,
   readProcessorRefunded,
   reassignReturn,
   RETURN_REFUSALS,
@@ -210,6 +214,32 @@ export function registerReturnRoutes(
         : { status: waiting === null ? 201 : 200, body: outcome };
     });
   });
+
+  // FC 145 T1.1: the staff of any store may look the order up, since any store may receive it.
+  app.get(
+    '/v1/admin/returns/pos/orders/:order_number',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const { order_number: orderNumber } = request.params as {
+        order_number: string;
+      };
+      if (!ORDER_NUMBER.test(orderNumber)) {
+        return refuse(reply, 400, 'Invalid request', 'RETURN_PAYLOAD_INVALID');
+      }
+      const stores = await chooseLocations(
+        deps.db,
+        request.user as SessionUser,
+        undefined
+      );
+      // A list shows nothing to whoever works in no store, as the store 0; here it is a refusal.
+      if (!(Array.isArray(stores) && stores.some((id) => id > 0))) {
+        const code = 'LOCATION_ACCESS_FORBIDDEN';
+        return refuse(reply, ...STORE_REFUSALS[code], code);
+      }
+      const order = await readCounterOrder(deps.db, orderNumber, deps.now());
+      return order ?? refuse(reply, 404, 'Not found', 'ORDER_NOT_FOUND');
+    }
+  );
 
   app.get('/v1/admin/returns', async (request, reply) => {
     const query = judgeListQuery(request.query, {

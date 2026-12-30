@@ -15,6 +15,7 @@ import {
   confirmReturn,
   listReturns,
   prepareReturn,
+  readCounterReturnOrder,
   requestCounterReturn,
 } from '@/lib/api/returnsClient';
 import {
@@ -33,6 +34,7 @@ vi.mock('@/lib/api/returnsClient', () => ({
   prepareReturn: vi.fn(),
   confirmReturn: vi.fn(),
   requestCounterReturn: vi.fn(),
+  readCounterReturnOrder: vi.fn(),
 }));
 
 const api = {
@@ -40,6 +42,7 @@ const api = {
   prepare: vi.mocked(prepareReturn),
   confirm: vi.mocked(confirmReturn),
   counter: vi.mocked(requestCounterReturn),
+  read: vi.mocked(readCounterReturnOrder),
 };
 
 const t = getMessages('es-MX').account.returns;
@@ -126,6 +129,7 @@ beforeEach(() => {
   api.prepare.mockReset();
   api.confirm.mockReset();
   api.counter.mockReset();
+  api.read.mockReset();
   // A role without `inventory:read` learns neither its stores nor their names.
   vi.mocked(listLocations).mockResolvedValue(no('PERMISSION_DENIED'));
   vi.mocked(listLocationDirectory).mockResolvedValue(no('PERMISSION_DENIED'));
@@ -824,100 +828,53 @@ describe('returns of the counter on the board (FC 076 F4)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('takes every product of a receipt, since a terminal sale only goes back whole (FC 126 T2.2)', async () => {
-    await openEmpty();
-    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
-    const add = screen.getByRole('button', { name: t.counterAdd });
-    fireEvent.click(add);
-    fireEvent.click(add);
-    fireEvent.change(screen.getByLabelText(t.counterOrder), {
-      target: { value: 'YEK-2026-AAAA0001' },
-    });
-    fireEvent.change(screen.getByLabelText(t.counterSku), {
-      target: { value: 'PACK' },
-    });
-    fireEvent.change(screen.getByLabelText(`${t.counterSku} (3)`), {
-      target: { value: 'LAMP' },
-    });
-    fireEvent.change(screen.getByLabelText(`${t.counterUnits} (3)`), {
-      target: { value: '2' },
-    });
-    fireEvent.click(
-      screen.getByRole('button', { name: fill(t.counterRemove, { number: 2 }) })
-    );
-    fireEvent.change(screen.getByLabelText(t.reasonLabel), {
-      target: { value: 'DEFECT' },
-    });
-    api.counter.mockResolvedValue(no('TERMINAL_PARTIAL_RETURN_FORBIDDEN'));
-    fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
-    expect(
-      await screen.findByText(t.errors.TERMINAL_PARTIAL_RETURN_FORBIDDEN)
-    ).toBeTruthy();
-    expect(api.counter).toHaveBeenLastCalledWith({
-      orderNumber: 'YEK-2026-AAAA0001',
-      items: [
-        { sku: 'PACK', quantity: 1 },
-        { sku: 'LAMP', quantity: 2 },
-      ],
-      reason: 'DEFECT',
-    });
-  });
-
   it('creates the request of a counter sale and reads the board again', async () => {
     await openEmpty();
     fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
-    const form = screen.getByRole('form', { name: t.counterTitle });
-    fireEvent.submit(form);
-    expect(screen.getByText(t.counterInvalid)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(t.counterOrder), {
-      target: { value: ' YEK-2026-AAAA0001 ' },
+      target: { value: 'YEK-2026-AAAA0001' },
     });
-    fireEvent.change(screen.getByLabelText(t.counterSku), {
-      target: { value: 'PACK ' },
+    api.read.mockResolvedValue({
+      ok: true,
+      data: {
+        orderNumber: 'YEK-2026-AAAA0001',
+        channel: 'pos',
+        delivered: true,
+        deliveredAt: '2026-11-25T18:00:00.000Z',
+        withinWindow: true,
+        withinRevocation: true,
+        fullOrderOnly: false,
+        expectedRefundMethod: 'CASH',
+        orderLocationId: 4,
+        lines: [
+          {
+            sku: 'PACK',
+            nameEs: 'Mochila',
+            nameEn: 'Backpack',
+            quantity: 1,
+            returnedQuantity: 0,
+            remainingQuantity: 1,
+            allowsReturn: true,
+            unitPriceMxnCents: 48500,
+          },
+        ],
+        openRequests: [],
+      },
     });
+    fireEvent.click(screen.getByRole('button', { name: t.counterFind }));
+    fireEvent.click(await screen.findByLabelText('Mochila'));
     fireEvent.change(screen.getByLabelText(t.reasonLabel), {
       target: { value: 'DEFECT' },
     });
-    api.counter.mockResolvedValueOnce(no('ORDER_NOT_FOUND'));
-    fireEvent.submit(form);
-    await screen.findByText(t.errors.unknown);
     api.counter.mockResolvedValue(ok(counter));
     api.list.mockResolvedValue(page([counter]));
-    fireEvent.submit(form);
+    fireEvent.click(screen.getByRole('button', { name: t.counterSubmit }));
     expect(
       await screen.findByText(
         fill(t.counterDone, { number: 'YEK-2026-AAAA0001' })
       )
     ).toBeTruthy();
-    // Data the staff acts on: it stays until it is closed.
-    fireEvent.click(screen.getByRole('button', { name: t.dismiss }));
-    expect(
-      screen.queryByText(fill(t.counterDone, { number: 'YEK-2026-AAAA0001' }))
-    ).toBeNull();
-    expect(api.counter).toHaveBeenLastCalledWith({
-      orderNumber: 'YEK-2026-AAAA0001',
-      items: [{ sku: 'PACK', quantity: 1 }],
-      reason: 'DEFECT',
-    });
     await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
-  });
-
-  it('refuses units that are not a whole number, and closes with Cancel', async () => {
-    await openEmpty();
-    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
-    fireEvent.change(screen.getByLabelText(t.reasonLabel), {
-      target: { value: 'DEFECT' },
-    });
-    for (const units of ['0', '1.5']) {
-      fireEvent.change(screen.getByLabelText(t.counterUnits), {
-        target: { value: units },
-      });
-      fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
-      expect(screen.getByText(t.counterInvalid)).toBeTruthy();
-    }
-    fireEvent.click(screen.getByRole('button', { name: t.cancel }));
-    expect(screen.queryByRole('form', { name: t.counterTitle })).toBeNull();
-    expect(api.counter).not.toHaveBeenCalled();
   });
 
   it('offers no counter return to who cannot prepare', async () => {
@@ -999,46 +956,5 @@ describe('returns between stores (FC 131)', () => {
     expect(screen.getByText(wait(t.waitReceiver, t.otherStore))).toBeTruthy();
     expect(screen.queryByRole('button', { name: t.prepare })).toBeNull();
     expect(screen.queryByRole('button', { name: t.confirm })).toBeNull();
-  });
-
-  it('receives a return in the store chosen, and asks for it when it is missing', async () => {
-    worksIn(STORES);
-    await open([]);
-    await screen.findByLabelText(PICKER.label);
-    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
-    const type = (label: string, value: string) =>
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    type(t.counterOrder, 'YEK-2026-AAAA0001');
-    type(t.counterSku, 'E2E-0001');
-    type(t.reasonLabel, 'DEFECT');
-    const send = () =>
-      fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
-    send();
-    expect(screen.getByText(t.receivingRequired)).toBeTruthy();
-    expect(api.counter).not.toHaveBeenCalled();
-    type(t.receivingStore, '7');
-    api.counter.mockResolvedValue(ok(crossed()));
-    send();
-    await waitFor(() =>
-      expect(api.counter).toHaveBeenCalledWith(
-        expect.objectContaining({ locationId: 7 })
-      )
-    );
-  });
-
-  it('receives in the only store without asking', async () => {
-    worksIn(STORES.slice(1));
-    await open([]);
-    await screen.findByText(fill(PICKER.only, { name: 'Norte' }));
-    fireEvent.click(screen.getByRole('button', { name: t.counterTitle }));
-    fireEvent.change(screen.getByLabelText(t.reasonLabel), {
-      target: { value: 'DEFECT' },
-    });
-    api.counter.mockResolvedValue(no('LOCATION_NOT_FOUND'));
-    fireEvent.submit(screen.getByRole('form', { name: t.counterTitle }));
-    expect(await screen.findByText(t.errors.LOCATION_NOT_FOUND)).toBeTruthy();
-    expect(api.counter).toHaveBeenCalledWith(
-      expect.objectContaining({ locationId: 7 })
-    );
   });
 });

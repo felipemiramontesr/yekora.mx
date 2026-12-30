@@ -1102,6 +1102,7 @@
       "allStatuses": "Todos",
       "back": "Volver a la lista",
       "test": "Prueba",
+      "skuLine": "Clave: {sku}",
       "detailTitle": "Pedido {number}",
       "method": "Método de pago",
       "placed": "Fecha del pedido",
@@ -2265,9 +2266,7 @@
       "terminalReference": "Folio de la devolución en la terminal",
       "wholeAmount": "Se reembolsa la venta completa: {amount}. Un cobro con la terminal no se puede devolver por partes.",
       "writeOffReminder": "Al confirmar, todas las piezas vuelven al inventario, también la defectuosa. Registra enseguida una merma por esa pieza en «Inventario y Kardex».",
-      "counterAdd": "Agregar otro producto",
-      "counterRemove": "Quitar el producto {number}",
-      "counterWholeNote": "Si la venta se cobró con la terminal, agrega todos los productos del comprobante: solo se puede devolver completa.",
+      "counterWholeNote": "Venta con terminal: solo se devuelve completa.",
       "exception": {
         "toggle": "La tarjeta del cliente fue cancelada: reembolsar en efectivo",
         "intro": "Primero intenta la devolución en la terminal. Si la rechaza, copia la referencia, imprime el comprobante y pide que el cliente lo firme antes de entregar el efectivo.",
@@ -2301,11 +2300,29 @@
       "refundTerminal": "En la terminal Banorte",
       "counterTitle": "Devolución de mostrador",
       "counterOrder": "Número de pedido del comprobante",
-      "counterSku": "Clave del producto",
-      "counterUnits": "Piezas que devuelve",
+      "counterLineSku": "Clave: {sku}",
+      "counterUnits": "Piezas que devuelve de {name}",
+      "counterLeft": "Compradas: {bought} · Se pueden devolver: {left}",
+      "counterFind": "Buscar pedido",
+      "counterSearching": "Buscando el pedido {number}…",
+      "counterBadNumber": "Escribe el número completo, como YEK-2026-7F3K9QX2.",
+      "counterFound": "Pedido {number}: elige qué se devuelve",
+      "counterAnother": "Buscar otro pedido",
+      "counterTerminalTaken": "Esta venta se cobró con la terminal y ya tiene piezas devueltas o en una solicitud. Solo se puede devolver completa, así que no admite otra devolución.",
+      "counterNothingLeft": "Ya no quedan piezas por devolver en este pedido.",
+      "counterFinalOnline": "Venta final comprada en línea: por cambio de opinión solo se acepta en los 5 días hábiles desde la entrega.",
+      "counterFinal": "Venta final: solo se devuelve si está defectuoso o no corresponde a lo anunciado.",
+      "counterOpenTitle": "Este pedido ya tiene una solicitud",
+      "counterOpenElsewhere": "La solicitud espera en {store}: {items}. Si la mercancía está aquí, recíbela en esta tienda.",
+      "counterOpenHere": "Esta tienda ya tiene la solicitud: {items}. Búscala en el tablero para prepararla.",
+      "counterOpenUnknown": "Hay una solicitud abierta: {items}. Búscala en el tablero.",
+      "counterOpenChoose": "Hay una solicitud abierta: {items}. Elige arriba la tienda que recibe la mercancía.",
+      "counterReceiveHere": "Recibir aquí",
+      "counterMoving": "Pasando a esta tienda la solicitud del pedido {number}…",
+      "counterMoved": "Listo. La solicitud del pedido {number} ya está en esta tienda; ahora prepárala y que otra persona la confirme.",
       "counterSubmit": "Crear solicitud",
       "counterDone": "Listo. Quedó creada la solicitud de devolución del pedido {number}; ahora prepárala y que otra persona la confirme.",
-      "counterInvalid": "Revisa las piezas y elige el motivo.",
+      "counterInvalid": "Marca al menos un producto y elige el motivo.",
       "title": "Solicitudes de devolución",
       "loading": "Cargando las devoluciones…",
       "intro": "Aquí ves las solicitudes de devolución de quienes compraron. Una persona prepara el reembolso (el monto y si las piezas vuelven al inventario) y otra distinta lo confirma: así dos personas revisan cada reembolso.",
@@ -2367,12 +2384,8 @@
           "description": "Como aparece en el comprobante.",
           "example": "YEK-2026-7F3K9QX2"
         },
-        "counterSku": {
-          "description": "La clave que aparece en el comprobante.",
-          "example": "PACK-30"
-        },
         "counterUnits": {
-          "description": "Cuántas piezas devuelve.",
+          "description": "Cuántas piezas de este producto devuelve.",
           "example": "1"
         },
         "counterReason": {
@@ -2401,6 +2414,8 @@
       "preparedDone": "Listo. El reembolso de {amount} del pedido {number} quedó preparado; otra persona debe confirmarlo.",
       "confirmedDone": "Listo. El pedido {number} quedó reembolsado por {amount}.",
       "errors": {
+        "ORDER_NOT_FOUND": "No encontramos un pedido con ese número. Revísalo en el comprobante.",
+        "ORDER_NOT_DELIVERED_REJECT": "El pedido todavía no está entregado: no se puede devolver.",
         "REFUND_METHOD_MISMATCH": "El reembolso debe hacerse por el mismo medio con que se pagó. Recarga la página.",
         "TERMINAL_PARTIAL_RETURN_FORBIDDEN": "Esta venta se cobró con la terminal: solo se puede devolver completa, con todos sus productos y piezas.",
         "FINAL_SALE_RESTOCK_FORBIDDEN": "Esta devolución incluye un producto de venta final y no puede volver sola al inventario. Recarga la página y prepárala sin marcar esa casilla.",
@@ -2592,9 +2607,16 @@
       "charge": "Registrar venta",
       "charging": "Registrando…",
       "sold": "Listo. La venta {number} quedó registrada por {total}. Cambio: {change}.",
+      "reprint": "Reimprimir comprobante",
+      "paperWidth": "Ancho del papel",
+      "paper": "{width} mm",
       "showReceipt": "Ver comprobante",
       "print": "Imprimir",
       "fields": {
+        "paperWidth": {
+          "description": "El del rollo de la impresora de recibos.",
+          "example": "80 mm"
+        },
         "openingCash": {
           "description": "El efectivo con el que empieza la caja.",
           "example": "500.00"

@@ -288,7 +288,8 @@ export function registerPosRoutes(app: FastifyInstance, deps: PosDeps): void {
       const receipt = await posReceipt(
         deps.db,
         orderNumber,
-        query.data.width === '58' ? 58 : 80
+        query.data.width === '58' ? 58 : 80,
+        query.data.reprint === '1'
       );
       return receipt ?? refuse(reply, 404, 'Not found', 'ORDER_NOT_FOUND');
     }
