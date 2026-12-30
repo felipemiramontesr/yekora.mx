@@ -12,6 +12,9 @@
  *   `products.category_id` names and `product_categories` holds with `sort_order` 0. Reads put the
  *   main one first from that column, so a product whose row is missing (created between migration
  *   036 and FC 114) still shows it, and every write here puts the row back.
+ * - A product may be featured on the home page in one of its disciplines, until a day or without
+ *   an end (FC 144): `is_featured` and `featured_until` of that row of `product_categories`.
+ *   Rewriting the disciplines deletes those rows, so every write settles what is featured after it.
  * - A product's properties are the values of the groups it is linked to; each must belong to an
  *   active group (CAT_REFERENCE_INVALID). There is no level (FC 048): it is not a field, nor a
  *   group of its own.
@@ -32,6 +35,7 @@ import {
   reconcilePrimaryDiscipline,
   validateProductDisciplines,
 } from '../../../../lib/catalog/adminTypes';
+import { judgePinWrite } from '../../../../lib/catalog/featuredGates';
 import type { CatalogRefusal, Change } from './catalogAdmin';
 import type { Db, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
@@ -85,6 +89,10 @@ interface AdminProduct {
   discipline: string;
   /** Every discipline it belongs to, the main one first (FC 114). */
   disciplines: string[];
+  /** The one it is featured in by hand on the home page, or null (FC 144). */
+  featuredDiscipline: string | null;
+  /** Last day it is, in Mexico City (`YYYY-MM-DD`), or null without an end. */
+  featuredUntil: string | null;
   brandId: number | null;
   shippingClass: string;
   weightGrams: number;
@@ -122,9 +130,33 @@ interface AskedDisciplines {
   disciplines?: string[];
 }
 
+/**
+ * What a write says about featuring the product (FC 144): nothing keeps what it has, null stops
+ * featuring it, and a discipline features it there until `featuredUntil`, or without an end.
+ */
+interface AskedPin {
+  featuredDiscipline?: string | null;
+  featuredUntil?: string | null;
+}
+
+/** The discipline a product is featured in, and its last day. */
+interface Pin {
+  slug: string;
+  until: string | null;
+}
+
+/** A discipline linked to a product, with whether it is featured there. */
+interface LinkedRow {
+  slug: string;
+  is_featured: number;
+  /** `YYYY-MM-DD`, written by the database: as a DATE the driver would make it an instant. */
+  featured_until: string | null;
+}
+
 /** What creating a product takes. */
 type ProductCreate = ProductFields &
-  AskedDisciplines & {
+  AskedDisciplines &
+  AskedPin & {
     sku: string;
     slug: string;
     facetValueIds: number[];
@@ -133,7 +165,8 @@ type ProductCreate = ProductFields &
 
 /** What editing a product may change. */
 type ProductPatch = Partial<ProductFields> &
-  AskedDisciplines & {
+  AskedDisciplines &
+  AskedPin & {
     isActive?: boolean;
     facetValueIds?: number[];
   };
@@ -161,9 +194,20 @@ interface ProductRow {
   is_test: number;
 }
 
+/** Where a product is featured by hand, whether or not that day has passed; the console shows both. */
+function pinOf(
+  linked: readonly LinkedRow[]
+): Pick<AdminProduct, 'featuredDiscipline' | 'featuredUntil'> {
+  const row = linked.find((one) => Number(one.is_featured) === 1);
+  return {
+    featuredDiscipline: row?.slug ?? null,
+    featuredUntil: row?.featured_until ?? null,
+  };
+}
+
 const productOf = (
   row: ProductRow,
-  linked: readonly string[],
+  linked: readonly LinkedRow[],
   facetValueIds: number[],
   gallery: GalleryImage[]
 ): AdminProduct => ({
@@ -180,8 +224,9 @@ const productOf = (
   discipline: row.discipline,
   disciplines: [
     row.discipline,
-    ...linked.filter((slug) => slug !== row.discipline),
+    ...linked.map(({ slug }) => slug).filter((slug) => slug !== row.discipline),
   ],
+  ...pinOf(linked),
   brandId: row.brand_id === null ? null : Number(row.brand_id),
   shippingClass: row.shipping_class,
   weightGrams: Number(row.weight_grams),
@@ -318,8 +363,8 @@ async function fullProduct(
   tx: TxQuery,
   row: ProductRow
 ): Promise<AdminProduct> {
-  const linked = await tx.query<{ slug: string }>(
-    'SELECT c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC',
+  const linked = await tx.query<LinkedRow>(
+    "SELECT c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC",
     [row.id]
   );
   const values = await tx.query<{ value_id: number }>(
@@ -332,7 +377,7 @@ async function fullProduct(
   );
   return productOf(
     row,
-    linked.map(({ slug }) => slug),
+    linked,
     values.map((value) => Number(value.value_id)),
     galleryOf(images)
   );
@@ -349,8 +394,8 @@ async function fullProducts(
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
   const [linked, values, images] = await Promise.all([
-    db.query<{ product_id: number; slug: string }>(
-      'SELECT pc.product_id, c.slug FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC',
+    db.query<LinkedRow & { product_id: number }>(
+      "SELECT pc.product_id, c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC",
       [ids]
     ),
     db.query<{ product_id: number; value_id: number }>(
@@ -365,9 +410,7 @@ async function fullProducts(
   return rows.map((row) =>
     productOf(
       row,
-      linked
-        .filter((link) => Number(link.product_id) === Number(row.id))
-        .map(({ slug }) => slug),
+      linked.filter((link) => Number(link.product_id) === Number(row.id)),
       values
         .filter((value) => Number(value.product_id) === Number(row.id))
         .map((value) => Number(value.value_id)),
@@ -414,10 +457,28 @@ async function references(
   return { shipping: shipping.id };
 }
 
+/** A discipline a write names, as the store has it. */
+interface ChosenDiscipline {
+  id: number;
+  slug: string;
+}
+
+/** The active discipline of that slug, if there is one. */
+async function activeDiscipline(
+  tx: TxQuery,
+  slug: string
+): Promise<ChosenDiscipline | undefined> {
+  const [category] = await tx.query<{ id: number }>(
+    'SELECT id FROM categories WHERE slug = ? AND is_active = 1',
+    [slug]
+  );
+  return category && { id: category.id, slug };
+}
+
 /**
- * The ids of the disciplines a write leaves the product with, the main one first, or the refusal
- * of T1.1 (FC 114). A request that names only the main one, as the form did before, means that
- * one alone; a request that names none judges the main one the product has, which must still be
+ * The disciplines a write leaves the product with, the main one first, or the refusal of T1.1
+ * (FC 114). A request that names only the main one, as the form did before, means that one
+ * alone; a request that names none judges the main one the product has, which must still be
  * active, as it always had to be.
  *
  * @param tx - The transaction of the request.
@@ -428,45 +489,91 @@ async function chosenDisciplines(
   tx: TxQuery,
   asked: AskedDisciplines,
   previous: readonly string[]
-): Promise<number[] | 'CAT_VALIDATION_ERROR' | 'CAT_REFERENCE_INVALID'> {
+): Promise<
+  ChosenDiscipline[] | 'CAT_VALIDATION_ERROR' | 'CAT_REFERENCE_INVALID'
+> {
   const main =
     asked.discipline === undefined ? previous.slice(0, 1) : [asked.discipline];
   const chosen = asked.disciplines ?? main;
   const found = await Promise.all(
-    chosen.map(async (slug) => {
-      const [category] = await tx.query<{ id: number }>(
-        'SELECT id FROM categories WHERE slug = ? AND is_active = 1',
-        [slug]
-      );
-      return category;
-    })
+    chosen.map((slug) => activeDiscipline(tx, slug))
   );
-  const ids = found.filter((category) => category !== undefined);
+  const active = found.filter((category) => category !== undefined);
   const verdict = validateProductDisciplines(
     chosen.length >= 1 && chosen.length <= MAX_DISCIPLINES,
     new Set(chosen).size === chosen.length,
     asked.discipline === undefined || chosen.includes(asked.discipline),
-    ids.length === chosen.length
+    active.length === chosen.length
   );
   if (verdict !== 'PRODUCT_DISCIPLINES_ACCEPTED') return verdict;
   const primary =
     asked.discipline ?? reconcilePrimaryDiscipline(chosen, previous);
-  const first = ids[chosen.indexOf(primary)].id;
-  return [first, ...ids.map(({ id }) => id).filter((id) => id !== first)];
+  const first = active[chosen.indexOf(primary)];
+  return [first, ...active.filter((one) => one !== first)];
 }
 
-/** The product's disciplines are exactly `ids`, the main one first (FC 114 T2.1). */
+/**
+ * Where a write leaves the product featured (FC 144 T1.3), or the refusal. A request that says
+ * nothing keeps what the product has while it still belongs to that discipline; without it, the
+ * product stops being featured. A day comes only with the discipline it ends.
+ *
+ * @param tx - The transaction of the request.
+ * @param asked - What the request says of it.
+ * @param current - Where the product is featured now.
+ * @param disciplines - The disciplines the write leaves it with.
+ */
+async function chosenPin(
+  tx: TxQuery,
+  { featuredDiscipline: slug, featuredUntil: until = null }: AskedPin,
+  current: Pick<AdminProduct, 'featuredDiscipline' | 'featuredUntil'>,
+  disciplines: readonly string[]
+): Promise<Pin | null | 'CAT_VALIDATION_ERROR'> {
+  const named = typeof slug === 'string';
+  const places = disciplines.filter((one) => one === slug).length;
+  const verdict = judgePinWrite(
+    places <= 1,
+    !named ||
+      (places === 1 && (await activeDiscipline(tx, slug)) !== undefined),
+    until === null || named
+  );
+  if (verdict === 'PIN_WRITE_REJECTED') return 'CAT_VALIDATION_ERROR';
+  if (named) return { slug, until };
+  const kept = current.featuredDiscipline;
+  return slug === undefined && kept !== null && disciplines.includes(kept)
+    ? { slug: kept, until: current.featuredUntil }
+    : null;
+}
+
+/** The product is featured exactly there, or nowhere (FC 144 T2.3); its disciplines are in place. */
+async function featureProduct(
+  tx: TxQuery,
+  productId: number,
+  pin: Pin | null
+): Promise<void> {
+  // The old one leaves first: the unique key admits one per product at every moment.
+  await tx.query(
+    'UPDATE product_categories SET is_featured = 0, featured_until = NULL WHERE product_id = ? AND is_featured = 1',
+    [productId]
+  );
+  if (pin === null) return;
+  await tx.query(
+    'UPDATE product_categories pc JOIN categories c ON c.id = pc.category_id SET pc.is_featured = 1, pc.featured_until = ? WHERE pc.product_id = ? AND c.slug = ?',
+    [pin.until, productId, pin.slug]
+  );
+}
+
+/** The product's disciplines are exactly these, the main one first (FC 114 T2.1). */
 async function relinkDisciplines(
   tx: TxQuery,
   productId: number,
-  ids: readonly number[]
+  chosen: readonly ChosenDiscipline[]
 ): Promise<void> {
   await tx.query('DELETE FROM product_categories WHERE product_id = ?', [
     productId,
   ]);
   // One connection runs these in order; Promise.all only stops waiting between them.
   await Promise.all(
-    ids.map((id, index) =>
+    chosen.map(({ id }, index) =>
       tx.query(
         'INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, ?)',
         [productId, id, index]
@@ -549,6 +656,13 @@ export async function createProduct(
   if (facets === 'CAT_REFERENCE_INVALID') return facets;
   const disciplines = await chosenDisciplines(tx, input, []);
   if (typeof disciplines === 'string') return disciplines;
+  const pin = await chosenPin(
+    tx,
+    input,
+    { featuredDiscipline: null, featuredUntil: null },
+    disciplines.map(({ slug }) => slug)
+  );
+  if (typeof pin === 'string') return pin;
   const refs = await references(tx, input);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   const photos = await checkedGallery(tx, null, input.images);
@@ -558,7 +672,7 @@ export async function createProduct(
     [
       input.sku,
       input.slug,
-      disciplines[0],
+      disciplines[0].id,
       input.brandId,
       input.nameEs,
       input.nameEn,
@@ -579,6 +693,7 @@ export async function createProduct(
   );
   await recordInitialStock(tx, id, input.stock, userId);
   await relinkDisciplines(tx, id, disciplines);
+  await featureProduct(tx, id, pin);
   await relinkFacets(tx, id, facets);
   await Promise.all(
     input.images.map((image, index) => placeImage(tx, id, image, index))
@@ -589,7 +704,8 @@ export async function createProduct(
 
 /**
  * Edits or retires a product; the SKU and the slug stay. A list of property values, or of
- * disciplines (FC 114), replaces the product's own.
+ * disciplines (FC 114), replaces the product's own. Its `updated_at` moves even when only what
+ * lives in other tables changed, such as where it is featured (FC 144).
  *
  * @param tx - The transaction of the request.
  * @param id - The product.
@@ -606,7 +722,15 @@ export async function updateProduct(
   const before = await fullProduct(tx, row);
   const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
   if (facets === 'CAT_REFERENCE_INVALID') return facets;
-  const { facetValueIds, isActive, discipline, disciplines, ...fields } = patch;
+  const {
+    facetValueIds,
+    isActive,
+    discipline,
+    disciplines,
+    featuredDiscipline,
+    featuredUntil,
+    ...fields
+  } = patch;
   const next = {
     ...before,
     ...fields,
@@ -617,12 +741,20 @@ export async function updateProduct(
   const asked = { discipline, disciplines };
   const chosen = await chosenDisciplines(tx, asked, before.disciplines);
   if (typeof chosen === 'string') return chosen;
+  const relinked = discipline !== undefined || disciplines !== undefined;
+  const pin = await chosenPin(
+    tx,
+    { featuredDiscipline, featuredUntil },
+    before,
+    relinked ? chosen.map(({ slug }) => slug) : before.disciplines
+  );
+  if (typeof pin === 'string') return pin;
   const refs = await references(tx, next);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   await tx.query(
-    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ? WHERE id = ?',
+    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     [
-      chosen[0],
+      chosen[0].id,
       next.brandId,
       next.nameEs,
       next.nameEn,
@@ -639,11 +771,9 @@ export async function updateProduct(
       id,
     ]
   );
-  if (discipline === undefined && disciplines === undefined) {
-    await repairMainDiscipline(tx, id);
-  } else {
-    await relinkDisciplines(tx, id, chosen);
-  }
+  if (relinked) await relinkDisciplines(tx, id, chosen);
+  else await repairMainDiscipline(tx, id);
+  await featureProduct(tx, id, pin);
   if (facetValueIds !== undefined) await relinkFacets(tx, id, facets);
   const after = await fullProduct(tx, (await productRow(tx, id)) as ProductRow);
   return { before, after };

@@ -62,6 +62,8 @@ const model = {
   links: [] as [number, number][],
   /** product_categories: product, discipline and sort_order. */
   categories: [] as [number, number, number][],
+  /** Where each product is featured by hand (FC 144): product → discipline and last day. */
+  pins: new Map<unknown, { category: unknown; until: unknown }>(),
   media: [] as {
     id: number;
     product_id: number;
@@ -112,7 +114,16 @@ const linkedTo = (ids: readonly unknown[]) =>
   model.categories
     .filter(([pid]) => ids.includes(pid))
     .sort((a, b) => a[2] - b[2] || a[1] - b[1])
-    .map(([pid, cid]) => ({ product_id: pid, slug: slugOf(CATEGORIES, cid) }));
+    .map(([pid, cid]) => {
+      const pin = model.pins.get(pid);
+      const featured = pin?.category === cid;
+      return {
+        product_id: pid,
+        slug: slugOf(CATEGORIES, cid),
+        is_featured: featured ? 1 : 0,
+        featured_until: featured ? pin?.until : null,
+      };
+    });
 
 /** The active gallery rows of some products as the service reads them, with the side of each. */
 const galleryOf = (picked: (m: (typeof model.media)[number]) => boolean) =>
@@ -300,15 +311,32 @@ const HANDLERS: [string, Handler][] = [
       return [];
     },
   ],
-  ['SELECT c.slug FROM product_categories', (p) => linkedTo(p)],
+  ['SELECT c.slug, pc.is_featured', (p) => linkedTo(p)],
   [
-    'SELECT pc.product_id, c.slug FROM product_categories',
+    'SELECT pc.product_id, c.slug, pc.is_featured',
     (p) => linkedTo(p[0] as number[]),
+  ],
+  [
+    'UPDATE product_categories SET is_featured = 0',
+    (p) => {
+      model.pins.delete(p[0]);
+      return [];
+    },
+  ],
+  [
+    'UPDATE product_categories pc JOIN categories c',
+    ([until, id, slug]) => {
+      const category = CATEGORIES[slug as string];
+      if (model.categories.some(([pid, cid]) => pid === id && cid === category))
+        model.pins.set(id, { category, until });
+      return [];
+    },
   ],
   [
     'DELETE FROM product_categories WHERE product_id = ?',
     (p) => {
       model.categories = model.categories.filter(([pid]) => pid !== p[0]);
+      model.pins.delete(p[0]);
       return [];
     },
   ],
@@ -469,6 +497,7 @@ beforeEach(() => {
   model.movements.length = 0;
   model.links = [];
   model.categories = [];
+  model.pins.clear();
   model.media.length = 0;
   model.blobs = new Map([
     [sha('a'), 300],
@@ -480,10 +509,12 @@ beforeEach(() => {
 });
 
 let counter = 0;
+/** Each write from its own address: the limit of requests per address is not what is tested here. */
 const write = (method: 'POST' | 'PATCH', url: string, payload: unknown) =>
   app.inject({
     method,
     url,
+    remoteAddress: `10.0.${Math.floor(counter / 250)}.${(counter % 250) + 1}`,
     headers: { cookie: SESSION, 'idempotency-key': `k-${++counter}` },
     payload: payload as Record<string, unknown>,
   });
@@ -1029,8 +1060,96 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       ran('FROM products p'),
       ran('product_facet_links'),
       ran('product_media'),
-      ran('SELECT pc.product_id, c.slug FROM product_categories'),
+      ran('SELECT pc.product_id, c.slug, pc.is_featured'),
     ]).toEqual([1, 1, 1, 1]);
+  });
+
+  describe('where it is featured by hand (FC 144)', () => {
+    const edit = (patch: Record<string, unknown>) =>
+      write('PATCH', '/v1/admin/catalog/products/1', patch);
+    const pin = (discipline: string | null, until: string | null = null) => ({
+      featuredDiscipline: discipline,
+      featuredUntil: until,
+    });
+    const TWO = { disciplines: ['montana', 'escalada'] };
+    const JANUARY = pin('escalada', '2027-01-31');
+
+    it('is featured nowhere unless asked, and where asked when it is created', async () => {
+      expect((await create()).json()).toMatchObject(pin(null));
+      const res = await create({
+        ...TWO,
+        ...JANUARY,
+        sku: 'PACK-40',
+        slug: 'mochila-40',
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject(JANUARY);
+      const listed = await read('/v1/admin/catalog/products');
+      expect(listed.json().items).toMatchObject([pin(null), JANUARY]);
+    });
+
+    it('keeps it with its day when an edit says nothing of it, while the discipline stays', async () => {
+      await create({ ...TWO, ...JANUARY });
+      expect((await edit({ priceMxnCents: 99000 })).json()).toMatchObject(
+        JANUARY
+      );
+      const moved = await edit({ disciplines: ['escalada', 'campismo'] });
+      expect(moved.json()).toMatchObject(JANUARY);
+      const left = await edit({ disciplines: ['campismo'] });
+      expect(left.json()).toMatchObject(pin(null));
+    });
+
+    it('moves it, changes its day and takes it away, alone or with the disciplines', async () => {
+      await create({ ...TWO, ...JANUARY });
+      expect(
+        (await edit({ featuredDiscipline: 'montana' })).json()
+      ).toMatchObject(pin('montana'));
+      expect((await edit(pin('montana', '2027-02-28'))).json()).toMatchObject(
+        pin('montana', '2027-02-28')
+      );
+      const both = await edit({
+        disciplines: ['campismo'],
+        ...pin('campismo'),
+      });
+      expect(both.json()).toMatchObject(pin('campismo'));
+      expect((await edit(pin(null))).json()).toMatchObject(pin(null));
+      expect(model.pins.size).toBe(0);
+    });
+
+    it.each([
+      ['a discipline that is not its own', pin('campismo')],
+      [
+        'one the same edit takes away',
+        { disciplines: ['escalada'], ...pin('montana') },
+      ],
+      ['a retired one', pin('retirada')],
+      ['two at once', { featuredDiscipline: ['montana', 'escalada'] }],
+      ['a day without a discipline', { featuredUntil: '2027-02-28' }],
+      ['a day with none', pin(null, '2027-02-28')],
+      ['a day that does not exist', pin('montana', '2027-02-30')],
+      ['a day written otherwise', pin('montana', '28/02/2027')],
+    ])(
+      'refuses %s with 400 and changes nothing (T1.3)',
+      async (_case, patch) => {
+        await create({ ...TWO, ...JANUARY });
+        // A product may keep a discipline retired after it was chosen: featuring it there is refused.
+        model.categories.push([1, 9, 2]);
+        const res = await edit(patch);
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+        expect(model.pins.get(1)).toEqual({
+          category: CATEGORIES.escalada,
+          until: '2027-01-31',
+        });
+        const born = await create({
+          sku: 'PACK-40',
+          slug: 'mochila-40',
+          ...pin('campismo'),
+        });
+        expect(born.statusCode).toBe(400);
+        expect(model.products).toHaveLength(1);
+      }
+    );
   });
 
   describe('its disciplines (FC 114)', () => {

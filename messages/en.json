@@ -1433,6 +1433,10 @@
             "description": "The activities the product is for: check one or more. The main one is the one its page and its card show.",
             "example": "Climbing and Mountaineering, with Climbing as the main one"
           },
+          "featuredUntil": {
+            "description": "The last day it appears as featured on the home page, whole, in Mexico City time. Leave it empty for no end. The date is checked every time the store is published, so it may stay in sight until the next publication.",
+            "example": "01/15/2027"
+          },
           "brand": {
             "description": "The product’s brand. If it has none, leave “No brand”.",
             "example": "Cumbre"
@@ -1465,6 +1469,11 @@
         "chooseDiscipline": "Choose at least one discipline.",
         "mainDiscipline": "Main",
         "mainDisciplineOf": "Main: {name}",
+        "featureHere": "Feature here",
+        "featureHereOf": "Feature here: {name}",
+        "featuredUntil": "Feature until (optional)",
+        "featuredOthers": "Featured in {name}, it will not appear among the featured products of {others}, because the home page never repeats a product. If it is the only one of any of them, that discipline will have none.",
+        "featuredNoStock": "This product has no stock in the online store: it will not appear as featured until it does.",
         "chooseShippingClass": "Choose a shipping class",
         "disciplineNames": {
           "senderismo": "Hiking",

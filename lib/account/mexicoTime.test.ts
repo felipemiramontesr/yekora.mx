@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mexicoToUtc, utcToMexico } from './mexicoTime';
+import { mexicoDateOf, mexicoToUtc, utcToMexico } from './mexicoTime';
 
 describe('the time of Mexico City and UTC (FC 085 T2.11)', () => {
   it('sends noon in Mexico City as 18:00 UTC, never as noon UTC', () => {
@@ -33,6 +33,15 @@ describe('the time of Mexico City and UTC (FC 085 T2.11)', () => {
     expect(utcToMexico('2027-01-01T05:59:00.000Z')).toBe('2026-12-31T23:59');
     expect(utcToMexico(mexicoToUtc('2026-12-05T00:00') as string)).toBe(
       '2026-12-05T00:00'
+    );
+  });
+
+  it('tells the day it is there, which starts at 06:00 UTC (FC 144)', () => {
+    expect(mexicoDateOf(new Date('2027-01-01T05:59:59.999Z'))).toBe(
+      '2026-12-31'
+    );
+    expect(mexicoDateOf(new Date('2027-01-01T06:00:00.000Z'))).toBe(
+      '2027-01-01'
     );
   });
 });

@@ -2,11 +2,9 @@ import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
 import { getMessages, type Messages } from '@/app/i18n';
 import { disciplines, type Locale } from '@/lib/i18n/localeSet';
-import type { Product } from '@/lib/api/catalogClient';
-import {
-  disciplinePages,
-  isIndexableDiscipline,
-} from '@/lib/catalog/disciplinePages';
+import { mexicoDateOf } from '@/lib/account/mexicoTime';
+import { disciplinePages } from '@/lib/catalog/disciplinePages';
+import { allocateFeaturedProducts } from '@/lib/catalog/featuredAllocation';
 import { fill } from '@/lib/catalog/format';
 import { gridItem } from '@/lib/catalog/gridItem';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
@@ -16,9 +14,6 @@ import { ActivityCard } from '../ActivityCard';
 import { BrandBanner } from '../BrandBanner';
 import { ProductCards } from '../catalog/ProductCards';
 import { JsonLd } from '../seo/JsonLd';
-
-/** Products each featured section of the home page shows (FC 091 F2). */
-const FEATURED_PER_DISCIPLINE = 3;
 
 /**
  * Hero backdrop (FC 004): original thin-line drawing, three mountain ridges and a set of
@@ -71,22 +66,10 @@ function HeroBackdrop() {
 }
 
 /**
- * The products a featured section shows: the ones in stock first, in the order of the catalog,
- * up to {@link FEATURED_PER_DISCIPLINE}.
- *
- * @param products - The products of one discipline.
- */
-function featuredOf(products: readonly Product[]): Product[] {
-  return [
-    ...products.filter((product) => product.inStock),
-    ...products.filter((product) => !product.inStock),
-  ].slice(0, FEATURED_PER_DISCIPLINE);
-}
-
-/**
- * «Destacados por disciplina» (FC 091 F2, T2.5): for each discipline with products, a few of
- * them in the static HTML, with prices confirmed against the API once the page loads, and a
- * link to its page. A discipline with no products is left out; with none at all, the section is.
+ * «Destacados por disciplina» (FC 091 F2, FC 144): up to four products of each discipline, none
+ * twice in the whole section, in the static HTML, with prices confirmed against the API once the
+ * page loads, and a link to the discipline's page. One with no product of its own to show is left
+ * out; with none at all, the section is.
  */
 function FeaturedSections({
   locale,
@@ -97,8 +80,12 @@ function FeaturedSections({
   snapshot: CatalogSnapshot;
   messages: Messages;
 }>) {
-  const pages = disciplinePages(snapshot, locale).filter(isIndexableDiscipline);
-  if (pages.length === 0) return null;
+  const shown = allocateFeaturedProducts(
+    disciplinePages(snapshot, locale),
+    snapshot.products[locale],
+    mexicoDateOf(new Date())
+  );
+  if (shown.length === 0) return null;
   const { featured } = messages.home;
   return (
     <section
@@ -107,7 +94,7 @@ function FeaturedSections({
     >
       <h2 className="text-3xl font-semibold">{featured.title}</h2>
       <p className="mt-3 text-petroleo/80">{featured.lede}</p>
-      {pages.map((page) => (
+      {shown.map(({ page, products }) => (
         <section key={page.slug} data-featured={page.slug} className="mt-12">
           <div className="flex flex-wrap items-baseline justify-between gap-4">
             <h3 className="text-2xl font-semibold">{page.name}</h3>
@@ -121,11 +108,10 @@ function FeaturedSections({
           </div>
           <ProductCards
             locale={locale}
-            items={featuredOf(page.products).map((product) =>
-              gridItem(product, locale)
-            )}
+            items={products.map((product) => gridItem(product, locale))}
             messages={messages.catalog}
             heading="h3"
+            columns={4}
           />
         </section>
       ))}

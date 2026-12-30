@@ -1270,6 +1270,8 @@ describe('products (FC 029 F3c)', () => {
       stock: 10,
       discipline: 'trail-running',
       disciplines: ['trail-running'],
+      featuredDiscipline: null,
+      featuredUntil: null,
       brandId: 1,
       shippingClass: 'estandar',
       weightGrams: 800,
@@ -1412,6 +1414,84 @@ describe('products (FC 029 F3c)', () => {
     pick('Campismo');
     expect(save.disabled).toBe(false);
     expect(mainChoice('Campismo')?.checked).toBe(true);
+  });
+
+  describe('«Destacar aquí» (FC 144 T2.5)', () => {
+    const TWO = { ...TRAIL, disciplines: ['trail-running', 'montana'] };
+    const feature = (name: string) =>
+      screen.queryByRole('checkbox', {
+        name: fill(p.featureHereOf, { name }),
+      }) as HTMLInputElement | null;
+    const until = () =>
+      screen.queryByLabelText(p.featuredUntil) as HTMLInputElement | null;
+    const sent = async (form: HTMLElement) => {
+      fireEvent.submit(form);
+      await screen.findByText(said(p.saved));
+      const [[, body]] = api.updateProduct.mock.calls.slice(-1);
+      return [body.featuredDiscipline, body.featuredUntil];
+    };
+    const othersNote = (name: string, others: string) =>
+      screen.queryByText(fill(p.featuredOthers, { name, others }));
+
+    it('offers it only beside a chosen discipline, in one at a time, with a last day', async () => {
+      const form = await editProduct(TWO);
+      expect(feature('Escalada')).toBeNull();
+      expect(feature('Montaña')?.checked).toBe(false);
+      expect(until()).toBeNull();
+      fireEvent.click(feature('Montaña') as HTMLInputElement);
+      fireEvent.click(feature('Trail running') as HTMLInputElement);
+      expect(feature('Montaña')?.checked).toBe(false);
+      expect(feature('Trail running')?.checked).toBe(true);
+      expect(
+        screen.getByText(p.fields.featuredUntil.description, { exact: false })
+      ).toBeTruthy();
+      type(p.featuredUntil, '2027-01-31');
+      expect(await sent(form)).toEqual(['trail-running', '2027-01-31']);
+    });
+
+    it('starts from what the product has, and clears its day with it', async () => {
+      const form = await editProduct({
+        ...TWO,
+        featuredDiscipline: 'montana',
+        featuredUntil: '2027-01-31',
+      });
+      expect(feature('Montaña')?.checked).toBe(true);
+      expect(until()?.value).toBe('2027-01-31');
+      fireEvent.click(feature('Montaña') as HTMLInputElement);
+      expect(until()).toBeNull();
+      expect(await sent(form)).toEqual([null, null]);
+    });
+
+    it('stops featuring it when its discipline is unchecked, not when another is', async () => {
+      const form = await editProduct({ ...TWO, featuredDiscipline: 'montana' });
+      pick('Trail running');
+      expect(feature('Montaña')?.checked).toBe(true);
+      expect(othersNote('Montaña', 'Trail running')).toBeNull();
+      pick('Trail running');
+      pick('Montaña');
+      expect(until()).toBeNull();
+      expect(await sent(form)).toEqual([null, null]);
+    });
+
+    it('warns of the other disciplines and of a product without stock, and lets it be saved', async () => {
+      const form = await editProduct({ ...TWO, stock: 2, reservedStock: 2 });
+      expect(screen.queryByText(p.featuredNoStock)).toBeNull();
+      fireEvent.click(feature('Montaña') as HTMLInputElement);
+      expect(othersNote('Montaña', 'Trail running')).toBeTruthy();
+      expect(screen.getByText(p.featuredNoStock)).toBeTruthy();
+      expect(await sent(form)).toEqual(['montana', null]);
+    });
+
+    it('reads the stock of a new product as it is typed', async () => {
+      await openProducts();
+      fireEvent.click(screen.getByRole('button', { name: p.new }));
+      await screen.findByRole('form', { name: p.titleNew });
+      pick('Escalada');
+      fireEvent.click(feature('Escalada') as HTMLInputElement);
+      expect(screen.getByText(p.featuredNoStock)).toBeTruthy();
+      type(p.stockField, '3');
+      expect(screen.queryByText(p.featuredNoStock)).toBeNull();
+    });
   });
 
   it('keeps offering the reference a product already has when the store added it, so saving never changes it', async () => {

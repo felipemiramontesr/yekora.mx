@@ -201,6 +201,13 @@ const itemSchema = z.object({
   availability: availabilitySchema.optional(),
   /** Whether it may be returned after delivery (FC 071); a snapshot made before it existed allows it. */
   allowsReturn: z.boolean().default(true),
+  /**
+   * When it was added, and the discipline the home page features it in by hand until a day of
+   * Mexico City (FC 144); null without one. A snapshot made before they existed has none of them.
+   */
+  createdAt: z.iso.datetime().optional(),
+  featuredDiscipline: slug.nullable().optional(),
+  featuredUntil: z.iso.date().nullable().optional(),
 });
 
 /** The path of one image on the API: its digest (FC 029 F1). */

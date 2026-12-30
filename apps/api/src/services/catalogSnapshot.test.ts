@@ -15,6 +15,8 @@ import { createCatalogSync } from './catalogSnapshot';
 import type { Db, Transactional } from './db';
 
 const SHA = 'c'.repeat(40);
+/** 23:30 of 30 December in Mexico City, already the 31st in UTC. */
+const LATE = new Date('2026-12-31T05:30:00Z');
 const RATE = { series: 'SF43718', date: '2026-12-16', rate: '18.5000' };
 
 const row = (index: number): ProductRow => ({
@@ -29,6 +31,7 @@ const row = (index: number): ProductRow => ({
   promo_ends_at: null,
   stock: index % 3,
   allows_return: 1,
+  created_at: new Date('2026-12-01T15:30:00Z'),
   discipline: 'equitation',
   discipline_name_es: 'Equitación',
   discipline_name_en: 'Equitation',
@@ -82,10 +85,12 @@ function catalogDb(
 const deps = (
   rows: ProductRow[],
   retired: readonly string[] = [],
-  linked: readonly DisciplineRow[] = []
+  linked: readonly DisciplineRow[] = [],
+  at: Date = LATE
 ) => ({
   db: catalogDb(rows, retired, linked),
   rate: async () => RATE,
+  now: () => at,
 });
 
 describe('assembleCatalogSnapshot (FC 107 C1)', () => {
@@ -144,11 +149,13 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
   });
 
   it('carries every discipline of a product in each language, the main one first and once, even without its row (FC 114 T2.1)', async () => {
-    const surf = { slug: 'surf', name_es: 'Surf', name_en: 'Surfing' };
+    const none = { is_featured: 0, featured_until: null };
+    const surf = { slug: 'surf', name_es: 'Surf', name_en: 'Surfing', ...none };
     const main = {
       slug: 'equitation',
       name_es: 'Equitación',
       name_en: 'Equitation',
+      ...none,
     };
     for (const linked of [[surf], [surf, main], [main, surf]]) {
       const { products } = await assembleCatalogSnapshot(
@@ -161,6 +168,37 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
       });
       expect(products.en[0].disciplineNames).toEqual(['Equitation', 'Surfing']);
     }
+  });
+
+  it('says when a product was added and where it is featured, until its last day ends in Mexico City (FC 144 T2.3)', async () => {
+    const pinned = (until: string | null) => [
+      {
+        slug: 'surf',
+        name_es: 'Surf',
+        name_en: 'Surfing',
+        is_featured: 1,
+        featured_until: until,
+      },
+    ];
+    const read = async (until: string | null, at = LATE) => {
+      const snapshot = await assembleCatalogSnapshot(
+        deps([row(1)], [], pinned(until), at)
+      );
+      const [product] = snapshot.products.en;
+      expect(product.createdAt).toBe('2026-12-01T15:30:00.000Z');
+      expect(product).not.toHaveProperty('id');
+      return {
+        pin: [product.featuredDiscipline, product.featuredUntil],
+        hash: catalogSha256(snapshot),
+      };
+    };
+    expect((await read(null)).pin).toEqual(['surf', null]);
+    const lastDay = await read('2026-12-30');
+    expect(lastDay.pin).toEqual(['surf', '2026-12-30']);
+    // Half an hour later that day is over: the snapshot changes by itself, and gets published.
+    const nextDay = await read('2026-12-30', new Date('2026-12-31T06:00:00Z'));
+    expect(nextDay.pin).toEqual([null, null]);
+    expect(nextDay.hash).not.toBe(lastDay.hash);
   });
 
   it('is an empty catalog when there are no products', async () => {

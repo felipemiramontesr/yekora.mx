@@ -148,7 +148,12 @@ interface ProductCardsProps {
    * the largest paint of the page; a lazy one waits for layout and delays it.
    */
   leadPhoto?: boolean;
+  /** Cards in a row of a wide screen: 3 by default, 4 in the featured sections (FC 144). */
+  columns?: 3 | 4;
 }
+
+/** The whole class of each width: Tailwind only keeps the ones it can read in the source. */
+const COLUMNS = { 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' } as const;
 
 /**
  * A fixed list of product cards, without filters (FC 091 F2: a discipline page and the featured
@@ -161,10 +166,11 @@ export function ProductCards({
   messages,
   heading,
   leadPhoto = false,
+  columns = 3,
 }: Readonly<ProductCardsProps>) {
   const items = useLiveItems(built);
   return (
-    <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className={`mt-6 grid gap-6 sm:grid-cols-2 ${COLUMNS[columns]}`}>
       {items.map((item, index) => (
         <li key={item.slug}>
           <ProductCard

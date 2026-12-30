@@ -45,13 +45,14 @@ function catalogSyncOf(
 ): CatalogSync | null {
   const app = config.githubApp;
   if (app === null) return null;
+  const now = () => new Date();
   return createCatalogSync({
-    catalog: { db, rate },
+    catalog: { db, rate, now },
     token: installationToken(app, fetchImpl),
     repository: app.repository,
     sha: config.sha,
     version: config.version,
-    now: () => new Date(),
+    now,
     fetchImpl,
   });
 }

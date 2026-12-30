@@ -90,20 +90,28 @@ interface ChosenDisciplines {
   all: readonly string[];
   /** The main one; empty while none is chosen. */
   main: string;
+  /** The one the home page features it in by hand (FC 144), or null: never more than one. */
+  featured: string | null;
+  /** Its last day as the date field holds it; empty without an end. */
+  until: string;
 }
+
+/** Not featured by hand, so without a last day either. */
+const NOT_FEATURED = { featured: null, until: '' } as const;
 
 /**
  * The disciplines after a box is checked or unchecked (FC 114 T0.1). Checking one never moves the
- * main one; unchecking the main one passes it to the next chosen, as the API does.
+ * main one; unchecking the main one passes it to the next chosen, as the API does. Unchecking the
+ * one it is featured in stops featuring it (FC 144).
  */
-function toggled(
-  { all, main }: ChosenDisciplines,
-  slug: string
-): ChosenDisciplines {
+function toggled(chosen: ChosenDisciplines, slug: string): ChosenDisciplines {
+  const { all, main } = chosen;
   const next = all.includes(slug)
     ? all.filter((one) => one !== slug)
     : [...all, slug];
   return {
+    ...chosen,
+    ...(chosen.featured === slug ? NOT_FEATURED : {}),
     all: next,
     main:
       next.length === 0 ? '' : reconcilePrimaryDiscipline(next, [main, ...all]),
@@ -111,23 +119,79 @@ function toggled(
 }
 
 /**
+ * What featuring the product by hand takes besides the discipline (FC 144 T2.5): its last day, if
+ * it has one, and what the person should know. The notices only tell; none of them stops the save.
+ */
+function FeaturedDetails({
+  texts,
+  chosen,
+  featured,
+  available,
+  nameOf,
+  onChange,
+}: Readonly<{
+  texts: CatalogTexts;
+  chosen: ChosenDisciplines;
+  featured: string;
+  available: number;
+  nameOf: (slug: string) => string;
+  onChange: (next: ChosenDisciplines) => void;
+}>) {
+  const t = texts.products;
+  const others = chosen.all.filter((slug) => slug !== featured).map(nameOf);
+  return (
+    <div className="flex flex-col gap-2 border-l-4 border-ocre pl-4">
+      {guided(texts, 'featuredUntil', t.featuredUntil, (control) => (
+        <input
+          {...control}
+          name="featuredUntil"
+          type="date"
+          value={chosen.until}
+          onChange={(event) =>
+            onChange({ ...chosen, until: event.currentTarget.value })
+          }
+          className={FIELD}
+        />
+      ))}
+      {/* Read aloud as they appear, but no result of the form: that is the notice's (FC 100). */}
+      <div aria-live="polite" className="flex flex-col gap-2 text-sm">
+        {others.length > 0 && (
+          <p>
+            {fill(t.featuredOthers, {
+              name: nameOf(featured),
+              others: others.join(', '),
+            })}
+          </p>
+        )}
+        {available <= 0 && <p>{t.featuredNoStock}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The disciplines of a product (FC 114, K-117): one box per discipline and, next to each one
- * checked, a «Principal» choice: the main one, which names the address and the breadcrumbs. A
+ * checked, a «Principal» choice: the main one, which names the address and the breadcrumbs, and
+ * «Destacar aquí» (FC 144), which one of them at most may have. A
  * discipline the product has that is not among the seven (added in the database) is offered too,
  * so saving never drops it by surprise.
  */
 function DisciplineChoices({
   texts,
   chosen,
+  available,
   onChange,
 }: Readonly<{
   texts: CatalogTexts;
   chosen: ChosenDisciplines;
+  /** Units the online store can sell, for the notice of a featured product without any. */
+  available: number;
   onChange: (next: ChosenDisciplines) => void;
 }>) {
   const t = texts.products;
   const { description, example } = t.fields.discipline;
   const names: Readonly<Record<string, string>> = t.disciplineNames;
+  const nameOf = (slug: string) => names[slug] ?? slug;
   const extra = chosen.all.filter((slug) => !DISCIPLINES.has(slug));
   return (
     <fieldset
@@ -136,7 +200,7 @@ function DisciplineChoices({
     >
       <legend>{t.discipline}</legend>
       {[...DISCIPLINES, ...extra].map((slug) => {
-        const name = names[slug] ?? slug;
+        const name = nameOf(slug);
         const checked = chosen.all.includes(slug);
         return (
           <div
@@ -155,18 +219,39 @@ function DisciplineChoices({
               {name}
             </label>
             {checked && (
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="discipline"
-                  value={slug}
-                  checked={chosen.main === slug}
-                  onChange={() => onChange({ ...chosen, main: slug })}
-                  aria-label={fill(t.mainDisciplineOf, { name })}
-                  className="size-5"
-                />
-                {t.mainDiscipline}
-              </label>
+              <>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="discipline"
+                    value={slug}
+                    checked={chosen.main === slug}
+                    onChange={() => onChange({ ...chosen, main: slug })}
+                    aria-label={fill(t.mainDisciplineOf, { name })}
+                    className="size-5"
+                  />
+                  {t.mainDiscipline}
+                </label>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="featuredDiscipline"
+                    value={slug}
+                    checked={chosen.featured === slug}
+                    onChange={(event) =>
+                      onChange({
+                        ...chosen,
+                        ...(event.currentTarget.checked
+                          ? { featured: slug }
+                          : NOT_FEATURED),
+                      })
+                    }
+                    aria-label={fill(t.featureHereOf, { name })}
+                    className="size-5"
+                  />
+                  {t.featureHere}
+                </label>
+              </>
             )}
           </div>
         );
@@ -177,6 +262,16 @@ function DisciplineChoices({
       </p>
       {chosen.all.length === 0 && (
         <p className="text-sm font-medium">{t.chooseDiscipline}</p>
+      )}
+      {chosen.featured !== null && (
+        <FeaturedDetails
+          texts={texts}
+          chosen={chosen}
+          featured={chosen.featured}
+          available={available}
+          nameOf={nameOf}
+          onChange={onChange}
+        />
       )}
     </fieldset>
   );
@@ -275,7 +370,8 @@ function guided(
  * The price is typed in pesos and sent in cents; the properties are the values of the groups of
  * product properties. A new product is created with its photos (FC 049 T2.3): from 1 to 5,
  * cropped and uploaded here; an existing one keeps arranging them in its gallery editor.
- * It belongs to one or more disciplines, one of them the main one (FC 114).
+ * It belongs to one or more disciplines, one of them the main one (FC 114), and the home page may
+ * feature it by hand in one of them (FC 144).
  * A new product states its units; an existing one only shows them (FC 084).
  *
  * @param texts - `account.catalog` texts.
@@ -313,7 +409,12 @@ export function ProductForm({
     // An API from before FC 114 tells the main one alone.
     all: product === null ? [] : (product.disciplines ?? [product.discipline]),
     main: product?.discipline ?? '',
+    featured: product?.featuredDiscipline ?? null,
+    until: product?.featuredUntil ?? '',
   });
+  const [available, setAvailable] = useState(
+    product === null ? 0 : product.stock - product.reservedStock
+  );
 
   useEffect(() => {
     void Promise.all([listBrands(), listFacets()]).then(([brands, facets]) => {
@@ -332,6 +433,8 @@ export function ProductForm({
       ...fieldsOf(data),
       discipline: disciplines.main,
       disciplines: [...disciplines.all],
+      featuredDiscipline: disciplines.featured,
+      featuredUntil: disciplines.until === '' ? null : disciplines.until,
     };
     const step =
       product === null
@@ -495,6 +598,9 @@ export function ProductForm({
                 min={0}
                 step={1}
                 defaultValue={0}
+                onChange={(event) =>
+                  setAvailable(Number(event.currentTarget.value))
+                }
                 className={FIELD}
               />
             ))
@@ -508,6 +614,7 @@ export function ProductForm({
           <DisciplineChoices
             texts={texts}
             chosen={disciplines}
+            available={available}
             onChange={setDisciplines}
           />
           {guided(texts, 'brand', t.brand, (control) => (

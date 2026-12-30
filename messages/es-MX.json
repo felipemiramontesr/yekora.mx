@@ -1433,6 +1433,10 @@
             "description": "Las actividades para las que sirve el producto: marca una o varias. La principal es la que aparece en su página y en su tarjeta.",
             "example": "Escalada y Montaña, con Escalada como principal"
           },
+          "featuredUntil": {
+            "description": "El último día que aparece destacado en la portada, completo, en hora de la Ciudad de México. Déjalo vacío para que no tenga fin. La fecha se revisa cada vez que se publica la tienda, así que puede seguir a la vista hasta la siguiente publicación.",
+            "example": "15/01/2027"
+          },
           "brand": {
             "description": "La marca del producto. Si no tiene marca, deja «Sin marca».",
             "example": "Cumbre"
@@ -1465,6 +1469,11 @@
         "chooseDiscipline": "Elige al menos una disciplina.",
         "mainDiscipline": "Principal",
         "mainDisciplineOf": "Principal: {name}",
+        "featureHere": "Destacar aquí",
+        "featureHereOf": "Destacar aquí: {name}",
+        "featuredUntil": "Destacar hasta (opcional)",
+        "featuredOthers": "Al destacarlo en {name} no aparecerá en los destacados de {others}, porque ningún producto se repite en la portada. Si es el único de alguna de ellas, esa disciplina se quedará sin destacados.",
+        "featuredNoStock": "Este producto no tiene existencias en la tienda en línea: no aparecerá destacado hasta que las tenga.",
         "chooseShippingClass": "Elige una clase de envío",
         "disciplineNames": {
           "senderismo": "Senderismo",

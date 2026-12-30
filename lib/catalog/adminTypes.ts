@@ -250,6 +250,15 @@ const fields = {
   allowsReturn: z.boolean(),
 };
 
+/**
+ * Where the home page features a product by hand (FC 144): one discipline or none, and its last day
+ * in Mexico City. Absent, a product keeps what it has; which discipline is judged by the API.
+ */
+const featured = {
+  featuredDiscipline: disciplineSlug.nullable().optional(),
+  featuredUntil: z.iso.date().nullable().optional(),
+};
+
 const altText = z.string().trim().max(255).nullable().default(null);
 
 /** The digest of another version of a photo, or null when it has none (FC 117 B1). */
@@ -294,6 +303,7 @@ export const productCreate = z.strictObject({
   // FC 114: one of the two is needed; a body with neither is refused by T1.1 (N).
   discipline: fields.discipline.optional(),
   disciplines: disciplineList.optional(),
+  ...featured,
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
   facetValueIds: facetIds.default([]),
@@ -306,11 +316,14 @@ export const productPatch = z.strictObject({
     Object.entries(fields).map(([key, schema]) => [key, schema.optional()])
   ),
   disciplines: disciplineList.optional(),
+  ...featured,
   isActive: z.boolean().optional(),
   facetValueIds: facetIds.optional(),
 }) as z.ZodType<
   Partial<{ [K in keyof typeof fields]: z.infer<(typeof fields)[K]> }> & {
     disciplines?: string[];
+    featuredDiscipline?: string | null;
+    featuredUntil?: string | null;
     isActive?: boolean;
     facetValueIds?: number[];
   }
@@ -341,6 +354,9 @@ export const adminProductSchema = z.object({
   discipline: z.string(),
   /** Every one, the main first (FC 114); an API from before them sends none. */
   disciplines: z.array(z.string()).optional(),
+  /** Where it is featured by hand and until which day (FC 144); an API from before sends neither. */
+  featuredDiscipline: z.string().nullable().optional(),
+  featuredUntil: z.string().nullable().optional(),
   brandId: z.number().int().positive().nullable(),
   shippingClass: z.string(),
   weightGrams: z.number().int().positive(),

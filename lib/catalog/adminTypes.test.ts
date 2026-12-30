@@ -239,6 +239,10 @@ describe('the main discipline of a product (FC 114 T0.1)', () => {
 
   it('answers the list in the product, optional so an older answer still reads (Q03)', () => {
     expect(adminProductSchema.parse(PRODUCT)).not.toHaveProperty('disciplines');
+    // FC 144: nor does an API from before say where it is featured.
+    expect(adminProductSchema.parse(PRODUCT)).not.toHaveProperty(
+      'featuredDiscipline'
+    );
     expect(
       adminProductSchema.parse({ ...PRODUCT, disciplines: ['montana'] })
         .disciplines

@@ -24,6 +24,7 @@ const product = {
   promo_ends_at: null,
   stock: 3,
   discipline: 'senderismo',
+  created_at: new Date('2026-12-01T15:30:00Z'),
   discipline_name_es: 'Senderismo',
   discipline_name_en: 'Hiking',
   brand: null,
@@ -55,7 +56,13 @@ const db: Db & Transactional = {
     }
     if (sql.includes('FROM products p JOIN product_categories')) {
       return [
-        { slug: 'montana', name_es: 'Montaña', name_en: 'Mountaineering' },
+        {
+          slug: 'montana',
+          name_es: 'Montaña',
+          name_en: 'Mountaineering',
+          is_featured: 1,
+          featured_until: '2099-12-31',
+        },
       ] as Row[];
     }
     if (sql.includes('FROM products p JOIN product_facet_links')) {

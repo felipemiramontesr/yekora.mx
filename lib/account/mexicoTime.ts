@@ -39,3 +39,14 @@ export function utcToMexico(iso: string): string {
     .toISOString()
     .slice(0, 16);
 }
+
+/**
+ * The day it is in Mexico City at an instant, as a DATE writes it: until 06:00 UTC it is still the
+ * day before (FC 144: a product is featured until the end of its last day there).
+ *
+ * @param at - The instant.
+ * @returns The day, `YYYY-MM-DD`.
+ */
+export function mexicoDateOf(at: Date): string {
+  return utcToMexico(at.toISOString()).slice(0, 10);
+}

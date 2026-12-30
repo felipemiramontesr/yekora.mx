@@ -24,6 +24,7 @@ const tent: ProductRow = {
   promo_ends_at: null,
   stock: 3,
   allows_return: 1,
+  created_at: new Date('2026-12-01T15:30:00Z'),
   discipline: 'montana',
   discipline_name_es: 'Montaña',
   discipline_name_en: 'Mountaineering',

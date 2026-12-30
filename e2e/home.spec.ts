@@ -111,6 +111,60 @@ test('each discipline card leads to its page, and the featured products to their
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hiking');
 });
 
+test('the featured products go four to a row on a wide screen, none twice, each card readable (FC 144 T2.4)', async ({
+  page,
+}) => {
+  for (const [width, columns] of [
+    [360, 1],
+    [768, 2],
+    // The narrowest card there is: four to a row on the smallest wide screen.
+    [1024, 4],
+    [1280, 4],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const lists = page.locator('#destacados [data-featured] ul');
+    for (const list of await lists.all()) {
+      const tracks = await list.evaluate(
+        (one) => getComputedStyle(one).gridTemplateColumns.split(' ').length
+      );
+      expect(tracks, `${width} px`).toBe(columns);
+    }
+    const cards = page.locator('#destacados li');
+    const links = await cards
+      .locator('a')
+      .evaluateAll((all) => all.map((one) => one.getAttribute('href')));
+    expect(links.length).toBeGreaterThan(1);
+    expect(new Set(links).size).toBe(links.length);
+    for (const card of await cards.all()) {
+      await expect(card.getByRole('heading')).toBeVisible();
+      await expect(card.getByText(/\$[\d,]+\.\d{2} MXN/).first()).toBeVisible();
+      // Nothing of the card is cut or leaves it.
+      expect(
+        await card.evaluate((one) =>
+          [one, ...one.querySelectorAll('*')]
+            .filter((part) => part instanceof HTMLElement)
+            .every((part) => {
+              const inner = part.getBoundingClientRect();
+              const outer = one.getBoundingClientRect();
+              return (
+                inner.left >= outer.left - 1 && inner.right <= outer.right + 1
+              );
+            })
+        ),
+        `${width} px`
+      ).toBe(true);
+      const heart = await card.getByRole('button').boundingBox();
+      expect(heart?.width).toBeGreaterThanOrEqual(44);
+      expect(heart?.height).toBeGreaterThanOrEqual(44);
+    }
+    const { violations } = await new AxeBuilder({ page })
+      .include('#destacados')
+      .analyze();
+    expect(violations).toEqual([]);
+  }
+});
+
 test('switching language opens the same page in the other language and remembers the choice in one cookie (FC 092)', async ({
   page,
   context,

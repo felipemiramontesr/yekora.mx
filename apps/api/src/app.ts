@@ -270,7 +270,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerRobotsRoute(app);
   // FC 128: what the site asks on every load, kept 15 s at most. A saved change to products,
   // offers, reviews or stock forgets it once the write is committed and before it is answered.
-  const catalog = { db: deps.db, rate: deps.rate };
+  const catalog = { db: deps.db, rate: deps.rate, now };
   const live = createLiveCatalogCache(
     (asOf) => loadLiveCatalog(catalog, asOf),
     now
@@ -286,7 +286,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (isEditorialWrite(request.method, request.url, reply.statusCode))
       void deps.autoPublish?.markEditorialPending();
   });
-  registerCatalogRoutes(app, { ...catalog, live, now });
+  registerCatalogRoutes(app, { ...catalog, live });
   // FC 029 F1 (ADR 0012): product images from MariaDB, by digest.
   registerMediaRoutes(app, { db: deps.db });
   // FC 011: shipping is priced from the rate tables of the same database (no network in v1).

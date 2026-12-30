@@ -72,7 +72,9 @@ test('a product is put in a second discipline, which becomes its main one, and i
     disciplines.getByRole('radio', { name: `Principal: ${name}` });
   await expect(main('Trail running')).toBeChecked();
   await expect(main('Montaña')).toHaveCount(0);
-  await disciplines.getByRole('checkbox', { name: 'Montaña' }).check();
+  await disciplines
+    .getByRole('checkbox', { name: 'Montaña', exact: true })
+    .check();
   await expect(main('Trail running')).toBeChecked();
   await main('Montaña').check();
   const sent = page.waitForRequest(
@@ -90,8 +92,62 @@ test('a product is put in a second discipline, which becomes its main one, and i
     .first()
     .click();
   await expect(main('Montaña')).toBeChecked();
-  await disciplines.getByRole('checkbox', { name: 'Montaña' }).uncheck();
+  await disciplines
+    .getByRole('checkbox', { name: 'Montaña', exact: true })
+    .uncheck();
   await expect(main('Trail running')).toBeChecked();
+});
+
+/**
+ * FC 144 · «Destacar aquí»: one discipline at most, with an optional last day, and what the person
+ * should know before saving.
+ */
+test('a product is featured in one of its disciplines until a day, and stops being so (FC 144 T2.5)', async ({
+  page,
+}) => {
+  const form = await openProductForm(page);
+  const disciplines = form.getByRole('group', { name: 'Disciplinas' });
+  const here = (name: string) =>
+    disciplines.getByRole('checkbox', { name: `Destacar aquí: ${name}` });
+  const until = form.getByLabel('Destacar hasta (opcional)');
+  const saved = async () => {
+    const sent = page.waitForRequest(
+      (request) =>
+        request.method() === 'PATCH' && /\/products\/7$/.test(request.url())
+    );
+    await form.getByRole('button', { name: 'Guardar' }).click();
+    return (await sent).postDataJSON();
+  };
+  const reopen = () =>
+    page
+      .getByRole('main')
+      .getByRole('button', { name: /^Editar/ })
+      .first()
+      .click();
+  await disciplines
+    .getByRole('checkbox', { name: 'Montaña', exact: true })
+    .check();
+  await expect(until).toBeHidden();
+  await here('Trail running').check();
+  await here('Montaña').check();
+  await expect(here('Trail running')).not.toBeChecked();
+  await expect(
+    form.getByText(/no aparecerá en los destacados de Trail running/)
+  ).toBeVisible();
+  await until.fill('2027-01-31');
+  expect(await saved()).toMatchObject({
+    featuredDiscipline: 'montana',
+    featuredUntil: '2027-01-31',
+  });
+  await reopen();
+  await expect(here('Montaña')).toBeChecked();
+  await expect(until).toHaveValue('2027-01-31');
+  await here('Montaña').uncheck();
+  await expect(until).toBeHidden();
+  expect(await saved()).toMatchObject({
+    featuredDiscipline: null,
+    featuredUntil: null,
+  });
 });
 
 /**

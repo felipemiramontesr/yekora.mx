@@ -38,6 +38,9 @@ describe('DisciplineView (FC 091 T2.5)', () => {
       'La escalada exige confianza absoluta en cada pieza de protección.'
     );
     expect(html).toContain('href="/catalogo/e2e-arnes-alpino/"');
+    // Only the featured sections of the home page go four to a row (FC 144 T2.4).
+    expect(html).toContain('lg:grid-cols-3');
+    expect(html).not.toContain('lg:grid-cols-4');
     expect(html).toContain('$4,850.00 MXN');
     expect(html).not.toContain('data-discipline-empty');
     expect(jsonLdTypes(html)).toEqual(['CollectionPage', 'BreadcrumbList']);

@@ -82,7 +82,7 @@ describe('HomeView', () => {
     expect(html).not.toContain('id="destacados"');
   });
 
-  it('features the disciplines with products in the static HTML, without the empty ones', () => {
+  it('features the disciplines with products in stock in the static HTML, without the others', () => {
     const html = renderToStaticMarkup(
       <HomeView locale="en" snapshot={snapshot} />
     );
@@ -90,7 +90,8 @@ describe('HomeView', () => {
     expect(html).toContain('Featured by discipline');
     expect(
       [...html.matchAll(/data-featured="([\w-]+)"/gu)].map(([, slug]) => slug)
-    ).toEqual(['senderismo', 'escalada', 'trail-running']);
+      // The only product of trail running is sold out in the fixture (FC 144 T1.2).
+    ).toEqual(['senderismo', 'escalada']);
     const climbing = featured(html, 'escalada');
     expect(climbing).toMatch(/<h3[^>]*>Climbing<\/h3>/u);
     expect(climbing).toContain('href="/en/discipline/escalada/"');
@@ -161,25 +162,55 @@ describe('HomeView', () => {
     }
   );
 
-  it('shows at most three products of a discipline, the ones in stock first', () => {
+  it('shows at most four products of a discipline, four to a row, none sold out nor repeated (FC 144)', () => {
     const [harness] = snapshot.products['es-MX'];
-    const many = (['agotado', 'uno', 'dos', 'tres'] as const).map((slug) => ({
-      ...harness,
-      slug,
-      name: `Producto ${slug}`,
-      inStock: slug !== 'agotado',
-    }));
+    const many = ['agotado', 'uno', 'dos', 'tres', 'cuatro', 'cinco'].map(
+      (slug, index) => ({
+        ...harness,
+        slug,
+        name: `Producto ${slug}`,
+        discipline: 'escalada',
+        disciplines: ['escalada', 'canonismo'],
+        disciplineNames: ['Escalada', 'Cañonismo'],
+        inStock: slug !== 'agotado',
+        // The older ones last: the order the section keeps.
+        createdAt: `2026-12-0${9 - index}T00:00:00.000Z`,
+        featuredDiscipline: index < 5 ? 'escalada' : null,
+        reviewSummary: undefined,
+      })
+    );
     const crowded: CatalogSnapshot = {
       ...EMPTY_SNAPSHOT,
       products: { 'es-MX': many, en: many },
     };
-    const section = featured(
-      renderToStaticMarkup(<HomeView locale="es-MX" snapshot={crowded} />),
-      'escalada'
+    const html = renderToStaticMarkup(
+      <HomeView locale="es-MX" snapshot={crowded} />
     );
-    const shown = [...section.matchAll(/href="\/catalogo\/([\w-]+)\/"/gu)].map(
-      ([, slug]) => slug
+    const shownIn = (discipline: string) =>
+      [
+        ...featured(html, discipline).matchAll(
+          /href="\/catalogo\/([\w-]+)\/"/gu
+        ),
+      ].map(([, slug]) => slug);
+    expect(shownIn('escalada')).toEqual(['uno', 'dos', 'tres', 'cuatro']);
+    expect(shownIn('canonismo')).toEqual(['cinco']);
+    expect(featured(html, 'escalada')).toContain('lg:grid-cols-4');
+  });
+
+  it('keeps the card of a discipline that has no product of its own to feature (FC 144)', () => {
+    const [harness] = snapshot.products['es-MX'];
+    const only = [
+      { ...harness, disciplines: ['escalada', 'montana'], inStock: true },
+    ];
+    const html = renderToStaticMarkup(
+      <HomeView
+        locale="es-MX"
+        snapshot={{ ...EMPTY_SNAPSHOT, products: { 'es-MX': only, en: only } }}
+      />
     );
-    expect(shown).toEqual(['uno', 'dos', 'tres']);
+    expect(
+      [...html.matchAll(/data-featured="([\w-]+)"/gu)].map(([, slug]) => slug)
+    ).toEqual(['montana']);
+    expect(html).toContain('href="/disciplina/escalada/"');
   });
 });

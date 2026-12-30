@@ -11,6 +11,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { mexicoDateOf } from '../../../../lib/account/mexicoTime';
 import type { LiveCatalog } from '../../../../lib/catalog/liveCatalog';
 import { languageSchema } from '../lib/language';
 import { usdCents } from '../lib/money';
@@ -64,6 +65,8 @@ export interface CatalogDeps {
   db: Db;
   /** Current FIX (cached), or null when none is stored. */
   rate: () => Promise<CurrentRate | null>;
+  /** Clock: a product stops being featured when its last day ends in Mexico City (FC 144). */
+  now: () => Date;
 }
 
 /** The properties of a product as the API returns them, in one language (FC 048 T0.2). */
@@ -128,13 +131,31 @@ function disciplinesOf(
   };
 }
 
+/**
+ * Where the home page features a product by hand (FC 144): the discipline, while its last day has
+ * not ended in Mexico City, or neither. The day after, the answer changes by itself, and with it
+ * the hash of the snapshot the automatic publication watches (FC 130).
+ */
+function pinOf(linked: readonly DisciplineRow[], today: string) {
+  const pin = linked.find(
+    (one) =>
+      Number(one.is_featured) === 1 &&
+      (one.featured_until === null || one.featured_until >= today)
+  );
+  return {
+    featuredDiscipline: pin?.slug ?? null,
+    featuredUntil: pin?.featured_until ?? null,
+  };
+}
+
 /** Product as the API returns it, in one language. */
 function present(
   row: ProductRow,
   language: 'es-MX' | 'en',
   fix: number | null,
   properties: readonly PropertyRow[],
-  linked: readonly DisciplineRow[]
+  linked: readonly DisciplineRow[],
+  today: string
 ) {
   const english = language === 'en';
   const availability = availabilityOf(Number(row.stock));
@@ -153,6 +174,8 @@ function present(
     inStock: availability !== 'none',
     availability,
     allowsReturn: Number(row.allows_return) === 1,
+    createdAt: new Date(row.created_at).toISOString(),
+    ...pinOf(linked, today),
   };
 }
 
@@ -176,6 +199,7 @@ export async function catalogPage(
     deps.rate(),
   ]);
   const fix = rate ? Number(rate.rate) : null;
+  const today = mexicoDateOf(deps.now());
   // Two short statements per product of the page (at most 48): no `IN (…)` is ever built (A03).
   const [properties, linked] = await Promise.all([
     Promise.all(items.map((row) => findProductProperties(deps.db, row.slug))),
@@ -183,7 +207,7 @@ export async function catalogPage(
   ]);
   return {
     items: items.map((row, index) =>
-      present(row, query.lang, fix, properties[index], linked[index])
+      present(row, query.lang, fix, properties[index], linked[index], today)
     ),
     page: query.page,
     pageSize: query.pageSize,
@@ -220,7 +244,8 @@ export async function catalogProduct(
     language,
     rate ? Number(rate.rate) : null,
     properties,
-    linked
+    linked,
+    mexicoDateOf(deps.now())
   );
   const english = language === 'en';
   return {
@@ -301,10 +326,7 @@ export async function loadLiveCatalog(
  */
 export function registerCatalogRoutes(
   app: FastifyInstance,
-  deps: CatalogDeps & {
-    live: LiveCatalogCache<LiveCatalog>;
-    now: () => Date;
-  }
+  deps: CatalogDeps & { live: LiveCatalogCache<LiveCatalog> }
 ): void {
   // Before `:slug`; no product can take this name (productCreate refuses it).
   app.get(

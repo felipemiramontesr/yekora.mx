@@ -2046,6 +2046,104 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     expect(found.items.filter((item) => item.id === id)).toHaveLength(1);
   });
 
+  it('is featured by hand in one of its disciplines: kept, cleared, removed or refused (FC 144 T2.3)', async () => {
+    const actor = await anyUserId();
+    const created = await db.transaction((tx) =>
+      createProduct(
+        tx,
+        {
+          ...fields,
+          disciplines: ['escalada', 'montana', 'campismo'],
+          featuredDiscipline: 'montana',
+          featuredUntil: '2027-01-31',
+          sku: 'ITEST-DESTACADO',
+          slug: 'itest-destacado',
+          facetValueIds: [],
+          images: [
+            {
+              thumbSha256: null,
+              zoomSha256: null,
+              sha256: sha('a'),
+              altEs: null,
+              altEn: null,
+            },
+          ],
+        },
+        actor
+      )
+    );
+    if (typeof created === 'string') throw new Error(created);
+    const { id } = created.after;
+    const pin = (discipline: string | null, until: string | null = null) => ({
+      featuredDiscipline: discipline,
+      featuredUntil: until,
+    });
+    const january = pin('montana', '2027-01-31');
+    expect(created.after).toMatchObject(january);
+    const save = async (patch: Parameters<typeof updateProduct>[2]) => {
+      const change = await db.transaction((tx) => updateProduct(tx, id, patch));
+      return typeof change === 'string' ? change : change.after;
+    };
+
+    // Absent: kept with its day, by an edit of other fields and by one that moves the disciplines.
+    expect(await save({ nameEs: 'Arnés 3' })).toMatchObject(january);
+    expect(
+      await save({
+        discipline: 'montana',
+        disciplines: ['campismo', 'montana'],
+      })
+    ).toMatchObject({ disciplines: ['montana', 'campismo'], ...january });
+
+    // Out of the product's disciplines, or a day without one: refused, and nothing changes.
+    const refused = [
+      { featuredDiscipline: 'escalada' },
+      { disciplines: ['campismo'], featuredDiscipline: 'montana' },
+      { featuredUntil: '2027-02-28' },
+      { featuredDiscipline: null, featuredUntil: '2027-02-28' },
+    ];
+    expect(await Promise.all(refused.map(save))).toEqual(
+      refused.map(() => 'CAT_VALIDATION_ERROR')
+    );
+    const kept = await readAdminProduct(db, id);
+    expect(kept).toMatchObject({ disciplines: ['montana', 'campismo'] });
+    expect(kept).toMatchObject(january);
+
+    // The store reads the day as the calendar has it, whatever the clock of the connection.
+    const [read] = await findProductDisciplines(db, 'itest-destacado');
+    expect(read).toMatchObject({
+      slug: 'montana',
+      is_featured: 1,
+      featured_until: '2027-01-31',
+    });
+
+    // Another discipline takes the place of the first: the unique key never sees two.
+    expect(await save({ featuredDiscipline: 'campismo' })).toMatchObject(
+      pin('campismo')
+    );
+    const { items } = await listAdminProducts(
+      db,
+      { limit: 100, cursor: null },
+      { q: 'ITEST-DESTACADO', lang: 'es-MX' }
+    );
+    expect(items).toMatchObject([pin('campismo')]);
+
+    // The edit that takes the discipline away stops featuring it.
+    expect(await save({ disciplines: ['montana'] })).toMatchObject(pin(null));
+
+    // Null stops featuring it, and saving that moves the date of the product by itself.
+    await save(january);
+    await db.query(
+      "UPDATE products SET updated_at = '2026-01-01 00:00:00' WHERE id = ?",
+      [id]
+    );
+    expect(await save({ featuredDiscipline: null })).toMatchObject(pin(null));
+    const [{ moved }] = await db.query<{ moved: number }>(
+      "SELECT updated_at > '2026-01-01 00:00:00' AS moved FROM products WHERE id = ?",
+      [id]
+    );
+    expect(Number(moved)).toBe(1);
+  });
+
   it('replaces a gallery in order, retiring what leaves and reviving what returns', async () => {
     const [{ id }] = await db.query<{ id: number }>(
       "SELECT id FROM products WHERE sku = 'ITEST-LAST'"

@@ -470,6 +470,34 @@
                             "default": true,
                             "type": "boolean"
                           },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "featuredDiscipline": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "featuredUntil": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "reviewSummary": {
                             "type": "object",
                             "properties": {
@@ -948,6 +976,34 @@
                     "allowsReturn": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "featuredDiscipline": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "featuredUntil": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "images": {
                       "type": "array",
@@ -41711,6 +41767,12 @@
                               "type": "string"
                             }
                           },
+                          "featuredDiscipline": {
+                            "type": ["string", "null"]
+                          },
+                          "featuredUntil": {
+                            "type": ["string", "null"]
+                          },
                           "brandId": {
                             "anyOf": [
                               {
@@ -42108,6 +42170,30 @@
                       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                     }
                   },
+                  "featuredDiscipline": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "featuredUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "facetValueIds": {
                     "default": [],
                     "maxItems": 50,
@@ -42258,6 +42344,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "featuredDiscipline": {
+                      "type": ["string", "null"]
+                    },
+                    "featuredUntil": {
+                      "type": ["string", "null"]
                     },
                     "brandId": {
                       "anyOf": [
@@ -42677,6 +42769,12 @@
                         "type": "string"
                       }
                     },
+                    "featuredDiscipline": {
+                      "type": ["string", "null"]
+                    },
+                    "featuredUntil": {
+                      "type": ["string", "null"]
+                    },
                     "brandId": {
                       "anyOf": [
                         {
@@ -43081,6 +43179,30 @@
                       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                     }
                   },
+                  "featuredDiscipline": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "featuredUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "isActive": {
                     "type": "boolean"
                   },
@@ -43153,6 +43275,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "featuredDiscipline": {
+                      "type": ["string", "null"]
+                    },
+                    "featuredUntil": {
+                      "type": ["string", "null"]
                     },
                     "brandId": {
                       "anyOf": [
@@ -43658,6 +43786,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "featuredDiscipline": {
+                      "type": ["string", "null"]
+                    },
+                    "featuredUntil": {
+                      "type": ["string", "null"]
                     },
                     "brandId": {
                       "anyOf": [
