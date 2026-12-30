@@ -48,11 +48,9 @@ const BUYER = {
 const renderMenu = () =>
   render(
     <AccountMenu
-      locale="es-MX"
       area="/cuenta/"
       messages={messages.header}
       dashboard={messages.account.dashboard}
-      languageMessages={messages.languageSwitcher}
     />
   );
 
@@ -68,7 +66,7 @@ afterEach(() => {
 });
 
 describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
-  it('offers a visitor «Entrar», «Crear cuenta» and the language, and no session actions', () => {
+  it('offers a visitor «Entrar», «Crear cuenta», and neither the language nor session actions', () => {
     account.mockReturnValue({ firstName: null, user: null });
     renderMenu();
     // The name of the trigger is its own text: «Entrar» and «Mi cuenta».
@@ -85,7 +83,8 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(
       screen.getByRole('link', { name: 'Crear cuenta' }).getAttribute('href')
     ).toBe('/cuenta/?action=register');
-    expect(screen.getByRole('link', { name: 'ES, Español' })).toBeTruthy();
+    // FC 143: the language is in the footer.
+    expect(document.querySelector('[hreflang]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Salir' })).toBeNull();
     // FC 134 T1.3: the orders and returns come first, only while the bar does not show them.
     const [first] = screen.getAllByRole('link');
@@ -199,7 +198,7 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
     expect(screen.getByRole('button', { name: 'Salir' })).toBeTruthy();
   });
 
-  it('draws both actions like the other rows, readable on petroleo, and leaves the language to the strip from xl up (FC 133, FC 134 T1.5)', () => {
+  it('draws both actions like the other rows, readable on petroleo (FC 133)', () => {
     account.mockReturnValue({ firstName: 'Ana', user: BUYER });
     renderMenu();
     for (const name of [messages.account.dashboard.forgetDevice, 'Salir']) {
@@ -210,10 +209,6 @@ describe('account menu of the header (FC 047 T1.1, T2.4)', () => {
       expect(button.className).not.toContain('truncate');
       expect(button.querySelector('svg.shrink-0')).toBeTruthy();
     }
-    expect(
-      screen.getByRole('navigation', { name: 'Idioma' }).parentElement
-        ?.className
-    ).toContain('xl:hidden');
     expect(screen.getByText('Hola, Ana').className).toContain(
       'xl:max-w-[8rem]'
     );

@@ -1,22 +1,11 @@
-import { expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Browser } from '@playwright/test';
+import { footerLanguage } from './support/accountApi';
 import { isolatedContext, test } from './support/test';
 
 // The static export as Hostinger serves it (FC 003): Spanish at the root, English under /en/
 // with translated slugs and no locale redirect; the only language cookie is the one set by choosing
-// a language (FC 092), never by the language of the browser.
-
-/**
- * FC 133, FC 134: the language of the header. From `xl` up it closes the strip of disciplines, always in
- * view; below, it is a row of the account menu, a <details> that is opened first.
- */
-async function headerNav(page: Page, name: string | RegExp) {
-  const nav = page.getByRole('navigation', { name }).filter({ visible: true });
-  // Out of sight means folded in the menu: opened once, since a second click would fold it again.
-  if ((await nav.count()) === 0) {
-    await page.getByRole('banner').locator('details > summary').click();
-  }
-  return nav.first();
-}
+// a language or by closing the offer of one (FC 092, FC 143), never by the language of the browser.
 
 test('the root is the Spanish home page, whatever the browser language', async ({
   page,
@@ -126,85 +115,117 @@ test('switching language opens the same page in the other language and remembers
   page,
   context,
 }) => {
-  // FC 099 F2: each page reads the store's status once React owns it; until then a click on the
-  // switcher is a plain link that remembers nothing, so every click waits for that read.
-  const hydrated = (path: string) =>
-    page.waitForRequest(
-      (request) =>
-        request.url().endsWith('/v1/status') && page.url().endsWith(path)
-    );
-  const spanishReady = hydrated('/nosotros/');
+  const language = async () =>
+    (await context.cookies())
+      .filter((c) => c.name === 'yekora_locale')
+      .map((c) => c.value);
   await page.goto('/nosotros/');
-  await spanishReady;
   expect(await context.cookies()).toEqual([]);
-  const englishReady = hydrated('/en/about/');
-  const switcher = await headerNav(page, 'Idioma');
-  await switcher.getByRole('link', { name: 'EN, English' }).click();
+  await (await footerLanguage(page)).click();
   await expect(page).toHaveURL(/\/en\/about\/$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('About us');
-  const remembered = await context.cookies();
-  expect(remembered.map((c) => [c.name, c.value])).toEqual([
-    ['yekora_locale', 'en'],
-  ]);
+  expect(await language()).toEqual(['en']);
+  // A browser in Spanish that chose English is not asked again: the cookie wins.
+  await expect(page.getByRole('complementary')).toHaveCount(0);
 
-  await englishReady;
-  await (
-    await headerNav(page, 'Language')
-  )
-    .getByRole('link', { name: 'ES, Español' })
-    .click();
+  await (await footerLanguage(page)).click();
   await expect(page).toHaveURL(/\/nosotros\/$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
-  expect((await context.cookies()).map((c) => c.value)).toEqual(['es-MX']);
+  expect(await language()).toEqual(['es-MX']);
 });
 
-test('the home page offers the remembered language as a link and never redirects (FC 092)', async ({
-  page,
-  context,
-  baseURL,
-}) => {
+/** A visitor whose browser is in another language, with the cookie notice already read. */
+async function visitorIn(
+  browser: Browser,
+  baseURL: string | undefined,
+  locale: string
+) {
+  const context = await isolatedContext(browser, { baseURL, locale });
   await context.addCookies([
     { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
-    { name: 'yekora_locale', value: 'en', url: baseURL ?? '' },
   ]);
-  const response = await page.goto('/');
-  expect(response?.status()).toBe(200);
-  const offer = page.getByRole('complementary', { name: 'Idioma recordado' });
-  await expect(offer).toBeVisible();
-  // The URL and the language of the page stay as they are: the cookie only offers.
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
-  await offer.getByRole('button', { name: 'Seguir en español' }).click();
-  await expect(offer).toBeHidden();
-  await page.goto('/');
-  await offer.getByRole('link', { name: 'Ver en English' }).click();
-  await expect(page).toHaveURL(/\/en\/$/);
-});
+  return { context, page: await context.newPage() };
+}
+const PRODUCT = 'e2e-arnes-alpino';
 
-test('a browser that asks for English still gets no cookie and no offer until the person chooses (FC 092)', async ({
+for (const locale of ['en-US', 'fr-FR']) {
+  test(`a browser in ${locale} is offered English on every public page, and never redirected (FC 143 T2.3)`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const { context, page } = await visitorIn(browser, baseURL, locale);
+    const offer = page.getByRole('complementary', { name: 'Store language' });
+    for (const path of ['/', `/catalogo/${PRODUCT}/`]) {
+      expect((await page.goto(path))?.status()).toBe(200);
+      await expect(offer).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
+    }
+    // Every control of the offer can be pressed: nothing covers it, and it is large enough.
+    for (const control of await offer.locator('a, button').all()) {
+      await control.click({ trial: true });
+      expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    // Having been offered is not a choice.
+    expect((await context.cookies()).map((c) => c.name)).toEqual([
+      'yekora_cookie_consent',
+    ]);
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(violations.map((violation) => violation.id)).toEqual([]);
+    // Neither paying nor the account is interrupted, and an English page has nothing to offer.
+    for (const path of ['/checkout/', '/cuenta/', '/en/']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await footerLanguage(page);
+      await expect(page.getByRole('complementary')).toHaveCount(0);
+    }
+    await page.goto(`/catalogo/${PRODUCT}/`);
+    await offer.getByRole('link', { name: 'View in English' }).click();
+    await expect(page).toHaveURL(new RegExp(`/en/catalog/${PRODUCT}/$`));
+    await footerLanguage(page);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await context.close();
+  });
+}
+
+test('closing the offer is remembered: no other page repeats it (FC 143 T2.3)', async ({
   browser,
   baseURL,
 }) => {
-  const context = await isolatedContext(browser, {
-    baseURL,
-    locale: 'en-US',
-    extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
-  });
-  await context.addCookies([
-    { name: 'yekora_cookie_consent', value: '1', url: baseURL ?? '' },
-  ]);
-  const page = await context.newPage();
+  const { context, page } = await visitorIn(browser, baseURL, 'en-US');
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.getByRole('complementary', { name: 'Idioma recordado' })
-  ).toBeHidden();
-  expect((await context.cookies()).map((c) => c.name)).toEqual([
-    'yekora_cookie_consent',
-  ]);
+  await page.getByRole('button', { name: 'Stay in Spanish' }).click();
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  const kept = (await context.cookies()).find(
+    (c) => c.name === 'yekora_locale'
+  );
+  expect(kept?.value).toBe('es-MX');
+  for (const path of ['/nosotros/', '/']) {
+    await page.goto(path);
+    await footerLanguage(page);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  }
   await context.close();
+});
+
+test('a browser in Spanish is offered nothing in Spanish, and Spanish on an English page (FC 143 T2.1)', async ({
+  page,
+}) => {
+  for (const path of ['/', `/catalogo/${PRODUCT}/`]) {
+    await page.goto(path);
+    await footerLanguage(page);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  }
+  await page.goto('/en/');
+  await page
+    .getByRole('complementary', { name: 'Idioma de la tienda' })
+    .getByRole('link', { name: 'Ver en español' })
+    .click();
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX');
 });
 
 test('the cookie policy lists the four technical cookies in both languages (FC 092, FC 122 T2.6)', async ({
@@ -316,7 +337,7 @@ test('internal links change page without reloading the document (FC 043 T2.3)', 
   );
 });
 
-test('the account menu opens without client JavaScript and holds the language (FC 047 T2.4)', async ({
+test('the account menu opens without client JavaScript (FC 047 T2.4)', async ({
   browser,
   baseURL,
 }) => {
@@ -332,7 +353,6 @@ test('the account menu opens without client JavaScript and holds the language (F
   const menu = page.getByRole('banner').locator('details');
   await expect(menu.getByRole('link', { name: 'Entrar' })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Crear cuenta' })).toBeVisible();
-  await expect(menu.getByRole('link', { name: 'EN, English' })).toBeVisible();
   // The strip of disciplines needs no menu at all.
   await expect(
     page.getByRole('link', { name: 'Cañonismo' }).first()
@@ -340,7 +360,7 @@ test('the account menu opens without client JavaScript and holds the language (F
   await context.close();
 });
 
-test('on a desktop the language is in the strip and works without client JavaScript (FC 133 T2.5)', async ({
+test('the language works without client JavaScript, from the footer (FC 143 T2.2)', async ({
   browser,
   baseURL,
 }) => {
@@ -351,7 +371,10 @@ test('on a desktop the language is in the strip and works without client JavaScr
   });
   const page = await context.newPage();
   await page.goto('/nosotros/');
-  await page.getByRole('link', { name: 'EN, English' }).click();
+  await page
+    .getByRole('contentinfo')
+    .getByRole('link', { name: 'English' })
+    .click();
   await expect(page).toHaveURL(/\/en\/about\/$/);
   await context.close();
 });

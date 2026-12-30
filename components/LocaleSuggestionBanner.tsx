@@ -1,85 +1,110 @@
 'use client';
 
 import { X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import type { Locale, Messages } from '@/app/i18n';
+import type { Messages } from '@/app/i18n';
+import type { MeResponse } from '@/lib/account/authTypes';
+import { readSessionFirstName } from '@/lib/account/sessionHint';
 import {
+  consultsBrowserLocale,
+  detectBrowserLocale,
+  isPublicBannerRoute,
   readLocaleCookie,
   resolveLocaleSuggestion,
+  writeLocaleCookie,
 } from '@/lib/i18n/localePreference';
-import { routeFor } from '@/lib/routes';
+import type { Locale } from '@/lib/i18n/localeSet';
 import { useHeaderAccount } from './useHeaderAccount';
+import { useLocaleLink } from './useLocaleLink';
 import { Button } from './ui/Button';
 
 /** Props of {@link LocaleSuggestionBanner}. */
 interface LocaleSuggestionBannerProps {
   /** Language of the page the notice sits on. */
   locale: Locale;
-  /** Localized texts of the notice. */
+  /** The other language, the one it offers. */
+  target: Locale;
+  /** Texts of the notice in the language it offers: whoever needs it may not read the page. */
   messages: Messages['localeSuggestion'];
 }
 
-/**
- * Whether the person closed the notice since this tab opened. Held in memory only: nothing is
- * written to the browser for it, so the cookie policy needs no extra line, and it lasts until
- * the page is reloaded.
- */
-let dismissed = false;
+/** Whether this person should be offered another language than the one of the page. */
+function offersSwitch(locale: Locale, user: MeResponse | null): boolean {
+  const accountLocale = user?.preferredLocale ?? null;
+  const cookieLocale = readLocaleCookie();
+  const sessionPending = user === null && readSessionFirstName() !== null;
+  const browserLocale = consultsBrowserLocale({
+    accountLocale,
+    cookieLocale,
+    sessionPending,
+  })
+    ? detectBrowserLocale(locale, navigator.languages)
+    : null;
+  return resolveLocaleSuggestion({
+    accountLocale,
+    cookieLocale,
+    browserLocale,
+    pageLocale: locale,
+  }).suggestSwitch;
+}
 
 /**
- * The offer to read the home page in the language the person last chose (FC 092 T2.3). It appears
- * only after the page hydrates, and only when the language the person remembers (the account's,
- * else the cookie's) is not the one of this page. It is a plain link to the home page of that
- * language: nothing redirects and the static HTML of the URL never changes (FC 091), so a search
- * engine, which has no cookie, never sees it. It floats fixed at the top, away from the cookie
- * notice at the bottom, so it moves nothing in the layout (CLS 0). It never reads the language
- * of the browser nor writes the cookie by itself.
+ * The offer to read the page in another language (FC 092 T2.3, FC 143): on every public page, only
+ * after it hydrates and only when the language of the person (the account's, else the cookie's, else
+ * the browser's) is not the one of the page. It is a plain link to the same page: nothing redirects
+ * and the static HTML of the URL never changes (FC 091). It floats, so it moves nothing in the layout
+ * (CLS 0), and stays under the header, whose menus open over it.
+ *
+ * Closing it keeps the language of the page: for a year without a session, in the cookie; with one,
+ * until the page is loaded again, because then the language of the account is what counts and
+ * closing never changes it.
  */
 export function LocaleSuggestionBanner({
   locale,
+  target,
   messages,
 }: Readonly<LocaleSuggestionBannerProps>) {
-  const { user } = useHeaderAccount();
-  const [cookieLocale, setCookieLocale] = useState<Locale | null>(null);
-  const [closed, setClosed] = useState(dismissed);
-  // The cookie is read after mounting (the static HTML knows nothing of it) and again once the
-  // account answers, because the answer refreshes the cookie.
+  const { firstName, user } = useHeaderAccount();
+  const pathname = usePathname() ?? '/';
+  const link = useLocaleLink(target);
+  const [offered, setOffered] = useState(false);
+  const [closed, setClosed] = useState(false);
+  // Decided after mounting (the static HTML knows nothing of the person) and again once the session
+  // is known or found expired, which is when the hint of the first name changes.
   useEffect(() => {
-    setCookieLocale(readLocaleCookie());
-  }, [user]);
+    setOffered(offersSwitch(locale, user));
+  }, [locale, user, firstName]);
 
-  const suggestion = resolveLocaleSuggestion({
-    accountLocale: user?.preferredLocale ?? null,
-    cookieLocale,
-    pageLocale: locale,
-  });
-  if (!suggestion.suggestSwitch || closed) return null;
+  if (!offered || closed || !isPublicBannerRoute(pathname)) return null;
   return (
     <aside
       aria-label={messages.label}
-      className="fixed top-20 right-4 z-40 flex max-w-xs flex-col gap-1 rounded-lg border border-petroleo/20 bg-marfil p-3 text-sm text-petroleo shadow-lg"
+      lang={target}
+      className="fixed right-4 top-40 z-30 flex max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-lg border border-petroleo/20 bg-marfil p-4 text-sm text-petroleo shadow-lg md:top-28"
     >
-      <p>{messages.text}</p>
-      <a
-        href={routeFor('home', suggestion.targetLocale)}
-        hrefLang={suggestion.targetLocale}
-        lang={suggestion.targetLocale}
-        className="flex min-h-11 items-center font-semibold underline"
-      >
-        {messages.link}
-      </a>
-      <Button
-        icon={X}
-        type="button"
-        onClick={() => {
-          dismissed = true;
-          setClosed(true);
-        }}
-        variant="link"
-        className="text-left"
-      >
-        {messages.dismiss}
-      </Button>
+      <p className="font-semibold">{messages.text}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <a
+          {...link}
+          className="flex min-h-11 items-center rounded-md bg-petroleo px-4 font-semibold text-marfil"
+        >
+          {messages.link}
+        </a>
+        <Button
+          icon={X}
+          type="button"
+          onClick={() => {
+            writeLocaleCookie(locale);
+            setClosed(true);
+          }}
+          variant="link"
+          size="sm"
+          className="!px-0 !font-normal"
+        >
+          {messages.dismiss}
+        </Button>
+      </div>
     </aside>
   );
 }

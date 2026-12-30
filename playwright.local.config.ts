@@ -35,6 +35,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     viewport: { width: 1280, height: 720 },
+    // FC 143: Playwright browses in English unless told, and every Spanish page would offer it.
+    locale: 'es-MX',
     // FC 026: in WebKit the site's service worker fetches the API itself, past page.route, so an
     // emulated API would be skipped and production reached. Only pwa.spec.ts lets it run.
     serviceWorkers: 'block',

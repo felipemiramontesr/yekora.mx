@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getMessages } from '@/app/i18n';
 import { SOCIAL_PROFILES } from '@/lib/social';
 import { Footer } from './Footer';
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/nosotros/' }));
 
 describe('Footer', () => {
   const html = renderToStaticMarkup(
@@ -44,14 +46,25 @@ describe('Footer', () => {
     );
   });
 
-  it('links each discipline to its products and credits Mexican makers without naming brands, with no language switch (FC 052 T2.2)', () => {
+  it('links each discipline to its products and credits Mexican makers without naming brands (FC 052 T2.2)', () => {
     expect(html).toContain('href="/catalogo/?disciplina=trail-running"');
     expect(html).toContain('href="/catalogo/?disciplina=campismo"');
     expect(html).toContain('href="/catalogo/?disciplina=preparacionismo"');
-    expect(html).not.toContain('aria-label="ES, Español"');
-    expect(html).not.toContain('aria-label="Idioma"');
     expect(html).toContain('Impulsamos a marcas y fabricantes mexicanos');
     expect(html).toContain(`© ${new Date().getFullYear()} YĒKORA.`);
+  });
+
+  it('ends with one link to the same page in the other language, named in it (FC 143 T2.2)', () => {
+    expect(html).toMatch(
+      /<a href="\/en\/about\/" hrefLang="en" lang="en"[^>]*>English<\/a>/
+    );
+    expect(html).not.toContain('>Español<');
+    const english = renderToStaticMarkup(
+      <Footer locale="en" messages={getMessages('en')} />
+    );
+    expect(english).toMatch(
+      /<a href="\/nosotros\/" hrefLang="es-MX" lang="es-MX"[^>]*>Español<\/a>/
+    );
   });
 
   it.each([

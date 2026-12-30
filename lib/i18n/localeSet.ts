@@ -20,6 +20,16 @@ export type Locale = (typeof locales)[number];
 export const defaultLocale: Locale = 'es-MX';
 
 /**
+ * The other published language: the one the footer and the offer lead to (FC 143).
+ *
+ * @param locale - Language of the page.
+ * @returns `en` for `es-MX`, and the other way round.
+ */
+export function otherLocale(locale: Locale): Locale {
+  return locale === 'en' ? 'es-MX' : 'en';
+}
+
+/**
  * The seven disciplines, in menu order. Each slug is a stable id: dictionary key, pictogram
  * key (components/icons/DisciplineIcon) and anchor on the home page (`/#escalada`).
  */

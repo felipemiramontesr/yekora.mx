@@ -239,7 +239,7 @@
           },
           {
             "name": "yekora_locale",
-            "purpose": "Remember the language you chose on the site (Spanish or English).",
+            "purpose": "Remember the language you chose on the site (Spanish or English) or your decision to stay in the one of the page. When no language is stored and you are not signed in, your browser checks its own configured languages in place, only to offer you the change: that list is neither stored nor sent.",
             "duration": "1 year"
           },
           {
@@ -417,7 +417,6 @@
       "enter": "Sign in",
       "createAccount": "Create account",
       "greeting": "Hello, {name}",
-      "language": "Language",
       "deviceFailed": "We could not forget this device. Try again."
     }
   },
@@ -474,6 +473,10 @@
     }
   },
   "footer": {
+    "languages": {
+      "es-MX": "Español",
+      "en": "English"
+    },
     "tagline": "The right gear. Clear information. Options for every stage of your adventure.",
     "disciplinesTitle": "Disciplines",
     "companyTitle": "YĒKORA",
@@ -502,17 +505,6 @@
     "privacy": "Privacy notice",
     "policy": "Cookie policy",
     "acknowledge": "Got it"
-  },
-  "languageSwitcher": {
-    "label": "Language",
-    "names": {
-      "es-MX": "Español",
-      "en": "English"
-    },
-    "codes": {
-      "es-MX": "ES",
-      "en": "EN"
-    }
   },
   "notFound": {
     "metaTitle": "Page not found | YĒKORA",
@@ -4465,9 +4457,9 @@
     "empty": "Products for {discipline} are coming soon. In the meantime, explore the full catalog."
   },
   "localeSuggestion": {
-    "label": "Remembered language",
-    "text": "Your preferred language is Spanish.",
-    "link": "View in Español",
-    "dismiss": "Stay in English"
+    "label": "Store language",
+    "text": "View this store in English?",
+    "link": "View in English",
+    "dismiss": "Stay in Spanish"
   }
 }

@@ -2766,8 +2766,8 @@ export async function mockCatalogApi(
 }
 
 /**
- * Opens the account menu of the header (FC 047 T2.4), where the sections of the account, the
- * language, «Olvidar este dispositivo» and «Salir» live. It is a <details>, so it is opened only
+ * Opens the account menu of the header (FC 047 T2.4), where the sections of the account,
+ * «Olvidar este dispositivo» and «Salir» live. It is a <details>, so it is opened only
  * when closed: a second click on its summary would fold it again.
  *
  * @param page - Any page of the site.
@@ -2813,15 +2813,28 @@ export async function openAccountPath(page: Page, path: string) {
 }
 
 /**
- * The language of the header (FC 133, FC 134): in the strip of disciplines from `xl` up; below, a row of the
- * account menu, which is opened first.
+ * The link of the footer to the same page in the other language (FC 143), once React owns it: until
+ * then it is a plain link that remembers nothing, and the cookie notice may still cover it.
  */
-export async function openLanguage(page: Page) {
-  const nav = page
-    .getByRole('navigation', { name: /^(Idioma|Language)$/ })
-    .filter({ visible: true });
-  if ((await nav.count()) === 0) await openAccountMenu(page);
-  return nav;
+export async function footerLanguage(page: Page) {
+  const notice = page.getByRole('region', {
+    name: /^(Aviso de cookies|Cookie notice)$/,
+  });
+  const link = page
+    .getByRole('contentinfo')
+    .getByRole('link', { name: /^(English|Español)$/ });
+  await expect
+    .poll(() =>
+      link.evaluate((node) =>
+        Object.keys(node).some((key) => key.startsWith('__reactProps'))
+      )
+    )
+    .toBe(true);
+  if (await notice.isVisible()) {
+    await notice.getByRole('button').click();
+    await expect(notice).toBeHidden();
+  }
+  return link;
 }
 
 /** A review of the emulated API (FC 094): what the buyer, the public list and the queue read. */

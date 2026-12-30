@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { footerLanguage } from './support/accountApi';
 import { isolatedContext, test } from './support/test';
 
 /**
@@ -25,18 +26,6 @@ function cspViolations(page: Page): string[] {
 // The breadcrumbs (FC 078) are an ordered list; the products are not.
 const cards = (page: Page) => page.locator('main :not(ol) > li');
 
-/**
- * FC 133, FC 134: the language of the header. From `xl` up it closes the strip of disciplines, always in
- * view; below, it is a row of the account menu, a <details> that is opened first.
- */
-async function headerNav(page: Page, name: string | RegExp) {
-  const nav = page.getByRole('navigation', { name }).filter({ visible: true });
-  // Out of sight means folded in the menu: opened once, since a second click would fold it again.
-  if ((await nav.count()) === 0) {
-    await page.getByRole('banner').locator('details > summary').click();
-  }
-  return nav.first();
-}
 // The catalog's selects, by their exact name (the footer also has a «Disciplinas» nav).
 const filter = (page: Page, name: string) =>
   page.getByRole('combobox', { name, exact: true });
@@ -178,11 +167,7 @@ test('a card opens its product page, which switches language and leads back', as
     'https://yekora.mx/catalogo/e2e-arnes-alpino/'
   );
 
-  await (
-    await headerNav(page, 'Idioma')
-  )
-    .getByRole('link', { name: 'EN, English' })
-    .click();
+  await (await footerLanguage(page)).click();
   await expect(page).toHaveURL(/\/en\/catalog\/e2e-arnes-alpino\/$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Alpine harness (E2E test)'
@@ -191,6 +176,16 @@ test('a card opens its product page, which switches language and leads back', as
 
   await page.getByRole('link', { name: 'Back to the catalog' }).click();
   await expect(page).toHaveURL(/\/en\/catalog\/$/);
+});
+
+test('changing the language keeps the filters of the catalog (FC 143 T2.2)', async ({
+  page,
+}) => {
+  await page.goto('/catalogo/?disciplina=escalada');
+  await expect(filter(page, 'Disciplina')).toBeEnabled();
+  await (await footerLanguage(page)).click();
+  await expect(page).toHaveURL(/\/en\/catalog\/\?disciplina=escalada$/);
+  await expect(filter(page, 'Discipline')).toHaveValue('escalada');
 });
 
 test('the product page shows its gallery: the page photo, thumbnails, and the zoom only in the viewer (FC 117)', async ({

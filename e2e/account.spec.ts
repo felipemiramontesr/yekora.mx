@@ -9,8 +9,8 @@ import {
   E2E_ORDER,
   E2E_VISA,
   mockAccountApi,
+  footerLanguage,
   openAccountMenu,
-  openLanguage,
   openAccountPath,
 } from './support/accountApi';
 
@@ -463,15 +463,16 @@ test('with a session, switching language never shows the sign-in form nor the vi
   await page.addInitScript(WATCH_VISITOR_SCREENS);
   await page.goto('/cuenta/');
   await expect(page.getByText('Hola, Ana E2E')).toBeVisible();
-  for (const [from, to, greeting] of [
-    ['EN, English', /\/en\/account\/$/, 'Hello, Ana E2E'],
-    ['ES, Español', /\/cuenta\/$/, 'Hola, Ana E2E'],
+  for (const [to, greeting] of [
+    [/\/en\/account\/$/, 'Hello, Ana E2E'],
+    [/\/cuenta\/$/, 'Hola, Ana E2E'],
   ] as const) {
+    const language = await footerLanguage(page);
     await page.evaluate(() => {
       sessionStorage.setItem('__seen', '[]');
       sessionStorage.setItem('__frames', '0');
     });
-    await (await openLanguage(page)).getByRole('link', { name: from }).click();
+    await language.click();
     await expect(page).toHaveURL(to);
     // Two chained 900 ms session reads plus a cold page under three parallel
     // browsers can pass 5 s; the promise under test is the frames, not the clock.
@@ -534,39 +535,31 @@ const layoutShift = (page: Page) =>
   );
 
 for (const width of [360, 768, 1024, 1279, 1280, 1366]) {
-  const inStrip = width >= 1280;
   const inBar = width >= 1024;
-  test(`at ${width} px the one language in view is in the ${inStrip ? 'strip' : 'account menu'}, and the orders and returns in the ${inBar ? 'bar' : 'menu'} (FC 134 T1.2, T1.3, T1.5)`, async ({
+  test(`at ${width} px the header has no language, and the orders and returns are in the ${inBar ? 'bar' : 'menu'} (FC 134 T1.2, T1.3, FC 143 T2.2)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/nosotros/');
     const banner = page.getByRole('banner');
-    const switches = page.getByRole('navigation', { name: 'Idioma' });
     const orders = page.getByRole('link', { name: 'Devoluciones y pedidos' });
-    // Closed, the menu hides its own; only the strip and the bar show one.
-    await expect(switches).toHaveCount(inStrip ? 1 : 0);
     await expect(orders).toHaveCount(inBar ? 1 : 0);
     await openAccountMenu(page);
     // Hidden with `display: none`, the other one has no role, no focus and no place.
-    await expect(switches).toHaveCount(1);
     await expect(orders).toHaveCount(1);
-    await expect(banner.locator(switches)).toHaveCount(inStrip ? 0 : 1);
     await expect(banner.locator('details').locator(orders)).toHaveCount(
       inBar ? 0 : 1
     );
-    await expect(switches.getByRole('link')).toHaveCount(2);
-    // Never inside the nav of the disciplines, which keeps its 44 px.
+    await expect(banner.locator('[hreflang]')).toHaveCount(0);
     const disciplines = page
       .getByRole('navigation', { name: 'Disciplinas' })
       .first();
-    await expect(disciplines.getByRole('navigation')).toHaveCount(0);
     expect(Math.round((await disciplines.boundingBox())?.height ?? 0)).toBe(44);
     expect(await layoutShift(page)).toBeLessThanOrEqual(PERF_MAX_CLS);
   });
 }
 
-/** Where the strip and the bar stand: the ends of the language and of the magnifier, and the start of the account. */
+/** Where the strip and the bar stand: the ends of the strip and of the magnifier, and the start of the account. */
 const edges = (page: Page) =>
   page.evaluate(() => {
     const box = (selector: string) =>
@@ -574,8 +567,7 @@ const edges = (page: Page) =>
         .map((node) => node.getBoundingClientRect())
         .find(({ width }) => width > 0) as DOMRect;
     return {
-      language: box('nav[aria-label="Idioma"], nav[aria-label="Language"]')
-        .right,
+      strip: box('header + div nav').right,
       magnifier: box('header form[role="search"] button[type="submit"]').right,
       account: box('header details > summary').left,
       overflow:
@@ -586,7 +578,7 @@ const edges = (page: Page) =>
 
 for (const width of [1280, 1366, 1920]) {
   for (const path of ['/nosotros/', '/en/about/']) {
-    test(`at ${width} px the language of ${path} ends under the magnifier and clear of the account, with or without a session (FC 134 T1.4)`, async ({
+    test(`at ${width} px the strip of ${path} takes the whole width and the magnifier stays clear of the account, with or without a session (FC 134 T1.4, FC 143 T2.2)`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -607,8 +599,8 @@ for (const width of [1280, 1366, 1920]) {
       );
       const session = await edges(page);
       for (const seen of [visitor, session]) {
-        expect(Math.abs(seen.language - seen.magnifier)).toBeLessThanOrEqual(2);
-        expect(seen.account - seen.language).toBeGreaterThanOrEqual(16);
+        expect(seen.strip).toBeGreaterThan(seen.account);
+        expect(seen.account - seen.magnifier).toBeGreaterThanOrEqual(16);
         expect(seen.overflow).toBeLessThanOrEqual(0);
       }
       expect(session.magnifier).toBe(visitor.magnifier);
@@ -655,23 +647,18 @@ test('a visitor follows «Devoluciones y pedidos», signs in and reads both list
   await expect(page).toHaveURL(new RegExp(`/cuenta/${E2E_ORDER}/$`));
 });
 
-test('the language switch is not in the footer, and each code is a target of 44 × 44 px (FC 052 T2.3, FC 133)', async ({
+test('the language is one link of the footer, a target of 44 × 44 px, to the same page (FC 143 T2.2)', async ({
   page,
 }) => {
   await page.goto('/nosotros/');
-  // Not in the footer, for anyone.
-  await expect(
-    page.getByRole('contentinfo').getByRole('navigation', { name: 'Idioma' })
-  ).toHaveCount(0);
-  const switcher = await openLanguage(page);
-  // Each code, as drawn, is at least 44 × 44 px: what can be pressed is what is seen.
-  for (const name of ['ES, Español', 'EN, English']) {
-    const box = await switcher.getByRole('link', { name }).boundingBox();
-    expect(box?.height).toBeGreaterThanOrEqual(44);
-    expect(box?.width).toBeGreaterThanOrEqual(44);
-  }
-  await switcher.getByRole('link', { name: 'EN, English' }).click();
+  const link = await footerLanguage(page);
+  await expect(link).toHaveText('English');
+  const box = await link.boundingBox();
+  expect(box?.height).toBeGreaterThanOrEqual(44);
+  expect(box?.width).toBeGreaterThanOrEqual(44);
+  await link.click();
   await expect(page).toHaveURL(/\/en\/about\/$/);
+  await expect(await footerLanguage(page)).toHaveText('Español');
 });
 
 test('the search box takes 85 % of its cell on a tablet bar, all of it from xl up and the whole row on a phone (FC 052 T2.5, FC 134 T1.4)', async ({
@@ -799,7 +786,7 @@ test('a visitor without the hint never asks the API who is signed in (FC 046 T2.
 });
 
 /**
- * FC 047 T2.5 · The area has no navigation of its own: the sections, sign-out and the language are
+ * FC 047 T2.5 · The area has no navigation of its own: the sections and sign-out are
  * in the account menu of the header, and the area only says where you are.
  */
 test('the area shows only a breadcrumb: the sections are in the header menu (FC 047 T2.5)', async ({
@@ -858,11 +845,7 @@ test('pointing at the other language warms its page up, and the header opens the
     page.locator('head link[rel="preconnect"][href="https://apiv1.yekora.mx"]')
   ).toHaveCount(1);
   await expect(page.locator('head link[rel="prefetch"]')).toHaveCount(0);
-  await (
-    await openLanguage(page)
-  )
-    .getByRole('link', { name: 'EN, English' })
-    .hover();
+  await (await footerLanguage(page)).hover();
   await expect(
     page.locator('head link[rel="prefetch"][href="/en/account/"]')
   ).toHaveCount(1);

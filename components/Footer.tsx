@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import type { Messages } from '@/app/i18n';
-import { disciplines, type Locale } from '@/lib/i18n/localeSet';
+import { disciplines, otherLocale, type Locale } from '@/lib/i18n/localeSet';
 import { routeFor } from '@/lib/routes';
 import { isOfficialSocialUrl, SOCIAL_PROFILES } from '@/lib/social';
+import { FooterLocaleLink } from './FooterLocaleLink';
 
 /** Props of {@link Footer}. */
 interface FooterProps {
@@ -14,9 +15,9 @@ interface FooterProps {
 
 /**
  * Site footer: brand lockup and promise, the social profiles of the store (plain links that open in
- * a new tab, FC 112), the disciplines (each one leads to its products), About and the legal pages (privacy, cookies, terms, shipping and returns) in the current language. The
- * language switch is never here: it lives in the strip of disciplines and, below `xl` (FC 134), in the
- * account menu (FC 133).
+ * a new tab, FC 112), the disciplines (each one leads to its products), About and the legal pages (privacy, cookies, terms, shipping and returns) in the current language. It
+ * ends with the link to the same page in the other language (FC 143), the one place of the site where
+ * anybody can always change it.
  */
 export function Footer({ locale, messages }: Readonly<FooterProps>) {
   const { footer } = messages;
@@ -122,9 +123,15 @@ export function Footer({ locale, messages }: Readonly<FooterProps>) {
           </ul>
         </nav>
       </div>
-      <p className="border-t border-marfil/15 py-6 text-center text-xs text-marfil/80">
-        © {new Date().getFullYear()} {messages.brand.name}. {footer.rights}
-      </p>
+      <div className="flex flex-wrap items-center justify-center gap-x-4 border-t border-marfil/15 px-4 py-4 text-xs text-marfil/80">
+        <p>
+          © {new Date().getFullYear()} {messages.brand.name}. {footer.rights}
+        </p>
+        <FooterLocaleLink
+          target={otherLocale(locale)}
+          name={footer.languages[otherLocale(locale)]}
+        />
+      </div>
     </footer>
   );
 }

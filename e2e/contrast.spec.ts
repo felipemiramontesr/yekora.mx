@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import {
   mockAccountApi,
   openAccountMenu,
-  openLanguage,
+  footerLanguage,
 } from './support/accountApi';
 import { test } from './support/test';
 
@@ -155,6 +155,11 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
     for (const path of ['/', '/en/']) {
       await page.goto(path);
+      // FC 143: this Spanish browser is offered Spanish there; the offer floats over the words that
+      // are measured, so it is closed first, as a reader would.
+      if (path === '/en/') {
+        await page.getByRole('button', { name: 'Seguir en inglés' }).click();
+      }
       for (const selector of ['[data-hero] h1', '[data-hero] h1 + p']) {
         const ratio = await minContrastBehind(page, selector);
         test.info().annotations.push({
@@ -340,14 +345,11 @@ test('the button of the page without a connection stays readable on petroleo (FC
 });
 
 for (const width of [360, 1366]) {
-  test(`both codes of the language stay readable at ${width} px (FC 133 T2.1)`, async ({
+  test(`the link to the other language stays readable at ${width} px (FC 143 T2.2)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/nosotros/');
-    const language = await openLanguage(page);
-    for (const name of ['ES, Español', 'EN, English']) {
-      await expectReadable(page, language.getByRole('link', { name }));
-    }
+    await expectReadable(page, await footerLanguage(page));
   });
 }

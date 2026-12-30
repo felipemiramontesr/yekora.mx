@@ -25,6 +25,8 @@ export default defineConfig({
     baseURL: 'http://localhost:3100',
     screenshot: 'only-on-failure',
     viewport: { width: 1280, height: 720 },
+    // FC 143: Playwright browses in English unless told, and every Spanish page would offer it.
+    locale: 'es-MX',
     // The forwarding in realStack.spec.ts is a page.route: no service worker may fetch past it.
     serviceWorkers: 'block',
   },

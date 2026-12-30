@@ -1,12 +1,14 @@
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { getMessages, type Locale } from '@/app/i18n';
+import { otherLocale } from '@/lib/i18n/localeSet';
 import { SESSION_MARK_SCRIPT } from '@/lib/account/sessionHint';
 import { API_URL } from '@/lib/api/http';
 import '@/app/globals.css';
 import { CookieBanner } from '../CookieBanner';
 import { Footer } from '../Footer';
 import { Header } from '../Header';
+import { LocaleSuggestionBanner } from '../LocaleSuggestionBanner';
 
 // FC 035 (259_AN): Inter lives in the repository (SIL OFL, fonts/LICENSE-OFL.txt), so neither the
 // build nor the browser calls Google. The files are the very ones Google served before: variable
@@ -58,11 +60,13 @@ interface SiteShellProps {
 
 /**
  * The HTML document shared by both root layouts (`app/(es)` and `app/(en)/en`) and by the
- * branded 404: fonts, global styles, header, main, footer and cookie notice. Only the language
+ * branded 404: fonts, global styles, header, main, footer, the offer of the other
+ * language (FC 143) and the cookie notice. Only the language
  * differs, which is why the layouts are one line each (ADR 0004).
  */
 export function SiteShell({ locale, children }: Readonly<SiteShellProps>) {
   const messages = getMessages(locale);
+  const other = otherLocale(locale);
   return (
     <html
       lang={locale}
@@ -80,6 +84,12 @@ export function SiteShell({ locale, children }: Readonly<SiteShellProps>) {
       </head>
       <body className="min-h-screen bg-marfil font-sans text-petroleo antialiased">
         <Header locale={locale} messages={messages} />
+        {/* FC 143: a link to the other language, in its own words; never a redirect. */}
+        <LocaleSuggestionBanner
+          locale={locale}
+          target={other}
+          messages={getMessages(other).localeSuggestion}
+        />
         <main>{children}</main>
         <Footer locale={locale} messages={messages} />
         <CookieBanner locale={locale} messages={messages.cookieBanner} />

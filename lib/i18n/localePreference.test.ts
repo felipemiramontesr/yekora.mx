@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '@/app/i18n';
 import {
+  consultsBrowserLocale,
+  detectBrowserLocale,
+  isPublicBannerRoute,
   readLocaleCookie,
   resolveLocaleSuggestion,
   writeLocaleCookie,
@@ -74,7 +77,12 @@ describe('resolveLocaleSuggestion (FC 092 T1.1, the 8 rows)', () => {
     'account %s, cookie %s, page %s → suggest %s toward %s',
     (accountLocale, cookieLocale, pageLocale, suggestSwitch, targetLocale) => {
       expect(
-        resolveLocaleSuggestion({ accountLocale, cookieLocale, pageLocale })
+        resolveLocaleSuggestion({
+          accountLocale,
+          cookieLocale,
+          browserLocale: null,
+          pageLocale,
+        })
       ).toEqual({
         suggestSwitch,
         targetLocale,
@@ -88,8 +96,103 @@ describe('resolveLocaleSuggestion (FC 092 T1.1, the 8 rows)', () => {
       resolveLocaleSuggestion({
         accountLocale: 'es-MX',
         cookieLocale: 'en',
+        browserLocale: 'en',
         pageLocale: 'en',
       })
     ).toMatchObject({ suggestSwitch: true, targetLocale: 'es-MX' });
+  });
+});
+
+describe('the language of the browser (FC 143)', () => {
+  it('comes after the account and the cookie, and before the page (T0.1)', () => {
+    const page = { accountLocale: null, pageLocale: 'es-MX' } as const;
+    expect(
+      resolveLocaleSuggestion({
+        ...page,
+        cookieLocale: null,
+        browserLocale: 'en',
+      })
+    ).toMatchObject({ suggestSwitch: true, targetLocale: 'en' });
+    expect(
+      resolveLocaleSuggestion({
+        ...page,
+        cookieLocale: 'es-MX',
+        browserLocale: 'en',
+      })
+    ).toMatchObject({ suggestSwitch: false });
+  });
+
+  // T1.1: A, C, P.
+  it.each([
+    [false, false, false, true],
+    [false, false, true, false],
+    [false, true, false, false],
+    [false, true, true, false],
+    [true, false, false, false],
+    [true, false, true, false],
+    [true, true, false, false],
+    [true, true, true, false],
+  ])(
+    'T1.1 · account=%s cookie=%s pending=%s → asked=%s',
+    (account, cookie, sessionPending, asked) => {
+      expect(
+        consultsBrowserLocale({
+          accountLocale: account ? 'en' : null,
+          cookieLocale: cookie ? 'en' : null,
+          sessionPending,
+        })
+      ).toBe(asked);
+    }
+  );
+
+  // T1.2: L ∧ ¬S. The row without tags and with a Spanish one cannot exist.
+  it.each([
+    [undefined, null],
+    [[], null],
+    [[''], null],
+    [['en-US'], 'en'],
+    [['fr-FR', 'de'], 'en'],
+    [['est', 'fil'], 'en'],
+    [['en-US', 'es-MX'], null],
+    [['en', 'ES-419'], null],
+    [['es'], null],
+  ] as const)('T1.2 · a Spanish page and %j → %s', (languages, offered) => {
+    expect(detectBrowserLocale('es-MX', languages)).toBe(offered);
+  });
+
+  // T1.3: L ∧ F.
+  it.each([
+    [undefined, null],
+    [[], null],
+    [['', 'es-MX'], 'es-MX'],
+    [['es-MX', 'en'], 'es-MX'],
+    [['en-US', 'es-MX'], null],
+    [['fr-FR'], null],
+  ] as const)('T1.3 · an English page and %j → %s', (languages, offered) => {
+    expect(detectBrowserLocale('en', languages)).toBe(offered);
+  });
+
+  it.each([
+    ['/checkout', false],
+    ['/checkout/exito/', false],
+    ['/en/checkout/', false],
+    ['/en/checkout/cancel/', false],
+    ['/cuenta/', false],
+    ['/cuenta/panel/', false],
+    ['/en/account', false],
+    ['/en/account/security/', false],
+    ['/desuscribir/', false],
+    ['/en/unsubscribe/', false],
+    ['/offline/', false],
+    ['/en/offline/', false],
+    ['/', true],
+    ['/en/', true],
+    ['/catalogo/arnes-alpino/', true],
+    ['/en/catalog', true],
+    ['/carrito/', true],
+    ['/disciplina/escalada/', true],
+    ['/cuentas-claras/', true],
+  ])('T1.4 R · %s is a page that may show the offer: %s', (path, shown) => {
+    expect(isPublicBannerRoute(path)).toBe(shown);
   });
 });

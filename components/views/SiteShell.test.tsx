@@ -27,6 +27,9 @@ describe('SiteShell', () => {
     expect(html).toContain('<main><p>child</p></main>');
     expect(html).toContain('<header');
     expect(html).toContain('<footer');
+    // FC 143: the offer of the other language is never in the static HTML (FC 091).
+    expect(html).not.toContain('<aside');
+    expect(html).not.toContain('Ver en español');
   });
 
   it('opens the connection to the API from the head while the page loads (FC 053 T1.2)', () => {

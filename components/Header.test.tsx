@@ -77,35 +77,19 @@ describe('Header', () => {
     );
   });
 
-  it('has no «Catalog» or «About» link, no hamburger, and the only language of the bar is inside the account menu', () => {
+  it('has no «Catalog» or «About» link, no hamburger and no language: that is in the footer (FC 143 T2.2)', () => {
     const bar = html.slice(0, html.indexOf('</header>'));
     expect(bar).not.toMatch(/>Catalog</);
     expect(bar).not.toMatch(/>About</);
     expect(html).not.toContain('href="/en/about/"');
     expect(bar).not.toContain('>Menu<');
-    // The language lives inside the account menu, which is the only <details> of the bar.
+    // The account menu is the only <details> of the bar.
     expect(bar.match(/<details/g)).toHaveLength(1);
-    expect(bar.indexOf('<details')).toBeLessThan(
-      bar.indexOf('aria-label="EN, English"')
-    );
-  });
-
-  it('closes the strip with the language from xl up, under the magnifier, beside the disciplines and outside their nav (FC 133 T1.2, FC 134 T1.4)', () => {
-    const strip = html.slice(html.indexOf('</header>'));
-    const disciplines = strip.indexOf('aria-label="Disciplines"');
-    const end = strip.indexOf('</nav>');
-    const language = strip.indexOf('aria-label="Language"');
-    expect(disciplines).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(disciplines);
-    expect(language).toBeGreaterThan(end);
-    expect(strip.slice(end, language)).toContain(
-      'class="hidden shrink-0 xl:mr-[21rem] xl:block"'
-    );
-    // The group at the right of the bar has the width the strip leaves, less the gap before it.
-    const bar = html.slice(0, html.indexOf('</header>'));
+    for (const page of [html, spanish]) {
+      expect(page).not.toMatch(/hrefLang|aria-label="(Idioma|Language)"/);
+      expect(page).not.toContain('21rem');
+    }
     expect(bar).toContain('xl:w-[20rem] xl:justify-end');
-    // Below xl the row of the account menu is the one drawn, never both.
-    expect(bar).toMatch(/xl:hidden"><span>Language<\/span><nav/);
   });
 });
 
@@ -118,14 +102,14 @@ const PLAIN_ANCHORS: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: 'standalone document outside both root layouts',
   },
-  'components/LanguageSwitcher.tsx': {
+  'components/FooterLocaleLink.tsx': {
     count: 1,
     reason: 'each language has its own root layout: another document',
   },
   'components/LocaleSuggestionBanner.tsx': {
     count: 1,
     reason:
-      'the offer leads to the home page of the other language: another document',
+      'the offer leads to the same page in the other language: another document',
   },
   'components/cart/CartButton.tsx': {
     count: 1,

@@ -8,14 +8,13 @@ import {
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import type { Locale, Messages } from '@/app/i18n';
+import type { Messages } from '@/app/i18n';
 import { accountPath } from '@/lib/account/accountPaths';
 import { signOutFromHeader } from '@/lib/account/headerSession';
 import { isOwner, sectionsOf } from '@/lib/account/sections';
 import { forgetDevice } from '@/lib/api/accountClient';
 import { fill } from '@/lib/catalog/format';
 import { useAreaFollow } from './HeaderOrdersLink';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { MenuDisclosure } from './MenuDisclosure';
 import { useHeaderAccount } from './useHeaderAccount';
 import { Button } from './ui/Button';
@@ -32,37 +31,31 @@ const CURRENT =
 const ACTION = 'w-full !justify-start text-left';
 
 /**
- * The account menu of the header (FC 047 T1.1, T2.4), for everybody: the one place of the account
- * and of the language. Prerendered, it is the signed-out state for all, and it opens without
- * JavaScript, since it is a native `<details>`. A person without a session finds «Entrar»,
- * «Crear cuenta» and the language; once the browser's hint of a first name is confirmed by the API
+ * The account menu of the header (FC 047 T1.1, T2.4), for everybody: the one place of the
+ * account. Prerendered, it is the signed-out state for all, and it opens without
+ * JavaScript, since it is a native `<details>`. A person without a session finds «Entrar»
+ * and «Crear cuenta»; once the browser's hint of a first name is confirmed by the API
  * it holds the greeting, every section of «Mi cuenta» the account may open (the same rule as the
- * area itself, lib/account/sections), the language, «Olvidar este dispositivo» and «Salir».
+ * area itself, lib/account/sections), «Olvidar este dispositivo» and «Salir».
  * From `xl` up the trigger shows the greeting and «Mi cuenta», like the big stores do; below, only
- * the icon, with the same words read by assistive technology. From `xl` up the language is in the
- * strip of disciplines, so its row here is not drawn (FC 133 T1.3, FC 134 T1.5).
+ * the icon, with the same words read by assistive technology. The language
+ * is not here: it is in the footer and in «Mi información» (FC 143).
  *
  * «Devoluciones y pedidos» comes first, with or without a session, while the bar has no room for it
  * (below `lg`); from there up it is in the bar and never twice (FC 134 T1.3).
  *
- * @param locale - Language of the page.
  * @param area - Path of the account area in that language.
  * @param messages - `header` texts.
  * @param dashboard - `account.dashboard` texts: the names of the sections and of the device actions.
- * @param languageMessages - `languageSwitcher` texts.
  */
 export function AccountMenu({
-  locale,
   area,
   messages,
   dashboard,
-  languageMessages,
 }: Readonly<{
-  locale: Locale;
   area: string;
   messages: Messages['header'];
   dashboard: Messages['account']['dashboard'];
-  languageMessages: Messages['languageSwitcher'];
 }>) {
   const { firstName, user } = useHeaderAccount();
   const pathname = usePathname();
@@ -180,10 +173,6 @@ export function AccountMenu({
             </a>
           </div>
         )}
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-marfil/15 px-3 pt-3 xl:hidden">
-          <span>{menu.language}</span>
-          <LanguageSwitcher locale={locale} messages={languageMessages} />
-        </div>
         {signedIn && (
           <div className="mt-1 flex flex-col gap-1 border-t border-marfil/15 pt-2">
             <Button
