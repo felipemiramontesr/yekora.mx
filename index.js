@@ -104929,7 +104929,7 @@ var en_default2 = {
           },
           {
             name: "yekora_locale",
-            purpose: "Remember the language you chose on the site (Spanish or English).",
+            purpose: "Remember the language you chose on the site (Spanish or English) or your decision to stay in the one of the page. When no language is stored and you are not signed in, your browser checks its own configured languages in place, only to offer you the change: that list is neither stored nor sent.",
             duration: "1 year"
           },
           {
@@ -105107,7 +105107,6 @@ var en_default2 = {
       enter: "Sign in",
       createAccount: "Create account",
       greeting: "Hello, {name}",
-      language: "Language",
       deviceFailed: "We could not forget this device. Try again."
     }
   },
@@ -105164,6 +105163,10 @@ var en_default2 = {
     }
   },
   footer: {
+    languages: {
+      "es-MX": "Espa\xF1ol",
+      en: "English"
+    },
     tagline: "The right gear. Clear information. Options for every stage of your adventure.",
     disciplinesTitle: "Disciplines",
     companyTitle: "Y\u0112KORA",
@@ -105192,17 +105195,6 @@ var en_default2 = {
     privacy: "Privacy notice",
     policy: "Cookie policy",
     acknowledge: "Got it"
-  },
-  languageSwitcher: {
-    label: "Language",
-    names: {
-      "es-MX": "Espa\xF1ol",
-      en: "English"
-    },
-    codes: {
-      "es-MX": "ES",
-      en: "EN"
-    }
   },
   notFound: {
     metaTitle: "Page not found | Y\u0112KORA",
@@ -109155,10 +109147,10 @@ var en_default2 = {
     empty: "Products for {discipline} are coming soon. In the meantime, explore the full catalog."
   },
   localeSuggestion: {
-    label: "Remembered language",
-    text: "Your preferred language is Spanish.",
-    link: "View in Espa\xF1ol",
-    dismiss: "Stay in English"
+    label: "Store language",
+    text: "View this store in English?",
+    link: "View in English",
+    dismiss: "Stay in Spanish"
   }
 };
 
@@ -109404,7 +109396,7 @@ var es_MX_default = {
           },
           {
             name: "yekora_locale",
-            purpose: "Recordar el idioma que elegiste en el sitio (espa\xF1ol o ingl\xE9s).",
+            purpose: "Recordar el idioma que elegiste en el sitio (espa\xF1ol o ingl\xE9s) o tu decisi\xF3n de seguir en el de la p\xE1gina. Si no hay un idioma guardado ni sesi\xF3n iniciada, tu navegador revisa ah\xED mismo los idiomas que tiene configurados, solo para ofrecerte el cambio: esa lista no se guarda ni se env\xEDa.",
             duration: "1 a\xF1o"
           },
           {
@@ -109582,7 +109574,6 @@ var es_MX_default = {
       enter: "Entrar",
       createAccount: "Crear cuenta",
       greeting: "Hola, {name}",
-      language: "Idioma",
       deviceFailed: "No pudimos olvidar este dispositivo. Intenta de nuevo."
     }
   },
@@ -109639,6 +109630,10 @@ var es_MX_default = {
     }
   },
   footer: {
+    languages: {
+      "es-MX": "Espa\xF1ol",
+      en: "English"
+    },
     tagline: "Equipo adecuado. Informaci\xF3n clara. Opciones para cada etapa de tu aventura.",
     disciplinesTitle: "Disciplinas",
     companyTitle: "Y\u0112KORA",
@@ -109667,17 +109662,6 @@ var es_MX_default = {
     privacy: "Aviso de privacidad",
     policy: "Pol\xEDtica de cookies",
     acknowledge: "Entendido"
-  },
-  languageSwitcher: {
-    label: "Idioma",
-    names: {
-      "es-MX": "Espa\xF1ol",
-      en: "English"
-    },
-    codes: {
-      "es-MX": "ES",
-      en: "EN"
-    }
   },
   notFound: {
     metaTitle: "P\xE1gina no encontrada | Y\u0112KORA",
@@ -113630,10 +113614,10 @@ var es_MX_default = {
     empty: "Pronto sumaremos productos de {discipline}. Mientras tanto, explora el cat\xE1logo completo."
   },
   localeSuggestion: {
-    label: "Idioma recordado",
-    text: "Tu idioma preferido es ingl\xE9s.",
-    link: "Ver en English",
-    dismiss: "Seguir en espa\xF1ol"
+    label: "Idioma de la tienda",
+    text: "\xBFPrefieres ver la tienda en espa\xF1ol?",
+    link: "Ver en espa\xF1ol",
+    dismiss: "Seguir en ingl\xE9s"
   }
 };
 
@@ -153090,7 +153074,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "2f4eee8049f3611eac4293292cc7f99d7f72cc4d" : void 0;
+var sha = true ? "03f8e07bbfb269460a0236ca0c78cd4c387bef8f" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
