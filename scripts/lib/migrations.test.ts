@@ -908,3 +908,34 @@ describe('042, the transfers between any two stores (FC 131 F0)', () => {
     );
   });
 });
+
+describe('043, the featured discipline of a product (FC 144 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('043_V')
+  );
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+
+  it('only adds to product_categories, with one featured discipline at most per product', () => {
+    expect(file).toBe(
+      '043_V0.188.0_FC144-F0_20261230_featured_disciplines.sql'
+    );
+    const sql = withoutComments(String(file));
+    expect(sql.trim()).toMatch(/^ALTER TABLE product_categories\s+ADD COLUMN/);
+    expect(sql).toContain(
+      'ADD UNIQUE KEY IF NOT EXISTS uq_product_categories_one_featured (product_id, featured_marker)'
+    );
+    expect(sql.match(/IF NOT EXISTS/g)).toHaveLength(7);
+    expect(sql).not.toMatch(
+      /ENUM|\bSET\b|CASCADE|DROP|MODIFY|UPDATE product_categories|DELETE FROM/i
+    );
+  });
+
+  it('takes away only what it added on the way down', () => {
+    const down = withoutComments('043_down.sql');
+    expect(down.match(/DROP (CONSTRAINT|KEY|COLUMN) IF EXISTS/g)).toHaveLength(
+      7
+    );
+    expect(down).not.toMatch(/DROP TABLE|sort_order|category_id/);
+  });
+});

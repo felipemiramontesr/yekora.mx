@@ -7850,6 +7850,115 @@ describe('migration 036, the disciplines of a product, on real SQL (FC 114 F0, T
   });
 });
 
+describe('migration 043, the featured discipline of a product, on real SQL (FC 144 F0, T2.1)', () => {
+  let productId = 0;
+  let main = 0;
+  let other = 0;
+
+  /** The one statement of a file of the migration, read from it so that both can never differ. */
+  const run = (name: string) =>
+    db.query(
+      readFileSync(`migrations/${name}`, 'utf8')
+        .replace(/^--.*$/gm, '')
+        .trim()
+        .replace(/;$/, '')
+    );
+  const up = () =>
+    run('043_V0.188.0_FC144-F0_20261230_featured_disciplines.sql');
+  const feature = (categoryId: number, until: string | null = null) =>
+    db.query(
+      'UPDATE product_categories SET is_featured = 1, featured_until = ? WHERE product_id = ? AND category_id = ?',
+      [until, productId, categoryId]
+    );
+  const clear = () =>
+    db.query(
+      'UPDATE product_categories SET is_featured = 0, featured_until = NULL WHERE product_id = ?',
+      [productId]
+    );
+  const featuredColumns = async () => {
+    const [{ count }] = await db.query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_categories' AND COLUMN_NAME LIKE '%featured%'"
+    );
+    return Number(count);
+  };
+
+  beforeAll(async () => {
+    await addProduct('ITEST-043', 'itest-043', 1);
+    [{ id: productId, category_id: main }] = await db.query<{
+      id: number;
+      category_id: number;
+    }>("SELECT id, category_id FROM products WHERE sku = 'ITEST-043'");
+    [{ id: other }] = await db.query<{ id: number }>(
+      'SELECT MIN(id) AS id FROM categories WHERE id <> ?',
+      [main]
+    );
+    // Written as the API does before F1: the new columns are not named.
+    await db.query(
+      'INSERT INTO product_categories (product_id, category_id, sort_order) VALUES (?, ?, 0), (?, ?, 1)',
+      [productId, main, productId, other]
+    );
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM product_categories WHERE product_id = ?', [
+      productId,
+    ]);
+    await dropProduct(productId);
+  });
+
+  it('features nothing by itself, in any of the disciplines of a product', async () => {
+    const rows = await db.query(
+      'SELECT is_featured, featured_until, featured_marker FROM product_categories WHERE product_id = ?',
+      [productId]
+    );
+    const none = {
+      is_featured: 0,
+      featured_until: null,
+      featured_marker: null,
+    };
+    expect(rows).toEqual([none, none]);
+  });
+
+  it('features a product in one discipline and refuses a second one', async () => {
+    await feature(main, '2026-12-31');
+    await expect(feature(other)).rejects.toThrow(
+      'uq_product_categories_one_featured'
+    );
+    await clear();
+    await feature(other);
+    await clear();
+  });
+
+  it('refuses a last day without a featured discipline, and a mark that is neither 0 nor 1', async () => {
+    await expect(
+      db.query(
+        "UPDATE product_categories SET featured_until = '2026-12-31' WHERE product_id = ?",
+        [productId]
+      )
+    ).rejects.toThrow('ck_product_categories_featured_until');
+    await expect(
+      db.query(
+        'UPDATE product_categories SET is_featured = 2 WHERE product_id = ? AND category_id = ?',
+        [productId, main]
+      )
+    ).rejects.toThrow('ck_product_categories_featured');
+  });
+
+  it('runs twice without a change, and goes down and up keeping the disciplines', async () => {
+    await up();
+    expect(await featuredColumns()).toBe(3);
+    await run('043_down.sql');
+    expect(await featuredColumns()).toBe(0);
+    await up();
+    expect(await featuredColumns()).toBe(3);
+    const links = await db.query<{ category_id: number }>(
+      'SELECT category_id FROM product_categories WHERE product_id = ? ORDER BY sort_order',
+      [productId]
+    );
+    expect(links.map((link) => link.category_id)).toEqual([main, other]);
+  });
+});
+
 describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3)', () => {
   let caseMinute = 0;
 
