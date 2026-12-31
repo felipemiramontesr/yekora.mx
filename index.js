@@ -103779,7 +103779,8 @@ var posShiftSchema = external_exports.strictObject({
   openingCashMxnCents: external_exports.number().int().min(0)
 });
 var currentShiftSchema = external_exports.strictObject({
-  shift: posShiftSchema.nullable()
+  shift: posShiftSchema.nullable(),
+  pendingCashReturnsCount: external_exports.number().int().min(0).optional()
 });
 var cashMovementSchema = external_exports.strictObject({
   shiftId: external_exports.number().int().positive(),
@@ -107309,10 +107310,25 @@ var en_default2 = {
       loading: "Loading the till\u2026",
       maintenanceNotice: "The store is under maintenance until {time}. Meanwhile the counter cannot sell nor take returns; the shift, the cash movements and the close keep working.",
       exampleLabel: "Example",
-      openTitle: "Open the till",
-      openingCash: "Opening cash (MXN)",
+      openTitle: "The till is closed",
+      openingCash: "How much cash do you open with? (MXN)",
       open: "Open shift",
-      shiftOpen: "Shift open with {amount} in the drawer.",
+      shiftOpen: "Till open \xB7 since {since}",
+      tabsLabel: "Parts of the point of sale",
+      tabs: {
+        sell: "Sell",
+        cash: "Cash",
+        close: "Close the till"
+      },
+      newSale: "New sale",
+      sellerTillClosed: "The till is closed. Ask the person managing the till to open it.",
+      closedElsewhere: "Someone else closed the till. Open it again to go on.",
+      changedElsewhere: "Someone else closed the till and opened a new shift. You are in the new shift.",
+      unfinishedSale: "You have an unfinished sale in \u201CSell\u201D. If you close the till, it is lost.",
+      pendingReturnsOne: "There is 1 unfinished cash return: its money is still in the drawer.",
+      pendingReturnsMany: "There are {n} unfinished cash returns: their money is still in the drawer.",
+      pendingReturnsAccept: "I understand and want to close the till anyway",
+      pendingReturnsRequired: "Tick the box of the notice to close the till.",
       invalidAmount: "Write an amount in pesos with up to two decimals.",
       invalidMovement: "Write an amount greater than 0 and the reason.",
       movementsTitle: "Cash in and out",
@@ -107329,7 +107345,7 @@ var en_default2 = {
       notes: "Note about the difference (if any)",
       close: "Close shift",
       closed: "Done. The shift is closed. {expected} was expected; difference: {difference}.",
-      saleTitle: "New sale",
+      saleTitle: "Sell",
       searchTitle: "Find a product",
       search: "SKU or name",
       searchButton: "Search",
@@ -111807,10 +111823,25 @@ var es_MX_default = {
       loading: "Cargando la caja\u2026",
       maintenanceNotice: "La tienda est\xE1 en mantenimiento hasta las {time}. Mientras tanto no se puede vender ni devolver en mostrador; el turno, los movimientos de caja y el cierre siguen funcionando.",
       exampleLabel: "Ejemplo",
-      openTitle: "Abrir la caja",
-      openingCash: "Fondo inicial (MXN)",
+      openTitle: "La caja est\xE1 cerrada",
+      openingCash: "\xBFCon cu\xE1nto efectivo abres? (MXN)",
       open: "Abrir turno",
-      shiftOpen: "Turno abierto con un fondo de {amount}.",
+      shiftOpen: "Caja abierta \xB7 desde {since}",
+      tabsLabel: "Partes del punto de venta",
+      tabs: {
+        sell: "Vender",
+        cash: "Efectivo",
+        close: "Cerrar caja"
+      },
+      newSale: "Nueva venta",
+      sellerTillClosed: "La caja est\xE1 cerrada. Pide a quien la maneja que la abra.",
+      closedElsewhere: "Otra persona cerr\xF3 la caja. \xC1brela de nuevo para seguir.",
+      changedElsewhere: "Otra persona cerr\xF3 la caja y abri\xF3 un turno nuevo. Est\xE1s en el turno nuevo.",
+      unfinishedSale: "Tienes una venta a medias en \xABVender\xBB. Si cierras la caja, se pierde.",
+      pendingReturnsOne: "Hay 1 devoluci\xF3n en efectivo sin terminar: su dinero sigue en la caja.",
+      pendingReturnsMany: "Hay {n} devoluciones en efectivo sin terminar: su dinero sigue en la caja.",
+      pendingReturnsAccept: "Entiendo y quiero cerrar la caja de todos modos",
+      pendingReturnsRequired: "Marca la casilla del aviso para cerrar la caja.",
       invalidAmount: "Escribe un monto en pesos con hasta dos decimales.",
       invalidMovement: "Escribe un monto mayor que 0 y el motivo.",
       movementsTitle: "Entradas y retiros de efectivo",
@@ -111827,7 +111858,7 @@ var es_MX_default = {
       notes: "Nota de la diferencia (si la hay)",
       close: "Cerrar turno",
       closed: "Listo. El turno qued\xF3 cerrado. Se esperaban {expected}; diferencia: {difference}.",
-      saleTitle: "Nueva venta",
+      saleTitle: "Vender",
       searchTitle: "Buscar producto",
       search: "Clave o nombre",
       searchButton: "Buscar",
@@ -118218,7 +118249,7 @@ var ROUTE_CONTRACTS = [
   {
     method: "GET",
     path: "/v1/admin/pos/shifts/current",
-    summary: "The open till shift of a store, without its expected cash (blind count)",
+    summary: "The open till shift of a store, without its expected cash (blind count), and how many cash returns are still to be paid",
     permission: "pos:shift",
     request: { query: currentShiftQuery },
     responses: {
@@ -127623,6 +127654,13 @@ async function currentShift(db, locationId2) {
     openingCashMxnCents: Number(row5.opening_cash_mxn_cents)
   } : null;
 }
+async function pendingCashReturns(db, locationId2) {
+  const [row5] = await db.query(
+    "SELECT COUNT(*) AS pending FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.location_id = ? AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING') AND o.payment_method_id = ? AND o.blocked_at IS NULL",
+    [locationId2, CASH_METHOD_ID]
+  );
+  return Number(row5.pending);
+}
 async function openShift(tx, locationId2, openingCashMxnCents, actor) {
   if ((await activeLocations(tx, [locationId2])).length === 0) {
     return "LOCATION_NOT_FOUND";
@@ -127825,7 +127863,12 @@ function registerPosRoutes(app, deps) {
       query.data.locationId
     );
     if (typeof store === "string") return refuseReading(reply, store);
-    return { shift: await currentShift(deps.db, store) };
+    const shift = await currentShift(deps.db, store);
+    return {
+      shift,
+      // FC 146: with the till closed nobody is about to count it.
+      pendingCashReturnsCount: shift === null ? 0 : await pendingCashReturns(deps.db, store)
+    };
   });
   app.post(
     "/v1/admin/pos/shifts/open",
@@ -153372,7 +153415,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "f73e9f88fb00c3c418b866d83e552a194bcd6fc7" : void 0;
+var sha = true ? "3c374f6b8f6da038fe8bf48232adfc9b5a6290f3" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
