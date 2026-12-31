@@ -103852,7 +103852,8 @@ var posSaleResultSchema = external_exports.strictObject({
   changeMxnCents: external_exports.number().int().min(0)
 });
 var receiptQuery = external_exports.strictObject({
-  width: external_exports.enum(["80", "58"]).default("80")
+  width: external_exports.enum(["80", "58"]).default("80"),
+  reprint: external_exports.literal("1").optional()
 });
 var receiptSchema = external_exports.strictObject({
   orderNumber: external_exports.string(),
@@ -104435,8 +104436,47 @@ var returnConfirmRequestSchema = external_exports.strictObject({
 var returnParams = external_exports.strictObject({
   id: external_exports.coerce.number().int().positive()
 });
+var orderNumberSchema2 = external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/);
+var counterReturnOrderSchema = external_exports.strictObject({
+  orderNumber: external_exports.string(),
+  channel: external_exports.enum(RETURN_CHANNELS),
+  /** From the status of the order, as the request itself is judged. */
+  delivered: external_exports.boolean(),
+  deliveredAt: external_exports.string().nullable(),
+  /** The 30 natural days since the delivery are not over. */
+  withinWindow: external_exports.boolean(),
+  /** The five business days of an online purchase are not over (FC 142). */
+  withinRevocation: external_exports.boolean(),
+  /** A terminal sale, which only goes back whole (FC 126 D10). */
+  fullOrderOnly: external_exports.boolean(),
+  /** How a counter sale is paid back; null for an online order. */
+  expectedRefundMethod: external_exports.enum(["CASH", "TERMINAL"]).nullable(),
+  orderLocationId: external_exports.number().int().positive().nullable(),
+  lines: external_exports.array(
+    external_exports.strictObject({
+      sku: external_exports.string(),
+      nameEs: external_exports.string(),
+      nameEn: external_exports.string(),
+      quantity: external_exports.number().int().positive(),
+      /** Units given back or asked for by any request. */
+      returnedQuantity: external_exports.number().int().nonnegative(),
+      remainingQuantity: external_exports.number().int().nonnegative(),
+      allowsReturn: external_exports.boolean(),
+      unitPriceMxnCents: external_exports.number().int().nonnegative()
+    })
+  ),
+  /** The requests nobody prepared yet, which may move to the store that has the merchandise. */
+  openRequests: external_exports.array(
+    external_exports.strictObject({
+      id: external_exports.number().int().positive(),
+      locationId: external_exports.number().int().positive(),
+      reason: external_exports.enum(RETURN_REASONS),
+      items: external_exports.array(returnLineSchema)
+    })
+  )
+});
 var posReturnRequestSchema = returnRequestSchema.extend({
-  orderNumber: external_exports.string().regex(/^YEK-\d{4}-[0-9A-Z]{8}$/),
+  orderNumber: orderNumberSchema2,
   /** The store that has the merchandise, whichever store sold it. */
   ...locationField
 });
@@ -105808,6 +105848,7 @@ var en_default2 = {
       allStatuses: "All",
       back: "Back to the list",
       test: "Test",
+      skuLine: "SKU: {sku}",
       detailTitle: "Order {number}",
       method: "Payment method",
       placed: "Order date",
@@ -106971,9 +107012,7 @@ var en_default2 = {
       terminalReference: "Folio of the refund on the terminal",
       wholeAmount: "The whole sale is refunded: {amount}. A charge made on the terminal cannot be returned in parts.",
       writeOffReminder: "When you confirm, every piece goes back to the inventory, the defective one too. Record a write-off for that piece right away in \u201CInventory and Kardex\u201D.",
-      counterAdd: "Add another product",
-      counterRemove: "Remove product {number}",
-      counterWholeNote: "If the sale was charged on the terminal, add every product on the receipt: it can only be returned whole.",
+      counterWholeNote: "Terminal sale: it can only be returned whole.",
       exception: {
         toggle: "The client\u2019s card was cancelled: refund in cash",
         intro: "Try the refund on the terminal first. If it is refused, copy the reference, print the receipt and have the client sign it before you hand over the cash.",
@@ -107007,11 +107046,29 @@ var en_default2 = {
       refundTerminal: "On the Banorte terminal",
       counterTitle: "Counter return",
       counterOrder: "Order number on the receipt",
-      counterSku: "Product SKU",
-      counterUnits: "Pieces returned",
+      counterLineSku: "SKU: {sku}",
+      counterUnits: "Pieces returned of {name}",
+      counterLeft: "Bought: {bought} \xB7 Can be returned: {left}",
+      counterFind: "Find order",
+      counterSearching: "Looking for order {number}\u2026",
+      counterBadNumber: "Type the whole number, like YEK-2026-7F3K9QX2.",
+      counterFound: "Order {number}: choose what is returned",
+      counterAnother: "Find another order",
+      counterTerminalTaken: "This sale was charged on the terminal and already has pieces returned or in a request. It can only be returned whole, so it takes no other return.",
+      counterNothingLeft: "No pieces of this order are left to return.",
+      counterFinalOnline: "Final sale bought online: a change of mind is only accepted within 5 business days of the delivery.",
+      counterFinal: "Final sale: it only comes back if it is defective or not as described.",
+      counterOpenTitle: "This order already has a request",
+      counterOpenElsewhere: "The request waits at {store}: {items}. If the merchandise is here, receive it in this store.",
+      counterOpenHere: "This store already has the request: {items}. Find it on the board to prepare it.",
+      counterOpenUnknown: "There is an open request: {items}. Find it on the board.",
+      counterOpenChoose: "There is an open request: {items}. Choose above the store that receives the merchandise.",
+      counterReceiveHere: "Receive here",
+      counterMoving: "Moving the request of order {number} to this store\u2026",
+      counterMoved: "Done. The request of order {number} is now in this store; prepare it and have someone else confirm it.",
       counterSubmit: "Create request",
       counterDone: "Done. The return request of order {number} was created; now prepare it and have someone else confirm it.",
-      counterInvalid: "Check the pieces and choose the reason.",
+      counterInvalid: "Mark at least one product and choose the reason.",
       title: "Return requests",
       loading: "Loading the returns\u2026",
       intro: "Here you see the return requests of the people who bought. One person prepares the refund (the amount and whether the pieces go back to the inventory) and a different one confirms it, so two people review every refund.",
@@ -107073,12 +107130,8 @@ var en_default2 = {
           description: "As printed on the receipt.",
           example: "YEK-2026-7F3K9QX2"
         },
-        counterSku: {
-          description: "The SKU on the receipt.",
-          example: "PACK-30"
-        },
         counterUnits: {
-          description: "How many pieces are returned.",
+          description: "How many pieces of this product are returned.",
           example: "1"
         },
         counterReason: {
@@ -107107,6 +107160,8 @@ var en_default2 = {
       preparedDone: "Done. The refund of {amount} for order {number} is prepared; someone else must confirm it.",
       confirmedDone: "Done. Order {number} was refunded {amount}.",
       errors: {
+        ORDER_NOT_FOUND: "We found no order with that number. Check it on the receipt.",
+        ORDER_NOT_DELIVERED_REJECT: "The order has not been delivered yet: it cannot be returned.",
         REFUND_METHOD_MISMATCH: "The refund has to go back the way the order was paid. Reload the page.",
         TERMINAL_PARTIAL_RETURN_FORBIDDEN: "This sale was charged on the terminal: it can only be returned whole, with all its products and pieces.",
         FINAL_SALE_RESTOCK_FORBIDDEN: "This return includes a final sale product and cannot go back to the inventory by itself. Reload the page and prepare it without that box ticked.",
@@ -107298,9 +107353,16 @@ var en_default2 = {
       charge: "Record sale",
       charging: "Recording\u2026",
       sold: "Done. Sale {number} was recorded for {total}. Change: {change}.",
+      reprint: "Reprint receipt",
+      paperWidth: "Paper width",
+      paper: "{width} mm",
       showReceipt: "See receipt",
       print: "Print",
       fields: {
+        paperWidth: {
+          description: "The one of the roll in the receipt printer.",
+          example: "80 mm"
+        },
         openingCash: {
           description: "The cash the drawer starts with.",
           example: "500.00"
@@ -110284,6 +110346,7 @@ var es_MX_default = {
       allStatuses: "Todos",
       back: "Volver a la lista",
       test: "Prueba",
+      skuLine: "Clave: {sku}",
       detailTitle: "Pedido {number}",
       method: "M\xE9todo de pago",
       placed: "Fecha del pedido",
@@ -111447,9 +111510,7 @@ var es_MX_default = {
       terminalReference: "Folio de la devoluci\xF3n en la terminal",
       wholeAmount: "Se reembolsa la venta completa: {amount}. Un cobro con la terminal no se puede devolver por partes.",
       writeOffReminder: "Al confirmar, todas las piezas vuelven al inventario, tambi\xE9n la defectuosa. Registra enseguida una merma por esa pieza en \xABInventario y Kardex\xBB.",
-      counterAdd: "Agregar otro producto",
-      counterRemove: "Quitar el producto {number}",
-      counterWholeNote: "Si la venta se cobr\xF3 con la terminal, agrega todos los productos del comprobante: solo se puede devolver completa.",
+      counterWholeNote: "Venta con terminal: solo se devuelve completa.",
       exception: {
         toggle: "La tarjeta del cliente fue cancelada: reembolsar en efectivo",
         intro: "Primero intenta la devoluci\xF3n en la terminal. Si la rechaza, copia la referencia, imprime el comprobante y pide que el cliente lo firme antes de entregar el efectivo.",
@@ -111483,11 +111544,29 @@ var es_MX_default = {
       refundTerminal: "En la terminal Banorte",
       counterTitle: "Devoluci\xF3n de mostrador",
       counterOrder: "N\xFAmero de pedido del comprobante",
-      counterSku: "Clave del producto",
-      counterUnits: "Piezas que devuelve",
+      counterLineSku: "Clave: {sku}",
+      counterUnits: "Piezas que devuelve de {name}",
+      counterLeft: "Compradas: {bought} \xB7 Se pueden devolver: {left}",
+      counterFind: "Buscar pedido",
+      counterSearching: "Buscando el pedido {number}\u2026",
+      counterBadNumber: "Escribe el n\xFAmero completo, como YEK-2026-7F3K9QX2.",
+      counterFound: "Pedido {number}: elige qu\xE9 se devuelve",
+      counterAnother: "Buscar otro pedido",
+      counterTerminalTaken: "Esta venta se cobr\xF3 con la terminal y ya tiene piezas devueltas o en una solicitud. Solo se puede devolver completa, as\xED que no admite otra devoluci\xF3n.",
+      counterNothingLeft: "Ya no quedan piezas por devolver en este pedido.",
+      counterFinalOnline: "Venta final comprada en l\xEDnea: por cambio de opini\xF3n solo se acepta en los 5 d\xEDas h\xE1biles desde la entrega.",
+      counterFinal: "Venta final: solo se devuelve si est\xE1 defectuoso o no corresponde a lo anunciado.",
+      counterOpenTitle: "Este pedido ya tiene una solicitud",
+      counterOpenElsewhere: "La solicitud espera en {store}: {items}. Si la mercanc\xEDa est\xE1 aqu\xED, rec\xEDbela en esta tienda.",
+      counterOpenHere: "Esta tienda ya tiene la solicitud: {items}. B\xFAscala en el tablero para prepararla.",
+      counterOpenUnknown: "Hay una solicitud abierta: {items}. B\xFAscala en el tablero.",
+      counterOpenChoose: "Hay una solicitud abierta: {items}. Elige arriba la tienda que recibe la mercanc\xEDa.",
+      counterReceiveHere: "Recibir aqu\xED",
+      counterMoving: "Pasando a esta tienda la solicitud del pedido {number}\u2026",
+      counterMoved: "Listo. La solicitud del pedido {number} ya est\xE1 en esta tienda; ahora prep\xE1rala y que otra persona la confirme.",
       counterSubmit: "Crear solicitud",
       counterDone: "Listo. Qued\xF3 creada la solicitud de devoluci\xF3n del pedido {number}; ahora prep\xE1rala y que otra persona la confirme.",
-      counterInvalid: "Revisa las piezas y elige el motivo.",
+      counterInvalid: "Marca al menos un producto y elige el motivo.",
       title: "Solicitudes de devoluci\xF3n",
       loading: "Cargando las devoluciones\u2026",
       intro: "Aqu\xED ves las solicitudes de devoluci\xF3n de quienes compraron. Una persona prepara el reembolso (el monto y si las piezas vuelven al inventario) y otra distinta lo confirma: as\xED dos personas revisan cada reembolso.",
@@ -111549,12 +111628,8 @@ var es_MX_default = {
           description: "Como aparece en el comprobante.",
           example: "YEK-2026-7F3K9QX2"
         },
-        counterSku: {
-          description: "La clave que aparece en el comprobante.",
-          example: "PACK-30"
-        },
         counterUnits: {
-          description: "Cu\xE1ntas piezas devuelve.",
+          description: "Cu\xE1ntas piezas de este producto devuelve.",
           example: "1"
         },
         counterReason: {
@@ -111583,6 +111658,8 @@ var es_MX_default = {
       preparedDone: "Listo. El reembolso de {amount} del pedido {number} qued\xF3 preparado; otra persona debe confirmarlo.",
       confirmedDone: "Listo. El pedido {number} qued\xF3 reembolsado por {amount}.",
       errors: {
+        ORDER_NOT_FOUND: "No encontramos un pedido con ese n\xFAmero. Rev\xEDsalo en el comprobante.",
+        ORDER_NOT_DELIVERED_REJECT: "El pedido todav\xEDa no est\xE1 entregado: no se puede devolver.",
         REFUND_METHOD_MISMATCH: "El reembolso debe hacerse por el mismo medio con que se pag\xF3. Recarga la p\xE1gina.",
         TERMINAL_PARTIAL_RETURN_FORBIDDEN: "Esta venta se cobr\xF3 con la terminal: solo se puede devolver completa, con todos sus productos y piezas.",
         FINAL_SALE_RESTOCK_FORBIDDEN: "Esta devoluci\xF3n incluye un producto de venta final y no puede volver sola al inventario. Recarga la p\xE1gina y prep\xE1rala sin marcar esa casilla.",
@@ -111774,9 +111851,16 @@ var es_MX_default = {
       charge: "Registrar venta",
       charging: "Registrando\u2026",
       sold: "Listo. La venta {number} qued\xF3 registrada por {total}. Cambio: {change}.",
+      reprint: "Reimprimir comprobante",
+      paperWidth: "Ancho del papel",
+      paper: "{width} mm",
       showReceipt: "Ver comprobante",
       print: "Imprimir",
       fields: {
+        paperWidth: {
+          description: "El del rollo de la impresora de recibos.",
+          example: "80 mm"
+        },
         openingCash: {
           description: "El efectivo con el que empieza la caja.",
           example: "500.00"
@@ -118565,6 +118649,19 @@ var ROUTE_CONTRACTS = [
     request: { query: returnListQuery },
     responses: {
       200: returnListSchema,
+      400: problemSchema,
+      404: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "GET",
+    path: "/v1/admin/returns/pos/orders/:order_number",
+    summary: "An order of any store as the counter needs it to receive its return: its lines with what is left and its open requests, no personal data",
+    permission: "returns:prepare",
+    request: { params: external_exports.object({ order_number: external_exports.string() }) },
+    responses: {
+      200: counterReturnOrderSchema,
       400: problemSchema,
       404: problemSchema,
       ...SIGNED_IN_REFUSALS
@@ -127437,6 +127534,9 @@ function withinRevocationWindow(deliveredAt, now) {
 function signedReceiptFolioOf(orderNumber, returnId) {
   return `EXCEP-${orderNumber}-${returnId}`;
 }
+function isLineReturnable(terms) {
+  return terms.allowsReturn || terms.reason === "DEFECT" || terms.reason === "NOT_AS_DESCRIBED" || terms.onlineChannel && terms.withinRevocation;
+}
 
 // src/services/posReceipt.ts
 var COLUMNS = { 80: 42, 58: 32 };
@@ -127460,7 +127560,7 @@ function payment(order2, width) {
     `Folio ${order2.pos_terminal_voucher_folio}`
   ];
 }
-async function posReceipt(db, orderNumber, widthMm) {
+async function posReceipt(db, orderNumber, widthMm, reprint = false) {
   const [order2] = await db.query(
     "SELECT id, paid_at, items_base_mxn_cents, items_tax_mxn_cents, total_mxn_cents, pos_tendered_mxn_cents, pos_change_mxn_cents, pos_terminal_auth_code, pos_terminal_last_four, pos_terminal_brand, pos_terminal_voucher_folio FROM orders WHERE order_number = ? AND channel = 'pos' AND blocked_at IS NULL",
     [orderNumber]
@@ -127483,6 +127583,7 @@ async function posReceipt(db, orderNumber, widthMm) {
     lines: [
       centered("YEKORA", width),
       centered("Comprobante de venta", width),
+      ...reprint ? [centered("REIMPRESION", width)] : [],
       rule,
       `Folio ${orderNumber}`,
       date5,
@@ -127831,7 +127932,8 @@ function registerPosRoutes(app, deps) {
       const receipt = await posReceipt(
         deps.db,
         orderNumber,
-        query.data.width === "58" ? 58 : 80
+        query.data.width === "58" ? 58 : 80,
+        query.data.reprint === "1"
       );
       return receipt ?? refuse(reply, 404, "Not found", "ORDER_NOT_FOUND");
     }
@@ -128250,9 +128352,6 @@ function decideCancelledCard(inputs) {
   if (inputs.samePerson) return "DUAL_CONTROL_VIOLATION_REJECT";
   return inputs.proven ? "CANCELLED_CARD_CASH_ALLOWED" : "EXCEPTION_PROOF_REQUIRED";
 }
-function isLineReturnable(terms) {
-  return terms.allowsReturn || terms.reason === "DEFECT" || terms.reason === "NOT_AS_DESCRIBED" || terms.onlineChannel && terms.withinRevocation;
-}
 
 // src/services/returnsService.ts
 var RETURN_REFUSALS = {
@@ -128444,7 +128543,7 @@ async function requestReturn(tx, input2, actor) {
   );
   const chosen = chooseLines(lines, input2.request, {
     owner: counter || order2.user_id === input2.userId,
-    delivered: Number(order2.status_id) === 9,
+    delivered: Number(order2.status_id) === DELIVERED2,
     withinWindow: withinReturnWindow(order2.delivered_at, input2.now),
     onlineChannel: order2.channel === "online",
     withinRevocation: withinRevocationWindow(
@@ -128480,6 +128579,67 @@ async function requestReturn(tx, input2, actor) {
     ip: actor.ip
   });
   return viewOf3(tx, insertId);
+}
+var DELIVERED2 = 9;
+async function openRequestsOf(db, orderId) {
+  const rows = await db.query(
+    "SELECT r.id, r.location_id, r.reason, i.sku, ri.quantity FROM order_returns r JOIN order_return_items ri ON ri.return_id = r.id JOIN order_items i ON i.id = ri.order_item_id WHERE r.order_id = ? AND r.status = 'REQUESTED' ORDER BY r.id, ri.id",
+    [orderId]
+  );
+  const requests = /* @__PURE__ */ new Map();
+  for (const row5 of rows) {
+    const id2 = Number(row5.id);
+    const known = requests.get(id2) ?? {
+      id: id2,
+      locationId: Number(row5.location_id),
+      reason: row5.reason,
+      items: []
+    };
+    known.items.push({ sku: row5.sku, quantity: Number(row5.quantity) });
+    requests.set(id2, known);
+  }
+  return [...requests.values()];
+}
+async function readCounterOrder(db, orderNumber, now) {
+  const [order2] = await db.query(
+    "SELECT id, location_id, status_id, delivered_at, channel, (SELECT m.code FROM payment_methods m WHERE m.id = orders.payment_method_id) AS method_code FROM orders WHERE order_number = ? AND blocked_at IS NULL",
+    [orderNumber]
+  );
+  if (order2 === void 0) return null;
+  const [lines, openRequests] = await Promise.all([
+    db.query(
+      "SELECT i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.allows_return, COALESCE(SUM(ri.quantity), 0) AS returned FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN order_return_items ri ON ri.order_item_id = i.id WHERE i.order_id = ? GROUP BY i.id, i.sku, p.name_es, p.name_en, i.quantity, i.unit_price_mxn_cents, i.allows_return ORDER BY i.id",
+      [order2.id]
+    ),
+    openRequestsOf(db, order2.id)
+  ]);
+  const deliveredAt = iso6(order2.delivered_at);
+  return {
+    orderNumber,
+    channel: order2.channel,
+    delivered: Number(order2.status_id) === DELIVERED2,
+    deliveredAt,
+    withinWindow: withinReturnWindow(order2.delivered_at, now),
+    withinRevocation: withinRevocationWindow(deliveredAt, now),
+    fullOrderOnly: isTerminalSale(order2.method_code),
+    expectedRefundMethod: counterMethodOf(order2.method_code),
+    orderLocationId: order2.location_id === null ? null : Number(order2.location_id),
+    lines: lines.map((line) => {
+      const quantity2 = Number(line.quantity);
+      const returnedQuantity = Number(line.returned);
+      return {
+        sku: line.sku,
+        nameEs: line.name_es,
+        nameEn: line.name_en,
+        quantity: quantity2,
+        returnedQuantity,
+        remainingQuantity: Math.max(0, quantity2 - returnedQuantity),
+        allowsReturn: Number(line.allows_return) === 1,
+        unitPriceMxnCents: Number(line.unit_price_mxn_cents)
+      };
+    }),
+    openRequests
+  };
 }
 async function findReturnToMove(db, asked) {
   const lines = await db.query(
@@ -129166,6 +129326,27 @@ function registerReturnRoutes(app, deps) {
       return typeof outcome === "string" ? refusalOf7(outcome) : { status: waiting === null ? 201 : 200, body: outcome };
     });
   });
+  app.get(
+    "/v1/admin/returns/pos/orders/:order_number",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (request2, reply) => {
+      const { order_number: orderNumber } = request2.params;
+      if (!ORDER_NUMBER.test(orderNumber)) {
+        return refuse(reply, 400, "Invalid request", "RETURN_PAYLOAD_INVALID");
+      }
+      const stores = await chooseLocations(
+        deps.db,
+        request2.user,
+        void 0
+      );
+      if (!(Array.isArray(stores) && stores.some((id2) => id2 > 0))) {
+        const code2 = "LOCATION_ACCESS_FORBIDDEN";
+        return refuse(reply, ...STORE_REFUSALS[code2], code2);
+      }
+      const order2 = await readCounterOrder(deps.db, orderNumber, deps.now());
+      return order2 ?? refuse(reply, 404, "Not found", "ORDER_NOT_FOUND");
+    }
+  );
   app.get("/v1/admin/returns", async (request2, reply) => {
     const query = judgeListQuery(request2.query, {
       query: returnListQuery,
@@ -153191,7 +153372,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "3928363ae2ed0bff0a92f23ee27cea9048f6364b" : void 0;
+var sha = true ? "f73e9f88fb00c3c418b866d83e552a194bcd6fc7" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
