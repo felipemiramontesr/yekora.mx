@@ -8062,6 +8062,175 @@ describe('migration 043, the featured discipline of a product, on real SQL (FC 1
   });
 });
 
+describe('migration 044, product types and the role of each property, on real SQL (FC 147 F0, T2.1)', () => {
+  let productId = 0;
+  let typeId = 0;
+  let groupId = 0;
+  let valueId = 0;
+
+  /** Runs each statement of a file of the migration, read from it so that both can never differ. */
+  const run = async (name: string) => {
+    const statements = readFileSync(`migrations/${name}`, 'utf8')
+      .replace(/^--.*$/gm, '')
+      .split(/;\s*$/m)
+      .map((statement) => statement.trim())
+      .filter(Boolean);
+    await statements.reduce<Promise<unknown>>(
+      (before, statement) => before.then(() => db.query(statement)),
+      Promise.resolve()
+    );
+  };
+  const up = () =>
+    run('044_V0.192.0_FC147-F0_20261231_product_types_and_attribute_roles.sql');
+  const addedColumns = async () => {
+    const [{ count }] = await db.query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME IN ('product_types', 'product_type_facet_groups') OR (TABLE_NAME = 'products' AND COLUMN_NAME = 'product_type_id') OR (TABLE_NAME = 'product_facet_groups' AND COLUMN_NAME IN ('role', 'requires_document')) OR (TABLE_NAME = 'product_facet_values' AND COLUMN_NAME = 'is_active') OR (TABLE_NAME = 'product_facet_links' AND COLUMN_NAME = 'evidence_url'))"
+    );
+    return Number(count);
+  };
+  /** The type and its property, written again after the rollback took them away. */
+  const addType = async () => {
+    await db.query(
+      "INSERT INTO product_types (slug, name_es, name_en) VALUES ('itest-044', 'Tipo 044', 'Type 044')"
+    );
+    [{ id: typeId }] = await db.query<{ id: number }>(
+      "SELECT id FROM product_types WHERE slug = 'itest-044'"
+    );
+    await db.query(
+      'INSERT INTO product_type_facet_groups (product_type_id, group_id) VALUES (?, ?)',
+      [typeId, groupId]
+    );
+  };
+
+  beforeAll(async () => {
+    await addProduct('ITEST-044', 'itest-044', 1);
+    [{ id: productId }] = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku = 'ITEST-044'"
+    );
+    // Written as the API does before F1: the new columns are not named.
+    await db.query(
+      "INSERT INTO product_facet_groups (code, name_es, name_en) VALUES ('itest-044', 'Talla 044', 'Size 044')"
+    );
+    [{ id: groupId }] = await db.query<{ id: number }>(
+      "SELECT id FROM product_facet_groups WHERE code = 'itest-044'"
+    );
+    await db.query(
+      "INSERT INTO product_facet_values (group_id, code, value_es, value_en) VALUES (?, 'm', 'M', 'M')",
+      [groupId]
+    );
+    [{ id: valueId }] = await db.query<{ id: number }>(
+      'SELECT id FROM product_facet_values WHERE group_id = ?',
+      [groupId]
+    );
+    await db.query(
+      'INSERT INTO product_facet_links (product_id, value_id) VALUES (?, ?)',
+      [productId, valueId]
+    );
+    await addType();
+  });
+
+  afterAll(async () => {
+    await db.query('DELETE FROM product_facet_groups WHERE id = ?', [groupId]);
+    await dropProduct(productId);
+    await db.query('DELETE FROM product_types WHERE id = ?', [typeId]);
+  });
+
+  it('leaves what the running API writes descriptive, active, without document nor type', async () => {
+    const [row] = await db.query(
+      'SELECT g.role, g.requires_document, v.is_active, k.evidence_url, p.product_type_id FROM product_facet_links k JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id JOIN products p ON p.id = k.product_id WHERE k.product_id = ?',
+      [productId]
+    );
+    expect(row).toEqual({
+      role: 'descriptive',
+      requires_document: 0,
+      is_active: 1,
+      evidence_url: null,
+      product_type_id: null,
+    });
+  });
+
+  it('refuses a role it does not know and a variant axis that needs a document', async () => {
+    const setGroup = (role: string, requiresDocument: number) =>
+      db.query(
+        'UPDATE product_facet_groups SET role = ?, requires_document = ? WHERE id = ?',
+        [role, requiresDocument, groupId]
+      );
+    await expect(setGroup('talla', 0)).rejects.toThrow(
+      'ck_product_facet_groups_role'
+    );
+    await expect(setGroup('descriptive', 2)).rejects.toThrow(
+      'ck_product_facet_groups_document'
+    );
+    await expect(setGroup('variant_axis', 1)).rejects.toThrow(
+      'ck_product_facet_groups_document_role'
+    );
+    await setGroup('variant_axis', 0);
+    await setGroup('descriptive', 1);
+    await setGroup('descriptive', 0);
+  });
+
+  it('refuses any mark that is neither 0 nor 1', async () => {
+    await expect(
+      db.query('UPDATE product_facet_values SET is_active = 2 WHERE id = ?', [
+        valueId,
+      ])
+    ).rejects.toThrow('ck_product_facet_values_active');
+    await expect(
+      db.query('UPDATE product_types SET is_active = 2 WHERE id = ?', [typeId])
+    ).rejects.toThrow('ck_product_types_active');
+    await expect(
+      db.query(
+        'UPDATE product_type_facet_groups SET is_required = 2 WHERE product_type_id = ?',
+        [typeId]
+      )
+    ).rejects.toThrow('ck_ptfg_required');
+  });
+
+  it('keeps only a document that is an https address', async () => {
+    const setEvidence = (url: string | null) =>
+      db.query(
+        'UPDATE product_facet_links SET evidence_url = ? WHERE product_id = ?',
+        [url, productId]
+      );
+    await expect(setEvidence('http://example.test/a.pdf')).rejects.toThrow(
+      'ck_product_facet_links_evidence'
+    );
+    await setEvidence('https://example.test/a.pdf');
+    await setEvidence(null);
+  });
+
+  it('refuses two types with the same slug, and to erase a type that a product has', async () => {
+    await expect(addType()).rejects.toThrow('uq_product_types_slug');
+    await db.query('UPDATE products SET product_type_id = ? WHERE id = ?', [
+      typeId,
+      productId,
+    ]);
+    await expect(
+      db.query('DELETE FROM product_types WHERE id = ?', [typeId])
+    ).rejects.toThrow('fk_products_product_type');
+    await db.query('UPDATE products SET product_type_id = NULL WHERE id = ?', [
+      productId,
+    ]);
+  });
+
+  it('runs twice without a change, and goes down and up keeping the properties of a product', async () => {
+    const before = await addedColumns();
+    expect(before).toBe(18);
+    await up();
+    expect(await addedColumns()).toBe(before);
+    await run('044_down.sql');
+    expect(await addedColumns()).toBe(0);
+    await up();
+    expect(await addedColumns()).toBe(before);
+    const links = await db.query(
+      'SELECT value_id FROM product_facet_links WHERE product_id = ?',
+      [productId]
+    );
+    expect(links).toEqual([{ value_id: valueId }]);
+    await addType();
+  });
+});
+
 describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3)', () => {
   let caseMinute = 0;
 

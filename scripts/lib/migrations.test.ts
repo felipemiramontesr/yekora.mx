@@ -939,3 +939,54 @@ describe('043, the featured discipline of a product (FC 144 F0, T2.1)', () => {
     expect(down).not.toMatch(/DROP TABLE|sort_order|category_id/);
   });
 });
+
+describe('044, product types and the role of each property (FC 147 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('044_V')
+  );
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+
+  it('only adds, seeds nothing and keeps every list open', () => {
+    expect(file).toBe(
+      '044_V0.192.0_FC147-F0_20261231_product_types_and_attribute_roles.sql'
+    );
+    const sql = withoutComments(String(file));
+    expect(sql.match(/CREATE TABLE IF NOT EXISTS (\w+)/g)).toEqual([
+      'CREATE TABLE IF NOT EXISTS product_types',
+      'CREATE TABLE IF NOT EXISTS product_type_facet_groups',
+    ]);
+    expect(sql.match(/ALTER TABLE (\w+)/g)).toEqual([
+      'ALTER TABLE product_facet_groups',
+      'ALTER TABLE product_facet_values',
+      'ALTER TABLE product_facet_links',
+      'ALTER TABLE products',
+    ]);
+    expect(sql.match(/\bADD\b/g)).toHaveLength(12);
+    expect(sql.match(/\bADD\b[^,;]*?IF NOT EXISTS/g)).toHaveLength(12);
+    expect(sql).not.toMatch(
+      /\bENUM\b|\bSET\b(?! ascii)|\bDROP\b|\bMODIFY\b|\bINSERT\b|\bUPDATE \w+ SET\b|DELETE FROM|price_mxn_cents|inventory_movements|location_stock|order_items/i
+    );
+  });
+
+  it('never erases a type that a product has', () => {
+    expect(withoutComments(String(file))).toMatch(
+      /fk_products_product_type FOREIGN KEY IF NOT EXISTS \(product_type_id\)\s+REFERENCES product_types \(id\) ON DELETE RESTRICT ON UPDATE RESTRICT/
+    );
+  });
+
+  it('takes away only what it added on the way down', () => {
+    const down = withoutComments('044_down.sql');
+    expect(down.match(/DROP TABLE IF EXISTS (\w+)/g)).toEqual([
+      'DROP TABLE IF EXISTS product_type_facet_groups',
+      'DROP TABLE IF EXISTS product_types',
+    ]);
+    expect(down.match(/DROP COLUMN IF EXISTS (\w+)/g)).toEqual([
+      'DROP COLUMN IF EXISTS product_type_id',
+      'DROP COLUMN IF EXISTS evidence_url',
+      'DROP COLUMN IF EXISTS is_active',
+      'DROP COLUMN IF EXISTS requires_document',
+      'DROP COLUMN IF EXISTS role',
+    ]);
+  });
+});
