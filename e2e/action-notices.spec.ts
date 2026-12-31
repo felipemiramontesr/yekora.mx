@@ -293,8 +293,8 @@ test('the counter: the till opened and a sale charged, by amount and folio (FC 1
 }) => {
   await mockAccountApi(page, { signedIn: 'owner' });
   await openArea(page, '/cuenta/pos/');
-  const open = page.getByRole('form', { name: 'Abrir la caja' });
-  await open.getByLabel('Fondo inicial (MXN)').fill('500');
+  const open = page.getByRole('form', { name: 'La caja está cerrada' });
+  await open.getByLabel('¿Con cuánto efectivo abres? (MXN)').fill('500');
   await open.getByRole('button', { name: 'Abrir turno' }).click();
   await checkAndClose(
     page,

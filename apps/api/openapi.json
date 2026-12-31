@@ -14486,7 +14486,7 @@
     },
     "/v1/admin/pos/shifts/current": {
       "get": {
-        "summary": "The open till shift of a store, without its expected cash (blind count)",
+        "summary": "The open till shift of a store, without its expected cash (blind count), and how many cash returns are still to be paid",
         "x-permission": "pos:shift",
         "parameters": [
           {
@@ -14542,6 +14542,11 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "pendingCashReturnsCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": ["shift"],

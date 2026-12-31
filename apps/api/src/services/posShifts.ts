@@ -74,6 +74,30 @@ export async function currentShift(
 }
 
 /**
+ * T1.4 · PendingCashReturnCounted(L, S, M, B) of FC 146: the counter returns of a store (L) whose
+ * cash is still in the drawer (S), of orders paid in cash at the counter (M) and not blocked (B). A
+ * request in REFUNDING counts: its money leaves only in the transaction that makes it REFUNDED, and
+ * that one may be refused. It answers a number and never an amount, so the count stays blind.
+ *
+ * Lean mirror: `PendingCashReturnCounted` in
+ * `protocols/formal/146_FC_Punto_De_Venta_En_Tres_Partes_K155.lean`.
+ *
+ * @param db - Database port.
+ * @param locationId - The store, which is the one that pays (FC 131).
+ * @returns How many returns are still to be paid.
+ */
+export async function pendingCashReturns(
+  db: TxQuery,
+  locationId: number
+): Promise<number> {
+  const [row] = await db.query<{ pending: number | string }>(
+    "SELECT COUNT(*) AS pending FROM order_returns r JOIN orders o ON o.id = r.order_id WHERE r.location_id = ? AND r.status IN ('REQUESTED', 'PREPARED', 'REFUNDING') AND o.payment_method_id = ? AND o.blocked_at IS NULL",
+    [locationId, CASH_METHOD_ID]
+  );
+  return Number(row.pending);
+}
+
+/**
  * Opens the shift of a store (T0.2, FC 127 T1.2): the unique key of the database refuses a second
  * open one in the same store, even when two requests arrive at once. The store is read again under
  * a lock first: a till opened in one just switched off could never be closed (FC 131 C2).

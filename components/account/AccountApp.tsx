@@ -82,7 +82,7 @@ import { Breadcrumbs } from '../ui/Breadcrumbs';
 import type { InvoicingTexts } from './AccountInvoicesConsole';
 import type { FiscalTexts } from './invoiceShared';
 import type { StaffSession, UsersTexts } from './AccountUsersConsole';
-import type { PosTexts } from './AccountPosConsole';
+import type { PosTexts } from './PosSale';
 import type { ReturnsTexts } from './CounterReturn';
 import type { StorePickerTexts } from './StorePicker';
 import type { ShippingAdminTexts } from './ShippingAdminConsole';
@@ -210,6 +210,8 @@ const AccountPosConsole = dynamic<{
   texts: PosTexts;
   storeTexts: StorePickerTexts;
   locale: Locale;
+  canSell: boolean;
+  canShift: boolean;
 }>(() => CONSOLE_CHUNKS.pos().then((module) => module.AccountPosConsole), {
   ssr: false,
   loading: () => <ConsoleSkeleton />,
@@ -1123,6 +1125,8 @@ function Dashboard({
           texts={texts.account.pos}
           storeTexts={texts.account.locations.picker}
           locale={locale}
+          canSell={user.permissions.includes('pos:sell')}
+          canShift={user.permissions.includes('pos:shift')}
         />
       )}
       {tab === 'returns' && (

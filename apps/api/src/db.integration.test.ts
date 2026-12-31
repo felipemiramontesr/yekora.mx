@@ -185,7 +185,11 @@ import {
 import { findOrder, listOrders, orderSearchOf } from './services/orderReads';
 import { posProducts, sellAtCounter } from './services/posCheckout';
 import { posReceipt } from './services/posReceipt';
-import { closeShift, openShift } from './services/posShifts';
+import {
+  closeShift,
+  openShift,
+  pendingCashReturns,
+} from './services/posShifts';
 import { assertPaymentsModeApproved } from './services/paymentsModeGate';
 import { readModeHistory } from './services/paymentsModeSwitch';
 import {
@@ -9339,6 +9343,54 @@ describe('transfers and returns between any two stores, on real SQL (migration 0
       [String(made.id)]
     );
     expect(Number(trail.n)).toBe(1);
+  });
+
+  it('counts the cash returns a store still has to pay: the 16 rows (FC 146 T1.4)', async () => {
+    await closeTills();
+    await add(WEB, ids[0], 1);
+    done(await openTill(WEB));
+    const before = await pendingCashReturns(db, WEB);
+    const sale = await sell(WEB);
+    const made = done(await bringBack(sale.orderNumber, WEB));
+    /** Leaves the request and its order as a row of the table says, and counts them again. */
+    const counted = async (
+      here: boolean,
+      status: string,
+      cash: boolean,
+      blocked: boolean
+    ) => {
+      await db.query(
+        'UPDATE order_returns SET location_id = ?, status = ?, refund_mxn_cents = 100, restock = 1, prepared_by = ?, prepared_at = UTC_TIMESTAMP(), confirmed_by = ?, confirmed_at = UTC_TIMESTAMP() WHERE id = ?',
+        [here ? WEB : north, status, SENDER, RECEIVER, made.id]
+      );
+      await db.query(
+        'UPDATE orders SET payment_method_id = ?, blocked_at = ? WHERE order_number = ?',
+        [cash ? 5 : 6, blocked ? new Date() : null, sale.orderNumber]
+      );
+      return (await pendingCashReturns(db, WEB)) - before;
+    };
+    const both = [false, true];
+    const rows = both.flatMap((here) =>
+      ['REFUNDED', 'REQUESTED', 'PREPARED', 'REFUNDING'].flatMap((status) =>
+        both.flatMap((cash) =>
+          both.map((blocked) => ({ here, status, cash, blocked }))
+        )
+      )
+    );
+    const seen: string[] = [];
+    await rows.reduce(async (previous, row) => {
+      await previous;
+      const n = await counted(row.here, row.status, row.cash, row.blocked);
+      if (n !== 0) seen.push(`${row.status}:${n}`);
+      expect(n, JSON.stringify(row)).toBe(
+        row.here && row.status !== 'REFUNDED' && row.cash && !row.blocked
+          ? 1
+          : 0
+      );
+    }, Promise.resolve());
+    expect(seen).toEqual(['REQUESTED:1', 'PREPARED:1', 'REFUNDING:1']);
+    await counted(true, 'REFUNDED', true, false);
+    await closeTills();
   });
 });
 

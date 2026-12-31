@@ -1104,6 +1104,8 @@ export async function mockAccountApi(
     session?: string;
     /** What keeps the account from being cancelled; nothing by default (FC 080). */
     stillOpen?: E2eStillOpen;
+    /** Cash returns the open till still has to pay; none by default (FC 146). */
+    pendingCashReturns?: number;
   } = {}
 ): Promise<void> {
   let user: Persona | null = options.signedIn ?? null;
@@ -1129,7 +1131,11 @@ export async function mockAccountApi(
   const crm = newCrm();
   const campaigns: Campaigns = { rows: [], answered: new Map() };
   const retention = newRetention();
-  const till: Till = { opening: null, cash: 0 };
+  const till: Till = {
+    opening: null,
+    cash: 0,
+    pendingReturns: options.pendingCashReturns ?? 0,
+  };
   const security = options.security ?? e2eSecurity();
   const session = options.session ?? E2E_SESSIONS[0];
   const customer = options.customer ?? e2eSecurity();
@@ -2501,6 +2507,8 @@ function answerBuyerReturns(route: Route, returns: Returns) {
 interface Till {
   opening: number | null;
   cash: number;
+  /** Cash returns still to be paid (FC 146). */
+  pendingReturns: number;
 }
 
 const COUNTER_PRODUCT = {
@@ -2532,7 +2540,10 @@ function answerPos(route: Route, till: Till) {
     openingCashMxnCents: till.opening ?? 0,
   };
   if (path === 'shifts/current') {
-    return json(route, 200, { shift: till.opening === null ? null : shift });
+    return json(route, 200, {
+      shift: till.opening === null ? null : shift,
+      pendingCashReturnsCount: till.opening === null ? 0 : till.pendingReturns,
+    });
   }
   if (!request.headers()['idempotency-key']) {
     return problem(route, 400, 'IDEMP_KEY_MISSING');

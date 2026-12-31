@@ -1411,7 +1411,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     method: 'GET',
     path: '/v1/admin/pos/shifts/current',
     summary:
-      'The open till shift of a store, without its expected cash (blind count)',
+      'The open till shift of a store, without its expected cash (blind count), and how many cash returns are still to be paid',
     permission: 'pos:shift',
     request: { query: currentShiftQuery },
     responses: {

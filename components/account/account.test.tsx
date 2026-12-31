@@ -3029,6 +3029,41 @@ describe('point of sale in the area (FC 076 F4)', () => {
     await screen.findByText(/Hola, /);
     expect(readShift).not.toHaveBeenCalled();
   });
+
+  it('gives each permission its own part, and never asks for the till without «pos:shift» (FC 146 T2.2)', async () => {
+    const as = (permission: string) =>
+      api.me.mockResolvedValue(
+        ok({
+          ...BUYER,
+          roles: ['staff_orders'],
+          permissions: ['account:self', permission],
+        })
+      );
+    globalThis.history.replaceState(null, '', '/cuenta/pos/');
+    vi.mocked(readShift).mockClear();
+    as('pos:sell');
+    renderApp();
+    await screen.findByRole('form', { name: account.pos.searchTitle });
+    expect(readShift).not.toHaveBeenCalled();
+    cleanup();
+    as('pos:shift');
+    vi.mocked(readShift).mockResolvedValue({
+      ok: true,
+      data: {
+        shift: {
+          id: 4,
+          cashierUserId: 'u',
+          openedAt: '2026-11-27T18:00:00.000Z',
+          openingCashMxnCents: 50000,
+        },
+      },
+    });
+    renderApp();
+    await screen.findByRole('tab', { name: account.pos.tabs.cash });
+    expect(
+      screen.queryByRole('tab', { name: account.pos.tabs.sell })
+    ).toBeNull();
+  });
 });
 
 describe('privacy in the area (FC 080 F3)', () => {

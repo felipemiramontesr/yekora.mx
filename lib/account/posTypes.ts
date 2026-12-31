@@ -29,9 +29,13 @@ export const posShiftSchema = z.strictObject({
   openingCashMxnCents: z.number().int().min(0),
 });
 
-/** The open shift, or null. */
+/**
+ * The open shift, or null, and how many cash returns of the store still have their money in the
+ * drawer (FC 146 T1.4). Only the number: an amount would tell the cashier part of the expected cash.
+ */
 export const currentShiftSchema = z.strictObject({
   shift: posShiftSchema.nullable(),
+  pendingCashReturnsCount: z.number().int().min(0).optional(),
 });
 
 /** `POST /v1/admin/pos/shifts/movements`: cash put in or taken out. */

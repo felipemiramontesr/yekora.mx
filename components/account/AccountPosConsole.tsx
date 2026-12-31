@@ -1,125 +1,156 @@
 'use client';
 
+/**
+ * The point of sale (FC 076 F4, FC 146): a closed till only asks for its opening cash; an open one
+ * has three parts, one on screen at a time: «Vender», «Efectivo» and «Cerrar caja».
+ *
+ * @module
+ */
 import {
   ArrowLeftRight,
   Banknote,
   Lock,
-  Plus,
-  Search,
-  Trash2,
+  ShoppingCart,
   Unlock,
 } from 'lucide-react';
 import {
+  type Dispatch,
+  type SetStateAction,
   type SubmitEvent,
   useCallback,
   useEffect,
   useId,
+  useRef,
   useState,
 } from 'react';
 import type { z } from 'zod';
-import type { Locale, Messages } from '@/app/i18n';
-import type { posProductsSchema, posShiftSchema } from '@/lib/account/posTypes';
+import type { Locale } from '@/app/i18n';
+import {
+  arePosShiftTabsVisible,
+  isCloseTillSubmitAllowed,
+  isPosSellViewVisible,
+  isPosSubmitAllowed,
+} from '@/lib/account/posRules';
+import type { posShiftSchema } from '@/lib/account/posTypes';
 import {
   closeTill,
-  listCounterProducts,
   moveTillCash,
   openTill,
   readShift,
-  sell,
 } from '@/lib/api/posClient';
 import { fill, formatMoney } from '@/lib/catalog/format';
 import { readStoreStatus } from '@/lib/maintenance/status';
-import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
+import type { NoticeState } from '../ui/ActionNotice';
+import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
-import { WithThumb } from '../catalog/ProductThumb';
-import { Button } from '../ui/Button';
-import { PosReceipt, posFailureText } from './PosReceipt';
+import { ConsoleTabs } from './consoleParts';
+import { posFailureText } from './PosReceipt';
+import {
+  centsOf,
+  CONTROL,
+  EMPTY_SALE,
+  inStore,
+  MoneyField,
+  NoteLine,
+  PANEL,
+  PosSale,
+  type PosTexts,
+  type SaleDraft,
+} from './PosSale';
 import {
   StorePicker,
   type StorePickerTexts,
   useReachedStores,
 } from './StorePicker';
 
-/** `account.pos` texts. */
-export type PosTexts = Messages['account']['pos'];
-
 type Shift = z.infer<typeof posShiftSchema>;
-type Product = z.infer<typeof posProductsSchema>['items'][number];
 
-/** One line of the sale being made. */
-interface CartLine {
-  product: Product;
-  quantity: number;
+/** A movement being written. */
+interface MovementDraft {
+  type: 'IN' | 'OUT';
+  amount: string;
+  reason: string;
+  note: NoticeState;
 }
 
-const PESOS = /^\d+(\.\d{1,2})?$/;
-const CONTROL =
-  'min-h-11 rounded-md border border-petroleo/30 bg-white px-3 aria-invalid:border-red-700';
-const PANEL = 'flex flex-col gap-3 rounded-xl border border-petroleo/20 p-5';
+const EMPTY_MOVEMENT: MovementDraft = {
+  type: 'OUT',
+  amount: '',
+  reason: '',
+  note: null,
+};
 
-/** Cents of an amount typed in pesos, or null when it is not one. */
-function centsOf(text: string): number | null {
-  const typed = text.trim();
-  return PESOS.test(typed) ? Math.round(Number(typed) * 100) : null;
+/** A closing being written: the blind count and the notice of the cash returns. */
+interface CloseDraft {
+  counted: string;
+  notes: string;
+  /** The box of the notice, and how many returns it said when it was ticked. */
+  accepted: boolean;
+  acceptedCount: number;
+  note: NoticeState;
+}
+
+const EMPTY_CLOSE: CloseDraft = {
+  counted: '',
+  notes: '',
+  accepted: false,
+  acceptedCount: 0,
+  note: null,
+};
+
+/** The look of a notice that informs before anything is sent. */
+const WARNING = 'rounded-xl border-2 border-amber-700 bg-amber-50 p-4';
+
+/**
+ * One request at a time for every part of the till (T1.5). The mark lives above the parts: were it
+ * inside one, leaving and coming back would clear it and a second tap would charge again.
+ *
+ * @returns Whether one is on its way, how to send one, and how to ask without waiting for a paint.
+ */
+function useOneSend() {
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+
+  async function run(work: () => Promise<void>) {
+    // V of T1.5 already holds: each part checks what was typed before it asks to send.
+    if (!isPosSubmitAllowed(true, sending.current)) return;
+    sending.current = true;
+    setBusy(true);
+    await work();
+    sending.current = false;
+    setBusy(false);
+  }
+
+  return {
+    busy,
+    send: (work: () => Promise<void>) => void run(work),
+    isSending: () => sending.current,
+  };
 }
 
 /**
- * A notice as the page shows it (FC 100 F1): pending while a step runs, then what the API
- * answered. At the till every confirmation carries money to check against the drawer, so it stays
- * until it is closed.
+ * When the till opened, in Mexico City: the hour, and the day too when it was not today.
+ *
+ * @param openedAt - The instant, in ISO 8601.
+ * @param locale - Language of the page.
+ * @returns The words after «desde».
  */
-function NoteLine({
-  note,
-  texts,
-  onDismiss,
-}: Readonly<{ note: NoticeState; texts: PosTexts; onDismiss: () => void }>) {
-  return note ? (
-    <ActionNotice
-      tone={note.tone}
-      message={note.text}
-      dismissLabel={texts.dismiss}
-      onDismiss={onDismiss}
-      autoDismissMs={null}
-    />
-  ) : null;
-}
-
-/** An amount field in pesos. */
-function MoneyField({
-  id,
-  label,
-  hint,
-  exampleLabel,
-  value,
-  onChange,
-}: Readonly<{
-  id: string;
-  label: string;
-  hint: { description: string; example: string };
-  exampleLabel: string;
-  value: string;
-  onChange: (next: string) => void;
-}>) {
-  return (
-    <TextField
-      id={id}
-      label={label}
-      {...hint}
-      exampleLabel={exampleLabel}
-      input={{
-        inputMode: 'decimal',
-        autoComplete: 'off',
-        value,
-        onChange: (event) => onChange(event.target.value),
-      }}
-    />
+function openedSince(openedAt: string, locale: Locale): string {
+  const opened = new Date(openedAt);
+  const inMexico = (date: Date, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, {
+      ...options,
+      timeZone: 'America/Mexico_City',
+    }).format(date);
+  const day = (date: Date) => inMexico(date, { dateStyle: 'short' });
+  return inMexico(
+    opened,
+    day(opened) === day(new Date())
+      ? { timeStyle: 'short' }
+      : { dateStyle: 'long', timeStyle: 'short' }
   );
 }
-
-/** The store a request names, only when it is known (FC 131). */
-const inStore = (store: number | undefined) =>
-  store === undefined ? {} : { locationId: store };
 
 /** The till closed: the opening cash starts the shift. */
 function OpenTill({
@@ -194,27 +225,41 @@ function Movements({
   texts,
   locale,
   shift,
-}: Readonly<{ texts: PosTexts; locale: Locale; shift: Shift }>) {
+  draft,
+  onDraft,
+  busy,
+  onSend,
+}: Readonly<{
+  texts: PosTexts;
+  locale: Locale;
+  shift: Shift;
+  draft: MovementDraft;
+  onDraft: Dispatch<SetStateAction<MovementDraft>>;
+  busy: boolean;
+  onSend: (work: () => Promise<void>) => void;
+}>) {
   const base = useId();
-  const [type, setType] = useState<'IN' | 'OUT'>('OUT');
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
-  const [note, setNote] = useState<NoticeState>(null);
-  const [busy, setBusy] = useState(false);
+  const { type, amount, reason, note } = draft;
+  const change = (patch: Partial<MovementDraft>) =>
+    onDraft((now) => ({ ...now, ...patch }));
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const cents = centsOf(amount);
     if (cents === null || cents === 0 || reason.trim() === '') {
-      setNote({ tone: 'error', text: texts.invalidMovement });
+      change({ note: { tone: 'error', text: texts.invalidMovement } });
       return;
     }
+    onSend(() => record(cents, reason.trim()));
+  }
+
+  async function record(cents: number, why: string) {
     const amountText = formatMoney(cents, 'MXN', locale);
-    const why = reason.trim();
-    setBusy(true);
-    setNote({
-      tone: 'pending',
-      text: fill(texts.moving, { amount: amountText }),
+    change({
+      note: {
+        tone: 'pending',
+        text: fill(texts.moving, { amount: amountText }),
+      },
     });
     const result = await moveTillCash({
       shiftId: shift.id,
@@ -222,27 +267,30 @@ function Movements({
       amountMxnCents: cents,
       reason: why,
     });
-    setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
+      change({
+        note: { tone: 'error', text: posFailureText(texts, result.reason) },
+      });
       return;
     }
-    setAmount('');
-    setReason('');
-    setNote({
-      tone: 'success',
-      text: fill(texts.moved, {
-        type: type === 'IN' ? texts.movementIn : texts.movementOut,
-        amount: amountText,
-        reason: why,
-      }),
+    change({
+      amount: '',
+      reason: '',
+      note: {
+        tone: 'success',
+        text: fill(texts.moved, {
+          type: type === 'IN' ? texts.movementIn : texts.movementOut,
+          amount: amountText,
+          reason: why,
+        }),
+      },
     });
   }
 
   return (
     <form
       noValidate
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
       aria-label={texts.movementsTitle}
       className={PANEL}
     >
@@ -258,7 +306,9 @@ function Movements({
             {...control}
             className={CONTROL}
             value={type}
-            onChange={(event) => setType(event.target.value as 'IN' | 'OUT')}
+            onChange={(event) =>
+              change({ type: event.target.value as MovementDraft['type'] })
+            }
           >
             <option value="OUT">{texts.movementOut}</option>
             <option value="IN">{texts.movementIn}</option>
@@ -271,7 +321,7 @@ function Movements({
         hint={texts.fields.movementAmount}
         exampleLabel={texts.exampleLabel}
         value={amount}
-        onChange={setAmount}
+        onChange={(value) => change({ amount: value })}
       />
       <TextField
         id={`${base}-reason`}
@@ -282,15 +332,19 @@ function Movements({
           maxLength: 255,
           autoComplete: 'off',
           value: reason,
-          onChange: (event) => setReason(event.target.value),
+          onChange: (event) => change({ reason: event.target.value }),
         }}
       />
-      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
+      <NoteLine
+        note={note}
+        texts={texts}
+        onDismiss={() => change({ note: null })}
+      />
       <Button
         icon={ArrowLeftRight}
         type="submit"
         disabled={busy}
-        variant="secondary"
+        variant="primary"
         className="self-start"
       >
         {texts.recordMovement}
@@ -299,41 +353,64 @@ function Movements({
   );
 }
 
-/** The blind count that closes the shift. */
+/**
+ * The blind count that closes the shift. Before it is sent it says what would be left behind: a
+ * half-made sale, and the cash returns whose money is still in the drawer. Those are only counted,
+ * never priced: an amount would tell part of the expected cash.
+ */
 function CloseTill({
   texts,
   locale,
   shift,
+  pendingReturns,
+  saleStarted,
+  draft,
+  onDraft,
+  busy,
+  onSend,
   onClosed,
 }: Readonly<{
   texts: PosTexts;
   locale: Locale;
   shift: Shift;
+  pendingReturns: number;
+  saleStarted: boolean;
+  draft: CloseDraft;
+  onDraft: Dispatch<SetStateAction<CloseDraft>>;
+  busy: boolean;
+  onSend: (work: () => Promise<void>) => void;
   onClosed: (message: string) => void;
 }>) {
   const base = useId();
-  const [counted, setCounted] = useState('');
-  const [notes, setNotes] = useState('');
-  const [note, setNote] = useState<NoticeState>(null);
-  const [busy, setBusy] = useState(false);
+  const { counted, notes, accepted, note } = draft;
+  const change = (patch: Partial<CloseDraft>) =>
+    onDraft((now) => ({ ...now, ...patch }));
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const cents = centsOf(counted);
     if (cents === null) {
-      setNote({ tone: 'error', text: texts.invalidAmount });
+      change({ note: { tone: 'error', text: texts.invalidAmount } });
       return;
     }
+    if (!isCloseTillSubmitAllowed(true, pendingReturns > 0, accepted)) {
+      change({ note: { tone: 'error', text: texts.pendingReturnsRequired } });
+      return;
+    }
+    onSend(() => close(cents));
+  }
+
+  async function close(cents: number) {
     const remark = notes.trim();
-    setBusy(true);
-    setNote({ tone: 'pending', text: texts.closing });
+    change({ note: { tone: 'pending', text: texts.closing } });
     const result = await closeTill(shift.id, {
       countedCashMxnCents: cents,
       ...(remark === '' ? {} : { notes: remark }),
     });
-    setBusy(false);
     if (!result.ok) {
-      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
+      change({
+        note: { tone: 'error', text: posFailureText(texts, result.reason) },
+      });
       return;
     }
     onClosed(
@@ -347,19 +424,45 @@ function CloseTill({
   return (
     <form
       noValidate
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
       aria-label={texts.closeTitle}
       className={PANEL}
     >
       <h3 className="text-lg font-semibold">{texts.closeTitle}</h3>
       <p className="text-sm text-petroleo/80">{texts.closeIntro}</p>
+      {saleStarted && <p className={WARNING}>{texts.unfinishedSale}</p>}
+      <div aria-live="polite">
+        {pendingReturns > 0 && (
+          <div className={`flex flex-col gap-2 ${WARNING}`}>
+            <p>
+              {pendingReturns === 1
+                ? texts.pendingReturnsOne
+                : fill(texts.pendingReturnsMany, { n: pendingReturns })}
+            </p>
+            <label className="flex min-h-11 items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                className="size-6 shrink-0 accent-petroleo"
+                checked={accepted}
+                onChange={(event) =>
+                  change({
+                    accepted: event.target.checked,
+                    acceptedCount: pendingReturns,
+                  })
+                }
+              />
+              {texts.pendingReturnsAccept}
+            </label>
+          </div>
+        )}
+      </div>
       <MoneyField
         id={`${base}-counted`}
         label={texts.counted}
         hint={texts.fields.counted}
         exampleLabel={texts.exampleLabel}
         value={counted}
-        onChange={setCounted}
+        onChange={(value) => change({ counted: value })}
       />
       <TextField
         id={`${base}-notes`}
@@ -370,15 +473,19 @@ function CloseTill({
           maxLength: 255,
           autoComplete: 'off',
           value: notes,
-          onChange: (event) => setNotes(event.target.value),
+          onChange: (event) => change({ notes: event.target.value }),
         }}
       />
-      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
+      <NoteLine
+        note={note}
+        texts={texts}
+        onDismiss={() => change({ note: null })}
+      />
       <Button
         icon={Lock}
         type="submit"
         disabled={busy}
-        variant="secondary"
+        variant="primary"
         className="self-start"
       >
         {texts.close}
@@ -387,317 +494,167 @@ function CloseTill({
   );
 }
 
-/** The payment fields typed at the counter. */
-interface PaymentDraft {
-  method: 'POS_CASH' | 'POS_CARD_MANUAL';
-  tendered: string;
-  authCode: string;
-  lastFour: string;
-  brand: string;
-  folio: string;
-  email: string;
+/** What the API said of the till of a store: its open shift and the cash returns to be paid. */
+interface TillState {
+  shift: Shift;
+  pendingReturns: number;
 }
 
-const EMPTY_PAYMENT: PaymentDraft = {
-  method: 'POS_CASH',
-  tendered: '',
-  authCode: '',
-  lastFour: '',
-  brand: '',
-  folio: '',
-  email: '',
-};
-
-/** The payment as the API takes it. */
-function paymentOf(draft: PaymentDraft, total: number) {
-  if (draft.method === 'POS_CASH') {
-    return {
-      method: draft.method,
-      tenderedMxnCents: centsOf(draft.tendered) ?? 0,
-    };
-  }
-  return {
-    method: draft.method,
-    confirmedAmountMxnCents: total,
-    terminalAuthCode: draft.authCode.trim(),
-    cardLastFour: draft.lastFour.trim(),
-    cardBrand: draft.brand.trim(),
-    voucherFolio: draft.folio.trim(),
-  };
-}
-
-/** The sale: search a product, add it, take the payment. */
-function Sale({
+/**
+ * An open shift and its three parts. It is mounted anew for every shift, so nothing written in one
+ * (a count, a ticked box, a half-made sale) reaches the next.
+ *
+ * @param opened - The shift, and the cash returns to be paid when it was read.
+ * @param canSell - Whether «Vender» shows, as T1.1 decided.
+ * @param onClosed - The shift was closed here: what to say.
+ * @param onReplaced - Someone else closed it: the shift open now, or null.
+ */
+function OpenShift({
   texts,
   locale,
   store,
-}: Readonly<{ texts: PosTexts; locale: Locale; store: number | undefined }>) {
-  const base = useId();
-  const [search, setSearch] = useState('');
-  const [products, setProducts] = useState<Product[]>([]);
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [draft, setDraft] = useState<PaymentDraft>(EMPTY_PAYMENT);
-  const [note, setNote] = useState<NoticeState>(null);
-  const [sold, setSold] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const total = cart.reduce(
-    (sum, line) => sum + line.product.priceMxnCents * line.quantity,
-    0
+  opened,
+  canSell,
+  onClosed,
+  onReplaced,
+}: Readonly<{
+  texts: PosTexts;
+  locale: Locale;
+  store: number | undefined;
+  opened: TillState;
+  canSell: boolean;
+  onClosed: (message: string) => void;
+  onReplaced: (now: TillState | null) => void;
+}>) {
+  const { shift } = opened;
+  const prefix = useId();
+  const [part, setPart] = useState<'sell' | 'cash' | 'close'>(
+    canSell ? 'sell' : 'cash'
   );
-  // FC 126 O2: a terminal charge only goes back whole, so a final sale on it blocks the rest.
-  const finalSales = cart.filter((line) => line.product.allowsReturn === false);
-  const mixed = finalSales.length > 0 && finalSales.length < cart.length;
-  const money = (cents: number) => formatMoney(cents, 'MXN', locale);
-  const nameOf = (product: Product) =>
-    locale === 'en' ? product.nameEn : product.nameEs;
-  const set = (key: keyof PaymentDraft, value: string) =>
-    setDraft((now) => ({ ...now, [key]: value }));
+  const [sale, setSale] = useState(EMPTY_SALE);
+  const [movement, setMovement] = useState(EMPTY_MOVEMENT);
+  const [closing, setClosing] = useState(EMPTY_CLOSE);
+  const [pendingReturns, setPendingReturns] = useState(opened.pendingReturns);
+  const { busy, send, isSending } = useOneSend();
+  const mounted = useRef(false);
 
-  async function find(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const result = await listCounterProducts(search, store);
-    if (!result.ok) {
-      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /**
+   * Reads the till again in the background when «Cerrar caja» opens. A failure changes nothing: what
+   * was typed stays and closing is still possible.
+   */
+  async function refresh() {
+    const result = await readShift(store);
+    // The shift may have been closed here meanwhile: this answer is older than that.
+    if (!result.ok || !mounted.current) return;
+    const { shift: now, pendingCashReturnsCount: count = 0 } = result.data;
+    if (now?.id !== shift.id) {
+      // A request on its way still has to say how it ended; the next one will find out.
+      if (!isSending())
+        onReplaced(now && { shift: now, pendingReturns: count });
       return;
     }
-    setNote(null);
-    setProducts(result.data.items);
+    setPendingReturns(count);
+    setClosing((draft) =>
+      count > draft.acceptedCount ? { ...draft, accepted: false } : draft
+    );
   }
 
-  function add(product: Product) {
-    setSold(null);
-    setCart((lines) => {
-      const found = lines.find((line) => line.product.sku === product.sku);
-      if (!found) return [...lines, { product, quantity: 1 }];
-      return lines.map((line) =>
-        line === found ? { ...line, quantity: line.quantity + 1 } : line
-      );
-    });
+  function show(next: typeof part) {
+    setPart(next);
+    if (next === 'close') void refresh();
   }
 
-  async function charge(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const email = draft.email.trim();
-    setBusy(true);
-    setNote({
-      tone: 'pending',
-      text: fill(texts.chargingNotice, { total: money(total) }),
-    });
-    const result = await sell({
-      items: cart.map((line) => ({
-        sku: line.product.sku,
-        quantity: line.quantity,
-      })),
-      payment: paymentOf(draft, total),
-      ...inStore(store),
-      ...(email === '' ? {} : { customerEmail: email }),
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setNote({ tone: 'error', text: posFailureText(texts, result.reason) });
-      return;
-    }
-    setCart([]);
-    setProducts([]);
-    setDraft(EMPTY_PAYMENT);
-    setSold(result.data.orderNumber);
-    setNote({
-      tone: 'success',
-      text: fill(texts.sold, {
-        number: result.data.orderNumber,
-        total: money(result.data.totalMxnCents),
-        change: money(result.data.changeMxnCents),
-      }),
-    });
-  }
-
-  const text = (key: 'authCode' | 'lastFour' | 'brand' | 'folio' | 'email') => (
-    <TextField
-      id={`${base}-${key}`}
-      label={texts[key]}
-      {...texts.fields[key]}
-      exampleLabel={texts.exampleLabel}
-      input={{
-        autoComplete: 'off',
-        value: draft[key],
-        onChange: (event) => set(key, event.target.value),
-      }}
-    />
-  );
-
+  const shared = { texts, locale, busy, onSend: send };
   return (
-    <div className={PANEL}>
-      <h3 className="text-lg font-semibold">{texts.saleTitle}</h3>
-      <form
-        onSubmit={(event) => void find(event)}
-        aria-label={texts.searchTitle}
-        className="flex flex-col gap-3"
+    <>
+      <p className="font-medium">
+        {fill(texts.shiftOpen, { since: openedSince(shift.openedAt, locale) })}
+      </p>
+      <ConsoleTabs
+        label={texts.tabsLabel}
+        prefix={prefix}
+        size="lg"
+        tabs={[
+          ...(canSell
+            ? [['sell', texts.tabs.sell, ShoppingCart] as const]
+            : []),
+          ['cash', texts.tabs.cash, Banknote],
+          ['close', texts.tabs.close, Lock],
+        ]}
+        open={part}
+        onOpen={show}
       >
-        <TextField
-          id={`${base}-search`}
-          label={texts.search}
-          {...texts.fields.search}
-          exampleLabel={texts.exampleLabel}
-          input={{
-            value: search,
-            onChange: (event) => setSearch(event.target.value),
-          }}
-        />
-        <Button
-          icon={Search}
-          type="submit"
-          variant="secondary"
-          className="self-start"
-        >
-          {texts.searchButton}
-        </Button>
-      </form>
-      <ul className="flex flex-col gap-2">
-        {products.map((product) => (
-          <li
-            key={product.sku}
-            className="flex flex-wrap items-center justify-between gap-2"
-          >
-            <WithThumb sku={product.sku}>
-              {nameOf(product)} · {product.sku} · {money(product.priceMxnCents)}{' '}
-              · {fill(texts.available, { n: product.available })}
-            </WithThumb>
-            <Button
-              icon={Plus}
-              type="button"
-              disabled={product.available < 1}
-              onClick={() => add(product)}
-              variant="secondary"
-              className="self-start"
-              aria-label={`${texts.add}: ${product.sku}`}
-            >
-              {texts.add}
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <NoteLine note={note} texts={texts} onDismiss={() => setNote(null)} />
-      {sold && <PosReceipt key={sold} texts={texts} orderNumber={sold} />}
-      {cart.length > 0 && (
-        <form
-          noValidate
-          onSubmit={(event) => void charge(event)}
-          aria-label={texts.chargeTitle}
-          className="flex flex-col gap-3"
-        >
-          <ul>
-            {cart.map((line) => (
-              <li
-                key={line.product.sku}
-                className="flex items-center justify-between gap-2"
-              >
-                <WithThumb sku={line.product.sku}>
-                  {line.quantity} × {nameOf(line.product)}
-                </WithThumb>
-                <span>
-                  {money(line.product.priceMxnCents * line.quantity)}{' '}
-                  <Button
-                    icon={Trash2}
-                    type="button"
-                    variant="link"
-                    aria-label={`${texts.remove}: ${line.product.sku}`}
-                    onClick={() =>
-                      setCart((lines) => lines.filter((l) => l !== line))
-                    }
-                  >
-                    {texts.remove}
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xl font-semibold">
-            {texts.total}: {money(total)}
-          </p>
-          <Field
-            id={`${base}-method`}
-            label={texts.method}
-            {...texts.fields.method}
-            exampleLabel={texts.exampleLabel}
-          >
-            {(control) => (
-              <select
-                {...control}
-                className={CONTROL}
-                value={draft.method}
-                onChange={(event) => set('method', event.target.value)}
-              >
-                <option value="POS_CASH">{texts.cash}</option>
-                <option value="POS_CARD_MANUAL">{texts.card}</option>
-              </select>
-            )}
-          </Field>
-          {draft.method === 'POS_CASH' ? (
-            <>
-              <MoneyField
-                id={`${base}-tendered`}
-                label={texts.tendered}
-                hint={texts.fields.tendered}
-                exampleLabel={texts.exampleLabel}
-                value={draft.tendered}
-                onChange={(value) => set('tendered', value)}
-              />
-              <p>
-                {texts.change}:{' '}
-                {money(Math.max(0, (centsOf(draft.tendered) ?? 0) - total))}
-              </p>
-            </>
-          ) : (
-            <>
-              {mixed && (
-                <output className="block rounded-xl border-2 border-amber-700 bg-amber-50 p-4">
-                  {texts.mixedFinalSale}
-                </output>
-              )}
-              <p>{fill(texts.chargeOnTerminal, { total: money(total) })}</p>
-              {text('authCode')}
-              {text('lastFour')}
-              {text('brand')}
-              {text('folio')}
-            </>
-          )}
-          {text('email')}
-          <Button
-            icon={Banknote}
-            type="submit"
-            disabled={busy}
-            variant="primary"
-            className="self-start"
-          >
-            {busy ? texts.charging : texts.charge}
-          </Button>
-        </form>
-      )}
-    </div>
+        {part === 'sell' && (
+          <PosSale {...shared} store={store} draft={sale} onDraft={setSale} />
+        )}
+        {part === 'cash' && (
+          <Movements
+            {...shared}
+            shift={shift}
+            draft={movement}
+            onDraft={setMovement}
+          />
+        )}
+        {part === 'close' && (
+          <CloseTill
+            {...shared}
+            shift={shift}
+            pendingReturns={pendingReturns}
+            saleStarted={sale.cart.length > 0}
+            draft={closing}
+            onDraft={setClosing}
+            onClosed={onClosed}
+          />
+        )}
+      </ConsoleTabs>
+    </>
   );
 }
 
 /**
- * The till of one store: closed it opens a shift, open it sells, moves cash and closes.
+ * The till of one store, for whoever handles it (`pos:shift`): closed it only opens a shift, open it
+ * shows its parts.
  *
  * @param texts - `account.pos` texts.
  * @param locale - Language of the page, for names and amounts.
  * @param store - The store, or none when the session did not say: the API then takes the only one
  *   the person reaches.
+ * @param canSell - Whether the session also sells.
+ * @param canShift - Whether it handles the till: always so here, and the gates ask for it.
  */
 function Till({
   texts,
   locale,
   store,
-}: Readonly<{ texts: PosTexts; locale: Locale; store: number | undefined }>) {
-  const [shift, setShift] = useState<Shift | null | undefined>(undefined);
+  canSell,
+  canShift,
+}: Readonly<{
+  texts: PosTexts;
+  locale: Locale;
+  store: number | undefined;
+  canSell: boolean;
+  canShift: boolean;
+}>) {
+  const [till, setTill] = useState<TillState | null | undefined>(undefined);
   const [note, setNote] = useState<NoticeState>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const open = Boolean(till);
 
   const load = useCallback(async () => {
     const result = await readShift(store);
-    if (result.ok) setShift(result.data.shift);
-    else setFailed(posFailureText(texts, result.reason));
+    if (!result.ok) {
+      setFailed(posFailureText(texts, result.reason));
+      return;
+    }
+    const { shift, pendingCashReturnsCount: pendingReturns = 0 } = result.data;
+    setTill(shift && { shift, pendingReturns });
   }, [texts, store]);
 
   useEffect(() => {
@@ -712,55 +669,88 @@ function Till({
           {failed}
         </p>
       )}
-      {shift === undefined && failed === null && (
+      {till === undefined && failed === null && (
         <output className="block">{texts.loading}</output>
       )}
-      {shift === null && (
+      {till === null && (
         <OpenTill
           texts={texts}
           locale={locale}
           store={store}
-          onOpened={(opened) => {
+          onOpened={(shift) => {
             setNote({
               tone: 'success',
               text: fill(texts.opened, {
-                amount: formatMoney(opened.openingCashMxnCents, 'MXN', locale),
+                amount: formatMoney(shift.openingCashMxnCents, 'MXN', locale),
               }),
             });
-            setShift(opened);
+            setTill({ shift, pendingReturns: 0 });
           }}
         />
       )}
-      {shift && (
-        <>
-          <p>
-            {fill(texts.shiftOpen, {
-              amount: formatMoney(shift.openingCashMxnCents, 'MXN', locale),
-            })}
-          </p>
-          <Sale texts={texts} locale={locale} store={store} />
-          <Movements texts={texts} locale={locale} shift={shift} />
-          <CloseTill
-            texts={texts}
-            locale={locale}
-            shift={shift}
-            onClosed={(message) => {
-              setNote({ tone: 'success', text: message });
-              setShift(null);
-            }}
-          />
-        </>
+      {till && arePosShiftTabsVisible(canShift, open) && (
+        <OpenShift
+          key={till.shift.id}
+          texts={texts}
+          locale={locale}
+          store={store}
+          opened={till}
+          canSell={isPosSellViewVisible(canSell, canShift, open)}
+          onClosed={(message) => {
+            setNote({ tone: 'success', text: message });
+            setTill(null);
+          }}
+          onReplaced={(now) => {
+            setNote({
+              tone: 'error',
+              text:
+                now === null ? texts.closedElsewhere : texts.changedElsewhere,
+            });
+            setTill(now);
+          }}
+        />
       )}
     </>
   );
 }
 
 /**
+ * The counter of whoever sells but does not handle the till (`pos:sell` alone): only the sale. The
+ * state of the till is not theirs to read, so it is never asked; when it is closed the API says so,
+ * and the message sends them to whoever opens it.
+ */
+function SellerCounter({
+  texts,
+  locale,
+  store,
+}: Readonly<{ texts: PosTexts; locale: Locale; store: number | undefined }>) {
+  const [sale, setSale] = useState<SaleDraft>(EMPTY_SALE);
+  const { busy, send } = useOneSend();
+  return (
+    <PosSale
+      texts={{
+        ...texts,
+        errors: {
+          ...texts.errors,
+          POS_SHIFT_CLOSED_REJECT: texts.sellerTillClosed,
+        },
+      }}
+      locale={locale}
+      store={store}
+      draft={sale}
+      onDraft={setSale}
+      busy={busy}
+      onSend={send}
+    />
+  );
+}
+
+/**
  * The point of sale of `{area}pos/` (FC 076 F4, K-79): shown only to an account with `pos:sell` or
  * `pos:shift`, and only as a convenience, since the API refuses everyone else. With the till
- * closed it opens a shift; with it open it sells from the shared stock (cash with its change, or
- * the Banorte terminal with the voucher data), prints the receipt, moves cash in and out and
- * closes with a blind count. Each step says what it does while it runs and, once the API
+ * closed it opens a shift; with it open it has three parts (FC 146): it sells from the shared stock
+ * (cash with its change, or the Banorte terminal with the voucher data) and prints the receipt,
+ * moves cash in and out, and closes with a blind count. Each permission shows its own parts. Each step says what it does while it runs and, once the API
  * answered, the amounts it recorded, until the cashier closes the notice (FC 100 F1). Whoever
  * works in several stores says in which one before seeing a till (FC 131): it is never guessed,
  * because the money of one drawer would be counted in another.
@@ -768,15 +758,21 @@ function Till({
  * @param texts - `account.pos` texts.
  * @param storeTexts - `account.locations.picker` texts.
  * @param locale - Language of the page, for names and amounts.
+ * @param canSell - Whether the session holds `pos:sell`.
+ * @param canShift - Whether it holds `pos:shift`.
  */
 export function AccountPosConsole({
   texts,
   storeTexts,
   locale,
+  canSell,
+  canShift,
 }: Readonly<{
   texts: PosTexts;
   storeTexts: StorePickerTexts;
   locale: Locale;
+  canSell: boolean;
+  canShift: boolean;
 }>) {
   const { ready, stores } = useReachedStores();
   const [picked, setPicked] = useState<number>();
@@ -820,8 +816,23 @@ export function AccountPosConsole({
         onChange={setPicked}
       />
       {choosing && <p>{texts.chooseStore}</p>}
-      {ready && !choosing && (
-        <Till key={store} texts={texts} locale={locale} store={store} />
+      {ready && !choosing && canShift && (
+        <Till
+          key={store}
+          texts={texts}
+          locale={locale}
+          store={store}
+          canSell={canSell}
+          canShift={canShift}
+        />
+      )}
+      {ready && !choosing && isPosSellViewVisible(canSell, canShift, false) && (
+        <SellerCounter
+          key={store}
+          texts={texts}
+          locale={locale}
+          store={store}
+        />
       )}
     </section>
   );

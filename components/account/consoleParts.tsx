@@ -8,7 +8,14 @@
  *
  * @module
  */
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ActionNotice } from '../ui/ActionNotice';
 import type { CursorStack } from '../ui/CursorPager';
 
@@ -201,14 +208,36 @@ export function WriteNotice({
   ) : null;
 }
 
+/** Where a key takes the focus from a tab, by its place and the last place of the list. */
+const TAB_KEYS: Readonly<
+  Record<string, ((at: number, last: number) => number) | undefined>
+> = {
+  ArrowLeft: (at, last) => (at === 0 ? last : at - 1),
+  ArrowRight: (at, last) => (at === last ? 0 : at + 1),
+  Home: () => 0,
+  End: (_at, last) => last,
+};
+
+/** The look of the tabs by size: `lg` shares the row in big equal parts (FC 146). */
+const TAB_SIZES = {
+  md: { list: 'flex flex-wrap gap-2', tab: 'px-4' },
+  lg: {
+    list: 'flex gap-2',
+    tab: 'min-h-16 flex-1 flex-col justify-center gap-1 px-2 text-center font-semibold sm:flex-row sm:gap-2 sm:text-lg',
+  },
+} as const;
+
 /**
- * The tabs of a console: a tab list whose open tab is marked, and the panel it controls.
+ * The tabs of a console: a tab list whose open tab is marked, and the panel it controls. With the
+ * keyboard the list is one stop: the left and right arrows, Home and End move the focus and open the
+ * tab it lands on (WAI-ARIA tabs, FC 146). A key with Alt, Ctrl or Meta is the browser's.
  *
  * @param label - The name of the tab list.
  * @param prefix - What the ids of the tabs and the panel start with.
- * @param tabs - Each tab's name and its words.
+ * @param tabs - Each tab's name, its words and, if it has one, its decorative icon.
  * @param open - The open tab.
  * @param onOpen - Opens a tab.
+ * @param size - `md` by default; `lg` for the few parts of a whole screen.
  * @param children - The open tab's panel.
  */
 export function ConsoleTabs<Name extends string>({
@@ -217,19 +246,33 @@ export function ConsoleTabs<Name extends string>({
   tabs,
   open,
   onOpen,
+  size = 'md',
   children,
 }: Readonly<{
   label: string;
   prefix: string;
-  tabs: readonly (readonly [Name, string])[];
+  tabs: readonly (readonly [Name, string, LucideIcon?])[];
   open: Name;
   onOpen: (name: Name) => void;
+  size?: keyof typeof TAB_SIZES;
   children: ReactNode;
 }>) {
+  const look = TAB_SIZES[size];
+
+  function move(event: KeyboardEvent<HTMLButtonElement>, at: number) {
+    const target = TAB_KEYS[event.key]?.(at, tabs.length - 1);
+    if (target === undefined || event.altKey || event.ctrlKey || event.metaKey)
+      return;
+    event.preventDefault();
+    const list = event.currentTarget.parentElement as HTMLElement;
+    (list.children[target] as HTMLElement).focus();
+    onOpen(tabs[target][0]);
+  }
+
   return (
     <>
-      <div role="tablist" aria-label={label} className="flex flex-wrap gap-2">
-        {tabs.map(([name, text]) => (
+      <div role="tablist" aria-label={label} className={look.list}>
+        {tabs.map(([name, text, Icon], at) => (
           <button
             key={name}
             type="button"
@@ -237,9 +280,19 @@ export function ConsoleTabs<Name extends string>({
             id={`${prefix}-tab-${name}`}
             aria-selected={open === name}
             aria-controls={`${prefix}-panel-${name}`}
+            tabIndex={open === name ? 0 : -1}
             onClick={() => onOpen(name)}
-            className={`tap-target rounded-lg px-4 ${open === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
+            onKeyDown={(event) => move(event, at)}
+            className={`tap-target rounded-lg ${look.tab} ${open === name ? 'bg-petroleo text-marfil' : 'border border-petroleo/40'}`}
           >
+            {Icon && (
+              <Icon
+                aria-hidden="true"
+                focusable="false"
+                size={20}
+                className="shrink-0"
+              />
+            )}
             {text}
           </button>
         ))}

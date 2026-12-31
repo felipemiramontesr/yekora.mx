@@ -106,6 +106,8 @@ function till() {
     shifts: [] as Shift[],
     moves: [] as { shift: number; type: string; amount: number }[],
     sales: 0,
+    /** Cash returns still to be paid, by store (FC 146). */
+    pending: {} as Record<number, number>,
     audit: [] as string[],
     member: [CENTRE],
     /** The stores switched off since the person chose one (FC 131 C2). */
@@ -147,6 +149,9 @@ function till() {
     }
     if (sql.includes('FROM pos_shifts WHERE id = ?')) {
       return state.shifts.filter((s) => s.id === p[0]);
+    }
+    if (sql.startsWith('SELECT COUNT(*) AS pending')) {
+      return [{ pending: String(state.pending[p[0] as number] ?? 0) }];
     }
     if (sql.startsWith('SELECT COALESCE(SUM(total_mxn_cents)')) {
       return [{ cents: state.sales }];
@@ -228,7 +233,7 @@ describe('the till shifts (FC 076 F1)', { timeout: 30_000 }, () => {
   it('opens one shift, refuses a second, and never tells the expected cash (T0.2, T2.3)', async () => {
     const { app, post } = await setup();
     const none = await app.inject('/v1/admin/pos/shifts/current');
-    expect(none.json()).toEqual({ shift: null });
+    expect(none.json()).toEqual({ shift: null, pendingCashReturnsCount: 0 });
     const opened = await post('open', { openingCashMxnCents: 50000 });
     expect(opened.statusCode).toBe(201);
     expect(opened.json()).toEqual({
@@ -242,6 +247,19 @@ describe('the till shifts (FC 076 F1)', { timeout: 30_000 }, () => {
     expect(again.json()).toMatchObject({ detail: 'POS_SHIFT_ALREADY_OPEN' });
     const current = await app.inject('/v1/admin/pos/shifts/current');
     expect(current.body).not.toMatch(/expected/i);
+  });
+
+  it('says how many cash returns are still to be paid, and never how much (FC 146 T2.1)', async () => {
+    const { app, state, post } = await setup();
+    state.pending = { [CENTRE]: 2, [NORTH]: 5 };
+    const read = async () =>
+      (await app.inject('/v1/admin/pos/shifts/current')).json();
+    // Closed, there is nothing to count yet.
+    expect(await read()).toEqual({ shift: null, pendingCashReturnsCount: 0 });
+    await post('open', { openingCashMxnCents: 50000 });
+    const current = await read();
+    expect(current.pendingCashReturnsCount).toBe(2);
+    expect(Object.keys(current)).toEqual(['shift', 'pendingCashReturnsCount']);
   });
 
   it('opens none in a store switched off since it was chosen (FC 131 C2)', async () => {

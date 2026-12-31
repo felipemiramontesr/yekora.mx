@@ -6,7 +6,7 @@
  * only reached by who works in their store.
  *
  * - `GET shifts/current` (`pos:shift`): the open shift without its expected cash, so the count
- *   stays blind.
+ *   stays blind, and how many cash returns are still to be paid (FC 146), never how much.
  * - `POST shifts/open`, `POST shifts/movements`, `POST shifts/:id/close` (`pos:shift`): the till.
  *   Each write asks for an `Idempotency-Key`, so a double click never opens, moves cash or closes
  *   twice; `pos:supervisor` lets close another person's shift or a big difference, and take out
@@ -47,6 +47,7 @@ import {
   currentShift,
   moveCash,
   openShift,
+  pendingCashReturns,
   type PosActor,
 } from '../services/posShifts';
 import { refuse, runOnce } from './catalogMutation';
@@ -171,7 +172,13 @@ export function registerPosRoutes(app: FastifyInstance, deps: PosDeps): void {
       query.data.locationId
     );
     if (typeof store === 'string') return refuseReading(reply, store);
-    return { shift: await currentShift(deps.db, store) };
+    const shift = await currentShift(deps.db, store);
+    return {
+      shift,
+      // FC 146: with the till closed nobody is about to count it.
+      pendingCashReturnsCount:
+        shift === null ? 0 : await pendingCashReturns(deps.db, store),
+    };
   });
 
   app.post('/v1/admin/pos/shifts/open', async (request, reply) =>

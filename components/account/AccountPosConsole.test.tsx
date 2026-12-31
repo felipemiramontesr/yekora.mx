@@ -80,12 +80,15 @@ const worksIn = (...names: [number, string][]) =>
     },
   });
 
-const show = (locale: Locale = 'es-MX') =>
+/** The permissions of whoever opens the screen: both unless a test says so. */
+const BOTH = { canSell: true, canShift: true };
+const show = (locale: Locale = 'es-MX', can = BOTH) =>
   render(
     <AccountPosConsole
       texts={getMessages(locale).account.pos}
       storeTexts={getMessages(locale).account.locations.picker}
       locale={locale}
+      {...can}
     />
   );
 const field = (label: string | RegExp, value: string) =>
@@ -93,11 +96,35 @@ const field = (label: string | RegExp, value: string) =>
 const submit = (name: string) =>
   fireEvent.submit(screen.getByRole('form', { name }));
 
-async function openShiftScreen() {
-  api.shift.mockResolvedValue(ok({ shift: SHIFT }));
-  show();
-  await screen.findByText(/Turno abierto con un fondo de \$500\.00 MXN/);
+async function openShiftScreen(can = BOTH, pendingCashReturnsCount?: number) {
+  api.shift.mockResolvedValue(ok({ shift: SHIFT, pendingCashReturnsCount }));
+  show('es-MX', can);
+  await screen.findByText(/^Caja abierta · desde /);
 }
+
+const tab = (name: string) => screen.getByRole('tab', { name });
+const goTo = (name: string) => fireEvent.click(tab(name));
+const value = (label: string) =>
+  (screen.getByLabelText(label) as HTMLInputElement).value;
+
+/** A promise the test settles when it wants: a request on its way. */
+function held<T>() {
+  const waiting: ((value: T) => void)[] = [];
+  const promise = new Promise<T>((resolve) => {
+    waiting.push(resolve);
+  });
+  return {
+    promise,
+    settle: (answer: T) => waiting.forEach((resolve) => resolve(answer)),
+  };
+}
+
+const SOLD = ok({
+  orderNumber: 'YEK-2026-AAAA0001',
+  method: 'POS_CASH' as const,
+  totalMxnCents: 116000,
+  changeMxnCents: 0,
+});
 
 async function addToCart() {
   api.products.mockResolvedValue(ok({ items: [PACK, NONE] }));
@@ -139,7 +166,7 @@ describe('the till of a store (FC 131)', () => {
     field(t.openingCash, '500');
     api.open.mockResolvedValue(ok(SHIFT));
     submit(t.openTitle);
-    await screen.findByText(/Turno abierto/);
+    await screen.findByText(/Caja abierta/);
     expect(api.open).toHaveBeenLastCalledWith({
       openingCashMxnCents: 50000,
       locationId: 7,
@@ -168,7 +195,7 @@ describe('the till of a store (FC 131)', () => {
     show();
     const choice = await screen.findByLabelText(picker.label);
     fireEvent.change(choice, { target: { value: '4' } });
-    await screen.findByText(/Turno abierto/);
+    await screen.findByText(/Caja abierta/);
     await addToCart();
     api.shift.mockResolvedValue(ok({ shift: null }));
     fireEvent.change(choice, { target: { value: '7' } });
@@ -208,7 +235,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     ).toBeTruthy();
     api.open.mockResolvedValue(ok(SHIFT));
     submit(t.openTitle);
-    expect(await screen.findByText(/Turno abierto/)).toBeTruthy();
+    expect(await screen.findByText(/Caja abierta/)).toBeTruthy();
     expect(api.open).toHaveBeenLastCalledWith({ openingCashMxnCents: 50000 });
     const opened = 'Listo. El turno quedó abierto con $500.00 MXN en caja.';
     expect(screen.getByText(opened)).toBeTruthy();
@@ -345,6 +372,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
 
   it('records a movement of cash, after checking amount and reason', async () => {
     await openShiftScreen();
+    goTo(t.tabs.cash);
     submit(t.movementsTitle);
     expect(screen.getByText(t.invalidMovement)).toBeTruthy();
     dismiss(t.invalidMovement);
@@ -384,6 +412,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
 
   it('closes with a blind count, with the notes when there are any', async () => {
     await openShiftScreen();
+    goTo(t.tabs.close);
     const form = screen.getByRole('form', { name: t.closeTitle });
     expect(form.textContent).not.toMatch(/esperad|expected/i);
     submit(t.closeTitle);
@@ -439,7 +468,7 @@ describe('the point of sale screen (FC 076 F4)', () => {
     const en = getMessages('en').account.pos;
     api.shift.mockResolvedValue(ok({ shift: SHIFT }));
     show('en');
-    await screen.findByText(/Shift open/);
+    await screen.findByText(/Till open/);
     api.products.mockResolvedValue(ok({ items: [PACK] }));
     fireEvent.submit(screen.getByRole('form', { name: en.searchTitle }));
     expect(await screen.findByText(/Backpack · PACK/)).toBeTruthy();
@@ -482,5 +511,262 @@ describe('the counter during a maintenance window (FC 099 T2.2)', () => {
     answers[0]({ ...STORE_OPEN, active: true });
     await waitFor(() => expect(status).toHaveBeenCalled());
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('the three parts of an open till (FC 146)', () => {
+  const NEXT = { ...SHIFT, id: 9 };
+
+  it('opens on the sale and shows one part at a time (T2.2)', async () => {
+    await openShiftScreen();
+    expect(screen.getAllByRole('tab').map((each) => each.textContent)).toEqual([
+      t.tabs.sell,
+      t.tabs.cash,
+      t.tabs.close,
+    ]);
+    expect(tab(t.tabs.sell).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('form', { name: t.movementsTitle })).toBeNull();
+    expect(screen.queryByRole('form', { name: t.closeTitle })).toBeNull();
+    goTo(t.tabs.cash);
+    expect(screen.getByRole('form', { name: t.movementsTitle })).toBeTruthy();
+    expect(screen.queryByRole('form', { name: t.searchTitle })).toBeNull();
+  });
+
+  it('shows the cash and the closing, never the sale, to whoever only handles the till', async () => {
+    await openShiftScreen({ canSell: false, canShift: true });
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(tab(t.tabs.cash).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('form', { name: t.searchTitle })).toBeNull();
+  });
+
+  it('shows only the sale to whoever only sells, without asking for the till (T2.2, P5)', async () => {
+    show('es-MX', { canSell: true, canShift: false });
+    await screen.findByRole('form', { name: t.searchTitle });
+    expect(api.shift).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab')).toBeNull();
+    await addToCart();
+    api.sell.mockResolvedValueOnce(no('POS_SHIFT_CLOSED_REJECT'));
+    submit(t.chargeTitle);
+    expect(await screen.findByText(t.sellerTillClosed)).toBeTruthy();
+    expect(screen.queryByText(t.errors.POS_SHIFT_CLOSED_REJECT)).toBeNull();
+    api.sell.mockResolvedValue(SOLD);
+    submit(t.chargeTitle);
+    expect(await screen.findByText(/quedó registrada/)).toBeTruthy();
+  });
+
+  it('shows nothing to a session with neither permission', async () => {
+    show('es-MX', { canSell: false, canShift: false });
+    await waitFor(() => expect(screen.queryByText(t.loading)).toBeNull());
+    expect(screen.queryByRole('form')).toBeNull();
+  });
+
+  it('says the hour of a till opened today, and the day too of another one (P3)', async () => {
+    api.shift.mockResolvedValue(
+      ok({ shift: { ...SHIFT, openedAt: new Date().toISOString() } })
+    );
+    show();
+    const today = await screen.findByText(/^Caja abierta/);
+    expect(today.textContent).not.toMatch(/20\d\d/);
+    cleanup();
+    await openShiftScreen();
+    expect(screen.getByText(/^Caja abierta/).textContent).toMatch(
+      /27 de noviembre de 2026.*12:00/
+    );
+  });
+
+  it('keeps a half-made sale, a movement and a count while the parts change (T2.3)', async () => {
+    await openShiftScreen();
+    await addToCart();
+    field(t.tendered, '1200');
+    goTo(t.tabs.cash);
+    field(t.movementReason, 'Cambio');
+    goTo(t.tabs.close);
+    expect(screen.getByText(t.unfinishedSale)).toBeTruthy();
+    field(t.counted, '490');
+    goTo(t.tabs.sell);
+    expect(screen.getByText(/1 × Mochila/)).toBeTruthy();
+    expect(value(t.tendered)).toBe('1200');
+    goTo(t.tabs.cash);
+    expect(value(t.movementReason)).toBe('Cambio');
+    goTo(t.tabs.close);
+    expect(value(t.counted)).toBe('490');
+  });
+
+  it('charges once although the part changes while the sale is on its way (O1, T1.5)', async () => {
+    await openShiftScreen();
+    await addToCart();
+    field(t.tendered, '1160');
+    const answer = held<typeof SOLD>();
+    api.sell.mockReturnValue(answer.promise);
+    submit(t.chargeTitle);
+    submit(t.chargeTitle);
+    goTo(t.tabs.cash);
+    field(t.movementAmount, '50');
+    field(t.movementReason, 'Garrafón');
+    submit(t.movementsTitle);
+    goTo(t.tabs.close);
+    field(t.counted, '500');
+    submit(t.closeTitle);
+    goTo(t.tabs.sell);
+    const again = screen.getByRole('button', { name: t.charging });
+    expect((again as HTMLButtonElement).disabled).toBe(true);
+    submit(t.chargeTitle);
+    expect(api.sell).toHaveBeenCalledTimes(1);
+    expect(api.move).not.toHaveBeenCalled();
+    expect(api.close).not.toHaveBeenCalled();
+    // It ends while another part is on screen: the receipt waits in «Vender».
+    goTo(t.tabs.cash);
+    answer.settle(SOLD);
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('button', {
+            name: t.recordMovement,
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(false)
+    );
+    goTo(t.tabs.sell);
+    expect(screen.getByText(/YEK-2026-AAAA0001 quedó registrada/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: t.showReceipt })).toBeTruthy();
+    expect(screen.queryByRole('form', { name: t.chargeTitle })).toBeNull();
+  });
+
+  it('starts the next sale clean, with the focus in the search', async () => {
+    await openShiftScreen();
+    field(t.search, 'moch');
+    await addToCart();
+    api.sell.mockResolvedValue(SOLD);
+    submit(t.chargeTitle);
+    fireEvent.click(await screen.findByRole('button', { name: t.newSale }));
+    expect(screen.queryByText(/quedó registrada/)).toBeNull();
+    expect(screen.queryByRole('button', { name: t.showReceipt })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText(t.search));
+    expect(value(t.search)).toBe('');
+  });
+
+  it('asks to accept the cash returns still to be paid, by number only (T1.3)', async () => {
+    await openShiftScreen(BOTH, 2);
+    goTo(t.tabs.close);
+    const notice = screen.getByText(/Hay 2 devoluciones en efectivo/);
+    expect(notice.textContent).not.toContain('$');
+    field(t.counted, '490');
+    submit(t.closeTitle);
+    expect(screen.getByText(t.pendingReturnsRequired)).toBeTruthy();
+    expect(api.close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText(t.pendingReturnsAccept));
+    api.close.mockResolvedValue(no('offline'));
+    submit(t.closeTitle);
+    expect(await screen.findByText(t.errors.offline)).toBeTruthy();
+    expect(api.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('unticks the box when more returns arrived since, and keeps it otherwise (P1)', async () => {
+    await openShiftScreen(BOTH, 1);
+    const box = () =>
+      screen.getByLabelText(t.pendingReturnsAccept) as HTMLInputElement;
+    goTo(t.tabs.close);
+    expect(screen.getByText(t.pendingReturnsOne)).toBeTruthy();
+    fireEvent.click(box());
+    goTo(t.tabs.sell);
+    goTo(t.tabs.close);
+    await waitFor(() => expect(api.shift).toHaveBeenCalledTimes(3));
+    expect(box().checked).toBe(true);
+    api.shift.mockResolvedValue(
+      ok({ shift: SHIFT, pendingCashReturnsCount: 3 })
+    );
+    goTo(t.tabs.close);
+    expect(await screen.findByText(/Hay 3 devoluciones/)).toBeTruthy();
+    expect(box().checked).toBe(false);
+  });
+
+  it('keeps what was typed when the till cannot be read again (P2)', async () => {
+    await openShiftScreen(BOTH, 1);
+    api.shift.mockResolvedValue(no('offline'));
+    goTo(t.tabs.close);
+    field(t.counted, '490');
+    await waitFor(() => expect(api.shift).toHaveBeenCalledTimes(2));
+    expect(value(t.counted)).toBe('490');
+    expect(screen.getByText(t.pendingReturnsOne)).toBeTruthy();
+    expect(screen.queryByText(t.errors.offline)).toBeNull();
+  });
+
+  it('goes back to the opening when someone else closed the till, and says it (P2)', async () => {
+    await openShiftScreen();
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    goTo(t.tabs.close);
+    expect(await screen.findByText(t.closedElsewhere)).toBeTruthy();
+    expect(screen.getByRole('form', { name: t.openTitle })).toBeTruthy();
+  });
+
+  it('moves to the new shift with clean drafts when there is another one (P2, O2)', async () => {
+    await openShiftScreen(BOTH, 1);
+    await addToCart();
+    api.shift.mockResolvedValue(
+      ok({ shift: NEXT, pendingCashReturnsCount: 1 })
+    );
+    goTo(t.tabs.close);
+    expect(await screen.findByText(t.changedElsewhere)).toBeTruthy();
+    expect(tab(t.tabs.sell).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('form', { name: t.chargeTitle })).toBeNull();
+    goTo(t.tabs.close);
+    expect(
+      (screen.getByLabelText(t.pendingReturnsAccept) as HTMLInputElement)
+        .checked
+    ).toBe(false);
+  });
+
+  it('waits for a request on its way before it leaves the shift someone else closed', async () => {
+    await openShiftScreen();
+    await addToCart();
+    const answer = held<typeof SOLD>();
+    api.sell.mockReturnValue(answer.promise);
+    submit(t.chargeTitle);
+    api.shift.mockResolvedValue(ok({ shift: null }));
+    goTo(t.tabs.close);
+    await waitFor(() => expect(api.shift).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(screen.queryByText(t.closedElsewhere)).toBeNull();
+    answer.settle(SOLD);
+    goTo(t.tabs.sell);
+    expect(await screen.findByText(/quedó registrada/)).toBeTruthy();
+  });
+
+  it('carries nothing of a closed shift into the next one, not even a late answer (O2)', async () => {
+    await openShiftScreen(BOTH, 1);
+    await addToCart();
+    const late = held<Awaited<ReturnType<typeof readShift>>>();
+    api.shift.mockReturnValue(late.promise);
+    goTo(t.tabs.close);
+    field(t.counted, '500');
+    fireEvent.click(screen.getByLabelText(t.pendingReturnsAccept));
+    api.close.mockResolvedValue(
+      ok({
+        id: 4,
+        expectedCashMxnCents: 50000,
+        countedCashMxnCents: 50000,
+        differenceMxnCents: 0,
+      })
+    );
+    submit(t.closeTitle);
+    await screen.findByRole('form', { name: t.openTitle });
+    late.settle(ok({ shift: SHIFT, pendingCashReturnsCount: 1 }));
+    await late.promise;
+    expect(screen.getByRole('form', { name: t.openTitle })).toBeTruthy();
+    field(t.openingCash, '500');
+    api.open.mockResolvedValue(ok(NEXT));
+    submit(t.openTitle);
+    await screen.findByText(/Caja abierta/);
+    expect(screen.queryByRole('form', { name: t.chargeTitle })).toBeNull();
+    api.shift.mockResolvedValue(
+      ok({ shift: NEXT, pendingCashReturnsCount: 1 })
+    );
+    goTo(t.tabs.close);
+    expect(value(t.counted)).toBe('');
+    await screen.findByText(t.pendingReturnsOne);
+    expect(
+      (screen.getByLabelText(t.pendingReturnsAccept) as HTMLInputElement)
+        .checked
+    ).toBe(false);
   });
 });
