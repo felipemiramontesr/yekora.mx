@@ -102652,7 +102652,9 @@ var publicReviewSchema = external_exports.object({
   body: external_exports.string(),
   displayName: external_exports.string(),
   verified: external_exports.literal(true),
-  createdAt: external_exports.string()
+  createdAt: external_exports.string(),
+  /** The size or color its author bought, in both languages (FC 148); none for a loose product. */
+  variant: external_exports.object({ "es-MX": external_exports.string(), en: external_exports.string() }).optional()
 });
 var reviewSummarySchema = external_exports.object({
   averageRating: external_exports.number().min(0).max(5),
@@ -102831,7 +102833,9 @@ var familySchema = external_exports.object({
     external_exports.object({
       groupCode: slug,
       groupName: external_exports.string().min(1),
-      isVisual: external_exports.boolean()
+      isVisual: external_exports.boolean(),
+      /** The values its variants have of it, in the order the store set: S before M before L. */
+      values: external_exports.array(external_exports.object({ valueCode: slug, valueName: external_exports.string().min(1) })).min(1)
     })
   ).min(1),
   /** The slug of each variant of the snapshot. */
@@ -105671,6 +105675,9 @@ var en_default2 = {
       finalSale: "Final sale: no change-of-mind returns in our physical store; if you buy online, you have 5 business days from delivery. If it arrives defective or is not what you ordered, you can return it like any other product, and your warranty still applies.",
       sku: "SKU",
       brand: "Brand",
+      choose: "Choose {options}",
+      chooseToSave: "Choose {options} to save it to your wishlist",
+      notMade: "Not available",
       gallery: {
         previous: "Previous photo",
         next: "Next photo",
@@ -105685,6 +105692,7 @@ var en_default2 = {
       }
     },
     price: {
+      from: "From",
       vatIncluded: "VAT included",
       currencyNote: "Prices in Mexican pesos (MXN).",
       usdReference: "\u2248 {usd}",
@@ -105711,7 +105719,8 @@ var en_default2 = {
       error: "We could not load the reviews. Please try again.",
       retry: "Try again",
       noneForFilter: "There are no reviews with that rating.",
-      policyLink: "Read our review policy"
+      policyLink: "Read our review policy",
+      bought: "Bought: {variant}"
     }
   },
   cart: {
@@ -110307,6 +110316,9 @@ var es_MX_default = {
       finalSale: "Venta final: en tienda f\xEDsica no se devuelve por cambio de opini\xF3n; si compras en l\xEDnea, tienes 5 d\xEDas h\xE1biles desde la entrega. Si llega con defecto o no es lo que pediste, puedes devolverlo como cualquier otro producto, y tu garant\xEDa se conserva.",
       sku: "SKU",
       brand: "Marca",
+      choose: "Elige {options}",
+      chooseToSave: "Elige {options} para guardarlo en tu lista de deseos",
+      notMade: "No disponible",
       gallery: {
         previous: "Foto anterior",
         next: "Foto siguiente",
@@ -110321,6 +110333,7 @@ var es_MX_default = {
       }
     },
     price: {
+      from: "Desde",
       vatIncluded: "IVA incluido",
       currencyNote: "Precios en pesos mexicanos (MXN).",
       usdReference: "\u2248 {usd}",
@@ -110347,7 +110360,8 @@ var es_MX_default = {
       error: "No pudimos cargar las rese\xF1as. Int\xE9ntalo de nuevo.",
       retry: "Reintentar",
       noneForFilter: "No hay rese\xF1as con esa calificaci\xF3n.",
-      policyLink: "Consulta nuestra pol\xEDtica de rese\xF1as"
+      policyLink: "Consulta nuestra pol\xEDtica de rese\xF1as",
+      bought: "Compr\xF3: {variant}"
     }
   },
   cart: {
@@ -115376,9 +115390,12 @@ async function listPublicFamilies(db) {
     "SELECT f.id, f.slug, f.name_es, f.name_en, f.description_es, f.description_en, c.slug AS featured_discipline, DATE_FORMAT(fc.featured_until, '%Y-%m-%d') AS featured_until FROM product_families f LEFT JOIN product_family_categories fc ON fc.family_id = f.id AND fc.is_featured = 1 LEFT JOIN categories c ON c.id = fc.category_id AND c.is_active = 1 WHERE f.is_active = 1 ORDER BY f.name_es ASC, f.id ASC"
   );
   if (families.length === 0) return null;
-  const [axes, redirects, taken] = await Promise.all([
+  const [axes, values, redirects, taken] = await Promise.all([
     db.query(
       "SELECT a.family_id, g.code, g.name_es, g.name_en, a.is_visual_axis FROM product_family_axes a JOIN product_facet_groups g ON g.id = a.group_id ORDER BY a.family_id ASC, a.sort_order ASC"
+    ),
+    db.query(
+      "SELECT a.family_id, g.code AS group_code, v.code, v.value_es, v.value_en FROM product_family_axes a JOIN product_facet_groups g ON g.id = a.group_id JOIN product_facet_values v ON v.group_id = a.group_id AND v.is_active = 1 WHERE EXISTS (SELECT 1 FROM products p JOIN product_facet_links k ON k.product_id = p.id WHERE p.family_id = a.family_id AND p.is_active = 1 AND k.value_id = v.id) ORDER BY a.family_id ASC, v.sort_order ASC, v.id ASC"
     ),
     db.query(
       "SELECT r.old_slug AS `from`, f.slug AS `to` FROM catalog_slug_redirects r JOIN product_families f ON f.id = r.target_family_id WHERE f.is_active = 1 ORDER BY r.old_slug ASC"
@@ -115387,7 +115404,13 @@ async function listPublicFamilies(db) {
       "SELECT slug FROM product_families UNION ALL SELECT slug FROM products WHERE family_id IS NULL AND is_active = 1"
     )
   ]);
-  return { families, axes, redirects, taken: taken.map(({ slug: slug3 }) => slug3) };
+  return {
+    families,
+    axes,
+    values,
+    redirects,
+    taken: taken.map(({ slug: slug3 }) => slug3)
+  };
 }
 async function findProduct(db, slug3) {
   const [product2] = await db.query(
@@ -115403,7 +115426,7 @@ function availabilityOf(available) {
 var LIVE_LIMIT = 2e3;
 async function listLiveCatalog(db, asOf) {
   const rows = await db.query(
-    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, r.rating_sum, r.rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
+    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, COALESCE(fr.rating_sum, r.rating_sum) AS rating_sum, COALESCE(fr.rating_count, r.rating_count) AS rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id LEFT JOIN (SELECT q.family_id, SUM(v.rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews v JOIN products q ON q.id = v.product_id WHERE v.status = 'PUBLISHED' AND q.family_id IS NOT NULL GROUP BY q.family_id) fr ON fr.family_id = f.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
     // One more than fits tells a catalog cut short from one that ends there.
     [asOf, asOf, asOf, asOf, LIVE_LIMIT + 1]
   );
@@ -115555,10 +115578,10 @@ async function ownReviews(db, userId) {
     }))
   };
 }
-async function reviewSummaryOf(db, productId) {
+async function reviewSummaryOf(db, productIds) {
   const rows = await db.query(
-    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' GROUP BY rating",
-    [productId]
+    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id IN (?) AND status = 'PUBLISHED' GROUP BY rating",
+    [productIds]
   );
   const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   let sum = 0;
@@ -115574,6 +115597,13 @@ async function reviewSummaryOf(db, productId) {
     distribution
   };
 }
+async function reviewedIdsOf(db, slug3) {
+  const rows = await db.query(
+    "SELECT DISTINCT m.id FROM products m JOIN (SELECT p.id, f.id AS family_id FROM products p LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 UNION ALL SELECT NULL, f.id FROM product_families f WHERE f.slug = ? AND f.is_active = 1) s ON m.id = s.id OR m.family_id = s.family_id",
+    [slug3, slug3]
+  );
+  return rows.map(({ id: id2 }) => Number(id2));
+}
 var publicOf = (row5) => ({
   id: Number(row5.id),
   rating: Number(row5.rating),
@@ -115581,22 +115611,21 @@ var publicOf = (row5) => ({
   body: row5.body,
   displayName: row5.display_name,
   verified: true,
-  createdAt: iso2(row5.created_at)
+  createdAt: iso2(row5.created_at),
+  // Both languages: what was bought reads in the one of the page, the text in the author's.
+  ...row5.variant_es && row5.variant_en ? { variant: { "es-MX": row5.variant_es, en: row5.variant_en } } : {}
 });
 async function publishedReviews(db, slug3, query) {
-  const [product2] = await db.query(
-    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
-    [slug3]
-  );
-  if (product2 === void 0) return null;
+  const ids = await reviewedIdsOf(db, slug3);
+  if (ids.length === 0) return null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id2 = query.cursor?.i ?? null;
   const [rows, summary2] = await Promise.all([
     db.query(
-      "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-      [product2.id, query.rating, query.rating, at, at, at, id2, query.limit + 1]
+      "SELECT r.id, r.rating, r.title, r.body, r.display_name, r.created_at, (SELECT GROUP_CONCAT(v.value_es ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_es, (SELECT GROUP_CONCAT(v.value_en ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_en FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.product_id IN (?) AND r.status = 'PUBLISHED' AND (? IS NULL OR r.rating = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+      [ids, query.rating, query.rating, at, at, at, id2, query.limit + 1]
     ),
-    reviewSummaryOf(db, product2.id)
+    reviewSummaryOf(db, ids)
   ]);
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row5) => ({
     t: iso2(row5.created_at),
@@ -115604,22 +115633,19 @@ async function publishedReviews(db, slug3, query) {
   }));
   return { items: page.map(publicOf), ...rest, summary: summary2 };
 }
-async function recentReviews(db, productId) {
+async function recentReviews(db, productIds) {
   const rows = await db.query(
-    "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC, id DESC LIMIT 3",
-    [productId]
+    "SELECT r.id, r.rating, r.title, r.body, r.display_name, r.created_at, (SELECT GROUP_CONCAT(v.value_es ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_es, (SELECT GROUP_CONCAT(v.value_en ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_en FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.product_id IN (?) AND r.status = 'PUBLISHED' ORDER BY r.created_at DESC, r.id DESC LIMIT 3",
+    [productIds]
   );
   return rows.map(publicOf);
 }
 async function productReviewBlock(db, slug3) {
-  const [product2] = await db.query(
-    "SELECT id FROM products WHERE slug = ? AND is_active = 1",
-    [slug3]
-  );
-  if (product2 === void 0) return void 0;
+  const ids = await reviewedIdsOf(db, slug3);
+  if (ids.length === 0) return void 0;
   const [summary2, recent] = await Promise.all([
-    reviewSummaryOf(db, product2.id),
-    recentReviews(db, product2.id)
+    reviewSummaryOf(db, ids),
+    recentReviews(db, ids)
   ]);
   return summary2.reviewCount === 0 ? void 0 : {
     averageRating: summary2.averageRating,
@@ -135092,6 +135118,12 @@ var PAGES = Object.keys(ROUTE_MAP);
 function productPath(slug3, locale) {
   return `${ROUTE_MAP.catalog[locale]}${slug3}/`;
 }
+function variantPath(familySlug, sku2, locale) {
+  return `${productPath(familySlug, locale)}?sku=${sku2}`;
+}
+function pathOfProduct(product2, locale) {
+  return product2.familySlug ? variantPath(product2.familySlug, product2.sku, locale) : productPath(product2.slug, locale);
+}
 
 // src/services/familyMerge.ts
 async function lockLoose(tx, ids) {
@@ -135444,7 +135476,30 @@ var snapshotSchema = external_exports.object({
 }).refine(
   ({ products }) => slugList(products["es-MX"]) === slugList(products.en),
   { error: "es-MX and en must list the same products" }
+).refine(
+  ({ products, families }) => ["es-MX", "en"].every((locale) => {
+    const known = new Set(families?.[locale].map(({ slug: slug3 }) => slug3));
+    return products[locale].every(
+      ({ familySlug }) => familySlug === void 0 || known.has(familySlug)
+    );
+  }),
+  { error: "a variant names a family the snapshot does not have" }
+).refine(
+  ({ products, families }) => ["es-MX", "en"].every((locale) => {
+    const listed = new Set(families?.[locale].flatMap(valuesListed));
+    return products[locale].every(
+      ({ familySlug, variantValues = [] }) => variantValues.every(
+        ({ groupCode, valueCode }) => listed.has(`${familySlug} ${groupCode} ${valueCode}`)
+      )
+    );
+  }),
+  { error: "a variant has a value its family does not list" }
 );
+function valuesListed({ slug: slug3, axes }) {
+  return axes.flatMap(
+    ({ groupCode, values }) => values.map(({ valueCode }) => `${slug3} ${groupCode} ${valueCode}`)
+  );
+}
 function slugList(products) {
   return products.map((product2) => product2.slug).sort((a, b) => a.localeCompare(b)).join();
 }
@@ -135465,11 +135520,21 @@ function sortKeys(value) {
   const entries = Object.entries(value).filter(([, inner]) => inner !== void 0).sort(([a], [b]) => a < b ? -1 : 1).map(([key, inner]) => [key, sortKeys(inner)]);
   return Object.fromEntries(entries);
 }
+function familiesOf({
+  families,
+  redirects
+}) {
+  return {
+    ...families === void 0 ? {} : { families },
+    ...redirects === void 0 ? {} : { redirects }
+  };
+}
 function catalogSha256(snapshot) {
   return (0, import_node_crypto18.createHash)("sha256").update(
     canonicalJson({
       exchangeRate: snapshot.exchangeRate,
-      products: snapshot.products
+      products: snapshot.products,
+      ...familiesOf(snapshot)
     })
   ).digest("hex");
 }
@@ -135480,7 +135545,8 @@ function envelopeOf(snapshot, publishedAt, sourceCommitSha) {
     sourceCommitSha,
     catalogSha256: catalogSha256(snapshot),
     exchangeRate: snapshot.exchangeRate,
-    products: snapshot.products
+    products: snapshot.products,
+    ...familiesOf(snapshot)
   };
 }
 function storedCatalogSha256(text4) {
@@ -135515,7 +135581,10 @@ var envelopeSchema = external_exports.strictObject({
   sourceCommitSha: external_exports.string().regex(/^(?:[0-9a-f]{40}|dev)$/),
   catalogSha256: external_exports.string().regex(/^[0-9a-f]{64}$/),
   exchangeRate: external_exports.unknown(),
-  products: external_exports.unknown()
+  products: external_exports.unknown(),
+  // FC 148: an envelope from before families has neither.
+  families: external_exports.unknown().optional(),
+  redirects: external_exports.unknown().optional()
 });
 
 // src/services/githubApp.ts
@@ -138070,8 +138139,12 @@ function renderCancellation(keys, event) {
   assertMultipart(html, text4);
   return { message: { to: email3, subject, text: text4, html }, words: wordsIn(copy) };
 }
-function productButton(locale, site, slug3) {
-  return locale === "en" ? { label: "View the product", url: `${site}/en/catalog/${slug3}/` } : { label: "Ver el producto", url: `${site}/catalogo/${slug3}/` };
+function productButton(locale, site, product2) {
+  return {
+    label: locale === "en" ? "View the product" : "Ver el producto",
+    // FC 148 B1: a variant opens in the page of its family, already chosen.
+    url: `${site}${pathOfProduct(product2, locale)}`
+  };
 }
 async function renderStockAlert(db, keys, event, now, overrides) {
   const to = await emailOf(db, event.userId);
@@ -138079,9 +138152,10 @@ async function renderStockAlert(db, keys, event, now, overrides) {
     "SELECT preferred_locale FROM users WHERE id = ?",
     [event.userId]
   );
-  const [product2] = await db.query("SELECT slug, name_es, name_en FROM products WHERE id = ?", [
-    event.productId
-  ]);
+  const [product2] = await db.query(
+    "SELECT p.slug, p.sku, f.slug AS familySlug, p.name_es, p.name_en FROM products p LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 WHERE p.id = ?",
+    [event.productId]
+  );
   if (!product2) throw new Error("STOCK_ALERT_PRODUCT_GONE");
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const name3 = locale === "en" ? product2.name_en ?? product2.name_es : product2.name_es;
@@ -138089,7 +138163,7 @@ async function renderStockAlert(db, keys, event, now, overrides) {
     "STOCK_BACK_IN_STOCK",
     locale,
     { product: name3 },
-    { button: productButton(locale, keys.siteUrl, product2.slug) },
+    { button: productButton(locale, keys.siteUrl, product2) },
     overrides?.[locale]
   );
   const { subject, content } = copy;
@@ -155270,7 +155344,7 @@ async function readLanguage(deps, lang) {
     products: details.filter((product2) => product2 !== null)
   };
 }
-function presentFamilies({ families, axes }, products, lang, today) {
+function presentFamilies({ families, axes, values }, products, lang, today) {
   const english = lang === "en";
   return families.map((family) => {
     const until = family.featured_until;
@@ -155284,7 +155358,13 @@ function presentFamilies({ families, axes }, products, lang, today) {
       axes: axes.filter((axis) => axis.family_id === family.id).map((axis) => ({
         groupCode: axis.code,
         groupName: english ? axis.name_en : axis.name_es,
-        isVisual: Number(axis.is_visual_axis) === 1
+        isVisual: Number(axis.is_visual_axis) === 1,
+        values: values.filter(
+          (value) => value.family_id === family.id && value.group_code === axis.code
+        ).map((value) => ({
+          valueCode: value.code,
+          valueName: english ? value.value_en : value.value_es
+        }))
       })),
       variants: products.filter((product2) => product2.familySlug === family.slug).map(({ slug: slug3 }) => slug3)
     };
@@ -155638,7 +155718,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "eca6c560cebc3937738c0ca4e18c13405f7c0cb5" : void 0;
+var sha = true ? "b4fa0d0726d5f630299ee015c0f4d9561f9a622f" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
