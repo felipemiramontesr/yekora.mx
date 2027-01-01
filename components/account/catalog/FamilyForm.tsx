@@ -570,6 +570,18 @@ const GUIDES = {
   heightMm: 'height',
 } as const satisfies Record<keyof RowFields, string>;
 
+/** A row the grid draws: a combination about to be created, or a variant there is. */
+interface GridLine {
+  key: string;
+  name: string;
+  fields: RowFields;
+  /** What can be done with it, besides opening its details. */
+  actions: ReactNode;
+}
+
+/** Keeps what was typed in a row. */
+type OnType = (key: string, patch: Partial<RowFields>) => void;
+
 /**
  * One box of the grid, named after what it is and its combination. Apart from the table it shows
  * its label and how to fill it in; inside, the heading of the column says what it is and the same
@@ -577,20 +589,18 @@ const GUIDES = {
  */
 function Box({
   texts,
-  guide,
+  line: { key, name, fields },
+  field,
   label,
-  name,
-  value,
-  onChange,
+  onType,
   number = false,
   shown = false,
 }: Readonly<{
   texts: CatalogTexts;
-  guide: keyof CatalogTexts['products']['fields'];
+  line: GridLine;
+  field: keyof RowFields;
   label: string;
-  name: string;
-  value: string;
-  onChange: (next: string) => void;
+  onType: OnType;
   number?: boolean;
   /** Apart from the table, with its label and its help in sight. */
   shown?: boolean;
@@ -601,7 +611,7 @@ function Box({
       <Field
         id={id}
         label={`${label}: ${name}`}
-        {...texts.products.fields[guide]}
+        {...texts.products.fields[GUIDES[field]]}
         exampleLabel={texts.exampleLabel}
       >
         {(control) => (
@@ -611,23 +621,16 @@ function Box({
             step={number ? 'any' : undefined}
             min={number ? 0 : undefined}
             maxLength={number ? undefined : 160}
-            value={value}
-            onChange={(event) => onChange(event.currentTarget.value)}
+            value={fields[field]}
+            onChange={(event) =>
+              onType(key, { [field]: event.currentTarget.value })
+            }
             className={`${FIELD} w-full min-w-0 max-w-64`}
           />
         )}
       </Field>
     </div>
   );
-}
-
-/** A row the grid draws: a combination about to be created, or a variant there is. */
-interface GridLine {
-  key: string;
-  name: string;
-  fields: RowFields;
-  /** What can be done with it, besides opening its details. */
-  actions: ReactNode;
 }
 
 /**
@@ -646,7 +649,7 @@ function VariantGrid({
   caption: string;
   lines: readonly GridLine[];
   saved: boolean;
-  onType: (key: string, patch: Partial<RowFields>) => void;
+  onType: OnType;
 }>) {
   const t = texts.families;
   const p = texts.products;
@@ -657,24 +660,10 @@ function VariantGrid({
       caption={caption}
       rowHeader
       columns={[t.combination, p.sku, p.price, p.stock, p.actions]}
-      rows={lines.flatMap(({ key, name, fields, actions }) => {
+      rows={lines.flatMap((line) => {
+        const { key, name, fields, actions } = line;
         const wide = open.includes(key);
-        const box = (
-          field: keyof RowFields,
-          label: string,
-          more: { number?: boolean; shown?: boolean } = {}
-        ) => (
-          <Box
-            key={field}
-            texts={texts}
-            guide={GUIDES[field]}
-            label={label}
-            name={name}
-            value={fields[field]}
-            onChange={(next) => onType(key, { [field]: next })}
-            {...more}
-          />
-        );
+        const own = { texts, line, onType };
         const row = {
           key,
           cells: [
@@ -684,10 +673,20 @@ function VariantGrid({
                 {fields.sku}
               </span>
             ) : (
-              box('sku', p.sku)
+              <Box key="sku" {...own} field="sku" label={p.sku} />
             ),
-            box('price', p.priceMxn, { number: true }),
-            saved ? fields.stock : box('stock', p.stock, { number: true }),
+            <Box
+              key="price"
+              {...own}
+              field="price"
+              label={p.priceMxn}
+              number
+            />,
+            saved ? (
+              fields.stock
+            ) : (
+              <Box key="stock" {...own} field="stock" label={p.stock} number />
+            ),
             <span key="actions" className="flex flex-wrap gap-3">
               <Button
                 icon={wide ? ChevronUp : ChevronDown}
@@ -705,11 +704,18 @@ function VariantGrid({
         if (!wide) return [row];
         const details = (
           <div className="grid gap-3 py-2 sm:grid-cols-2 lg:grid-cols-3">
-            {!saved && box('slug', p.slug, { shown: true })}
-            {box('barcode', p.barcode, { shown: true })}
-            {MEASURES.map(([field, label]) =>
-              box(field, p[label], { number: true, shown: true })
-            )}
+            {!saved && <Box {...own} field="slug" label={p.slug} shown />}
+            <Box {...own} field="barcode" label={p.barcode} shown />
+            {MEASURES.map(([field, label]) => (
+              <Box
+                key={field}
+                {...own}
+                field={field}
+                label={p[label]}
+                number
+                shown
+              />
+            ))}
           </div>
         );
         return [row, { key: `${key}-more`, span: details }];
@@ -1128,10 +1134,12 @@ function picturedAxis(options: Options, family: AdminFamily): DraftAxis | null {
   const index = family.axes.findIndex((axis) => axis.isVisual);
   const group = axesOfFamily(options, family)[index];
   if (group === undefined) return null;
-  const held = family.variants.map(({ axisValueIds }) => axisValueIds[index]);
+  const held = new Set(
+    family.variants.map(({ axisValueIds }) => axisValueIds[index])
+  );
   return {
     group,
-    values: group.values.filter((value) => held.includes(value.id)),
+    values: group.values.filter((value) => held.has(value.id)),
   };
 }
 

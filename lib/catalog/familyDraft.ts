@@ -291,12 +291,12 @@ export function axesOfProducts(
   return groups
     .filter((group) => group.role === 'variant_axis' && group.isActive)
     .flatMap((group) => {
-      const found = products.map((product) => valueIn(product, group));
-      if (found.includes(undefined)) return [];
+      const found = new Set(products.map((product) => valueIn(product, group)));
+      if (found.has(undefined)) return [];
       return [
         {
           group,
-          values: group.values.filter((value) => found.includes(value)),
+          values: group.values.filter((value) => found.has(value)),
         },
       ];
     });
