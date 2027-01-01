@@ -39,6 +39,9 @@ const tent: ProductRow = {
   product_type: 'refugio',
   product_type_name_es: 'Refugio',
   product_type_name_en: 'Shelter',
+  family_slug: null,
+  family_name_es: null,
+  family_name_en: null,
 };
 const SIDE = 'a'.repeat(64);
 const SOLE = 'b'.repeat(64);
@@ -74,6 +77,7 @@ const material: PropertyRow = {
   value_code: 'nylon',
   value_es: 'Nailon',
   value_en: 'Nylon',
+  axis_order: null,
 };
 
 /** In-memory catalog behind the Db port: one product, its gallery and its properties. */
@@ -457,6 +461,40 @@ describe('GET /v1/catalog', () => {
 });
 
 describe('GET /v1/catalog/:slug', () => {
+  it('names the family of a variant and its value of each axis, in their order (FC 148)', async () => {
+    const axis = (code: string, order: number): PropertyRow => ({
+      ...material,
+      group_code: code,
+      role: 'variant_axis',
+      value_code: `${code}-1`,
+      axis_order: order,
+    });
+    const variant = {
+      ...tent,
+      family_slug: 'tiendas',
+      family_name_es: 'Tiendas',
+      family_name_en: 'Tents',
+    };
+    const app = await makeApp(
+      catalogDb([variant], gallery, [
+        axis('talla', 1),
+        material,
+        axis('color', 0),
+      ])
+    );
+    const read = async (lang: string) =>
+      (await app.inject(`/v1/catalog/tienda-expedicion?lang=${lang}`)).json();
+    expect(await read('es-MX')).toMatchObject({
+      familySlug: 'tiendas',
+      familyName: 'Tiendas',
+      variantValues: [
+        { groupCode: 'color', valueCode: 'color-1', valueName: 'Nailon' },
+        { groupCode: 'talla', valueCode: 'talla-1' },
+      ],
+    });
+    expect(await read('en')).toMatchObject({ familyName: 'Tents' });
+  });
+
   it('shows the offer in force: what the buyer pays now, the regular price and when it ends (FC 085)', async () => {
     const offered = {
       ...tent,

@@ -6,6 +6,7 @@ import { loadConfig } from '../../apps/api/src/config';
 import { ROUTE_CONTRACTS } from '../../apps/api/src/contract';
 import {
   countedProblemSchema,
+  familyProblemSchema,
   problemSchema,
   refundProblemSchema,
 } from '../../apps/api/src/lib/problem';
@@ -197,7 +198,12 @@ describe('buildOpenApi (FC 027 Q03)', () => {
     expect(
       buildOpenApi(
         ROUTE_CONTRACTS,
-        [problemSchema, refundProblemSchema, countedProblemSchema],
+        [
+          problemSchema,
+          refundProblemSchema,
+          countedProblemSchema,
+          familyProblemSchema,
+        ],
         INFO
       )
     ).toEqual(committed);

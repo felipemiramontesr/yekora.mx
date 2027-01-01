@@ -22,6 +22,7 @@ import {
   replaceGallery,
   updateProduct,
 } from '../services/catalogProducts';
+import { familyOfProduct } from '../services/familyMembers';
 import {
   type CatalogAdminDeps,
   idParams,
@@ -92,7 +93,9 @@ export function registerCatalogProductRoutes(
     entityType: 'products',
     params: idParams,
     body: productPatch,
-    run: (tx, { params, body }) => updateProduct(tx, params.id, body),
+    familyOf: ({ id }) => familyOfProduct(deps.db, id),
+    run: (tx, { params, body, familyId }) =>
+      updateProduct(tx, params.id, body, familyId),
   });
   mutationRoute(app, deps, {
     method: 'PATCH',

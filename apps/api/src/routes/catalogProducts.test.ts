@@ -71,6 +71,9 @@ interface Row {
   allows_return: number;
   is_active: number;
   product_type_id: number | null;
+  barcode: string | null;
+  family_id: number | null;
+  variant_key: string | null;
 }
 
 const model = {
@@ -125,6 +128,9 @@ const rowOut = (row: Row) => {
     is_active: row.is_active,
     is_test: 0,
     product_type_id: row.product_type_id,
+    barcode: row.barcode,
+    family_id: row.family_id,
+    variant_key: row.variant_key,
   };
 };
 
@@ -292,6 +298,9 @@ const HANDLERS: [string, Handler][] = [
         shipping_class_id: p[13] as number,
         allows_return: p[14] as number,
         product_type_id: p[15] as number | null,
+        barcode: p[16] as string | null,
+        family_id: null,
+        variant_key: null,
         is_active: 1,
       });
       return [];
@@ -340,7 +349,7 @@ const HANDLERS: [string, Handler][] = [
   [
     'UPDATE products SET',
     (p) => {
-      const row = model.products.find((r) => r.id === p[15]) as Row;
+      const row = model.products.find((r) => r.id === p[16]) as Row;
       Object.assign(row, {
         category_id: p[0],
         brand_id: p[1],
@@ -349,6 +358,7 @@ const HANDLERS: [string, Handler][] = [
         allows_return: p[12],
         is_active: p[13],
         product_type_id: p[14],
+        barcode: p[15],
       });
       return [];
     },
@@ -453,7 +463,7 @@ const HANDLERS: [string, Handler][] = [
     (p) =>
       model.media.filter(
         (m) =>
-          m.product_id === p[0] &&
+          (p[0] as number[]).includes(m.product_id) &&
           m.is_active === 1 &&
           m.thumb_sha256 === null &&
           m.zoom_sha256 === null

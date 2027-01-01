@@ -40,6 +40,9 @@ const row = (index: number): ProductRow => ({
   product_type: null,
   product_type_name_es: null,
   product_type_name_en: null,
+  family_slug: null,
+  family_name_es: null,
+  family_name_en: null,
 });
 
 /** A database with these products; `retired` vanish between the listing and their detail. */
@@ -202,6 +205,111 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
     const nextDay = await read('2026-12-30', new Date('2026-12-31T06:00:00Z'));
     expect(nextDay.pin).toEqual([null, null]);
     expect(nextDay.hash).not.toBe(lastDay.hash);
+  });
+
+  it('carries the families with active variants, and the redirects that lead to them (FC 148 T1.2)', async () => {
+    const family = (id: number, overrides: Record<string, unknown> = {}) => ({
+      id,
+      slug: `family-${id}`,
+      name_es: `Familia ${id}`,
+      name_en: `Family ${id}`,
+      description_es: 'Descripción',
+      description_en: 'Description',
+      featured_discipline: 'equitation',
+      featured_until: null,
+      ...overrides,
+    });
+    const variant = (index: number, id: number): ProductRow => ({
+      ...row(index),
+      family_slug: `family-${id}`,
+      family_name_es: `Familia ${id}`,
+      family_name_en: `Family ${id}`,
+    });
+    const given = deps([variant(1, 1), variant(2, 1), variant(3, 2), row(4)]);
+    const { query } = given.db;
+    const answers: [string, unknown[]][] = [
+      [
+        'SELECT f.id, f.slug',
+        [
+          family(1),
+          family(2, { featured_until: '2026-12-29' }),
+          // No active variant is left of it: it has no page.
+          family(3),
+        ],
+      ],
+      [
+        'SELECT a.family_id',
+        [
+          {
+            family_id: 1,
+            code: 'color',
+            name_es: 'Color',
+            name_en: 'Colour',
+            is_visual_axis: 1,
+          },
+          {
+            family_id: 2,
+            code: 'talla',
+            name_es: 'Talla',
+            name_en: 'Size',
+            is_visual_axis: 0,
+          },
+        ],
+      ],
+      [
+        'SELECT r.old_slug',
+        [
+          { from: 'product-1', to: 'family-1' },
+          // A loose product lives there now.
+          { from: 'product-4', to: 'family-1' },
+          { from: 'product-9', to: 'family-3' },
+        ],
+      ],
+      [
+        'SELECT slug FROM product_families UNION',
+        ['family-1', 'family-2', 'family-3', 'product-4'].map((slug) => ({
+          slug,
+        })),
+      ],
+    ];
+    given.db.query = async function <Row>(
+      this: Db,
+      text: string,
+      params: readonly unknown[] = []
+    ) {
+      const found = answers.find(([start]) => text.startsWith(start));
+      return found
+        ? (found[1] as Row[])
+        : query.call<Db, [string, readonly unknown[]], Promise<Row[]>>(
+            this,
+            text,
+            params
+          );
+    };
+    const { families, redirects } = await assembleCatalogSnapshot(given);
+    expect(families?.['es-MX']).toEqual([
+      {
+        slug: 'family-1',
+        name: 'Familia 1',
+        description: 'Descripción',
+        featuredDiscipline: 'equitation',
+        featuredUntil: null,
+        axes: [{ groupCode: 'color', groupName: 'Color', isVisual: true }],
+        variants: ['product-1', 'product-2'],
+      },
+      expect.objectContaining({
+        slug: 'family-2',
+        // Its last day has passed in Mexico City.
+        featuredDiscipline: null,
+        featuredUntil: null,
+        variants: ['product-3'],
+      }),
+    ]);
+    expect(families?.en[0]).toMatchObject({
+      name: 'Family 1',
+      axes: [{ groupName: 'Colour' }],
+    });
+    expect(redirects).toEqual([{ from: 'product-1', to: 'family-1' }]);
   });
 
   it('is an empty catalog when there are no products', async () => {

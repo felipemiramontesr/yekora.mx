@@ -31,6 +31,7 @@ import { checkIdempotencyKey } from '../services/idempotency';
 import type { SessionUser } from '../services/identity';
 import { inspectMedia, storeMedia } from '../services/media';
 import { registerCatalogEntityRoutes } from './catalogEntities';
+import { registerCatalogFamilyRoutes } from './catalogFamilies';
 import { registerCatalogProductRoutes } from './catalogProducts';
 import { registerCatalogPublishRoute } from './catalogPublish';
 import { type CatalogAdminDeps, refuse, runOnce } from './catalogMutation';
@@ -216,6 +217,7 @@ export function registerCatalogAdminRoutes(
   registerSupplierRoutes(app, deps);
   registerCatalogEntityRoutes(app, deps);
   registerCatalogProductRoutes(app, deps);
+  registerCatalogFamilyRoutes(app, deps);
   registerCatalogPublishRoute(app, deps);
 
   // T2.3b: nothing in the catalog is ever deleted; retiring is `is_active = 0` (T2.3c).

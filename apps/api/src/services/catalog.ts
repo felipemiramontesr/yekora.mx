@@ -64,6 +64,10 @@ export interface ProductRow {
   product_type: string | null;
   product_type_name_es: string | null;
   product_type_name_en: string | null;
+  /** Slug and names of its family (FC 148): null when it is a loose product. */
+  family_slug: string | null;
+  family_name_es: string | null;
+  family_name_en: string | null;
 }
 
 /**
@@ -85,7 +89,7 @@ export async function listProducts(
     filters
   );
   const items = await db.query<ProductRow>(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en, f.slug AS family_slug, f.name_es AS family_name_es, f.name_en AS family_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -111,7 +115,9 @@ interface MediaRow {
 }
 
 /**
- * The active gallery of a product (FC 029 F1): primary image first, then by sort order.
+ * The active gallery of a product (FC 029 F1): primary image first, then by sort order. That of a
+ * variant is its family's (FC 148 A2): the photos of its value of the visual axis, or those of the
+ * whole family.
  *
  * Images live in `product_media` and are served by digest from `GET /v1/media/:sha256`; the
  * retired `product_images` (migration 006, T0.2) is never read.
@@ -122,8 +128,8 @@ interface MediaRow {
  */
 export function findProductMedia(db: Db, slug: string): Promise<MediaRow[]> {
   return db.query<MediaRow>(
-    'SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
-    [slug]
+    'SELECT m.media_sha256 AS sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en, m.is_primary, m.sort_order, m.id FROM product_media m JOIN products p ON p.id = m.product_id WHERE p.slug = ? AND p.family_id IS NULL AND m.is_active = 1 UNION ALL SELECT m.media_sha256, m.thumb_sha256, m.zoom_sha256, m.alt_text_es, m.alt_text_en, m.is_primary, m.sort_order, m.id FROM product_family_media m JOIN products p ON p.family_id = m.family_id WHERE p.slug = ? AND m.is_active = 1 AND (m.axis_value_id IS NULL OR EXISTS (SELECT 1 FROM product_facet_links k WHERE k.product_id = p.id AND k.value_id = m.axis_value_id)) ORDER BY is_primary DESC, sort_order ASC, id ASC',
+    [slug, slug]
   );
 }
 
@@ -168,6 +174,8 @@ export interface PropertyRow {
   value_code: string;
   value_es: string;
   value_en: string;
+  /** Its place among the axes of the product's family (FC 148), or null when it is none. */
+  axis_order: number | null;
 }
 
 /**
@@ -186,9 +194,69 @@ export function findProductProperties(
   slug: string
 ): Promise<PropertyRow[]> {
   return db.query<PropertyRow>(
-    'SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, g.role, g.is_ordered, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 AND v.is_active = 1 AND (g.requires_document = 0 OR k.evidence_url IS NOT NULL) ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC',
+    'SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, g.role, g.is_ordered, v.code AS value_code, v.value_es, v.value_en, a.sort_order AS axis_order FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id LEFT JOIN product_family_axes a ON a.family_id = p.family_id AND a.group_id = g.id WHERE p.slug = ? AND g.is_active = 1 AND v.is_active = 1 AND (g.requires_document = 0 OR k.evidence_url IS NOT NULL) ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC',
     [slug]
   );
+}
+
+/** An active family, with both languages and where it is featured by hand. */
+interface PublicFamilyRow {
+  id: number;
+  slug: string;
+  name_es: string;
+  name_en: string;
+  description_es: string;
+  description_en: string;
+  featured_discipline: string | null;
+  featured_until: string | null;
+}
+
+/** A property the variants of a family differ by, with both languages. */
+interface PublicAxisRow {
+  family_id: number;
+  code: string;
+  name_es: string;
+  name_en: string;
+  is_visual_axis: number;
+}
+
+/** What the site needs of the families, besides their variants (FC 148). */
+export interface PublicFamilies {
+  families: PublicFamilyRow[];
+  /** The axes of all of them, in order. */
+  axes: PublicAxisRow[];
+  /** The address of each variant and the one of its family. */
+  redirects: { from: string; to: string }[];
+  /** Every address where a family or an active loose product lives (T1.2 N). */
+  taken: string[];
+}
+
+/**
+ * The active families for the snapshot of the catalog (FC 148). While there is none, a single
+ * statement says so.
+ *
+ * @param db - Database port.
+ * @returns The families, their axes and their redirects, or null without any.
+ */
+export async function listPublicFamilies(
+  db: Db
+): Promise<PublicFamilies | null> {
+  const families = await db.query<PublicFamilyRow>(
+    "SELECT f.id, f.slug, f.name_es, f.name_en, f.description_es, f.description_en, c.slug AS featured_discipline, DATE_FORMAT(fc.featured_until, '%Y-%m-%d') AS featured_until FROM product_families f LEFT JOIN product_family_categories fc ON fc.family_id = f.id AND fc.is_featured = 1 LEFT JOIN categories c ON c.id = fc.category_id AND c.is_active = 1 WHERE f.is_active = 1 ORDER BY f.name_es ASC, f.id ASC"
+  );
+  if (families.length === 0) return null;
+  const [axes, redirects, taken] = await Promise.all([
+    db.query<PublicAxisRow>(
+      'SELECT a.family_id, g.code, g.name_es, g.name_en, a.is_visual_axis FROM product_family_axes a JOIN product_facet_groups g ON g.id = a.group_id ORDER BY a.family_id ASC, a.sort_order ASC'
+    ),
+    db.query<{ from: string; to: string }>(
+      'SELECT r.old_slug AS `from`, f.slug AS `to` FROM catalog_slug_redirects r JOIN product_families f ON f.id = r.target_family_id WHERE f.is_active = 1 ORDER BY r.old_slug ASC'
+    ),
+    db.query<{ slug: string }>(
+      'SELECT slug FROM product_families UNION ALL SELECT slug FROM products WHERE family_id IS NULL AND is_active = 1'
+    ),
+  ]);
+  return { families, axes, redirects, taken: taken.map(({ slug }) => slug) };
 }
 
 /**
@@ -203,7 +271,7 @@ export async function findProduct(
   slug: string
 ): Promise<ProductRow | null> {
   const [product] = await db.query<ProductRow>(
-    'SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1',
+    'SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en, f.slug AS family_slug, f.name_es AS family_name_es, f.name_en AS family_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1',
     [slug]
   );
   return product ?? null;

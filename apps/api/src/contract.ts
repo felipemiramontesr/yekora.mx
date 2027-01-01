@@ -16,6 +16,8 @@
  */
 import { z } from 'zod';
 import {
+  adminFamilyPageSchema,
+  adminFamilySchema,
   adminProductPageSchema,
   adminProductSchema,
   brandCreate,
@@ -31,6 +33,12 @@ import {
   mediaUploadedSchema,
   productCreate,
   productListQuery,
+  familyCreate,
+  familyListQuery,
+  familyMerge,
+  familyPatch,
+  familyVariantsCreate,
+  mergedFamilySchema,
   productPatch,
   productTypeCreate,
   productTypePatch,
@@ -316,6 +324,7 @@ import {
 import type { Permission } from './lib/permissions';
 import {
   countedProblemSchema,
+  familyProblemSchema,
   problemSchema,
   refundProblemSchema,
 } from './lib/problem';
@@ -420,6 +429,12 @@ const UNPROCESSABLE: Readonly<Record<number, z.ZodType>> = {
   422: problemSchema,
 };
 
+/** The 409 and the 422 of a write that touches a family or its variants (FC 148). */
+const OF_FAMILY: Readonly<Record<number, z.ZodType>> = {
+  409: familyProblemSchema,
+  422: familyProblemSchema,
+};
+
 /** A backoffice list (FC 029 F2b): needs catalog:write, answers every row. */
 const catalogRead = (
   path: string,
@@ -450,6 +465,8 @@ const catalogWrite = (
     references?: true;
     /** Its 409 may say how many products to correct first (FC 147). */
     counted?: true;
+    /** It touches a family: what it refuses says the units to accept, or the variant (FC 148). */
+    family?: true;
   }
 ): RouteContract => ({
   method,
@@ -463,6 +480,7 @@ const catalogWrite = (
     404: problemSchema,
     409: shape.counted ? countedProblemSchema : problemSchema,
     ...(shape.references ? UNPROCESSABLE : {}),
+    ...(shape.family ? OF_FAMILY : {}),
     ...SIGNED_IN_REFUSALS,
   },
 });
@@ -2785,7 +2803,7 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       params: idParams,
       body: productPatch,
       answer: adminProductSchema,
-      references: true,
+      family: true,
     }
   ),
   catalogWrite(
@@ -2798,6 +2816,54 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
       answer: adminProductSchema,
       references: true,
     }
+  ),
+  // FC 148: families of products told apart by size or color, each one a product with its own SKU.
+  {
+    method: 'GET',
+    path: '/v1/admin/catalog/families',
+    summary:
+      'One page of every family with its variants, active or not, by Spanish name',
+    permission: 'catalog:write',
+    request: { query: familyListQuery },
+    responses: {
+      200: adminFamilyPageSchema,
+      400: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  catalogWrite(
+    'POST',
+    '/v1/admin/catalog/families',
+    'Create a family with its 1 to 100 variants and its photos, all or nothing',
+    { body: familyCreate, answer: adminFamilySchema, family: true }
+  ),
+  catalogWrite(
+    'PATCH',
+    '/v1/admin/catalog/families/:id',
+    'Edit or retire a family and copy it to its variants; slug, type and axes are fixed',
+    {
+      params: idParams,
+      body: familyPatch,
+      answer: adminFamilySchema,
+      family: true,
+    }
+  ),
+  catalogWrite(
+    'POST',
+    '/v1/admin/catalog/families/:id/variants',
+    'Add variants to a family, with the photos of any new color',
+    {
+      params: idParams,
+      body: familyVariantsCreate,
+      answer: adminFamilySchema,
+      family: true,
+    }
+  ),
+  catalogWrite(
+    'POST',
+    '/v1/admin/catalog/families/merge',
+    'Join loose products into a family, new or not; answers the redirects it will publish',
+    { body: familyMerge, answer: mergedFamilySchema, family: true }
   ),
   {
     method: 'GET',

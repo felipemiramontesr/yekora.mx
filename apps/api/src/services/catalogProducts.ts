@@ -27,6 +27,10 @@
  *   (up to 800 px), `thumb_sha256` (300 px) and `zoom_sha256` (up to 2000 px, the viewer). T1.4
  *   requires them of every photo new to a gallery; one saved before them keeps working as it is.
  *
+ * - A product may be a variant of a family (FC 148), which decides everything they share, their axes
+ *   and their photos: an edit of the product that changes any of it is refused. Price, measures, bar
+ *   code and stock stay its own. Retiring it asks to accept the units someone counts on (T1.4).
+ *
  * Every statement is static SQL with `?` placeholders (A03); lists of ids are walked one
  * statement at a time instead of building an `IN (…)`.
  *
@@ -45,6 +49,14 @@ import type { Db, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
 import { judgeSearch } from '../lib/likePattern';
 import { codesShowing } from '../lib/searchLabels';
+import {
+  lockFamily,
+  type RetireCounts,
+  type RetireRefusal,
+  retireRefusal,
+  returnRefusal,
+  slugTaken,
+} from './familyMembers';
 import { recordInitialStock } from './inventoryLedger';
 
 /** Why a product write was refused, besides the generic catalog refusals. */
@@ -56,10 +68,14 @@ export type ProductRefusal =
   | 'CAT_VARIANT_AXIS_SINGLE_VALUE'
   | 'CAT_REQUIRED_ATTRIBUTE_MISSING'
   | 'CAT_DOCUMENT_EVIDENCE_REQUIRED'
+  | 'CAT_CONFLICT'
+  | 'CAT_FAMILY_MANAGED_FIELD'
+  | 'CAT_FAMILY_INACTIVE'
+  | 'CAT_FAMILY_MEMBER_REJECTED'
   | 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
 
 /** One image to place in a gallery: uploaded digests of its versions and its alt texts. */
-interface GalleryInput {
+export interface GalleryInput {
   sha256: string;
   thumbSha256: string | null;
   zoomSha256: string | null;
@@ -68,7 +84,7 @@ interface GalleryInput {
 }
 
 /** One image of a gallery. */
-interface GalleryImage {
+export interface GalleryImage {
   sha256: string;
   thumbSha256: string | null;
   zoomSha256: string | null;
@@ -82,7 +98,7 @@ interface GalleryImage {
 }
 
 /** The supporting document of one value of a product (FC 147); null takes it away. */
-interface FacetEvidence {
+export interface FacetEvidence {
   valueId: number;
   evidenceUrl: string | null;
 }
@@ -122,6 +138,10 @@ interface AdminProduct {
   /** The documents its values have; internal, never in the public catalog. */
   facetEvidences: { valueId: number; evidenceUrl: string }[];
   gallery: GalleryImage[];
+  /** Its bar code, or null (FC 148); internal, never in the public catalog. */
+  barcode: string | null;
+  /** The family it is a variant of, or null. */
+  familyId: number | null;
 }
 
 /** The editable fields of a product, by reference slug or id. */
@@ -140,10 +160,11 @@ interface ProductFields {
   heightMm: number;
   allowsReturn: boolean;
   productTypeId: number | null;
+  barcode: string | null;
 }
 
 /** The disciplines a write asks for (FC 114): the main one, all of them, both or neither. */
-interface AskedDisciplines {
+export interface AskedDisciplines {
   discipline?: string;
   disciplines?: string[];
 }
@@ -152,19 +173,19 @@ interface AskedDisciplines {
  * What a write says about featuring the product (FC 144): nothing keeps what it has, null stops
  * featuring it, and a discipline features it there until `featuredUntil`, or without an end.
  */
-interface AskedPin {
+export interface AskedPin {
   featuredDiscipline?: string | null;
   featuredUntil?: string | null;
 }
 
 /** The discipline a product is featured in, and its last day. */
-interface Pin {
+export interface Pin {
   slug: string;
   until: string | null;
 }
 
 /** A discipline linked to a product, with whether it is featured there. */
-interface LinkedRow {
+export interface LinkedRow {
   slug: string;
   is_featured: number;
   /** `YYYY-MM-DD`, written by the database: as a DATE the driver would make it an instant. */
@@ -189,6 +210,8 @@ type ProductPatch = Partial<ProductFields> &
     isActive?: boolean;
     facetValueIds?: number[];
     facetEvidences?: FacetEvidence[];
+    /** The units accepted to retire a variant of a family (FC 148 T1.4). */
+    confirmRetire?: RetireCounts;
   };
 
 interface ProductRow {
@@ -213,6 +236,9 @@ interface ProductRow {
   is_active: number;
   is_test: number;
   product_type_id: number | null;
+  barcode: string | null;
+  family_id: number | null;
+  variant_key: string | null;
 }
 
 /** A value linked to a product, with its document. */
@@ -222,7 +248,7 @@ interface ValueLinkRow {
 }
 
 /** Where a product is featured by hand, whether or not that day has passed; the console shows both. */
-function pinOf(
+export function pinOf(
   linked: readonly LinkedRow[]
 ): Pick<AdminProduct, 'featuredDiscipline' | 'featuredUntil'> {
   const row = linked.find((one) => Number(one.is_featured) === 1);
@@ -272,6 +298,8 @@ const productOf = (
       : [{ valueId: Number(value.value_id), evidenceUrl: value.evidence_url }]
   ),
   gallery,
+  barcode: row.barcode,
+  familyId: row.family_id === null ? null : Number(row.family_id),
 });
 
 /**
@@ -318,7 +346,7 @@ export async function listAdminProducts(
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query<ProductRow>(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id, p.barcode, p.family_id, p.variant_key FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
@@ -348,7 +376,7 @@ async function productRow(
   id: number
 ): Promise<ProductRow | undefined> {
   const [row] = await tx.query<ProductRow>(
-    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?',
+    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id, p.barcode, p.family_id, p.variant_key FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?',
     [id]
   );
   return row;
@@ -367,7 +395,7 @@ async function lockedProduct(
 }
 
 /** A row of `product_media` as the gallery reads it, with its largest version's size. */
-interface ImageRow {
+export interface ImageRow {
   media_sha256: string;
   thumb_sha256: string | null;
   zoom_sha256: string | null;
@@ -379,7 +407,8 @@ interface ImageRow {
   is_primary: number;
 }
 
-const galleryOf = (images: readonly ImageRow[]): GalleryImage[] =>
+/** The photos of a gallery, in the order of its rows. */
+export const galleryOf = (images: readonly ImageRow[]): GalleryImage[] =>
   images.map((image) => ({
     sha256: image.media_sha256,
     thumbSha256: image.thumb_sha256,
@@ -456,7 +485,7 @@ async function fullProducts(
  * @returns The product, or null.
  */
 export async function readAdminProduct(
-  db: Db,
+  db: TxQuery,
   id: number
 ): Promise<AdminProduct | null> {
   const row = await productRow(db, id);
@@ -464,7 +493,7 @@ export async function readAdminProduct(
 }
 
 /** Ids of the active references a product points to, or null when one is missing or retired. */
-async function references(
+export async function references(
   tx: TxQuery,
   fields: Pick<ProductFields, 'shippingClass' | 'brandId'>
 ): Promise<{ shipping: number } | null> {
@@ -485,7 +514,7 @@ async function references(
 }
 
 /** A discipline a write names, as the store has it. */
-interface ChosenDiscipline {
+export interface ChosenDiscipline {
   id: number;
   slug: string;
 }
@@ -512,7 +541,7 @@ async function activeDiscipline(
  * @param asked - What the request says of the disciplines.
  * @param previous - The disciplines the product has, the main one first; none for a new one.
  */
-async function chosenDisciplines(
+export async function chosenDisciplines(
   tx: TxQuery,
   asked: AskedDisciplines,
   previous: readonly string[]
@@ -549,12 +578,13 @@ async function chosenDisciplines(
  * @param current - Where the product is featured now.
  * @param disciplines - The disciplines the write leaves it with.
  */
-async function chosenPin(
+export async function chosenPin(
   tx: TxQuery,
-  { featuredDiscipline: slug, featuredUntil: until = null }: AskedPin,
+  asked: AskedPin,
   current: Pick<AdminProduct, 'featuredDiscipline' | 'featuredUntil'>,
   disciplines: readonly string[]
 ): Promise<Pin | null | 'CAT_VALIDATION_ERROR'> {
+  const { featuredDiscipline: slug, featuredUntil: until = null } = asked;
   const named = typeof slug === 'string';
   const places = disciplines.filter((one) => one === slug).length;
   const verdict = judgePinWrite(
@@ -624,7 +654,7 @@ async function repairMainDiscipline(
 }
 
 /** The type, the values and the documents a write leaves a product with (FC 147). */
-interface Selection {
+export interface Selection {
   typeId: number | null;
   valueIds: readonly number[];
   /** The document of each value that has one. */
@@ -632,7 +662,7 @@ interface Selection {
 }
 
 /** What a new product has before it is written: nothing. */
-const NO_SELECTION: Selection = {
+export const NO_SELECTION: Selection = {
   typeId: null,
   valueIds: [],
   documents: new Map(),
@@ -654,7 +684,7 @@ interface AskedSelection {
  * @returns The selection, whether it really changes, and whether a document names a value the
  *   product would not have.
  */
-function nextSelection(
+export function nextSelection(
   before: Selection,
   asked: AskedSelection
 ): { next: Selection; changed: boolean; leftover: boolean } {
@@ -775,13 +805,16 @@ async function selectionFacts(
  * @param before - What the product has, or {@link NO_SELECTION} for a new one.
  * @param next - Where the write leaves it.
  * @param leftover - A document names a value the product would not have.
+ * @param axisIds - The axes of a family, whose variants have a value of each (FC 148): the values
+ *   are then the ones they all share, so they name no axis, and the type may require these.
  * @returns Null when it is saved, else why not.
  */
-async function selectionRefusal(
+export async function selectionRefusal(
   tx: TxQuery,
   before: Selection,
   next: Selection,
-  leftover: boolean
+  leftover: boolean,
+  axisIds: ReadonlySet<number> | null = null
 ): Promise<ProductRefusal | null> {
   const active = await typeIsActive(tx, next.typeId);
   // A type retired since stays in its products; only one chosen now has to be active.
@@ -792,6 +825,8 @@ async function selectionRefusal(
     next.valueIds,
     active ? next.typeId : null
   );
+  if (axisIds !== null && values.some((value) => value.axis))
+    return 'CAT_VALIDATION_ERROR';
   const added = next.valueIds.filter((id) => !before.valueIds.includes(id));
   const usable = new Set(
     values.filter((value) => value.usable).map(({ id }) => id)
@@ -802,7 +837,9 @@ async function selectionRefusal(
   const singleAxis = values.every(
     (value) => !value.axis || activeOf(value.groupId) <= 1
   );
-  const requiredPresent = required.every((id) => activeOf(id) >= 1);
+  const requiredPresent = required.every(
+    (id) => axisIds?.has(id) === true || activeOf(id) >= 1
+  );
   const documented =
     !leftover &&
     values.every(
@@ -853,7 +890,7 @@ async function relinkFacets(
  * @param userId - Who creates it, for the opening movement of its stock (FC 084 T2.1), which
  *   goes to the web warehouse (FC 127 P3).
  * @returns The new product, or the refusal.
- * @throws The driver's ER_DUP_ENTRY when the SKU or the slug is taken.
+ * @throws The driver's ER_DUP_ENTRY when the SKU or the bar code is taken.
  */
 export async function createProduct(
   tx: TxQuery,
@@ -876,8 +913,9 @@ export async function createProduct(
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   const photos = await checkedGallery(tx, null, input.images);
   if (photos !== null) return photos;
+  if (await slugTaken(tx, [input.slug])) return 'CAT_CONFLICT';
   await tx.query(
-    'INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return, product_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return, product_type_id, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       input.sku,
       input.slug,
@@ -895,6 +933,7 @@ export async function createProduct(
       refs.shipping,
       input.allowsReturn ? 1 : 0,
       next.typeId,
+      input.barcode,
     ]
   );
   const [{ id }] = await tx.query<{ id: number }>(
@@ -912,6 +951,76 @@ export async function createProduct(
   return { before: null, after: await fullProduct(tx, row) };
 }
 
+/** What a family decides for all its variants, among the plain fields of a product (FC 148 A3). */
+const FAMILY_FIELDS = [
+  'nameEs',
+  'nameEn',
+  'descriptionEs',
+  'descriptionEn',
+  'brandId',
+  'shippingClass',
+  'allowsReturn',
+  'productTypeId',
+] as const;
+
+/**
+ * Whether an edit of a variant changes something its family decides (FC 148 B2). Sending what it
+ * already has changes nothing, so a form may send the whole product.
+ */
+function changesFamilyField(before: AdminProduct, patch: ProductPatch) {
+  const main = patch.discipline ?? before.discipline;
+  const named = patch.discipline === undefined ? before.disciplines : [main];
+  const disciplines = patch.disciplines ?? named;
+  return (
+    FAMILY_FIELDS.some(
+      (key) => patch[key] !== undefined && patch[key] !== before[key]
+    ) ||
+    main !== before.discipline ||
+    disciplines.length !== before.disciplines.length ||
+    disciplines.some((slug) => !before.disciplines.includes(slug)) ||
+    typeof patch.featuredDiscipline === 'string' ||
+    typeof patch.featuredUntil === 'string'
+  );
+}
+
+/** A product about to be edited, and whether its family is active; null without one. */
+interface Edited {
+  row: ProductRow;
+  before: AdminProduct;
+  familyActive: boolean | null;
+}
+
+/**
+ * Whether an edit is refused for what the product is or has. A loose one answers for its values
+ * (FC 147 T1.2), when they change. A variant answers to its family (FC 148): its fields and its
+ * values are not edited here, retiring it answers to T1.4 and bringing it back to T1.1 A.
+ *
+ * @param tx - The transaction of the request, with the family and the product locked.
+ * @param edited - The product and its family.
+ * @param patch - The edit.
+ * @param had - The values it has.
+ * @param selection - The values the edit leaves it with.
+ * @returns Null when it may be saved, else why not.
+ */
+async function editRefusal(
+  tx: TxQuery,
+  { row, before, familyActive }: Edited,
+  patch: ProductPatch,
+  had: Selection,
+  { next, changed, leftover }: ReturnType<typeof nextSelection>
+): Promise<ProductRefusal | RetireRefusal | null> {
+  const selects = changed || leftover;
+  if (familyActive === null)
+    return selects ? selectionRefusal(tx, had, next, leftover) : null;
+  if (selects || changesFamilyField(before, patch))
+    return 'CAT_FAMILY_MANAGED_FIELD';
+  if (patch.isActive === false && before.isActive)
+    return retireRefusal(tx, [before.id], patch.confirmRetire);
+  return patch.isActive === true && !before.isActive
+    ? returnRefusal(tx, familyActive, row.variant_key as string)
+    : null;
+}
+
 /**
  * Edits or retires a product; the SKU and the slug stay. A list of property values, or of
  * disciplines (FC 114), replaces the product's own. Its `updated_at` moves even when only what
@@ -920,15 +1029,22 @@ export async function createProduct(
  * @param tx - The transaction of the request.
  * @param id - The product.
  * @param patch - The fields to change.
+ * @param familyId - Its family, read before the transaction (FC 148): it is locked before the
+ *   product. Should the product have joined another meanwhile, nothing is changed.
  * @returns The change, or the refusal.
+ * @throws The driver's ER_DUP_ENTRY when the bar code is taken.
  */
 export async function updateProduct(
   tx: TxQuery,
   id: number,
-  patch: ProductPatch
-): Promise<Change<AdminProduct> | ProductRefusal> {
+  patch: ProductPatch,
+  familyId: number | null = null
+): Promise<Change<AdminProduct> | ProductRefusal | RetireRefusal> {
+  const familyActive =
+    familyId === null ? null : await lockFamily(tx, familyId);
   const row = await lockedProduct(tx, id);
   if (!row) return 'CAT_NOT_FOUND';
+  if (row.family_id !== familyId) return 'CAT_CONFLICT';
   const before = await fullProduct(tx, row);
   const had: Selection = {
     typeId: before.productTypeId,
@@ -953,10 +1069,13 @@ export async function updateProduct(
     facetValueIds,
     facetEvidences,
   });
-  const judged = selection.changed || selection.leftover;
-  const refused = judged
-    ? await selectionRefusal(tx, had, selection.next, selection.leftover)
-    : null;
+  const refused = await editRefusal(
+    tx,
+    { row, before, familyActive },
+    patch,
+    had,
+    selection
+  );
   if (refused !== null) return refused;
   const next = {
     ...before,
@@ -979,7 +1098,7 @@ export async function updateProduct(
   const refs = await references(tx, next);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   await tx.query(
-    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, product_type_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, product_type_id = ?, barcode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     [
       chosen[0].id,
       next.brandId,
@@ -996,6 +1115,7 @@ export async function updateProduct(
       next.allowsReturn ? 1 : 0,
       next.isActive ? 1 : 0,
       selection.next.typeId,
+      next.barcode,
       id,
     ]
   );
@@ -1030,20 +1150,51 @@ async function checkedGallery(
   productId: number | null,
   images: readonly GalleryInput[]
 ): Promise<ProductRefusal | null> {
+  return galleryRefusal(
+    tx,
+    productId === null ? [] : await unversionedPhotos(tx, [productId]),
+    images
+  );
+}
+
+/**
+ * The photos some products show without versions, saved before FC 117.
+ *
+ * @param tx - The transaction of the request.
+ * @param productIds - The products, at least one.
+ * @returns Their digests.
+ */
+export async function unversionedPhotos(
+  tx: TxQuery,
+  productIds: readonly number[]
+): Promise<string[]> {
+  const shown = await tx.query<{ media_sha256: string }>(
+    'SELECT media_sha256 FROM product_media WHERE product_id IN (?) AND is_active = 1 AND thumb_sha256 IS NULL AND zoom_sha256 IS NULL',
+    [productIds]
+  );
+  return shown.map((row) => row.media_sha256);
+}
+
+/**
+ * T1.4 of FC 117 over some photos, given those that may stay without versions.
+ *
+ * @param tx - The transaction of the request.
+ * @param unversioned - Digests already shown without versions.
+ * @param images - The photos about to be saved, at least one.
+ * @returns Null when every photo passes, else the refusal of the first that does not.
+ */
+export async function galleryRefusal(
+  tx: TxQuery,
+  unversioned: readonly string[],
+  images: readonly GalleryInput[]
+): Promise<ProductRefusal | null> {
   // Never empty: `galleryImages` takes 1 to MAX_GALLERY_PHOTOS photos, so `IN (?)` always has one.
   const blobs = await tx.query<{ sha256: string; width: number }>(
     'SELECT sha256, width FROM media_blobs WHERE sha256 IN (?)',
     [digestsOf(images)]
   );
-  const shown =
-    productId === null
-      ? []
-      : await tx.query<{ media_sha256: string }>(
-          'SELECT media_sha256 FROM product_media WHERE product_id = ? AND is_active = 1 AND thumb_sha256 IS NULL AND zoom_sha256 IS NULL',
-          [productId]
-        );
   const sides = new Map(blobs.map((blob) => [blob.sha256, Number(blob.width)]));
-  const before = new Set(shown.map((row) => row.media_sha256));
+  const before = new Set(unversioned);
   const sideOf = (digest: string | null) =>
     digest === null ? null : (sides.get(digest) ?? Number.NaN);
   const refusal = images
@@ -1114,6 +1265,8 @@ export async function replaceGallery(
 ): Promise<Change<AdminProduct> | ProductRefusal> {
   const row = await lockedProduct(tx, id);
   if (!row) return 'CAT_NOT_FOUND';
+  // FC 148: the photos of a variant are those of its color, or of its family.
+  if (row.family_id !== null) return 'CAT_FAMILY_MANAGED_FIELD';
   const photos = await checkedGallery(tx, id, images);
   if (photos !== null) return photos;
   const before = await fullProduct(tx, row);

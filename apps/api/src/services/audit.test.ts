@@ -111,6 +111,7 @@ describe('catalog diffs (FC 029 T2.4, 320_AN)', () => {
     'facet_groups',
     'facet_values',
     'product_types',
+    'product_families',
     'products',
     'media',
   ])(

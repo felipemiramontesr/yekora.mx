@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { Locale } from '@/app/i18n';
 import {
   exchangeRateSchema,
+  familySchema,
   productSchema,
   type LocaleCatalog,
   type Product,
@@ -38,6 +39,13 @@ const snapshotSchema = z
       'es-MX': z.array(productSchema),
       en: z.array(productSchema),
     }),
+    /** The families of those products and the addresses that lead to them (FC 148); none without any. */
+    families: z
+      .object({ 'es-MX': z.array(familySchema), en: z.array(familySchema) })
+      .optional(),
+    redirects: z
+      .array(z.object({ from: z.string(), to: z.string() }))
+      .optional(),
   })
   // Each product page links its translation (hreflang): both languages must list the same slugs.
   .refine(

@@ -20,6 +20,7 @@ import { ROUTE_CONTRACTS } from '../apps/api/src/contract';
 import { PERMISSIONS } from '../apps/api/src/lib/permissions';
 import {
   countedProblemSchema,
+  familyProblemSchema,
   problemSchema,
   refundProblemSchema,
 } from '../apps/api/src/lib/problem';
@@ -46,7 +47,12 @@ const readJson = (path: string): unknown =>
 
 const next = buildOpenApi(
   ROUTE_CONTRACTS,
-  [problemSchema, refundProblemSchema, countedProblemSchema],
+  [
+    problemSchema,
+    refundProblemSchema,
+    countedProblemSchema,
+    familyProblemSchema,
+  ],
   {
     title: 'YĒKORA API',
     version: '1',

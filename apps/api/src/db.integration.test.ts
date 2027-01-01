@@ -65,7 +65,16 @@ import {
   listLiveCatalog,
   listProducts,
 } from './services/catalog';
+import { assembleCatalogSnapshot } from './services/catalogAssembly';
+import {
+  addVariants,
+  createFamily,
+  updateFamily,
+} from './services/catalogFamilies';
 import { createCheckout, expireOverdueOrders } from './services/checkout';
+import { mergeProducts } from './services/familyMerge';
+import { familyOfProduct } from './services/familyMembers';
+import { listAdminFamilies } from './services/familyReads';
 import {
   createReview,
   editReview,
@@ -409,6 +418,12 @@ async function addProduct(sku: string, slug: string, stock: number) {
     'INSERT INTO location_stock (location_id, product_id, stock) SELECT ?, id, ? FROM products WHERE sku = ?',
     [WEB, stock, sku]
   );
+}
+
+/** What a write left, or the test fails with its refusal. */
+function saved<T extends object>(change: { after: T } | object | string): T {
+  if (typeof change === 'object' && 'after' in change) return change.after as T;
+  throw new Error(JSON.stringify(change));
 }
 
 /** The migration of the product families (FC 148 F0), which two cases take down and bring back. */
@@ -1808,6 +1823,7 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     allowsReturn: true,
     productTypeId: null,
     facetEvidences: [],
+    barcode: null,
   };
   it('creates a product with its property values, replaces them, and retires it (T2.6, T2.3c)', async () => {
     const actor = await anyUserId();
@@ -2116,7 +2132,9 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     expect(created.after).toMatchObject(january);
     const save = async (patch: Parameters<typeof updateProduct>[2]) => {
       const change = await db.transaction((tx) => updateProduct(tx, id, patch));
-      return typeof change === 'string' ? change : change.after;
+      return typeof change === 'object' && 'after' in change
+        ? change.after
+        : change;
     };
 
     // Absent: kept with its day, by an edit of other fields and by one that moves the disciplines.
@@ -3402,7 +3420,8 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     const closed = await db.transaction((tx) =>
       updateProduct(tx, Number(productId), { allowsReturn: false })
     );
-    if (typeof closed === 'string') throw new Error(closed);
+    if (typeof closed === 'string' || 'refusal' in closed)
+      throw new Error(JSON.stringify(closed));
     expect(closed.after.allowsReturn).toBe(false);
     expect((await linesOf())[0]).toMatchObject({ allowsReturn: true });
     // And the other way round: a line sold as a final sale stays one when the product reopens.
@@ -8262,12 +8281,6 @@ describe('product types, sizes and certificates on real SQL (FC 147 F1, T1.1 to 
   const values: Record<string, number> = {};
   let typeId = 0;
 
-  /** What a write left, or the test fails with its refusal. */
-  function saved<T extends object>(change: { after: T } | object | string): T {
-    if (typeof change === 'object' && 'after' in change)
-      return change.after as T;
-    throw new Error(JSON.stringify(change));
-  }
   const addGroup = async (
     name: string,
     role: 'variant_axis' | 'descriptive',
@@ -8760,6 +8773,918 @@ describe('migration 045, product families and the new fields of a SKU, on real S
       { id: products[0], slug: 'itest-045-a' },
       { id: products[1], slug: 'itest-045-b' },
     ]);
+  });
+});
+
+describe('product families on real SQL (FC 148 F1, T1.1, T1.2, T1.4, T2.2)', () => {
+  const MAKER = 'https://maker.example/148.pdf';
+  const OTHER = 'https://maker.example/148-b.pdf';
+  const STORE = 'PRUEBA_148_F1';
+  const HASH = `$argon2id$v=19$m=65536,t=3,p=1$${'a'.repeat(22)}$${'b'.repeat(43)}`;
+  const secrets = {
+    piiKey: Buffer.alloc(32, 1),
+    emailPepper: 'e'.repeat(32),
+    tokenPepper: 't'.repeat(32),
+  };
+  const groups: Record<string, number> = {};
+  const values: Record<string, number> = {};
+  const orders: string[] = [];
+  let typeId = 0;
+  let otherTypeId = 0;
+  let north = 0;
+  const sender = 'f1480000-0000-4000-8000-000000000001';
+  const receiver = 'f1480000-0000-4000-8000-000000000002';
+
+  type Family = Extract<
+    Awaited<ReturnType<typeof createFamily>>,
+    { after: unknown }
+  >['after'];
+  const photo = (n: number) => `148${n}`.padEnd(64, 'f');
+  const images = (...ns: number[]) =>
+    ns.map((n) => ({
+      sha256: photo(n),
+      thumbSha256: null,
+      zoomSha256: null,
+      altEs: null,
+      altEn: null,
+    }));
+  const addGroup = async (
+    name: string,
+    role: 'variant_axis' | 'descriptive',
+    codes: string[],
+    requiresDocument = false
+  ) => {
+    const group = await db.transaction((tx) =>
+      createFacetGroup(tx, {
+        code: `itest-148-${name}`,
+        nameEs: name,
+        nameEn: `${name} (en)`,
+        isRequired: false,
+        isOrdered: false,
+        isFilterable: true,
+        showOnLanding: false,
+        sortOrder: 0,
+        role,
+        requiresDocument,
+      })
+    );
+    groups[name] = saved<{ id: number }>(group).id;
+    for (const code of codes) {
+      const value = await db.transaction((tx) =>
+        createFacetValue(tx, groups[name], {
+          code,
+          valueEs: code,
+          valueEn: `${code} (en)`,
+          sortOrder: 0,
+        })
+      );
+      values[code] = saved<{ id: number }>(value).id;
+    }
+  };
+  const variant = (suffix: string, color: string, size: string) => ({
+    sku: `ITEST-148-${suffix}`,
+    slug: `itest-148-${suffix.toLowerCase()}`,
+    axisValueIds: [values[size], values[color]],
+    priceMxnCents: PRICE,
+    weightGrams: 900,
+    lengthMm: 300,
+    widthMm: 200,
+    heightMm: 100,
+    barcode: null as string | null,
+    stock: 0,
+  });
+  const boot = () => ({
+    slug: 'itest-148-bota',
+    productTypeId: typeId,
+    axes: [
+      { groupId: groups.color, isVisual: true },
+      { groupId: groups.talla, isVisual: false },
+    ],
+    nameEs: 'Bota 148',
+    nameEn: 'Boot 148',
+    descriptionEs: 'Cuero.',
+    descriptionEn: 'Leather.',
+    disciplines: ['montana', 'senderismo'],
+    featuredDiscipline: 'montana',
+    featuredUntil: '2027-12-31',
+    brandId: null,
+    shippingClass: 'estandar',
+    allowsReturn: true,
+  });
+  const bootWith = (...variants: ReturnType<typeof variant>[]) => ({
+    ...boot(),
+    facetValueIds: [values.cuero, values.uiaa],
+    facetEvidences: [{ valueId: values.uiaa, evidenceUrl: MAKER }],
+    galleries: [
+      { valueId: values.negro, images: images(1, 2) },
+      { valueId: values.rojo, images: images(3) },
+    ],
+    variants,
+  });
+  const create = (input: Parameters<typeof createFamily>[1]) =>
+    db.transaction((tx) => createFamily(tx, input, sender));
+  const edit = (id: number, patch: Parameters<typeof updateFamily>[2]) =>
+    db.transaction((tx) => updateFamily(tx, id, patch));
+  const merge = (input: Parameters<typeof mergeProducts>[1]) =>
+    db.transaction((tx) => mergeProducts(tx, input));
+  const editProduct = async (
+    id: number,
+    patch: Parameters<typeof updateProduct>[2]
+  ) => {
+    const familyId = await familyOfProduct(db, id);
+    return db.transaction((tx) => updateProduct(tx, id, patch, familyId));
+  };
+  const standard = async () =>
+    saved<Family>(
+      await create(
+        bootWith(
+          { ...variant('N26', 'negro', 't26'), stock: 4, barcode: '750148001' },
+          variant('N27', 'negro', 't27'),
+          variant('R26', 'rojo', 't26')
+        )
+      )
+    );
+  const idOf = (family: Family, suffix: string) =>
+    family.variants.find((one) => one.sku === `ITEST-148-${suffix}`)
+      ?.id as number;
+  const countOf = async (table: 'families' | 'products') => {
+    const [{ count }] = await db.query<{ count: number }>(
+      table === 'families'
+        ? "SELECT COUNT(*) AS count FROM product_families WHERE slug LIKE 'itest-148%'"
+        : "SELECT COUNT(*) AS count FROM products WHERE sku LIKE 'ITEST-148%'"
+    );
+    return Number(count);
+  };
+  const receive = (locationId: number, productId: number, units: number) =>
+    db.transaction((tx) =>
+      recordManualMovement(
+        tx,
+        locationId,
+        {
+          productId,
+          movementType: 'STOCK_IN',
+          quantityDelta: units,
+          reason: 'Conteo de la suite 148',
+        },
+        { userId: sender, ip: null }
+      )
+    );
+  const actorOf = (userId: string) => ({
+    userId,
+    ip: null,
+    reached: [WEB, north],
+    now: new Date(),
+  });
+  /** A transfer of some units of a product from the web warehouse, on its way. */
+  const send = async (productId: number, quantity: number) => {
+    const asked = await db.transaction((tx) =>
+      createTransfer(
+        tx,
+        {
+          fromLocationId: WEB,
+          toLocationId: north,
+          reason: 'Surtir la tienda 148',
+          items: [{ productId, quantity }],
+        },
+        actorOf(sender)
+      )
+    );
+    if (typeof asked === 'string') throw new Error(asked);
+    const sent = await db.transaction((tx) =>
+      dispatchTransfer(tx, asked.id, actorOf(sender))
+    );
+    if (typeof sent === 'string') throw new Error(sent);
+    return asked.id;
+  };
+  const arrive = (id: number, productId: number, quantityReceived: number) =>
+    db.transaction((tx) =>
+      receiveTransfer(
+        tx,
+        id,
+        {
+          items: [{ productId, quantityReceived }],
+          discrepancyNote: undefined,
+        },
+        actorOf(receiver)
+      )
+    );
+  /** Loose products as they are before a merge: a type, a value of each axis and a description. */
+  const loose = async (
+    suffix: string,
+    color: string,
+    size: string,
+    extra: Partial<Parameters<typeof createProduct>[1]> = {}
+  ) => {
+    const { axisValueIds, ...own } = variant(suffix, color, size);
+    const change = await db.transaction((tx) =>
+      createProduct(
+        tx,
+        {
+          ...own,
+          nameEs: `Suelto ${suffix}`,
+          nameEn: `Loose ${suffix}`,
+          descriptionEs: 'Suelto.',
+          descriptionEn: 'Loose.',
+          disciplines: ['campismo'],
+          featuredDiscipline: 'campismo',
+          brandId: null,
+          shippingClass: 'estandar',
+          allowsReturn: true,
+          productTypeId: typeId,
+          facetValueIds: [...axisValueIds, values.cuero],
+          facetEvidences: [],
+          images: images(4),
+          ...extra,
+        },
+        sender
+      )
+    );
+    return saved<{ id: number }>(change).id;
+  };
+
+  beforeAll(async () => {
+    await db.query(
+      'INSERT INTO users (id, email, password_hash, full_name) VALUES ?',
+      [
+        [
+          [sender, 'itest-148-a@example.test', HASH, 'Envía 148'],
+          [receiver, 'itest-148-b@example.test', HASH, 'Recibe 148'],
+        ],
+      ]
+    );
+    const store = await db.query(
+      "INSERT INTO store_locations (code, name) VALUES (?, 'Tienda 148')",
+      [STORE]
+    );
+    north = (store as unknown as { insertId: number }).insertId;
+    await addGroup('color', 'variant_axis', ['negro', 'rojo']);
+    await addGroup('talla', 'variant_axis', ['t26', 't27', 't28']);
+    await addGroup('material', 'descriptive', ['cuero', 'nailon']);
+    await addGroup('norma', 'descriptive', ['uiaa'], true);
+    for (const slug of ['itest-148', 'itest-148-b']) {
+      const type = await db.transaction((tx) =>
+        createProductType(tx, {
+          slug,
+          nameEs: slug,
+          nameEn: slug,
+          sortOrder: 0,
+          facetGroups: [
+            { groupId: groups.talla, isRequired: true, sortOrder: 0 },
+          ],
+        })
+      );
+      otherTypeId = typeId === 0 ? 0 : saved<{ id: number }>(type).id;
+      typeId = typeId || saved<{ id: number }>(type).id;
+    }
+    await db.query(
+      'INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES ?',
+      [
+        [1, 2, 3, 4].map((n) => [
+          photo(n),
+          'image/webp',
+          300,
+          300,
+          4,
+          Buffer.from('webp'),
+        ]),
+      ]
+    );
+  });
+
+  /** Takes away every family and product of this suite, with what moved them. */
+  const clean = async () => {
+    const rows = await db.query<{ id: number }>(
+      "SELECT id FROM products WHERE sku LIKE 'ITEST-148%'"
+    );
+    const ids = [0, ...rows.map((row) => Number(row.id))];
+    await db.query('DELETE FROM inventory_movements WHERE product_id IN (?)', [
+      ids,
+    ]);
+    await db.query(
+      'DELETE t FROM stock_transfers t WHERE t.to_location_id = ?',
+      [north]
+    );
+    await db.query(
+      'DELETE m FROM pos_cash_movements m JOIN pos_shifts s ON s.id = m.shift_id WHERE s.location_id = ?',
+      [north]
+    );
+    await db.query('DELETE FROM order_items WHERE product_id IN (?)', [ids]);
+    if (orders.length > 0) {
+      await db.query('DELETE FROM orders WHERE order_number IN (?)', [orders]);
+    }
+    await db.query('DELETE FROM pos_shifts WHERE location_id = ?', [north]);
+    await db.query('DELETE FROM location_stock WHERE product_id IN (?)', [ids]);
+    await db.query('DELETE FROM product_categories WHERE product_id IN (?)', [
+      ids,
+    ]);
+    await db.query('DELETE FROM product_media WHERE product_id IN (?)', [ids]);
+    await db.query('DELETE FROM products WHERE id IN (?)', [ids]);
+    await db.query(
+      "DELETE r FROM catalog_slug_redirects r JOIN product_families f ON f.id = r.target_family_id WHERE f.slug LIKE 'itest-148%'"
+    );
+    await db.query(
+      "DELETE fc FROM product_family_categories fc JOIN product_families f ON f.id = fc.family_id WHERE f.slug LIKE 'itest-148%'"
+    );
+    await db.query("DELETE FROM product_families WHERE slug LIKE 'itest-148%'");
+  };
+  afterEach(clean);
+
+  afterAll(async () => {
+    await db.query("DELETE FROM product_types WHERE slug LIKE 'itest-148%'");
+    await db.query(
+      "DELETE FROM product_facet_groups WHERE code LIKE 'itest-148-%'"
+    );
+    await db.query('DELETE FROM media_blobs WHERE sha256 IN (?)', [
+      [1, 2, 3, 4].map(photo),
+    ]);
+    await db.query('DELETE FROM store_locations WHERE id = ?', [north]);
+    await db.query('DELETE FROM users WHERE id IN (?)', [[sender, receiver]]);
+  });
+
+  it('is born whole: its variants with its fields, values, redirects and opening stock', async () => {
+    const family = await standard();
+    expect(family).toMatchObject({
+      slug: 'itest-148-bota',
+      discipline: 'montana',
+      disciplines: ['montana', 'senderismo'],
+      featuredDiscipline: 'montana',
+      featuredUntil: '2027-12-31',
+      isActive: true,
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: MAKER }],
+      axes: [
+        { groupId: groups.color, isVisual: true },
+        { groupId: groups.talla, isVisual: false },
+      ],
+    });
+    expect(family.variants[0]).toMatchObject({
+      nameEs: 'Bota 148 — negro, t26',
+      nameEn: 'Boot 148 — negro (en), t26 (en)',
+      axisValueIds: [values.negro, values.t26],
+      barcode: '750148001',
+      stock: 4,
+      isActive: true,
+    });
+    const product = await readAdminProduct(db, family.variants[2].id);
+    expect(product).toMatchObject({
+      familyId: family.id,
+      disciplines: ['montana', 'senderismo'],
+      featuredDiscipline: null,
+      descriptionEs: 'Cuero.',
+      productTypeId: typeId,
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: MAKER }],
+    });
+    expect([...(product?.facetValueIds ?? [])].sort((a, b) => a - b)).toEqual(
+      [values.rojo, values.t26, values.cuero, values.uiaa].sort((a, b) => a - b)
+    );
+    const redirects = await db.query(
+      "SELECT old_slug FROM catalog_slug_redirects WHERE old_slug LIKE 'itest-148%' ORDER BY old_slug"
+    );
+    expect(redirects).toEqual([
+      { old_slug: 'itest-148-n26' },
+      { old_slug: 'itest-148-n27' },
+      { old_slug: 'itest-148-r26' },
+    ]);
+    const { items } = await listAdminFamilies(
+      db,
+      { limit: 1, cursor: null },
+      '750148001'
+    );
+    expect(items).toEqual([family]);
+  });
+
+  it('T1.1: refuses the same combination twice, a missing axis and a retired value, and saves nothing', async () => {
+    const rejected = (sku: string, reason: string) => ({
+      refusal: 'CAT_FAMILY_MEMBER_REJECTED',
+      sku: `ITEST-148-${sku}`,
+      reason,
+    });
+    const first = variant('A', 'negro', 't26');
+    const twice = await create(
+      bootWith(first, variant('B', 'rojo', 't26'), {
+        ...first,
+        sku: 'ITEST-148-C',
+        slug: 'itest-148-c',
+      })
+    );
+    expect(twice).toEqual(rejected('C', 'key'));
+    expect(
+      await create(bootWith({ ...first, axisValueIds: [values.negro] }))
+    ).toEqual(rejected('A', 'axis'));
+    await db.transaction((tx) =>
+      updateFacetValue(tx, values.t28, { isActive: false })
+    );
+    expect(await create(bootWith(variant('A', 'negro', 't28')))).toEqual(
+      rejected('A', 'axis')
+    );
+    await db.transaction((tx) =>
+      updateFacetValue(tx, values.t28, { isActive: true })
+    );
+    expect([await countOf('families'), await countOf('products')]).toEqual([
+      0, 0,
+    ]);
+  });
+
+  it('asks for the photos of each color, and for the values its type requires', async () => {
+    const one = bootWith(variant('A', 'negro', 't26'));
+    // A gallery of a color no variant has, then a color without one.
+    expect(await create(one)).toBe('CAT_VALIDATION_ERROR');
+    expect(await create({ ...one, galleries: [] })).toBe(
+      'CAT_FAMILY_GALLERY_REQUIRED'
+    );
+    const [black] = one.galleries;
+    expect(
+      await create({
+        ...one,
+        galleries: [black],
+        axes: [{ groupId: groups.color, isVisual: true }],
+      })
+    ).toBe('CAT_REQUIRED_ATTRIBUTE_MISSING');
+    expect(
+      await create({ ...one, galleries: [black], facetEvidences: [] })
+    ).toBe('CAT_DOCUMENT_EVIDENCE_REQUIRED');
+    // An axis is no description.
+    expect(
+      await create({
+        ...one,
+        galleries: [black],
+        facetValueIds: [values.t27],
+        facetEvidences: [],
+      })
+    ).toBe('CAT_VALIDATION_ERROR');
+  });
+
+  it('B4: no address is shared by a family, a product and a redirect, and a bar code is of one', async () => {
+    const family = await standard();
+    const again = { ...bootWith(variant('Z', 'negro', 't28')) };
+    again.galleries = [again.galleries[0]];
+    expect(await create(again)).toBe('CAT_CONFLICT');
+    expect(await create({ ...again, slug: 'itest-148-n26' })).toBe(
+      'CAT_CONFLICT'
+    );
+    expect(await create({ ...again, slug: 'itest-148-z' })).toBe(
+      'CAT_CONFLICT'
+    );
+    await expect(loose('BOTA', 'negro', 't28')).rejects.toThrow('CAT_CONFLICT');
+    await expect(
+      editProduct(idOf(family, 'N27'), { barcode: '750148001' })
+    ).rejects.toThrow('uq_products_barcode');
+  });
+
+  it('D2: measures the name of each variant in both languages before it writes', async () => {
+    const family = await standard();
+    expect(await edit(family.id, { nameEn: 'B'.repeat(190) })).toEqual({
+      refusal: 'CAT_COMPOSITE_NAME_TOO_LONG',
+      sku: 'ITEST-148-N26',
+      locale: 'en',
+    });
+    expect(await edit(family.id, { nameEs: 'B'.repeat(200) })).toMatchObject({
+      locale: 'es-MX',
+    });
+    // A value renamed since reaches the names when the family is saved again.
+    await db.transaction((tx) =>
+      updateFacetValue(tx, values.negro, { valueEs: 'negro mate' })
+    );
+    expect((await readAdminProduct(db, idOf(family, 'N26')))?.nameEs).toBe(
+      'Bota 148 — negro, t26'
+    );
+    const after = saved<Family>(await edit(family.id, {}));
+    expect(after.variants[0].nameEs).toBe('Bota 148 — negro mate, t26');
+    await db.transaction((tx) =>
+      updateFacetValue(tx, values.negro, { valueEs: 'negro' })
+    );
+  });
+
+  it('copies to every variant what the family decides, and a variant changes none of it (A3, B2, D4)', async () => {
+    const family = await standard();
+    const after = saved<Family>(
+      await edit(family.id, {
+        nameEs: 'Bota nueva',
+        descriptionEs: 'Otra.',
+        allowsReturn: false,
+        disciplines: ['senderismo', 'campismo'],
+        facetValueIds: [values.nailon],
+        galleries: [{ valueId: values.rojo, images: images(4, 3) }],
+      })
+    );
+    // It no longer belongs to the discipline that featured it.
+    expect(after.featuredDiscipline).toBeNull();
+    expect(
+      after.galleries.map((one) => one.images.map(({ sha256 }) => sha256))
+    ).toEqual(
+      [
+        [values.negro, [photo(1), photo(2)]] as const,
+        [values.rojo, [photo(4), photo(3)]] as const,
+      ]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, shown]) => shown)
+    );
+    const id = idOf(family, 'R26');
+    expect(await readAdminProduct(db, id)).toMatchObject({
+      nameEs: 'Bota nueva — rojo, t26',
+      descriptionEs: 'Otra.',
+      allowsReturn: false,
+      disciplines: ['senderismo', 'campismo'],
+    });
+    for (const patch of [
+      { nameEs: 'Otro' },
+      { allowsReturn: true },
+      { discipline: 'campismo' },
+      { disciplines: ['senderismo'] },
+      { featuredDiscipline: 'campismo' },
+      { productTypeId: null },
+      { facetValueIds: [values.rojo, values.t27, values.nailon] },
+    ]) {
+      expect(await editProduct(id, patch)).toBe('CAT_FAMILY_MANAGED_FIELD');
+    }
+    expect(
+      await db.transaction((tx) => replaceGallery(tx, id, images(1)))
+    ).toBe('CAT_FAMILY_MANAGED_FIELD');
+    // Its own fields, and the same value of the others, are saved.
+    expect(
+      await editProduct(id, {
+        priceMxnCents: PRICE + 100,
+        barcode: '750148002',
+        disciplines: ['senderismo', 'campismo'],
+        allowsReturn: false,
+      })
+    ).toMatchObject({
+      after: { priceMxnCents: PRICE + 100, barcode: '750148002' },
+    });
+  });
+
+  it('keeps an axis while any family has it, retired or not, and a value while an active variant does', async () => {
+    const family = await standard();
+    const editGroup = (patch: Parameters<typeof updateFacetGroup>[2]) =>
+      db.transaction((tx) => updateFacetGroup(tx, groups.color, patch));
+    const retireValue = () =>
+      db.transaction((tx) =>
+        updateFacetValue(tx, values.negro, { isActive: false })
+      );
+    expect(await editGroup({ isActive: false })).toBe(
+      'CAT_FACET_GROUP_IN_FAMILY_AXIS'
+    );
+    expect(await retireValue()).toEqual({
+      refusal: 'CAT_FACET_VALUE_IN_FAMILY_AXIS',
+      productCount: 2,
+    });
+    saved(
+      await edit(family.id, {
+        isActive: false,
+        confirmRetire: { reservedUnits: 0, stockUnits: 4, inTransitUnits: 0 },
+      })
+    );
+    expect(await editGroup({ role: 'descriptive' })).toBe(
+      'CAT_FACET_GROUP_IN_FAMILY_AXIS'
+    );
+    // No active variant has it any more: it is retired, and then none comes back with it.
+    saved(await retireValue());
+    const id = idOf(family, 'N27');
+    expect(await editProduct(id, { isActive: true })).toBe(
+      'CAT_FAMILY_INACTIVE'
+    );
+    saved(await edit(family.id, { isActive: true }));
+    expect(await editProduct(id, { isActive: true })).toBe(
+      'CAT_FAMILY_MEMBER_REJECTED'
+    );
+    saved(
+      await db.transaction((tx) =>
+        updateFacetValue(tx, values.negro, { isActive: true })
+      )
+    );
+    expect(await editProduct(id, { isActive: true })).toMatchObject({
+      after: { isActive: true },
+    });
+  });
+
+  it('T1.4: retires a variant, or the whole family, only with the counts there are now', async () => {
+    const family = await standard();
+    const id = idOf(family, 'N26');
+    // One without units is retired without asking.
+    expect(
+      await editProduct(idOf(family, 'N27'), { isActive: false })
+    ).toMatchObject({ after: { isActive: false } });
+    await receive(WEB, idOf(family, 'R26'), 2);
+    await send(id, 1);
+    await db.query(
+      'UPDATE location_stock SET reserved_stock = 2 WHERE location_id = ? AND product_id = ?',
+      [WEB, id]
+    );
+    const counts = { reservedUnits: 2, stockUnits: 3, inTransitUnits: 1 };
+    const ask = { refusal: 'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED', ...counts };
+    expect(await editProduct(id, { isActive: false })).toEqual(ask);
+    for (const stale of [
+      { ...counts, reservedUnits: 1 },
+      { ...counts, stockUnits: 2 },
+      { ...counts, inTransitUnits: 0 },
+    ]) {
+      expect(
+        await editProduct(id, { isActive: false, confirmRetire: stale })
+      ).toEqual(ask);
+    }
+    const all = { ...counts, stockUnits: 5 };
+    expect(
+      await edit(family.id, { isActive: false, confirmRetire: counts })
+    ).toEqual({ ...ask, stockUnits: 5 });
+    const off = saved<Family>(
+      await edit(family.id, { isActive: false, confirmRetire: all })
+    );
+    expect(off.variants.map((one) => one.isActive)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    // B3: bringing the family back brings back no variant.
+    const on = saved<Family>(await edit(family.id, { isActive: true }));
+    expect(on.isActive).toBe(true);
+    expect(on.variants.some((one) => one.isActive)).toBe(false);
+  });
+
+  it('takes more variants, with the photos of a new color, and none while it is retired', async () => {
+    const one = bootWith(variant('A', 'negro', 't26'));
+    const family = saved<Family>(
+      await create({ ...one, galleries: [one.galleries[0]] })
+    );
+    const add = (input: Parameters<typeof addVariants>[2]) =>
+      db.transaction((tx) => addVariants(tx, family.id, input, sender));
+    const red = { ...variant('B', 'rojo', 't26'), stock: 3 };
+    expect(await add({ variants: [red], galleries: [] })).toBe(
+      'CAT_FAMILY_GALLERY_REQUIRED'
+    );
+    expect(
+      await add({ variants: [variant('D', 'negro', 't26')], galleries: [] })
+    ).toMatchObject({ reason: 'key' });
+    const after = saved<Family>(
+      await add({ variants: [red], galleries: [one.galleries[1]] })
+    );
+    expect(after.variants[1]).toMatchObject({ stock: 3, isActive: true });
+    expect(await readAdminProduct(db, after.variants[1].id)).toMatchObject({
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: MAKER }],
+    });
+    saved(
+      await edit(family.id, {
+        isActive: false,
+        confirmRetire: { reservedUnits: 0, stockUnits: 3, inTransitUnits: 0 },
+      })
+    );
+    expect(await add({ variants: [red], galleries: [] })).toBe(
+      'CAT_FAMILY_INACTIVE'
+    );
+  });
+
+  it('joins loose products without losing any, and asks when they differ (D4, D5)', async () => {
+    const a = await loose('A', 'negro', 't26', { stock: 2 });
+    const b = await loose('B', 'rojo', 't26');
+    const input = {
+      family: boot(),
+      productIds: [b, a],
+      galleries: [
+        { valueId: values.negro, images: images(4) },
+        { valueId: values.rojo, images: images(4) },
+      ],
+    };
+    expect(await merge({ ...input, galleries: [] })).toBe(
+      'CAT_FAMILY_GALLERY_REQUIRED'
+    );
+    const change = await merge(input);
+    const family = saved<Family & { redirects: unknown[] }>(change);
+    expect(
+      family.variants.map((one) => [one.id, one.nameEs, one.stock])
+    ).toEqual([
+      [a, 'Bota 148 — negro, t26', 2],
+      [b, 'Bota 148 — rojo, t26', 0],
+    ]);
+    expect(family.redirects).toContainEqual({
+      locale: 'en',
+      from: '/en/catalog/itest-148-a/',
+      to: '/en/catalog/itest-148-bota/',
+    });
+    expect(change).toMatchObject({
+      before: null,
+      past: {
+        family: null,
+        products: [{ nameEs: 'Suelto B' }, { nameEs: 'Suelto A' }],
+      },
+    });
+    // «Destacar aquí» of the product is gone: only the family is featured.
+    expect(await readAdminProduct(db, a)).toMatchObject({
+      featuredDiscipline: null,
+      disciplines: ['montana', 'senderismo'],
+    });
+
+    // One more, described otherwise: someone has to choose.
+    const c = await loose('C', 'rojo', 't27', {
+      facetValueIds: [values.rojo, values.t27, values.nailon],
+    });
+    const more = { familyId: family.id, productIds: [c], galleries: [] };
+    expect(await merge(more)).toBe('CAT_FAMILY_DESCRIPTION_DIFFERS');
+    const joined = saved<Family>(
+      await merge({ ...more, facetValueIds: [values.nailon] })
+    );
+    expect(joined.facetValueIds).toEqual([values.nailon]);
+    expect((await readAdminProduct(db, a))?.facetValueIds).toContain(
+      values.nailon
+    );
+    // A variant joins no other family.
+    expect(await merge(more)).toBe('CAT_REFERENCE_INVALID');
+  });
+
+  it('asks which document stays when two products differ in it, and joins no other type or return', async () => {
+    const described = (color: string, url: string) => ({
+      facetValueIds: [values[color], values.t26, values.uiaa],
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: url }],
+    });
+    const a = await loose('A', 'negro', 't26', described('negro', MAKER));
+    const b = await loose('B', 'rojo', 't26', described('rojo', OTHER));
+    const final = await loose('F', 'negro', 't27', {
+      allowsReturn: false,
+      facetValueIds: [values.negro, values.t27],
+    });
+    const typed = await loose('T', 'negro', 't28', {
+      productTypeId: otherTypeId,
+      facetValueIds: [values.negro, values.t28],
+    });
+    const galleries = [
+      { valueId: values.negro, images: images(4) },
+      { valueId: values.rojo, images: images(4) },
+    ];
+    const input = { family: boot(), productIds: [a, b], galleries };
+    expect(await merge(input)).toBe('CAT_FAMILY_DESCRIPTION_DIFFERS');
+    expect(
+      await merge({ ...input, productIds: [final], galleries: [galleries[0]] })
+    ).toMatchObject({ sku: 'ITEST-148-F', reason: 'return' });
+    expect(
+      await merge({ ...input, productIds: [typed], galleries: [galleries[0]] })
+    ).toMatchObject({ sku: 'ITEST-148-T', reason: 'type' });
+    const family = saved<Family>(
+      await merge({
+        ...input,
+        facetEvidences: [{ valueId: values.uiaa, evidenceUrl: OTHER }],
+      })
+    );
+    expect(family.facetEvidences).toEqual([
+      { valueId: values.uiaa, evidenceUrl: OTHER },
+    ]);
+  });
+
+  it('the store reads the photos of its color, its family and its values, and the redirects while it is active', async () => {
+    const family = await standard();
+    const photosOf = async (slug: string) =>
+      (await findProductMedia(db, slug)).map(({ sha256 }) => sha256);
+    expect(await photosOf('itest-148-n27')).toEqual([photo(1), photo(2)]);
+    expect(await photosOf('itest-148-r26')).toEqual([photo(3)]);
+    const snapshot = () =>
+      assembleCatalogSnapshot({
+        db,
+        rate: async () => null,
+        now: () => new Date('2027-01-01T18:00:00Z'),
+      });
+    const shown = await snapshot();
+    const product = shown.products.en.find(
+      (one) => one.slug === 'itest-148-r26'
+    );
+    expect(product).toMatchObject({
+      familySlug: 'itest-148-bota',
+      familyName: 'Boot 148',
+      variantValues: [{ valueCode: 'rojo' }, { valueCode: 't26' }],
+    });
+    expect(
+      shown.families?.en.find((one) => one.slug === 'itest-148-bota')
+    ).toMatchObject({
+      featuredDiscipline: 'montana',
+      axes: [{ isVisual: true }, { isVisual: false }],
+      variants: ['itest-148-n26', 'itest-148-n27', 'itest-148-r26'],
+    });
+    expect(shown.redirects).toContainEqual({
+      from: 'itest-148-n26',
+      to: 'itest-148-bota',
+    });
+    const text = JSON.stringify(shown);
+    for (const secret of [MAKER, '750148001', 'barcode', 'min_stock']) {
+      expect(text).not.toContain(secret);
+    }
+    saved(
+      await edit(family.id, {
+        isActive: false,
+        confirmRetire: { reservedUnits: 0, stockUnits: 4, inTransitUnits: 0 },
+      })
+    );
+    const gone = await snapshot();
+    expect(gone.redirects ?? []).not.toContainEqual({
+      from: 'itest-148-n26',
+      to: 'itest-148-bota',
+    });
+  });
+
+  it('retires, sells, receives and takes a transfer at once: none fails, and the counts are never stale (T2.5)', async () => {
+    const till = {
+      userId: sender,
+      roles: ['owner'],
+      supervisor: true,
+      ip: null,
+    };
+    const family = await standard();
+    const id = idOf(family, 'N26');
+    await receive(WEB, id, 30);
+    await receive(north, id, 20);
+    await db.transaction((tx) => openShift(tx, north, 1_000_000, till));
+    const sell = async () => {
+      const sale = await db.transaction((tx) =>
+        sellAtCounter(
+          tx,
+          {
+            items: [{ sku: 'ITEST-148-N26', quantity: 1 }],
+            payment: { method: 'POS_CASH', tenderedMxnCents: 100_000_000 },
+          },
+          {
+            locationId: north,
+            actor: till,
+            secrets,
+            mode: 'sandbox',
+            now: new Date(),
+          }
+        )
+      );
+      if (typeof sale !== 'string') orders.push(sale.orderNumber);
+      return sale;
+    };
+    const transfers = [await send(id, 1), await send(id, 2), await send(id, 3)];
+    // Every attempt carries counts that were true before the others moved the units.
+    const shown = { reservedUnits: 0, stockUnits: 48, inTransitUnits: 6 };
+    const outcomes = await Promise.all([
+      edit(family.id, { isActive: false, confirmRetire: shown }),
+      sell(),
+      arrive(transfers[0], id, 1),
+      editProduct(id, { isActive: false, confirmRetire: shown }),
+      receive(WEB, id, 5),
+      arrive(transfers[1], id, 2),
+      sell(),
+      arrive(transfers[2], id, 3),
+    ]);
+    expect(outcomes).toHaveLength(8);
+    const [row] = await db.query<{ units: string; active: number }>(
+      'SELECT SUM(ls.stock) AS units, MAX(p.is_active) AS active FROM location_stock ls JOIN products p ON p.id = ls.product_id WHERE p.id = ?',
+      [id]
+    );
+    const sold = [outcomes[1], outcomes[6]].filter(
+      (sale) => typeof sale === 'object'
+    ).length;
+    // 48 on the shelves, 6 on their way, 5 received, less what was sold.
+    expect(Number(row.units)).toBe(59 - sold);
+    // A retirement that went through found those very counts: it came before every other move.
+    const now = {
+      reservedUnits: 0,
+      stockUnits: Number(row.units),
+      inTransitUnits: 0,
+    };
+    if (Number(row.active) === 1) {
+      expect(
+        await editProduct(id, { isActive: false, confirmRetire: shown })
+      ).toEqual({ refusal: 'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED', ...now });
+      saved(await editProduct(id, { isActive: false, confirmRetire: now }));
+    }
+  });
+
+  it('waits for a transfer being received, and then counts what it left', async () => {
+    const family = await standard();
+    const id = idOf(family, 'N26');
+    const transfer = await send(id, 3);
+    const shown = { reservedUnits: 0, stockUnits: 1, inTransitUnits: 3 };
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = () => {};
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const arrival = db.transaction(async (tx) => {
+      const view = await receiveTransfer(
+        tx,
+        transfer,
+        {
+          items: [{ productId: id, quantityReceived: 3 }],
+          discrepancyNote: undefined,
+        },
+        actorOf(receiver)
+      );
+      holding();
+      await gate;
+      return view;
+    });
+    await held;
+    const retirement = editProduct(id, {
+      isActive: false,
+      confirmRetire: shown,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    expect(await arrival).toMatchObject({ status: 'RECEIVED' });
+    expect(await retirement).toEqual({
+      refusal: 'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED',
+      reservedUnits: 0,
+      stockUnits: 4,
+      inTransitUnits: 0,
+    });
   });
 });
 

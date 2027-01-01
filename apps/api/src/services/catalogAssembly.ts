@@ -11,6 +11,9 @@ import {
   parseSnapshot,
   type CatalogSnapshot,
 } from '../../../../lib/catalog/snapshot';
+import { mexicoDateOf } from '../../../../lib/account/mexicoTime';
+import { listPublicFamilies, type PublicFamilies } from './catalog';
+import { validFamilyRedirects } from './familyReads';
 import {
   catalogPage,
   catalogProduct,
@@ -46,6 +49,74 @@ async function readLanguage(deps: CatalogDeps, lang: 'es-MX' | 'en') {
   };
 }
 
+/** What the assembly reads of a product to know its family. */
+interface Variant {
+  slug: string;
+  familySlug?: string;
+}
+
+/**
+ * The families in one language, each with the variants the snapshot lists; one whose variants are
+ * all retired has no page, so it is left out. A family stops being featured as a product does (FC
+ * 144).
+ */
+function presentFamilies(
+  { families, axes }: PublicFamilies,
+  products: readonly Variant[],
+  lang: 'es-MX' | 'en',
+  today: string
+) {
+  const english = lang === 'en';
+  return families
+    .map((family) => {
+      const until = family.featured_until;
+      const featured = until === null || until >= today;
+      return {
+        slug: family.slug,
+        name: english ? family.name_en : family.name_es,
+        description: english ? family.description_en : family.description_es,
+        featuredDiscipline: featured ? family.featured_discipline : null,
+        featuredUntil: featured ? until : null,
+        axes: axes
+          .filter((axis) => axis.family_id === family.id)
+          .map((axis) => ({
+            groupCode: axis.code,
+            groupName: english ? axis.name_en : axis.name_es,
+            isVisual: Number(axis.is_visual_axis) === 1,
+          })),
+        variants: products
+          .filter((product) => product.familySlug === family.slug)
+          .map(({ slug }) => slug),
+      };
+    })
+    .filter(({ variants }) => variants.length > 0);
+}
+
+/**
+ * What the families add to the snapshot (FC 148): nothing while no product has one, so the catalog
+ * and its hash stay as they were; else the families and the redirects that hold T1.2.
+ */
+function familyBlock(
+  found: PublicFamilies | null,
+  es: readonly Variant[],
+  en: readonly Variant[],
+  today: string
+) {
+  if (found === null) return {};
+  const families = {
+    'es-MX': presentFamilies(found, es, 'es-MX', today),
+    en: presentFamilies(found, en, 'en', today),
+  };
+  const alive = new Set(families['es-MX'].map(({ slug }) => slug));
+  return {
+    families,
+    redirects: validFamilyRedirects(
+      found.redirects.filter(({ to }) => alive.has(to)),
+      new Set(found.taken)
+    ),
+  };
+}
+
 /**
  * The whole active catalog in both languages, as the site's build expects it.
  *
@@ -56,12 +127,19 @@ async function readLanguage(deps: CatalogDeps, lang: 'es-MX' | 'en') {
 export async function assembleCatalogSnapshot(
   deps: CatalogDeps
 ): Promise<CatalogSnapshot> {
-  const [es, en] = await Promise.all([
+  const [es, en, families] = await Promise.all([
     readLanguage(deps, 'es-MX'),
     readLanguage(deps, 'en'),
+    listPublicFamilies(deps.db),
   ]);
   return parseSnapshot({
     exchangeRate: es.exchangeRate,
     products: { 'es-MX': es.products, en: en.products },
+    ...familyBlock(
+      families,
+      es.products,
+      en.products,
+      mexicoDateOf(deps.now())
+    ),
   });
 }

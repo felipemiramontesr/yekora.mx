@@ -34,9 +34,25 @@ export const refundProblemSchema = problemSchema.extend({
   processorError: processorErrorSchema.optional(),
 });
 
-/** The 409 of a property (FC 147): also how many products have two active values of it. */
+/** The 409 of a property or a value: also how many products stand in the way (FC 147, FC 148). */
 export const countedProblemSchema = problemSchema.extend({
   productCount: z.number().int().min(1).optional(),
+});
+
+/**
+ * The 409 and the 422 of a family and of its variants (FC 148): the units someone counts on, to
+ * accept them (T1.4), or the variant that cannot be saved and why.
+ */
+export const familyProblemSchema = problemSchema.extend({
+  reservedUnits: z.number().int().min(0).optional(),
+  stockUnits: z.number().int().min(0).optional(),
+  inTransitUnits: z.number().int().min(0).optional(),
+  /** The variant. */
+  sku: z.string().optional(),
+  /** The language in which its name is too long. */
+  locale: z.enum(['es-MX', 'en']).optional(),
+  /** What it fails of T1.1: its type, its return, its values or its key. */
+  reason: z.enum(['type', 'return', 'axis', 'key']).optional(),
 });
 
 /** Body of an RFC 7807 response, with the processor's words on a failed refund call. */

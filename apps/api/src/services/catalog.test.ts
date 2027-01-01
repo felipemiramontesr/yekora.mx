@@ -33,6 +33,9 @@ const tent: ProductRow = {
   product_type: 'refugio',
   product_type_name_es: 'Refugio',
   product_type_name_en: 'Shelter',
+  family_slug: null,
+  family_name_es: null,
+  family_name_en: null,
 };
 
 /** Db port that answers each statement from a queue and records what it received. */
@@ -268,10 +271,10 @@ describe('findProductMedia (FC 029 F1)', () => {
     await expect(findProductMedia(db, 'tienda-expedicion')).resolves.toEqual([
       image,
     ]);
-    expect(calls[0].params).toEqual(['tienda-expedicion']);
+    expect(calls[0].params).toEqual(['tienda-expedicion', 'tienda-expedicion']);
     expect(calls[0].sql).toContain('FROM product_media m');
     expect(calls[0].sql).toContain('m.is_active = 1');
-    expect(calls[0].sql).toContain('ORDER BY m.is_primary DESC');
+    expect(calls[0].sql).toContain('ORDER BY is_primary DESC');
     expect(calls[0].sql).not.toContain('product_images');
   });
 });

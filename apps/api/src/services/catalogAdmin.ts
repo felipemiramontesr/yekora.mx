@@ -75,6 +75,8 @@ interface FacetGroupFields {
 export interface Change<T> {
   before: T | null;
   after: T;
+  /** What `audit_log` keeps as the state before, when it is more than the entity (FC 148). */
+  past?: unknown;
 }
 
 /** Why a write was refused. */
@@ -82,11 +84,12 @@ export type CatalogRefusal =
   | 'CAT_NOT_FOUND'
   | 'CAT_REFERENCE_INVALID'
   | 'CAT_DOC_GROUP_CANNOT_BE_REQUIRED'
-  | 'CAT_DOC_GROUP_CANNOT_BE_VARIANT';
+  | 'CAT_DOC_GROUP_CANNOT_BE_VARIANT'
+  | 'CAT_FACET_GROUP_IN_FAMILY_AXIS';
 
-/** A refusal that says how many products have to be corrected first (FC 147 T1.3 M). */
+/** A refusal that says how many products have to be corrected first (FC 147 T1.3 M, FC 148 D3). */
 export interface CountedRefusal {
-  refusal: 'CAT_FACET_GROUP_MULTI_VALUE';
+  refusal: 'CAT_FACET_GROUP_MULTI_VALUE' | 'CAT_FACET_VALUE_IN_FAMILY_AXIS';
   productCount: number;
 }
 
@@ -354,6 +357,34 @@ async function transitionRefusal(
   return transitionVerdict(axis, document, products, required);
 }
 
+/** Whether some family, active or not, tells its variants apart by a group (FC 148 B2). */
+async function axisOfSomeFamily(
+  tx: TxQuery,
+  groupId: number
+): Promise<boolean> {
+  const axes = await tx.query(
+    'SELECT family_id FROM product_family_axes WHERE group_id = ? LIMIT 1 LOCK IN SHARE MODE',
+    [groupId]
+  );
+  return axes.length > 0;
+}
+
+/**
+ * How many active variants of a family are told apart by a value (FC 148 D3). It reads with a lock:
+ * a variant another request brought back a moment ago counts too.
+ */
+async function activeVariantsWith(
+  tx: TxQuery,
+  groupId: number,
+  valueId: number
+): Promise<number> {
+  const variants = await tx.query(
+    'SELECT p.id FROM product_family_axes a JOIN products p ON p.family_id = a.family_id AND p.is_active = 1 JOIN product_facet_links k ON k.product_id = p.id AND k.value_id = ? WHERE a.group_id = ? LOCK IN SHARE MODE',
+    [valueId, groupId]
+  );
+  return variants.length;
+}
+
 /**
  * Creates a facet group (active). One without values cannot break T1.3 by its products nor by a type,
  * so only its role and its document are judged.
@@ -396,7 +427,8 @@ export async function createFacetGroup(
 
 /**
  * Edits or retires a group of properties; its code never changes. Its role and its document are judged
- * by T1.3 of FC 147 only when they change.
+ * by T1.3 of FC 147 only when they change. While a family tells its variants apart by it, active or
+ * not, it keeps its role and is not retired (FC 148 B2).
  *
  * @param tx - The transaction of the request.
  * @param id - The group.
@@ -411,6 +443,11 @@ export async function updateFacetGroup(
   const before = await lockGroup(tx, id);
   if (before === null) return 'CAT_NOT_FOUND';
   const after = { ...before, ...patch };
+  const leaves =
+    before.role === 'variant_axis' &&
+    (after.role !== before.role || (before.isActive && !after.isActive));
+  if (leaves && (await axisOfSomeFamily(tx, id)))
+    return 'CAT_FACET_GROUP_IN_FAMILY_AXIS';
   const transition =
     after.role !== before.role ||
     after.requiresDocument !== before.requiresDocument;
@@ -464,7 +501,8 @@ export async function createFacetValue(
 
 /**
  * Relabels, reorders, retires or brings back a value; its code never changes. One of a variant axis
- * comes back only while no product would end up with two (FC 147 P1).
+ * comes back only while no product would end up with two (FC 147 P1), and one that tells an active
+ * variant apart is not retired (FC 148 D3).
  *
  * @param tx - The transaction of the request.
  * @param id - The value.
@@ -494,6 +532,11 @@ export async function updateFacetValue(
   const returns = after.isActive && !before.isActive;
   const refused = returns ? await transitionRefusal(tx, group, id) : null;
   if (refused !== null) return refused;
+  const retires =
+    group.role === 'variant_axis' && before.isActive && !after.isActive;
+  const productCount = retires ? await activeVariantsWith(tx, group.id, id) : 0;
+  if (productCount > 0)
+    return { refusal: 'CAT_FACET_VALUE_IN_FAMILY_AXIS', productCount };
   await tx.query(
     'UPDATE product_facet_values SET value_es = ?, value_en = ?, sort_order = ?, is_active = ? WHERE id = ?',
     [after.valueEs, after.valueEn, after.sortOrder, after.isActive ? 1 : 0, id]

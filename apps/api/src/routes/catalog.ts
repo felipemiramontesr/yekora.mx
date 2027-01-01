@@ -134,6 +134,36 @@ function disciplinesOf(
 }
 
 /**
+ * The family of a product and what tells it apart there, in one language (FC 148); nothing for a
+ * loose product, whose answer stays as it was.
+ */
+function familyOf(
+  row: ProductRow,
+  properties: readonly PropertyRow[],
+  language: 'es-MX' | 'en'
+) {
+  if (!row.family_slug) return {};
+  const axes = properties
+    .filter((one) => one.axis_order !== null)
+    .sort((a, b) => Number(a.axis_order) - Number(b.axis_order));
+  return {
+    familySlug: row.family_slug,
+    // The names come with the slug, in the same row.
+    familyName: (language === 'en'
+      ? row.family_name_en
+      : row.family_name_es) as string,
+    variantValues: presentProperties(axes, language).map(
+      ({ groupCode, groupName, valueCode, valueName }) => ({
+        groupCode,
+        groupName,
+        valueCode,
+        valueName,
+      })
+    ),
+  };
+}
+
+/**
  * Where the home page features a product by hand (FC 144): the discipline, while its last day has
  * not ended in Mexico City, or neither. The day after, the answer changes by itself, and with it
  * the hash of the snapshot the automatic publication watches (FC 130).
@@ -182,6 +212,7 @@ function present(
     allowsReturn: Number(row.allows_return) === 1,
     createdAt: new Date(row.created_at).toISOString(),
     ...pinOf(linked, today),
+    ...familyOf(row, properties, language),
   };
 }
 

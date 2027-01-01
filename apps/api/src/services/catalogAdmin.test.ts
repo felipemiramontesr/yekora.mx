@@ -311,6 +311,37 @@ describe('the role and the document of a property (FC 147 T1.3)', () => {
     expect(written(taken.calls)).toBe(false);
   });
 
+  it('keeps its role and is not retired while a family has it as an axis (FC 148 B2)', async () => {
+    for (const patch of [
+      { role: 'descriptive' as const },
+      { isActive: false },
+    ]) {
+      const { db, calls } = scriptedDb([axis()], [{ family_id: 1 }]);
+      await expect(updateFacetGroup(db, 2, patch)).resolves.toBe(
+        'CAT_FACET_GROUP_IN_FAMILY_AXIS'
+      );
+      expect(calls[1].sql).toContain('LOCK IN SHARE MODE');
+      expect(written(calls)).toBe(false);
+    }
+  });
+
+  it('keeps a value that tells active variants apart, and says how many (FC 148 D3)', async () => {
+    const { db, calls } = scriptedDb(
+      [{ group_id: 2 }],
+      [axis()],
+      [valueRow],
+      [{ id: 7 }, { id: 8 }]
+    );
+    await expect(updateFacetValue(db, 9, { isActive: false })).resolves.toEqual(
+      {
+        refusal: 'CAT_FACET_VALUE_IN_FAMILY_AXIS',
+        productCount: 2,
+      }
+    );
+    expect(calls[3].params).toEqual([9, 2]);
+    expect(written(calls)).toBe(false);
+  });
+
   it('needs a document while no type requires it, and never as an axis', async () => {
     const free = scriptedDb([groupRow()], []);
     await expect(
@@ -333,7 +364,9 @@ describe('the role and the document of a property (FC 147 T1.3)', () => {
     await expect(
       updateFacetValue(retired.db, 9, { isActive: false })
     ).resolves.toMatchObject({ after: { isActive: false } });
-    expect(retired.calls[3].params).toEqual(['Nailon', 'Nylon', 1, 0, 9]);
+    // No active variant of a family is told apart by it (FC 148 D3).
+    expect(retired.calls[3].params).toEqual([9, 2]);
+    expect(retired.calls[4].params).toEqual(['Nailon', 'Nylon', 1, 0, 9]);
     const back = scriptedDb([{ group_id: 2 }], [axis()], [gone], []);
     await expect(
       updateFacetValue(back.db, 9, { isActive: true })

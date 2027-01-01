@@ -215,6 +215,44 @@ const itemSchema = z.object({
   createdAt: z.iso.datetime().optional(),
   featuredDiscipline: slug.nullable().optional(),
   featuredUntil: z.iso.date().nullable().optional(),
+  /**
+   * The family it is a variant of, and what tells it apart there, in the order of its axes, in the
+   * language of the read (FC 148). A loose product has none of them.
+   */
+  familySlug: slug.optional(),
+  familyName: z.string().min(1).optional(),
+  variantValues: z
+    .array(
+      z.object({
+        groupCode: slug,
+        groupName: z.string().min(1),
+        valueCode: slug,
+        valueName: z.string().min(1),
+      })
+    )
+    .optional(),
+});
+
+/** A family of products told apart by size or color (FC 148), in one language. */
+export const familySchema = z.object({
+  slug,
+  name: z.string().min(1),
+  description: z.string(),
+  /** Where the home page features it by hand, and until which day of Mexico City. */
+  featuredDiscipline: slug.nullable(),
+  featuredUntil: z.iso.date().nullable(),
+  /** What its variants differ by, in order; the visual one decides the photos. */
+  axes: z
+    .array(
+      z.object({
+        groupCode: slug,
+        groupName: z.string().min(1),
+        isVisual: z.boolean(),
+      })
+    )
+    .min(1),
+  /** The slug of each variant of the snapshot. */
+  variants: z.array(slug).min(1),
 });
 
 /** The path of one image on the API: its digest (FC 029 F1). */
