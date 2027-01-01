@@ -411,6 +411,23 @@ async function addProduct(sku: string, slug: string, stock: number) {
   );
 }
 
+/** The migration of the product families (FC 148 F0), which two cases take down and bring back. */
+const FAMILIES =
+  '045_V0.194.0_FC148-F0_20261231_product_families_and_sku_inventory_fields.sql';
+
+/** Runs each statement of a file of the migration, read from it so that both can never differ. */
+async function runMigrationFile(name: string) {
+  const statements = readFileSync(`migrations/${name}`, 'utf8')
+    .replace(/^--.*$/gm, '')
+    .split(/;\s*$/m)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+  await statements.reduce<Promise<unknown>>(
+    (before, statement) => before.then(() => db.query(statement)),
+    Promise.resolve()
+  );
+}
+
 /** Deletes a product of the suite, with the stock that holds it. */
 async function dropProduct(id: number) {
   await db.query('DELETE FROM location_stock WHERE product_id = ?', [id]);
@@ -3332,9 +3349,11 @@ describe('returns and refunds on real SQL (migration 017, returnsService.ts, FC 
     const columns = await db.query<{ table_name: string }>(
       "SELECT TABLE_NAME AS table_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'allows_return' ORDER BY TABLE_NAME"
     );
+    // A family keeps the rule its variants share (FC 148).
     expect(columns.map((row) => row.table_name)).toEqual([
       'order_items',
       'products',
+      'product_families',
     ]);
     const [{ n }] = await db.query<{ n: number }>(
       'SELECT COUNT(*) AS n FROM products WHERE allows_return = 0'
@@ -8080,20 +8099,10 @@ describe('migration 044, product types and the role of each property, on real SQ
   let groupId = 0;
   let valueId = 0;
 
-  /** Runs each statement of a file of the migration, read from it so that both can never differ. */
-  const run = async (name: string) => {
-    const statements = readFileSync(`migrations/${name}`, 'utf8')
-      .replace(/^--.*$/gm, '')
-      .split(/;\s*$/m)
-      .map((statement) => statement.trim())
-      .filter(Boolean);
-    await statements.reduce<Promise<unknown>>(
-      (before, statement) => before.then(() => db.query(statement)),
-      Promise.resolve()
-    );
-  };
   const up = () =>
-    run('044_V0.192.0_FC147-F0_20261231_product_types_and_attribute_roles.sql');
+    runMigrationFile(
+      '044_V0.192.0_FC147-F0_20261231_product_types_and_attribute_roles.sql'
+    );
   const addedColumns = async () => {
     const [{ count }] = await db.query<{ count: number }>(
       "SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME IN ('product_types', 'product_type_facet_groups') OR (TABLE_NAME = 'products' AND COLUMN_NAME = 'product_type_id') OR (TABLE_NAME = 'product_facet_groups' AND COLUMN_NAME IN ('role', 'requires_document')) OR (TABLE_NAME = 'product_facet_values' AND COLUMN_NAME = 'is_active') OR (TABLE_NAME = 'product_facet_links' AND COLUMN_NAME = 'evidence_url'))"
@@ -8230,9 +8239,12 @@ describe('migration 044, product types and the role of each property, on real SQ
     expect(before).toBe(18);
     await up();
     expect(await addedColumns()).toBe(before);
-    await run('044_down.sql');
+    // 045 points to the types of 044, so it goes down first and comes back last.
+    await runMigrationFile('045_down.sql');
+    await runMigrationFile('044_down.sql');
     expect(await addedColumns()).toBe(0);
     await up();
+    await runMigrationFile(FAMILIES);
     expect(await addedColumns()).toBe(before);
     const links = await db.query(
       'SELECT value_id FROM product_facet_links WHERE product_id = ?',
@@ -8512,6 +8524,242 @@ describe('product types, sizes and certificates on real SQL (FC 147 F1, T1.1 to 
       );
       expect(Number(n)).toBe(2);
     }
+  });
+});
+
+describe('migration 045, product families and the new fields of a SKU, on real SQL (FC 148 F0, T2.1)', () => {
+  const PHOTO = '45'.repeat(32);
+  const products: number[] = [];
+  let typeId = 0;
+  let colorId = 0;
+  let sizeId = 0;
+  let blackId = 0;
+  let familyId = 0;
+
+  const up = () => runMigrationFile(FAMILIES);
+  const addedColumns = async () => {
+    const [{ count }] = await db.query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME IN ('product_families', 'product_family_axes', 'product_family_categories', 'product_family_media', 'catalog_slug_redirects') OR (TABLE_NAME = 'products' AND COLUMN_NAME IN ('family_id', 'variant_key', 'barcode', 'min_stock')))"
+    );
+    return Number(count);
+  };
+  const idOf = async (sql: string, value: string) => {
+    const [{ id }] = await db.query<{ id: number }>(sql, [value]);
+    return Number(id);
+  };
+  const addFamily = async (slug: string) => {
+    await db.query(
+      "INSERT INTO product_families (slug, product_type_id, shipping_class_id, name_es, name_en, description_es, description_en) SELECT ?, ?, id, 'Bota 045', 'Boot 045', '', '' FROM shipping_classes WHERE slug = 'estandar'",
+      [slug, typeId]
+    );
+    return idOf('SELECT id FROM product_families WHERE slug = ?', slug);
+  };
+  const join = (product: number, family: number | null, key: string | null) =>
+    db.query(
+      'UPDATE products SET family_id = ?, variant_key = ? WHERE id = ?',
+      [family, key, product]
+    );
+  const addGroup = async (code: string) => {
+    await db.query(
+      "INSERT INTO product_facet_groups (code, name_es, name_en, role) VALUES (?, 'Eje 045', 'Axis 045', 'variant_axis')",
+      [code]
+    );
+    return idOf('SELECT id FROM product_facet_groups WHERE code = ?', code);
+  };
+
+  beforeAll(async () => {
+    await addProduct('ITEST-045-A', 'itest-045-a', 1);
+    await addProduct('ITEST-045-B', 'itest-045-b', 1);
+    products.push(
+      await idOf('SELECT id FROM products WHERE sku = ?', 'ITEST-045-A'),
+      await idOf('SELECT id FROM products WHERE sku = ?', 'ITEST-045-B')
+    );
+    await db.query(
+      "INSERT INTO product_types (slug, name_es, name_en) VALUES ('itest-045', 'Tipo 045', 'Type 045')"
+    );
+    typeId = await idOf(
+      'SELECT id FROM product_types WHERE slug = ?',
+      'itest-045'
+    );
+    colorId = await addGroup('itest-045-color');
+    sizeId = await addGroup('itest-045-size');
+    await db.query(
+      "INSERT INTO product_facet_values (group_id, code, value_es, value_en) VALUES (?, 'itest-045-black', 'Negro', 'Black')",
+      [colorId]
+    );
+    blackId = await idOf(
+      'SELECT id FROM product_facet_values WHERE code = ?',
+      'itest-045-black'
+    );
+    await db.query(
+      "INSERT INTO media_blobs (sha256, mime_type, width, height, size_bytes, media_data) VALUES (?, 'image/webp', 300, 300, 4, ?)",
+      [PHOTO, Buffer.from('webp')]
+    );
+    familyId = await addFamily('itest-045');
+  });
+
+  afterAll(async () => {
+    await dropProduct(products[0]);
+    await dropProduct(products[1]);
+    await db.query('DELETE FROM media_blobs WHERE sha256 = ?', [PHOTO]);
+    await db.query('DELETE FROM product_facet_groups WHERE id IN (?)', [
+      [colorId, sizeId],
+    ]);
+    await db.query('DELETE FROM product_types WHERE id = ?', [typeId]);
+  });
+
+  it('leaves what the running API writes outside any family, with the minimum of today', async () => {
+    const [row] = await db.query(
+      'SELECT family_id, variant_key, barcode, min_stock FROM products WHERE id = ?',
+      [products[0]]
+    );
+    expect(row).toEqual({
+      family_id: null,
+      variant_key: null,
+      barcode: null,
+      min_stock: 5,
+    });
+  });
+
+  it('asks for a family and its key together, and never repeats a variant', async () => {
+    await expect(join(products[0], familyId, null)).rejects.toThrow(
+      'ck_products_family_variant'
+    );
+    await expect(join(products[0], null, '1:2')).rejects.toThrow(
+      'ck_products_family_variant'
+    );
+    await join(products[0], familyId, '1:2|3:4');
+    await expect(join(products[1], familyId, '1:2|3:4')).rejects.toThrow(
+      'uq_products_family_variant'
+    );
+    await join(products[1], familyId, '1:2|3:5');
+    await expect(
+      db.query('DELETE FROM product_families WHERE id = ?', [familyId])
+    ).rejects.toThrow('fk_products_family');
+    await join(products[0], null, null);
+    await join(products[1], null, null);
+  });
+
+  it('keeps a barcode for one product only', async () => {
+    const setBarcode = (product: number, barcode: string | null) =>
+      db.query('UPDATE products SET barcode = ? WHERE id = ?', [
+        barcode,
+        product,
+      ]);
+    await setBarcode(products[0], '7501234567890');
+    await expect(setBarcode(products[1], '7501234567890')).rejects.toThrow(
+      'uq_products_barcode'
+    );
+    await setBarcode(products[0], null);
+  });
+
+  it('lets one axis at most decide the photos, and keeps the property while it is an axis', async () => {
+    const addAxis = (group: number, visual: number) =>
+      db.query(
+        'INSERT INTO product_family_axes (family_id, group_id, is_visual_axis) VALUES (?, ?, ?)',
+        [familyId, group, visual]
+      );
+    await addAxis(colorId, 1);
+    await expect(addAxis(sizeId, 1)).rejects.toThrow(
+      'uq_family_one_visual_axis'
+    );
+    await expect(addAxis(sizeId, 2)).rejects.toThrow(
+      'ck_product_family_axes_visual'
+    );
+    await addAxis(sizeId, 0);
+    await expect(
+      db.query('DELETE FROM product_facet_groups WHERE id = ?', [sizeId])
+    ).rejects.toThrow('fk_product_family_axes_group');
+  });
+
+  it('features a family in one discipline only, and only then until a day', async () => {
+    const addTo = (
+      discipline: string,
+      featured: number,
+      until: string | null
+    ) =>
+      db.query(
+        'INSERT INTO product_family_categories (family_id, category_id, is_featured, featured_until) SELECT ?, id, ?, ? FROM categories WHERE slug = ?',
+        [familyId, featured, until, discipline]
+      );
+    await expect(addTo('senderismo', 0, '2027-01-31')).rejects.toThrow(
+      'ck_product_family_categories_until'
+    );
+    await expect(addTo('senderismo', 2, null)).rejects.toThrow(
+      'ck_product_family_categories_featured'
+    );
+    await addTo('senderismo', 1, '2027-01-31');
+    await expect(addTo('escalada', 1, null)).rejects.toThrow(
+      'uq_family_one_featured'
+    );
+    await addTo('escalada', 0, null);
+  });
+
+  it('keeps photos of one color or of the whole family, and the photo while it is used', async () => {
+    const addPhoto = (value: number | null, primary: number) =>
+      db.query(
+        'INSERT INTO product_family_media (family_id, axis_value_id, media_sha256, is_primary) VALUES (?, ?, ?, ?)',
+        [familyId, value, PHOTO, primary]
+      );
+    await addPhoto(blackId, 1);
+    await addPhoto(null, 0);
+    await expect(addPhoto(null, 2)).rejects.toThrow(
+      'ck_product_family_media_flags'
+    );
+    await expect(
+      db.query('DELETE FROM media_blobs WHERE sha256 = ?', [PHOTO])
+    ).rejects.toThrow('fk_product_family_media_blob');
+    await expect(
+      db.query('DELETE FROM product_facet_values WHERE id = ?', [blackId])
+    ).rejects.toThrow('fk_product_family_media_value');
+  });
+
+  it('redirects only an address the web server can take as it is', async () => {
+    const redirect = (slug: string) =>
+      db.query(
+        'INSERT INTO catalog_slug_redirects (old_slug, target_family_id) VALUES (?, ?)',
+        [slug, familyId]
+      );
+    await Promise.all(
+      [
+        '',
+        'live',
+        'Itest-045',
+        'itest 045',
+        'itest-045\n',
+        'itest-045/$1',
+        'ítest-045',
+      ].map((refused) =>
+        expect(redirect(refused)).rejects.toThrow(
+          'ck_catalog_slug_redirects_slug'
+        )
+      )
+    );
+    await redirect('itest-045-a');
+    await expect(redirect('itest-045-a')).rejects.toThrow('Duplicate entry');
+    await expect(addFamily('live')).rejects.toThrow('ck_product_families_slug');
+    await expect(addFamily('itest-045')).rejects.toThrow(
+      'uq_product_families_slug'
+    );
+  });
+
+  it('runs twice without a change, and goes down and up keeping the products', async () => {
+    const before = await addedColumns();
+    expect(before).toBe(44);
+    await up();
+    expect(await addedColumns()).toBe(before);
+    await runMigrationFile('045_down.sql');
+    expect(await addedColumns()).toBe(0);
+    await up();
+    expect(await addedColumns()).toBe(before);
+    const kept = await db.query(
+      'SELECT id, slug FROM products WHERE id IN (?) ORDER BY id',
+      [products]
+    );
+    expect(kept).toEqual([
+      { id: products[0], slug: 'itest-045-a' },
+      { id: products[1], slug: 'itest-045-b' },
+    ]);
   });
 });
 

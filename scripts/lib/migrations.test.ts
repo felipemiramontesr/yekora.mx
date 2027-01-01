@@ -990,3 +990,58 @@ describe('044, product types and the role of each property (FC 147 F0, T2.1)', (
     ]);
   });
 });
+
+describe('045, product families and the new fields of a SKU (FC 148 F0, T2.1)', () => {
+  const file = readdirSync('migrations').find((name) =>
+    name.startsWith('045_V')
+  );
+  const withoutComments = (name: string) =>
+    readFileSync(`migrations/${name}`, 'utf8').replace(/^--.*$/gm, '');
+
+  it('only adds, seeds nothing and alters no table but products', () => {
+    expect(file).toBe(
+      '045_V0.194.0_FC148-F0_20261231_product_families_and_sku_inventory_fields.sql'
+    );
+    const sql = withoutComments(String(file));
+    expect(sql.match(/CREATE TABLE IF NOT EXISTS (\w+)/g)).toEqual([
+      'CREATE TABLE IF NOT EXISTS product_families',
+      'CREATE TABLE IF NOT EXISTS product_family_axes',
+      'CREATE TABLE IF NOT EXISTS product_family_categories',
+      'CREATE TABLE IF NOT EXISTS product_family_media',
+      'CREATE TABLE IF NOT EXISTS catalog_slug_redirects',
+    ]);
+    expect(sql.match(/ALTER TABLE (\w+)/g)).toEqual(['ALTER TABLE products']);
+    expect(sql.match(/\bADD\b/g)).toHaveLength(9);
+    expect(sql.match(/\bADD\b[^,;]*?IF NOT EXISTS/g)).toHaveLength(9);
+    expect(sql).not.toMatch(
+      /\bENUM\b|\bSET\b(?! ascii)|\bDROP\b|\bMODIFY\b|\bINSERT\b|\bUPDATE \w+ SET\b|DELETE FROM|price_mxn_cents|inventory_movements|location_stock|order_items/i
+    );
+  });
+
+  it('never erases a family that a product or an address still has', () => {
+    const sql = withoutComments(String(file));
+    expect(sql).toMatch(
+      /fk_products_family FOREIGN KEY IF NOT EXISTS \(family_id\)\s+REFERENCES product_families \(id\) ON DELETE RESTRICT/
+    );
+    expect(sql).toMatch(
+      /fk_catalog_slug_redirects_family FOREIGN KEY \(target_family_id\)\s+REFERENCES product_families \(id\) ON DELETE RESTRICT/
+    );
+  });
+
+  it('takes away only what it added on the way down', () => {
+    const down = withoutComments('045_down.sql');
+    expect(down.match(/DROP TABLE IF EXISTS (\w+)/g)).toEqual([
+      'DROP TABLE IF EXISTS catalog_slug_redirects',
+      'DROP TABLE IF EXISTS product_family_media',
+      'DROP TABLE IF EXISTS product_family_categories',
+      'DROP TABLE IF EXISTS product_family_axes',
+      'DROP TABLE IF EXISTS product_families',
+    ]);
+    expect(down.match(/DROP COLUMN IF EXISTS (\w+)/g)).toEqual([
+      'DROP COLUMN IF EXISTS min_stock',
+      'DROP COLUMN IF EXISTS barcode',
+      'DROP COLUMN IF EXISTS variant_key',
+      'DROP COLUMN IF EXISTS family_id',
+    ]);
+  });
+});
