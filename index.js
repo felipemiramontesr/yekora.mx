@@ -101888,6 +101888,18 @@ function withoutSearch(url2) {
   return url2.replaceAll(SEARCH_PARAMS, "$1[REDACTED]");
 }
 
+// ../../lib/catalog/productTypeRules.ts
+var FACET_ROLES = ["variant_axis", "descriptive"];
+function isProductTypeFacetLinkValid(exists, addedActive, needsDocument, required2) {
+  return exists && addedActive && !(needsDocument && required2);
+}
+function isProductFacetSelectionValid(addedActive, singleAxis, requiredPresent, documented) {
+  return addedActive && singleAxis && requiredPresent && documented;
+}
+function isFacetGroupRoleTransitionValid(variantAxis, needsDocument, multiValued, requiredByType) {
+  return !(variantAxis && needsDocument) && !(variantAxis && multiValued) && !(needsDocument && requiredByType);
+}
+
 // ../../lib/catalog/adminTypes.ts
 var SHA256_HEX = /^[0-9a-f]{64}$/;
 var SAFE_IMAGE_TYPES = [
@@ -101931,7 +101943,11 @@ var groupFields = {
   isOrdered: external_exports.boolean(),
   isFilterable: external_exports.boolean(),
   showOnLanding: external_exports.boolean(),
-  sortOrder: order
+  sortOrder: order,
+  /** An axis the variants of a product differ by, or something it describes (FC 147). */
+  role: external_exports.enum(FACET_ROLES),
+  /** Its values need a supporting document to be shown (FC 147). */
+  requiresDocument: external_exports.boolean()
 };
 var facetGroupCreate = external_exports.strictObject({
   code,
@@ -101941,7 +101957,9 @@ var facetGroupCreate = external_exports.strictObject({
   isOrdered: groupFields.isOrdered.default(false),
   isFilterable: groupFields.isFilterable.default(true),
   showOnLanding: groupFields.showOnLanding.default(false),
-  sortOrder: groupFields.sortOrder.default(0)
+  sortOrder: groupFields.sortOrder.default(0),
+  role: groupFields.role.default("descriptive"),
+  requiresDocument: groupFields.requiresDocument.default(false)
 });
 var facetGroupPatch = external_exports.strictObject({
   nameEs: groupFields.nameEs.optional(),
@@ -101951,7 +101969,9 @@ var facetGroupPatch = external_exports.strictObject({
   isFilterable: groupFields.isFilterable.optional(),
   showOnLanding: groupFields.showOnLanding.optional(),
   isActive: external_exports.boolean().optional(),
-  sortOrder: groupFields.sortOrder.optional()
+  sortOrder: groupFields.sortOrder.optional(),
+  role: groupFields.role.optional(),
+  requiresDocument: groupFields.requiresDocument.optional()
 });
 var facetValueCreate = external_exports.strictObject({
   code,
@@ -101962,7 +101982,33 @@ var facetValueCreate = external_exports.strictObject({
 var facetValuePatch = external_exports.strictObject({
   valueEs: label(100).optional(),
   valueEn: label(100).optional(),
-  sortOrder: order.optional()
+  sortOrder: order.optional(),
+  /** Retires the value, or brings it back; a value is never erased (FC 147). */
+  isActive: external_exports.boolean().optional()
+});
+var typeGroups = external_exports.array(
+  external_exports.strictObject({
+    groupId: external_exports.number().int().positive(),
+    isRequired: external_exports.boolean().default(false),
+    sortOrder: order.default(0)
+  })
+).max(50).refine(
+  (groups) => new Set(groups.map((one) => one.groupId)).size === groups.length,
+  "A property appears twice"
+);
+var productTypeCreate = external_exports.strictObject({
+  slug: external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60),
+  nameEs: label(100),
+  nameEn: label(100),
+  sortOrder: order.default(0),
+  facetGroups: typeGroups.default([])
+});
+var productTypePatch = external_exports.strictObject({
+  nameEs: label(100).optional(),
+  nameEn: label(100).optional(),
+  sortOrder: order.optional(),
+  isActive: external_exports.boolean().optional(),
+  facetGroups: typeGroups.optional()
 });
 var brandSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -101976,7 +102022,9 @@ var facetValueSchema = external_exports.object({
   code: external_exports.string(),
   valueEs: external_exports.string(),
   valueEn: external_exports.string(),
-  sortOrder: external_exports.number().int()
+  sortOrder: external_exports.number().int(),
+  /** False once retired (FC 147); an API from before sends none, and every value is active. */
+  isActive: external_exports.boolean().optional()
 });
 var facetGroupSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -101989,13 +102037,46 @@ var facetGroupSchema = external_exports.object({
   showOnLanding: external_exports.boolean(),
   isActive: external_exports.boolean(),
   sortOrder: external_exports.number().int(),
+  /** What it is and whether it needs a document (FC 147); an API from before sends neither. */
+  role: external_exports.enum(FACET_ROLES).optional(),
+  requiresDocument: external_exports.boolean().optional(),
+  /**
+   * Products with an active value of it and no document (FC 147 P6): how many would stop showing
+   * it if it needed one. Only the list tells it.
+   */
+  undocumentedProductCount: external_exports.number().int().nonnegative().optional(),
   values: external_exports.array(facetValueSchema)
+});
+var productTypeSchema = external_exports.object({
+  id: external_exports.number().int().positive(),
+  slug: external_exports.string(),
+  nameEs: external_exports.string(),
+  nameEn: external_exports.string(),
+  sortOrder: external_exports.number().int(),
+  isActive: external_exports.boolean(),
+  facetGroups: external_exports.array(
+    external_exports.object({
+      groupId: external_exports.number().int().positive(),
+      isRequired: external_exports.boolean(),
+      sortOrder: external_exports.number().int()
+    })
+  )
 });
 var productSlug = (max) => external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(max);
 var text = (max) => external_exports.string().trim().min(1).max(max);
 var positive = external_exports.number().int().positive().max(1e8);
 var quantity = external_exports.number().int().min(0).max(1e6);
 var facetIds = external_exports.array(external_exports.number().int().positive()).max(50);
+var facetEvidences = external_exports.array(
+  external_exports.strictObject({
+    valueId: external_exports.number().int().positive(),
+    evidenceUrl: external_exports.url({ protocol: /^https$/ }).startsWith("https://").max(500).nullable()
+  })
+).max(50).refine(
+  (rows) => new Set(rows.map((row5) => row5.valueId)).size === rows.length,
+  "A value appears twice"
+);
+var productTypeId = external_exports.number().int().positive().nullable();
 var MAX_DISCIPLINES = 20;
 function validateProductDisciplines(inRange2, unique, primaryConsistent, allActive) {
   if (!inRange2 || !unique || !primaryConsistent) return "CAT_VALIDATION_ERROR";
@@ -102055,7 +102136,9 @@ var productCreate = external_exports.strictObject({
   ...featured,
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
+  productTypeId: productTypeId.default(null),
   facetValueIds: facetIds.default([]),
+  facetEvidences: facetEvidences.default([]),
   images: galleryImages
 });
 var productPatch = external_exports.strictObject({
@@ -102065,7 +102148,9 @@ var productPatch = external_exports.strictObject({
   disciplines: disciplineList.optional(),
   ...featured,
   isActive: external_exports.boolean().optional(),
-  facetValueIds: facetIds.optional()
+  productTypeId: productTypeId.optional(),
+  facetValueIds: facetIds.optional(),
+  facetEvidences: facetEvidences.optional()
 });
 var galleryPatch = external_exports.strictObject({ images: galleryImages });
 var productListQuery = external_exports.strictObject({
@@ -102099,6 +102184,14 @@ var adminProductSchema = external_exports.object({
   allowsReturn: external_exports.boolean(),
   isActive: external_exports.boolean(),
   isTest: external_exports.boolean(),
+  /** Its type, and the documents of its values (FC 147); an API from before sends neither. */
+  productTypeId: external_exports.number().int().positive().nullable().optional(),
+  facetEvidences: external_exports.array(
+    external_exports.object({
+      valueId: external_exports.number().int().positive(),
+      evidenceUrl: external_exports.string()
+    })
+  ).optional(),
   facetValueIds: external_exports.array(external_exports.number().int().positive()),
   gallery: external_exports.array(
     external_exports.object({
@@ -102469,6 +102562,9 @@ var itemSchema = external_exports.object({
   /** Its active brand (FC 047), or null; a snapshot made before this field existed has none. */
   brand: slug.nullable().default(null),
   brandName: external_exports.string().min(1).nullable().default(null),
+  /** Its active type (FC 147), or null; a snapshot made before it existed has none. */
+  productType: slug.nullable().optional(),
+  productTypeName: external_exports.string().min(1).nullable().optional(),
   /**
    * Its properties (FC 048): the values of its active groups, in the language of the read. A
    * snapshot made before this field existed has none.
@@ -102479,7 +102575,10 @@ var itemSchema = external_exports.object({
       groupName: external_exports.string().min(1),
       valueCode: slug,
       valueName: external_exports.string().min(1),
-      isFilterable: external_exports.boolean()
+      isFilterable: external_exports.boolean(),
+      /** What it is and whether its values have an order (FC 147); none in an older snapshot. */
+      role: external_exports.enum(FACET_ROLES).optional(),
+      isOrdered: external_exports.boolean().optional()
     })
   ).default([]),
   priceMxnCents: external_exports.number().int().positive(),
@@ -104662,6 +104761,9 @@ var refundProblemSchema = problemSchema.extend({
   /** A failed refund call: what the processor said, sanitized. */
   processorError: processorErrorSchema.optional()
 });
+var countedProblemSchema = problemSchema.extend({
+  productCount: external_exports.number().int().min(1).optional()
+});
 var PROBLEM_TYPE = "application/problem+json";
 function problem(status2, title, detail, processorError) {
   const body = detail === void 0 ? { type: "about:blank", title, status: status2 } : { type: "about:blank", title, status: status2, detail };
@@ -105961,6 +106063,7 @@ var en_default2 = {
       sectionsLabel: "Catalog sections",
       sections: {
         brands: "Brands",
+        types: "Product types",
         facets: "Product properties",
         products: "Products",
         publish: "Publish"
@@ -106016,7 +106119,6 @@ var en_default2 = {
         empty: "There are no property groups yet.",
         retired: "Retired",
         flags: {
-          required: "Required",
           ordered: "Ordered",
           filterable: "Filterable",
           landing: "On the landing page"
@@ -106075,6 +106177,10 @@ var en_default2 = {
           valueOrder: {
             description: "A number that orders the group's values: the lowest goes first.",
             example: "0"
+          },
+          role: {
+            description: "Choose \u201CVariant axis\u201D when each product takes one value, like a size. Choose \u201CDescriptive\u201D for the rest.",
+            example: "Variant axis"
           }
         },
         groupSaved: "Done. Group {name} was saved.",
@@ -106087,6 +106193,77 @@ var en_default2 = {
           placeholder: "Code or value in Spanish or English",
           clear: "Clear the search",
           noMatches: "No value holds those words."
+        },
+        sizeHelp: "Create one group for each sizing system: \u201CShoe size\u201D, \u201CClothing size\u201D, \u201CHelmet size\u201D, \u201CRope length\u201D. That way a shoe 27 and a shirt M never mix.",
+        multiValueCount: "{n} products have to be corrected first: they have more than one active value of this property. Leave one in each product and try again.",
+        multiValueOne: "1 product has to be corrected first: it has more than one active value of this property. Leave one and try again.",
+        role: "What it is for",
+        roles: {
+          variant_axis: "Variant axis (size, color, length)",
+          descriptive: "Descriptive (material, capacity, certification)"
+        },
+        roleShort: {
+          variant_axis: "Variant axis",
+          descriptive: "Descriptive"
+        },
+        requiresDocument: "Needs a supporting document",
+        requiresDocumentHelp: "For certifications. Without the link to the document, the store does not show it.",
+        documentNotForAxis: "A variant axis cannot need a document.",
+        undocumentedNotice: "Once saved, {n} products will stop showing this property in the store until they have the link to their document.",
+        undocumentedOne: "Once saved, 1 product will stop showing this property in the store until it has the link to its document.",
+        valueRetired: "Done. Value {name} was retired. The products that have it keep it, but the store no longer shows it.",
+        valueReactivated: "Done. Value {name} is active again."
+      },
+      types: {
+        loading: "Loading the types\u2026",
+        empty: "There are no product types yet.",
+        retired: "Retired",
+        new: "New type",
+        create: "Create type",
+        creating: "Creating\u2026",
+        created: "Done. Type {name} was created.",
+        saved: "Done. Type {name} was saved.",
+        retiredDone: "Done. Type {name} was retired. The products that have it keep it.",
+        reactivatedDone: "Done. Type {name} is active again.",
+        savingNotice: "Saving type {name}\u2026",
+        edit: "Edit",
+        save: "Save",
+        saving: "Saving\u2026",
+        cancel: "Cancel",
+        retire: "Retire",
+        reactivate: "Reactivate",
+        slug: "Identifier",
+        nameEs: "Name in Spanish",
+        nameEn: "Name in English",
+        order: "Order",
+        asks: "What it asks for",
+        asksNone: "It asks for nothing yet.",
+        asksHelp: "Add the properties this type has. The product form shows them in this order.",
+        noGroups: "There are no more properties to add. Create them in \u201CProduct properties\u201D.",
+        add: "Add {name}",
+        remove: "Remove {name}",
+        up: "Move {name} up",
+        down: "Move {name} down",
+        required: "Required",
+        requiredOf: "{name}: required",
+        documentNote: "It needs a document, so it cannot be required.",
+        fields: {
+          slug: {
+            description: "The type\u2019s identifier: lowercase letters, numbers and hyphens. It never changes.",
+            example: "calzado"
+          },
+          nameEs: {
+            description: "The type\u2019s name in Spanish.",
+            example: "Calzado"
+          },
+          nameEn: {
+            description: "The type\u2019s name in English.",
+            example: "Footwear"
+          },
+          order: {
+            description: "A number that orders the types: the lowest goes first.",
+            example: "0"
+          }
         }
       },
       products: {
@@ -106212,6 +106389,26 @@ var en_default2 = {
           allowsReturn: {
             description: "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, customization, or safety: harnesses, anchors, helmets, slings, belay devices, carabiners, ropes, pulleys and other protective equipment.",
             example: "Ticked"
+          },
+          productType: {
+            description: "Choose what the product is. What it needs shows below by its type. If yours is not there, leave \u201CNo type\u201D.",
+            example: "Footwear"
+          },
+          document: {
+            description: "The link to the certificate or the maker\u2019s data sheet. It must start with https://. It is internal: your customers never see it.",
+            example: "https://maker.example/certificate.pdf"
+          },
+          quickValueEs: {
+            description: "Write it as the customer will see it.",
+            example: "27.5"
+          },
+          quickValueEn: {
+            description: "Leave it empty when it is written the same.",
+            example: "Red"
+          },
+          axis: {
+            description: "Each product takes one value. If it is not on the list, add it below.",
+            example: "27.5"
           }
         },
         chooseDiscipline: "Choose at least one discipline.",
@@ -106251,7 +106448,24 @@ var en_default2 = {
           placeholder: "SKU, name, discipline or status",
           clear: "Clear the search",
           noMatches: "No product holds those words."
-        }
+        },
+        productType: "Product type",
+        noProductType: "No type",
+        typeProperties: "What this type asks for",
+        otherProperties: "Other current properties",
+        otherPropertiesNote: "This product has them, but the chosen type does not ask for them. They stay until you remove them.",
+        requiredMark: "required",
+        noValue: "Not chosen",
+        missingRequired: "Still to choose: {names}.",
+        notShown: "The store does not show it.",
+        document: "Link to the document of {name}",
+        quickAdd: "Add a value to {name}",
+        quickAddSave: "Add and choose",
+        quickAdding: "Adding\u2026",
+        quickAddCancel: "Cancel",
+        quickAdded: "Done. {name} was added and chosen.",
+        quickValueEs: "New value",
+        quickValueEn: "The same value in English"
       },
       media: {
         title: "Gallery of {name}",
@@ -106357,7 +106571,13 @@ var en_default2 = {
         MEDIA_SUPPLIER_URL_INVALID: "That link is not valid. Copy all of it, starting with https://.",
         MEDIA_SUPPLIER_HOST_FORBIDDEN: "Photos cannot be brought from that link. Use the one of the supplier\u2019s page.",
         MEDIA_SUPPLIER_TOO_LARGE: "The photo of that link is over 10 MB. Choose another one.",
-        MEDIA_SUPPLIER_FETCH_FAILED: "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here."
+        MEDIA_SUPPLIER_FETCH_FAILED: "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here.",
+        CAT_DOC_GROUP_CANNOT_BE_REQUIRED: "A property that needs a document cannot be required. Drop one of the two.",
+        CAT_DOC_GROUP_CANNOT_BE_VARIANT: "A property that needs a document cannot be a size, a color or any other variant axis.",
+        CAT_VARIANT_AXIS_SINGLE_VALUE: "Each product takes one value of size, color or length. Leave one.",
+        CAT_REQUIRED_ATTRIBUTE_MISSING: "Something this product type requires is missing. Choose an active value.",
+        CAT_DOCUMENT_EVIDENCE_REQUIRED: "The link to the document of a property that needs it is missing.",
+        CAT_FACET_GROUP_MULTI_VALUE: "Some products have more than one active value of this property. Leave one in each product and try again."
       },
       exampleLabel: "Example",
       center: {
@@ -106365,6 +106585,11 @@ var en_default2 = {
           name: "Brands",
           description: "The brands of your products: name and website.",
           crumb: "Brands"
+        },
+        types: {
+          name: "Product types",
+          description: "What each type asks for: size, color, material and more.",
+          crumb: "Types"
         },
         facets: {
           name: "Product properties",
@@ -110474,6 +110699,7 @@ var es_MX_default = {
       sectionsLabel: "Secciones del cat\xE1logo",
       sections: {
         brands: "Marcas",
+        types: "Tipos de producto",
         facets: "Propiedades de producto",
         products: "Productos",
         publish: "Publicar"
@@ -110529,7 +110755,6 @@ var es_MX_default = {
         empty: "A\xFAn no hay grupos de propiedades.",
         retired: "Retirado",
         flags: {
-          required: "Obligatorio",
           ordered: "Ordenado",
           filterable: "Filtrable",
           landing: "En la portada"
@@ -110588,6 +110813,10 @@ var es_MX_default = {
           valueOrder: {
             description: "Un n\xFAmero que ordena los valores del grupo: el menor va primero.",
             example: "0"
+          },
+          role: {
+            description: "Elige \xABEje de variante\xBB si cada producto lleva un solo valor, como la talla. Elige \xABDescriptivo\xBB para lo dem\xE1s.",
+            example: "Eje de variante"
           }
         },
         groupSaved: "Listo. El grupo {name} qued\xF3 guardado.",
@@ -110600,6 +110829,77 @@ var es_MX_default = {
           placeholder: "C\xF3digo o valor en espa\xF1ol o ingl\xE9s",
           clear: "Borrar la b\xFAsqueda",
           noMatches: "No hay valores con esas palabras."
+        },
+        sizeHelp: "Crea un grupo por cada sistema de tallas: \xABTalla de calzado\xBB, \xABTalla de ropa\xBB, \xABTalla de casco\xBB, \xABLargo de cuerda\xBB. As\xED no se mezclan un 27 de tenis y una M de playera.",
+        multiValueCount: "Antes hay que corregir {n} productos: tienen m\xE1s de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo.",
+        multiValueOne: "Antes hay que corregir 1 producto: tiene m\xE1s de un valor activo de esta propiedad. Deja uno y vuelve a intentarlo.",
+        role: "Para qu\xE9 sirve",
+        roles: {
+          variant_axis: "Eje de variante (talla, color, largo)",
+          descriptive: "Descriptivo (material, capacidad, certificaci\xF3n)"
+        },
+        roleShort: {
+          variant_axis: "Eje de variante",
+          descriptive: "Descriptivo"
+        },
+        requiresDocument: "Exige documento de respaldo",
+        requiresDocumentHelp: "Para certificaciones. Sin el enlace del documento, la tienda no muestra el dato.",
+        documentNotForAxis: "Un eje de variante no puede exigir documento.",
+        undocumentedNotice: "Al guardar, {n} productos dejar\xE1n de mostrar esta propiedad en la tienda hasta que tengan el enlace de su documento.",
+        undocumentedOne: "Al guardar, 1 producto dejar\xE1 de mostrar esta propiedad en la tienda hasta que tenga el enlace de su documento.",
+        valueRetired: "Listo. El valor {name} qued\xF3 retirado. Los productos que lo tienen lo conservan, pero la tienda ya no lo muestra.",
+        valueReactivated: "Listo. El valor {name} volvi\xF3 a estar activo."
+      },
+      types: {
+        loading: "Cargando los tipos\u2026",
+        empty: "A\xFAn no hay tipos de producto.",
+        retired: "Retirado",
+        new: "Nuevo tipo",
+        create: "Crear tipo",
+        creating: "Creando\u2026",
+        created: "Listo. El tipo {name} qued\xF3 creado.",
+        saved: "Listo. El tipo {name} qued\xF3 guardado.",
+        retiredDone: "Listo. El tipo {name} qued\xF3 retirado. Los productos que lo tienen lo conservan.",
+        reactivatedDone: "Listo. El tipo {name} volvi\xF3 a estar activo.",
+        savingNotice: "Guardando el tipo {name}\u2026",
+        edit: "Editar",
+        save: "Guardar",
+        saving: "Guardando\u2026",
+        cancel: "Cancelar",
+        retire: "Retirar",
+        reactivate: "Reactivar",
+        slug: "Identificador",
+        nameEs: "Nombre en espa\xF1ol",
+        nameEn: "Nombre en ingl\xE9s",
+        order: "Orden",
+        asks: "Datos que pide",
+        asksNone: "No pide ning\xFAn dato todav\xEDa.",
+        asksHelp: "Agrega las propiedades que lleva este tipo. Salen en el formulario del producto en este orden.",
+        noGroups: "No hay m\xE1s propiedades para agregar. Cr\xE9alas en \xABPropiedades de producto\xBB.",
+        add: "Agregar {name}",
+        remove: "Quitar {name}",
+        up: "Subir {name}",
+        down: "Bajar {name}",
+        required: "Obligatorio",
+        requiredOf: "{name}: obligatorio",
+        documentNote: "Exige documento, as\xED que no puede ser obligatorio.",
+        fields: {
+          slug: {
+            description: "Identificador del tipo: min\xFAsculas, n\xFAmeros y guiones. No cambia despu\xE9s.",
+            example: "calzado"
+          },
+          nameEs: {
+            description: "El nombre del tipo en espa\xF1ol.",
+            example: "Calzado"
+          },
+          nameEn: {
+            description: "El nombre del tipo en ingl\xE9s.",
+            example: "Footwear"
+          },
+          order: {
+            description: "Un n\xFAmero que ordena los tipos: el menor va primero.",
+            example: "0"
+          }
         }
       },
       products: {
@@ -110725,6 +111025,26 @@ var es_MX_default = {
           allowsReturn: {
             description: "Qu\xEDtala solo en productos de venta final por motivos de higiene, uso \xEDntimo, primera capa t\xE9rmica, limpieza, personalizaci\xF3n o seguridad: arneses, anclajes, cascos, cintas, aseguradores, mosquetones, cuerdas, poleas y dem\xE1s equipo de protecci\xF3n.",
             example: "Marcada"
+          },
+          productType: {
+            description: "Elige qu\xE9 es el producto. Seg\xFAn el tipo, abajo salen los datos que lleva. Si no encuentras el tuyo, deja \xABSin tipo\xBB.",
+            example: "Calzado"
+          },
+          document: {
+            description: "El enlace del certificado o la ficha del fabricante. Debe empezar con https://. Es interno: tus clientes no lo ven.",
+            example: "https://fabricante.example/certificado.pdf"
+          },
+          quickValueEs: {
+            description: "Escr\xEDbelo como lo ver\xE1 el cliente.",
+            example: "27.5"
+          },
+          quickValueEn: {
+            description: "D\xE9jalo vac\xEDo si se escribe igual.",
+            example: "Red"
+          },
+          axis: {
+            description: "Cada producto lleva un solo valor. Si no est\xE1 en la lista, agr\xE9galo aqu\xED abajo.",
+            example: "27.5"
           }
         },
         chooseDiscipline: "Elige al menos una disciplina.",
@@ -110764,7 +111084,24 @@ var es_MX_default = {
           placeholder: "SKU, nombre, disciplina o estado",
           clear: "Borrar la b\xFAsqueda",
           noMatches: "No hay productos con esas palabras."
-        }
+        },
+        productType: "Tipo de producto",
+        noProductType: "Sin tipo",
+        typeProperties: "Datos de este tipo",
+        otherProperties: "Otras propiedades actuales",
+        otherPropertiesNote: "Este producto las tiene, pero el tipo elegido no las pide. Se conservan hasta que las quites.",
+        requiredMark: "obligatorio",
+        noValue: "Sin elegir",
+        missingRequired: "Falta elegir: {names}.",
+        notShown: "La tienda no lo muestra.",
+        document: "Enlace del documento de {name}",
+        quickAdd: "Agregar un valor a {name}",
+        quickAddSave: "Agregar y elegir",
+        quickAdding: "Agregando\u2026",
+        quickAddCancel: "Cancelar",
+        quickAdded: "Listo. {name} qued\xF3 agregado y elegido.",
+        quickValueEs: "Valor nuevo",
+        quickValueEn: "El mismo valor en ingl\xE9s"
       },
       media: {
         title: "Galer\xEDa de {name}",
@@ -110870,7 +111207,13 @@ var es_MX_default = {
         MEDIA_SUPPLIER_URL_INVALID: "Ese enlace no es v\xE1lido. C\xF3pialo completo, empezando con https://.",
         MEDIA_SUPPLIER_HOST_FORBIDDEN: "De ese enlace no se pueden traer fotos. Usa el de la p\xE1gina del proveedor.",
         MEDIA_SUPPLIER_TOO_LARGE: "La foto de ese enlace pesa m\xE1s de 10 MB. Elige otra.",
-        MEDIA_SUPPLIER_FETCH_FAILED: "No se pudo traer nada de ese enlace. Rev\xEDsalo, o copia la direcci\xF3n de la imagen y p\xE9gala aqu\xED."
+        MEDIA_SUPPLIER_FETCH_FAILED: "No se pudo traer nada de ese enlace. Rev\xEDsalo, o copia la direcci\xF3n de la imagen y p\xE9gala aqu\xED.",
+        CAT_DOC_GROUP_CANNOT_BE_REQUIRED: "Una propiedad que exige documento no puede ser obligatoria. Quita una de las dos cosas.",
+        CAT_DOC_GROUP_CANNOT_BE_VARIANT: "Una propiedad que exige documento no puede ser talla, color ni otro eje de variante.",
+        CAT_VARIANT_AXIS_SINGLE_VALUE: "Cada producto lleva un solo valor de talla, color o largo. Deja uno.",
+        CAT_REQUIRED_ATTRIBUTE_MISSING: "Falta un dato obligatorio de este tipo de producto. Elige un valor activo.",
+        CAT_DOCUMENT_EVIDENCE_REQUIRED: "Falta el enlace del documento de una propiedad que lo exige.",
+        CAT_FACET_GROUP_MULTI_VALUE: "Hay productos con m\xE1s de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo."
       },
       exampleLabel: "Ejemplo",
       center: {
@@ -110878,6 +111221,11 @@ var es_MX_default = {
           name: "Marcas",
           description: "Las marcas de tus productos: nombre y sitio web.",
           crumb: "Marcas"
+        },
+        types: {
+          name: "Tipos de producto",
+          description: "Qu\xE9 datos pide cada tipo: talla, color, material y m\xE1s.",
+          crumb: "Tipos"
         },
         facets: {
           name: "Propiedades de producto",
@@ -113808,6 +114156,7 @@ var CATALOG_ENTITIES = /* @__PURE__ */ new Set([
   "brands",
   "facet_groups",
   "facet_values",
+  "product_types",
   "products"
 ]);
 function redactPii(value, rule) {
@@ -114745,7 +115094,7 @@ async function listProducts(db, query) {
     filters
   );
   const items = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -114771,13 +115120,13 @@ function findProductDisciplines(db, slug3) {
 }
 function findProductProperties(db, slug3) {
   return db.query(
-    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
+    "SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, g.role, g.is_ordered, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 AND v.is_active = 1 AND (g.requires_document = 0 OR k.evidence_url IS NOT NULL) ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC",
     [slug3]
   );
 }
 async function findProduct(db, slug3) {
   const [product2] = await db.query(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1",
     [slug3]
   );
   return product2 ?? null;
@@ -115180,7 +115529,9 @@ function presentProperties(rows, language) {
     groupName: english ? row5.group_name_en : row5.group_name_es,
     valueCode: row5.value_code,
     valueName: english ? row5.value_en : row5.value_es,
-    isFilterable: Number(row5.is_filterable) === 1
+    isFilterable: Number(row5.is_filterable) === 1,
+    role: row5.role,
+    isOrdered: Number(row5.is_ordered) === 1
   }));
 }
 function priceOf(row5, fix) {
@@ -115230,6 +115581,8 @@ function present(row5, language, fix, properties, linked, today) {
     ...disciplinesOf(row5, linked, english),
     brand: row5.brand,
     brandName: row5.brand_name,
+    productType: row5.product_type,
+    productTypeName: english ? row5.product_type_name_en : row5.product_type_name_es,
     properties: presentProperties(properties, language),
     ...priceOf(row5, fix),
     inStock: availability !== "none",
@@ -115440,6 +115793,27 @@ var REFUSALS = {
     422,
     "A new photo needs its versions (page up to 800 px, thumbnail)"
   ],
+  CAT_DOC_GROUP_CANNOT_BE_REQUIRED: [
+    400,
+    "A property that needs a document cannot be required"
+  ],
+  CAT_DOC_GROUP_CANNOT_BE_VARIANT: [
+    400,
+    "A property that needs a document cannot be a variant axis"
+  ],
+  CAT_VARIANT_AXIS_SINGLE_VALUE: [400, "A variant axis takes one active value"],
+  CAT_REQUIRED_ATTRIBUTE_MISSING: [
+    400,
+    "A property its type requires is missing"
+  ],
+  CAT_DOCUMENT_EVIDENCE_REQUIRED: [
+    400,
+    "A value needs its document, or a document has no value"
+  ],
+  CAT_FACET_GROUP_MULTI_VALUE: [
+    409,
+    "Products would have more than one active value of this property"
+  ],
   INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
     409,
     "Stock changes through inventory movements"
@@ -115509,6 +115883,14 @@ function mutationRoute(app, deps, route) {
         if (typeof change === "string") {
           const [status2, title] = REFUSALS[change];
           return { status: status2, body: problem(status2, title, change) };
+        }
+        if ("refusal" in change) {
+          const { refusal: refusal2, productCount } = change;
+          const [status2, title] = REFUSALS[refusal2];
+          return {
+            status: status2,
+            body: { ...problem(status2, title, refusal2), productCount }
+          };
         }
         await recordAudit(tx, {
           userId,
@@ -117374,7 +117756,7 @@ var catalogWrite = (method, path3, summary2, shape) => ({
     [method === "POST" ? 201 : 200]: shape.answer,
     400: problemSchema,
     404: problemSchema,
-    409: problemSchema,
+    409: shape.counted ? countedProblemSchema : problemSchema,
     ...shape.references ? UNPROCESSABLE : {},
     ...SIGNED_IN_REFUSALS
   }
@@ -119462,20 +119844,52 @@ var ROUTE_CONTRACTS = [
   catalogWrite(
     "PATCH",
     "/v1/admin/catalog/facet-groups/:id",
-    "Edit or retire a facet group; the system group Nivel is never retired",
-    { params: idParams, body: facetGroupPatch, answer: facetGroupSchema }
+    "Edit or retire a facet group; its role and its document are judged when they change",
+    {
+      params: idParams,
+      body: facetGroupPatch,
+      answer: facetGroupSchema,
+      counted: true
+    }
   ),
   catalogWrite(
     "POST",
     "/v1/admin/catalog/facet-groups/:id/values",
-    "Add a value to a facet group (not to the system group)",
+    "Add a value to a facet group",
     { params: idParams, body: facetValueCreate, answer: facetValueSchema }
   ),
   catalogWrite(
     "PATCH",
     "/v1/admin/catalog/facet-values/:id",
-    "Relabel or reorder a facet value (not of the system group)",
-    { params: idParams, body: facetValuePatch, answer: facetValueSchema }
+    "Relabel, reorder, retire or bring back a facet value",
+    {
+      params: idParams,
+      body: facetValuePatch,
+      answer: facetValueSchema,
+      counted: true
+    }
+  ),
+  catalogRead(
+    "/v1/admin/catalog/product-types",
+    "Every product type with the properties it asks for, active or not",
+    productTypeSchema
+  ),
+  catalogWrite(
+    "POST",
+    "/v1/admin/catalog/product-types",
+    "Create a product type with the properties it asks for",
+    { body: productTypeCreate, answer: productTypeSchema, references: true }
+  ),
+  catalogWrite(
+    "PATCH",
+    "/v1/admin/catalog/product-types/:id",
+    "Edit or retire a product type; its slug is fixed; a list of properties replaces its own",
+    {
+      params: idParams,
+      body: productTypePatch,
+      answer: productTypeSchema,
+      references: true
+    }
   ),
   {
     method: "GET",
@@ -132539,6 +132953,8 @@ var groupOf = (row5, values = []) => ({
   showOnLanding: flag2(row5.show_on_landing),
   isActive: flag2(row5.is_active),
   sortOrder: Number(row5.sort_order),
+  role: row5.role,
+  requiresDocument: flag2(row5.requires_document),
   values
 });
 var valueOf = (row5) => ({
@@ -132546,32 +132962,77 @@ var valueOf = (row5) => ({
   code: row5.code,
   valueEs: row5.value_es,
   valueEn: row5.value_en,
-  sortOrder: Number(row5.sort_order)
+  sortOrder: Number(row5.sort_order),
+  isActive: flag2(row5.is_active)
 });
 async function listFacets(db) {
   const groups = await db.query(
-    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups ORDER BY sort_order ASC, id ASC"
+    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups ORDER BY sort_order ASC, id ASC"
   );
   const values = await db.query(
-    "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values ORDER BY sort_order ASC, id ASC"
+    "SELECT id, group_id, code, value_es, value_en, sort_order, is_active FROM product_facet_values ORDER BY sort_order ASC, id ASC"
   );
-  return groups.map(
-    (group) => groupOf(
+  const undocumented = await db.query(
+    "SELECT v.group_id, COUNT(DISTINCT k.product_id) AS products FROM product_facet_links k JOIN product_facet_values v ON v.id = k.value_id WHERE v.is_active = 1 AND k.evidence_url IS NULL GROUP BY v.group_id"
+  );
+  const counts = new Map(
+    undocumented.map((row5) => [Number(row5.group_id), Number(row5.products)])
+  );
+  return groups.map((group) => ({
+    ...groupOf(
       group,
       values.filter((value) => Number(value.group_id) === Number(group.id)).map(valueOf)
-    )
-  );
+    ),
+    undocumentedProductCount: counts.get(Number(group.id)) ?? 0
+  }));
 }
 async function lockGroup(tx, id2) {
   const [row5] = await tx.query(
-    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE id = ? FOR UPDATE",
+    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups WHERE id = ? FOR UPDATE",
     [id2]
   );
   return row5 ? groupOf(row5) : null;
 }
+async function lockGroups(tx, ids) {
+  const ordered = [...new Set(ids)].sort((a, b) => a - b);
+  const groups = await Promise.all(ordered.map((id2) => lockGroup(tx, id2)));
+  return new Map(
+    groups.filter((group) => group !== null).map((group) => [group.id, group])
+  );
+}
+async function multiValuedProducts(tx, groupId, returningValueId) {
+  const products = await tx.query(
+    "SELECT k.product_id FROM product_facet_links k JOIN product_facet_values v ON v.id = k.value_id WHERE v.group_id = ? AND (v.is_active = 1 OR v.id = ?) GROUP BY k.product_id HAVING COUNT(*) > 1 LOCK IN SHARE MODE",
+    [groupId, returningValueId]
+  );
+  return products.length;
+}
+async function requiredBySomeType(tx, groupId) {
+  const types = await tx.query(
+    "SELECT product_type_id FROM product_type_facet_groups WHERE group_id = ? AND is_required = 1 LIMIT 1 LOCK IN SHARE MODE",
+    [groupId]
+  );
+  return types.length > 0;
+}
+function transitionVerdict(axis, document, products, required2) {
+  if (isFacetGroupRoleTransitionValid(axis, document, products > 0, required2))
+    return null;
+  if (axis && document) return "CAT_DOC_GROUP_CANNOT_BE_VARIANT";
+  return required2 ? "CAT_DOC_GROUP_CANNOT_BE_REQUIRED" : { refusal: "CAT_FACET_GROUP_MULTI_VALUE", productCount: products };
+}
+async function transitionRefusal(tx, group, returningValueId) {
+  const axis = group.role === "variant_axis";
+  const document = group.requiresDocument;
+  const products = axis ? await multiValuedProducts(tx, group.id, returningValueId) : 0;
+  const required2 = document && await requiredBySomeType(tx, group.id);
+  return transitionVerdict(axis, document, products, required2);
+}
 async function createFacetGroup(tx, input2) {
+  const axis = input2.role === "variant_axis";
+  if (!isFacetGroupRoleTransitionValid(axis, input2.requiresDocument, false, false))
+    return "CAT_DOC_GROUP_CANNOT_BE_VARIANT";
   await tx.query(
-    "INSERT INTO product_facet_groups (code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO product_facet_groups (code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, sort_order, role, requires_document) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       input2.code,
       input2.nameEs,
@@ -132580,11 +133041,13 @@ async function createFacetGroup(tx, input2) {
       input2.isOrdered ? 1 : 0,
       input2.isFilterable ? 1 : 0,
       input2.showOnLanding ? 1 : 0,
-      input2.sortOrder
+      input2.sortOrder,
+      input2.role,
+      input2.requiresDocument ? 1 : 0
     ]
   );
   const [row5] = await tx.query(
-    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE code = ?",
+    "SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups WHERE code = ?",
     [input2.code]
   );
   return { before: null, after: groupOf(row5) };
@@ -132593,8 +133056,11 @@ async function updateFacetGroup(tx, id2, patch) {
   const before = await lockGroup(tx, id2);
   if (before === null) return "CAT_NOT_FOUND";
   const after = { ...before, ...patch };
+  const transition = after.role !== before.role || after.requiresDocument !== before.requiresDocument;
+  const refused4 = transition ? await transitionRefusal(tx, after, null) : null;
+  if (refused4 !== null) return refused4;
   await tx.query(
-    "UPDATE product_facet_groups SET name_es = ?, name_en = ?, is_required = ?, is_ordered = ?, is_filterable = ?, show_on_landing = ?, is_active = ?, sort_order = ? WHERE id = ?",
+    "UPDATE product_facet_groups SET name_es = ?, name_en = ?, is_required = ?, is_ordered = ?, is_filterable = ?, show_on_landing = ?, is_active = ?, sort_order = ?, role = ?, requires_document = ? WHERE id = ?",
     [
       after.nameEs,
       after.nameEn,
@@ -132604,6 +133070,8 @@ async function updateFacetGroup(tx, id2, patch) {
       after.showOnLanding ? 1 : 0,
       after.isActive ? 1 : 0,
       after.sortOrder,
+      after.role,
+      after.requiresDocument ? 1 : 0,
       id2
     ]
   );
@@ -132617,30 +133085,143 @@ async function createFacetValue(tx, groupId, input2) {
     [groupId, input2.code, input2.valueEs, input2.valueEn, input2.sortOrder]
   );
   const [row5] = await tx.query(
-    "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE group_id = ? AND code = ?",
+    "SELECT id, group_id, code, value_es, value_en, sort_order, is_active FROM product_facet_values WHERE group_id = ? AND code = ?",
     [groupId, input2.code]
   );
   return { before: null, after: valueOf(row5) };
 }
 async function updateFacetValue(tx, id2, patch) {
+  const [owner] = await tx.query(
+    "SELECT group_id FROM product_facet_values WHERE id = ?",
+    [id2]
+  );
+  if (!owner) return "CAT_NOT_FOUND";
+  const group = await lockGroup(tx, Number(owner.group_id));
   const [row5] = await tx.query(
-    "SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE id = ? FOR UPDATE",
+    "SELECT id, group_id, code, value_es, value_en, sort_order, is_active FROM product_facet_values WHERE id = ? FOR UPDATE",
+    [id2]
+  );
+  const before = valueOf(row5);
+  const after = { ...before, ...patch };
+  const returns = after.isActive && !before.isActive;
+  const refused4 = returns ? await transitionRefusal(tx, group, id2) : null;
+  if (refused4 !== null) return refused4;
+  await tx.query(
+    "UPDATE product_facet_values SET value_es = ?, value_en = ?, sort_order = ?, is_active = ? WHERE id = ?",
+    [after.valueEs, after.valueEn, after.sortOrder, after.isActive ? 1 : 0, id2]
+  );
+  return { before, after };
+}
+var typeOf = (row5, links) => ({
+  id: Number(row5.id),
+  slug: row5.slug,
+  nameEs: row5.name_es,
+  nameEn: row5.name_en,
+  sortOrder: Number(row5.sort_order),
+  isActive: flag2(row5.is_active),
+  facetGroups: links.filter((link) => Number(link.product_type_id) === Number(row5.id)).map((link) => ({
+    groupId: Number(link.group_id),
+    isRequired: flag2(link.is_required),
+    sortOrder: Number(link.sort_order)
+  }))
+});
+async function listProductTypes(db) {
+  const types = await db.query(
+    "SELECT id, slug, name_es, name_en, sort_order, is_active FROM product_types ORDER BY sort_order ASC, id ASC"
+  );
+  const links = await db.query(
+    "SELECT product_type_id, group_id, is_required, sort_order FROM product_type_facet_groups ORDER BY sort_order ASC, group_id ASC"
+  );
+  return types.map((type) => typeOf(type, links));
+}
+function linksRefusal(groups, asked, had) {
+  const refused4 = asked.find(({ groupId, isRequired }) => {
+    const group2 = groups.get(groupId);
+    return !isProductTypeFacetLinkValid(
+      group2 !== void 0,
+      had.has(groupId) || group2?.isActive === true,
+      group2?.requiresDocument === true,
+      isRequired
+    );
+  });
+  if (refused4 === void 0) return null;
+  const group = groups.get(refused4.groupId);
+  const usable = group !== void 0 && (group.isActive || had.has(refused4.groupId));
+  return usable ? "CAT_DOC_GROUP_CANNOT_BE_REQUIRED" : "CAT_REFERENCE_INVALID";
+}
+async function linkGroups(tx, typeId, asked) {
+  await Promise.all(
+    asked.map(
+      (link) => tx.query(
+        "INSERT INTO product_type_facet_groups (product_type_id, group_id, is_required, sort_order) VALUES (?, ?, ?, ?)",
+        [typeId, link.groupId, link.isRequired ? 1 : 0, link.sortOrder]
+      )
+    )
+  );
+}
+async function typeById(tx, row5) {
+  const links = await tx.query(
+    "SELECT product_type_id, group_id, is_required, sort_order FROM product_type_facet_groups WHERE product_type_id = ? ORDER BY sort_order ASC, group_id ASC",
+    [row5.id]
+  );
+  return typeOf(row5, links);
+}
+async function createProductType(tx, input2) {
+  const groups = await lockGroups(
+    tx,
+    input2.facetGroups.map((link) => link.groupId)
+  );
+  const refused4 = linksRefusal(groups, input2.facetGroups, /* @__PURE__ */ new Set());
+  if (refused4 !== null) return refused4;
+  await tx.query(
+    "INSERT INTO product_types (slug, name_es, name_en, sort_order) VALUES (?, ?, ?, ?)",
+    [input2.slug, input2.nameEs, input2.nameEn, input2.sortOrder]
+  );
+  const [row5] = await tx.query(
+    "SELECT id, slug, name_es, name_en, sort_order, is_active FROM product_types WHERE slug = ?",
+    [input2.slug]
+  );
+  await linkGroups(tx, row5.id, input2.facetGroups);
+  return { before: null, after: await typeById(tx, row5) };
+}
+async function updateProductType(tx, id2, patch) {
+  const { facetGroups, ...fields2 } = patch;
+  const groups = await lockGroups(
+    tx,
+    (facetGroups ?? []).map((link) => link.groupId)
+  );
+  const [row5] = await tx.query(
+    "SELECT id, slug, name_es, name_en, sort_order, is_active FROM product_types WHERE id = ? FOR UPDATE",
     [id2]
   );
   if (!row5) return "CAT_NOT_FOUND";
-  const before = valueOf(row5);
-  const after = { ...before, ...patch };
+  const before = await typeById(tx, row5);
+  const had = new Set(before.facetGroups.map((link) => link.groupId));
+  const refused4 = linksRefusal(groups, facetGroups ?? [], had);
+  if (refused4 !== null) return refused4;
+  const next = { ...before, ...fields2 };
   await tx.query(
-    "UPDATE product_facet_values SET value_es = ?, value_en = ?, sort_order = ? WHERE id = ?",
-    [after.valueEs, after.valueEn, after.sortOrder, id2]
+    "UPDATE product_types SET name_es = ?, name_en = ?, sort_order = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    [next.nameEs, next.nameEn, next.sortOrder, next.isActive ? 1 : 0, id2]
   );
-  return { before, after };
+  if (facetGroups === void 0) return { before, after: next };
+  await tx.query(
+    "DELETE FROM product_type_facet_groups WHERE product_type_id = ?",
+    [id2]
+  );
+  await linkGroups(tx, id2, facetGroups);
+  const { facetGroups: saved } = await typeById(tx, row5);
+  return { before, after: { ...next, facetGroups: saved } };
 }
 
 // src/routes/catalogEntities.ts
 function registerCatalogEntityRoutes(app, deps) {
   app.get("/v1/admin/catalog/brands", async () => listBrands(deps.db));
   app.get("/v1/admin/catalog/facets", async () => listFacets(deps.db));
+  app.get(
+    "/v1/admin/catalog/product-types",
+    async () => listProductTypes(deps.db)
+  );
   mutationRoute(app, deps, {
     method: "POST",
     url: "/v1/admin/catalog/brands",
@@ -132687,6 +133268,21 @@ function registerCatalogEntityRoutes(app, deps) {
     body: facetValuePatch,
     run: (tx, { params, body }) => updateFacetValue(tx, params.id, body)
   });
+  mutationRoute(app, deps, {
+    method: "POST",
+    url: "/v1/admin/catalog/product-types",
+    entityType: "product_types",
+    body: productTypeCreate,
+    run: (tx, { body }) => createProductType(tx, body)
+  });
+  mutationRoute(app, deps, {
+    method: "PATCH",
+    url: "/v1/admin/catalog/product-types/:id",
+    entityType: "product_types",
+    params: idParams,
+    body: productTypePatch,
+    run: (tx, { params, body }) => updateProductType(tx, params.id, body)
+  });
 }
 
 // ../../lib/catalog/featuredGates.ts
@@ -132702,7 +133298,7 @@ function pinOf2(linked) {
     featuredUntil: row5?.featured_until ?? null
   };
 }
-var productOf = (row5, linked, facetValueIds, gallery) => ({
+var productOf = (row5, linked, values, gallery) => ({
   id: Number(row5.id),
   sku: row5.sku,
   slug: row5.slug,
@@ -132728,7 +133324,11 @@ var productOf = (row5, linked, facetValueIds, gallery) => ({
   allowsReturn: Number(row5.allows_return) === 1,
   isActive: Number(row5.is_active) === 1,
   isTest: Number(row5.is_test) === 1,
-  facetValueIds,
+  productTypeId: row5.product_type_id === null ? null : Number(row5.product_type_id),
+  facetValueIds: values.map((value) => Number(value.value_id)),
+  facetEvidences: values.flatMap(
+    (value) => value.evidence_url === null ? [] : [{ valueId: Number(value.value_id), evidenceUrl: value.evidence_url }]
+  ),
   gallery
 });
 function productSearchOf(q, lang) {
@@ -132749,7 +133349,7 @@ async function listAdminProducts(db, paging3, search = {}) {
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
@@ -132774,7 +133374,7 @@ async function listAdminProducts(db, paging3, search = {}) {
 }
 async function productRow(tx, id2) {
   const [row5] = await tx.query(
-    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?",
+    "SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?",
     [id2]
   );
   return row5;
@@ -132803,19 +133403,14 @@ async function fullProduct(tx, row5) {
     [row5.id]
   );
   const values = await tx.query(
-    "SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC",
+    "SELECT value_id, evidence_url FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC",
     [row5.id]
   );
   const images = await tx.query(
     "SELECT m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC",
     [row5.id]
   );
-  return productOf(
-    row5,
-    linked,
-    values.map((value) => Number(value.value_id)),
-    galleryOf(images)
-  );
+  return productOf(row5, linked, values, galleryOf(images));
 }
 async function fullProducts(db, rows) {
   if (rows.length === 0) return [];
@@ -132826,7 +133421,7 @@ async function fullProducts(db, rows) {
       [ids]
     ),
     db.query(
-      "SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC",
+      "SELECT product_id, value_id, evidence_url FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC",
       [ids]
     ),
     db.query(
@@ -132838,7 +133433,7 @@ async function fullProducts(db, rows) {
     (row5) => productOf(
       row5,
       linked.filter((link) => Number(link.product_id) === Number(row5.id)),
-      values.filter((value) => Number(value.product_id) === Number(row5.id)).map((value) => Number(value.value_id)),
+      values.filter((value) => Number(value.product_id) === Number(row5.id)),
       galleryOf(
         images.filter((image) => Number(image.product_id) === Number(row5.id))
       )
@@ -132929,37 +133524,136 @@ async function repairMainDiscipline(tx, productId) {
     [productId]
   );
 }
-async function checkedFacets(tx, ids) {
-  const unique = [...new Set(ids)];
-  const found = await Promise.all(
-    unique.map(async (id2) => {
-      const [value] = await tx.query(
-        "SELECT g.is_active FROM product_facet_values v JOIN product_facet_groups g ON g.id = v.group_id WHERE v.id = ?",
-        [id2]
-      );
-      return value;
+var NO_SELECTION = {
+  typeId: null,
+  valueIds: [],
+  documents: /* @__PURE__ */ new Map()
+};
+function nextSelection(before, asked) {
+  const valueIds = [...new Set(asked.facetValueIds ?? before.valueIds)];
+  const given = new Map(
+    (asked.facetEvidences ?? []).map((one) => [one.valueId, one.evidenceUrl])
+  );
+  const documentOf = (id2) => given.has(id2) ? given.get(id2) : before.documents.get(id2);
+  const documents = new Map(
+    valueIds.flatMap((id2) => {
+      const url2 = documentOf(id2);
+      return url2 ? [[id2, url2]] : [];
     })
   );
-  if (found.some((value) => !value || Number(value.is_active) !== 1))
-    return "CAT_REFERENCE_INVALID";
-  return unique;
+  const next = {
+    typeId: asked.productTypeId === void 0 ? before.typeId : asked.productTypeId,
+    valueIds,
+    documents
+  };
+  const sameValues = valueIds.length === before.valueIds.length && valueIds.every((id2) => before.valueIds.includes(id2));
+  const sameDocuments = valueIds.every(
+    (id2) => documents.get(id2) === before.documents.get(id2)
+  );
+  return {
+    next,
+    changed: next.typeId !== before.typeId || !sameValues || !sameDocuments,
+    leftover: [...given.keys()].some((id2) => !valueIds.includes(id2))
+  };
 }
-async function relinkFacets(tx, productId, ids) {
+async function typeIsActive(tx, id2) {
+  if (id2 === null) return false;
+  const [type] = await tx.query(
+    "SELECT is_active FROM product_types WHERE id = ?",
+    [id2]
+  );
+  return type !== void 0 && Number(type.is_active) === 1;
+}
+async function selectionFacts(tx, valueIds, activeTypeId) {
+  const owners = await Promise.all(
+    valueIds.map(
+      (id2) => tx.query(
+        "SELECT group_id FROM product_facet_values WHERE id = ?",
+        [id2]
+      )
+    )
+  );
+  const asked = activeTypeId === null ? [] : await tx.query(
+    "SELECT group_id FROM product_type_facet_groups WHERE product_type_id = ? AND is_required = 1",
+    [activeTypeId]
+  );
+  const groups = await lockGroups(tx, [
+    ...owners.flat().map((row5) => Number(row5.group_id)),
+    ...asked.map((row5) => Number(row5.group_id))
+  ]);
+  const states = await Promise.all(
+    valueIds.map(
+      (id2) => tx.query(
+        "SELECT id, group_id, is_active FROM product_facet_values WHERE id = ? LOCK IN SHARE MODE",
+        [id2]
+      )
+    )
+  );
+  return {
+    values: states.flat().map((row5) => {
+      const group = groups.get(Number(row5.group_id));
+      const active = Number(row5.is_active) === 1;
+      return {
+        id: Number(row5.id),
+        groupId: Number(row5.group_id),
+        usable: active && group?.isActive === true,
+        active,
+        axis: group?.role === "variant_axis",
+        needsDocument: group?.requiresDocument === true
+      };
+    }),
+    required: asked.map((row5) => Number(row5.group_id)).filter((id2) => groups.get(id2)?.isActive === true)
+  };
+}
+async function selectionRefusal(tx, before, next, leftover) {
+  const active = await typeIsActive(tx, next.typeId);
+  const typeOk = active || next.typeId === null || next.typeId === before.typeId;
+  const { values, required: required2 } = await selectionFacts(
+    tx,
+    next.valueIds,
+    active ? next.typeId : null
+  );
+  const added = next.valueIds.filter((id2) => !before.valueIds.includes(id2));
+  const usable = new Set(
+    values.filter((value) => value.usable).map(({ id: id2 }) => id2)
+  );
+  const activeOf = (groupId) => values.filter((value) => value.active && value.groupId === groupId).length;
+  const addedActive = typeOk && added.every((id2) => usable.has(id2));
+  const singleAxis = values.every(
+    (value) => !value.axis || activeOf(value.groupId) <= 1
+  );
+  const requiredPresent = required2.every((id2) => activeOf(id2) >= 1);
+  const documented = !leftover && values.every(
+    (value) => !value.needsDocument || next.documents.has(value.id)
+  );
+  if (isProductFacetSelectionValid(
+    addedActive,
+    singleAxis,
+    requiredPresent,
+    documented
+  ))
+    return null;
+  if (!addedActive) return "CAT_REFERENCE_INVALID";
+  if (!singleAxis) return "CAT_VARIANT_AXIS_SINGLE_VALUE";
+  return requiredPresent ? "CAT_DOCUMENT_EVIDENCE_REQUIRED" : "CAT_REQUIRED_ATTRIBUTE_MISSING";
+}
+async function relinkFacets(tx, productId, { valueIds, documents }) {
   await tx.query("DELETE FROM product_facet_links WHERE product_id = ?", [
     productId
   ]);
   await Promise.all(
-    ids.map(
+    valueIds.map(
       (id2) => tx.query(
-        "INSERT INTO product_facet_links (product_id, value_id) VALUES (?, ?)",
-        [productId, id2]
+        "INSERT INTO product_facet_links (product_id, value_id, evidence_url) VALUES (?, ?, ?)",
+        [productId, id2, documents.get(id2) ?? null]
       )
     )
   );
 }
 async function createProduct(tx, input2, userId) {
-  const facets = await checkedFacets(tx, input2.facetValueIds);
-  if (facets === "CAT_REFERENCE_INVALID") return facets;
+  const { next, leftover } = nextSelection(NO_SELECTION, input2);
+  const selection = await selectionRefusal(tx, NO_SELECTION, next, leftover);
+  if (selection !== null) return selection;
   const disciplines = await chosenDisciplines(tx, input2, []);
   if (typeof disciplines === "string") return disciplines;
   const pin = await chosenPin(
@@ -132974,7 +133668,7 @@ async function createProduct(tx, input2, userId) {
   const photos = await checkedGallery(tx, null, input2.images);
   if (photos !== null) return photos;
   await tx.query(
-    "INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return, product_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       input2.sku,
       input2.slug,
@@ -132990,7 +133684,8 @@ async function createProduct(tx, input2, userId) {
       input2.widthMm,
       input2.heightMm,
       refs.shipping,
-      input2.allowsReturn ? 1 : 0
+      input2.allowsReturn ? 1 : 0,
+      next.typeId
     ]
   );
   const [{ id: id2 }] = await tx.query(
@@ -133000,7 +133695,7 @@ async function createProduct(tx, input2, userId) {
   await recordInitialStock(tx, id2, input2.stock, userId);
   await relinkDisciplines(tx, id2, disciplines);
   await featureProduct(tx, id2, pin);
-  await relinkFacets(tx, id2, facets);
+  await relinkFacets(tx, id2, next);
   await Promise.all(
     input2.images.map((image, index) => placeImage(tx, id2, image, index))
   );
@@ -133011,10 +133706,17 @@ async function updateProduct(tx, id2, patch) {
   const row5 = await lockedProduct(tx, id2);
   if (!row5) return "CAT_NOT_FOUND";
   const before = await fullProduct(tx, row5);
-  const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
-  if (facets === "CAT_REFERENCE_INVALID") return facets;
+  const had = {
+    typeId: before.productTypeId,
+    valueIds: before.facetValueIds,
+    documents: new Map(
+      before.facetEvidences.map((one) => [one.valueId, one.evidenceUrl])
+    )
+  };
   const {
+    productTypeId: productTypeId2,
     facetValueIds,
+    facetEvidences: facetEvidences2,
     isActive,
     discipline,
     disciplines,
@@ -133022,6 +133724,14 @@ async function updateProduct(tx, id2, patch) {
     featuredUntil,
     ...fields2
   } = patch;
+  const selection = nextSelection(had, {
+    productTypeId: productTypeId2,
+    facetValueIds,
+    facetEvidences: facetEvidences2
+  });
+  const judged = selection.changed || selection.leftover;
+  const refused4 = judged ? await selectionRefusal(tx, had, selection.next, selection.leftover) : null;
+  if (refused4 !== null) return refused4;
   const next = {
     ...before,
     ...fields2,
@@ -133042,7 +133752,7 @@ async function updateProduct(tx, id2, patch) {
   const refs = await references(tx, next);
   if (refs === null) return "CAT_REFERENCE_INVALID";
   await tx.query(
-    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    "UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, product_type_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     [
       chosen[0].id,
       next.brandId,
@@ -133058,13 +133768,14 @@ async function updateProduct(tx, id2, patch) {
       refs.shipping,
       next.allowsReturn ? 1 : 0,
       next.isActive ? 1 : 0,
+      selection.next.typeId,
       id2
     ]
   );
   if (relinked) await relinkDisciplines(tx, id2, chosen);
   else await repairMainDiscipline(tx, id2);
   await featureProduct(tx, id2, pin);
-  if (facetValueIds !== void 0) await relinkFacets(tx, id2, facets);
+  if (selection.changed) await relinkFacets(tx, id2, selection.next);
   const after = await fullProduct(tx, await productRow(tx, id2));
   return { before, after };
 }
@@ -151396,7 +152107,7 @@ async function auditCut(db, createdAt) {
 async function changesSince(db, cut) {
   const since = new Date(Math.floor(Date.parse(cut) / 1e3) * 1e3);
   const [row5] = await db.query(
-    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'product_types') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
     [since]
   );
   return {
@@ -153415,7 +154126,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "166a4ebeb96dfb095641952eaf2a3d3f7c423a39" : void 0;
+var sha = true ? "5297de9651070486c976500524be7e26f03523e0" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
