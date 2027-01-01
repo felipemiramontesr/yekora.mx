@@ -43169,6 +43169,15 @@
               "type": "string",
               "enum": ["es-MX", "en"]
             }
+          },
+          {
+            "name": "loose",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            }
           }
         ],
         "responses": {

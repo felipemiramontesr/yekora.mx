@@ -339,14 +339,14 @@ function productSearchOf(
 export async function listAdminProducts(
   db: Db,
   paging: { limit: number; cursor: { k: string; i: number } | null },
-  search: { q?: string; lang?: 'es-MX' | 'en' } = {}
+  search: { q?: string; lang?: 'es-MX' | 'en'; loose?: 'true' | 'false' } = {}
 ) {
   const name = paging.cursor?.k ?? null;
   const id = paging.cursor?.i ?? null;
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query<ProductRow>(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id, p.barcode, p.family_id, p.variant_key FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id, p.barcode, p.family_id, p.variant_key FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? = 0 OR p.family_id IS NULL) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
@@ -356,6 +356,7 @@ export async function listAdminProducts(
       found?.disciplines ?? [''],
       found?.disciplines ?? [''],
       found?.states ?? [''],
+      search.loose === 'true' ? 1 : 0,
       name,
       name,
       name,

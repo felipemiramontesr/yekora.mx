@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './support/test';
 import {
+  expectFitsPhone,
   mockAccountApi,
   mockCatalogApi,
   openAccountMenu,
@@ -237,26 +238,6 @@ test('a saved product waits in the bar and is published from the notice of its s
   ).toBeVisible();
   await expect(page.getByText('Publicando cambios…')).toBeVisible();
 });
-
-/** Nothing sticks out of a phone, and every control of a form can be tapped (44 px, or its label). */
-async function expectFitsPhone(page: Page, scope: Locator): Promise<void> {
-  const overflow = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth -
-      document.documentElement.clientWidth
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-  const small = await scope.evaluate((form) =>
-    [...form.querySelectorAll('button, select, input, summary')]
-      .map((control) => control.closest('label') ?? control)
-      .filter((target) => {
-        const { width, height } = target.getBoundingClientRect();
-        return width > 0 && (height < 43.5 || width < 43.5);
-      })
-      .map((target) => target.outerHTML.slice(0, 120))
-  );
-  expect(small).toEqual([]);
-}
 
 /**
  * FC 147 F1 · The type of a product says what to ask for: one size, added on the spot when it is

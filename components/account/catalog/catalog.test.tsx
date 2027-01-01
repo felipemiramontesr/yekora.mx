@@ -32,6 +32,7 @@ import {
   getPublishStatus,
   listBrands,
   listFacets,
+  listFamilies,
   listProducts,
   listProductTypes,
   listSupplierPhotos,
@@ -81,6 +82,7 @@ vi.mock('@/lib/api/catalogAdminClient', () => ({
   createFacetValue: vi.fn(),
   updateFacetValue: vi.fn(),
   listProducts: vi.fn(),
+  listFamilies: vi.fn(),
   listProductTypes: vi.fn(),
   createProduct: vi.fn(),
   updateProduct: vi.fn(),
@@ -104,6 +106,7 @@ const api = {
   createFacetValue: vi.mocked(createFacetValue),
   updateFacetValue: vi.mocked(updateFacetValue),
   listProducts: vi.mocked(listProducts),
+  listFamilies: vi.mocked(listFamilies),
   listProductTypes: vi.mocked(listProductTypes),
   createProduct: vi.mocked(createProduct),
   updateProduct: vi.mocked(updateProduct),
@@ -223,6 +226,9 @@ beforeAll(() => {
 beforeEach(() => {
   api.listBrands.mockResolvedValue(ok([CUMBRE]));
   api.listProductTypes.mockResolvedValue(ok([]));
+  api.listFamilies.mockResolvedValue(
+    ok({ items: [], nextCursor: null, hasMore: false, limit: 20 })
+  );
   api.getPublishStatus.mockResolvedValue(status({}));
   api.listOrders.mockResolvedValue(
     ok({ items: [], total: 0, page: 1, pageSize: 20 }) as never
@@ -1017,6 +1023,14 @@ describe('facets (FC 029 F3b)', () => {
     });
   });
 
+  it('warns that the new words of a size or a color reach the names of its products (FC 148 D2)', async () => {
+    const axis = { ...MATERIAL, role: 'variant_axis' as const };
+    await openFacets(axis);
+    expect(screen.queryByText(f.valueRenameNote)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: `${f.edit}: Nailon` }));
+    expect(screen.getByText(f.valueRenameNote)).toBeTruthy();
+  });
+
   it('says what a property is for, and that a variant axis never needs a document (FC 147)', async () => {
     api.createFacetGroup.mockResolvedValue(ok(MATERIAL));
     await openFacets(COLOR);
@@ -1291,6 +1305,7 @@ describe('products (FC 029 F3c)', () => {
       cursor: 'second',
       q: '',
       lang: 'es-MX',
+      loose: true,
     });
     expect(
       (screen.getByRole('button', { name: pager.next }) as HTMLButtonElement)
@@ -1302,6 +1317,7 @@ describe('products (FC 029 F3c)', () => {
       cursor: undefined,
       q: '',
       lang: 'es-MX',
+      loose: true,
     });
   });
 
@@ -1981,6 +1997,26 @@ describe('products (FC 029 F3c)', () => {
     expect(api.createProduct).toHaveBeenCalledWith(
       expect.objectContaining({ brandId: null, facetValueIds: [], stock: 0 })
     );
+  });
+
+  it('sends the barcode only when it changes, and takes it away when emptied (FC 148)', async () => {
+    api.updateProduct.mockResolvedValue(ok(TRAIL));
+    for (const [had, typed, sent] of [
+      [null, '7501000000017', '7501000000017'],
+      ['7501000000017', '', null],
+      ['7501000000017', '7501000000017', undefined],
+    ] as const) {
+      await openProducts({ ...TRAIL, barcode: had });
+      fireEvent.click(
+        screen.getByRole('button', { name: `${p.edit}: Tenis trail` })
+      );
+      await screen.findByRole('form', { name: p.titleEdit });
+      type(p.barcode, typed);
+      fireEvent.submit(screen.getByRole('form', { name: p.titleEdit }));
+      await screen.findByText(said(p.saved));
+      expect(api.updateProduct.mock.lastCall?.[1].barcode).toBe(sent);
+      cleanup();
+    }
   });
 
   it('opens a product for editing with its data, its reserved units and its retired brand', async () => {

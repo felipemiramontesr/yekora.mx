@@ -1,22 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  addFamilyVariants,
   createBrand,
   createFacetGroup,
   createFacetValue,
+  createFamily,
   createProduct,
   createProductType,
   fetchSupplierMedia,
   listBrands,
   listFacets,
+  listFamilies,
   listProducts,
   listProductTypes,
   listSupplierPhotos,
   getPublishStatus,
+  mergeIntoFamily,
   publishCatalog,
   replaceGallery,
   updateBrand,
   updateFacetGroup,
   updateFacetValue,
+  updateFamily,
   updateProduct,
   updateProductType,
   uploadMedia,
@@ -336,6 +341,153 @@ describe('product type console client (FC 147)', () => {
       });
     }
   );
+});
+
+describe('the families of the console client (FC 148 F3)', () => {
+  const API = 'https://apiv1.yekora.mx/v1/admin/catalog/families';
+  const FAMILY = {
+    id: 9,
+    slug: 'bota',
+    productTypeId: 1,
+    axes: [{ groupId: 2, isVisual: false }],
+    nameEs: 'Bota',
+    nameEn: 'Boot',
+    descriptionEs: '',
+    descriptionEn: '',
+    discipline: 'senderismo',
+    disciplines: ['senderismo'],
+    featuredDiscipline: null,
+    featuredUntil: null,
+    brandId: null,
+    shippingClass: 'estandar',
+    allowsReturn: true,
+    isActive: true,
+    facetValueIds: [],
+    facetEvidences: [],
+    galleries: [],
+    variants: [],
+  };
+  const PAGE = { items: [FAMILY], nextCursor: null, hasMore: false, limit: 50 };
+  const shared = {
+    slug: 'bota',
+    productTypeId: 1,
+    axes: FAMILY.axes,
+    nameEs: 'Bota',
+    nameEn: 'Boot',
+    descriptionEs: '',
+    descriptionEn: '',
+    discipline: 'senderismo' as const,
+    shippingClass: 'estandar' as const,
+    allowsReturn: true,
+  };
+  const added = { variants: [], galleries: [] };
+
+  it('asks for a page of them, for the words of a search, and for the products in none', async () => {
+    const plain = answering(200, PAGE);
+    const searched = answering(200, PAGE);
+    const loose = answering(200, { ...PAGE, items: [] });
+    await expect(listFamilies({}, plain)).resolves.toEqual({
+      ok: true,
+      data: PAGE,
+    });
+    await listFamilies({ cursor: 'abc', q: 'bota roja' }, searched);
+    await listProducts({ loose: true }, loose);
+    expect(
+      [plain, searched, loose].map(({ mock }) => mock.calls[0][0])
+    ).toEqual([
+      API,
+      `${API}?cursor=abc&q=bota+roja`,
+      'https://apiv1.yekora.mx/v1/admin/catalog/products?loose=true',
+    ]);
+  });
+
+  it('creates, edits, grows and joins them', async () => {
+    const calls = [
+      answering(201, FAMILY),
+      answering(200, FAMILY),
+      answering(201, FAMILY),
+      answering(200, { ...FAMILY, redirects: [] }),
+    ];
+    const create = { ...shared, ...added, facetValueIds: [] };
+    const merge = { familyId: 9, productIds: [1], galleries: [] };
+    const answers = [
+      await createFamily(create, calls[0]),
+      await updateFamily(9, { isActive: false }, calls[1]),
+      await addFamilyVariants(9, added, calls[2]),
+      await mergeIntoFamily(merge, calls[3]),
+    ];
+    expect(answers.map((answer) => answer.ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(
+      calls.map(({ mock }) => [
+        mock.calls[0][1]?.method,
+        mock.calls[0][0],
+        mock.calls[0][1]?.body,
+      ])
+    ).toEqual([
+      ['POST', API, JSON.stringify(create)],
+      ['PATCH', `${API}/9`, '{"isActive":false}'],
+      ['POST', `${API}/9/variants`, JSON.stringify(added)],
+      ['POST', `${API}/merge`, JSON.stringify(merge)],
+    ]);
+  });
+
+  it.each([
+    [
+      'the units to accept',
+      'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED',
+      { reservedUnits: 1, stockUnits: 2, inTransitUnits: 0 },
+      { counts: { reservedUnits: 1, stockUnits: 2, inTransitUnits: 0 } },
+    ],
+    [
+      'half of them, which is none',
+      'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED',
+      { reservedUnits: 1 },
+      {},
+    ],
+    [
+      'the variant that cannot be one',
+      'CAT_FAMILY_MEMBER_REJECTED',
+      { sku: 'A', reason: 'key' },
+      { variant: { sku: 'A', reason: 'key' } },
+    ],
+    [
+      'the name that is too long',
+      'CAT_COMPOSITE_NAME_TOO_LONG',
+      { sku: 'A', locale: 'en' },
+      { variant: { sku: 'A', locale: 'en' } },
+    ],
+  ])('keeps what a refusal says: %s', async (_case, detail, body, kept) => {
+    const refused = answering(409, {
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail,
+      ...body,
+    });
+    await expect(updateFamily(9, {}, refused)).resolves.toEqual({
+      ok: false,
+      reason: detail,
+      ...kept,
+    });
+  });
+
+  it('uses the global fetch by default', async () => {
+    vi.stubGlobal('fetch', answering(500, {}));
+    const answers = await Promise.all([
+      listFamilies(),
+      createFamily({ ...shared, ...added }),
+      updateFamily(9, {}),
+      addFamilyVariants(9, added),
+      mergeIntoFamily({ familyId: 9, productIds: [1] }),
+    ]);
+    vi.unstubAllGlobals();
+    expect(answers.some((answer) => answer.ok)).toBe(false);
+  });
 });
 
 describe('product console client (FC 029 F3c)', () => {

@@ -9150,6 +9150,17 @@ describe('product families on real SQL (FC 148 F1, T1.1, T1.2, T1.4, T2.2)', () 
       '750148001'
     );
     expect(items).toEqual([family]);
+    // F3: the list of products leaves the variants out when asked for the loose ones.
+    const skus = async (loose: 'true' | 'false') =>
+      (
+        await listAdminProducts(
+          db,
+          { limit: 100, cursor: null },
+          { q: 'ITEST-148', loose }
+        )
+      ).items.map((one) => one.sku);
+    expect(await skus('false')).toHaveLength(3);
+    expect(await skus('true')).toEqual([]);
   });
 
   it('T1.1: refuses the same combination twice, a missing axis and a retired value, and saves nothing', async () => {

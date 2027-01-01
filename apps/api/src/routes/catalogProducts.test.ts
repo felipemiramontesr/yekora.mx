@@ -1099,6 +1099,19 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
     expect(lastPage).toContainEqual(['1']);
   });
 
+  it('leaves the variants of a family out when asked for the loose ones (FC 148)', async () => {
+    const asked = async (query: string) => {
+      const res = await read(`/v1/admin/catalog/products${query}`);
+      // Right before the cursor and the LIMIT, the last five.
+      return [res.statusCode, lastPage.at(-6)];
+    };
+    expect(await asked('')).toEqual([200, 0]);
+    expect(await asked('?loose=false')).toEqual([200, 0]);
+    expect(await asked('?loose=true')).toEqual([200, 1]);
+    const wrong = await read('/v1/admin/catalog/products?loose=1');
+    expect(wrong.statusCode).toBe(400);
+  });
+
   it('answers an empty list without asking for facets or galleries (FC 084 T2.6)', async () => {
     statements.length = 0;
     const res = await read('/v1/admin/catalog/products');

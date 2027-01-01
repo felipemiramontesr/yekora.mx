@@ -1368,7 +1368,8 @@
         "undocumentedNotice": "Al guardar, {n} productos dejarán de mostrar esta propiedad en la tienda hasta que tengan el enlace de su documento.",
         "undocumentedOne": "Al guardar, 1 producto dejará de mostrar esta propiedad en la tienda hasta que tenga el enlace de su documento.",
         "valueRetired": "Listo. El valor {name} quedó retirado. Los productos que lo tienen lo conservan, pero la tienda ya no lo muestra.",
-        "valueReactivated": "Listo. El valor {name} volvió a estar activo."
+        "valueReactivated": "Listo. El valor {name} volvió a estar activo.",
+        "valueRenameNote": "Si renombras una talla o un color que ya usan tus productos, sus nombres cambian hasta que guardes cada producto en «Productos» → «Editar»."
       },
       "types": {
         "loading": "Cargando los tipos…",
@@ -1565,6 +1566,10 @@
           "axis": {
             "description": "Cada producto lleva un solo valor. Si no está en la lista, agrégalo aquí abajo.",
             "example": "27.5"
+          },
+          "barcode": {
+            "description": "El número que trae impreso el producto en su etiqueta. Si no tiene, déjalo vacío.",
+            "example": "7501234567890"
           }
         },
         "chooseDiscipline": "Elige al menos una disciplina.",
@@ -1621,7 +1626,8 @@
         "quickAddCancel": "Cancelar",
         "quickAdded": "Listo. {name} quedó agregado y elegido.",
         "quickValueEs": "Valor nuevo",
-        "quickValueEn": "El mismo valor en inglés"
+        "quickValueEn": "El mismo valor en inglés",
+        "barcode": "Código de barras (opcional)"
       },
       "media": {
         "title": "Galería de {name}",
@@ -1733,7 +1739,17 @@
         "CAT_VARIANT_AXIS_SINGLE_VALUE": "Cada producto lleva un solo valor de talla, color o largo. Deja uno.",
         "CAT_REQUIRED_ATTRIBUTE_MISSING": "Falta un dato obligatorio de este tipo de producto. Elige un valor activo.",
         "CAT_DOCUMENT_EVIDENCE_REQUIRED": "Falta el enlace del documento de una propiedad que lo exige.",
-        "CAT_FACET_GROUP_MULTI_VALUE": "Hay productos con más de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo."
+        "CAT_FACET_GROUP_MULTI_VALUE": "Hay productos con más de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo.",
+        "CAT_FAMILY_MANAGED_FIELD": "Ese dato lo decide el producto completo. Cámbialo en «Editar» del producto con tallas o colores.",
+        "CAT_FAMILY_INACTIVE": "El producto completo está retirado. Reactívalo primero.",
+        "CAT_FAMILY_MEMBER_REJECTED": "Una combinación no se puede guardar: revisa que su talla y su color estén activos y no se repitan.",
+        "CAT_FAMILY_GALLERY_REQUIRED": "Faltan fotos: cada color necesita al menos una.",
+        "CAT_FAMILY_DESCRIPTION_DIFFERS": "Los productos no tienen las mismas propiedades. Elige cuáles se quedan.",
+        "CAT_COMPOSITE_NAME_TOO_LONG": "El nombre queda muy largo con su talla y color. Acórtalo.",
+        "CAT_VARIANT_RETIRE_CONFIRM_REQUIRED": "Todavía hay piezas que cuentan con él. Revísalas antes de retirarlo.",
+        "CAT_FACET_GROUP_IN_FAMILY_AXIS": "Hay productos que usan esta propiedad como talla o color. No se puede retirar ni cambiar para qué sirve.",
+        "CAT_FACET_VALUE_IN_FAMILY_AXIS": "Hay combinaciones activas con esta talla o color. Retíralas primero.",
+        "CAT_BARCODE_CONFLICT": "Ese código de barras ya lo tiene otro producto."
       },
       "exampleLabel": "Ejemplo",
       "center": {
@@ -1769,7 +1785,137 @@
         "englishRequired": "Inglés (obligatorio)",
         "englishOptional": "Inglés (opcional)"
       },
-      "dismiss": "Cerrar aviso"
+      "dismiss": "Cerrar aviso",
+      "families": {
+        "heading": "Productos con tallas o colores",
+        "looseHeading": "Productos sueltos",
+        "caption": "Productos con tallas o colores, activos y retirados",
+        "new": "Nuevo producto con tallas o colores",
+        "titleNew": "Nuevo producto con tallas o colores",
+        "titleEdit": "Editar: {name}",
+        "combinations": "{n} combinaciones",
+        "combinationOne": "1 combinación",
+        "from": "Desde {price}",
+        "show": "Ver combinaciones",
+        "hide": "Ocultar combinaciones",
+        "chooseType": "Primero elige qué producto es. Según el tipo, aquí salen sus tallas y colores.",
+        "noAxes": "Este tipo no tiene tallas ni colores. Agrégalos en «Tipos de producto», o usa «Nuevo producto».",
+        "axes": "Tallas y colores",
+        "axesHelp": "Marca los que tienes. La tabla de abajo se arma sola, con una fila por cada combinación.",
+        "visual": "Las fotos cambian según",
+        "visualNone": "No cambian: las mismas fotos para todas",
+        "skuBase": "Inicio del SKU",
+        "common": "Datos iguales para todas",
+        "commonHelp": "Se ponen solos en cada fila de la tabla. Después puedes cambiar los de una fila.",
+        "grid": "Combinaciones",
+        "gridHelp": "Revisa cada fila. Si una combinación no existe, quítala.",
+        "combination": "Combinación",
+        "more": "Más datos",
+        "less": "Menos datos",
+        "remove": "Quitar",
+        "removed": "Combinaciones que no se van a crear",
+        "restore": "Volver a poner",
+        "samePrice": "Usar el mismo precio en todas",
+        "photos": "Fotos",
+        "photosHelp": "De 1 a 5 fotos cuadradas por cada una. La primera es la principal.",
+        "photosOf": "{name}: {n} de 5",
+        "photosAll": "Todas",
+        "missing": "Para guardar falta:",
+        "need": {
+          "type": "Elegir el tipo de producto.",
+          "empty": "Marcar al menos una talla o un color.",
+          "axes": "Dejar máximo dos: por ejemplo, talla y color.",
+          "tooMany": "Dejar máximo 100 combinaciones en total.",
+          "repeated": "Cambiar un SKU, un identificador o un código de barras repetido.",
+          "invalid": "Corregir los datos de: {names}.",
+          "discipline": "Elegir al menos una disciplina.",
+          "properties": "Elegir: {names}.",
+          "photos": "Poner fotos en: {names}."
+        },
+        "create": "Crear producto",
+        "creating": "Creando {name} con sus combinaciones…",
+        "created": "Listo. {name} quedó creado con {n} combinaciones. Sale solo en la tienda en unos minutos.",
+        "save": "Guardar datos del producto",
+        "saving": "Guardando {name}…",
+        "saved": "Listo. {name} quedó guardado. Si está activo, el cambio sale solo en la tienda en unos minutos.",
+        "sharedHeading": "Datos del producto",
+        "variantsHeading": "Precio, peso y código de cada combinación",
+        "variantsHelp": "Cada fila se guarda con su propio botón.",
+        "saveRow": "Guardar fila",
+        "addHeading": "Agregar tallas o colores",
+        "addHelp": "Marca lo nuevo. Solo se crean las combinaciones que faltan.",
+        "add": "Crear combinaciones",
+        "added": "Listo. {name} tiene {n} combinaciones nuevas.",
+        "addedOne": "Listo. {name} tiene 1 combinación nueva.",
+        "fixed": "Tipo: {type} · Identificador: {slug}",
+        "retiredDone": "Listo. {name} quedó retirado con todas sus combinaciones; deja de verse solo en la tienda en unos minutos.",
+        "reactivatedDone": "Listo. {name} quedó activo. Sus combinaciones siguen retiradas: reactiva las que quieras vender.",
+        "retire": {
+          "title": "Antes de retirar {name}",
+          "intro": "Todavía hay piezas que cuentan con él:",
+          "reserved": "Apartadas en pedidos: {n}",
+          "stock": "En tiendas y bodega: {n}",
+          "inTransit": "En camino entre tiendas: {n}",
+          "note": "Los pedidos ya hechos se surten igual. Las piezas no se borran: siguen en tu inventario.",
+          "accept": "Ya revisé estas cantidades y quiero retirarlo.",
+          "confirm": "Retirar",
+          "cancel": "No retirar"
+        },
+        "merge": {
+          "open": "Unir productos sueltos",
+          "into": "Unir sueltos",
+          "titleNew": "Unir productos sueltos en uno",
+          "titleInto": "Unir productos sueltos a {name}",
+          "choose": "1. Marca los productos",
+          "chooseHelp": "Son el mismo producto en otra talla o color, pero se dieron de alta por separado. Conservan su SKU, su precio, sus existencias y su historial.",
+          "caption": "Productos sueltos",
+          "pick": "Unir",
+          "chosen": "Marcados: {names}",
+          "none": "No hay productos sueltos.",
+          "differ": "2. ¿En qué se distinguen?",
+          "differHelp": "Ya está marcado lo que cambia de uno a otro y lo que este tipo siempre lleva. Corrígelo si hace falta.",
+          "noAxis": "Estos productos no tienen una talla o un color que los distinga. Edita cada uno y elige su talla o color primero.",
+          "describe": "Estos productos no tienen las mismas propiedades. Elige las que se quedan para todos.",
+          "details": "3. Datos que comparten",
+          "detailsHelp": "Salen del primero que marcaste. Corrígelos: el nombre va sin talla ni color.",
+          "photosHelp": "Te proponemos las del primer producto de cada color. Puedes cambiarlas.",
+          "redirects": "Sus páginas de hoy",
+          "redirectsNote": "Al actualizarse la tienda, quien abra una página de la izquierda llegará a la de la derecha. Mientras tanto, las páginas de hoy siguen vendiendo.",
+          "redirect": "{from} → {to}",
+          "submit": "Unir productos",
+          "working": "Uniendo los productos en {name}…",
+          "done": "Listo. {name} ya reúne {n} combinaciones. La tienda se actualiza sola en unos minutos.",
+          "need": {
+            "products": "Marcar los productos.",
+            "two": "Marcar al menos dos productos.",
+            "type": "Dejar solo productos del mismo tipo.",
+            "return": "Dejar solo productos que acepten devolución, o solo los que no.",
+            "axis": "Marcar en qué se distinguen.",
+            "same": "Quitar uno: hay dos con la misma talla y color."
+          }
+        },
+        "rejected": {
+          "type": "{sku} es de otro tipo de producto, o ese tipo está retirado.",
+          "return": "{sku} no tiene la misma regla de devolución que los demás.",
+          "axis": "{sku} no tiene una sola talla o un solo color activo. Edítalo y elígelo.",
+          "key": "{sku} tiene la misma talla y color que otro."
+        },
+        "nameTooLong": "El nombre de {sku} queda muy largo con su talla y color. Acorta el nombre del producto.",
+        "fields": {
+          "skuBase": {
+            "description": "Las letras con las que empieza el SKU de todas. A cada fila se le agrega su talla y su color. Mayúsculas, números y guiones.",
+            "example": "BOTA-ALPINA"
+          },
+          "visual": {
+            "description": "Si las fotos de un color son distintas a las de otro, elige «Color».",
+            "example": "Color"
+          },
+          "price": {
+            "description": "Lo que paga la persona, con IVA incluido, en pesos mexicanos.",
+            "example": "4850.00"
+          }
+        }
+      }
     },
     "users": {
       "tabs": {

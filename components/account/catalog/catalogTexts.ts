@@ -1,5 +1,8 @@
 import type { Messages } from '@/app/i18n';
-import type { CatalogFailure } from '@/lib/api/catalogAdminClient';
+import type {
+  CatalogFailure,
+  CatalogRefusal,
+} from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
 
 /** `account.catalog` texts. */
@@ -44,5 +47,26 @@ export function linkFailureText(
 ): string {
   return reason === 'MEDIA_UNSAFE_TYPE'
     ? texts.media.link.notPhoto
+    : catalogFailureText(texts, reason);
+}
+
+/**
+ * The message of a refusal about a family (FC 148): the variant the API names and why, or the same
+ * words as any other refusal.
+ *
+ * @param texts - `account.catalog` texts.
+ * @param refusal - What the API answered.
+ * @returns The sentence to show.
+ */
+export function familyFailureText(
+  texts: CatalogTexts,
+  refusal: CatalogRefusal
+): string {
+  const { reason, variant } = refusal;
+  const { rejected, nameTooLong } = texts.families;
+  if (reason === 'CAT_COMPOSITE_NAME_TOO_LONG' && variant)
+    return fill(nameTooLong, { sku: variant.sku });
+  return reason === 'CAT_FAMILY_MEMBER_REJECTED' && variant?.reason
+    ? fill(rejected[variant.reason], { sku: variant.sku })
     : catalogFailureText(texts, reason);
 }

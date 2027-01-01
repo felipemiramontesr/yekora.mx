@@ -11,6 +11,8 @@
  */
 import { z } from 'zod';
 import {
+  adminFamilyPageSchema,
+  adminFamilySchema,
   adminProductPageSchema,
   adminProductSchema,
   type brandCreate,
@@ -22,8 +24,13 @@ import {
   type facetValueCreate,
   type facetValuePatch,
   facetValueSchema,
+  type familyCreate,
+  type familyMerge,
+  type familyPatch,
+  type familyVariantsCreate,
   type galleryPatch,
   mediaUploadedSchema,
+  mergedFamilySchema,
   type productCreate,
   type productPatch,
   type productTypeCreate,
@@ -58,6 +65,16 @@ const CODES = [
   'CAT_REQUIRED_ATTRIBUTE_MISSING',
   'CAT_DOCUMENT_EVIDENCE_REQUIRED',
   'CAT_FACET_GROUP_MULTI_VALUE',
+  'CAT_FAMILY_MANAGED_FIELD',
+  'CAT_FAMILY_INACTIVE',
+  'CAT_FAMILY_MEMBER_REJECTED',
+  'CAT_FAMILY_GALLERY_REQUIRED',
+  'CAT_FAMILY_DESCRIPTION_DIFFERS',
+  'CAT_COMPOSITE_NAME_TOO_LONG',
+  'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED',
+  'CAT_FACET_GROUP_IN_FAMILY_AXIS',
+  'CAT_FACET_VALUE_IN_FAMILY_AXIS',
+  'CAT_BARCODE_CONFLICT',
   'MEDIA_UNSAFE_TYPE',
   'MEDIA_SIZE_EXCEEDED',
   'MEDIA_DIMENSIONS_INVALID',
@@ -74,15 +91,40 @@ const CODES = [
 export type CatalogFailure =
   (typeof CODES)[number] | 'rate_limited' | 'unknown' | TransportFailure;
 
+/** The units someone counts on, which retiring a variant or a family asks to accept (FC 148 T1.4). */
+const retireCountsSchema = z.object({
+  reservedUnits: z.number().int().min(0),
+  stockUnits: z.number().int().min(0),
+  inTransitUnits: z.number().int().min(0),
+});
+
+/** What {@link retireCountsSchema} reads. */
+export type RetireCounts = z.infer<typeof retireCountsSchema>;
+
+/** The variant a refusal names: why it cannot be one, or the language its name is too long in. */
+const refusedVariantSchema = z.object({
+  sku: z.string(),
+  reason: z.enum(['type', 'return', 'axis', 'key']).optional(),
+  locale: z.enum(['es-MX', 'en']).optional(),
+});
+
+/** What {@link refusedVariantSchema} reads. */
+type RefusedVariant = z.infer<typeof refusedVariantSchema>;
+
+/** Why a write or a read of the catalog was refused, with what the refusal counts or names. */
+export interface CatalogRefusal {
+  ok: false;
+  reason: CatalogFailure;
+  /** How many products to correct first, when the refusal says it (FC 147). */
+  productCount?: number;
+  /** The units to accept before retiring (FC 148 T1.4). */
+  counts?: RetireCounts;
+  /** The variant that cannot be saved (FC 148). */
+  variant?: RefusedVariant;
+}
+
 /** An answer of the API, or why there is none. */
-type CatalogResult<T> =
-  | { ok: true; data: T }
-  | {
-      ok: false;
-      reason: CatalogFailure;
-      /** How many products to correct first, when the refusal says it (FC 147). */
-      productCount?: number;
-    };
+type CatalogResult<T> = { ok: true; data: T } | CatalogRefusal;
 
 /** The refusal of an answer, by its machine code or its status. */
 function refusal(status: number, body: unknown): CatalogFailure {
@@ -93,6 +135,19 @@ function refusal(status: number, body: unknown): CatalogFailure {
 
 /** What a refusal may count: one product or more. Anything else is as if it said nothing. */
 const countedSchema = z.object({ productCount: z.number().int().min(1) });
+
+/** What a refusal says besides its code; what it does not say whole is left out. */
+function factsOf(
+  answer: unknown
+): Pick<CatalogRefusal, 'productCount' | 'counts' | 'variant'> {
+  const counts = retireCountsSchema.safeParse(answer).data;
+  const variant = refusedVariantSchema.safeParse(answer).data;
+  return {
+    ...countedSchema.safeParse(answer).data,
+    ...(counts && { counts }),
+    ...(variant && { variant }),
+  };
+}
 
 /** One request with the session cookie; a write carries a new Idempotency-Key. */
 async function request<T>(
@@ -105,7 +160,7 @@ async function request<T>(
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') headers['Idempotency-Key'] = crypto.randomUUID();
   if (body) headers['Content-Type'] = 'application/json';
-  let count: { productCount?: number } = {};
+  let facts: ReturnType<typeof factsOf> = {};
   const result = await sessionRequest(
     fetchImpl,
     path,
@@ -113,11 +168,11 @@ async function request<T>(
     TIMEOUT_MS,
     schema,
     (status, answer) => {
-      count = countedSchema.safeParse(answer).data ?? {};
+      facts = factsOf(answer);
       return refusal(status, answer);
     }
   );
-  return result.ok ? result : { ...result, ...count };
+  return result.ok ? result : { ...result, ...facts };
 }
 
 /** A brand as the console shows it. */
@@ -131,6 +186,12 @@ export type ProductType = z.infer<typeof productTypeSchema>;
 
 /** A product as the console shows it. */
 export type AdminProduct = z.infer<typeof adminProductSchema>;
+
+/** A family of products with its variants, as the console shows it (FC 148). */
+export type AdminFamily = z.infer<typeof adminFamilySchema>;
+
+/** One page of the list of families. */
+export type FamilyPage = z.infer<typeof adminFamilyPageSchema>;
 
 /** One page of the product list. */
 export type ProductPage = z.infer<typeof adminProductPageSchema>;
@@ -357,12 +418,13 @@ export function updateProductType(
  * One page of products, active or retired, by name; with words, only those that hold them
  * (FC 105 F2).
  *
- * @param query - Where the previous page ended, and the search with the language of its words.
+ * @param query - Where the previous page ended, the search with the language of its words, and
+ *   whether to leave out the variants of a family (FC 148).
  * @param fetchImpl - `fetch`, injectable for tests.
  * @returns The page, or why there is none.
  */
 export function listProducts(
-  query: { cursor?: string; q?: string; lang?: string } = {},
+  query: { cursor?: string; q?: string; lang?: string; loose?: boolean } = {},
   fetchImpl: typeof fetch = fetch
 ) {
   const params = new URLSearchParams();
@@ -371,6 +433,7 @@ export function listProducts(
     params.set('q', query.q);
     if (query.lang) params.set('lang', query.lang);
   }
+  if (query.loose) params.set('loose', 'true');
   const text = params.toString();
   const search = text === '' ? '' : `?${text}`;
   return request(
@@ -442,6 +505,116 @@ export function replaceGallery(
     adminProductSchema,
     'PATCH',
     gallery,
+    fetchImpl
+  );
+}
+
+/**
+ * One page of families, active or retired, by name; with words, only those that hold them or whose
+ * variants have that SKU or bar code (FC 148).
+ *
+ * @param query - Where the previous page ended, and the search.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The page, or why there is none.
+ */
+export function listFamilies(
+  query: { cursor?: string; q?: string } = {},
+  fetchImpl: typeof fetch = fetch
+) {
+  const params = new URLSearchParams();
+  if (query.cursor) params.set('cursor', query.cursor);
+  if (query.q) params.set('q', query.q);
+  const text = params.toString();
+  const search = text === '' ? '' : `?${text}`;
+  return request(
+    `/v1/admin/catalog/families${search}`,
+    adminFamilyPageSchema,
+    'GET',
+    undefined,
+    fetchImpl
+  );
+}
+
+/**
+ * Creates a family with all its variants, or nothing at all (FC 148 T2.5).
+ *
+ * @param input - What the variants share, their photos and each one of them.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The new family, or why it was refused.
+ */
+export function createFamily(
+  input: z.input<typeof familyCreate>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    '/v1/admin/catalog/families',
+    adminFamilySchema,
+    'POST',
+    input,
+    fetchImpl
+  );
+}
+
+/**
+ * Edits, retires (`isActive: false`) or reactivates a family.
+ *
+ * @param id - The family.
+ * @param patch - The fields to change; a gallery replaces the one of its value.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The family after the change, or why it was refused.
+ */
+export function updateFamily(
+  id: number,
+  patch: z.input<typeof familyPatch>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    `/v1/admin/catalog/families/${id}`,
+    adminFamilySchema,
+    'PATCH',
+    patch,
+    fetchImpl
+  );
+}
+
+/**
+ * Gives a family more variants, all or nothing.
+ *
+ * @param id - The family.
+ * @param input - The new variants, and the photos of the values it had none of.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The family with them, or why they were refused.
+ */
+export function addFamilyVariants(
+  id: number,
+  input: z.input<typeof familyVariantsCreate>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    `/v1/admin/catalog/families/${id}/variants`,
+    adminFamilySchema,
+    'POST',
+    input,
+    fetchImpl
+  );
+}
+
+/**
+ * Joins loose products into a family, new or not (FC 148 D5).
+ *
+ * @param input - The family, the products and the photos.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The family, or why they could not be joined.
+ */
+export function mergeIntoFamily(
+  input: z.input<typeof familyMerge>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    '/v1/admin/catalog/families/merge',
+    mergedFamilySchema,
+    'POST',
+    input,
     fetchImpl
   );
 }

@@ -264,6 +264,9 @@ for (const [width, height, lines] of [
       for (const atTheEnd of [false, true]) {
         const release = await holdQuote(page);
         await openCartPage(page, baseURL, [...lines], path);
+        // The link is there only once the page hydrates, which a slow runner may take long to do:
+        // that wait says nothing about what is measured below, so it has its own margin.
+        await expect(link).toBeVisible({ timeout: 20_000 });
         await expect(link).toBeInViewport({ ratio: 1 });
         if (atTheEnd) await toTheEnd(page);
         const before = await top();

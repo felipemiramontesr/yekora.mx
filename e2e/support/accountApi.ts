@@ -1,5 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { expect, type Page, type Request, type Route } from '@playwright/test';
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Route,
+} from '@playwright/test';
 import {
   PASSWORD_PROBLEMS,
   type PasswordContext,
@@ -2712,6 +2718,187 @@ function answerTypes(
   return json(route, 201, value);
 }
 
+/** What both the variants of a family and a loose product measure and weigh in the emulation. */
+const E2E_FIGURES = {
+  priceMxnCents: 320000,
+  weightGrams: 900,
+  lengthMm: 320,
+  widthMm: 220,
+  heightMm: 130,
+  barcode: null,
+};
+
+/** A photo already stored. */
+const e2ePhoto = (letter: string) => ({
+  sha256: letter.repeat(64),
+  altEs: null,
+  altEn: null,
+  sortOrder: 0,
+  isPrimary: true,
+});
+
+/** The emulated catalog with sizes and colors (FC 148 F3): one family, and two loose products. */
+function familyCatalog() {
+  const properties = typedCatalog();
+  properties.groups.push(
+    e2eGroup(4, 'Color', [e2eValue(41, 'Negro'), e2eValue(42, 'Rojo')], {
+      code: 'color',
+      role: 'variant_axis',
+    })
+  );
+  (properties.types[0] as { facetGroups: object[] }).facetGroups.push({
+    groupId: 4,
+    isRequired: false,
+    sortOrder: 2,
+  });
+  const loose = ([41, 42] as const).map((color, index) => ({
+    ...CATALOG_PRODUCT,
+    ...E2E_FIGURES,
+    id: 70 + index,
+    sku: ['E2E-CASCO-N', 'E2E-CASCO-R'][index],
+    slug: ['e2e-casco-negro', 'e2e-casco-rojo'][index],
+    nameEs: ['Casco negro E2E', 'Casco rojo E2E'][index],
+    nameEn: ['Black helmet E2E', 'Red helmet E2E'][index],
+    productTypeId: 1,
+    facetValueIds: [11, color],
+    gallery: [e2ePhoto(['c', 'd'][index])],
+  }));
+  const family = {
+    id: 1,
+    slug: 'e2e-bota',
+    productTypeId: 1,
+    axes: [
+      { groupId: 1, isVisual: false },
+      { groupId: 4, isVisual: true },
+    ],
+    nameEs: 'Bota E2E',
+    nameEn: 'Boot E2E',
+    descriptionEs: '',
+    descriptionEn: '',
+    discipline: 'montana',
+    disciplines: ['montana'],
+    featuredDiscipline: null,
+    featuredUntil: null,
+    brandId: null,
+    shippingClass: 'estandar',
+    allowsReturn: true,
+    isActive: true,
+    facetValueIds: [] as number[],
+    facetEvidences: [],
+    galleries: [{ valueId: 41, images: [e2ePhoto('a')] }] as object[],
+    variants: [11, 12].map((size, index) => ({
+      ...E2E_FIGURES,
+      id: 80 + index,
+      sku: `E2E-BOTA-${26 + index}`,
+      slug: `e2e-bota-${26 + index}`,
+      nameEs: `Bota E2E — ${26 + index}, Negro`,
+      nameEn: `Boot E2E — ${26 + index}, Negro`,
+      axisValueIds: [size, 41],
+      stock: 4,
+      reservedStock: index,
+      isActive: true,
+    })) as object[],
+  };
+  return { properties, loose, families: [family] };
+}
+
+/** The galleries of a request as the API answers them: in order, the first one the main. */
+const storedGalleries = (
+  galleries: { valueId: number | null; images: object[] }[]
+) =>
+  galleries.map(({ valueId, images }) => ({
+    valueId,
+    images: images.map((image, sortOrder) => ({
+      altEs: null,
+      altEn: null,
+      ...image,
+      sortOrder,
+      isPrimary: sortOrder === 0,
+    })),
+  }));
+
+/** One page that holds everything there is. */
+const wholePage = (items: readonly object[]) => ({
+  items,
+  nextCursor: null,
+  hasMore: false,
+  limit: 50,
+});
+
+/**
+ * Answers the families (FC 148 F3) and keeps what is created, joined, edited and retired; null when
+ * the request is not theirs. Retiring one with units asks to accept exactly those, as the API does.
+ */
+function answerFamilies(
+  route: Route,
+  path: string,
+  catalog: ReturnType<typeof familyCatalog>
+): Promise<void> | null {
+  if (!path.includes('/catalog/families')) return null;
+  const { families } = catalog;
+  const method = route.request().method();
+  if (method === 'GET') return json(route, 200, wholePage(families));
+  const body = route.request().postDataJSON();
+  const added = (family: object, variants: object[], galleries: object[]) => {
+    const created = {
+      ...families[0],
+      descriptionEs: '',
+      descriptionEn: '',
+      facetValueIds: [],
+      ...family,
+      id: families.length + 1,
+      isActive: true,
+      galleries,
+      variants: variants.map((variant, index) => ({
+        nameEs: 'Combinación E2E',
+        nameEn: 'E2E variant',
+        ...variant,
+        id: 90 + index,
+        reservedStock: 0,
+        isActive: true,
+      })),
+    };
+    families.push(created as (typeof families)[number]);
+    return created;
+  };
+  if (path.endsWith('/families/merge')) {
+    const joined = catalog.loose.filter(({ id }) =>
+      body.productIds.includes(id)
+    );
+    catalog.loose = catalog.loose.filter((one) => !joined.includes(one));
+    const family = added(
+      body.family,
+      joined.map((one) => ({ ...one, axisValueIds: one.facetValueIds })),
+      storedGalleries(body.galleries)
+    );
+    return json(route, 200, { ...family, redirects: [] });
+  }
+  if (method === 'POST')
+    return json(
+      route,
+      201,
+      added(body, body.variants, storedGalleries(body.galleries))
+    );
+  const family = families.find(({ id }) => path.endsWith(`/${id}`));
+  if (!family) return problem(route, 404, 'CAT_NOT_FOUND');
+  const counts = { reservedUnits: 1, stockUnits: 8, inTransitUnits: 2 };
+  const { confirmRetire, ...patch } = body;
+  if (
+    patch.isActive === false &&
+    JSON.stringify(confirmRetire) !== JSON.stringify(counts)
+  )
+    return json(route, 409, {
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail: 'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED',
+      ...counts,
+    });
+  delete patch.galleries;
+  Object.assign(family, patch);
+  return json(route, 200, family);
+}
+
 /** The publication of the emulated catalog: how many saves wait, and when one started. */
 interface E2ePublication {
   pending: number;
@@ -2751,6 +2938,44 @@ function answerPublication(
   });
 }
 
+/** Answers the links of a supplier and the uploads; null when the request is not one of them. */
+function answerMedia(route: Route, path: string): Promise<void> | null {
+  const request = route.request();
+  // FC 115: a link of «prohibido» is refused, a product page offers two photos, and anything
+  // else is a direct link. The photo is a real one, so the browser can open it.
+  if (path.endsWith('/media/supplier-photos')) {
+    const { url } = request.postDataJSON() as { url: string };
+    if (url.includes('prohibido'))
+      return problem(route, 403, 'MEDIA_SUPPLIER_HOST_FORBIDDEN');
+    const names = url.includes('/products/') ? ['1', '2'] : [''];
+    return json(route, 200, {
+      photos: names.map((name) => ({ url: `${url}${name}`, alt: null })),
+    });
+  }
+  if (path.endsWith('/media/fetch-supplier'))
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      headers: CORS,
+      body: solidPng(900, 600),
+    });
+  if (path.endsWith('/catalog/media')) {
+    const type = String(request.headers()['content-type']);
+    if (!/^image\/(webp|jpeg)$/.test(type))
+      return problem(route, 415, 'MEDIA_UNSAFE_TYPE');
+    return json(route, 201, {
+      code: 'MEDIA_ACCEPTED',
+      created: true,
+      sha256: createHash('sha256').update(randomUUID()).digest('hex'),
+      mimeType: type,
+      width: 1200,
+      height: 1200,
+      sizeBytes: 1,
+    });
+  }
+  return null;
+}
+
 /**
  * Intercepts the catalog backoffice (FC 029 F3d): the product list, the image upload and the
  * gallery of a product. Playwright's WebKit cannot read a Blob body from a request, so the
@@ -2761,11 +2986,15 @@ function answerPublication(
  *
  * @param page - The page under test.
  * @param typed - With properties and product types (FC 147); none otherwise.
+ * @param families - With products in sizes and colors, and loose ones to join (FC 148).
  * @returns A function that reads the uploads the page has sent so far, in order.
  */
 export async function mockCatalogApi(
   page: Page,
-  { typed = false }: { typed?: boolean } = {}
+  {
+    typed = false,
+    families = false,
+  }: { typed?: boolean; families?: boolean } = {}
 ): Promise<() => Promise<Upload[]>> {
   await page.addInitScript(() => {
     const store: Upload[] = [];
@@ -2788,7 +3017,10 @@ export async function mockCatalogApi(
     };
   });
   const product = { ...CATALOG_PRODUCT };
-  const properties = typed ? typedCatalog() : { groups: [], types: [] };
+  const sized = familyCatalog();
+  const plain = typed ? typedCatalog() : { groups: [], types: [] };
+  const properties = families ? sized.properties : plain;
+  if (!families) sized.families = [];
   // FC 116: each save waits to be published, and a publication runs until the test ends.
   const publication: E2ePublication = { pending: 0, startedAt: null };
   await page.route(
@@ -2798,51 +3030,17 @@ export async function mockCatalogApi(
       const path = new URL(request.url()).pathname;
       const answered = answerTypes(route, path, properties);
       if (answered) return answered;
-      if (path.endsWith('/products') && request.method() === 'GET') {
-        return json(route, 200, {
-          items: [product],
-          nextCursor: null,
-          hasMore: false,
-          limit: 50,
-        });
-      }
+      const ofFamilies = answerFamilies(route, path, sized);
+      if (ofFamilies) return ofFamilies;
+      if (path.endsWith('/products') && request.method() === 'GET')
+        return json(route, 200, wholePage(families ? sized.loose : [product]));
       if (/\/products\/\d+$/.test(path) && request.method() === 'PATCH') {
         Object.assign(product, request.postDataJSON());
         publication.pending += 1;
         return json(route, 200, product);
       }
-      // FC 115: a link of «prohibido» is refused, a product page offers two photos, and anything
-      // else is a direct link. The photo is a real one, so the browser can open it.
-      if (path.endsWith('/media/supplier-photos')) {
-        const { url } = request.postDataJSON() as { url: string };
-        if (url.includes('prohibido'))
-          return problem(route, 403, 'MEDIA_SUPPLIER_HOST_FORBIDDEN');
-        const names = url.includes('/products/') ? ['1', '2'] : [''];
-        return json(route, 200, {
-          photos: names.map((name) => ({ url: `${url}${name}`, alt: null })),
-        });
-      }
-      if (path.endsWith('/media/fetch-supplier'))
-        return route.fulfill({
-          status: 200,
-          contentType: 'image/png',
-          headers: CORS,
-          body: solidPng(900, 600),
-        });
-      if (path.endsWith('/catalog/media')) {
-        const type = String(request.headers()['content-type']);
-        if (!/^image\/(webp|jpeg)$/.test(type))
-          return problem(route, 415, 'MEDIA_UNSAFE_TYPE');
-        return json(route, 201, {
-          code: 'MEDIA_ACCEPTED',
-          created: true,
-          sha256: createHash('sha256').update(randomUUID()).digest('hex'),
-          mimeType: type,
-          width: 1200,
-          height: 1200,
-          sizeBytes: 1,
-        });
-      }
+      const ofMedia = answerMedia(route, path);
+      if (ofMedia) return ofMedia;
       if (path.endsWith('/media')) {
         const body = request.postDataJSON() as { images: object[] };
         product.gallery = body.images.map((image, sortOrder) => ({
@@ -2977,14 +3175,6 @@ const E2E_PUBLISHED: E2eReview[] = [
   createdAt: `2026-12-0${id}T10:00:00.000Z`,
 }));
 
-/** A page of rows in the shape the API gives it. */
-const reviewPage = (items: object[]) => ({
-  items,
-  nextCursor: null,
-  hasMore: false,
-  limit: 50,
-});
-
 /**
  * Stands in for the reviews of the API (FC 094): the public list of a product with its star
  * filter, the buyer's reviews and the line it may review, a new review that waits for moderation
@@ -3024,7 +3214,7 @@ export async function mockReviewsApi(
           (rating === null || row.rating === Number(rating))
       );
       return json(route, 200, {
-        ...reviewPage(shown.map((row) => ({ ...row, verified: true }))),
+        ...wholePage(shown.map((row) => ({ ...row, verified: true }))),
         summary: {
           averageRating: 4.3,
           reviewCount: 3,
@@ -3088,7 +3278,7 @@ export async function mockReviewsApi(
         return json(
           route,
           200,
-          reviewPage(
+          wholePage(
             rows
               .filter((row) => status === null || row.status === status)
               .map((row) => ({
@@ -3214,4 +3404,32 @@ export async function mockMailTemplatesApi(page: Page): Promise<E2eMailTest[]> {
     })
   );
   return tests;
+}
+
+/**
+ * Nothing sticks out of a phone, and every control of a form can be tapped (44 px, or its label).
+ *
+ * @param page - The page under test.
+ * @param scope - What holds the controls.
+ */
+export async function expectFitsPhone(
+  page: Page,
+  scope: Locator
+): Promise<void> {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  const small = await scope.evaluate((form) =>
+    [...form.querySelectorAll('button, select, input, summary')]
+      .map((control) => control.closest('label') ?? control)
+      .filter((target) => {
+        const { width, height } = target.getBoundingClientRect();
+        return width > 0 && (height < 43.5 || width < 43.5);
+      })
+      .map((target) => target.outerHTML.slice(0, 120))
+  );
+  expect(small).toEqual([]);
 }

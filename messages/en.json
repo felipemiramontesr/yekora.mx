@@ -1368,7 +1368,8 @@
         "undocumentedNotice": "Once saved, {n} products will stop showing this property in the store until they have the link to their document.",
         "undocumentedOne": "Once saved, 1 product will stop showing this property in the store until it has the link to its document.",
         "valueRetired": "Done. Value {name} was retired. The products that have it keep it, but the store no longer shows it.",
-        "valueReactivated": "Done. Value {name} is active again."
+        "valueReactivated": "Done. Value {name} is active again.",
+        "valueRenameNote": "If you rename a size or color your products already use, their names change once you save each product in “Products” → “Edit”."
       },
       "types": {
         "loading": "Loading the types…",
@@ -1565,6 +1566,10 @@
           "axis": {
             "description": "Each product takes one value. If it is not on the list, add it below.",
             "example": "27.5"
+          },
+          "barcode": {
+            "description": "The number printed on the label of the product. Leave it empty if it has none.",
+            "example": "7501234567890"
           }
         },
         "chooseDiscipline": "Choose at least one discipline.",
@@ -1621,7 +1626,8 @@
         "quickAddCancel": "Cancel",
         "quickAdded": "Done. {name} was added and chosen.",
         "quickValueEs": "New value",
-        "quickValueEn": "The same value in English"
+        "quickValueEn": "The same value in English",
+        "barcode": "Bar code (optional)"
       },
       "media": {
         "title": "Gallery of {name}",
@@ -1733,7 +1739,17 @@
         "CAT_VARIANT_AXIS_SINGLE_VALUE": "Each product takes one value of size, color or length. Leave one.",
         "CAT_REQUIRED_ATTRIBUTE_MISSING": "Something this product type requires is missing. Choose an active value.",
         "CAT_DOCUMENT_EVIDENCE_REQUIRED": "The link to the document of a property that needs it is missing.",
-        "CAT_FACET_GROUP_MULTI_VALUE": "Some products have more than one active value of this property. Leave one in each product and try again."
+        "CAT_FACET_GROUP_MULTI_VALUE": "Some products have more than one active value of this property. Leave one in each product and try again.",
+        "CAT_FAMILY_MANAGED_FIELD": "The whole product decides that. Change it in “Edit” of the product with sizes or colors.",
+        "CAT_FAMILY_INACTIVE": "The whole product is retired. Reactivate it first.",
+        "CAT_FAMILY_MEMBER_REJECTED": "A combination cannot be saved: check that its size and color are active and not repeated.",
+        "CAT_FAMILY_GALLERY_REQUIRED": "Photos are missing: each color needs at least one.",
+        "CAT_FAMILY_DESCRIPTION_DIFFERS": "The products do not have the same properties. Choose which ones stay.",
+        "CAT_COMPOSITE_NAME_TOO_LONG": "The name is too long with its size and color. Shorten it.",
+        "CAT_VARIANT_RETIRE_CONFIRM_REQUIRED": "There are still units that count on it. Check them before retiring it.",
+        "CAT_FACET_GROUP_IN_FAMILY_AXIS": "Some products use this property as a size or color. It cannot be retired nor its purpose changed.",
+        "CAT_FACET_VALUE_IN_FAMILY_AXIS": "Some active combinations have this size or color. Retire them first.",
+        "CAT_BARCODE_CONFLICT": "Another product already has that bar code."
       },
       "exampleLabel": "Example",
       "center": {
@@ -1769,7 +1785,137 @@
         "englishRequired": "English (required)",
         "englishOptional": "English (optional)"
       },
-      "dismiss": "Close notice"
+      "dismiss": "Close notice",
+      "families": {
+        "heading": "Products with sizes or colors",
+        "looseHeading": "Single products",
+        "caption": "Products with sizes or colors, active and retired",
+        "new": "New product with sizes or colors",
+        "titleNew": "New product with sizes or colors",
+        "titleEdit": "Edit: {name}",
+        "combinations": "{n} combinations",
+        "combinationOne": "1 combination",
+        "from": "From {price}",
+        "show": "Show combinations",
+        "hide": "Hide combinations",
+        "chooseType": "First choose what the product is. Its sizes and colors show here according to its type.",
+        "noAxes": "This type has no sizes or colors. Add them in “Product types”, or use “New product”.",
+        "axes": "Sizes and colors",
+        "axesHelp": "Check the ones you have. The table below builds itself, one row per combination.",
+        "visual": "Photos change by",
+        "visualNone": "They do not change: the same photos for all",
+        "skuBase": "Start of the SKU",
+        "common": "Same for all of them",
+        "commonHelp": "They fill every row of the table. You can then change those of one row.",
+        "grid": "Combinations",
+        "gridHelp": "Check each row. Remove a combination that does not exist.",
+        "combination": "Combination",
+        "more": "More details",
+        "less": "Fewer details",
+        "remove": "Remove",
+        "removed": "Combinations that will not be created",
+        "restore": "Put back",
+        "samePrice": "Use the same price for all",
+        "photos": "Photos",
+        "photosHelp": "From 1 to 5 square photos for each one. The first one is the main one.",
+        "photosOf": "{name}: {n} of 5",
+        "photosAll": "All",
+        "missing": "To save, this is missing:",
+        "need": {
+          "type": "Choose the product type.",
+          "empty": "Check at least one size or color.",
+          "axes": "Keep two at most: for example, size and color.",
+          "tooMany": "Keep 100 combinations at most in total.",
+          "repeated": "Change a repeated SKU, identifier or bar code.",
+          "invalid": "Correct the details of: {names}.",
+          "discipline": "Choose at least one discipline.",
+          "properties": "Choose: {names}.",
+          "photos": "Add photos to: {names}."
+        },
+        "create": "Create product",
+        "creating": "Creating {name} with its combinations…",
+        "created": "Done. {name} was created with {n} combinations. It shows in the store by itself in a few minutes.",
+        "save": "Save product details",
+        "saving": "Saving {name}…",
+        "saved": "Done. {name} was saved. If it is active, the change shows in the store by itself in a few minutes.",
+        "sharedHeading": "Product details",
+        "variantsHeading": "Price, weight and code of each combination",
+        "variantsHelp": "Each row is saved with its own button.",
+        "saveRow": "Save row",
+        "addHeading": "Add sizes or colors",
+        "addHelp": "Check what is new. Only the missing combinations are created.",
+        "add": "Create combinations",
+        "added": "Done. {name} has {n} new combinations.",
+        "addedOne": "Done. {name} has 1 new combination.",
+        "fixed": "Type: {type} · Identifier: {slug}",
+        "retiredDone": "Done. {name} was retired with all its combinations; it leaves the store by itself in a few minutes.",
+        "reactivatedDone": "Done. {name} is active. Its combinations are still retired: reactivate the ones you want to sell.",
+        "retire": {
+          "title": "Before retiring {name}",
+          "intro": "There are still units that count on it:",
+          "reserved": "Held by orders: {n}",
+          "stock": "In stores and warehouse: {n}",
+          "inTransit": "On their way between stores: {n}",
+          "note": "Orders already placed are still fulfilled. Units are not erased: they stay in your inventory.",
+          "accept": "I have checked these amounts and want to retire it.",
+          "confirm": "Retire",
+          "cancel": "Do not retire"
+        },
+        "merge": {
+          "open": "Join single products",
+          "into": "Join single ones",
+          "titleNew": "Join single products into one",
+          "titleInto": "Join single products to {name}",
+          "choose": "1. Check the products",
+          "chooseHelp": "They are the same product in another size or color, but were added separately. They keep their SKU, price, stock and history.",
+          "caption": "Single products",
+          "pick": "Join",
+          "chosen": "Checked: {names}",
+          "none": "There are no single products.",
+          "differ": "2. What sets them apart?",
+          "differHelp": "What changes from one to another, and what this type always has, is already checked. Correct it if needed.",
+          "noAxis": "These products have no size or color that sets them apart. Edit each one and choose its size or color first.",
+          "describe": "These products do not have the same properties. Choose the ones that stay for all.",
+          "details": "3. What they share",
+          "detailsHelp": "Taken from the first one you checked. Correct it: the name goes without size or color.",
+          "photosHelp": "We suggest those of the first product of each color. You can change them.",
+          "redirects": "Their pages today",
+          "redirectsNote": "Once the store is updated, whoever opens a page on the left reaches the one on the right. Meanwhile, today's pages keep selling.",
+          "redirect": "{from} → {to}",
+          "submit": "Join products",
+          "working": "Joining the products into {name}…",
+          "done": "Done. {name} now has {n} combinations. The store updates by itself in a few minutes.",
+          "need": {
+            "products": "Check the products.",
+            "two": "Check at least two products.",
+            "type": "Keep only products of the same type.",
+            "return": "Keep only products that accept returns, or only those that do not.",
+            "axis": "Check what sets them apart.",
+            "same": "Remove one: two have the same size and color."
+          }
+        },
+        "rejected": {
+          "type": "{sku} is of another product type, or that type is retired.",
+          "return": "{sku} does not have the same return rule as the others.",
+          "axis": "{sku} does not have a single active size or color. Edit it and choose one.",
+          "key": "{sku} has the same size and color as another one."
+        },
+        "nameTooLong": "The name of {sku} is too long with its size and color. Shorten the name of the product.",
+        "fields": {
+          "skuBase": {
+            "description": "The letters the SKU of all of them starts with. Each row adds its size and color. Capital letters, numbers and hyphens.",
+            "example": "BOTA-ALPINA"
+          },
+          "visual": {
+            "description": "If the photos of one color differ from those of another, choose “Color”.",
+            "example": "Color"
+          },
+          "price": {
+            "description": "What the person pays, VAT included, in Mexican pesos.",
+            "example": "4850.00"
+          }
+        }
+      }
     },
     "users": {
       "tabs": {

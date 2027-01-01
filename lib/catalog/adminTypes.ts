@@ -468,6 +468,8 @@ export const galleryPatch = z.strictObject({ images: galleryImages });
 export const productListQuery = z.strictObject({
   ...cursorFields(100),
   ...searchFields,
+  /** `true` leaves out the variants of a family, which the list of families already shows (FC 148). */
+  loose: z.enum(['true', 'false']).optional(),
 });
 
 /** The gallery of a product, or of one color of a family, as the backoffice answers it. */

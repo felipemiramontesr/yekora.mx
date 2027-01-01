@@ -98,6 +98,9 @@ const MUTATING: Record<string, Pinned> = {
   // F2: catalog, CRM, campaigns, retention, moderation and the buyer's account
   'components/account/catalog/ProductForm.tsx': LOADING,
   'components/account/catalog/ProductsPanel.tsx': LOADING,
+  // FC 148: the table of the families says its results through the notice of the panel above.
+  'components/account/catalog/FamilyForm.tsx': LOADING,
+  'components/account/catalog/FamilyMergeForm.tsx': LOADING,
   'components/account/catalog/GalleryEditor.tsx': NONE,
   'components/account/catalog/BrandsPanel.tsx': LOADING,
   'components/account/catalog/FacetsPanel.tsx': LOADING,

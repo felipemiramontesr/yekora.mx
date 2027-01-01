@@ -652,6 +652,11 @@ function ValuesTable({
                   aria-label={`${texts.edit}: ${value.valueEs}`}
                   className="flex flex-wrap items-end gap-3 py-2"
                 >
+                  {group.role === 'variant_axis' && (
+                    <p className="basis-full text-sm">
+                      {texts.valueRenameNote}
+                    </p>
+                  )}
                   <PanelField
                     texts={texts}
                     id={`${base}-edit-es`}
