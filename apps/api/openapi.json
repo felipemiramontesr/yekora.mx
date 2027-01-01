@@ -610,6 +610,19 @@
                                     },
                                     "createdAt": {
                                       "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "object",
+                                      "properties": {
+                                        "es-MX": {
+                                          "type": "string"
+                                        },
+                                        "en": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["es-MX", "en"],
+                                      "additionalProperties": false
                                     }
                                   },
                                   "required": [
@@ -1210,6 +1223,19 @@
                               },
                               "createdAt": {
                                 "type": "string"
+                              },
+                              "variant": {
+                                "type": "object",
+                                "properties": {
+                                  "es-MX": {
+                                    "type": "string"
+                                  },
+                                  "en": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["es-MX", "en"],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -8423,6 +8449,19 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "variant": {
+                            "type": "object",
+                            "properties": {
+                              "es-MX": {
+                                "type": "string"
+                              },
+                              "en": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["es-MX", "en"],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -9352,6 +9391,19 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "variant": {
+                            "type": "object",
+                            "properties": {
+                              "es-MX": {
+                                "type": "string"
+                              },
+                              "en": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["es-MX", "en"],
+                            "additionalProperties": false
                           },
                           "slug": {
                             "type": "string"

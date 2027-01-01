@@ -11,6 +11,7 @@ import {
   disciplinePages,
   isIndexableDiscipline,
 } from '@/lib/catalog/disciplinePages';
+import { listedProducts } from '@/lib/catalog/gridItem';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 import {
   disciplinePath,
@@ -68,7 +69,7 @@ function entriesOf(pathIn: (locale: Locale) => string): MetadataRoute.Sitemap {
 
 /**
  * The sitemap: the indexable pages, the disciplines with products and every product of the
- * snapshot, in both languages. Private and `noindex` pages never enter it, nor a discipline with
+ * snapshot, a family once (FC 148), in both languages. Private and `noindex` pages never enter it, nor a discipline with
  * no products yet (FC 091 T2.4).
  *
  * @param snapshot - The catalog the build publishes.
@@ -82,8 +83,8 @@ export function sitemapEntries(
   const disciplineEntries = disciplinePages(snapshot, defaultLocale)
     .filter(isIndexableDiscipline)
     .flatMap(({ slug }) => entriesOf((locale) => disciplinePath(slug, locale)));
-  const products = snapshot.products[defaultLocale].flatMap(({ slug }) =>
-    entriesOf((locale) => productPath(slug, locale))
+  const products = listedProducts(snapshot.products[defaultLocale]).flatMap(
+    ({ slug }) => entriesOf((locale) => productPath(slug, locale))
   );
   return [...pages, ...disciplineEntries, ...products];
 }

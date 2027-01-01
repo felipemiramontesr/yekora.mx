@@ -1595,7 +1595,7 @@ describe('back-in-stock mail (FC 093)', () => {
           return [{ email: 'ana@example.test' }];
         if (text.startsWith('SELECT preferred_locale FROM users'))
           return [{ preferred_locale: locale }];
-        if (text.startsWith('SELECT slug, name_es, name_en FROM products'))
+        if (text.startsWith('SELECT p.slug, p.sku, f.slug AS familySlug'))
           return product === null ? [] : [product];
         return [];
       },
@@ -1603,6 +1603,28 @@ describe('back-in-stock mail (FC 093)', () => {
   }
 
   const TENT = { slug: 'tent-2p', name_es: 'Tienda 2P', name_en: 'Tent 2P' };
+
+  it.each([
+    ['es-MX', 'https://yekora.mx/catalogo/bota/?sku=BOTA-N-26'],
+    ['en', 'https://yekora.mx/en/catalog/bota/?sku=BOTA-N-26'],
+  ])(
+    'opens a variant in the page of its family, already chosen (FC 148 B1, %s)',
+    async (locale, url) => {
+      const boot = {
+        slug: 'bota-negra-26',
+        sku: 'BOTA-N-26',
+        familySlug: 'bota',
+        name_es: 'Bota — Negro, 26',
+        name_en: 'Boot — Black, 26',
+      };
+      const { outbox, send } = dispatcher(alertDb(locale, boot));
+      outbox.kick();
+      await outbox.drain();
+      const message = send.mock.calls[0][0] as Message;
+      expect(message.text).toContain(url);
+      expect(message.html).toContain(url);
+    }
+  );
 
   /** The alert database with what `mail_templates` answers for the kind, or a failure. */
   function withTemplates(rows: unknown[] | Error) {

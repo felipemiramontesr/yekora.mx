@@ -6,10 +6,12 @@ import {
   disciplinePath,
   INDEXABLE_PAGES,
   isIndexablePage,
+  pathOfProduct,
   productPath,
   routeFor,
   searchIndexPath,
   translatePath,
+  variantPath,
 } from './routes';
 import {
   disciplineMetadata,
@@ -60,6 +62,21 @@ describe('routes', () => {
       '/en/account/YEK-2026-AB12CD34/'
     );
     expect(translatePath('/en/account/panel', 'es-MX')).toBe('/cuenta/panel/');
+  });
+
+  it('opens a variant in the page of its family, and a loose product in its own (FC 148 B1)', () => {
+    expect(variantPath('bota-alpina', 'BOTA-N-26', 'es-MX')).toBe(
+      '/catalogo/bota-alpina/?sku=BOTA-N-26'
+    );
+    const variant = { slug: 'bota-negra-26', sku: 'BOTA-N-26' };
+    expect(pathOfProduct({ ...variant, familySlug: 'bota-alpina' }, 'en')).toBe(
+      '/en/catalog/bota-alpina/?sku=BOTA-N-26'
+    );
+    for (const familySlug of [undefined, null]) {
+      expect(pathOfProduct({ ...variant, familySlug }, 'en')).toBe(
+        '/en/catalog/bota-negra-26/'
+      );
+    }
   });
 
   it('keeps the product when translating a product page (FC 008)', () => {

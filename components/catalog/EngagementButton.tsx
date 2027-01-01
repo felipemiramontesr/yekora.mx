@@ -55,6 +55,11 @@ interface EngagementButtonProps {
   icon: (props: { on: boolean }) => ReactNode;
   /** Whether the name shows as text next to the icon, or only the icon is seen. */
   showText: boolean;
+  /**
+   * What is missing before it can be used (the size or the color of a family, FC 148 T1.3): while
+   * it says something, the control shows it as its name and does nothing.
+   */
+  waiting?: string;
   /** Extra classes of the button (its place in a card). */
   className?: string;
 }
@@ -79,6 +84,7 @@ export function EngagementButton({
   labels,
   icon: Icon,
   showText,
+  waiting,
   className = '',
 }: Readonly<EngagementButtonProps>) {
   const lists = useSyncExternalStore(
@@ -95,10 +101,10 @@ export function EngagementButton({
     // Back from signing in with the alert saved: say the promise of the e-mail, once.
     if (labels.confirmed && takeAlertConfirmation()) setSaid(labels.confirmed);
   }, []);
-  const on = lists[list].has(slug);
+  const on = waiting === undefined && lists[list].has(slug);
   const signIn = () =>
     globalThis.location.assign(
-      signInThenReturnPath(locale, productPath, action)
+      signInThenReturnPath(locale, productPath, action, slug)
     );
 
   const toggle = async () => {
@@ -122,17 +128,17 @@ export function EngagementButton({
     }
   };
 
-  const name = on ? labels.on : labels.off;
+  const name = waiting ?? (on ? labels.on : labels.off);
   return (
     <>
       <button
         type="button"
-        disabled={!mounted || busy}
+        disabled={!mounted || busy || waiting !== undefined}
         aria-pressed={on}
         aria-label={showText ? undefined : name}
         title={showText ? undefined : name}
         onClick={() => void toggle()}
-        className={`inline-flex min-h-11 items-center justify-center gap-2 disabled:cursor-wait ${showText ? 'min-w-11 rounded-md border border-petroleo/40 px-4 font-semibold' : 'size-11 rounded-full bg-white/90'} ${className}`}
+        className={`inline-flex min-h-11 items-center justify-center gap-2 ${waiting === undefined ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed disabled:opacity-60'} ${showText ? 'min-w-11 rounded-md border border-petroleo/40 px-4 font-semibold' : 'size-11 rounded-full bg-white/90'} ${className}`}
       >
         <Icon on={on} />
         {showText && <span>{name}</span>}

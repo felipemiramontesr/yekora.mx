@@ -37,6 +37,7 @@ import {
   SESSION_RECHECK_MS,
 } from '@/lib/account/sessionEvictionGate';
 import {
+  type PendingReturn,
   pendingReturnOf,
   rememberAlertConfirmation,
 } from '@/lib/account/returnPath';
@@ -56,6 +57,7 @@ import {
   settleAccountView,
 } from '@/lib/account/scrollManager';
 import { fill } from '@/lib/catalog/format';
+import { fetchLiveProduct } from '@/lib/catalog/livePrice';
 import { routeFor } from '@/lib/routes';
 import {
   BackupCodes,
@@ -405,6 +407,26 @@ const signedOut = (notice: NoticeState = null): Stage => ({
   notice,
 });
 
+/**
+ * Runs what a visitor asked for before signing in. The variant chosen in the page of a family comes
+ * named in the address (FC 148), so the catalog has to say it is that SKU of that family; when it
+ * does not, or cannot answer, nothing is saved.
+ */
+async function runPending(
+  { action, slug, chosen }: PendingReturn,
+  locale: Locale
+): Promise<void> {
+  if (slug === null) return;
+  if (chosen !== null) {
+    const live = await fetchLiveProduct(slug, locale);
+    if (live?.sku !== chosen.sku || live.family?.slug !== chosen.familySlug)
+      return;
+  }
+  const list = action === 'wishlist' ? 'wishlist' : 'stock-alerts';
+  const result = await addEngagement(list, slug);
+  if (result.ok && list === 'stock-alerts') rememberAlertConfirmation();
+}
+
 /** Whether the address asks for the sign-up form (`?action=register`, FC 047): the header's «Crear cuenta». */
 function registerRequested(search: string): boolean {
   return new URLSearchParams(search).get('action') === 'register';
@@ -681,13 +703,10 @@ export function AccountApp({
     if (stage.kind !== 'signedIn') return;
     const pending = pendingReturnOf(globalThis.location.search);
     if (pending === null) return;
-    const slug = pending.next.split('/').findLast(Boolean) as string;
-    const list = pending.action === 'wishlist' ? 'wishlist' : 'stock-alerts';
-    void addEngagement(list, slug).then((result) => {
-      if (result.ok && list === 'stock-alerts') rememberAlertConfirmation();
-      globalThis.location.assign(pending.next);
-    });
-  }, [stage.kind]);
+    void runPending(pending, locale).then(() =>
+      globalThis.location.assign(pending.next)
+    );
+  }, [stage.kind, locale]);
 
   // FC 103 T1.1: the same way as the account menu; the listener above reads the new address.
   const navigate = (next: AccountView) => {

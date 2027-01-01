@@ -67,6 +67,41 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+describe('in the page of a family (FC 148 T1.3)', () => {
+  const variant = (waiting?: string) => (
+    <WishlistButton
+      slug="bota-26"
+      productPath="/catalogo/bota/?sku=BOTA-26"
+      locale="es-MX"
+      texts={t}
+      waiting={waiting}
+    />
+  );
+
+  it('says what is missing and does nothing until a variant is chosen', async () => {
+    markEngagement('wishlist', 'bota-26', true);
+    const { rerender } = render(variant('Elige talla para guardar'));
+    const heart = screen.getByRole('button', {
+      name: 'Elige talla para guardar',
+    });
+    expect(heart.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {});
+    expect(heart.hasAttribute('disabled')).toBe(true);
+    rerender(variant());
+    await waitFor(() => expect(heart.hasAttribute('disabled')).toBe(false));
+  });
+
+  it('goes to sign in with the variant chosen and the product to save', async () => {
+    render(variant());
+    const heart = await screen.findByRole('button', { name: t.saveWish });
+    await waitFor(() => expect(heart.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(heart);
+    expect(assign).toHaveBeenCalledWith(
+      '/cuenta/?next=%2Fcatalogo%2Fbota%2F%3Fsku%3DBOTA-26&action=wishlist&product=bota-26'
+    );
+  });
+});
+
 describe('a visitor', () => {
   it('is sent to sign in, carrying the product and what they asked, and no request is made', async () => {
     heart();

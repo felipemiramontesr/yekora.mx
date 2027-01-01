@@ -9,6 +9,7 @@
  * @module
  */
 import { orderBreakdown } from '../../../../lib/checkout/checkoutTypes';
+import { pathOfProduct } from '../../../../lib/routes';
 import { evaluateCancelBlockedNotice } from '../lib/retentionGates';
 import { decryptTotpSecret } from './authCrypto';
 import { decryptPii } from './checkoutCrypto';
@@ -1040,11 +1041,13 @@ function renderCancellation(
 function productButton(
   locale: MailLocale,
   site: string,
-  slug: string
+  product: { slug: string; sku: string; familySlug: string | null }
 ): { label: string; url: string } {
-  return locale === 'en'
-    ? { label: 'View the product', url: `${site}/en/catalog/${slug}/` }
-    : { label: 'Ver el producto', url: `${site}/catalogo/${slug}/` };
+  return {
+    label: locale === 'en' ? 'View the product' : 'Ver el producto',
+    // FC 148 B1: a variant opens in the page of its family, already chosen.
+    url: `${site}${pathOfProduct(product, locale)}`,
+  };
 }
 
 /**
@@ -1065,11 +1068,14 @@ async function renderStockAlert(
   );
   const [product] = await db.query<{
     slug: string;
+    sku: string;
+    familySlug: string | null;
     name_es: string;
     name_en: string | null;
-  }>('SELECT slug, name_es, name_en FROM products WHERE id = ?', [
-    event.productId,
-  ]);
+  }>(
+    'SELECT p.slug, p.sku, f.slug AS familySlug, p.name_es, p.name_en FROM products p LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 WHERE p.id = ?',
+    [event.productId]
+  );
   if (!product) throw new Error('STOCK_ALERT_PRODUCT_GONE');
   const locale = pickMailLocale(event.locale, account?.preferred_locale);
   const name =
@@ -1078,7 +1084,7 @@ async function renderStockAlert(
     'STOCK_BACK_IN_STOCK',
     locale,
     { product: name },
-    { button: productButton(locale, keys.siteUrl, product.slug) },
+    { button: productButton(locale, keys.siteUrl, product) },
     overrides?.[locale]
   );
   const { subject, content } = copy;

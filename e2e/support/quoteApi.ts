@@ -13,6 +13,9 @@ const STOCK: Record<string, number> = {
   'E2E-0001': 10, // alpine harness · 485 000 net
   'E2E-0002': 2, // backpack · only 2 left
   'E2E-0003': 0, // trail shoes · out of stock
+  'E2E-0004': 5, // alpine boot, black 26
+  'E2E-0005': 0, // alpine boot, black 27 · out of stock
+  'E2E-0006': 3, // alpine boot, brown 26
 };
 const FIX = fixture.exchangeRate;
 

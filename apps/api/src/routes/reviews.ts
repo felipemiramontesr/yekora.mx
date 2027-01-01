@@ -3,7 +3,8 @@
  * reviews and the moderation queue.
  *
  * - `GET /v1/catalog/products/:slug/reviews` is public: the published reviews of a product, newest
- *   first, by cursor, with an optional filter by stars and the summary of the whole product.
+ *   first, by cursor, with an optional filter by stars and the summary of the whole product. Of a
+ *   family, or of any of its variants, they are those of the whole family (FC 148).
  * - `GET|POST /v1/account/reviews` and `PATCH /v1/account/reviews/:id` are the account's own
  *   (`account:self`): the account is always the session's (A01), a write runs once per
  *   `Idempotency-Key`, the creation also needs the anti-bot answer, and what a review may say and

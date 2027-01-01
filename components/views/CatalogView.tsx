@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Compass } from 'lucide-react';
 import { getMessages, type Locale, type Messages } from '@/app/i18n';
 import { priceNote } from '@/lib/catalog/format';
-import { gridItem } from '@/lib/catalog/gridItem';
+import { gridItem, listedProducts } from '@/lib/catalog/gridItem';
 import type { CatalogSnapshot } from '@/lib/catalog/snapshot';
 import { routeFor } from '@/lib/routes';
 import { breadcrumbLd, collectionLd } from '@/lib/seo/jsonLd';
@@ -53,7 +53,8 @@ export function CatalogView({
   snapshot,
 }: Readonly<{ locale: Locale; snapshot: CatalogSnapshot }>) {
   const { catalog, breadcrumbs, disciplines } = getMessages(locale);
-  const products = snapshot.products[locale];
+  // One card per family (FC 148).
+  const products = listedProducts(snapshot.products[locale]);
   return (
     <div className="mx-auto max-w-adaptive px-4 py-16">
       {/* FC 091 F1: the products listed and the trail of the prerendered page. */}

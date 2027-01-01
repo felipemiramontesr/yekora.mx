@@ -14,6 +14,7 @@ vi.mock('@/lib/catalog/snapshot', async (importOriginal) => ({
   loadSnapshot: () => current.snapshot,
 }));
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => null,
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
@@ -27,9 +28,9 @@ function use(snapshot: CatalogSnapshot) {
 }
 
 describe('productRoute', () => {
-  it('prerenders one page per product of the snapshot', () => {
+  it('prerenders one page per loose product and one per family', () => {
     use(parseSnapshot(fixture));
-    expect(productRoute('es-MX').generateStaticParams()).toHaveLength(3);
+    expect(productRoute('es-MX').generateStaticParams()).toHaveLength(4);
   });
 
   it('prerenders only the placeholder for an empty catalog', () => {
@@ -48,6 +49,21 @@ describe('productRoute', () => {
     expect(metadata.alternates?.canonical).toBe(
       '/en/catalog/e2e-arnes-alpino/'
     );
+  });
+
+  it('titles and draws the page of a family, and answers 404 for its variants (FC 148)', async () => {
+    use(parseSnapshot(fixture));
+    const route = productRoute('es-MX');
+    const metadata = await route.generateMetadata(params('e2e-bota-alpina'));
+    expect(metadata.title).toBe('Bota alpina (prueba E2E) | YĒKORA');
+    expect(metadata.alternates?.canonical).toBe('/catalogo/e2e-bota-alpina/');
+    const html = renderToStaticMarkup(
+      await route.Page(params('e2e-bota-alpina'))
+    );
+    expect(html).toContain('"@type":"ProductGroup"');
+    await expect(
+      route.Page(params('e2e-bota-alpina-negro-26'))
+    ).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('marks the placeholder noindex', async () => {

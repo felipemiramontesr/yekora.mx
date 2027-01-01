@@ -6,6 +6,7 @@ import type { Locale, Messages } from '@/app/i18n';
 import { availabilityText, fill, ratingIn } from '@/lib/catalog/format';
 import { withLive, type GridItem } from '@/lib/catalog/gridItem';
 import { OfferPrice } from './OfferPrice';
+import { isFamilyWishlistAllowed } from '@/lib/catalog/familyRules';
 import { WishlistButton } from './WishlistButton';
 import { ProductVisual } from './ProductVisual';
 import { useLiveView } from './useLiveView';
@@ -77,7 +78,8 @@ interface ProductCardProps {
 
 /**
  * One product of a listing: photo or pictogram, discipline, name, its stars when it has reviews
- * (FC 125), price and stock; the whole card links to the product page.
+ * (FC 125), price and stock; the whole card links to the product page. A family is one card (FC 148):
+ * «Desde $…» when its variants differ in price, and no heart, since what is saved is one variant.
  */
 export function ProductCard({
   item,
@@ -111,6 +113,7 @@ export function ProductCard({
             texts={messages.reviews}
           />
           <div className="mt-auto">
+            {item.isFrom && <p className="text-sm">{messages.price.from}</p>}
             <OfferPrice
               shown={item.shown}
               locale={locale}
@@ -122,13 +125,15 @@ export function ProductCard({
           </p>
         </div>
       </Link>
-      <WishlistButton
-        slug={item.slug}
-        productPath={item.href}
-        locale={locale}
-        texts={messages.product}
-        className="absolute right-6 top-6 shadow"
-      />
+      {isFamilyWishlistAllowed(item.variants !== undefined, false) && (
+        <WishlistButton
+          slug={item.slug}
+          productPath={item.href}
+          locale={locale}
+          texts={messages.product}
+          className="absolute right-6 top-6 shadow"
+        />
+      )}
     </div>
   );
 }

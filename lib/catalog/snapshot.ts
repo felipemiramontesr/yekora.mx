@@ -17,6 +17,7 @@ import {
   exchangeRateSchema,
   familySchema,
   productSchema,
+  type Family,
   type LocaleCatalog,
   type Product,
 } from '@/lib/api/catalogClient';
@@ -51,7 +52,38 @@ const snapshotSchema = z
   .refine(
     ({ products }) => slugList(products['es-MX']) === slugList(products.en),
     { error: 'es-MX and en must list the same products' }
+  )
+  // A variant has no page of its own: without its family it would have none at all (FC 148).
+  .refine(
+    ({ products, families }) =>
+      (['es-MX', 'en'] as const).every((locale) => {
+        const known = new Set(families?.[locale].map(({ slug }) => slug));
+        return products[locale].every(
+          ({ familySlug }) => familySlug === undefined || known.has(familySlug)
+        );
+      }),
+    { error: 'a variant names a family the snapshot does not have' }
+  )
+  // Nor could it be chosen with a value its family does not list.
+  .refine(
+    ({ products, families }) =>
+      (['es-MX', 'en'] as const).every((locale) => {
+        const listed = new Set(families?.[locale].flatMap(valuesListed));
+        return products[locale].every(({ familySlug, variantValues = [] }) =>
+          variantValues.every(({ groupCode, valueCode }) =>
+            listed.has(`${familySlug} ${groupCode} ${valueCode}`)
+          )
+        );
+      }),
+    { error: 'a variant has a value its family does not list' }
   );
+
+/** Every value a family lists, each with its family and its axis. */
+function valuesListed({ slug, axes }: Family): string[] {
+  return axes.flatMap(({ groupCode, values }) =>
+    values.map(({ valueCode }) => `${slug} ${groupCode} ${valueCode}`)
+  );
+}
 
 /** Slugs of a product list in a stable order, to compare two languages regardless of order. */
 function slugList(products: readonly { slug: string }[]): string {
@@ -113,22 +145,29 @@ export function loadSnapshot(
 }
 
 /**
- * Params of the product pages of one language.
+ * Params of the product pages of one language: one page per loose product and one per family, which
+ * holds all its variants (FC 148).
  *
  * @param snapshot - Catalog snapshot.
  * @param locale - Language of the route.
- * @returns One entry per product, or only {@link PLACEHOLDER_SLUG} when the catalog is empty.
+ * @returns One entry per page, or only {@link PLACEHOLDER_SLUG} when the catalog is empty.
  */
 export function productParams(
   snapshot: CatalogSnapshot,
   locale: Locale
 ): { slug: string }[] {
-  const slugs = snapshot.products[locale].map(({ slug }) => ({ slug }));
-  return slugs.length > 0 ? slugs : [{ slug: PLACEHOLDER_SLUG }];
+  const slugs = new Set(
+    snapshot.products[locale].map(
+      (product) => product.familySlug ?? product.slug
+    )
+  );
+  return slugs.size > 0
+    ? [...slugs].map((slug) => ({ slug }))
+    : [{ slug: PLACEHOLDER_SLUG }];
 }
 
 /**
- * One product of the snapshot.
+ * One loose product of the snapshot; a variant has no page of its own ({@link findFamily}).
  *
  * @param snapshot - Catalog snapshot.
  * @param locale - Language of the page.
@@ -140,5 +179,38 @@ export function findProduct(
   locale: Locale,
   slug: string
 ): Product | undefined {
-  return snapshot.products[locale].find((product) => product.slug === slug);
+  return snapshot.products[locale].find(
+    (product) => product.slug === slug && product.familySlug === undefined
+  );
+}
+
+/** A family with its variants, in one language. */
+export interface FamilyPage {
+  family: Family;
+  /** Its variants, one at least. */
+  variants: Product[];
+}
+
+/**
+ * One family of the snapshot (FC 148).
+ *
+ * @param snapshot - Catalog snapshot.
+ * @param locale - Language of the page.
+ * @param slug - Family slug.
+ * @returns The family with its variants, or undefined when no family has that address.
+ */
+export function findFamily(
+  snapshot: CatalogSnapshot,
+  locale: Locale,
+  slug: string
+): FamilyPage | undefined {
+  const family = snapshot.families?.[locale].find((one) => one.slug === slug);
+  return (
+    family && {
+      family,
+      variants: snapshot.products[locale].filter(
+        (product) => product.familySlug === slug
+      ),
+    }
+  );
 }

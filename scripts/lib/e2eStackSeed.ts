@@ -38,6 +38,10 @@ export const E2E_STOCK: Readonly<Record<string, number>> = {
   'E2E-0001': 10,
   'E2E-0002': 2,
   'E2E-0003': 0,
+  // The variants of the family of the fixture (FC 148).
+  'E2E-0004': 5,
+  'E2E-0005': 0,
+  'E2E-0006': 3,
 };
 
 /** ZONE_RATE per state in MXN cents with VAT, and the free-shipping threshold (quoteApi.ts). */

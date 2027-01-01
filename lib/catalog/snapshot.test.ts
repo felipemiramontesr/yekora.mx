@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import fixture from '@/e2e/fixtures/catalog.json';
 import {
   EMPTY_SNAPSHOT,
+  findFamily,
   findProduct,
   loadSnapshot,
   parseSnapshot,
@@ -18,6 +19,11 @@ const dir = mkdtempSync(join(tmpdir(), 'yekora-snapshot-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const snapshot = parseSnapshot(fixture);
+/** Its products without a family, in both languages. */
+const loose = {
+  'es-MX': snapshot.products['es-MX'].filter((one) => !one.familySlug),
+  en: snapshot.products.en.filter((one) => !one.familySlug),
+};
 
 describe('parseSnapshot', () => {
   it('accepts the E2E fixture (the canonical row included)', () => {
@@ -35,6 +41,45 @@ describe('parseSnapshot', () => {
       })
     ).toThrow('es-MX and en must list the same products');
   });
+
+  it('refuses a variant without its family, which would have no page (FC 148)', () => {
+    const message = 'a variant names a family the snapshot does not have';
+    expect(() => parseSnapshot({ ...fixture, families: undefined })).toThrow(
+      message
+    );
+    expect(() =>
+      parseSnapshot({ ...fixture, families: { ...fixture.families, en: [] } })
+    ).toThrow(message);
+  });
+});
+
+describe('the values of a family (FC 148)', () => {
+  /** The fixture with other values in the first axis of its family, in English. */
+  const withValues = (values: unknown) => {
+    const [boot] = fixture.families.en;
+    const [color, size] = boot.axes;
+    return {
+      ...fixture,
+      families: {
+        ...fixture.families,
+        en: [{ ...boot, axes: [{ ...color, values }, size] }],
+      },
+    };
+  };
+
+  it.each([
+    ['no values', undefined],
+    ['an empty list', []],
+  ])('are at least one per axis: refuses %s', (_case, values) => {
+    expect(() => parseSnapshot(withValues(values))).toThrow('values');
+  });
+
+  it('hold every one its variants have', () => {
+    const [black] = fixture.families.en[0].axes[0].values;
+    expect(() => parseSnapshot(withValues([black]))).toThrow(
+      'a variant has a value its family does not list'
+    );
+  });
 });
 
 describe('snapshotFrom', () => {
@@ -43,11 +88,11 @@ describe('snapshotFrom', () => {
       snapshotFrom(
         {
           exchangeRate: snapshot.exchangeRate,
-          products: snapshot.products['es-MX'],
+          products: loose['es-MX'],
         },
-        { exchangeRate: snapshot.exchangeRate, products: snapshot.products.en }
+        { exchangeRate: snapshot.exchangeRate, products: loose.en }
       )
-    ).toEqual(snapshot);
+    ).toEqual({ exchangeRate: snapshot.exchangeRate, products: loose });
   });
 });
 
@@ -77,11 +122,12 @@ describe('loadSnapshot', () => {
 });
 
 describe('productParams', () => {
-  it('lists one param per product', () => {
+  it('lists one param per loose product and one per family', () => {
     expect(productParams(snapshot, 'es-MX')).toEqual([
       { slug: 'e2e-arnes-alpino' },
       { slug: 'e2e-mochila-ligera-28l' },
       { slug: 'e2e-tenis-trail' },
+      { slug: 'e2e-bota-alpina' },
     ]);
   });
 
@@ -103,5 +149,28 @@ describe('findProduct', () => {
   it('is undefined for the placeholder or an unknown slug', () => {
     expect(findProduct(snapshot, 'en', PLACEHOLDER_SLUG)).toBeUndefined();
     expect(findProduct(EMPTY_SNAPSHOT, 'es-MX', 'x')).toBeUndefined();
+  });
+
+  it('never finds a variant, which lives in the page of its family (FC 148)', () => {
+    expect(
+      findProduct(snapshot, 'en', 'e2e-bota-alpina-negro-26')
+    ).toBeUndefined();
+  });
+});
+
+describe('findFamily (FC 148)', () => {
+  it('gives the family and its variants in the language of the page', () => {
+    const page = findFamily(snapshot, 'en', 'e2e-bota-alpina');
+    expect(page?.family.name).toBe('Alpine boot (E2E test)');
+    expect(page?.variants.map(({ sku }) => sku)).toEqual([
+      'E2E-0004',
+      'E2E-0005',
+      'E2E-0006',
+    ]);
+  });
+
+  it('is undefined for a loose product and in a catalog without families', () => {
+    expect(findFamily(snapshot, 'en', 'e2e-tenis-trail')).toBeUndefined();
+    expect(findFamily(EMPTY_SNAPSHOT, 'en', 'e2e-bota-alpina')).toBeUndefined();
   });
 });

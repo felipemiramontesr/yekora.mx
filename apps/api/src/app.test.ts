@@ -98,7 +98,7 @@ function catalogDb(
           .filter((row) => row.slug === params[0])
           .map(() => ({ id: 1 })) as Row[];
       if (sql.startsWith('SELECT rating, COUNT')) return reviews.stars as Row[];
-      if (sql.startsWith('SELECT id, rating, title'))
+      if (sql.startsWith('SELECT r.id, r.rating, r.title'))
         return reviews.recent as Row[];
       if (sql.startsWith('SELECT COUNT'))
         return [{ total: products.length }] as Row[];

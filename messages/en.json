@@ -576,6 +576,9 @@
       "finalSale": "Final sale: no change-of-mind returns in our physical store; if you buy online, you have 5 business days from delivery. If it arrives defective or is not what you ordered, you can return it like any other product, and your warranty still applies.",
       "sku": "SKU",
       "brand": "Brand",
+      "choose": "Choose {options}",
+      "chooseToSave": "Choose {options} to save it to your wishlist",
+      "notMade": "Not available",
       "gallery": {
         "previous": "Previous photo",
         "next": "Next photo",
@@ -590,6 +593,7 @@
       }
     },
     "price": {
+      "from": "From",
       "vatIncluded": "VAT included",
       "currencyNote": "Prices in Mexican pesos (MXN).",
       "usdReference": "≈ {usd}",
@@ -616,7 +620,8 @@
       "error": "We could not load the reviews. Please try again.",
       "retry": "Try again",
       "noneForFilter": "There are no reviews with that rating.",
-      "policyLink": "Read our review policy"
+      "policyLink": "Read our review policy",
+      "bought": "Bought: {variant}"
     }
   },
   "cart": {

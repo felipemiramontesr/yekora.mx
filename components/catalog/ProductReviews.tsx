@@ -20,8 +20,10 @@ const STARS = [5, 4, 3, 2, 1] as const;
 
 /** Props of {@link ProductReviews}. */
 interface ProductReviewsProps {
-  /** The product. */
+  /** The product or the family. */
   slug: string;
+  /** The variants of a family (FC 148): each carries the stars of the whole family. */
+  variants?: readonly string[];
   /** Language of the page. */
   locale: Locale;
   /** `catalog.reviews` texts. */
@@ -68,10 +70,12 @@ function Stars({ rating, label }: Readonly<{ rating: number; label: string }>) {
  * snapshot, drawn into the static page, so what the structured data states (T1.3 V) is exactly
  * what is on it. Once the page loads, a summary that is no longer that one is replaced by the one
  * of now, the same the cards show, and the list by its first page (FC 128). The star filter and «Ver más» ask the API
- * and replace or extend the list; the visitor never sees an author but the first name and initial.
+ * and replace or extend the list. In a family each review says which size or color was bought (FC
+ * 148). The visitor never sees an author but the first name and initial.
  */
 export function ProductReviews({
   slug,
+  variants,
   locale,
   texts,
   summary,
@@ -117,7 +121,11 @@ export function ProductReviews({
     average: summary.averageRating,
     count: summary.reviewCount,
   };
-  const now = useLiveView(slug)?.entries.get(slug);
+  // A family shares the whole live catalog its choice asks for: one request (FC 148).
+  const live = useLiveView(variants === undefined ? slug : undefined);
+  const now = (variants ?? [slug])
+    .map((one) => live?.entries.get(one))
+    .find((entry) => entry !== undefined);
   const shown = now === undefined ? built : now.rating;
   const hasChanged =
     shown !== undefined &&
@@ -217,6 +225,11 @@ export function ProductReviews({
                   {review.displayName} · {dayIn(review.createdAt, locale)} ·{' '}
                   <span>{texts.verified}</span>
                 </p>
+                {review.variant && (
+                  <p className="text-sm">
+                    {fill(texts.bought, { variant: review.variant[locale] })}
+                  </p>
+                )}
                 <p className="whitespace-pre-line leading-relaxed">
                   {review.body}
                 </p>

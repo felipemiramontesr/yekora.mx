@@ -220,11 +220,22 @@ interface PublicAxisRow {
   is_visual_axis: number;
 }
 
+/** A value some active variant of a family has of one of its axes, with both languages. */
+interface PublicAxisValueRow {
+  family_id: number;
+  group_code: string;
+  code: string;
+  value_es: string;
+  value_en: string;
+}
+
 /** What the site needs of the families, besides their variants (FC 148). */
 export interface PublicFamilies {
   families: PublicFamilyRow[];
   /** The axes of all of them, in order. */
   axes: PublicAxisRow[];
+  /** The values of every axis, in the order the store set. */
+  values: PublicAxisValueRow[];
   /** The address of each variant and the one of its family. */
   redirects: { from: string; to: string }[];
   /** Every address where a family or an active loose product lives (T1.2 N). */
@@ -236,7 +247,7 @@ export interface PublicFamilies {
  * statement says so.
  *
  * @param db - Database port.
- * @returns The families, their axes and their redirects, or null without any.
+ * @returns The families, their axes with their values and their redirects, or null without any.
  */
 export async function listPublicFamilies(
   db: Db
@@ -245,9 +256,12 @@ export async function listPublicFamilies(
     "SELECT f.id, f.slug, f.name_es, f.name_en, f.description_es, f.description_en, c.slug AS featured_discipline, DATE_FORMAT(fc.featured_until, '%Y-%m-%d') AS featured_until FROM product_families f LEFT JOIN product_family_categories fc ON fc.family_id = f.id AND fc.is_featured = 1 LEFT JOIN categories c ON c.id = fc.category_id AND c.is_active = 1 WHERE f.is_active = 1 ORDER BY f.name_es ASC, f.id ASC"
   );
   if (families.length === 0) return null;
-  const [axes, redirects, taken] = await Promise.all([
+  const [axes, values, redirects, taken] = await Promise.all([
     db.query<PublicAxisRow>(
       'SELECT a.family_id, g.code, g.name_es, g.name_en, a.is_visual_axis FROM product_family_axes a JOIN product_facet_groups g ON g.id = a.group_id ORDER BY a.family_id ASC, a.sort_order ASC'
+    ),
+    db.query<PublicAxisValueRow>(
+      'SELECT a.family_id, g.code AS group_code, v.code, v.value_es, v.value_en FROM product_family_axes a JOIN product_facet_groups g ON g.id = a.group_id JOIN product_facet_values v ON v.group_id = a.group_id AND v.is_active = 1 WHERE EXISTS (SELECT 1 FROM products p JOIN product_facet_links k ON k.product_id = p.id WHERE p.family_id = a.family_id AND p.is_active = 1 AND k.value_id = v.id) ORDER BY a.family_id ASC, v.sort_order ASC, v.id ASC'
     ),
     db.query<{ from: string; to: string }>(
       'SELECT r.old_slug AS `from`, f.slug AS `to` FROM catalog_slug_redirects r JOIN product_families f ON f.id = r.target_family_id WHERE f.is_active = 1 ORDER BY r.old_slug ASC'
@@ -256,7 +270,13 @@ export async function listPublicFamilies(
       'SELECT slug FROM product_families UNION ALL SELECT slug FROM products WHERE family_id IS NULL AND is_active = 1'
     ),
   ]);
-  return { families, axes, redirects, taken: taken.map(({ slug }) => slug) };
+  return {
+    families,
+    axes,
+    values,
+    redirects,
+    taken: taken.map(({ slug }) => slug),
+  };
 }
 
 /**
@@ -310,7 +330,8 @@ export interface LiveRow {
 
 /**
  * Every active product with its offer, its free units in the web warehouse and its published
- * stars, in one statement (FC 128 F0), so everything it says is of the same instant.
+ * stars, those of its whole family for a variant (FC 148), in one statement (FC 128 F0), so everything
+ * it says is of the same instant.
  *
  * Offers in force and the next start or end are judged against `asOf`, never the clock of the
  * database: with two clocks an offer that starts between both would be missed by the price and by
@@ -330,7 +351,7 @@ export async function listLiveCatalog(
   nextPromoBoundary: Date | null;
 }> {
   const rows = await db.query<LiveRow>(
-    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, r.rating_sum, r.rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
+    "SELECT p.slug, p.price_mxn_cents, o.promo_price_mxn_cents, o.promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, COALESCE(fr.rating_sum, r.rating_sum) AS rating_sum, COALESCE(fr.rating_count, r.rating_count) AS rating_count, (SELECT MIN(starts_at) FROM product_promotions WHERE is_active = 1 AND starts_at > ?) AS next_start, (SELECT MIN(ends_at) FROM product_promotions WHERE is_active = 1 AND ends_at > ?) AS next_end FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) LEFT JOIN (SELECT pp.product_id, MIN(pp.promo_price_mxn_cents) AS promo_price_mxn_cents, MIN(pp.ends_at) AS promo_ends_at FROM product_promotions pp JOIN products q ON q.id = pp.product_id WHERE pp.is_active = 1 AND pp.starts_at <= ? AND pp.ends_at > ? AND pp.promo_price_mxn_cents < q.price_mxn_cents GROUP BY pp.product_id) o ON o.product_id = p.id LEFT JOIN (SELECT product_id, SUM(rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'PUBLISHED' GROUP BY product_id) r ON r.product_id = p.id LEFT JOIN (SELECT q.family_id, SUM(v.rating) AS rating_sum, COUNT(*) AS rating_count FROM product_reviews v JOIN products q ON q.id = v.product_id WHERE v.status = 'PUBLISHED' AND q.family_id IS NOT NULL GROUP BY q.family_id) fr ON fr.family_id = f.id WHERE p.is_active = 1 AND c.is_active = 1 ORDER BY p.id ASC LIMIT ?",
     // One more than fits tells a catalog cut short from one that ends there.
     [asOf, asOf, asOf, asOf, LIVE_LIMIT + 1]
   );

@@ -19,7 +19,7 @@ function BellIcon({ on }: Readonly<{ on: boolean }>) {
 interface StockAlertButtonProps {
   /** The product, which is out of stock. */
   slug: string;
-  /** The page of the product (`/catalogo/<slug>/`, `/en/catalog/<slug>/`). */
+  /** The page of the product, or that of its family with it chosen (FC 148). */
   productPath: string;
   /** Language of the page. */
   locale: Locale;

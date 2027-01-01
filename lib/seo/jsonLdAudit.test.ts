@@ -208,3 +208,104 @@ describe('T1.1 J · JSON-LD of a page against what it shows (FC 091)', () => {
     }
   });
 });
+
+describe('a family against what its page shows (FC 148 T2.4)', () => {
+  const variant = (sku: string, price: string, stock: string, extra = {}) => {
+    const url = `${URL_}?sku=${sku}`;
+    return product(
+      {
+        url,
+        price,
+        availability: `https://schema.org/${stock}`,
+        ...extra,
+      },
+      { sku, url }
+    );
+  };
+  const group = (hasVariant: unknown, extra = {}) => ({
+    '@context': 'https://schema.org',
+    '@type': 'ProductGroup',
+    productGroupID: 'arnes',
+    name: 'Arnés',
+    url: URL_,
+    variesBy: ['https://schema.org/size'],
+    hasVariant,
+    ...extra,
+  });
+  const check = (node: object, html = shown()) =>
+    jsonLdProblems(page(html), [node], true, ORIGIN);
+  const TWO = [
+    variant('A-1', '4000.00', 'OutOfStock'),
+    variant('A-2', '4850.00', 'InStock'),
+  ];
+
+  it('accepts the lowest price that can be bought, or the lowest of all when none is left', () => {
+    expect(check(group(TWO))).toEqual([]);
+    expect(
+      check(group([TWO[0]]), shown('$4,000.00 MXN', 'OutOfStock'))
+    ).toEqual([]);
+  });
+
+  it('names every fact of the group that is missing or differs', () => {
+    expect(
+      check(
+        group([TWO[1], TWO[1]], {
+          name: '',
+          productGroupID: '',
+          variesBy: [],
+          url: ORIGIN,
+        }),
+        shown('$1.00 MXN', 'OutOfStock')
+      )
+    ).toEqual(
+      [
+        'ProductGroup without a name',
+        'ProductGroup without an id',
+        'ProductGroup does not say what it varies by',
+        'ProductGroup URL is not the page',
+        'ProductGroup repeats a SKU',
+        'lowest price 4850.00 is not the visible 1.00',
+        'availability is not the visible one',
+      ].map((problem) => `/catalogo/arnes/: ${problem}`)
+    );
+    const unread = check(
+      group(TWO, { name: 1, productGroupID: 1, variesBy: 1 }),
+      '<p data-return-policy="returnable"></p>'
+    );
+    expect(unread).toHaveLength(5);
+  });
+
+  it.each([
+    ['no list', 'x'],
+    ['an empty list', []],
+    ['something that is not a node', [null]],
+    ['another type', [{ ...TWO[1], '@type': 'Thing' }]],
+    ['no name', [{ ...TWO[1], name: 1 }]],
+    ['an empty name', [{ ...TWO[1], name: '' }]],
+    ['no SKU', [{ ...TWO[1], sku: 1 }]],
+    ['an empty SKU', [{ ...TWO[1], sku: '' }]],
+    ['no offer', [{ ...TWO[1], offers: null }]],
+    ['another address', [{ ...TWO[1], url: URL_ }]],
+    [
+      'an offer at another address',
+      [variant('A-2', '4850.00', 'InStock', { url: URL_ })],
+    ],
+    ['a price out of shape', [variant('A-2', '4850', 'InStock')]],
+    [
+      'another currency',
+      [variant('A-2', '4850.00', 'InStock', { priceCurrency: 'USD' })],
+    ],
+    [
+      'another return policy',
+      [
+        variant('A-2', '4850.00', 'InStock', {
+          hasMerchantReturnPolicy: FINAL_SALE,
+        }),
+      ],
+    ],
+  ])('refuses variants with %s', (_case, hasVariant) => {
+    expect(check(group(hasVariant))).toEqual([
+      '/catalogo/arnes/: ProductGroup without variants, or with an unsound one',
+    ]);
+  });
+});

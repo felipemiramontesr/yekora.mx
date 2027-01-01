@@ -20,6 +20,37 @@ import {
 
 const snapshot = parseSnapshot(fixture);
 
+/** The loose products of a catalog: as one was before the families (FC 148). */
+const looseOf = ({ exchangeRate, products }: typeof snapshot) => ({
+  exchangeRate,
+  products: {
+    'es-MX': products['es-MX'].filter((one) => !one.familySlug),
+    en: products.en.filter((one) => !one.familySlug),
+  },
+});
+
+/** The families a catalog gains (FC 148), and the address that leads to one of them. */
+const FAMILY = {
+  slug: 'bota',
+  name: 'Bota',
+  description: '',
+  featuredDiscipline: null,
+  featuredUntil: null,
+  axes: [
+    {
+      groupCode: 'talla',
+      groupName: 'Talla',
+      isVisual: false,
+      values: [{ valueCode: '26', valueName: '26' }],
+    },
+  ],
+  variants: ['bota-26'],
+};
+const familyBlock = (slug = 'bota', from = 'bota-26', to = 'bota') => ({
+  families: { 'es-MX': [{ ...FAMILY, slug }], en: [{ ...FAMILY, slug }] },
+  redirects: [{ from, to }],
+});
+
 describe('catalogSha256', () => {
   it('is the SHA-256 of the exchange rate and products with sorted keys, arrays in order and no undefined', () => {
     const catalog = {
@@ -65,6 +96,25 @@ describe('catalogSha256', () => {
     };
     expect(catalogSha256(cheaper)).not.toBe(catalogSha256(snapshot));
   });
+
+  it('is the one of before while a catalog has no families, and moves with them (FC 148)', () => {
+    const { exchangeRate, products } = snapshot;
+    const before = catalogSha256({ exchangeRate, products });
+    expect(
+      catalogSha256({
+        exchangeRate,
+        products,
+        families: undefined,
+        redirects: undefined,
+      })
+    ).toBe(before);
+    const hashes = [
+      familyBlock(),
+      familyBlock('otra'),
+      familyBlock('bota', 'bota-27'),
+    ].map((block) => catalogSha256({ exchangeRate, products, ...block }));
+    expect(new Set([before, ...hashes]).size).toBe(4);
+  });
 });
 
 describe('envelopeOf', () => {
@@ -77,6 +127,8 @@ describe('envelopeOf', () => {
       catalogSha256: catalogSha256(snapshot),
       exchangeRate: snapshot.exchangeRate,
       products: snapshot.products,
+      families: snapshot.families,
+      redirects: snapshot.redirects,
     });
     expect([CATALOG_DATA_BRANCH, CATALOG_DATA_FILE]).toEqual([
       'catalog-data',
@@ -161,7 +213,7 @@ describe('decideCatalogProvenance (T1.1 P)', () => {
 
 /** The fixture's catalog under real slugs: what C accepts. */
 const real = parseSnapshot(
-  JSON.parse(JSON.stringify(fixture).replaceAll('"e2e-', '"real-'))
+  looseOf(JSON.parse(JSON.stringify(fixture).replaceAll('"e2e-', '"real-')))
 );
 
 /**
@@ -256,6 +308,71 @@ describe('verifySnapshotEnvelope (T1.1, 16 rows)', () => {
     expect(
       verifySnapshotEnvelope(true, envelopeOf(catalog, new Date(), 'dev')).code
     ).toBe('SNAPSHOT_FICTITIOUS_SLUG');
+  });
+
+  describe('with families (FC 148)', () => {
+    const sealed = (block: ReturnType<typeof familyBlock>) =>
+      envelopeOf(
+        parseSnapshot({
+          exchangeRate: real.exchangeRate,
+          products: real.products,
+          ...block,
+        }),
+        new Date(),
+        'dev'
+      );
+
+    it('hands over the families and the redirects it carries', () => {
+      const verdict = verifySnapshotEnvelope(true, sealed(familyBlock()));
+      expect(verdict).toMatchObject({
+        code: 'SNAPSHOT_ACCEPTED',
+        snapshot: familyBlock(),
+      });
+    });
+
+    it('carries neither when the catalog has none', () => {
+      const plain = envelopeOf(
+        { exchangeRate: real.exchangeRate, products: real.products },
+        new Date(),
+        'dev'
+      );
+      expect(Object.keys(plain)).not.toContain('families');
+      expect(Object.keys(plain)).not.toContain('redirects');
+    });
+
+    it.each([
+      ['a family of another name', { families: familyBlock('otra').families }],
+      ['another redirect', { redirects: [{ from: 'x', to: 'bota' }] }],
+      ['no redirects', { redirects: undefined }],
+      ['no families', { families: undefined }],
+    ])('refuses %s than the hashed one as tampered', (_case, change) => {
+      expect(
+        verifySnapshotEnvelope(true, { ...sealed(familyBlock()), ...change })
+          .code
+      ).toBe('SNAPSHOT_HASH_MISMATCH');
+    });
+
+    it.each([
+      ['families that are a list', { families: [] }],
+      ['a redirect without a target', { redirects: [{ from: 'x' }] }],
+      ['a key it does not know', { family: {} }],
+    ])('refuses %s as out of shape', (_case, change) => {
+      expect(
+        verifySnapshotEnvelope(true, { ...sealed(familyBlock()), ...change })
+          .code
+      ).toBe('SNAPSHOT_SCHEMA_INVALID');
+    });
+
+    it.each([
+      ['a family of the E2E suite', familyBlock('e2e-bota')],
+      ['a redirect from a seed', familyBlock('bota', 'dev-bota')],
+      ['a redirect to the E2E suite', familyBlock('bota', 'x', 'e2e-bota')],
+      ['the placeholder', familyBlock('bota', '__none__')],
+    ])('refuses %s as fictitious', (_case, block) => {
+      expect(verifySnapshotEnvelope(true, sealed(block)).code).toBe(
+        'SNAPSHOT_FICTITIOUS_SLUG'
+      );
+    });
   });
 
   it('refuses the placeholder slug even before C: the contract allows only [a-z0-9-]', () => {

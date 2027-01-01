@@ -122,6 +122,21 @@ describe('what the static page carries', () => {
     expect(html).not.toContain('dangerouslySetInnerHTML');
   });
 
+  it('says which size or color each review of a family is of, in its language (FC 148)', () => {
+    const summary = {
+      ...SUMMARY,
+      recentReviews: [
+        { ...review(3, 5), variant: { 'es-MX': 'Negro, 26', en: 'Black, 26' } },
+        review(2, 4),
+      ],
+    };
+    show(summary);
+    expect(screen.getAllByText(/Negro, 26/u)).toHaveLength(1);
+    cleanup();
+    show(summary, 'en');
+    expect(screen.getByText(/Black, 26/u)).toBeTruthy();
+  });
+
   it('writes the average in English and links the English policy', () => {
     show(SUMMARY, 'en');
     expect(screen.getByText('4.5 out of 5')).toBeTruthy();

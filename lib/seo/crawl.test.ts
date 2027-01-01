@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_SNAPSHOT, type CatalogSnapshot } from '@/lib/catalog/snapshot';
+import fixture from '@/e2e/fixtures/catalog.json';
+import {
+  EMPTY_SNAPSHOT,
+  parseSnapshot,
+  type CatalogSnapshot,
+} from '@/lib/catalog/snapshot';
 import {
   privatePathPrefixes,
   robotsRules,
@@ -75,5 +80,15 @@ describe('sitemap entries (FC 091 T1.1 S)', () => {
     ]);
     // A discipline with no products stays out until one arrives (anti-thin-content).
     expect(urls.join(' ')).not.toContain('/disciplina/montana/');
+  });
+
+  it('adds a family once, and none of its variants (FC 148)', () => {
+    const paths = sitemapEntries(parseSnapshot(fixture))
+      .map(({ url }) => url)
+      .filter((url) => url.includes('bota'));
+    expect(paths).toEqual([
+      'https://yekora.mx/catalogo/e2e-bota-alpina/',
+      'https://yekora.mx/en/catalog/e2e-bota-alpina/',
+    ]);
   });
 });

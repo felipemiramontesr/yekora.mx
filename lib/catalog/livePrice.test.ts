@@ -145,6 +145,38 @@ describe('fetchLiveProduct (FC 093 F2)', () => {
     );
   });
 
+  it('says the family of a variant and what tells it apart there (FC 148)', async () => {
+    const boot = {
+      sku: 'BOTA-26',
+      slug: 'bota-negro-26',
+      name: 'Bota — Negro, 26',
+      inStock: true,
+      priceMxnCents: 80000,
+      priceUsdCents: null,
+      regularPriceMxnCents: null,
+      familySlug: 'bota',
+    };
+    const read = async (extra: object) =>
+      (
+        await fetchLiveProduct(
+          'bota-negro-26',
+          'es-MX',
+          answering(200, { ...boot, ...extra })
+        )
+      )?.family;
+    expect(
+      await read({
+        familyName: 'Bota',
+        variantValues: [{ valueName: 'Negro' }, { valueName: '26' }],
+      })
+    ).toEqual({ slug: 'bota', name: 'Bota', variant: 'Negro, 26' });
+    expect(await read({})).toEqual({
+      slug: 'bota',
+      name: 'Bota — Negro, 26',
+      variant: '',
+    });
+  });
+
   it('gives null when the catalog no longer has it or answers outside the contract', async () => {
     expect(await fetchLiveProduct('x', 'en', answering(404, {}))).toBeNull();
     expect(

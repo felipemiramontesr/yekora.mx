@@ -576,6 +576,9 @@
       "finalSale": "Venta final: en tienda física no se devuelve por cambio de opinión; si compras en línea, tienes 5 días hábiles desde la entrega. Si llega con defecto o no es lo que pediste, puedes devolverlo como cualquier otro producto, y tu garantía se conserva.",
       "sku": "SKU",
       "brand": "Marca",
+      "choose": "Elige {options}",
+      "chooseToSave": "Elige {options} para guardarlo en tu lista de deseos",
+      "notMade": "No disponible",
       "gallery": {
         "previous": "Foto anterior",
         "next": "Foto siguiente",
@@ -590,6 +593,7 @@
       }
     },
     "price": {
+      "from": "Desde",
       "vatIncluded": "IVA incluido",
       "currencyNote": "Precios en pesos mexicanos (MXN).",
       "usdReference": "≈ {usd}",
@@ -616,7 +620,8 @@
       "error": "No pudimos cargar las reseñas. Inténtalo de nuevo.",
       "retry": "Reintentar",
       "noneForFilter": "No hay reseñas con esa calificación.",
-      "policyLink": "Consulta nuestra política de reseñas"
+      "policyLink": "Consulta nuestra política de reseñas",
+      "bought": "Compró: {variant}"
     }
   },
   "cart": {

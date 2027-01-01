@@ -35,7 +35,7 @@ export interface SnapshotEnvelope extends CatalogSnapshot {
   publishedAt: string;
   /** Commit of the API that assembled it (40 hex), or `dev` outside a release. */
   sourceCommitSha: string;
-  /** {@link catalogSha256} of `exchangeRate` and `products`. */
+  /** {@link catalogSha256} of the catalog. */
   catalogSha256: string;
 }
 
@@ -63,8 +63,26 @@ function sortKeys(value: unknown): unknown {
 }
 
 /**
- * SHA-256 of the catalog: its exchange rate and its products in both languages, in canonical
- * form, so equal catalogs hash equal regardless of key order.
+ * The families of a catalog and their redirects (FC 148), only the ones it has: without any, the
+ * catalog, and with it its hash, is the one of before they existed.
+ */
+function familiesOf<F, R>({
+  families,
+  redirects,
+}: {
+  families?: F;
+  redirects?: R;
+}): { families?: F; redirects?: R } {
+  return {
+    ...(families === undefined ? {} : { families }),
+    ...(redirects === undefined ? {} : { redirects }),
+  };
+}
+
+/**
+ * SHA-256 of the catalog: its exchange rate, its products in both languages and, while it has any,
+ * its families and their redirects, in canonical form, so equal catalogs hash equal regardless of
+ * key order.
  *
  * @param snapshot - The catalog.
  * @returns 64 lowercase hex characters.
@@ -75,6 +93,7 @@ export function catalogSha256(snapshot: CatalogSnapshot): string {
       canonicalJson({
         exchangeRate: snapshot.exchangeRate,
         products: snapshot.products,
+        ...familiesOf(snapshot),
       })
     )
     .digest('hex');
@@ -100,6 +119,7 @@ export function envelopeOf(
     catalogSha256: catalogSha256(snapshot),
     exchangeRate: snapshot.exchangeRate,
     products: snapshot.products,
+    ...familiesOf(snapshot),
   };
 }
 
@@ -174,6 +194,9 @@ const envelopeSchema = z.strictObject({
   catalogSha256: z.string().regex(/^[0-9a-f]{64}$/),
   exchangeRate: z.unknown(),
   products: z.unknown(),
+  // FC 148: an envelope from before families has neither.
+  families: z.unknown().optional(),
+  redirects: z.unknown().optional(),
 });
 
 /** T1.1 C: the slugs of the E2E fixture, of the local seed and of the empty catalog's page. */
@@ -200,15 +223,30 @@ export type EnvelopeVerdict =
 function catalogOf(envelope: {
   exchangeRate: unknown;
   products: unknown;
+  families?: unknown;
+  redirects?: unknown;
 }): CatalogSnapshot | null {
   try {
     return parseSnapshot({
       exchangeRate: envelope.exchangeRate,
       products: envelope.products,
+      ...familiesOf(envelope),
     });
   } catch {
     return null;
   }
+}
+
+/** Every address a catalog publishes: of its products, of its families and of their redirects. */
+function slugsOf({ products, families, redirects }: CatalogSnapshot): string[] {
+  return [
+    ...products['es-MX'],
+    ...products.en,
+    ...(families?.['es-MX'] ?? []),
+    ...(families?.en ?? []),
+  ]
+    .map(({ slug }) => slug)
+    .concat((redirects ?? []).flatMap(({ from, to }) => [from, to]));
 }
 
 /**
@@ -233,15 +271,18 @@ export function verifySnapshotEnvelope(
   if (catalogSha256(snapshot) !== shape.data.catalogSha256) {
     return { code: 'SNAPSHOT_HASH_MISMATCH' };
   }
-  const slugs = [...snapshot.products['es-MX'], ...snapshot.products.en].map(
-    (product) => product.slug
-  );
-  if (slugs.some((slug) => FICTITIOUS_SLUG.test(slug))) {
+  if (slugsOf(snapshot).some((slug) => FICTITIOUS_SLUG.test(slug))) {
     return { code: 'SNAPSHOT_FICTITIOUS_SLUG' };
   }
   return {
     code: 'SNAPSHOT_ACCEPTED',
     snapshot,
-    envelope: { ...shape.data, ...snapshot },
+    envelope: {
+      schemaVersion: shape.data.schemaVersion,
+      publishedAt: shape.data.publishedAt,
+      sourceCommitSha: shape.data.sourceCommitSha,
+      catalogSha256: shape.data.catalogSha256,
+      ...snapshot,
+    },
   };
 }

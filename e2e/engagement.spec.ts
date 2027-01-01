@@ -184,3 +184,29 @@ test('«Volver a comprar» puts the order back in the pack at today’s price (F
     { sku: 'E2E-0001', quantity: 1 },
   ]);
 });
+
+test('a visitor who saves one variant of a family comes back with that one saved (FC 148 T1.3)', async ({
+  page,
+}) => {
+  await mockAccountApi(page);
+  await mockCatalogApi(page);
+  await page.goto('/catalogo/e2e-bota-alpina/?sku=E2E-0006');
+  const heart = page.getByRole('button', {
+    name: 'Guardar en lista de deseos',
+  });
+  await expect(heart).toBeEnabled();
+  await heart.click();
+  await expect(page).toHaveURL(/&product=e2e-bota-alpina-cafe-26$/);
+  const saved = page.waitForRequest(
+    (request) =>
+      request.method() !== 'GET' && request.url().includes('wishlist')
+  );
+  await signIn(page);
+  expect(`${(await saved).url()} ${(await saved).postData() ?? ''}`).toContain(
+    'e2e-bota-alpina-cafe-26'
+  );
+  await expect(page).toHaveURL(/\/catalogo\/e2e-bota-alpina\/\?sku=E2E-0006$/);
+  await expect(
+    page.getByRole('button', { name: 'Quitar de lista de deseos' })
+  ).toBeVisible();
+});

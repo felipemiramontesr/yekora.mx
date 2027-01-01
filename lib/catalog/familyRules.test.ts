@@ -1,13 +1,16 @@
 /**
- * FC 148 evidence, the same rows as its Lean proof: T1.1 (16), T1.2 (16) and T1.4 (16), with the key
- * and the name of a variant. T1.3 and T1.5 come with the screens that read them (F2 and F4).
+ * FC 148 evidence, the same rows as its Lean proof: T1.1 (16), T1.2 (16), T1.3 (4) and T1.4 (16), with
+ * the key and the name of a variant and the price of a family. T1.5 comes with the screen that reads
+ * it (F4).
  */
 import { describe, expect, it } from 'vitest';
 import {
   canonicalVariantKeyByIds,
   compositeVariantName,
+  familyPriceSummary,
   isFamilyMemberValid,
   isFamilySlugRedirectValid,
+  isFamilyWishlistAllowed,
   isVariantRetireAllowed,
   variantPairsOf,
 } from './familyRules';
@@ -31,6 +34,68 @@ describe('the gates of a family, row by row (FC 148)', () => {
     expect(ROWS.map((row) => (gate(...row) ? '1' : '0')).join('')).toBe(
       expected
     );
+  });
+});
+
+describe('T1.3 · FamilyWishlistAllowed(F, S)', () => {
+  it.each([
+    [false, false, true],
+    [false, true, true],
+    [true, false, false],
+    [true, true, true],
+  ])('F %s, S %s → %s', (inFamily, chosen, allowed) => {
+    expect(isFamilyWishlistAllowed(inFamily, chosen)).toBe(allowed);
+  });
+});
+
+describe('the price of a family (T0.4)', () => {
+  const variant = (
+    priceMxnCents: number,
+    regularPriceMxnCents: number | null = null,
+    inStock = true
+  ) => ({
+    priceMxnCents,
+    priceUsdCents: priceMxnCents / 20,
+    regularPriceMxnCents,
+    inStock,
+  });
+
+  it('is the one of its variants when all cost the same', () => {
+    expect(familyPriceSummary([variant(1000), variant(1000)])).toEqual({
+      priceMxnCents: 1000,
+      priceUsdCents: 50,
+      regularPriceMxnCents: null,
+      isFrom: false,
+    });
+  });
+
+  it('is «from» the lowest when they differ', () => {
+    expect(
+      familyPriceSummary([variant(1200), variant(1000), variant(1100)])
+    ).toMatchObject({ priceMxnCents: 1000, priceUsdCents: 50, isFrom: true });
+  });
+
+  it('leaves out what is sold out, unless everything is', () => {
+    const cheapButGone = variant(800, null, false);
+    expect(familyPriceSummary([cheapButGone, variant(1000)])).toMatchObject({
+      priceMxnCents: 1000,
+      isFrom: false,
+    });
+    expect(
+      familyPriceSummary([cheapButGone, variant(900, null, false)])
+    ).toMatchObject({ priceMxnCents: 800, isFrom: true });
+  });
+
+  it('states an offer only when every variant has it', () => {
+    expect(
+      familyPriceSummary([variant(900, 1000), variant(900, 1000)])
+    ).toMatchObject({ regularPriceMxnCents: 1000, isFrom: false });
+    expect(
+      familyPriceSummary([variant(900, 1000), variant(900)])
+    ).toMatchObject({ regularPriceMxnCents: null, isFrom: false });
+    expect(
+      familyPriceSummary([variant(900, 1000), variant(1000)])
+    ).toMatchObject({ regularPriceMxnCents: null, isFrom: true });
   });
 });
 

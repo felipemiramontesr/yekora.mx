@@ -127,6 +127,39 @@ export function productPath(slug: string, locale: Locale): string {
 }
 
 /**
+ * URL path of the page of a family with one of its variants chosen (FC 148 B1): the only place that
+ * builds it, for every link of the site and of the mails.
+ *
+ * @param familySlug - Family slug.
+ * @param sku - SKU of the variant.
+ * @param locale - Which language.
+ * @returns e.g. `/catalogo/bota-alpina/?sku=BOTA-N-26`.
+ */
+export function variantPath(
+  familySlug: string,
+  sku: string,
+  locale: Locale
+): string {
+  return `${productPath(familySlug, locale)}?sku=${sku}`;
+}
+
+/**
+ * Where a product is seen: its own page, or that of its family with it chosen.
+ *
+ * @param product - Its slug, its SKU and the slug of its family, if it has one.
+ * @param locale - Which language.
+ * @returns The path of {@link productPath} or of {@link variantPath}.
+ */
+export function pathOfProduct(
+  product: { slug: string; sku: string; familySlug?: string | null },
+  locale: Locale
+): string {
+  return product.familySlug
+    ? variantPath(product.familySlug, product.sku, locale)
+    : productPath(product.slug, locale);
+}
+
+/**
  * Prefix of the discipline pages (FC 091 F2), apart from the catalog's so a discipline slug and
  * a product slug can never meet on one path. It is not a page of the route map: the folder alone
  * has no page, and robots.txt must not block the pages under it.

@@ -14,8 +14,8 @@ import {
 import { z } from 'zod';
 import type { Locale, Messages } from '@/app/i18n';
 import { fill } from '@/lib/catalog/format';
-import { matchEntries, type SearchEntry } from '@/lib/catalog/search';
-import { productPath } from '@/lib/routes';
+import { type SearchEntry, suggestionsFor } from '@/lib/catalog/search';
+import { pathOfProduct } from '@/lib/routes';
 import { ProductThumb } from './catalog/ProductThumb';
 
 /** The most suggestions listed under the box. */
@@ -31,6 +31,10 @@ const indexSchema = z.array(
     brandName: z.string().nullable(),
     // FC 120 T1.2: kept so a secondary discipline finds the product; an older index has none.
     disciplineNames: z.array(z.string()).optional(),
+    // FC 148: what a variant needs to open its family with it chosen.
+    sku: z.string().optional(),
+    familySlug: z.string().optional(),
+    familyName: z.string().optional(),
   })
 );
 
@@ -73,7 +77,7 @@ export function SearchCombobox({
   const [active, setActive] = useState(-1);
 
   const matches = useMemo(
-    () => (entries ? matchEntries(entries, query, MAX_SUGGESTIONS) : []),
+    () => (entries ? suggestionsFor(entries, query, MAX_SUGGESTIONS) : []),
     [entries, query]
   );
   const typed = query.trim() !== '';
@@ -108,7 +112,7 @@ export function SearchCombobox({
 
   function go(entry: SearchEntry) {
     setOpen(false);
-    router.push(productPath(entry.slug, locale));
+    router.push(pathOfProduct({ ...entry, sku: entry.sku ?? '' }, locale));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -213,7 +217,9 @@ export function SearchCombobox({
             >
               <ProductThumb slug={entry.slug} discipline={entry.discipline} />
               <span className="flex flex-col">
-                <span className="font-semibold">{entry.name}</span>
+                <span className="font-semibold">
+                  {entry.familyName ?? entry.name}
+                </span>
                 <span className="text-xs text-petroleo/80">
                   {entry.brandName
                     ? `${entry.brandName} · ${entry.disciplineName}`

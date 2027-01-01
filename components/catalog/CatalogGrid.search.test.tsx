@@ -130,6 +130,34 @@ describe('catalog grid filters from the address (FC 047 T2.1, T1.2)', () => {
     ).toBeNull();
   });
 
+  it('finds a family by what only one of its variants is called (FC 148)', () => {
+    search = 'q=bota 26';
+    const family = item('bota', 'Bota alpina', 'montana', 'Montaña');
+    const { shown, availability } = family;
+    render(
+      <CatalogGrid
+        locale="es-MX"
+        items={[
+          ...ITEMS,
+          {
+            ...family,
+            isFrom: true,
+            variants: ['Negro, 26', 'Negro, 27'].map((name) => ({
+              slug: name,
+              name: `Bota alpina — ${name}`,
+              shown,
+              availability,
+            })),
+          },
+        ]}
+        messages={messages}
+        disciplineNames={getMessages('es-MX').disciplines}
+      />
+    );
+    expect(names()).toEqual(['Bota alpina']);
+    expect(screen.getByText(messages.price.from)).toBeTruthy();
+  });
+
   it('finds a product by the name of its brand alone (FC 047 T1.2)', () => {
     search = 'q=cumbre';
     renderGrid();

@@ -11,7 +11,7 @@ import {
   type OwnReview,
 } from '@/lib/api/reviewsClient';
 import { fill } from '@/lib/catalog/format';
-import { productPath } from '@/lib/routes';
+import { pathOfProduct } from '@/lib/routes';
 import { NoticeSlot, type NoticeState } from '../ui/ActionNotice';
 import { AdminReviewsConsole } from './AdminReviewsConsole';
 import { OrderReviewForm, type ReviewTarget } from './OrderReviewForm';
@@ -22,8 +22,8 @@ import { Button } from '../ui/Button';
 interface Loaded {
   items: OwnReview[];
   eligible: EligibleLine[];
-  /** The name of each product, by slug, as the catalog sells it today. */
-  names: Record<string, string>;
+  /** The name and the page of each product, by slug, as the catalog sells it today. */
+  products: Record<string, { name: string; path: string }>;
 }
 
 /** Where the page stands. */
@@ -41,11 +41,14 @@ interface AccountReviewsProps {
   canModerate: boolean;
 }
 
-/** The name of each slug, asking the live catalog once per product. */
-async function namesOf(
+/**
+ * The name and the page of each slug, asking the live catalog once per product: a variant opens the
+ * page of its family with it chosen (FC 148).
+ */
+async function productsOf(
   slugs: string[],
   locale: Locale
-): Promise<Record<string, string>> {
+): Promise<Loaded['products']> {
   const unique = [...new Set(slugs)];
   const found = await Promise.all(
     unique.map(
@@ -53,7 +56,16 @@ async function namesOf(
     )
   );
   return Object.fromEntries(
-    found.map(([slug, live]) => [slug, live?.name ?? slug])
+    found.map(([slug, live]) => [
+      slug,
+      {
+        name: live?.name ?? slug,
+        path: pathOfProduct(
+          { slug, sku: live?.sku ?? '', familySlug: live?.family?.slug },
+          locale
+        ),
+      },
+    ])
   );
 }
 
@@ -89,7 +101,7 @@ export function AccountReviews({
   const [loaded, setLoaded] = useState<Loaded>({
     items: [],
     eligible: [],
-    names: {},
+    products: {},
   });
   const [open, setOpen] = useState<{
     key: string;
@@ -104,11 +116,11 @@ export function AccountReviews({
       return;
     }
     const { items, eligible } = answer.data;
-    const names = await namesOf(
+    const products = await productsOf(
       [...items, ...eligible].map(({ slug }) => slug),
       locale
     );
-    setLoaded({ items, eligible, names });
+    setLoaded({ items, eligible, products });
     setPhase('ready');
   }, [locale]);
 
@@ -124,8 +136,8 @@ export function AccountReviews({
     void load();
   };
 
-  // Every slug of both lists was resolved by `namesOf`, which falls back to the slug itself.
-  const nameOf = (slug: string) => loaded.names[slug] as string;
+  // Every slug of both lists was resolved by `productsOf`, which falls back to the slug itself.
+  const nameOf = (slug: string) => loaded.products[slug].name;
   const form = (key: string, target: ReviewTarget, slug: string) => (
     <OrderReviewForm
       texts={texts}
@@ -185,7 +197,7 @@ export function AccountReviews({
                       <WithThumb slug={line.slug} size="md">
                         <span className="flex flex-col">
                           <Link
-                            href={productPath(line.slug, locale)}
+                            href={loaded.products[line.slug].path}
                             className="font-semibold underline-offset-4 hover:underline"
                           >
                             {nameOf(line.slug)}

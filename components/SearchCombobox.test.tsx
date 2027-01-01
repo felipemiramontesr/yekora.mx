@@ -190,6 +190,33 @@ describe('header search combobox (FC 047 T1.2, T2.2)', () => {
     expect(push).toHaveBeenCalledWith('/catalogo/arnes-alpino/');
   });
 
+  it('suggests a family once and opens it with the variant that answers best (FC 148)', async () => {
+    const boot = (sku: string, name: string) => ({
+      ...INDEX[0],
+      slug: sku.toLowerCase(),
+      name,
+      sku,
+      familySlug: 'bota',
+      familyName: 'Bota alpina',
+    });
+    fetchIndex.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        boot('BOTA-26', 'Bota alpina — Negro, 26'),
+        boot('BOTA-27', 'Bota alpina — Negro, 27'),
+      ],
+    });
+    const box = renderBox();
+    fireEvent.focus(box);
+    typeInto(box, 'bota 27');
+    const options = await screen.findAllByRole('option');
+    expect(options).toHaveLength(1);
+    expect(options[0].textContent).toContain('Bota alpina');
+    expect(options[0].textContent).not.toContain('Negro');
+    fireEvent.click(options[0]);
+    expect(push).toHaveBeenCalledWith('/catalogo/bota/?sku=BOTA-27');
+  });
+
   it('opens a product with Enter on its suggestion too, for any device that puts the focus there', async () => {
     const box = renderBox();
     fireEvent.focus(box);

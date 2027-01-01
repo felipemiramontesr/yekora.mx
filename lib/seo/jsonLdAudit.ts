@@ -1,6 +1,6 @@
 /**
  * T1.1 J of FC 091 on one page of `out/`: every JSON-LD node is schema.org, a product page carries
- * exactly one `Product`, and its offer states the price, stock and return policy the page shows
+ * exactly one `Product`, or one `ProductGroup` with its variants (FC 148), and its offer states the price, stock and return policy the page shows
  * the visitor. The visible facts are read from the rendered HTML: the price text of `data-price`
  * and the `data-availability` and `data-return-policy` marks of the product view.
  *
@@ -105,6 +105,79 @@ function productProblems(
   ]);
 }
 
+/** Whether one variant of a family is sound, and its offer that of the page with it chosen. */
+function isSoundVariant(
+  variant: unknown,
+  page: { path: string; url: string; origin: string },
+  shownPolicy: string | null
+): variant is JsonNode & { sku: string; offers: JsonNode } {
+  if (!isNode(variant) || variant['@type'] !== 'Product') return false;
+  const { name, sku, offers } = variant;
+  if (typeof name !== 'string' || name === '') return false;
+  if (typeof sku !== 'string' || sku === '' || !isNode(offers)) return false;
+  const url = `${page.url}?sku=${sku}`;
+  return (
+    variant.url === url &&
+    offers.url === url &&
+    /^\d+\.\d{2}$/u.test(String(offers.price)) &&
+    offers.priceCurrency === 'MXN' &&
+    returnPolicyMatches(offers.hasMerchantReturnPolicy, shownPolicy, page)
+  );
+}
+
+/**
+ * The J problems of a family: its identity, what it varies by, each variant, and that the page
+ * shows the lowest price that can be bought and whether any is left.
+ */
+function groupProblems(
+  path: string,
+  url: string,
+  group: JsonNode,
+  shown: Visible,
+  origin: string
+): string[] {
+  const listed: unknown[] = Array.isArray(group.hasVariant)
+    ? group.hasVariant
+    : [];
+  const variants = listed.filter((variant) =>
+    isSoundVariant(variant, { path, url, origin }, shown.returnPolicy)
+  );
+  if (variants.length === 0 || variants.length !== listed.length)
+    return [`${path}: ProductGroup without variants, or with an unsound one`];
+  const inStock = variants.filter(
+    ({ offers }) => offers.availability === `${SCHEMA}/InStock`
+  );
+  const counted = inStock.length > 0 ? inStock : variants;
+  const lowest = Math.min(...counted.map(({ offers }) => Number(offers.price)));
+  return failed(path, [
+    [
+      typeof group.name !== 'string' || group.name === '',
+      'ProductGroup without a name',
+    ],
+    [
+      typeof group.productGroupID !== 'string' || group.productGroupID === '',
+      'ProductGroup without an id',
+    ],
+    [
+      !Array.isArray(group.variesBy) || group.variesBy.length === 0,
+      'ProductGroup does not say what it varies by',
+    ],
+    [group.url !== url, 'ProductGroup URL is not the page'],
+    [
+      new Set(variants.map(({ sku }) => sku)).size !== variants.length,
+      'ProductGroup repeats a SKU',
+    ],
+    [
+      shown.price === null || shown.price !== lowest.toFixed(2),
+      `lowest price ${lowest.toFixed(2)} is not the visible ${String(shown.price)}`,
+    ],
+    [
+      shown.availability !== (inStock.length > 0 ? 'InStock' : 'OutOfStock'),
+      'availability is not the visible one',
+    ],
+  ]);
+}
+
 function breadcrumbProblems(
   path: string,
   trail: JsonNode,
@@ -140,7 +213,7 @@ interface AuditedPage {
 
 /**
  * The J problems of one page: nodes without schema.org context or type, a product page without
- * exactly one `Product` (or a `Product` elsewhere), an offer that differs from what the page
+ * exactly one `Product` or `ProductGroup` (or one elsewhere), an offer that differs from what the page
  * shows, and a trail that is not numbered or leaves the site.
  *
  * @param page - Path, URL and HTML of the page.
@@ -166,20 +239,19 @@ export function jsonLdProblems(
     ? [`${page.path}: JSON-LD node without schema.org context or type`]
     : [];
   const typed = nodes.filter(isNode);
-  const products = typed.filter((node) => node['@type'] === 'Product');
+  const products = typed.filter(
+    (node) => node['@type'] === 'Product' || node['@type'] === 'ProductGroup'
+  );
   if (isProductPage && products.length !== 1)
     problems.push(`${page.path}: a product page needs exactly one Product`);
   if (!isProductPage && products.length > 0)
     problems.push(`${page.path}: Product outside a product page`);
   if (isProductPage && products.length === 1) {
+    const [product] = products;
+    const check =
+      product['@type'] === 'ProductGroup' ? groupProblems : productProblems;
     problems.push(
-      ...productProblems(
-        page.path,
-        page.url,
-        products[0],
-        readVisible(page.html),
-        origin
-      )
+      ...check(page.path, page.url, product, readVisible(page.html), origin)
     );
   }
   for (const trail of typed.filter(

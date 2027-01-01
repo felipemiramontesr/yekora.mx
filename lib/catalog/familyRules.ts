@@ -1,9 +1,10 @@
 /**
  * The gates of product families (FC 148), each one a truth table of the contract and a definition of
- * its Lean proof: which SKU may belong to a family, which old address leads to the page of one and
- * when a variant may be retired. With them, the key that tells two variants apart and the name of a
- * variant. The API reads them before it writes (apps/api/src/services/catalogFamilies.ts) and when it
- * assembles the catalog of the site.
+ * its Lean proof: which SKU may belong to a family, which old address leads to the page of one, when
+ * one may be saved for later and when a variant may be retired. With them, the key that tells two
+ * variants apart, the name of a variant and the price a family shows. The API reads them before it
+ * writes (apps/api/src/services/catalogFamilies.ts) and when it assembles the catalog of the site; the
+ * store, when it draws a family.
  *
  * @module
  */
@@ -49,6 +50,71 @@ export function isFamilySlugRedirectValid(
   unchained: boolean
 ): boolean {
   return wellFormed && activeTarget && free && unchained;
+}
+
+/**
+ * T1.3 · FamilyWishlistAllowed(F, S) ⟺ ¬F ∨ S: whether the heart of the wishlist works.
+ *
+ * @param inFamily - F: the article belongs to a family.
+ * @param chosen - S: an active SKU of that family is chosen.
+ * @returns Whether it may be saved; while not, the heart waits for a choice.
+ */
+export function isFamilyWishlistAllowed(
+  inFamily: boolean,
+  chosen: boolean
+): boolean {
+  return !inFamily || chosen;
+}
+
+/** What the price of a family is worked out from: each variant as it is sold. */
+interface PricedVariant {
+  priceMxnCents: number;
+  priceUsdCents: number | null;
+  /** The regular price while an offer lowers it; null without one. */
+  regularPriceMxnCents: number | null;
+  /** Whether it can be bought now. */
+  inStock: boolean;
+}
+
+/** The price a family shows while no variant is chosen. */
+interface FamilyPrice {
+  priceMxnCents: number;
+  priceUsdCents: number | null;
+  regularPriceMxnCents: number | null;
+  /** Whether it is the lowest of several, which reads «Desde $…». */
+  isFrom: boolean;
+}
+
+/**
+ * The price of a family (T0.4): the lowest one that can be bought now, or the lowest of all when
+ * everything is sold out. An offer is stated only when every one of those variants has the same:
+ * that of a single SKU is never announced for the whole family.
+ *
+ * @param variants - Its variants, one at least.
+ * @returns The price, and whether others cost more.
+ */
+export function familyPriceSummary(
+  variants: readonly PricedVariant[]
+): FamilyPrice {
+  const buyable = variants.filter(({ inStock }) => inStock);
+  const counted = buyable.length > 0 ? buyable : variants;
+  const [lowest] = [...counted].sort(
+    (a, b) => a.priceMxnCents - b.priceMxnCents
+  );
+  const isFrom = counted.some(
+    ({ priceMxnCents }) => priceMxnCents !== lowest.priceMxnCents
+  );
+  const sameOffer = counted.every(
+    ({ priceMxnCents, regularPriceMxnCents }) =>
+      priceMxnCents === lowest.priceMxnCents &&
+      regularPriceMxnCents === lowest.regularPriceMxnCents
+  );
+  return {
+    priceMxnCents: lowest.priceMxnCents,
+    priceUsdCents: lowest.priceUsdCents,
+    regularPriceMxnCents: sameOffer ? lowest.regularPriceMxnCents : null,
+    isFrom,
+  };
 }
 
 /**

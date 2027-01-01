@@ -181,7 +181,7 @@ describe('describeRead', () => {
       github(json(appCommit), raw(JSON.stringify(envelope)))
     ).result;
     expect(describeRead(outcome)).toBe(
-      `[OK] catalog-data cccccccccccc · 3 product(s) · catalog ${envelope.catalogSha256.slice(0, 12)} · published 2026-12-17T23:28:25.813Z by API aaaaaaaaaaaa`
+      `[OK] catalog-data cccccccccccc · 6 product(s) · catalog ${envelope.catalogSha256.slice(0, 12)} · published 2026-12-17T23:28:25.813Z by API aaaaaaaaaaaa`
     );
   });
 

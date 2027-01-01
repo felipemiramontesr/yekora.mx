@@ -169,8 +169,8 @@ const HANDLERS: [string, (params: readonly unknown[]) => unknown][] = [
       ];
     },
   ],
-  ['SELECT id FROM products', () => (store.product ? [{ id: 7 }] : [])],
-  ['SELECT id, rating, title', () => [PUBLISHED]],
+  ['SELECT DISTINCT m.id', () => (store.product ? [{ id: 7 }] : [])],
+  ['SELECT r.id, r.rating, r.title', () => [PUBLISHED]],
   ['SELECT rating, COUNT', () => [{ rating: 5, n: 1 }]],
 ];
 

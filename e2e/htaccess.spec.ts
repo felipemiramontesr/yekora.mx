@@ -166,3 +166,21 @@ test('the 404 of the account area carries the same security headers as a page (T
     expect(missing[name], name).toBe(page[name]);
   }
 });
+
+// FC 148 T1.2: the address of a size or a color leads to the page of its family, in one step.
+test('the address of each variant redirects permanently to its family', async ({
+  request,
+}) => {
+  for (const [from, to] of [
+    ['/catalogo/e2e-bota-alpina-negro-26/', '/catalogo/e2e-bota-alpina/'],
+    ['/catalogo/e2e-bota-alpina-cafe-26', '/catalogo/e2e-bota-alpina/'],
+    ['/en/catalog/e2e-bota-alpina-negro-27/', '/en/catalog/e2e-bota-alpina/'],
+  ]) {
+    const moved = await request.get(from, { maxRedirects: 0 });
+    expect(moved.status()).toBe(301);
+    expect(
+      new URL(moved.headers().location, 'https://yekora.mx').pathname
+    ).toBe(to);
+    expect((await request.get(to, { maxRedirects: 0 })).status()).toBe(200);
+  }
+});

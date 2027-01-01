@@ -1,11 +1,13 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { footerLanguage } from './support/accountApi';
+import { mockLiveCatalog } from './support/liveCatalog';
 import { isolatedContext, test } from './support/test';
 
 /**
  * FC 008 F3 · Catalog. The suite builds from e2e/fixtures/catalog.json (CATALOG_FIXTURE): three
- * fictitious products, including the FC's canonical row 485000 MXN cents / FIX 18.5000 →
+ * fictitious products and a family of three variants (FC 148), including the FC's canonical row 485000 MXN cents / FIX 18.5000 →
  * 26216 USD cents. Production never receives them (deploy.yml refuses any e2e- product page).
  */
 
@@ -36,9 +38,9 @@ test('the Spanish catalog lists every product in pesos only', async ({
   await page.goto('/catalogo/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Catálogo');
   await expect(page.locator('main').getByRole('status')).toHaveText(
-    '3 productos'
+    '4 productos'
   );
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(4);
   await expect(page.locator('main')).toContainText('$4,850.00 MXN');
   await expect(page.locator('main')).toContainText(
     'Precios en pesos mexicanos (MXN).'
@@ -77,12 +79,13 @@ test('filters by discipline, sorts by price and recovers from an empty search', 
   await page.goto('/catalogo/?q=zzzz');
   await expect(page.getByText('Ningún producto coincide')).toBeVisible();
   await page.getByRole('button', { name: 'Quitar filtros' }).click();
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(4);
 
   await filter(page, 'Ordenar por').selectOption('price_desc');
   await expect(cards(page).locator('h2')).toHaveText([
     'Arnés alpino (prueba E2E)',
     'Tenis de trail (prueba E2E)',
+    'Bota alpina (prueba E2E)',
     'Mochila ligera 28 L (prueba E2E)',
   ]);
   await filter(page, 'Ordenar por').selectOption('price_asc');
@@ -118,6 +121,7 @@ test('the cards show their stars, and the catalog filters and sorts by rating (F
   await expect(cards(page).locator('h2')).toHaveText([
     'Arnés alpino (prueba E2E)',
     'Tenis de trail (prueba E2E)',
+    'Bota alpina (prueba E2E)',
     'Mochila ligera 28 L (prueba E2E)',
   ]);
 
@@ -259,7 +263,8 @@ test('the search of the header suggests products and opens the one chosen with t
   await box.focus();
   await asked;
   await box.fill('arnes');
-  await expect(page.getByRole('option')).toHaveCount(1);
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options).toHaveCount(1);
   await expect(box).toHaveAttribute('aria-expanded', 'true');
   await box.press('ArrowDown');
   await expect(page.getByRole('option').first()).toHaveAttribute(
@@ -282,7 +287,7 @@ test('the properties of the products become filters, one per filterable group (F
   await expect(cards(page)).toContainText('Arnés alpino');
   await filter(page, 'Material').selectOption({ label: 'Cualquiera' });
   await filter(page, 'Color').selectOption({ label: 'Cualquiera' });
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(4);
   // In English, with the names the store gave in that language.
   await page.goto('/en/catalog/');
   await filter(page, 'Color').selectOption({ label: 'Blue' });
@@ -335,7 +340,7 @@ test('without JavaScript the full catalog still shows', async ({
   });
   const page = await context.newPage();
   await page.goto('/en/catalog/');
-  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page)).toHaveCount(4);
   await context.close();
 });
 
@@ -354,7 +359,7 @@ test('catalog and product pages run under the CSP without a single violation', a
   }
   await page.goto('/catalogo/');
   await filter(page, 'Disciplina').selectOption({ label: 'Senderismo' });
-  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page)).toHaveCount(2);
   expect(violations).toEqual([]);
 });
 
@@ -374,4 +379,96 @@ test('product pages fit a phone and keep 44 px targets', async ({ page }) => {
       .boundingBox();
     expect(back?.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test.describe('the page of a family (FC 148 T2.3)', () => {
+  const FAMILY = '/catalogo/e2e-bota-alpina/';
+  const radio = (page: Page, name: RegExp) => page.getByRole('radio', { name });
+  const price = (page: Page) => page.locator('main [data-price]');
+
+  test.beforeEach(async ({ page }) => {
+    await mockLiveCatalog(page);
+  });
+
+  test('asks for color and size, then sells that variant and keeps it in the address', async ({
+    page,
+  }) => {
+    await page.goto(FAMILY);
+    const main = page.locator('main');
+    await expect(main.getByText('Desde', { exact: true })).toBeVisible();
+    await expect(price(page)).toContainText('$2,599.00 MXN');
+    await expect(
+      main.getByRole('button', { name: 'Elige color y talla', exact: true })
+    ).toBeDisabled();
+    await expect(radio(page, /^26/)).toBeEnabled();
+
+    await main.getByText('Café', { exact: true }).click();
+    await expect(radio(page, /^Café/)).toBeChecked();
+    await expect(
+      main.getByAltText('Bota café de frente').first()
+    ).toBeVisible();
+    // No brown 27 exists, and it says so.
+    await expect(radio(page, /^27\s*No disponible/)).toBeVisible();
+    await main.getByText('26', { exact: true }).click();
+    await expect(page).toHaveURL(/\?sku=E2E-0006$/);
+    await expect(price(page)).toContainText('$2,899.00 MXN');
+    await expect(
+      main.getByRole('button', { name: 'Agregar a la mochila' })
+    ).toBeEnabled();
+
+    await page.reload();
+    await expect(radio(page, /^Café/)).toBeChecked();
+    await expect(radio(page, /^26/)).toBeChecked();
+  });
+
+  test('opens the variant of the address, moves with the arrows and passes axe at 390 px', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${FAMILY}?sku=E2E-0005`);
+    await expect(radio(page, /^27/)).toBeChecked();
+    await expect(page.locator('main [data-availability]')).toHaveText(
+      'Agotado'
+    );
+    await radio(page, /^27/).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(radio(page, /^26/)).toBeChecked();
+    await expect(page).toHaveURL(/\?sku=E2E-0004$/);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth
+      )
+    ).toBe(true);
+    const { violations } = await new AxeBuilder({ page })
+      .include('main')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(violations.map(({ id }) => id)).toEqual([]);
+  });
+
+  test('is one card of the catalog, without a heart', async ({ page }) => {
+    await page.goto('/catalogo/?q=negro 27');
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page)).toContainText('Desde');
+    await expect(cards(page).getByRole('button')).toHaveCount(0);
+    await cards(page).getByRole('link').click();
+    await expect(page).toHaveURL(/\/catalogo\/e2e-bota-alpina\/$/);
+  });
+});
+
+test('the search suggests a family once and opens the variant that was typed (FC 148 T2.4)', async ({
+  page,
+}) => {
+  await mockLiveCatalog(page);
+  await page.goto('/catalogo/');
+  const box = page.getByRole('combobox', { name: /Buscar/ });
+  await box.focus();
+  await box.fill('bota café');
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options).toHaveCount(1);
+  await options.click();
+  await expect(page).toHaveURL(/\/catalogo\/e2e-bota-alpina\/\?sku=E2E-0006$/);
+  await expect(page.getByRole('radio', { name: /^Café/ })).toBeChecked();
 });

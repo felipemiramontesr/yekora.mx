@@ -61,7 +61,7 @@ interface Variant {
  * 144).
  */
 function presentFamilies(
-  { families, axes }: PublicFamilies,
+  { families, axes, values }: PublicFamilies,
   products: readonly Variant[],
   lang: 'es-MX' | 'en',
   today: string
@@ -83,6 +83,16 @@ function presentFamilies(
             groupCode: axis.code,
             groupName: english ? axis.name_en : axis.name_es,
             isVisual: Number(axis.is_visual_axis) === 1,
+            values: values
+              .filter(
+                (value) =>
+                  value.family_id === family.id &&
+                  value.group_code === axis.code
+              )
+              .map((value) => ({
+                valueCode: value.code,
+                valueName: english ? value.value_en : value.value_es,
+              })),
           })),
         variants: products
           .filter((product) => product.familySlug === family.slug)

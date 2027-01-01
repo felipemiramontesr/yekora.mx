@@ -235,16 +235,16 @@ interface ReviewSummary {
  * one of {@link roundReviewAverage}, shared by the page, the structured data and the catalog hash.
  *
  * @param db - Database port.
- * @param productId - `products.id`.
- * @returns The summary; all zeros when nobody has reviewed it.
+ * @param productIds - The products it covers, one at least ({@link reviewedIdsOf}).
+ * @returns The summary; all zeros when nobody has reviewed them.
  */
 async function reviewSummaryOf(
   db: Db,
-  productId: number
+  productIds: readonly number[]
 ): Promise<ReviewSummary> {
   const rows = await db.query<{ rating: number; n: number }>(
-    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' GROUP BY rating",
-    [productId]
+    "SELECT rating, COUNT(*) AS n FROM product_reviews WHERE product_id IN (?) AND status = 'PUBLISHED' GROUP BY rating",
+    [productIds]
   );
   const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   let sum = 0;
@@ -271,7 +271,29 @@ interface PublishedRow {
   created_at: Date;
 }
 
-const publicOf = (row: PublishedRow) => ({
+/** A published review with the size or color its author bought, null for a loose product (FC 148). */
+interface PublicRow extends PublishedRow {
+  variant_es: string | null;
+  variant_en: string | null;
+}
+
+/**
+ * Whose reviews a product shows (FC 148 T2.3): its own, or those of every variant of its family, the
+ * retired ones too, since what their buyers said of it is still true.
+ *
+ * @param db - Database port.
+ * @param slug - A product on sale, or an active family.
+ * @returns The ids of the products; none when nothing on sale has that address.
+ */
+async function reviewedIdsOf(db: Db, slug: string): Promise<number[]> {
+  const rows = await db.query<{ id: number }>(
+    'SELECT DISTINCT m.id FROM products m JOIN (SELECT p.id, f.id AS family_id FROM products p LEFT JOIN product_families f ON f.id = p.family_id AND f.is_active = 1 WHERE p.slug = ? AND p.is_active = 1 UNION ALL SELECT NULL, f.id FROM product_families f WHERE f.slug = ? AND f.is_active = 1) s ON m.id = s.id OR m.family_id = s.family_id',
+    [slug, slug]
+  );
+  return rows.map(({ id }) => Number(id));
+}
+
+const publicOf = (row: PublicRow) => ({
   id: Number(row.id),
   rating: Number(row.rating),
   title: row.title,
@@ -279,16 +301,20 @@ const publicOf = (row: PublishedRow) => ({
   displayName: row.display_name,
   verified: true as const,
   createdAt: iso(row.created_at),
+  // Both languages: what was bought reads in the one of the page, the text in the author's.
+  ...(row.variant_es && row.variant_en
+    ? { variant: { 'es-MX': row.variant_es, en: row.variant_en } }
+    : {}),
 });
 
 /**
  * One page of the published reviews of a product, newest first, by cursor (T1.3, Q02), with an
- * optional filter by stars and the summary of the whole product.
+ * optional filter by stars and the summary of the whole product, or of its whole family (FC 148).
  *
  * @param db - Database port.
- * @param slug - The product.
+ * @param slug - The product or the family.
  * @param query - The page size, where the previous page ended and the stars to show.
- * @returns The page, or null when the product is not in the store.
+ * @returns The page, or null when neither is in the store.
  */
 export async function publishedReviews(
   db: Db,
@@ -299,19 +325,16 @@ export async function publishedReviews(
     rating: number | null;
   }
 ) {
-  const [product] = await db.query<{ id: number }>(
-    'SELECT id FROM products WHERE slug = ? AND is_active = 1',
-    [slug]
-  );
-  if (product === undefined) return null;
+  const ids = await reviewedIdsOf(db, slug);
+  if (ids.length === 0) return null;
   const at = query.cursor === null ? null : new Date(query.cursor.t);
   const id = query.cursor?.i ?? null;
   const [rows, summary] = await Promise.all([
-    db.query<PublishedRow>(
-      "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' AND (? IS NULL OR rating = ?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?",
-      [product.id, query.rating, query.rating, at, at, at, id, query.limit + 1]
+    db.query<PublicRow>(
+      "SELECT r.id, r.rating, r.title, r.body, r.display_name, r.created_at, (SELECT GROUP_CONCAT(v.value_es ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_es, (SELECT GROUP_CONCAT(v.value_en ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_en FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.product_id IN (?) AND r.status = 'PUBLISHED' AND (? IS NULL OR r.rating = ?) AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id < ?)) ORDER BY r.created_at DESC, r.id DESC LIMIT ?",
+      [ids, query.rating, query.rating, at, at, at, id, query.limit + 1]
     ),
-    reviewSummaryOf(db, product.id),
+    reviewSummaryOf(db, ids),
   ]);
   const { rows: page, ...rest } = pageOf(rows, query.limit, (row) => ({
     t: iso(row.created_at),
@@ -325,20 +348,21 @@ export async function publishedReviews(
  * data (T1.3): exactly what the visitor sees is what the search engine is told.
  *
  * @param db - Database port.
- * @param productId - `products.id`.
+ * @param productIds - The products they are of, one at least.
  * @returns Up to three, newest first.
  */
-export async function recentReviews(db: Db, productId: number) {
-  const rows = await db.query<PublishedRow>(
-    "SELECT id, rating, title, body, display_name, created_at FROM product_reviews WHERE product_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC, id DESC LIMIT 3",
-    [productId]
+export async function recentReviews(db: Db, productIds: readonly number[]) {
+  const rows = await db.query<PublicRow>(
+    "SELECT r.id, r.rating, r.title, r.body, r.display_name, r.created_at, (SELECT GROUP_CONCAT(v.value_es ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_es, (SELECT GROUP_CONCAT(v.value_en ORDER BY a.sort_order SEPARATOR ', ') FROM product_family_axes a JOIN product_facet_values v ON v.group_id = a.group_id JOIN product_facet_links k ON k.value_id = v.id WHERE a.family_id = p.family_id AND k.product_id = p.id) AS variant_en FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.product_id IN (?) AND r.status = 'PUBLISHED' ORDER BY r.created_at DESC, r.id DESC LIMIT 3",
+    [productIds]
   );
   return rows.map(publicOf);
 }
 
 /**
  * What the static page of a product shows of its reviews, and what its structured data states
- * (T1.3): the average, the count and the three most recent published reviews.
+ * (T1.3): the average, the count and the three most recent published reviews; those of the whole
+ * family in every variant of one (FC 148).
  *
  * @param db - Database port.
  * @param slug - The product.
@@ -346,14 +370,11 @@ export async function recentReviews(db: Db, productId: number) {
  *   structured data say nothing of ratings.
  */
 export async function productReviewBlock(db: Db, slug: string) {
-  const [product] = await db.query<{ id: number }>(
-    'SELECT id FROM products WHERE slug = ? AND is_active = 1',
-    [slug]
-  );
-  if (product === undefined) return undefined;
+  const ids = await reviewedIdsOf(db, slug);
+  if (ids.length === 0) return undefined;
   const [summary, recent] = await Promise.all([
-    reviewSummaryOf(db, product.id),
-    recentReviews(db, product.id),
+    reviewSummaryOf(db, ids),
+    recentReviews(db, ids),
   ]);
   return summary.reviewCount === 0
     ? undefined

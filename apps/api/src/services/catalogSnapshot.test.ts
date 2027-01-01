@@ -238,6 +238,20 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
         ],
       ],
       [
+        'SELECT a.family_id, g.code AS group_code',
+        [
+          [1, 'color', 'negro', 'Negro', 'Black'],
+          [1, 'color', 'azul', 'Azul', 'Blue'],
+          [2, 'talla', 'm', 'M', 'M'],
+        ].map(([family_id, group_code, code, value_es, value_en]) => ({
+          family_id,
+          group_code,
+          code,
+          value_es,
+          value_en,
+        })),
+      ],
+      [
         'SELECT a.family_id',
         [
           {
@@ -294,7 +308,18 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
         description: 'Descripción',
         featuredDiscipline: 'equitation',
         featuredUntil: null,
-        axes: [{ groupCode: 'color', groupName: 'Color', isVisual: true }],
+        axes: [
+          {
+            groupCode: 'color',
+            groupName: 'Color',
+            isVisual: true,
+            // In the order the store set, which is not the one of the letters.
+            values: [
+              { valueCode: 'negro', valueName: 'Negro' },
+              { valueCode: 'azul', valueName: 'Azul' },
+            ],
+          },
+        ],
         variants: ['product-1', 'product-2'],
       },
       expect.objectContaining({
@@ -307,7 +332,12 @@ describe('assembleCatalogSnapshot (FC 107 C1)', () => {
     ]);
     expect(families?.en[0]).toMatchObject({
       name: 'Family 1',
-      axes: [{ groupName: 'Colour' }],
+      axes: [
+        {
+          groupName: 'Colour',
+          values: [{ valueName: 'Black' }, { valueName: 'Blue' }],
+        },
+      ],
     });
     expect(redirects).toEqual([{ from: 'product-1', to: 'family-1' }]);
   });

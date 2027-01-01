@@ -154,6 +154,11 @@ test('the featured products go four to a row on a wide screen, none twice, each 
         ),
         `${width} px`
       ).toBe(true);
+      // A family has no heart: what is saved is one of its variants (FC 148 T1.3).
+      if ((await card.locator('a[href*="bota"]').count()) > 0) {
+        await expect(card.getByRole('button')).toHaveCount(0);
+        continue;
+      }
       const heart = await card.getByRole('button').boundingBox();
       expect(heart?.width).toBeGreaterThanOrEqual(44);
       expect(heart?.height).toBeGreaterThanOrEqual(44);

@@ -51,6 +51,23 @@ const shared = (
   ]);
 
 describe('allocateFeaturedProducts (FC 144)', () => {
+  it('gives a family one place, as its card, where the store featured it (FC 148)', () => {
+    const { products, families } = parseSnapshot(fixture);
+    const [boot] = families!['es-MX'];
+    const answer = allocateFeaturedProducts(
+      disciplines.map((slug) => ({ slug })),
+      products['es-MX'],
+      TODAY,
+      [{ ...boot, featuredDiscipline: 'senderismo' }]
+    );
+    const hiking = answer.find(({ page }) => page.slug === 'senderismo');
+    expect(hiking?.products.map(({ slug }) => slug)).toEqual([
+      'e2e-bota-alpina',
+      'e2e-mochila-ligera-28l',
+    ]);
+    expect(hiking?.products[0].variants).toHaveLength(3);
+  });
+
   it('shows nothing without products', () => {
     expect(shared([])).toEqual([]);
   });

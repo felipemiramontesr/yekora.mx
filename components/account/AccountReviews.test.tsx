@@ -81,6 +81,23 @@ const show = (canModerate = false) =>
   );
 
 describe('the lists', () => {
+  it('opens the family of a variant with it chosen (FC 148)', async () => {
+    catalog.fetchLiveProduct.mockResolvedValue({
+      sku: 'BOTA-26',
+      name: 'Bota — Negro, 26',
+      family: { slug: 'bota', name: 'Bota', variant: 'Negro, 26' },
+    } as never);
+    api.listOwnReviews.mockResolvedValue(
+      lists(
+        [],
+        [{ orderItemId: 5, orderNumber: 'YEK-2026-AB12CD34', slug: 'bota-26' }]
+      )
+    );
+    show();
+    const link = await screen.findByRole('link', { name: 'Bota — Negro, 26' });
+    expect(link.getAttribute('href')).toBe('/catalogo/bota/?sku=BOTA-26');
+  });
+
   it('shows what may be reviewed and what was written, each with the name of its product', async () => {
     api.listOwnReviews.mockResolvedValue(
       lists(

@@ -68,6 +68,8 @@ export const publicReviewSchema = z.object({
   displayName: z.string(),
   verified: z.literal(true),
   createdAt: z.string(),
+  /** The size or color its author bought, in both languages (FC 148); none for a loose product. */
+  variant: z.object({ 'es-MX': z.string(), en: z.string() }).optional(),
 });
 
 /** The average, the count and how many reviews each star has. */

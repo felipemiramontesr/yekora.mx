@@ -120,6 +120,15 @@ function byRating(compare: (a: string, b: string) => number) {
 const belongsTo = (item: GridItem, slug: string) =>
   disciplinesOf(item).some((discipline) => discipline.slug === slug);
 
+/**
+ * What the search reads of a card: its name or, of a family, also that of each variant, so «bota
+ * negra 26» finds it (FC 148).
+ */
+const searchable = (item: GridItem): GridItem[] => [
+  item,
+  ...(item.variants ?? []).map(({ name }) => ({ ...item, name })),
+];
+
 /** Every discipline some product belongs to, once, sorted by its localized name. */
 function disciplinesIn(
   items: readonly GridItem[],
@@ -264,7 +273,11 @@ export function CatalogGrid({
     () =>
       query.trim() === ''
         ? null
-        : new Set(matchEntries(items, query).map((entry) => entry.slug)),
+        : new Set(
+            matchEntries(items.flatMap(searchable), query).map(
+              (entry) => entry.slug
+            )
+          ),
     [items, query]
   );
   const visible = useMemo(

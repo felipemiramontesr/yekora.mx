@@ -6,7 +6,7 @@ import {
   type DisciplinePage,
 } from '@/lib/catalog/disciplinePages';
 import { fill, priceNote } from '@/lib/catalog/format';
-import { gridItem } from '@/lib/catalog/gridItem';
+import { gridItem, listedProducts } from '@/lib/catalog/gridItem';
 import { disciplinePath, routeFor } from '@/lib/routes';
 import { breadcrumbLd, collectionLd } from '@/lib/seo/jsonLd';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
@@ -37,6 +37,8 @@ export function DisciplineView({
 }: Readonly<DisciplineViewProps>) {
   const { catalog, breadcrumbs, disciplinePage } = getMessages(locale);
   const { intro } = disciplineCopy(page, locale);
+  // One card per family (FC 148).
+  const products = listedProducts(page.products);
   const steps: Crumb[] = [
     { label: breadcrumbs.catalog, href: routeFor('catalog', locale) },
     { label: page.name },
@@ -48,7 +50,7 @@ export function DisciplineView({
         data={[
           collectionLd(
             { name: page.name, path: disciplinePath(page.slug, locale) },
-            page.products,
+            products,
             locale
           ),
           breadcrumbLd(locale, steps),
@@ -57,7 +59,7 @@ export function DisciplineView({
       <PageTrail locale={locale} steps={steps} />
       <h1 className="mt-4 text-4xl font-semibold">{page.name}</h1>
       <p className="mt-4 max-w-3xl text-lg text-petroleo/80">{intro}</p>
-      {page.products.length === 0 ? (
+      {products.length === 0 ? (
         <div
           data-discipline-empty
           className="mt-10 flex flex-col items-start gap-4"
@@ -77,7 +79,7 @@ export function DisciplineView({
           </p>
           <ProductCards
             locale={locale}
-            items={page.products.map((product) => gridItem(product, locale))}
+            items={products.map((product) => gridItem(product, locale))}
             messages={catalog}
             leadPhoto
           />

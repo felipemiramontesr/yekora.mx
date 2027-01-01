@@ -110,6 +110,36 @@ describe('the wishlist tab', () => {
     ).toBeNull();
   });
 
+  it('puts the variants of a family together, each opening it with that one chosen (FC 148)', async () => {
+    const boot = (slug: string, variant: string) => ({
+      ...product(slug, true),
+      family: { slug: 'bota', name: 'Bota alpina', variant },
+    });
+    catalog.fetchLiveProduct.mockImplementation(async (slug) => {
+      if (slug === 'bota-26') return boot(slug, 'Negro, 26');
+      if (slug === 'bota-27') return boot(slug, 'Negro, 27');
+      return product(slug, true);
+    });
+    api.listEngagement.mockImplementation(async (list) =>
+      list === 'wishlist' ? page('bota-26', 'tienda', 'bota-27') : page()
+    );
+    show();
+    const family = (
+      await screen.findByRole('heading', { name: 'Bota alpina' })
+    ).closest('li') as HTMLElement;
+    expect(
+      within(family)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')])
+    ).toEqual([
+      ['Negro, 26', '/catalogo/bota/?sku=BOTA-26'],
+      ['Negro, 27', '/catalogo/bota/?sku=BOTA-27'],
+    ]);
+    expect(
+      screen.getByRole('link', { name: 'Producto tienda' }).getAttribute('href')
+    ).toBe('/catalogo/tienda/');
+  });
+
   it('says so when both lists are empty', async () => {
     api.listEngagement.mockResolvedValue(page());
     show();
@@ -205,6 +235,54 @@ describe('the area after signing in with a product in the address (T2.4)', () =>
       globalThis.sessionStorage.clear();
     }
   );
+
+  describe('with the variant chosen in a family (FC 148)', () => {
+    const PAGE = '/catalogo/bota/?sku=BOTA-26';
+    const back = (named: string) =>
+      `?next=${encodeURIComponent(PAGE)}&action=stock-alert&product=${named}`;
+    const sold = (sku: string, family?: string) => ({
+      ...product('bota-26', false),
+      sku,
+      ...(family === undefined
+        ? {}
+        : { family: { slug: family, name: 'Bota', variant: '26' } }),
+    });
+
+    beforeEach(() => {
+      vi.mocked(me).mockResolvedValue({ ok: true, data: BUYER } as never);
+      api.addEngagement.mockResolvedValue({ ok: true, data: { saved: true } });
+    });
+
+    it('saves it once the catalog says it is that SKU of that family', async () => {
+      catalog.fetchLiveProduct.mockResolvedValue(sold('BOTA-26', 'bota'));
+      open(back('bota-26'));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(PAGE));
+      expect(catalog.fetchLiveProduct).toHaveBeenCalledWith('bota-26', 'es-MX');
+      expect(api.addEngagement).toHaveBeenCalledExactlyOnceWith(
+        'stock-alerts',
+        'bota-26'
+      );
+    });
+
+    it.each([
+      ['another variant of the family', sold('BOTA-27', 'bota')],
+      ['a variant of another family', sold('BOTA-26', 'otra')],
+      ['a loose product', sold('BOTA-26')],
+      ['what the catalog cannot answer for', null],
+    ])('saves nothing with %s, and goes back', async (_case, answer) => {
+      catalog.fetchLiveProduct.mockResolvedValue(answer);
+      open(back('bota-26'));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(PAGE));
+      expect(api.addEngagement).not.toHaveBeenCalled();
+    });
+
+    it('saves nothing with the family itself, without asking for it', async () => {
+      open(back('bota'));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(PAGE));
+      expect(catalog.fetchLiveProduct).not.toHaveBeenCalled();
+      expect(api.addEngagement).not.toHaveBeenCalled();
+    });
+  });
 
   it('returns even when the save was refused (the product came back in stock)', async () => {
     vi.mocked(me).mockResolvedValue({ ok: true, data: BUYER } as never);

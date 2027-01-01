@@ -46,4 +46,16 @@ describe('CatalogView', () => {
     expect(html).toContain('Precios en pesos mexicanos (MXN).');
     expect(html).not.toContain('≈');
   });
+
+  it('shows a family once, with «desde» and no heart (FC 148)', () => {
+    const html = renderToStaticMarkup(
+      <CatalogView locale="es-MX" snapshot={snapshot} />
+    );
+    expect(html.match(/href="\/catalogo\/e2e-bota-alpina[^"]*"/gu)).toEqual([
+      'href="/catalogo/e2e-bota-alpina/"',
+    ]);
+    expect(html).toContain('Desde</p>');
+    // Three hearts for four cards: what is saved of a family is one of its variants.
+    expect(html.match(/aria-label="Guardar/gu)).toHaveLength(3);
+  });
 });

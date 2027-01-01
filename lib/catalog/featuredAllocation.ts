@@ -12,15 +12,18 @@
  * 3. The remaining places are filled one at a time, always for the discipline with fewest
  *    products (T1.2), so that none reaches four while another waits for its second.
  *
+ * A family of products takes one place, whatever its variants, and is featured by hand as a whole (FC
+ * 148).
+ *
  * A discipline with nothing left to show is not in the answer: its page, its entry of the menu and
  * its card stay where they are.
  *
  * @module
  */
-import type { Product } from '@/lib/api/catalogClient';
+import type { Family, Product } from '@/lib/api/catalogClient';
 import { disciplines } from '@/lib/i18n/localeSet';
 import { judgeAutoCandidate, judgeManualPin } from './featuredGates';
-import { disciplinesOf } from './gridItem';
+import { disciplinesOf, listedProducts, type ListedProduct } from './gridItem';
 
 /** Most products a discipline shows (GrayMan, 2026-12-30). */
 const FEATURED_PER_DISCIPLINE = 4;
@@ -30,7 +33,7 @@ interface Place<Page> {
   /** The page the caller gave. */
   page: Page;
   /** What it shows so far, in the order it will show it. */
-  chosen: Product[];
+  chosen: ListedProduct[];
 }
 
 /** A discipline and the products the home page features in it, one at least. */
@@ -38,7 +41,7 @@ interface FeaturedDiscipline<Page> {
   /** The page the caller gave. */
   page: Page;
   /** Its products: first the ones featured by hand, then the rest. */
-  products: Product[];
+  products: ListedProduct[];
 }
 
 /** Text by code unit, which no language of the machine that builds can change. */
@@ -87,11 +90,11 @@ const hasRoom = (place: { chosen: readonly Product[] }): boolean =>
  */
 function matchEmpty<P extends Place<unknown>>(
   empty: readonly P[],
-  candidates: (place: P) => readonly Product[]
-): Map<Product, P> {
-  const owners = new Map<Product, P>();
+  candidates: (place: P) => readonly ListedProduct[]
+): Map<ListedProduct, P> {
+  const owners = new Map<ListedProduct, P>();
   /** Gives `place` a product, moving another discipline to its next one when it has to. */
-  function reach(place: P, seen: Set<Product>): boolean {
+  function reach(place: P, seen: Set<ListedProduct>): boolean {
     for (const product of candidates(place)) {
       if (seen.has(product)) continue;
       seen.add(product);
@@ -113,23 +116,27 @@ function matchEmpty<P extends Place<unknown>>(
  * @param pages - The disciplines, in any order; the answer goes in the order of the menu.
  * @param products - The catalog, in one language.
  * @param today - The day it is in Mexico City (`YYYY-MM-DD`), for the end dates.
+ * @param families - The families of that catalog, in the same language.
  * @returns The disciplines with something to show, each with one to four products.
  */
 export function allocateFeaturedProducts<Page extends { slug: string }>(
   pages: readonly Page[],
   products: readonly Product[],
-  today: string
+  today: string,
+  families: readonly Family[] = []
 ): FeaturedDiscipline<Page>[] {
-  const ranked = products.toSorted(compareFeaturedRank).map((product) => ({
-    product,
-    slugs: new Set(disciplinesOf(product).map(({ slug }) => slug)),
-  }));
+  const ranked = listedProducts(products, families)
+    .toSorted(compareFeaturedRank)
+    .map((product) => ({
+      product,
+      slugs: new Set(disciplinesOf(product).map(({ slug }) => slug)),
+    }));
   const places = pages
     .toSorted(compareMenu)
     .map((page): Place<Page> => ({ page, chosen: [] }));
-  const used = new Set<Product>();
+  const used = new Set<ListedProduct>();
 
-  const put = (place: Place<Page>, product: Product) => {
+  const put = (place: Place<Page>, product: ListedProduct) => {
     place.chosen.push(product);
     used.add(product);
   };
@@ -174,7 +181,7 @@ export function allocateFeaturedProducts<Page extends { slug: string }>(
   );
   const owners = matchEmpty(
     [...lists.keys()],
-    (place) => lists.get(place) as Product[]
+    (place) => lists.get(place) as ListedProduct[]
   );
   for (const [product, place] of owners) put(place, product);
 

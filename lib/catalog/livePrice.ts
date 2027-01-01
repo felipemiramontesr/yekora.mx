@@ -173,6 +173,13 @@ export interface LiveProduct {
   name: string;
   shown: ShownPrice;
   inStock: boolean;
+  /** Its family and what tells it apart there (FC 148); absent for a loose product. */
+  family?: {
+    slug: string;
+    name: string;
+    /** «Negro, 26». */
+    variant: string;
+  };
 }
 
 const liveProductSchema = z.object({
@@ -181,7 +188,27 @@ const liveProductSchema = z.object({
   name: z.string().min(1),
   inStock: z.boolean(),
   ...priceFields,
+  familySlug: z.string().optional(),
+  familyName: z.string().optional(),
+  variantValues: z.array(z.object({ valueName: z.string() })).optional(),
 });
+
+/** The family of a product of the API, if it has one. */
+function familyOf(
+  answer: z.infer<typeof liveProductSchema>
+): Pick<LiveProduct, 'family'> {
+  const { familySlug: slug, familyName, variantValues } = answer;
+  if (slug === undefined) return {};
+  return {
+    family: {
+      slug,
+      name: familyName ?? answer.name,
+      variant: (variantValues ?? [])
+        .map(({ valueName }) => valueName)
+        .join(', '),
+    },
+  };
+}
 
 /**
  * A product as the public catalog has it now (the wishlist, FC 093 F2): never as it was when it was
@@ -210,5 +237,6 @@ export async function fetchLiveProduct(
         name: answer.name,
         shown: shownPriceOf(answer),
         inStock: answer.inStock,
+        ...familyOf(answer),
       };
 }

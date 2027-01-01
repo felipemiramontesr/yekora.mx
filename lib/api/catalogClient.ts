@@ -248,6 +248,10 @@ export const familySchema = z.object({
         groupCode: slug,
         groupName: z.string().min(1),
         isVisual: z.boolean(),
+        /** The values its variants have of it, in the order the store set: S before M before L. */
+        values: z
+          .array(z.object({ valueCode: slug, valueName: z.string().min(1) }))
+          .min(1),
       })
     )
     .min(1),
@@ -297,6 +301,9 @@ const pageSchema = z.object({
 export type ExchangeRate = z.infer<typeof exchangeRateSchema>;
 /** A product with its gallery, in one language. */
 export type Product = z.infer<typeof productSchema>;
+
+/** A family of products, in one language. */
+export type Family = z.infer<typeof familySchema>;
 
 /** The whole active catalog in one language. */
 export interface LocaleCatalog {

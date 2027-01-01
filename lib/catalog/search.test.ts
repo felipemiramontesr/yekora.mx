@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '@/lib/api/catalogClient';
-import { matchEntries, searchIndexOf } from './search';
+import { matchEntries, searchIndexOf, suggestionsFor } from './search';
 
 const ENTRIES = [
   {
@@ -187,5 +187,46 @@ describe('product search (FC 047 T0.2, T1.2)', () => {
   it('gives nothing for an empty query and respects the limit', () => {
     expect(matchEntries(ENTRIES, '   ')).toEqual([]);
     expect(matchEntries(ENTRIES, 'a', 2)).toHaveLength(2);
+  });
+});
+
+describe('the variants of a family (FC 148 T2.4)', () => {
+  const variant = (sku: string, name: string) =>
+    ({
+      sku,
+      slug: sku.toLowerCase(),
+      name,
+      discipline: 'montana',
+      disciplineName: 'Montaña',
+      brandName: null,
+      familySlug: 'bota',
+      familyName: 'Bota alpina',
+    }) as unknown as Product;
+  const index = searchIndexOf([
+    variant('BOTA-N-26', 'Bota alpina — Negro, 26'),
+    variant('BOTA-C-27', 'Bota alpina — Café, 27'),
+    {
+      ...variant('X', 'Bota de agua'),
+      slug: 'x',
+      familySlug: undefined,
+    } as Product,
+  ]);
+
+  it('carry their SKU and their family, and a loose product neither', () => {
+    expect(index[0]).toMatchObject({
+      sku: 'BOTA-N-26',
+      familySlug: 'bota',
+      familyName: 'Bota alpina',
+    });
+    expect(Object.keys(index[2])).not.toContain('sku');
+  });
+
+  it('are one suggestion, by the variant that answers best', () => {
+    const suggested = (query: string, limit = 8) =>
+      suggestionsFor(index, query, limit).map(({ slug }) => slug);
+    expect(suggested('bota')).toEqual(['bota-c-27', 'x']);
+    expect(suggested('bota negro')).toEqual(['bota-n-26']);
+    expect(suggested('bota', 1)).toEqual(['bota-c-27']);
+    expect(suggested('')).toEqual([]);
   });
 });

@@ -25,6 +25,12 @@ export interface SearchEntry {
    * search that names a secondary discipline finds it. An index built before FC 120 has none.
    */
   disciplineNames?: readonly string[];
+  /** Of a variant (FC 148): its SKU, which the page of its family opens with. */
+  sku?: string;
+  /** Of a variant: the slug of its family, where its page is. */
+  familySlug?: string;
+  /** Of a variant: the name of its family, in the language of the index. */
+  familyName?: string;
 }
 
 /**
@@ -42,6 +48,9 @@ export function searchIndexOf(products: readonly Product[]): SearchEntry[] {
       disciplineName,
       disciplineNames,
       brandName,
+      sku,
+      familySlug,
+      familyName,
     }) => ({
       slug,
       name,
@@ -52,6 +61,7 @@ export function searchIndexOf(products: readonly Product[]): SearchEntry[] {
       disciplineNames: [
         ...new Set([disciplineName, ...(disciplineNames ?? [])]),
       ],
+      ...(familySlug === undefined ? {} : { sku, familySlug, familyName }),
     })
   );
 }
@@ -108,4 +118,25 @@ export function matchEntries(
     )
     .slice(0, limit)
     .map(({ entry }) => entry);
+}
+
+/**
+ * The suggestions of a query: the same entries, but each family once, by the variant that answers
+ * best (FC 148 T2.4).
+ *
+ * @param entries - The index.
+ * @param query - What the person typed.
+ * @param limit - The most suggestions to give back.
+ */
+export function suggestionsFor(
+  entries: readonly SearchEntry[],
+  query: string,
+  limit: number
+): SearchEntry[] {
+  const pages = new Map<string, SearchEntry>();
+  for (const entry of matchEntries(entries, query)) {
+    const page = entry.familySlug ?? entry.slug;
+    if (!pages.has(page)) pages.set(page, entry);
+  }
+  return [...pages.values()].slice(0, limit);
 }

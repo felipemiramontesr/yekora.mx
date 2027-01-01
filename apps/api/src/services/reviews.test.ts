@@ -239,7 +239,7 @@ describe('what everyone reads', () => {
   it('sums the stars of the published reviews with one rounding, and is all zeros without any', async () => {
     const query = { limit: 10, cursor: null, rating: null };
     const withProduct = (answers: Record<string, unknown>) =>
-      fake({ 'SELECT id FROM products': [{ id: 7 }], ...answers }).db;
+      fake({ 'SELECT DISTINCT m.id': [{ id: 7 }], ...answers }).db;
     const summaryOf = async (db: Db) =>
       (await publishedReviews(db, 'arnes', query))?.summary;
     expect(
@@ -275,8 +275,12 @@ describe('what everyone reads', () => {
 
   it('pages by cursor, one star at a time, with the summary of the whole product', async () => {
     const { db, ran } = fake({
-      'SELECT id FROM products': [{ id: 7 }],
-      'SELECT id, rating, title': [published(30), published(29), published(28)],
+      'SELECT DISTINCT m.id': [{ id: 7 }],
+      'SELECT r.id, r.rating, r.title': [
+        published(30),
+        published(29),
+        published(28),
+      ],
       'SELECT rating, COUNT': [{ rating: 5, n: 3 }],
     });
     const page = await publishedReviews(db, 'tent', {
@@ -292,8 +296,8 @@ describe('what everyone reads', () => {
       displayName: 'Ana F.',
     });
     expect(page?.summary.reviewCount).toBe(3);
-    expect(ran('SELECT id, rating, title')[0].params).toEqual([
-      7,
+    expect(ran('SELECT r.id, r.rating, r.title')[0].params).toEqual([
+      [7],
       5,
       5,
       WHEN,
@@ -308,25 +312,45 @@ describe('what everyone reads', () => {
       rating: null,
     });
     expect(first?.hasMore).toBe(false);
-    expect(ran('SELECT id, rating, title')[1].params.slice(1, 8)).toEqual([
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      6,
-    ]);
+    expect(ran('SELECT r.id, r.rating, r.title')[1].params.slice(1, 8)).toEqual(
+      [null, null, null, null, null, null, 6]
+    );
+  });
+
+  it('gathers those of a whole family, each with what its author bought in both languages (FC 148)', async () => {
+    const { db, ran } = fake({
+      'SELECT DISTINCT m.id': [{ id: 7 }, { id: 8 }],
+      'SELECT r.id, r.rating, r.title': [
+        { ...published(30), variant_es: 'Negro, 26', variant_en: 'Black, 26' },
+        { ...published(29), variant_es: null, variant_en: null },
+      ],
+      'SELECT rating, COUNT': [{ rating: 5, n: 2 }],
+    });
+    const page = await publishedReviews(db, 'bota', {
+      limit: 5,
+      cursor: null,
+      rating: null,
+    });
+    expect(page?.items[0].variant).toEqual({
+      'es-MX': 'Negro, 26',
+      en: 'Black, 26',
+    });
+    // A loose product says nothing of variants: its answer stays as it was.
+    expect(page?.items[1]).not.toHaveProperty('variant');
+    // The address may be that of the family or of any of its variants.
+    expect(ran('SELECT DISTINCT m.id')[0].params).toEqual(['bota', 'bota']);
+    expect(ran('SELECT r.id, r.rating, r.title')[0].params[0]).toEqual([7, 8]);
+    expect(ran('SELECT rating, COUNT')[0].params).toEqual([[7, 8]]);
   });
 
   it('gives the three most recent for the static page', async () => {
     const { db, ran } = fake({
-      'SELECT id, rating, title': [published(3), published(2)],
+      'SELECT r.id, r.rating, r.title': [published(3), published(2)],
     });
-    expect((await recentReviews(db, 7)).map((review) => review.id)).toEqual([
+    expect((await recentReviews(db, [7])).map((review) => review.id)).toEqual([
       3, 2,
     ]);
-    expect(ran('SELECT id, rating, title')[0].text).toContain('LIMIT 3');
+    expect(ran('SELECT r.id, r.rating, r.title')[0].text).toContain('LIMIT 3');
   });
 });
 
@@ -342,23 +366,23 @@ describe('the block of the static page (T1.3)', () => {
 
   it('joins the average, the count and the latest, and is absent without published reviews', async () => {
     const rated = fake({
-      'SELECT id FROM products': [{ id: 7 }],
+      'SELECT DISTINCT m.id': [{ id: 7 }],
       'SELECT rating, COUNT': [{ rating: 5, n: 2 }],
-      'SELECT id, rating, title': [recent],
+      'SELECT r.id, r.rating, r.title': [recent],
     });
     expect(await productReviewBlock(rated.db, 'arnes')).toMatchObject({
       averageRating: 5,
       reviewCount: 2,
       recentReviews: [{ id: 3, displayName: 'Ana F.' }],
     });
-    const none = fake({ 'SELECT id FROM products': [{ id: 7 }] });
+    const none = fake({ 'SELECT DISTINCT m.id': [{ id: 7 }] });
     expect(await productReviewBlock(none.db, 'arnes')).toBeUndefined();
   });
 
   it('is absent for a product that does not exist or is not active', async () => {
     const { db, ran } = fake();
     expect(await productReviewBlock(db, 'no-existe')).toBeUndefined();
-    expect(ran('SELECT id FROM products')[0].text).toContain('is_active = 1');
+    expect(ran('SELECT DISTINCT m.id')[0].text).toContain('is_active = 1');
   });
 });
 

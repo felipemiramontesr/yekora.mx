@@ -9575,6 +9575,70 @@ describe('product families on real SQL (FC 148 F1, T1.1, T1.2, T1.4, T2.2)', () 
     });
   });
 
+  it('gives every variant the reviews of its family, each with what was bought, and the values in use (F2, T2.3)', async () => {
+    const family = await standard();
+    const review = (suffix: string, rating: number, status = 'PUBLISHED') =>
+      db.query(
+        "INSERT INTO product_reviews (product_id, rating, title, body, display_name, locale, status) VALUES (?, ?, 'Buena', 'Cumple', 'Ana P.', 'es-MX', ?)",
+        [idOf(family, suffix), rating, status]
+      );
+    await review('N26', 5);
+    await review('R26', 2);
+    await review('R26', 1, 'PENDING');
+    const query = { limit: 10, cursor: null, rating: null };
+    const ofFamily = await publishedReviews(db, 'itest-148-bota', query);
+    expect(ofFamily?.summary).toMatchObject({
+      averageRating: 3.5,
+      reviewCount: 2,
+    });
+    expect(ofFamily?.items.map(({ variant: bought }) => bought)).toEqual([
+      { 'es-MX': 'rojo, t26', en: 'rojo (en), t26 (en)' },
+      { 'es-MX': 'negro, t26', en: 'negro (en), t26 (en)' },
+    ]);
+    // The same from any of its variants, also one nobody reviewed.
+    expect(await publishedReviews(db, 'itest-148-n27', query)).toEqual(
+      ofFamily
+    );
+    expect(
+      (await publishedReviews(db, 'itest-148-bota', { ...query, rating: 2 }))
+        ?.items
+    ).toHaveLength(1);
+
+    const live = await listLiveCatalog(db, new Date());
+    const stars = live.rows
+      .filter(({ slug }) => slug.startsWith('itest-148-'))
+      .map((row) => [Number(row.rating_sum), Number(row.rating_count)]);
+    expect(stars).toEqual([
+      [7, 2],
+      [7, 2],
+      [7, 2],
+    ]);
+
+    const shown = await assembleCatalogSnapshot({
+      db,
+      rate: async () => null,
+      now: () => new Date('2027-01-01T18:00:00Z'),
+    });
+    expect(
+      shown.families?.en
+        .find(({ slug }) => slug === 'itest-148-bota')
+        ?.axes.map((axis) => axis.values)
+    ).toEqual([
+      [
+        { valueCode: 'negro', valueName: 'negro (en)' },
+        { valueCode: 'rojo', valueName: 'rojo (en)' },
+      ],
+      [
+        { valueCode: 't26', valueName: 't26 (en)' },
+        { valueCode: 't27', valueName: 't27 (en)' },
+      ],
+    ]);
+    expect(
+      shown.products.en.find(({ slug }) => slug === 'itest-148-n27')
+        ?.reviewSummary
+    ).toMatchObject({ averageRating: 3.5, reviewCount: 2 });
+  });
+
   it('retires, sells, receives and takes a transfer at once: none fails, and the counts are never stale (T2.5)', async () => {
     const till = {
       userId: sender,

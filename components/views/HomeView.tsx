@@ -83,7 +83,8 @@ function FeaturedSections({
   const shown = allocateFeaturedProducts(
     disciplinePages(snapshot, locale),
     snapshot.products[locale],
-    mexicoDateOf(new Date())
+    mexicoDateOf(new Date()),
+    snapshot.families?.[locale]
   );
   if (shown.length === 0) return null;
   const { featured } = messages.home;

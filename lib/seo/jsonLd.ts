@@ -10,11 +10,11 @@
  */
 import { getMessages, type Locale } from '@/app/i18n';
 import { RETURN_WINDOW_DAYS } from '@/lib/account/returnRules';
-import type { Product } from '@/lib/api/catalogClient';
+import type { Family, Product } from '@/lib/api/catalogClient';
 import { API_URL } from '@/lib/api/http';
 import { shownPriceOf } from '@/lib/catalog/livePrice';
 import type { Crumb } from '@/lib/ui/breadcrumbsGate';
-import { productPath, routeFor, SITE_ORIGIN } from '@/lib/routes';
+import { productPath, routeFor, SITE_ORIGIN, variantPath } from '@/lib/routes';
 import { SOCIAL_PROFILES } from '@/lib/social';
 
 /** A schema.org node, serialized as is. */
@@ -237,18 +237,51 @@ function reviewNodes(product: Product, locale: Locale): JsonLdNode {
   };
 }
 
+/** The photos of a product by their address, if it has any. */
+function imageNodes({ images }: Product): JsonLdNode {
+  return images.length > 0
+    ? { image: images.map(({ path }) => `${API_URL}${path}`) }
+    : {};
+}
+
+/** The brand of a product, if it has one. */
+function brandNode({ brandName }: Product): JsonLdNode {
+  return brandName ? { brand: { '@type': 'Brand', name: brandName } } : {};
+}
+
 /**
- * A product with the offer the page shows: the price with VAT (the offer price while one is in
- * force, until its last day), stock, condition, return policy and Mexico as the only destination,
- * with no shipping rate until the carrier's rates exist (K-85).
+ * The offer of a product: the price with VAT (the offer price while one is in force, until its last
+ * day), stock, condition, return policy and Mexico as the only destination, with no shipping rate
+ * until the carrier's rates exist (K-85).
+ */
+function offerNode(product: Product, url: string, locale: Locale): JsonLdNode {
+  const shown = shownPriceOf(product);
+  const onOffer = shown.regularPriceMxnCents !== null && product.promoEndsAt;
+  return {
+    '@type': 'Offer',
+    url,
+    price: pesos(shown.priceMxnCents),
+    priceCurrency: 'MXN',
+    availability: `${SCHEMA}/${product.inStock ? 'InStock' : 'OutOfStock'}`,
+    itemCondition: `${SCHEMA}/NewCondition`,
+    ...(onOffer ? { priceValidUntil: lastOfferDay(onOffer) } : {}),
+    hasMerchantReturnPolicy: returnPolicy(product.allowsReturn, locale),
+    shippingDetails: {
+      '@type': 'OfferShippingDetails',
+      shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'MX' },
+    },
+    seller: { '@id': ORGANIZATION_ID },
+  };
+}
+
+/**
+ * A product with the offer the page shows.
  *
  * @param product - The product of the page.
  * @param locale - Language of the page.
  */
 export function productLd(product: Product, locale: Locale): JsonLdNode {
-  const shown = shownPriceOf(product);
   const url = `${SITE_ORIGIN}${productPath(product.slug, locale)}`;
-  const onOffer = shown.regularPriceMxnCents !== null && product.promoEndsAt;
   return {
     '@context': SCHEMA,
     '@type': 'Product',
@@ -257,27 +290,90 @@ export function productLd(product: Product, locale: Locale): JsonLdNode {
     sku: product.sku,
     category: product.disciplineName,
     url,
-    ...(product.images.length > 0
-      ? { image: product.images.map(({ path }) => `${API_URL}${path}`) }
-      : {}),
-    ...(product.brandName
-      ? { brand: { '@type': 'Brand', name: product.brandName } }
-      : {}),
+    ...imageNodes(product),
+    ...brandNode(product),
     ...reviewNodes(product, locale),
-    offers: {
-      '@type': 'Offer',
-      url,
-      price: pesos(shown.priceMxnCents),
-      priceCurrency: 'MXN',
-      availability: `${SCHEMA}/${product.inStock ? 'InStock' : 'OutOfStock'}`,
-      itemCondition: `${SCHEMA}/NewCondition`,
-      ...(onOffer ? { priceValidUntil: lastOfferDay(onOffer) } : {}),
-      hasMerchantReturnPolicy: returnPolicy(product.allowsReturn, locale),
-      shippingDetails: {
-        '@type': 'OfferShippingDetails',
-        shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'MX' },
-      },
-      seller: { '@id': ORGANIZATION_ID },
-    },
+    offers: offerNode(product, url, locale),
+  };
+}
+
+/** The properties schema.org has a name for, by how the store may call them. */
+const AXIS_TERMS: readonly [RegExp, 'color' | 'size'][] = [
+  [/^colou?r/u, 'color'],
+  [/^(?:talla|size|medida|numero)/u, 'size'],
+];
+
+/** The schema.org name of an axis, or null when it has none. */
+function axisTerm(groupCode: string): 'color' | 'size' | null {
+  return AXIS_TERMS.find(([pattern]) => pattern.test(groupCode))?.[1] ?? null;
+}
+
+/** What tells a variant apart: its color and its size by their names, anything else as a property. */
+function variantNodes({ variantValues = [] }: Product): JsonLdNode {
+  const others = variantValues.filter(
+    ({ groupCode }) => axisTerm(groupCode) === null
+  );
+  return {
+    ...Object.fromEntries(
+      variantValues.flatMap(({ groupCode, valueName }) => {
+        const term = axisTerm(groupCode);
+        return term === null ? [] : [[term, valueName]];
+      })
+    ),
+    ...(others.length === 0
+      ? {}
+      : {
+          additionalProperty: others.map(({ groupName, valueName }) => ({
+            '@type': 'PropertyValue',
+            name: groupName,
+            value: valueName,
+          })),
+        }),
+  };
+}
+
+/**
+ * A family of products (FC 148 T2.4): one `ProductGroup` with what its variants share, its reviews,
+ * and each variant as a `Product` with its own offer, at the address that opens the page with it
+ * chosen.
+ *
+ * @param family - The family of the page.
+ * @param variants - Its variants, one at least.
+ * @param locale - Language of the page.
+ */
+export function productGroupLd(
+  family: Family,
+  variants: readonly Product[],
+  locale: Locale
+): JsonLdNode {
+  const [first] = variants;
+  return {
+    '@context': SCHEMA,
+    '@type': 'ProductGroup',
+    productGroupID: family.slug,
+    name: family.name,
+    description: family.description,
+    category: first.disciplineName,
+    url: `${SITE_ORIGIN}${productPath(family.slug, locale)}`,
+    variesBy: family.axes.map(({ groupCode, groupName }) => {
+      const term = axisTerm(groupCode);
+      return term === null ? groupName : `${SCHEMA}/${term}`;
+    }),
+    ...imageNodes(first),
+    ...brandNode(first),
+    // Every variant carries the reviews of the whole family.
+    ...reviewNodes(first, locale),
+    hasVariant: variants.map((variant) => {
+      const url = `${SITE_ORIGIN}${variantPath(family.slug, variant.sku, locale)}`;
+      return {
+        '@type': 'Product',
+        name: variant.name,
+        sku: variant.sku,
+        url,
+        ...variantNodes(variant),
+        ...imageNodes(variant),
+        offers: offerNode(variant, url, locale),
+      };
+    }),
   };
 }

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Product } from '@/lib/api/catalogClient';
+import type { Family, Product } from '@/lib/api/catalogClient';
 import { API_URL } from '@/lib/api/http';
 import { SOCIAL_PROFILES } from '@/lib/social';
 import {
   breadcrumbLd,
   collectionLd,
   organizationLd,
+  productGroupLd,
   productLd,
   serializeJsonLd,
   trailFrom,
@@ -313,5 +314,94 @@ describe('reviews in the product node (FC 094 T1.3)', () => {
     const node = productLd(product(), 'es-MX');
     expect(node).not.toHaveProperty('aggregateRating');
     expect(node).not.toHaveProperty('review');
+  });
+});
+
+describe('a family as a ProductGroup (FC 148 T2.4)', () => {
+  const value = (groupCode: string, valueName: string) => ({
+    groupCode,
+    groupName: groupCode === 'ancho' ? 'Ancho' : groupCode,
+    valueCode: valueName.toLowerCase(),
+    valueName,
+  });
+  const axis = (groupCode: string, groupName: string) => ({
+    groupCode,
+    groupName,
+    isVisual: false,
+    values: [{ valueCode: 'x', valueName: 'x' }],
+  });
+  const family = (axes: Family['axes']): Family => ({
+    slug: 'bota',
+    name: 'Bota',
+    description: 'Bota alpina.',
+    featuredDiscipline: null,
+    featuredUntil: null,
+    axes,
+    variants: ['bota-negro-26'],
+  });
+
+  it('says what its variants share, what they vary by and the offer of each at its address', () => {
+    const node = productGroupLd(
+      family([axis('color', 'Color'), axis('talla-calzado', 'Talla')]),
+      [
+        product({
+          sku: 'BOTA-1',
+          name: 'Bota — Negro, 26',
+          brandName: 'Cumbre',
+          variantValues: [
+            value('color', 'Negro'),
+            value('talla-calzado', '26'),
+          ],
+        }),
+        product({
+          sku: 'BOTA-2',
+          name: 'Bota — Negro, 27',
+          inStock: false,
+          priceMxnCents: 500000,
+          variantValues: [
+            value('color', 'Negro'),
+            value('talla-calzado', '27'),
+          ],
+        }),
+      ],
+      'es-MX'
+    );
+    expect(node).toMatchObject({
+      '@type': 'ProductGroup',
+      productGroupID: 'bota',
+      name: 'Bota',
+      url: 'https://yekora.mx/catalogo/bota/',
+      variesBy: ['https://schema.org/color', 'https://schema.org/size'],
+      brand: { '@type': 'Brand', name: 'Cumbre' },
+    });
+    expect(node).not.toHaveProperty('aggregateRating');
+    const variants = node.hasVariant as Record<string, unknown>[];
+    expect(variants[0]).toMatchObject({
+      '@type': 'Product',
+      sku: 'BOTA-1',
+      color: 'Negro',
+      size: '26',
+      url: 'https://yekora.mx/catalogo/bota/?sku=BOTA-1',
+    });
+    expect(variants[0]).not.toHaveProperty('additionalProperty');
+    expect(offerOf(variants[1])).toMatchObject({
+      url: 'https://yekora.mx/catalogo/bota/?sku=BOTA-2',
+      price: '5000.00',
+      availability: 'https://schema.org/OutOfStock',
+    });
+  });
+
+  it('names as the store does what schema.org has no name for', () => {
+    const node = productGroupLd(
+      family([axis('ancho', 'Ancho')]),
+      [product({ variantValues: [value('ancho', 'Extra')] }), product()],
+      'en'
+    );
+    expect(node.variesBy).toEqual(['Ancho']);
+    const variants = node.hasVariant as Record<string, unknown>[];
+    expect(variants[0].additionalProperty).toEqual([
+      { '@type': 'PropertyValue', name: 'Ancho', value: 'Extra' },
+    ]);
+    expect(variants[1]).not.toHaveProperty('additionalProperty');
   });
 });
