@@ -33,11 +33,27 @@ const CATEGORIES: Record<string, number> = {
 };
 const SHIPPING: Record<string, number> = { estandar: 1 };
 const BRANDS: Record<number, number> = { 5: 1, 6: 0 };
-/** Property values: id → [code, groupActive]. */
-const VALUES: Record<number, [string, number]> = {
-  20: ['nylon', 1],
-  22: ['algodon', 1],
-  21: ['viejo', 0],
+/** Properties (FC 147): 1 material, 2 a retired one, 3 a size (an axis), 4 a certificate. */
+const GROUPS: Record<number, { active: number; role: string; doc: number }> = {
+  1: { active: 1, role: 'descriptive', doc: 0 },
+  2: { active: 0, role: 'descriptive', doc: 0 },
+  3: { active: 1, role: 'variant_axis', doc: 0 },
+  4: { active: 1, role: 'descriptive', doc: 1 },
+};
+/** Property values: id → its property and whether it is active. */
+const VALUES: Record<number, { group: number; active: number }> = {
+  20: { group: 1, active: 1 },
+  22: { group: 1, active: 1 },
+  21: { group: 2, active: 1 },
+  30: { group: 3, active: 1 },
+  31: { group: 3, active: 1 },
+  32: { group: 3, active: 0 },
+  40: { group: 4, active: 1 },
+};
+/** Types (FC 147): 1 asks for a size, 2 is retired and asks for it too. */
+const TYPES: Record<number, { active: number; required: number[] }> = {
+  1: { active: 1, required: [3, 2] },
+  2: { active: 0, required: [3] },
 };
 const slugOf = (table: Record<string, number>, id: unknown) =>
   Object.keys(table).find((key) => table[key] === id);
@@ -54,12 +70,14 @@ interface Row {
   reserved_stock: number;
   allows_return: number;
   is_active: number;
+  product_type_id: number | null;
 }
 
 const model = {
   products: [] as Row[],
   movements: [] as unknown[][],
-  links: [] as [number, number][],
+  /** product_facet_links: product, value and document. */
+  links: [] as [number, number, string | null][],
   /** product_categories: product, discipline and sort_order. */
   categories: [] as [number, number, number][],
   /** Where each product is featured by hand (FC 144): product → discipline and last day. */
@@ -106,6 +124,7 @@ const rowOut = (row: Row) => {
     allows_return: row.allows_return,
     is_active: row.is_active,
     is_test: 0,
+    product_type_id: row.product_type_id,
   };
 };
 
@@ -213,11 +232,46 @@ const HANDLERS: [string, Handler][] = [
     (p) => (BRANDS[p[0] as number] === 1 ? [{ id: p[0] }] : []),
   ],
   [
-    'SELECT g.is_active FROM product_facet_values v',
+    'SELECT group_id FROM product_facet_values WHERE id',
     (p) => {
       const value = VALUES[p[0] as number];
-      return value ? [{ is_active: value[1] }] : [];
+      return value ? [{ group_id: value.group }] : [];
     },
+  ],
+  [
+    'SELECT id, group_id, is_active FROM product_facet_values WHERE id',
+    (p) => {
+      const value = VALUES[p[0] as number];
+      return value
+        ? [{ id: p[0], group_id: value.group, is_active: value.active }]
+        : [];
+    },
+  ],
+  [
+    'SELECT id, code, name_es, name_en, is_required',
+    (p) => {
+      lockedGroups.push(p[0] as number);
+      const group = GROUPS[p[0] as number];
+      return [
+        {
+          id: p[0],
+          is_active: group.active,
+          role: group.role,
+          requires_document: group.doc,
+        },
+      ];
+    },
+  ],
+  [
+    'SELECT is_active FROM product_types',
+    (p) => {
+      const type = TYPES[p[0] as number];
+      return type ? [{ is_active: type.active }] : [];
+    },
+  ],
+  [
+    'SELECT group_id FROM product_type_facet_groups',
+    (p) => TYPES[p[0] as number].required.map((group_id) => ({ group_id })),
   ],
   [
     'INSERT INTO products',
@@ -237,6 +291,7 @@ const HANDLERS: [string, Handler][] = [
         reserved_stock: 0,
         shipping_class_id: p[13] as number,
         allows_return: p[14] as number,
+        product_type_id: p[15] as number | null,
         is_active: 1,
       });
       return [];
@@ -285,7 +340,7 @@ const HANDLERS: [string, Handler][] = [
   [
     'UPDATE products SET',
     (p) => {
-      const row = model.products.find((r) => r.id === p[14]) as Row;
+      const row = model.products.find((r) => r.id === p[15]) as Row;
       Object.assign(row, {
         category_id: p[0],
         brand_id: p[1],
@@ -293,6 +348,7 @@ const HANDLERS: [string, Handler][] = [
         shipping_class_id: p[11],
         allows_return: p[12],
         is_active: p[13],
+        product_type_id: p[14],
       });
       return [];
     },
@@ -305,9 +361,9 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'INSERT INTO product_facet_links (product_id, value_id) VALUES',
+    'INSERT INTO product_facet_links (product_id, value_id, evidence_url) VALUES',
     (p) => {
-      model.links.push([p[0] as number, p[1] as number]);
+      model.links.push(p as [number, number, string | null]);
       return [];
     },
   ],
@@ -361,20 +417,24 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT value_id FROM product_facet_links',
+    'SELECT value_id, evidence_url FROM product_facet_links',
     (p) =>
       model.links
         .filter(([pid]) => pid === p[0])
-        .map(([, vid]) => ({ value_id: vid })),
+        .map(([, vid, url]) => ({ value_id: vid, evidence_url: url })),
   ],
   ['SELECT m.media_sha256', (p) => galleryOf((m) => m.product_id === p[0])],
   [
     // The facets and the gallery of a whole page, in one statement each (FC 084 T2.6).
-    'SELECT product_id, value_id FROM product_facet_links',
+    'SELECT product_id, value_id, evidence_url FROM product_facet_links',
     (p) =>
       model.links
         .filter(([pid]) => (p[0] as number[]).includes(pid))
-        .map(([pid, vid]) => ({ product_id: pid, value_id: vid })),
+        .map(([pid, vid, url]) => ({
+          product_id: pid,
+          value_id: vid,
+          evidence_url: url,
+        })),
   ],
   [
     'SELECT m.product_id',
@@ -453,6 +513,8 @@ const HANDLERS: [string, Handler][] = [
 
 /** The statements the fake database ran, in order. */
 const statements: string[] = [];
+/** The properties the fake database locked, in order (FC 147 P2). */
+const lockedGroups: number[] = [];
 /** The parameters of the last page of the list the fake database read. */
 let lastPage: readonly unknown[] = [];
 
@@ -496,6 +558,7 @@ beforeEach(() => {
   model.products.length = 0;
   model.movements.length = 0;
   model.links = [];
+  lockedGroups.length = 0;
   model.categories = [];
   model.pins.clear();
   model.media.length = 0;
@@ -1062,6 +1125,148 @@ describe('products of the backoffice (FC 029 F2b2)', () => {
       ran('product_media'),
       ran('SELECT pc.product_id, c.slug, pc.is_featured'),
     ]).toEqual([1, 1, 1, 1]);
+  });
+
+  describe('its type, its values and their documents (FC 147 T1.2)', () => {
+    const edit = (patch: Record<string, unknown>) =>
+      write('PATCH', '/v1/admin/catalog/products/1', patch);
+    const DOC = 'https://maker.example/uiaa.pdf';
+    const doc = (evidenceUrl: string | null, valueId = 40) => ({
+      facetEvidences: [{ valueId, evidenceUrl }],
+    });
+    const linkRows = () => model.links.map(([, id, url]) => [id, url]);
+
+    it('creates one of a type with what it requires, and answers its type and documents', async () => {
+      const res = await create({
+        productTypeId: 1,
+        facetValueIds: [40, 30],
+        ...doc(DOC),
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ productTypeId: 1, ...doc(DOC) });
+      expect(linkRows()).toEqual([
+        [40, DOC],
+        [30, null],
+      ]);
+      // P2: each property once, in ascending order of id; the retired one the type names too.
+      expect(lockedGroups).toEqual([2, 3, 4]);
+    });
+
+    it('has no type nor documents unless told', async () => {
+      expect((await create()).json()).toMatchObject({
+        productTypeId: null,
+        facetEvidences: [],
+      });
+    });
+
+    it.each([
+      ['an unknown type', { productTypeId: 9 }, 422, 'CAT_REFERENCE_INVALID'],
+      ['a retired type', { productTypeId: 2 }, 422, 'CAT_REFERENCE_INVALID'],
+      [
+        'a retired value',
+        { facetValueIds: [32] },
+        422,
+        'CAT_REFERENCE_INVALID',
+      ],
+      [
+        'two sizes',
+        { facetValueIds: [30, 31] },
+        400,
+        'CAT_VARIANT_AXIS_SINGLE_VALUE',
+      ],
+      [
+        'a type without its size',
+        { productTypeId: 1 },
+        400,
+        'CAT_REQUIRED_ATTRIBUTE_MISSING',
+      ],
+      [
+        'a certificate without its document',
+        { facetValueIds: [40] },
+        400,
+        'CAT_DOCUMENT_EVIDENCE_REQUIRED',
+      ],
+      [
+        'the document of a value it does not have',
+        doc(DOC),
+        400,
+        'CAT_DOCUMENT_EVIDENCE_REQUIRED',
+      ],
+    ])(
+      'refuses %s and creates nothing',
+      async (_case, patch, status, detail) => {
+        const res = await create(patch);
+        expect(res.statusCode).toBe(status);
+        expect(res.json()).toMatchObject({ detail });
+        expect(model.products).toHaveLength(0);
+      }
+    );
+
+    it.each([
+      ['plain http', 'http://maker.example/a.pdf'],
+      ['a script', 'javascript:alert(1)'],
+      ['more than 500 characters', `https://x.example/${'a'.repeat(500)}`],
+    ])('refuses a document that is %s (400)', async (_case, url) => {
+      const res = await create({ facetValueIds: [40], ...doc(url) });
+      expect(res.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+    });
+
+    it('keeps a document nobody mentions, and takes it away only when told (O1)', async () => {
+      await create({ facetValueIds: [40], ...doc(DOC) });
+      expect((await edit({ facetValueIds: [40, 20] })).json()).toMatchObject(
+        doc(DOC)
+      );
+      expect((await edit(doc(null))).json()).toMatchObject({
+        detail: 'CAT_DOCUMENT_EVIDENCE_REQUIRED',
+      });
+      const other = 'https://maker.example/en.pdf';
+      expect((await edit(doc(other))).json()).toMatchObject(doc(other));
+      expect((await edit(doc(DOC, 30))).json()).toMatchObject({
+        detail: 'CAT_DOCUMENT_EVIDENCE_REQUIRED',
+      });
+    });
+
+    it('never judges an edit that leaves its type, its values and its documents as they are (O2)', async () => {
+      await create({ facetValueIds: [20] });
+      // Saved before the rules: two sizes, one of them retired since, and a retired type.
+      model.links = [
+        [1, 30, null],
+        [1, 31, null],
+        [1, 32, null],
+      ];
+      model.products[0].product_type_id = 2;
+      lockedGroups.length = 0;
+      const res = await edit({
+        priceMxnCents: 99000,
+        facetValueIds: [32, 31, 30],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        productTypeId: 2,
+        facetValueIds: [30, 31, 32],
+      });
+      expect(lockedGroups).toEqual([]);
+      // Touching the values judges them: the retired value and the retired type may stay.
+      expect((await edit({ facetValueIds: [30, 31] })).json()).toMatchObject({
+        detail: 'CAT_VARIANT_AXIS_SINGLE_VALUE',
+      });
+      expect((await edit({ facetValueIds: [30, 32] })).statusCode).toBe(200);
+    });
+
+    it('changes the type or takes it away, and a retired value is not what a type requires', async () => {
+      await create({ facetValueIds: [30] });
+      expect((await edit({ productTypeId: 1 })).json()).toMatchObject({
+        productTypeId: 1,
+      });
+      model.links = [[1, 32, null]];
+      expect((await edit({ facetValueIds: [32, 20] })).json()).toMatchObject({
+        detail: 'CAT_REQUIRED_ATTRIBUTE_MISSING',
+      });
+      expect((await edit({ productTypeId: null })).json()).toMatchObject({
+        productTypeId: null,
+        facetValueIds: [32],
+      });
+    });
   });
 
   describe('where it is featured by hand (FC 144)', () => {

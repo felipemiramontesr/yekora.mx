@@ -1684,12 +1684,12 @@ describe('account area · orders (FC 028 F2, T2.6)', () => {
         name: new RegExp(account.adminHub.cards.products.name),
       })
     );
-    // FC 078 T2.4: «Productos» opens the centre of the catalog, four cards and no tabs.
+    // FC 078 T2.4: «Productos» opens the centre of the catalog, five cards and no tabs.
     expect(globalThis.location.pathname).toBe('/cuenta/catalogo/');
     const centre = await screen.findByRole('region', {
       name: account.catalog.sectionsLabel,
     });
-    expect(within(centre).getAllByRole('link')).toHaveLength(4);
+    expect(within(centre).getAllByRole('link')).toHaveLength(5);
     expect(screen.queryByRole('tablist')).toBeNull();
     fireEvent.click(
       within(centre).getByRole('link', {

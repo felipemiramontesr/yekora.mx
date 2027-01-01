@@ -5,7 +5,7 @@
  *
  * A change is published when it was saved before the moment the published run's catalog was read
  * (`snapshotCapturedAt`, taken before MariaDB is read); in doubt it stays pending. Only brands,
- * properties and products count: a photo uploaded and never put in a gallery changes nothing the
+ * properties, product types and products count: a photo uploaded and never put in a gallery changes nothing the
  * store shows, and the panel's own requests (`catalog`) are not changes.
  *
  * What GitHub answered is reused for 10 s. When GitHub cannot be asked the status is
@@ -332,7 +332,7 @@ async function changesSince(
     pending_count: number;
     oldest_pending_at: string | null;
   }>(
-    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
+    "SELECT COUNT(*) AS pending_count, DATE_FORMAT(MIN(saved_at), '%Y-%m-%dT%H:%i:%sZ') AS oldest_pending_at FROM (SELECT TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, UTC_TIMESTAMP), created_at) AS saved_at FROM audit_log WHERE entity_type IN ('brands', 'facet_groups', 'facet_values', 'product_types') OR (entity_type = 'products' AND (JSON_VALUE(before_state, '$.isActive') = '1' OR JSON_VALUE(after_state, '$.isActive') IS NULL OR JSON_VALUE(after_state, '$.isActive') <> '0'))) AS changes WHERE saved_at >= ?",
     [since]
   );
   return {

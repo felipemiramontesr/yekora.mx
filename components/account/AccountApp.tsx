@@ -818,6 +818,7 @@ export function AccountApp({
 /** The address of each section of the catalog, with the key of its texts. */
 const CATALOG_CRUMBS = [
   ['marcas', 'brands'],
+  ['tipos', 'types'],
   ['propiedades', 'facets'],
   ['productos', 'products'],
   ['publicar', 'publish'],

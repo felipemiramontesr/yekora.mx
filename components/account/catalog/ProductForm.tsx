@@ -1,8 +1,10 @@
 'use client';
 
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Plus, Save, X } from 'lucide-react';
 import {
+  type ChangeEvent,
   type ComponentProps,
+  type KeyboardEvent,
   type ReactNode,
   type SubmitEvent,
   useEffect,
@@ -12,16 +14,21 @@ import {
   type AdminProduct,
   type Brand,
   type CatalogFailure,
+  createFacetValue,
   createProduct,
   type FacetGroup,
   listBrands,
   listFacets,
+  listProductTypes,
+  type ProductType,
   updateProduct,
 } from '@/lib/api/catalogAdminClient';
 import type { Locale } from '@/app/i18n';
 import { reconcilePrimaryDiscipline } from '@/lib/catalog/adminTypes';
 import { fill } from '@/lib/catalog/format';
+import { isPropertyPubliclyVisible } from '@/lib/catalog/productTypeRules';
 import { Field } from '../../ui/Field';
+import { TextField } from '../../ui/TextField';
 import { type NoticeState, NoticeSlot } from '../../ui/ActionNotice';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
@@ -277,10 +284,504 @@ function DisciplineChoices({
   );
 }
 
-/** The brands and facet groups a product form offers. */
+/** The brands, properties and types a product form offers. */
 interface Options {
   brands: Brand[];
   groups: FacetGroup[];
+  types: ProductType[];
+}
+
+/** One value of a property. */
+type FacetValue = FacetGroup['values'][number];
+
+/** The type, the values and the documents chosen in the form (FC 147). */
+interface ChosenProperties {
+  typeId: number | null;
+  values: readonly number[];
+  /** The document of a value as typed, by the id of the value. */
+  documents: Readonly<Record<number, string>>;
+}
+
+/** What a product has of type, values and documents; an API from before FC 147 tells the values. */
+function propertiesOf(product: AdminProduct | null): ChosenProperties {
+  return {
+    typeId: product?.productTypeId ?? null,
+    values: product?.facetValueIds ?? [],
+    documents: Object.fromEntries(
+      (product?.facetEvidences ?? []).map((one) => [
+        one.valueId,
+        one.evidenceUrl,
+      ])
+    ),
+  };
+}
+
+/** The document typed for a value, or nothing. */
+const documentOf = (chosen: ChosenProperties, id: number) =>
+  chosen.documents[id]?.trim() ?? '';
+
+/** A value nobody has retired; an API from before FC 147 tells none, and all are active. */
+const isActiveValue = (value: FacetValue) => value.isActive !== false;
+
+/** Whether the type, the set of values or a document of them is no longer what the product had. */
+function propertiesChanged(had: ChosenProperties, chosen: ChosenProperties) {
+  return (
+    had.typeId !== chosen.typeId ||
+    had.values.length !== chosen.values.length ||
+    chosen.values.some(
+      (id) =>
+        !had.values.includes(id) ||
+        documentOf(had, id) !== documentOf(chosen, id)
+    )
+  );
+}
+
+/** A property as the form draws it: whether the chosen type requires it. */
+interface ShownGroup {
+  group: FacetGroup;
+  required: boolean;
+}
+
+/**
+ * The properties the form shows: those of the chosen type first, in its order, and then the ones
+ * the product has outside it, so nothing it holds is out of sight. Without a type, every active
+ * one. A retired property shows only while the product holds a value of it.
+ */
+function shownGroups(
+  { groups, types }: Options,
+  had: ChosenProperties,
+  chosen: ChosenProperties
+): { typed: ShownGroup[]; others: ShownGroup[] } {
+  const type = types.find((one) => one.id === chosen.typeId);
+  const typed = (type?.facetGroups ?? []).flatMap((link) => {
+    const group = groups.find((one) => one.id === link.groupId);
+    return group?.isActive
+      ? [{ group, required: link.isRequired && type?.isActive === true }]
+      : [];
+  });
+  const held = (group: FacetGroup) =>
+    group.values.some(
+      ({ id }) => had.values.includes(id) || chosen.values.includes(id)
+    );
+  const others = groups
+    .filter((group) => !typed.some((one) => one.group === group))
+    .filter((group) => held(group) || (!type && group.isActive))
+    .map((group) => ({ group, required: false }));
+  return { typed, others };
+}
+
+/** The names of what the chosen type requires and has no active value yet (FC 147 T1.2 R). */
+function missingOf(
+  options: Options | null,
+  had: ChosenProperties,
+  chosen: ChosenProperties
+): string[] {
+  if (options === null) return [];
+  return shownGroups(options, had, chosen)
+    .typed.filter(
+      ({ group, required }) =>
+        required &&
+        !group.values.some(
+          (value) => isActiveValue(value) && chosen.values.includes(value.id)
+        )
+    )
+    .map(({ group }) => group.nameEs);
+}
+
+/** What the form sends of the properties: the type only when it changed, the documents asked. */
+function propertyFieldsOf(
+  groups: readonly FacetGroup[],
+  had: ChosenProperties,
+  chosen: ChosenProperties
+) {
+  const picked = groups.flatMap((group) =>
+    group.values
+      .filter((value) => chosen.values.includes(value.id))
+      .map((value) => ({ id: value.id, documented: group.requiresDocument }))
+  );
+  const facetEvidences = picked
+    .filter((one) => one.documented)
+    .map(({ id }) => ({
+      valueId: id,
+      evidenceUrl: documentOf(chosen, id) || null,
+    }));
+  return {
+    facetValueIds: picked.map((one) => one.id),
+    ...(chosen.typeId === had.typeId ? {} : { productTypeId: chosen.typeId }),
+    ...(facetEvidences.length === 0 ? {} : { facetEvidences }),
+  };
+}
+
+/**
+ * The code of a value added from the form, made of its words: «27.5» is `27-5`. One with neither
+ * letters nor digits takes its place in the list.
+ */
+function codeOf(words: string, group: FacetGroup): string {
+  const code = words
+    .normalize('NFD')
+    .replaceAll(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join('-');
+  return code || `valor-${group.values.length + 1}`;
+}
+
+/**
+ * Adds a value to a variant axis without leaving the product (FC 147): its words, and in English
+ * only when they differ. It is no form of its own, because it lives inside the product's: Enter
+ * adds the value instead of saving the product.
+ */
+function QuickAdd({
+  texts,
+  group,
+  busy,
+  onAdd,
+}: Readonly<{
+  texts: CatalogTexts;
+  group: FacetGroup;
+  busy: boolean;
+  onAdd: (valueEs: string, valueEn: string) => Promise<boolean>;
+}>) {
+  const t = texts.products;
+  const [open, setOpen] = useState(false);
+  const [es, setEs] = useState('');
+  const [en, setEn] = useState('');
+  const words = es.trim();
+
+  async function add() {
+    if (words === '' || busy) return;
+    if (!(await onAdd(words, en.trim() || words))) return;
+    setOpen(false);
+    setEs('');
+    setEn('');
+  }
+
+  if (!open)
+    return (
+      <Button
+        icon={Plus}
+        size="sm"
+        onClick={() => setOpen(true)}
+        className="self-start"
+      >
+        {fill(t.quickAdd, { name: group.nameEs })}
+      </Button>
+    );
+  const input = (value: string, onValue: (next: string) => void) => ({
+    value,
+    maxLength: 100,
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      onValue(event.currentTarget.value),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      void add();
+    },
+  });
+  return (
+    <div className="flex flex-col gap-3 border-l-4 border-ocre pl-4">
+      <TextField
+        id={`property-${group.id}-new-es`}
+        label={t.quickValueEs}
+        {...t.fields.quickValueEs}
+        exampleLabel={texts.exampleLabel}
+        input={input(es, setEs)}
+      />
+      <TextField
+        id={`property-${group.id}-new-en`}
+        label={t.quickValueEn}
+        {...t.fields.quickValueEn}
+        exampleLabel={texts.exampleLabel}
+        input={input(en, setEn)}
+      />
+      <div className="flex flex-wrap gap-3">
+        <Button
+          icon={Plus}
+          size="sm"
+          disabled={busy || words === ''}
+          onClick={() => void add()}
+        >
+          {busy ? t.quickAdding : t.quickAddSave}
+        </Button>
+        <Button
+          icon={X}
+          size="sm"
+          variant="ghost"
+          onClick={() => setOpen(false)}
+        >
+          {t.quickAddCancel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One value as a box. A retired one the product holds says so and may be taken away; a chosen one
+ * that needs a document asks for its link, and says when buyers do not see it (FC 147 T1.4).
+ */
+function ValueBox({
+  texts,
+  group,
+  value,
+  chosen,
+  strict,
+  onChange,
+}: Readonly<{
+  texts: CatalogTexts;
+  group: FacetGroup;
+  value: FacetValue;
+  chosen: ChosenProperties;
+  /** The API will judge the documents: the properties are not what they were. */
+  strict: boolean;
+  onChange: (next: ChosenProperties) => void;
+}>) {
+  const t = texts.products;
+  const checked = chosen.values.includes(value.id);
+  const active = isActiveValue(value);
+  const asksDocument = checked && group.requiresDocument === true;
+  const document = documentOf(chosen, value.id);
+  const shown = isPropertyPubliclyVisible(
+    group.isActive,
+    active,
+    asksDocument,
+    document !== ''
+  );
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex min-h-11 items-center gap-2">
+        <input
+          type="checkbox"
+          name="facetValueIds"
+          value={value.id}
+          checked={checked}
+          onChange={() =>
+            onChange({
+              ...chosen,
+              values: checked
+                ? chosen.values.filter((id) => id !== value.id)
+                : [...chosen.values, value.id],
+            })
+          }
+          className="size-6"
+        />
+        {active ? value.valueEs : `${value.valueEs} · ${t.retired}`}
+      </label>
+      {asksDocument && (
+        <TextField
+          id={`property-value-${value.id}-document`}
+          label={fill(t.document, { name: value.valueEs })}
+          {...t.fields.document}
+          exampleLabel={texts.exampleLabel}
+          input={{
+            type: 'url',
+            required: strict,
+            maxLength: 500,
+            pattern: 'https://.+',
+            value: chosen.documents[value.id] ?? '',
+            onChange: (event) =>
+              onChange({
+                ...chosen,
+                documents: {
+                  ...chosen.documents,
+                  [value.id]: event.currentTarget.value,
+                },
+              }),
+          }}
+        />
+      )}
+      {checked && !shown && <p className="text-sm">{t.notShown}</p>}
+    </div>
+  );
+}
+
+/** What the values of a property are chosen with. */
+interface PropertyProps {
+  texts: CatalogTexts;
+  shown: ShownGroup;
+  had: ChosenProperties;
+  chosen: ChosenProperties;
+  strict: boolean;
+  busy: boolean;
+  onChange: (next: ChosenProperties) => void;
+  onAdd: (
+    group: FacetGroup,
+    valueEs: string,
+    valueEn: string
+  ) => Promise<boolean>;
+}
+
+/**
+ * One property of the product (FC 147): a variant axis is a list where one value is chosen, with a
+ * way to add a missing one; anything else, one box per value. The retired values the product holds
+ * are boxes in both, so taking one away is a decision and never a surprise.
+ */
+function PropertyChoices({
+  texts,
+  shown: { group, required },
+  had,
+  chosen,
+  strict,
+  busy,
+  onChange,
+  onAdd,
+}: Readonly<PropertyProps>) {
+  const t = texts.products;
+  const axis = group.role === 'variant_axis';
+  const active = group.values.filter(isActiveValue);
+  const held = group.values.filter(
+    (value) =>
+      !isActiveValue(value) &&
+      (had.values.includes(value.id) || chosen.values.includes(value.id))
+  );
+  const name = required ? `${group.nameEs} (${t.requiredMark})` : group.nameEs;
+  const choose = (id: string) =>
+    onChange({
+      ...chosen,
+      values: [
+        ...chosen.values.filter(
+          (one) => !active.some((value) => value.id === one)
+        ),
+        ...(id === '' ? [] : [Number(id)]),
+      ],
+    });
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend>{`${t.facets}: ${name}`}</legend>
+      {axis && (
+        <>
+          <Field
+            id={`property-${group.id}`}
+            label={group.nameEs}
+            {...t.fields.axis}
+            exampleLabel={texts.exampleLabel}
+          >
+            {(control) => (
+              <select
+                {...control}
+                value={
+                  active.find((value) => chosen.values.includes(value.id))
+                    ?.id ?? ''
+                }
+                onChange={(event) => choose(event.currentTarget.value)}
+                className={FIELD}
+              >
+                <option value="">{t.noValue}</option>
+                {active.map((value) => (
+                  <option key={value.id} value={value.id}>
+                    {value.valueEs}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {group.isActive && (
+            <QuickAdd
+              texts={texts}
+              group={group}
+              busy={busy}
+              onAdd={(valueEs, valueEn) => onAdd(group, valueEs, valueEn)}
+            />
+          )}
+        </>
+      )}
+      {[...(axis ? [] : active), ...held].map((value) => (
+        <ValueBox
+          key={value.id}
+          texts={texts}
+          group={group}
+          value={value}
+          chosen={chosen}
+          strict={strict}
+          onChange={onChange}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
+/**
+ * The properties of the product (FC 147): what its type asks for, with what is still to choose, and
+ * apart, under their own heading, the ones it has outside the type. Without a type, all of them.
+ */
+function PropertiesSection({
+  options,
+  missing,
+  ...rest
+}: Readonly<
+  Omit<PropertyProps, 'shown'> & {
+    options: Options;
+    missing: readonly string[];
+  }
+>) {
+  const t = rest.texts.products;
+  const { typed, others } = shownGroups(options, rest.had, rest.chosen);
+  const draw = (shown: ShownGroup) => (
+    <PropertyChoices key={shown.group.id} {...rest} shown={shown} />
+  );
+  if (rest.chosen.typeId === null) return others.map(draw);
+  return (
+    <>
+      {typed.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h3 className="font-semibold">{t.typeProperties}</h3>
+          {typed.map(draw)}
+          {missing.length > 0 && (
+            <p className="text-sm font-medium">
+              {fill(t.missingRequired, { names: missing.join(', ') })}
+            </p>
+          )}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h3 className="font-semibold">{t.otherProperties}</h3>
+          <p className="text-sm">{t.otherPropertiesNote}</p>
+          {others.map(draw)}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The guided list of what the product is (FC 147): the active types and the one it has. */
+function TypeSelect({
+  texts,
+  types,
+  had,
+  chosen,
+  onChange,
+}: Readonly<{
+  texts: CatalogTexts;
+  types: readonly ProductType[];
+  had: ChosenProperties;
+  chosen: ChosenProperties;
+  onChange: (next: ChosenProperties) => void;
+}>) {
+  const t = texts.products;
+  return guided(texts, 'productType', t.productType, (control) => (
+    <select
+      {...control}
+      value={chosen.typeId ?? ''}
+      onChange={(event) =>
+        onChange({
+          ...chosen,
+          typeId: Number(event.currentTarget.value) || null,
+        })
+      }
+      className={FIELD}
+    >
+      <option value="">{t.noProductType}</option>
+      {types
+        .filter((type) => type.isActive || type.id === had.typeId)
+        .map((type) => (
+          <option key={type.id} value={type.id}>
+            {type.isActive ? type.nameEs : `${type.nameEs} · ${t.retired}`}
+          </option>
+        ))}
+    </select>
+  ));
 }
 
 /**
@@ -316,7 +817,7 @@ function StockNote({
   );
 }
 
-/** What a product form carries besides SKU, slug, stock and disciplines, read from its fields. */
+/** What a product form carries besides SKU, slug, stock, disciplines and properties, read from its fields. */
 function fieldsOf(data: FormData) {
   const brand = textOf(data, 'brandId');
   return {
@@ -333,7 +834,6 @@ function fieldsOf(data: FormData) {
     widthMm: Number(textOf(data, 'widthMm')),
     heightMm: Number(textOf(data, 'heightMm')),
     allowsReturn: data.has('allowsReturn'),
-    facetValueIds: data.getAll('facetValueIds').map(Number),
   };
 }
 
@@ -371,7 +871,7 @@ function guided(
  * product properties. A new product is created with its photos (FC 049 T2.3): from 1 to 5,
  * cropped and uploaded here; an existing one keeps arranging them in its gallery editor.
  * It belongs to one or more disciplines, one of them the main one (FC 114), and the home page may
- * feature it by hand in one of them (FC 144).
+ * feature it by hand in one of them (FC 144). Its type (FC 147) says which properties to ask for.
  * A new product states its units; an existing one only shows them (FC 084).
  *
  * @param texts - `account.catalog` texts.
@@ -412,25 +912,79 @@ export function ProductForm({
     featured: product?.featuredDiscipline ?? null,
     until: product?.featuredUntil ?? '',
   });
+  const had = propertiesOf(product);
+  const [properties, setProperties] = useState(had);
   const [available, setAvailable] = useState(
     product === null ? 0 : product.stock - product.reservedStock
   );
 
   useEffect(() => {
-    void Promise.all([listBrands(), listFacets()]).then(([brands, facets]) => {
-      const fail = (reason: CatalogFailure) =>
-        setNote({ tone: 'error', text: catalogFailureText(texts, reason) });
-      if (!brands.ok) fail(brands.reason);
-      else if (!facets.ok) fail(facets.reason);
-      else setOptions({ brands: brands.data, groups: facets.data });
-    });
+    void Promise.all([listBrands(), listFacets(), listProductTypes()]).then(
+      ([brands, facets, types]) => {
+        const fail = (reason: CatalogFailure) =>
+          setNote({ tone: 'error', text: catalogFailureText(texts, reason) });
+        if (!brands.ok) fail(brands.reason);
+        else if (!facets.ok) fail(facets.reason);
+        else if (!types.ok) fail(types.reason);
+        else
+          setOptions({
+            brands: brands.data,
+            groups: facets.data,
+            types: types.data,
+          });
+      }
+    );
   }, [texts]);
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
+  /** Adds a value to a variant axis and chooses it, keeping everything typed (FC 147). */
+  async function addValue(group: FacetGroup, valueEs: string, valueEn: string) {
+    setBusy(true);
+    const result = await createFacetValue(group.id, {
+      code: codeOf(valueEs, group),
+      valueEs,
+      valueEn,
+      sortOrder: Math.max(-1, ...group.values.map((one) => one.sortOrder)) + 1,
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setNote({
+        tone: 'error',
+        text: catalogFailureText(texts, result.reason),
+      });
+      return false;
+    }
+    const added = result.data;
+    const siblings = new Set(
+      group.values.filter(isActiveValue).map((one) => one.id)
+    );
+    setOptions(
+      (now) =>
+        now && {
+          ...now,
+          groups: now.groups.map((one) =>
+            one.id === group.id
+              ? { ...one, values: [...one.values, added] }
+              : one
+          ),
+        }
+    );
+    setProperties((now) => ({
+      ...now,
+      values: [...now.values.filter((id) => !siblings.has(id)), added.id],
+    }));
+    setNote({ tone: 'success', text: fill(t.quickAdded, { name: valueEs }) });
+    return true;
+  }
+
+  async function submit(
+    event: SubmitEvent<HTMLFormElement>,
+    groups: readonly FacetGroup[]
+  ) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const fields = {
       ...fieldsOf(data),
+      ...propertyFieldsOf(groups, had, properties),
       discipline: disciplines.main,
       disciplines: [...disciplines.all],
       featuredDiscipline: disciplines.featured,
@@ -465,6 +1019,9 @@ export function ProductForm({
       });
   }
 
+  const strict = product === null || propertiesChanged(had, properties);
+  const missing = missingOf(options, had, properties);
+
   return (
     <section className="flex flex-col gap-4">
       <Button
@@ -488,10 +1045,17 @@ export function ProductForm({
         <output className="block">{texts.loading}</output>
       ) : (
         <form
-          onSubmit={(event) => void submit(event)}
+          onSubmit={(event) => void submit(event, options.groups)}
           aria-label={product === null ? t.titleNew : t.titleEdit}
           className="flex max-w-xl flex-col gap-3"
         >
+          <TypeSelect
+            texts={texts}
+            types={options.types}
+            had={had}
+            chosen={properties}
+            onChange={setProperties}
+          />
           {product === null ? (
             <>
               {guided(texts, 'sku', t.sku, (control) => (
@@ -668,32 +1232,31 @@ export function ProductForm({
             ))
           )}
           {guided(texts, 'allowsReturn', t.allowsReturn, (control) => (
-            <input
-              {...control}
-              name="allowsReturn"
-              type="checkbox"
-              defaultChecked={product?.allowsReturn ?? true}
-              className="size-6 self-start"
-            />
+            // A box of 24 px in a target of 44 (FC 147 T2.5).
+            <label
+              htmlFor={control.id}
+              className="flex min-h-11 min-w-11 items-center self-start"
+            >
+              <input
+                {...control}
+                name="allowsReturn"
+                type="checkbox"
+                defaultChecked={product?.allowsReturn ?? true}
+                className="size-6"
+              />
+            </label>
           ))}
-          {options.groups
-            .filter((group) => group.isActive)
-            .map((group) => (
-              <fieldset key={group.id} className="flex flex-col gap-2">
-                <legend>{`${t.facets}: ${group.nameEs}`}</legend>
-                {group.values.map((value) => (
-                  <label key={value.id} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      name="facetValueIds"
-                      value={value.id}
-                      defaultChecked={product?.facetValueIds.includes(value.id)}
-                    />
-                    {value.valueEs}
-                  </label>
-                ))}
-              </fieldset>
-            ))}
+          <PropertiesSection
+            texts={texts}
+            options={options}
+            missing={missing}
+            had={had}
+            chosen={properties}
+            strict={strict}
+            busy={busy}
+            onChange={setProperties}
+            onAdd={addValue}
+          />
           {product === null && (
             <fieldset className="flex flex-col gap-2">
               <legend>{t.photos.title}</legend>
@@ -707,6 +1270,7 @@ export function ProductForm({
             disabled={
               busy ||
               disciplines.all.length === 0 ||
+              (strict && missing.length > 0) ||
               (product === null && !photosInRange(photos))
             }
             variant="primary"

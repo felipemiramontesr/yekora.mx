@@ -32,6 +32,9 @@ import {
   productCreate,
   productListQuery,
   productPatch,
+  productTypeCreate,
+  productTypePatch,
+  productTypeSchema,
   publishRequestedSchema,
   publishStatusSchema,
   SAFE_IMAGE_TYPES,
@@ -311,7 +314,11 @@ import {
   transferSchema,
 } from '../../../lib/account/transferTypes';
 import type { Permission } from './lib/permissions';
-import { problemSchema, refundProblemSchema } from './lib/problem';
+import {
+  countedProblemSchema,
+  problemSchema,
+  refundProblemSchema,
+} from './lib/problem';
 import { cartQuoteRequestSchema } from './routes/cart';
 import {
   catalogItemParams,
@@ -439,8 +446,10 @@ const catalogWrite = (
     params?: z.ZodType;
     body: z.ZodType;
     answer: z.ZodType;
-    /** Products refer to other rows: an unknown or retired one is a 422. */
+    /** It refers to other rows: an unknown or retired one is a 422. */
     references?: true;
+    /** Its 409 may say how many products to correct first (FC 147). */
+    counted?: true;
   }
 ): RouteContract => ({
   method,
@@ -452,7 +461,7 @@ const catalogWrite = (
     [method === 'POST' ? 201 : 200]: shape.answer,
     400: problemSchema,
     404: problemSchema,
-    409: problemSchema,
+    409: shape.counted ? countedProblemSchema : problemSchema,
     ...(shape.references ? UNPROCESSABLE : {}),
     ...SIGNED_IN_REFUSALS,
   },
@@ -2690,20 +2699,52 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
   catalogWrite(
     'PATCH',
     '/v1/admin/catalog/facet-groups/:id',
-    'Edit or retire a facet group; the system group Nivel is never retired',
-    { params: idParams, body: facetGroupPatch, answer: facetGroupSchema }
+    'Edit or retire a facet group; its role and its document are judged when they change',
+    {
+      params: idParams,
+      body: facetGroupPatch,
+      answer: facetGroupSchema,
+      counted: true,
+    }
   ),
   catalogWrite(
     'POST',
     '/v1/admin/catalog/facet-groups/:id/values',
-    'Add a value to a facet group (not to the system group)',
+    'Add a value to a facet group',
     { params: idParams, body: facetValueCreate, answer: facetValueSchema }
   ),
   catalogWrite(
     'PATCH',
     '/v1/admin/catalog/facet-values/:id',
-    'Relabel or reorder a facet value (not of the system group)',
-    { params: idParams, body: facetValuePatch, answer: facetValueSchema }
+    'Relabel, reorder, retire or bring back a facet value',
+    {
+      params: idParams,
+      body: facetValuePatch,
+      answer: facetValueSchema,
+      counted: true,
+    }
+  ),
+  catalogRead(
+    '/v1/admin/catalog/product-types',
+    'Every product type with the properties it asks for, active or not',
+    productTypeSchema
+  ),
+  catalogWrite(
+    'POST',
+    '/v1/admin/catalog/product-types',
+    'Create a product type with the properties it asks for',
+    { body: productTypeCreate, answer: productTypeSchema, references: true }
+  ),
+  catalogWrite(
+    'PATCH',
+    '/v1/admin/catalog/product-types/:id',
+    'Edit or retire a product type; its slug is fixed; a list of properties replaces its own',
+    {
+      params: idParams,
+      body: productTypePatch,
+      answer: productTypeSchema,
+      references: true,
+    }
   ),
   {
     method: 'GET',

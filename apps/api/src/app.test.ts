@@ -36,6 +36,9 @@ const tent: ProductRow = {
   discipline_name_en: 'Mountaineering',
   brand: 'cumbre',
   brand_name: 'Cumbre',
+  product_type: 'refugio',
+  product_type_name_es: 'Refugio',
+  product_type_name_en: 'Shelter',
 };
 const SIDE = 'a'.repeat(64);
 const SOLE = 'b'.repeat(64);
@@ -66,6 +69,8 @@ const material: PropertyRow = {
   group_name_es: 'Material',
   group_name_en: 'Material',
   is_filterable: 1,
+  role: 'descriptive',
+  is_ordered: 0,
   value_code: 'nylon',
   value_es: 'Nailon',
   value_en: 'Nylon',
@@ -363,6 +368,8 @@ describe('GET /v1/catalog', () => {
           disciplineNames: ['Montaña', 'Campismo'],
           brand: 'cumbre',
           brandName: 'Cumbre',
+          productType: 'refugio',
+          productTypeName: 'Refugio',
           properties: [
             {
               groupCode: 'material',
@@ -370,6 +377,8 @@ describe('GET /v1/catalog', () => {
               valueCode: 'nylon',
               valueName: 'Nailon',
               isFilterable: true,
+              role: 'descriptive',
+              isOrdered: false,
             },
           ],
           priceMxnCents: 485000,

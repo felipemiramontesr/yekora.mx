@@ -16,7 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { problem, PROBLEM_TYPE } from '../lib/problem';
 import { recordAudit } from '../services/audit';
-import type { Change } from '../services/catalogAdmin';
+import type { Change, CountedRefusal } from '../services/catalogAdmin';
 import type { ProductRefusal } from '../services/catalogProducts';
 import type { Db, Transactional, TxQuery } from '../services/db';
 import type { SessionUser } from '../services/identity';
@@ -56,14 +56,38 @@ export const mutationHeaders = z.object({
 /** Path parameter of one catalog row. */
 export const idParams = z.object({ id: z.coerce.number().int().positive() });
 
+/** Every refusal, with the one that also says how many products (FC 147). */
+type Refusal = ProductRefusal | CountedRefusal['refusal'];
+
 /** Status and title of each refusal a mutation may name. */
-const REFUSALS: Readonly<Record<ProductRefusal, readonly [number, string]>> = {
+const REFUSALS: Readonly<Record<Refusal, readonly [number, string]>> = {
   CAT_NOT_FOUND: [404, 'Not found'],
   CAT_VALIDATION_ERROR: [400, 'Invalid catalog data'],
   CAT_REFERENCE_INVALID: [422, 'Unknown or retired reference'],
   CAT_MEDIA_VARIANTS_REQUIRED: [
     422,
     'A new photo needs its versions (page up to 800 px, thumbnail)',
+  ],
+  CAT_DOC_GROUP_CANNOT_BE_REQUIRED: [
+    400,
+    'A property that needs a document cannot be required',
+  ],
+  CAT_DOC_GROUP_CANNOT_BE_VARIANT: [
+    400,
+    'A property that needs a document cannot be a variant axis',
+  ],
+  CAT_VARIANT_AXIS_SINGLE_VALUE: [400, 'A variant axis takes one active value'],
+  CAT_REQUIRED_ATTRIBUTE_MISSING: [
+    400,
+    'A property its type requires is missing',
+  ],
+  CAT_DOCUMENT_EVIDENCE_REQUIRED: [
+    400,
+    'A value needs its document, or a document has no value',
+  ],
+  CAT_FACET_GROUP_MULTI_VALUE: [
+    409,
+    'Products would have more than one active value of this property',
   ],
   INV_DIRECT_STOCK_EDIT_FORBIDDEN: [
     409,
@@ -146,6 +170,9 @@ export async function runOnce(
 const isDuplicate = (error: unknown) =>
   (error as { code?: string } | null)?.code === 'ER_DUP_ENTRY';
 
+/** What a write answers: the change, or why there is none. */
+type MutationResult = Change<{ id: number }> | ProductRefusal | CountedRefusal;
+
 /** A JSON mutation of one catalog entity. */
 interface MutationRoute<Params, Body> {
   method: 'POST' | 'PATCH';
@@ -158,7 +185,7 @@ interface MutationRoute<Params, Body> {
   run: (
     tx: TxQuery,
     input: { params: Params; body: Body; userId: string }
-  ) => Promise<Change<{ id: number }> | ProductRefusal>;
+  ) => Promise<MutationResult>;
 }
 
 /**
@@ -192,7 +219,7 @@ export function mutationRoute<Params, Body>(
         );
       }
       return runOnce(deps, request, reply, key.key, async (tx, userId) => {
-        let change: Change<{ id: number }> | ProductRefusal;
+        let change: MutationResult;
         try {
           change = await route.run(tx, {
             params: params.data as Params,
@@ -209,6 +236,14 @@ export function mutationRoute<Params, Body>(
         if (typeof change === 'string') {
           const [status, title] = REFUSALS[change];
           return { status, body: problem(status, title, change) };
+        }
+        if ('refusal' in change) {
+          const { refusal, productCount } = change;
+          const [status, title] = REFUSALS[refusal];
+          return {
+            status,
+            body: { ...problem(status, title, refusal), productCount },
+          };
         }
         await recordAudit(tx, {
           userId,

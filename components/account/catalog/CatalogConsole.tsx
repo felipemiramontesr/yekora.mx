@@ -1,6 +1,12 @@
 'use client';
 
-import { FolderTree, Package, SlidersHorizontal, Upload } from 'lucide-react';
+import {
+  FolderTree,
+  Package,
+  Shapes,
+  SlidersHorizontal,
+  Upload,
+} from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { BrandsPanel } from './BrandsPanel';
 import type { Locale, Messages } from '@/app/i18n';
@@ -10,18 +16,20 @@ import type { CatalogTexts } from './catalogTexts';
 import { ProductsPanel } from './ProductsPanel';
 import { CatalogPublishBar } from './CatalogPublishBar';
 import { PublishPanel } from './PublishPanel';
+import { TiposPanel } from './TiposPanel';
 import { usePublishStatus } from './usePublishStatus';
 import { ConsoleTabs } from '../consoleParts';
 
 /** Sections of the console, in order, with the address each one has (FC 052). */
 const SECTIONS = [
   ['brands', 'marcas', FolderTree],
+  ['types', 'tipos', Shapes],
   ['facets', 'propiedades', SlidersHorizontal],
   ['products', 'productos', Package],
   ['publish', 'publicar', Upload],
 ] as const;
 
-/** The centre of the catalog (FC 078 T2.4): one card for each of its four sections. */
+/** The centre of the catalog (FC 078 T2.4): one card for each of its sections. */
 function CatalogCentre({
   texts,
   hrefOf,
@@ -65,7 +73,7 @@ function CatalogCentre({
  * Changes are saved at once; «Publicar cambios» rebuilds the store with them. The bar of the
  * publication is over every section and the centre, with one state for all of them (FC 116).
  *
- * Its own address shows the centre, four cards (FC 078 T2.4). Each section has an address of its
+ * Its own address shows the centre, a card for each section (FC 078 T2.4). Each section has an address of its
  * own (`/cuenta/catalogo/productos/`, …) and carries the tabs to move between them; the way back to
  * the centre is the breadcrumb of the area.
  *
@@ -138,6 +146,7 @@ export function CatalogConsole({
         onOpen={onOpen}
       >
         {section === 'brands' && <BrandsPanel texts={texts} {...saving} />}
+        {section === 'types' && <TiposPanel texts={texts} {...saving} />}
         {section === 'facets' && <FacetsPanel texts={texts} {...saving} />}
         {section === 'products' && (
           <ProductsPanel

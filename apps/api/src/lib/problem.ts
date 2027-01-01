@@ -34,6 +34,11 @@ export const refundProblemSchema = problemSchema.extend({
   processorError: processorErrorSchema.optional(),
 });
 
+/** The 409 of a property (FC 147): also how many products have two active values of it. */
+export const countedProblemSchema = problemSchema.extend({
+  productCount: z.number().int().min(1).optional(),
+});
+
 /** Body of an RFC 7807 response, with the processor's words on a failed refund call. */
 type Problem = z.infer<typeof refundProblemSchema>;
 

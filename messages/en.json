@@ -1214,6 +1214,7 @@
       "sectionsLabel": "Catalog sections",
       "sections": {
         "brands": "Brands",
+        "types": "Product types",
         "facets": "Product properties",
         "products": "Products",
         "publish": "Publish"
@@ -1269,7 +1270,6 @@
         "empty": "There are no property groups yet.",
         "retired": "Retired",
         "flags": {
-          "required": "Required",
           "ordered": "Ordered",
           "filterable": "Filterable",
           "landing": "On the landing page"
@@ -1328,6 +1328,10 @@
           "valueOrder": {
             "description": "A number that orders the group's values: the lowest goes first.",
             "example": "0"
+          },
+          "role": {
+            "description": "Choose “Variant axis” when each product takes one value, like a size. Choose “Descriptive” for the rest.",
+            "example": "Variant axis"
           }
         },
         "groupSaved": "Done. Group {name} was saved.",
@@ -1340,6 +1344,77 @@
           "placeholder": "Code or value in Spanish or English",
           "clear": "Clear the search",
           "noMatches": "No value holds those words."
+        },
+        "sizeHelp": "Create one group for each sizing system: “Shoe size”, “Clothing size”, “Helmet size”, “Rope length”. That way a shoe 27 and a shirt M never mix.",
+        "multiValueCount": "{n} products have to be corrected first: they have more than one active value of this property. Leave one in each product and try again.",
+        "multiValueOne": "1 product has to be corrected first: it has more than one active value of this property. Leave one and try again.",
+        "role": "What it is for",
+        "roles": {
+          "variant_axis": "Variant axis (size, color, length)",
+          "descriptive": "Descriptive (material, capacity, certification)"
+        },
+        "roleShort": {
+          "variant_axis": "Variant axis",
+          "descriptive": "Descriptive"
+        },
+        "requiresDocument": "Needs a supporting document",
+        "requiresDocumentHelp": "For certifications. Without the link to the document, the store does not show it.",
+        "documentNotForAxis": "A variant axis cannot need a document.",
+        "undocumentedNotice": "Once saved, {n} products will stop showing this property in the store until they have the link to their document.",
+        "undocumentedOne": "Once saved, 1 product will stop showing this property in the store until it has the link to its document.",
+        "valueRetired": "Done. Value {name} was retired. The products that have it keep it, but the store no longer shows it.",
+        "valueReactivated": "Done. Value {name} is active again."
+      },
+      "types": {
+        "loading": "Loading the types…",
+        "empty": "There are no product types yet.",
+        "retired": "Retired",
+        "new": "New type",
+        "create": "Create type",
+        "creating": "Creating…",
+        "created": "Done. Type {name} was created.",
+        "saved": "Done. Type {name} was saved.",
+        "retiredDone": "Done. Type {name} was retired. The products that have it keep it.",
+        "reactivatedDone": "Done. Type {name} is active again.",
+        "savingNotice": "Saving type {name}…",
+        "edit": "Edit",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "retire": "Retire",
+        "reactivate": "Reactivate",
+        "slug": "Identifier",
+        "nameEs": "Name in Spanish",
+        "nameEn": "Name in English",
+        "order": "Order",
+        "asks": "What it asks for",
+        "asksNone": "It asks for nothing yet.",
+        "asksHelp": "Add the properties this type has. The product form shows them in this order.",
+        "noGroups": "There are no more properties to add. Create them in “Product properties”.",
+        "add": "Add {name}",
+        "remove": "Remove {name}",
+        "up": "Move {name} up",
+        "down": "Move {name} down",
+        "required": "Required",
+        "requiredOf": "{name}: required",
+        "documentNote": "It needs a document, so it cannot be required.",
+        "fields": {
+          "slug": {
+            "description": "The type’s identifier: lowercase letters, numbers and hyphens. It never changes.",
+            "example": "calzado"
+          },
+          "nameEs": {
+            "description": "The type’s name in Spanish.",
+            "example": "Calzado"
+          },
+          "nameEn": {
+            "description": "The type’s name in English.",
+            "example": "Footwear"
+          },
+          "order": {
+            "description": "A number that orders the types: the lowest goes first.",
+            "example": "0"
+          }
         }
       },
       "products": {
@@ -1465,6 +1540,26 @@
           "allowsReturn": {
             "description": "Disable only for final sale items due to hygiene, intimate wear, thermal base layers, cleaning, customization, or safety: harnesses, anchors, helmets, slings, belay devices, carabiners, ropes, pulleys and other protective equipment.",
             "example": "Ticked"
+          },
+          "productType": {
+            "description": "Choose what the product is. What it needs shows below by its type. If yours is not there, leave “No type”.",
+            "example": "Footwear"
+          },
+          "document": {
+            "description": "The link to the certificate or the maker’s data sheet. It must start with https://. It is internal: your customers never see it.",
+            "example": "https://maker.example/certificate.pdf"
+          },
+          "quickValueEs": {
+            "description": "Write it as the customer will see it.",
+            "example": "27.5"
+          },
+          "quickValueEn": {
+            "description": "Leave it empty when it is written the same.",
+            "example": "Red"
+          },
+          "axis": {
+            "description": "Each product takes one value. If it is not on the list, add it below.",
+            "example": "27.5"
           }
         },
         "chooseDiscipline": "Choose at least one discipline.",
@@ -1504,7 +1599,24 @@
           "placeholder": "SKU, name, discipline or status",
           "clear": "Clear the search",
           "noMatches": "No product holds those words."
-        }
+        },
+        "productType": "Product type",
+        "noProductType": "No type",
+        "typeProperties": "What this type asks for",
+        "otherProperties": "Other current properties",
+        "otherPropertiesNote": "This product has them, but the chosen type does not ask for them. They stay until you remove them.",
+        "requiredMark": "required",
+        "noValue": "Not chosen",
+        "missingRequired": "Still to choose: {names}.",
+        "notShown": "The store does not show it.",
+        "document": "Link to the document of {name}",
+        "quickAdd": "Add a value to {name}",
+        "quickAddSave": "Add and choose",
+        "quickAdding": "Adding…",
+        "quickAddCancel": "Cancel",
+        "quickAdded": "Done. {name} was added and chosen.",
+        "quickValueEs": "New value",
+        "quickValueEn": "The same value in English"
       },
       "media": {
         "title": "Gallery of {name}",
@@ -1610,7 +1722,13 @@
         "MEDIA_SUPPLIER_URL_INVALID": "That link is not valid. Copy all of it, starting with https://.",
         "MEDIA_SUPPLIER_HOST_FORBIDDEN": "Photos cannot be brought from that link. Use the one of the supplier’s page.",
         "MEDIA_SUPPLIER_TOO_LARGE": "The photo of that link is over 10 MB. Choose another one.",
-        "MEDIA_SUPPLIER_FETCH_FAILED": "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here."
+        "MEDIA_SUPPLIER_FETCH_FAILED": "Nothing could be brought from that link. Check it, or copy the address of the image and paste it here.",
+        "CAT_DOC_GROUP_CANNOT_BE_REQUIRED": "A property that needs a document cannot be required. Drop one of the two.",
+        "CAT_DOC_GROUP_CANNOT_BE_VARIANT": "A property that needs a document cannot be a size, a color or any other variant axis.",
+        "CAT_VARIANT_AXIS_SINGLE_VALUE": "Each product takes one value of size, color or length. Leave one.",
+        "CAT_REQUIRED_ATTRIBUTE_MISSING": "Something this product type requires is missing. Choose an active value.",
+        "CAT_DOCUMENT_EVIDENCE_REQUIRED": "The link to the document of a property that needs it is missing.",
+        "CAT_FACET_GROUP_MULTI_VALUE": "Some products have more than one active value of this property. Leave one in each product and try again."
       },
       "exampleLabel": "Example",
       "center": {
@@ -1618,6 +1736,11 @@
           "name": "Brands",
           "description": "The brands of your products: name and website.",
           "crumb": "Brands"
+        },
+        "types": {
+          "name": "Product types",
+          "description": "What each type asks for: size, color, material and more.",
+          "crumb": "Types"
         },
         "facets": {
           "name": "Product properties",

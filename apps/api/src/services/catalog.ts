@@ -11,6 +11,7 @@
  */
 import { LOW_STOCK_BELOW } from '../../../../lib/account/inventoryTypes';
 import type { Availability } from '../../../../lib/catalog/liveCatalog';
+import type { FacetRole } from '../../../../lib/catalog/productTypeRules';
 import type { Db } from './db';
 
 /** Sort keys accepted by the catalog (tied to the API contract, so a closed set). */
@@ -59,6 +60,10 @@ export interface ProductRow {
   /** Slug and name of its brand: null without one, or when the brand is retired (FC 047). */
   brand: string | null;
   brand_name: string | null;
+  /** Slug and names of its type: null without one, or when the type is retired (FC 147). */
+  product_type: string | null;
+  product_type_name_es: string | null;
+  product_type_name_en: string | null;
 }
 
 /**
@@ -80,7 +85,7 @@ export async function listProducts(
     filters
   );
   const items = await db.query<ProductRow>(
-    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
+    "SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.is_active = 1 AND c.is_active = 1 AND (? IS NULL OR c.slug = ? OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.is_active = 1 AND c2.slug = ?)) ORDER BY CASE WHEN ? = 'price_asc' THEN effective_price_mxn_cents END ASC, CASE WHEN ? = 'price_desc' THEN effective_price_mxn_cents END DESC, CASE WHEN ? = 'en' THEN p.name_en ELSE p.name_es END ASC, p.id ASC LIMIT ? OFFSET ?",
     [
       ...filters,
       query.sort,
@@ -157,6 +162,9 @@ export interface PropertyRow {
   group_name_es: string;
   group_name_en: string;
   is_filterable: number;
+  /** What the property is, and whether its values have an order of their own (FC 147). */
+  role: FacetRole;
+  is_ordered: number;
   value_code: string;
   value_es: string;
   value_en: string;
@@ -164,7 +172,10 @@ export interface PropertyRow {
 
 /**
  * The properties of a product (FC 048 T0.2): the values of its active groups, in the order the
- * store set (group order, then value order). A retired group does not show.
+ * store set (group order, then value order).
+ *
+ * T1.4 of FC 147, in SQL: a retired group or value does not show, nor a value that needs a document
+ * and has none. The address of the document never leaves this statement.
  *
  * @param db - Database port.
  * @param slug - Product slug (already validated by the route).
@@ -175,7 +186,7 @@ export function findProductProperties(
   slug: string
 ): Promise<PropertyRow[]> {
   return db.query<PropertyRow>(
-    'SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC',
+    'SELECT g.code AS group_code, g.name_es AS group_name_es, g.name_en AS group_name_en, g.is_filterable, g.role, g.is_ordered, v.code AS value_code, v.value_es, v.value_en FROM products p JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id JOIN product_facet_groups g ON g.id = v.group_id WHERE p.slug = ? AND g.is_active = 1 AND v.is_active = 1 AND (g.requires_document = 0 OR k.evidence_url IS NOT NULL) ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC',
     [slug]
   );
 }
@@ -192,7 +203,7 @@ export async function findProduct(
   slug: string
 ): Promise<ProductRow | null> {
   const [product] = await db.query<ProductRow>(
-    'SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1',
+    'SELECT p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents), p.price_mxn_cents) AS effective_price_mxn_cents, (SELECT MIN(pp.ends_at) FROM product_promotions pp WHERE pp.product_id = p.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < p.price_mxn_cents) AS promo_ends_at, COALESCE(ls.stock - ls.reserved_stock, 0) AS stock, p.allows_return, p.created_at, c.slug AS discipline, c.name_es AS discipline_name_es, c.name_en AS discipline_name_en, b.slug AS brand, b.name AS brand_name, t.slug AS product_type, t.name_es AS product_type_name_es, t.name_en AS product_type_name_en FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id AND b.is_active = 1 LEFT JOIN product_types t ON t.id = p.product_type_id AND t.is_active = 1 LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.slug = ? AND p.is_active = 1 AND c.is_active = 1',
     [slug]
   );
   return product ?? null;

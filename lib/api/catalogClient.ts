@@ -22,6 +22,7 @@ import {
   decideCatalogAttempt,
 } from '@/lib/catalog/catalogRetryGate';
 import { availabilitySchema } from '@/lib/catalog/liveCatalog';
+import { FACET_ROLES } from '@/lib/catalog/productTypeRules';
 
 /** Largest page the API serves (apps/api/src/routes/catalog.ts). */
 const PAGE_SIZE = 48;
@@ -173,6 +174,9 @@ const itemSchema = z.object({
   /** Its active brand (FC 047), or null; a snapshot made before this field existed has none. */
   brand: slug.nullable().default(null),
   brandName: z.string().min(1).nullable().default(null),
+  /** Its active type (FC 147), or null; a snapshot made before it existed has none. */
+  productType: slug.nullable().optional(),
+  productTypeName: z.string().min(1).nullable().optional(),
   /**
    * Its properties (FC 048): the values of its active groups, in the language of the read. A
    * snapshot made before this field existed has none.
@@ -185,6 +189,9 @@ const itemSchema = z.object({
         valueCode: slug,
         valueName: z.string().min(1),
         isFilterable: z.boolean(),
+        /** What it is and whether its values have an order (FC 147); none in an older snapshot. */
+        role: z.enum(FACET_ROLES).optional(),
+        isOrdered: z.boolean().optional(),
       })
     )
     .default([]),

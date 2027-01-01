@@ -48,16 +48,20 @@ import {
   createBrand,
   createFacetGroup,
   createFacetValue,
+  createProductType,
   listBrands,
   listFacets,
+  listProductTypes,
   updateBrand,
   updateFacetGroup,
   updateFacetValue,
+  updateProductType,
 } from './services/catalogAdmin';
 import {
   findProduct,
   findProductDisciplines,
   findProductMedia,
+  findProductProperties,
   listLiveCatalog,
   listProducts,
 } from './services/catalog';
@@ -1737,8 +1741,11 @@ describe('brands and facets on real SQL (FC 029 F2b)', () => {
         isFilterable: true,
         showOnLanding: false,
         sortOrder: 7,
+        role: 'descriptive',
+        requiresDocument: false,
       })
     );
+    if (typeof group === 'string') throw new Error(group);
     const groupId = group.after.id;
     const added = await db.transaction((tx) =>
       createFacetValue(tx, groupId, {
@@ -1782,6 +1789,8 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
     widthMm: 200,
     heightMm: 100,
     allowsReturn: true,
+    productTypeId: null,
+    facetEvidences: [],
   };
   it('creates a product with its property values, replaces them, and retires it (T2.6, T2.3c)', async () => {
     const actor = await anyUserId();
@@ -1795,8 +1804,11 @@ describe('products of the backoffice on real SQL (FC 029 F2b2)', () => {
         isFilterable: true,
         showOnLanding: false,
         sortOrder: 9,
+        role: 'descriptive',
+        requiresDocument: false,
       })
     );
+    if (typeof material === 'string') throw new Error(material);
     const nylon = await db.transaction((tx) =>
       createFacetValue(tx, material.after.id, {
         code: 'nylon',
@@ -8231,6 +8243,278 @@ describe('migration 044, product types and the role of each property, on real SQ
   });
 });
 
+describe('product types, sizes and certificates on real SQL (FC 147 F1, T1.1 to T1.4)', () => {
+  const DOC = 'https://maker.example/uiaa-105.pdf';
+  const products: Record<string, number> = {};
+  const groups: Record<string, number> = {};
+  const values: Record<string, number> = {};
+  let typeId = 0;
+
+  /** What a write left, or the test fails with its refusal. */
+  function saved<T extends object>(change: { after: T } | object | string): T {
+    if (typeof change === 'object' && 'after' in change)
+      return change.after as T;
+    throw new Error(JSON.stringify(change));
+  }
+  const addGroup = async (
+    name: string,
+    role: 'variant_axis' | 'descriptive',
+    requiresDocument = false
+  ) => {
+    const group = await db.transaction((tx) =>
+      createFacetGroup(tx, {
+        code: `itest-147-${name}`,
+        nameEs: name,
+        nameEn: name,
+        isRequired: false,
+        isOrdered: role === 'variant_axis',
+        isFilterable: true,
+        showOnLanding: false,
+        sortOrder: 0,
+        role,
+        requiresDocument,
+      })
+    );
+    groups[name] = saved<{ id: number }>(group).id;
+  };
+  const addValue = async (group: string, code: string) => {
+    const value = await db.transaction((tx) =>
+      createFacetValue(tx, groups[group], {
+        code,
+        valueEs: code,
+        valueEn: code,
+        sortOrder: 0,
+      })
+    );
+    values[code] = saved<{ id: number }>(value).id;
+  };
+  const edit = (sku: string, patch: Parameters<typeof updateProduct>[2]) =>
+    db.transaction((tx) => updateProduct(tx, products[sku], patch));
+  const editGroup = (
+    name: string,
+    patch: Parameters<typeof updateFacetGroup>[2]
+  ) => db.transaction((tx) => updateFacetGroup(tx, groups[name], patch));
+  const editValue = (
+    code: string,
+    patch: Parameters<typeof updateFacetValue>[2]
+  ) => db.transaction((tx) => updateFacetValue(tx, values[code], patch));
+  const shown = async (slug: string) =>
+    (await findProductProperties(db, slug)).map((row) => row.value_code);
+  const asks = (name: string, isRequired = false, sortOrder = 0) => ({
+    groupId: groups[name],
+    isRequired,
+    sortOrder,
+  });
+
+  beforeAll(async () => {
+    await addProduct('ITEST-147-A', 'itest-147-a', 1);
+    await addProduct('ITEST-147-B', 'itest-147-b', 1);
+    const rows = await db.query<{ id: number; sku: string }>(
+      "SELECT id, sku FROM products WHERE sku LIKE 'ITEST-147-%'"
+    );
+    for (const row of rows) products[row.sku.slice(-1)] = Number(row.id);
+    await addGroup('talla', 'variant_axis');
+    await addGroup('color', 'descriptive');
+    await addGroup('norma', 'descriptive', true);
+    await addValue('talla', 't-26');
+    await addValue('talla', 't-27');
+    await addValue('color', 'rojo');
+    await addValue('color', 'azul');
+    await addValue('norma', 'uiaa');
+  });
+
+  afterAll(async () => {
+    // Every save of a product writes the row of its main discipline.
+    await db.query('DELETE FROM product_categories WHERE product_id IN (?)', [
+      Object.values(products),
+    ]);
+    await dropProduct(products.A);
+    await dropProduct(products.B);
+    await db.query("DELETE FROM product_types WHERE slug LIKE 'itest-147%'");
+    await db.query(
+      "DELETE FROM product_facet_groups WHERE code LIKE 'itest-147-%'"
+    );
+  });
+
+  it('T1.1: a type asks for active properties, never for one with a document as required', async () => {
+    const type = { slug: 'itest-147', nameEs: 'A', nameEn: 'A', sortOrder: 0 };
+    const add = (facetGroups: ReturnType<typeof asks>[]) =>
+      db.transaction((tx) => createProductType(tx, { ...type, facetGroups }));
+    await expect(add([asks('norma', true)])).resolves.toBe(
+      'CAT_DOC_GROUP_CANNOT_BE_REQUIRED'
+    );
+    await expect(
+      add([{ groupId: 999_999, isRequired: false, sortOrder: 0 }])
+    ).resolves.toBe('CAT_REFERENCE_INVALID');
+    const created = saved<{ id: number; facetGroups: object[] }>(
+      await add([asks('norma', false, 1), asks('talla', true, 0)])
+    );
+    typeId = created.id;
+    expect(created.facetGroups).toEqual([
+      asks('talla', true, 0),
+      asks('norma', false, 1),
+    ]);
+    await expect(add([])).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
+    // One retired since does not stop the edit of a type that had it.
+    await editGroup('norma', { isActive: false });
+    const again = await db.transaction((tx) =>
+      updateProductType(tx, typeId, {
+        nameEs: 'Calzado',
+        facetGroups: [asks('talla', true, 0), asks('norma', false, 1)],
+      })
+    );
+    expect(saved(again)).toMatchObject({ nameEs: 'Calzado' });
+    await editGroup('norma', { isActive: true });
+    expect(
+      (await listProductTypes(db)).find((one) => one.id === typeId)
+    ).toMatchObject({ nameEs: 'Calzado', facetGroups: created.facetGroups });
+  });
+
+  it('T1.2: a product takes one size, what its type requires, and the document of a certificate', async () => {
+    const size = [values['t-26']];
+    await expect(edit('A', { productTypeId: typeId })).resolves.toBe(
+      'CAT_REQUIRED_ATTRIBUTE_MISSING'
+    );
+    await expect(
+      edit('A', { facetValueIds: [values['t-26'], values['t-27']] })
+    ).resolves.toBe('CAT_VARIANT_AXIS_SINGLE_VALUE');
+    await expect(edit('A', { facetValueIds: [values.uiaa] })).resolves.toBe(
+      'CAT_DOCUMENT_EVIDENCE_REQUIRED'
+    );
+    await expect(edit('A', { productTypeId: 999_999 })).resolves.toBe(
+      'CAT_REFERENCE_INVALID'
+    );
+    const done = await edit('A', {
+      productTypeId: typeId,
+      facetValueIds: [...size, values.uiaa],
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: DOC }],
+    });
+    expect(saved(done)).toMatchObject({
+      productTypeId: typeId,
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: DOC }],
+    });
+  });
+
+  it('keeps the document of a value when a save says nothing of it (O1)', async () => {
+    const kept = await edit('A', {
+      facetValueIds: [values['t-27'], values.uiaa],
+    });
+    expect(saved(kept)).toMatchObject({
+      facetEvidences: [{ valueId: values.uiaa, evidenceUrl: DOC }],
+    });
+    await expect(edit('A', { priceMxnCents: PRICE })).resolves.toMatchObject({
+      after: { productTypeId: typeId },
+    });
+  });
+
+  it('T1.4: the store shows an active value, a certificate only with its document, and never its address', async () => {
+    expect((await shown('itest-147-a')).sort()).toEqual(['t-27', 'uiaa']);
+    const rows = await findProductProperties(db, 'itest-147-a');
+    expect(JSON.stringify(rows)).not.toContain('maker.example');
+    expect(rows.find((row) => row.value_code === 't-27')).toMatchObject({
+      role: 'variant_axis',
+      is_ordered: 1,
+    });
+    await db.query(
+      'UPDATE product_facet_links SET evidence_url = NULL WHERE product_id = ? AND value_id = ?',
+      [products.A, values.uiaa]
+    );
+    expect(await shown('itest-147-a')).toEqual(['t-27']);
+    const norma = (await listFacets(db)).find((one) => one.id === groups.norma);
+    expect(norma?.undocumentedProductCount).toBe(1);
+    await editValue('t-27', { isActive: false });
+    expect(await shown('itest-147-a')).toEqual([]);
+    await editValue('t-27', { isActive: true });
+    expect(await findProduct(db, 'itest-147-a')).toMatchObject({
+      product_type: 'itest-147',
+      product_type_name_es: 'Calzado',
+    });
+    expect(await findProduct(db, 'itest-147-b')).toMatchObject({
+      product_type: null,
+    });
+  });
+
+  it('T1.3: a property becomes an axis only when no product has two of its values, and says how many do', async () => {
+    const both = [values.rojo, values.azul];
+    await edit('B', { facetValueIds: both });
+    const refused = {
+      refusal: 'CAT_FACET_GROUP_MULTI_VALUE',
+      productCount: 1,
+    };
+    await expect(editGroup('color', { role: 'variant_axis' })).resolves.toEqual(
+      refused
+    );
+    // P1: with one of them retired it may, and then that one cannot come back.
+    await editValue('azul', { isActive: false });
+    await expect(
+      editGroup('color', { role: 'variant_axis' })
+    ).resolves.toMatchObject({ after: { role: 'variant_axis' } });
+    await expect(editValue('azul', { isActive: true })).resolves.toEqual(
+      refused
+    );
+    // The product keeps the retired one, and may let it go.
+    await expect(edit('B', { facetValueIds: both })).resolves.toMatchObject({
+      after: { facetValueIds: [...both].sort((a, b) => a - b) },
+    });
+    await edit('B', { facetValueIds: [values.rojo] });
+    await expect(editValue('azul', { isActive: true })).resolves.toMatchObject({
+      after: { isActive: true },
+    });
+  });
+
+  it('T1.3: one that a type requires never asks for a document, nor does an axis', async () => {
+    await expect(editGroup('talla', { requiresDocument: true })).resolves.toBe(
+      'CAT_DOC_GROUP_CANNOT_BE_VARIANT'
+    );
+    await expect(
+      editGroup('talla', { role: 'descriptive', requiresDocument: true })
+    ).resolves.toBe('CAT_DOC_GROUP_CANNOT_BE_REQUIRED');
+  });
+
+  it('a retired type stays in its product without a name in the store, and no other takes it', async () => {
+    await db.transaction((tx) =>
+      updateProductType(tx, typeId, { isActive: false })
+    );
+    await expect(
+      edit('A', { facetValueIds: [values.rojo] })
+    ).resolves.toMatchObject({ after: { productTypeId: typeId } });
+    await expect(edit('B', { productTypeId: typeId })).resolves.toBe(
+      'CAT_REFERENCE_INVALID'
+    );
+    expect(await findProduct(db, 'itest-147-a')).toMatchObject({
+      product_type: null,
+    });
+  });
+
+  it('P2: products and properties saved at once wait in line, and none is lost', async () => {
+    const rounds = [0, 1, 2, 3].flatMap((round) => [
+      edit('A', {
+        facetValueIds:
+          round % 2 === 0
+            ? [values.rojo, values['t-26']]
+            : [values['t-27'], values.azul],
+      }),
+      edit('B', {
+        facetValueIds:
+          round % 2 === 0
+            ? [values['t-26'], values.azul]
+            : [values.rojo, values['t-27']],
+      }),
+      editGroup('talla', { sortOrder: round }),
+      editGroup('color', { sortOrder: round }),
+    ]);
+    const answers = await Promise.all(rounds);
+    expect(answers.every((one) => typeof one === 'object')).toBe(true);
+    for (const id of [products.A, products.B]) {
+      const [{ n }] = await db.query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM product_facet_links WHERE product_id = ?',
+        [id]
+      );
+      expect(Number(n)).toBe(2);
+    }
+  });
+});
+
 describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3)', () => {
   let caseMinute = 0;
 
@@ -8267,6 +8551,7 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
     await savedAt('brands', '2099-01-01 00:00:02');
     await savedAt('products', '2099-01-01 00:00:03');
     await savedAt('facet_values', '2099-01-01 00:00:04');
+    await savedAt('product_types', '2099-01-01 00:00:04');
     await savedAt('facet_groups', '2099-01-01 00:01:00');
     await savedAt('orders', '2099-01-01 00:02:00');
     const status = await createPublishStatus({
@@ -8276,7 +8561,7 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
     }).read();
     expect(status).toMatchObject({
       state: 'unavailable',
-      pendingCount: 3,
+      pendingCount: 4,
       oldestPendingAt: '2099-01-01T00:00:03Z',
       staleReminder: true,
     });
@@ -8352,7 +8637,7 @@ describe('what waits to be published, on real SQL (publishStatus.ts, FC 116 T2.3
       // 00:00:03.900 of the first request; the second one holds null and proves nothing.
       expect(status).toMatchObject({
         state: 'pending',
-        pendingCount: 3,
+        pendingCount: 4,
         lastPublishedAt: '2099-01-01T00:07:00Z',
       });
     } finally {

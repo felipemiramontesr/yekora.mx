@@ -56,7 +56,13 @@ describe('administration paths (FC 052 T1.1)', () => {
     }
   });
 
-  it.each([['productos'], ['marcas'], ['propiedades'], ['publicar']] as const)(
+  it.each([
+    ['productos'],
+    ['marcas'],
+    ['tipos'],
+    ['propiedades'],
+    ['publicar'],
+  ] as const)(
     'gives the %s tab of the catalog console its own address',
     (section) => {
       for (const area of ['/cuenta/', '/en/account/']) {
@@ -265,6 +271,7 @@ describe('the address table of the area (FC 074 K-77, T2.4, T2.5)', () => {
     expect(CATALOG_SECTIONS).toEqual([
       'productos',
       'marcas',
+      'tipos',
       'propiedades',
       'publicar',
     ]);

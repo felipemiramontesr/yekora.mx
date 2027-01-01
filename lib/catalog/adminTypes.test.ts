@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminProductSchema,
+  facetGroupCreate,
+  facetGroupSchema,
   galleryPatch,
   judgeGalleryItemVariants,
   productCreate,
   productPatch,
+  productTypeCreate,
+  productTypePatch,
   reconcilePrimaryDiscipline,
   validateProductDisciplines,
 } from './adminTypes';
@@ -276,5 +280,85 @@ describe('product contract of the backoffice, the return flag (FC 073 T0.1)', ()
     const without: Partial<typeof PRODUCT> = { ...PRODUCT };
     delete without.allowsReturn;
     expect(adminProductSchema.safeParse(without).success).toBe(false);
+  });
+});
+
+describe('product types and what a property is, in the contract (FC 147)', () => {
+  const DOC = 'https://maker.example/uiaa.pdf';
+  const GROUP = { code: 'talla', nameEs: 'Talla', nameEn: 'Size' };
+
+  it('creates a property as descriptive and without a document unless told', () => {
+    expect(facetGroupCreate.parse(GROUP)).toMatchObject({
+      role: 'descriptive',
+      requiresDocument: false,
+    });
+    expect(
+      facetGroupCreate.safeParse({ ...GROUP, role: 'other' }).success
+    ).toBe(false);
+  });
+
+  it('reads the answer of an API from before, which tells no role nor type (Q03)', () => {
+    const old = {
+      ...GROUP,
+      id: 1,
+      isRequired: false,
+      isOrdered: true,
+      isFilterable: true,
+      showOnLanding: false,
+      isActive: true,
+      sortOrder: 0,
+      values: [{ id: 1, code: 'm', valueEs: 'M', valueEn: 'M', sortOrder: 0 }],
+    };
+    expect(facetGroupSchema.parse(old)).toEqual(old);
+    expect(adminProductSchema.parse(PRODUCT)).not.toHaveProperty(
+      'productTypeId'
+    );
+  });
+
+  it('asks for each property once, optional and first unless told', () => {
+    const type = { slug: 'calzado', nameEs: 'Calzado', nameEn: 'Footwear' };
+    expect(productTypeCreate.parse(type)).toMatchObject({
+      sortOrder: 0,
+      facetGroups: [],
+    });
+    expect(
+      productTypePatch.parse({ facetGroups: [{ groupId: 2 }] }).facetGroups
+    ).toEqual([{ groupId: 2, isRequired: false, sortOrder: 0 }]);
+    const twice = [{ groupId: 2 }, { groupId: 2, isRequired: true }];
+    expect(productTypePatch.safeParse({ facetGroups: twice }).success).toBe(
+      false
+    );
+    expect(productTypePatch.safeParse({ slug: 'otro' }).success).toBe(false);
+    expect(
+      productTypeCreate.safeParse({ ...type, slug: 'No Es Slug' }).success
+    ).toBe(false);
+  });
+
+  it('gives a new product no type nor documents unless told, and a patch says nothing of them', () => {
+    expect(productCreate.parse(BASE)).toMatchObject({
+      productTypeId: null,
+      facetEvidences: [],
+    });
+    expect(productPatch.parse({})).toEqual({});
+    expect(productPatch.parse({ productTypeId: null })).toEqual({
+      productTypeId: null,
+    });
+  });
+
+  it.each([
+    [[{ valueId: 1, evidenceUrl: DOC }], true],
+    [[{ valueId: 1, evidenceUrl: null }], true],
+    [[{ valueId: 1, evidenceUrl: 'http://maker.example/a.pdf' }], false],
+    [[{ valueId: 1, evidenceUrl: 'javascript:alert(1)' }], false],
+    [[{ valueId: 1, evidenceUrl: `https://a.mx/${'a'.repeat(500)}` }], false],
+    [
+      [
+        { valueId: 1, evidenceUrl: DOC },
+        { valueId: 1, evidenceUrl: null },
+      ],
+      false,
+    ],
+  ])('takes the documents %j: %s', (facetEvidences, taken) => {
+    expect(productPatch.safeParse({ facetEvidences }).success).toBe(taken);
   });
 });

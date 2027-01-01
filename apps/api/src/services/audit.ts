@@ -36,6 +36,7 @@ const CATALOG_ENTITIES = new Set([
   'brands',
   'facet_groups',
   'facet_values',
+  'product_types',
   'products',
 ]);
 

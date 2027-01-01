@@ -106,7 +106,14 @@ describe('catalog diffs (FC 029 T2.4, 320_AN)', () => {
     note: 'escribe a ventas@cumbre.mx',
   };
 
-  it.each(['brands', 'facet_groups', 'facet_values', 'products', 'media'])(
+  it.each([
+    'brands',
+    'facet_groups',
+    'facet_values',
+    'product_types',
+    'products',
+    'media',
+  ])(
     'keeps the public name and code of %s, and still redacts e-mail, phone, address, secrets and any @',
     async (entityType) => {
       expect(await written(entityType, state)).toEqual({

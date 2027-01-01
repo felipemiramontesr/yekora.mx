@@ -26,6 +26,9 @@ import {
   mediaUploadedSchema,
   type productCreate,
   type productPatch,
+  type productTypeCreate,
+  type productTypePatch,
+  productTypeSchema,
   publishRequestedSchema,
   publishStatusSchema,
   SAFE_IMAGE_TYPES,
@@ -49,6 +52,12 @@ const CODES = [
   'CAT_FORBIDDEN',
   'CAT_REFERENCE_INVALID',
   'CAT_MEDIA_VARIANTS_REQUIRED',
+  'CAT_DOC_GROUP_CANNOT_BE_REQUIRED',
+  'CAT_DOC_GROUP_CANNOT_BE_VARIANT',
+  'CAT_VARIANT_AXIS_SINGLE_VALUE',
+  'CAT_REQUIRED_ATTRIBUTE_MISSING',
+  'CAT_DOCUMENT_EVIDENCE_REQUIRED',
+  'CAT_FACET_GROUP_MULTI_VALUE',
   'MEDIA_UNSAFE_TYPE',
   'MEDIA_SIZE_EXCEEDED',
   'MEDIA_DIMENSIONS_INVALID',
@@ -67,7 +76,13 @@ export type CatalogFailure =
 
 /** An answer of the API, or why there is none. */
 type CatalogResult<T> =
-  { ok: true; data: T } | { ok: false; reason: CatalogFailure };
+  | { ok: true; data: T }
+  | {
+      ok: false;
+      reason: CatalogFailure;
+      /** How many products to correct first, when the refusal says it (FC 147). */
+      productCount?: number;
+    };
 
 /** The refusal of an answer, by its machine code or its status. */
 function refusal(status: number, body: unknown): CatalogFailure {
@@ -76,8 +91,11 @@ function refusal(status: number, body: unknown): CatalogFailure {
   return CODES.find((code) => code === detail) ?? 'unknown';
 }
 
+/** What a refusal may count: one product or more. Anything else is as if it said nothing. */
+const countedSchema = z.object({ productCount: z.number().int().min(1) });
+
 /** One request with the session cookie; a write carries a new Idempotency-Key. */
-function request<T>(
+async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   method: 'GET' | 'POST' | 'PATCH',
@@ -87,14 +105,19 @@ function request<T>(
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') headers['Idempotency-Key'] = crypto.randomUUID();
   if (body) headers['Content-Type'] = 'application/json';
-  return sessionRequest(
+  let count: { productCount?: number } = {};
+  const result = await sessionRequest(
     fetchImpl,
     path,
     { method, headers, body },
     TIMEOUT_MS,
     schema,
-    refusal
+    (status, answer) => {
+      count = countedSchema.safeParse(answer).data ?? {};
+      return refusal(status, answer);
+    }
   );
+  return result.ok ? result : { ...result, ...count };
 }
 
 /** A brand as the console shows it. */
@@ -102,6 +125,9 @@ export type Brand = z.infer<typeof brandSchema>;
 
 /** A facet group with its values, as the console shows it. */
 export type FacetGroup = z.infer<typeof facetGroupSchema>;
+
+/** A product type with the properties it asks for (FC 147). */
+export type ProductType = z.infer<typeof productTypeSchema>;
 
 /** A product as the console shows it. */
 export type AdminProduct = z.infer<typeof adminProductSchema>;
@@ -184,7 +210,7 @@ export function listFacets(fetchImpl: typeof fetch = fetch) {
 }
 
 /**
- * Creates a facet group (never a system one).
+ * Creates a facet group.
  *
  * @param input - Code, names in both languages, flags and order.
  * @param fetchImpl - `fetch`, injectable for tests.
@@ -204,8 +230,7 @@ export function createFacetGroup(
 }
 
 /**
- * Edits, retires (`isActive: false`) or reactivates a facet group; the system group Nivel is
- * never retired.
+ * Edits, retires (`isActive: false`) or reactivates a facet group.
  *
  * @param id - The group.
  * @param patch - The fields to change.
@@ -227,7 +252,7 @@ export function updateFacetGroup(
 }
 
 /**
- * Adds a value to a facet group (not to the system group).
+ * Adds a value to a facet group.
  *
  * @param groupId - The group.
  * @param input - Code, labels in both languages and order.
@@ -249,7 +274,7 @@ export function createFacetValue(
 }
 
 /**
- * Relabels or reorders a facet value (not of the system group).
+ * Relabels, reorders, retires (`isActive: false`) or reactivates a facet value.
  *
  * @param id - The value.
  * @param patch - The fields to change.
@@ -264,6 +289,64 @@ export function updateFacetValue(
   return request(
     `/v1/admin/catalog/facet-values/${id}`,
     facetValueSchema,
+    'PATCH',
+    patch,
+    fetchImpl
+  );
+}
+
+/**
+ * Every product type, active or retired, with the properties it asks for (FC 147).
+ *
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The types, or why there are none.
+ */
+export function listProductTypes(fetchImpl: typeof fetch = fetch) {
+  return request(
+    '/v1/admin/catalog/product-types',
+    z.array(productTypeSchema),
+    'GET',
+    undefined,
+    fetchImpl
+  );
+}
+
+/**
+ * Creates a product type; its slug is fixed from then on.
+ *
+ * @param input - Slug, names in both languages, order and the properties it asks for.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The new type, or why it was refused.
+ */
+export function createProductType(
+  input: z.input<typeof productTypeCreate>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    '/v1/admin/catalog/product-types',
+    productTypeSchema,
+    'POST',
+    input,
+    fetchImpl
+  );
+}
+
+/**
+ * Edits, retires (`isActive: false`) or reactivates a product type.
+ *
+ * @param id - The type.
+ * @param patch - The fields to change; a list of properties replaces its own.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns The type after the change, or why it was refused.
+ */
+export function updateProductType(
+  id: number,
+  patch: z.input<typeof productTypePatch>,
+  fetchImpl: typeof fetch = fetch
+) {
+  return request(
+    `/v1/admin/catalog/product-types/${id}`,
+    productTypeSchema,
     'PATCH',
     patch,
     fetchImpl

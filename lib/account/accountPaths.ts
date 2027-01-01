@@ -14,7 +14,7 @@
  * - `{area}administracion/` the administration hub, a card for each console the account may open
  *   (FC 052);
  * - `{area}catalogo/` the catalog console (FC 029 F3, `catalog:write`), and one tab of it:
- *   `{area}catalogo/{productos,marcas,propiedades,publicar}/`;
+ *   `{area}catalogo/{productos,marcas,tipos,propiedades,publicar}/`;
  * - `{area}usuarios/` the panel of users and roles (FC 072 F2, the owner and the administrators);
  * - `{area}pos/` the point of sale (FC 076, `pos:sell` or `pos:shift`);
  * - `{area}datos-fiscales/` the fiscal data of the account, to be invoiced (FC 077);
@@ -117,6 +117,7 @@ export const ACCOUNT_SEGMENTS = {
 export const CATALOG_SECTIONS = [
   'productos',
   'marcas',
+  'tipos',
   'propiedades',
   'publicar',
 ] as const;

@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { cursorFields, cursorPage, searchFields } from '../account/cursorPage';
+import { FACET_ROLES } from './productTypeRules';
 
 /** A SHA-256 digest as `media_blobs` stores it: 64 lowercase hex characters. */
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -94,6 +95,10 @@ const groupFields = {
   isFilterable: z.boolean(),
   showOnLanding: z.boolean(),
   sortOrder: order,
+  /** An axis the variants of a product differ by, or something it describes (FC 147). */
+  role: z.enum(FACET_ROLES),
+  /** Its values need a supporting document to be shown (FC 147). */
+  requiresDocument: z.boolean(),
 };
 
 /** Body of `POST /v1/admin/catalog/facet-groups`. */
@@ -106,6 +111,8 @@ export const facetGroupCreate = z.strictObject({
   isFilterable: groupFields.isFilterable.default(true),
   showOnLanding: groupFields.showOnLanding.default(false),
   sortOrder: groupFields.sortOrder.default(0),
+  role: groupFields.role.default('descriptive'),
+  requiresDocument: groupFields.requiresDocument.default(false),
 });
 
 /** Body of `PATCH /v1/admin/catalog/facet-groups/:id`: the code is fixed. */
@@ -118,6 +125,8 @@ export const facetGroupPatch = z.strictObject({
   showOnLanding: groupFields.showOnLanding.optional(),
   isActive: z.boolean().optional(),
   sortOrder: groupFields.sortOrder.optional(),
+  role: groupFields.role.optional(),
+  requiresDocument: groupFields.requiresDocument.optional(),
 });
 
 /** Body of `POST /v1/admin/catalog/facet-groups/:id/values`. */
@@ -133,6 +142,45 @@ export const facetValuePatch = z.strictObject({
   valueEs: label(100).optional(),
   valueEn: label(100).optional(),
   sortOrder: order.optional(),
+  /** Retires the value, or brings it back; a value is never erased (FC 147). */
+  isActive: z.boolean().optional(),
+});
+
+/** The properties a type asks for, none twice, each one required or not (FC 147 T1.1). */
+const typeGroups = z
+  .array(
+    z.strictObject({
+      groupId: z.number().int().positive(),
+      isRequired: z.boolean().default(false),
+      sortOrder: order.default(0),
+    })
+  )
+  .max(50)
+  .refine(
+    (groups) =>
+      new Set(groups.map((one) => one.groupId)).size === groups.length,
+    'A property appears twice'
+  );
+
+/** Body of `POST /v1/admin/catalog/product-types` (FC 147). */
+export const productTypeCreate = z.strictObject({
+  slug: z
+    .string()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .max(60),
+  nameEs: label(100),
+  nameEn: label(100),
+  sortOrder: order.default(0),
+  facetGroups: typeGroups.default([]),
+});
+
+/** Body of `PATCH /v1/admin/catalog/product-types/:id`: the slug is fixed; the list replaces. */
+export const productTypePatch = z.strictObject({
+  nameEs: label(100).optional(),
+  nameEn: label(100).optional(),
+  sortOrder: order.optional(),
+  isActive: z.boolean().optional(),
+  facetGroups: typeGroups.optional(),
 });
 
 /* ---------- answer schemas (the contract's) ---------- */
@@ -153,6 +201,8 @@ export const facetValueSchema = z.object({
   valueEs: z.string(),
   valueEn: z.string(),
   sortOrder: z.number().int(),
+  /** False once retired (FC 147); an API from before sends none, and every value is active. */
+  isActive: z.boolean().optional(),
 });
 
 /** A facet group with its values. */
@@ -167,7 +217,32 @@ export const facetGroupSchema = z.object({
   showOnLanding: z.boolean(),
   isActive: z.boolean(),
   sortOrder: z.number().int(),
+  /** What it is and whether it needs a document (FC 147); an API from before sends neither. */
+  role: z.enum(FACET_ROLES).optional(),
+  requiresDocument: z.boolean().optional(),
+  /**
+   * Products with an active value of it and no document (FC 147 P6): how many would stop showing
+   * it if it needed one. Only the list tells it.
+   */
+  undocumentedProductCount: z.number().int().nonnegative().optional(),
   values: z.array(facetValueSchema),
+});
+
+/** A product type with the properties it asks for, in order (FC 147). */
+export const productTypeSchema = z.object({
+  id: z.number().int().positive(),
+  slug: z.string(),
+  nameEs: z.string(),
+  nameEn: z.string(),
+  sortOrder: z.number().int(),
+  isActive: z.boolean(),
+  facetGroups: z.array(
+    z.object({
+      groupId: z.number().int().positive(),
+      isRequired: z.boolean(),
+      sortOrder: z.number().int(),
+    })
+  ),
 });
 
 /* ---------- products ---------- */
@@ -181,6 +256,30 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const positive = z.number().int().positive().max(100_000_000);
 const quantity = z.number().int().min(0).max(1_000_000);
 const facetIds = z.array(z.number().int().positive()).max(50);
+
+/**
+ * The supporting document of some values (FC 147), none twice: an https address, or null to take it
+ * away. A value left out keeps the one it has, so an old tab never erases a document.
+ */
+const facetEvidences = z
+  .array(
+    z.strictObject({
+      valueId: z.number().int().positive(),
+      evidenceUrl: z
+        .url({ protocol: /^https$/ })
+        .startsWith('https://')
+        .max(500)
+        .nullable(),
+    })
+  )
+  .max(50)
+  .refine(
+    (rows) => new Set(rows.map((row) => row.valueId)).size === rows.length,
+    'A value appears twice'
+  );
+
+/** The type of a product, or none (FC 147). */
+const productTypeId = z.number().int().positive().nullable();
 
 /** Most disciplines a product belongs to (FC 114 T1.1 N). */
 export const MAX_DISCIPLINES = 20;
@@ -306,7 +405,9 @@ export const productCreate = z.strictObject({
   ...featured,
   brandId: fields.brandId.default(null),
   allowsReturn: fields.allowsReturn.default(true),
+  productTypeId: productTypeId.default(null),
   facetValueIds: facetIds.default([]),
+  facetEvidences: facetEvidences.default([]),
   images: galleryImages,
 });
 
@@ -318,14 +419,18 @@ export const productPatch = z.strictObject({
   disciplines: disciplineList.optional(),
   ...featured,
   isActive: z.boolean().optional(),
+  productTypeId: productTypeId.optional(),
   facetValueIds: facetIds.optional(),
+  facetEvidences: facetEvidences.optional(),
 }) as z.ZodType<
   Partial<{ [K in keyof typeof fields]: z.infer<(typeof fields)[K]> }> & {
     disciplines?: string[];
     featuredDiscipline?: string | null;
     featuredUntil?: string | null;
     isActive?: boolean;
+    productTypeId?: number | null;
     facetValueIds?: number[];
+    facetEvidences?: { valueId: number; evidenceUrl: string | null }[];
   }
 >;
 
@@ -366,6 +471,16 @@ export const adminProductSchema = z.object({
   allowsReturn: z.boolean(),
   isActive: z.boolean(),
   isTest: z.boolean(),
+  /** Its type, and the documents of its values (FC 147); an API from before sends neither. */
+  productTypeId: z.number().int().positive().nullable().optional(),
+  facetEvidences: z
+    .array(
+      z.object({
+        valueId: z.number().int().positive(),
+        evidenceUrl: z.string(),
+      })
+    )
+    .optional(),
   facetValueIds: z.array(z.number().int().positive()),
   gallery: z.array(
     z.object({

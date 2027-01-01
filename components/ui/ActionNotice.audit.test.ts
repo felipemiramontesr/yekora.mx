@@ -101,6 +101,7 @@ const MUTATING: Record<string, Pinned> = {
   'components/account/catalog/GalleryEditor.tsx': NONE,
   'components/account/catalog/BrandsPanel.tsx': LOADING,
   'components/account/catalog/FacetsPanel.tsx': LOADING,
+  'components/account/catalog/TiposPanel.tsx': LOADING,
   'components/account/catalog/PublishPanel.tsx': NONE,
   'components/account/crm/CrmCustomerCard.tsx': READ,
   'components/account/crm/CrmTagsTab.tsx': SEARCHED,

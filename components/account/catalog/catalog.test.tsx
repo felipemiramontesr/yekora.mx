@@ -26,14 +26,17 @@ import {
   createFacetGroup,
   createFacetValue,
   type AdminProduct,
+  type FacetGroup,
   createProduct,
   fetchSupplierMedia,
   getPublishStatus,
   listBrands,
   listFacets,
   listProducts,
+  listProductTypes,
   listSupplierPhotos,
   publishCatalog,
+  type ProductType,
   type PublishStatus,
   replaceGallery,
   updateBrand,
@@ -78,6 +81,7 @@ vi.mock('@/lib/api/catalogAdminClient', () => ({
   createFacetValue: vi.fn(),
   updateFacetValue: vi.fn(),
   listProducts: vi.fn(),
+  listProductTypes: vi.fn(),
   createProduct: vi.fn(),
   updateProduct: vi.fn(),
   replaceGallery: vi.fn(),
@@ -100,6 +104,7 @@ const api = {
   createFacetValue: vi.mocked(createFacetValue),
   updateFacetValue: vi.mocked(updateFacetValue),
   listProducts: vi.mocked(listProducts),
+  listProductTypes: vi.mocked(listProductTypes),
   createProduct: vi.mocked(createProduct),
   updateProduct: vi.mocked(updateProduct),
   replaceGallery: vi.mocked(replaceGallery),
@@ -217,6 +222,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   api.listBrands.mockResolvedValue(ok([CUMBRE]));
+  api.listProductTypes.mockResolvedValue(ok([]));
   api.getPublishStatus.mockResolvedValue(status({}));
   api.listOrders.mockResolvedValue(
     ok({ items: [], total: 0, page: 1, pageSize: 20 }) as never
@@ -802,6 +808,13 @@ const VACIA = {
   values: [],
 };
 
+it('opens the product types from their tab (FC 147 T2.5)', async () => {
+  api.listFacets.mockResolvedValue(ok([]));
+  renderConsole();
+  fireEvent.click(screen.getByRole('tab', { name: t.sections.types }));
+  expect(await screen.findByText(t.types.empty)).toBeTruthy();
+});
+
 describe('facets (FC 029 F3b)', () => {
   const f = t.facets;
   const group = (name: string) => screen.getByRole('article', { name });
@@ -811,7 +824,7 @@ describe('facets (FC 029 F3b)', () => {
       target: { value },
     });
 
-  async function openFacets(...groups: (typeof COLOR)[]) {
+  async function openFacets(...groups: FacetGroup[]) {
     api.listFacets.mockResolvedValue(ok(groups));
     renderConsole();
     fireEvent.click(screen.getByRole('tab', { name: t.sections.facets }));
@@ -823,7 +836,7 @@ describe('facets (FC 029 F3b)', () => {
     const color = group('Color');
     expect(
       within(color).getByText(
-        `${f.flags.required} · ${f.flags.ordered} · ${f.flags.filterable} · ${f.flags.landing}`
+        `${f.flags.ordered} · ${f.flags.filterable} · ${f.flags.landing} · ${f.roleShort.descriptive}`
       )
     ).toBeTruthy();
     expect(within(color).getByText('Rojo')).toBeTruthy();
@@ -876,10 +889,11 @@ describe('facets (FC 029 F3b)', () => {
       nameEs: 'Peso',
       nameEn: 'Weight',
       sortOrder: 0,
-      isRequired: false,
       isOrdered: false,
       isFilterable: true,
       showOnLanding: true,
+      role: 'descriptive',
+      requiresDocument: false,
     });
     expect(api.listFacets).toHaveBeenCalledTimes(2);
     expect(
@@ -923,17 +937,19 @@ describe('facets (FC 029 F3b)', () => {
     const edit = form(`${f.edit}: Material`);
     type(edit, f.nameEs, 'Materiales');
     fireEvent.click(within(edit).getByLabelText(f.flags.filterable));
-    fireEvent.click(within(edit).getByLabelText(f.flags.required));
+    // FC 147 O3: what is required is said by each product type, no longer here.
+    expect(within(edit).queryByLabelText('Obligatorio')).toBeNull();
     fireEvent.submit(edit);
     expect(await screen.findByText(said(f.groupSaved))).toBeTruthy();
     expect(api.updateFacetGroup).toHaveBeenCalledWith(2, {
       nameEs: 'Materiales',
       nameEn: 'Material',
       sortOrder: 5,
-      isRequired: true,
       isOrdered: false,
       isFilterable: false,
       showOnLanding: false,
+      role: 'descriptive',
+      requiresDocument: false,
     });
   });
 
@@ -998,6 +1014,119 @@ describe('facets (FC 029 F3b)', () => {
       valueEs: 'Nailon',
       valueEn: 'Nylon 6',
       sortOrder: 0,
+    });
+  });
+
+  it('says what a property is for, and that a variant axis never needs a document (FC 147)', async () => {
+    api.createFacetGroup.mockResolvedValue(ok(MATERIAL));
+    await openFacets(COLOR);
+    const create = form(f.newGroup);
+    // P4: one group for each sizing system.
+    expect(within(create).getByText(f.sizeHelp)).toBeTruthy();
+    const document = () =>
+      within(create).getByLabelText(f.requiresDocument) as HTMLInputElement;
+    fireEvent.click(document());
+    expect(document().checked).toBe(true);
+    type(create, f.role, 'variant_axis');
+    expect([document().checked, document().disabled]).toEqual([false, true]);
+    expect(within(create).getByText(f.documentNotForAxis)).toBeTruthy();
+    type(create, f.code, 'talla-ropa');
+    type(create, f.nameEs, 'Talla de ropa');
+    type(create, f.nameEn, 'Clothing size');
+    fireEvent.submit(create);
+    await screen.findByText(said(f.groupCreated));
+    expect(api.createFacetGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'variant_axis', requiresDocument: false })
+    );
+    // The form starts over as descriptive.
+    expect(
+      (
+        within(create).getByLabelText(f.role, {
+          exact: false,
+        }) as HTMLSelectElement
+      ).value
+    ).toBe('descriptive');
+    expect([document().checked, document().disabled]).toEqual([false, false]);
+  });
+
+  it.each([
+    [1, f.undocumentedOne],
+    [4, fill(f.undocumentedNotice, { n: '4' })],
+  ])(
+    'tells before saving that %i products would stop showing it (FC 147 P6)',
+    async (undocumentedProductCount, notice) => {
+      await openFacets({ ...MATERIAL, undocumentedProductCount });
+      press(`${f.edit}: Material`);
+      const edit = form(`${f.edit}: Material`);
+      expect(screen.queryByText(notice)).toBeNull();
+      fireEvent.click(within(edit).getByLabelText(f.requiresDocument));
+      expect(within(edit).getByText(notice)).toBeTruthy();
+      type(edit, f.role, 'variant_axis');
+      expect(screen.queryByText(notice)).toBeNull();
+    }
+  );
+
+  it('says nothing of the documents a property already asked for, and names it in its summary', async () => {
+    await openFacets({
+      ...MATERIAL,
+      requiresDocument: true,
+      undocumentedProductCount: 4,
+    });
+    expect(
+      screen.getByText(
+        `${f.flags.filterable} · ${f.roleShort.descriptive} · ${f.requiresDocument}`
+      )
+    ).toBeTruthy();
+    press(`${f.edit}: Material`);
+    expect(
+      screen.queryByText(fill(f.undocumentedNotice, { n: '4' }))
+    ).toBeNull();
+  });
+
+  it.each([
+    [3, fill(f.multiValueCount, { n: '3' })],
+    [1, f.multiValueOne],
+    [undefined, t.errors.CAT_FACET_GROUP_MULTI_VALUE],
+  ])(
+    'says how many products to correct first, or no number at all: %s',
+    async (productCount, message) => {
+      api.updateFacetGroup.mockResolvedValue({
+        ok: false,
+        reason: 'CAT_FACET_GROUP_MULTI_VALUE',
+        productCount,
+      });
+      await openFacets(MATERIAL);
+      press(`${f.edit}: Material`);
+      fireEvent.submit(form(`${f.edit}: Material`));
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(message).not.toMatch(/[{}]/);
+    }
+  );
+
+  it('retires a value and brings it back, never erasing it (FC 147)', async () => {
+    api.updateFacetValue.mockResolvedValue(ok(MATERIAL.values[0]));
+    const lona = {
+      ...MATERIAL.values[0],
+      id: 11,
+      code: 'lona',
+      valueEs: 'Lona',
+      isActive: false,
+    };
+    await openFacets({ ...MATERIAL, values: [...MATERIAL.values, lona] });
+    expect(screen.getByText(`Lona · ${f.retired}`)).toBeTruthy();
+    press(`${f.retire}: Nailon`);
+    expect(
+      await screen.findByText(fill(f.valueRetired, { name: 'Nailon' }))
+    ).toBeTruthy();
+    expect(api.updateFacetValue).toHaveBeenLastCalledWith(10, {
+      isActive: false,
+    });
+    press(`${f.reactivate}: Lona`);
+    expect(
+      await screen.findByText(fill(f.valueReactivated, { name: 'Lona' }))
+    ).toBeTruthy();
+    expect(api.updateFacetValue).toHaveBeenLastCalledWith(11, {
+      isActive: true,
     });
   });
 });
@@ -1414,6 +1543,317 @@ describe('products (FC 029 F3c)', () => {
     pick('Campismo');
     expect(save.disabled).toBe(false);
     expect(mainChoice('Campismo')?.checked).toBe(true);
+  });
+
+  describe('its type, its size and its certificates (FC 147 T2.5)', () => {
+    const value = (id: number, valueEs: string, isActive = true) => ({
+      id,
+      code: `v-${id}`,
+      valueEs,
+      valueEn: valueEs,
+      sortOrder: id,
+      isActive,
+    });
+    const TALLA: FacetGroup = {
+      ...MATERIAL,
+      id: 4,
+      code: 'talla-calzado',
+      nameEs: 'Talla de calzado',
+      role: 'variant_axis',
+      values: [value(41, '26'), value(42, '27'), value(43, '24', false)],
+    };
+    const NORMA: FacetGroup = {
+      ...MATERIAL,
+      id: 5,
+      code: 'norma',
+      nameEs: 'Norma',
+      role: 'descriptive',
+      requiresDocument: true,
+      values: [value(51, 'UIAA 105')],
+    };
+    const ask = (groupId: number, isRequired = false) => ({
+      groupId,
+      isRequired,
+      sortOrder: 0,
+    });
+    const CALZADO: ProductType = {
+      id: 1,
+      slug: 'calzado',
+      nameEs: 'Calzado',
+      nameEn: 'Footwear',
+      sortOrder: 0,
+      isActive: true,
+      // The retired property the type still names is not asked for.
+      facetGroups: [ask(4, true), ask(5), ask(3, true)],
+    };
+    const VIEJO: ProductType = {
+      ...CALZADO,
+      id: 2,
+      slug: 'viejo',
+      nameEs: 'Viejo',
+      isActive: false,
+    };
+    const DOC = 'https://maker.example/uiaa.pdf';
+
+    async function editOne(product: Partial<AdminProduct> = {}) {
+      const one = { ...TRAIL, facetValueIds: [], ...product };
+      api.updateProduct.mockResolvedValue(ok(one));
+      api.listBrands.mockResolvedValue(ok([]));
+      api.listFacets.mockResolvedValue(ok([TALLA, NORMA, MATERIAL, VACIA]));
+      api.listProductTypes.mockResolvedValue(ok([CALZADO, VIEJO]));
+      render(
+        <ProductForm
+          texts={t}
+          product={one}
+          onSaved={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      return screen.findByRole('form', { name: p.titleEdit });
+    }
+    const select = (label: string) =>
+      screen.getByLabelText(label, { exact: false, selector: 'select' });
+    const choose = (label: string, picked: string) =>
+      fireEvent.change(select(label), { target: { value: picked } });
+    const optionsOf = (label: string) =>
+      [...(select(label) as HTMLSelectElement).options].map(
+        (option) => option.textContent
+      );
+    const legends = (form: HTMLElement) =>
+      [...form.querySelectorAll('legend')]
+        .map((legend) => legend.textContent ?? '')
+        .filter((text) => text.startsWith(p.facets))
+        .map((text) => text.slice(p.facets.length + 2));
+    const save = () =>
+      screen.getByRole('button', { name: p.save }) as HTMLButtonElement;
+    const sent = async (form: HTMLElement) => {
+      const before = api.updateProduct.mock.calls.length;
+      fireEvent.submit(form);
+      await waitFor(() =>
+        expect(api.updateProduct.mock.calls).toHaveLength(before + 1)
+      );
+      const [[, body]] = api.updateProduct.mock.calls.slice(-1);
+      const { facetValueIds, productTypeId, facetEvidences } = body;
+      return { facetValueIds, productTypeId, facetEvidences };
+    };
+    const missing = (...names: string[]) =>
+      screen.queryByText(fill(p.missingRequired, { names: names.join(', ') }));
+
+    it('offers the active types, and shows first what the chosen one asks for', async () => {
+      const form = await editOne({ facetValueIds: [10] });
+      expect(optionsOf(p.productType)).toEqual([p.noProductType, 'Calzado']);
+      // Without a type, every active property, as before.
+      expect(legends(form)).toEqual(['Talla de calzado', 'Norma', 'Material']);
+      expect(screen.queryByText(p.otherProperties)).toBeNull();
+      choose(p.productType, '1');
+      expect(legends(form)).toEqual([
+        `Talla de calzado (${p.requiredMark})`,
+        'Norma',
+        'Material',
+      ]);
+      // What it has outside the type stays in sight, apart.
+      expect(screen.getByText(p.otherProperties)).toBeTruthy();
+      expect(missing('Talla de calzado')).toBeTruthy();
+      expect(save().disabled).toBe(true);
+      choose('Talla de calzado', '42');
+      expect(missing('Talla de calzado')).toBeNull();
+      expect(await sent(form)).toEqual({
+        facetValueIds: [42, 10],
+        productTypeId: 1,
+        facetEvidences: undefined,
+      });
+    });
+
+    it('takes one size only, and none when it is taken away', async () => {
+      const form = await editOne({ facetValueIds: [41] });
+      expect((select('Talla de calzado') as HTMLSelectElement).value).toBe(
+        '41'
+      );
+      expect(optionsOf('Talla de calzado')).toEqual([p.noValue, '26', '27']);
+      choose('Talla de calzado', '42');
+      expect((await sent(form)).facetValueIds).toEqual([42]);
+      choose('Talla de calzado', '');
+      expect((await sent(form)).facetValueIds).toEqual([]);
+    });
+
+    it('never stops the edit of a product whose properties stay as they are, whatever its type asks', async () => {
+      const form = await editOne({ productTypeId: 1, facetValueIds: [51] });
+      expect(missing('Talla de calzado')).toBeTruthy();
+      expect(save().disabled).toBe(false);
+      const link = screen.getByLabelText(
+        fill(p.document, { name: 'UIAA 105' })
+      ) as HTMLInputElement;
+      expect(link.required).toBe(false);
+      expect(await sent(form)).toEqual({
+        facetValueIds: [51],
+        productTypeId: undefined,
+        facetEvidences: [{ valueId: 51, evidenceUrl: null }],
+      });
+    });
+
+    it('asks for the https link of a certificate, shows the one it has, and says when buyers do not see it', async () => {
+      const form = await editOne({
+        facetValueIds: [51],
+        facetEvidences: [{ valueId: 51, evidenceUrl: DOC }],
+      });
+      const label = fill(p.document, { name: 'UIAA 105' });
+      const link = () => screen.getByLabelText(label) as HTMLInputElement;
+      expect(link().value).toBe(DOC);
+      expect(screen.queryByText(p.notShown)).toBeNull();
+      fireEvent.change(link(), { target: { value: '' } });
+      expect(screen.getByText(p.notShown)).toBeTruthy();
+      expect([link().required, link().checkValidity()]).toEqual([true, false]);
+      fireEvent.change(link(), { target: { value: 'http://maker.example/' } });
+      expect(link().checkValidity()).toBe(false);
+      const other = 'https://maker.example/en.pdf';
+      fireEvent.change(link(), { target: { value: ` ${other} ` } });
+      expect(await sent(form)).toMatchObject({
+        facetEvidences: [{ valueId: 51, evidenceUrl: other }],
+      });
+      // Without the certificate there is no link to ask for.
+      fireEvent.click(screen.getByLabelText('UIAA 105'));
+      expect(screen.queryByLabelText(label)).toBeNull();
+      expect(await sent(form)).toMatchObject({
+        facetValueIds: [],
+        facetEvidences: undefined,
+      });
+    });
+
+    it('marks a retired value and a retired type it still has, and lets both go', async () => {
+      const form = await editOne({ productTypeId: 2, facetValueIds: [43] });
+      expect(optionsOf(p.productType)).toEqual([
+        p.noProductType,
+        'Calzado',
+        `Viejo · ${p.retired}`,
+      ]);
+      // A retired type requires nothing.
+      expect(legends(form)).toEqual(['Talla de calzado', 'Norma']);
+      const old = () =>
+        screen.getByLabelText(`24 · ${p.retired}`) as HTMLInputElement;
+      expect(old().checked).toBe(true);
+      expect(screen.getByText(p.notShown)).toBeTruthy();
+      choose('Talla de calzado', '41');
+      expect((await sent(form)).facetValueIds).toEqual([41, 43]);
+      fireEvent.click(old());
+      choose(p.productType, '');
+      expect(await sent(form)).toMatchObject({
+        facetValueIds: [41],
+        productTypeId: null,
+      });
+    });
+
+    it('shows a retired property only while the product has a value of it, with no way to add more', async () => {
+      const one = { ...TRAIL, facetValueIds: [41] };
+      api.listFacets.mockResolvedValue(ok([{ ...TALLA, isActive: false }]));
+      api.listBrands.mockResolvedValue(ok([]));
+      render(
+        <ProductForm
+          texts={t}
+          product={one}
+          onSaved={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      await screen.findByRole('form', { name: p.titleEdit });
+      expect((select('Talla de calzado') as HTMLSelectElement).value).toBe(
+        '41'
+      );
+      expect(
+        screen.queryByRole('button', {
+          name: fill(p.quickAdd, { name: 'Talla de calzado' }),
+        })
+      ).toBeNull();
+    });
+
+    describe('a size added without leaving the product', () => {
+      const open = () => press(fill(p.quickAdd, { name: 'Talla de calzado' }));
+      const field = (label: string) =>
+        screen.getByLabelText(label) as HTMLInputElement;
+      const write = (label: string, text: string) =>
+        fireEvent.change(field(label), { target: { value: text } });
+
+      it('adds it, chooses it and keeps everything typed', async () => {
+        const form = await editOne({ facetValueIds: [41, 43] });
+        type(p.nameEs, 'Sin guardar');
+        open();
+        expect(
+          (
+            screen.getByRole('button', {
+              name: p.quickAddSave,
+            }) as HTMLButtonElement
+          ).disabled
+        ).toBe(true);
+        api.createFacetValue.mockResolvedValue(ok(value(44, '27.5')));
+        write(p.quickValueEs, ' 27.5 ');
+        press(p.quickAddSave);
+        expect(
+          await screen.findByText(fill(p.quickAdded, { name: '27.5' }))
+        ).toBeTruthy();
+        expect(api.createFacetValue).toHaveBeenCalledWith(4, {
+          code: '27-5',
+          valueEs: '27.5',
+          valueEn: '27.5',
+          sortOrder: 44,
+        });
+        expect((select('Talla de calzado') as HTMLSelectElement).value).toBe(
+          '44'
+        );
+        expect(field(p.nameEs).value).toBe('Sin guardar');
+        expect(screen.queryByLabelText(p.quickValueEs)).toBeNull();
+        expect((await sent(form)).facetValueIds).toEqual([43, 44]);
+      });
+
+      it('adds with Enter instead of saving the product, with its English when it differs', async () => {
+        await editOne();
+        open();
+        const enter = (label: string, key = 'Enter') =>
+          fireEvent.keyDown(field(label), { key });
+        // Nothing typed yet: Enter does nothing, not even save.
+        expect(enter(p.quickValueEs)).toBe(false);
+        expect(enter(p.quickValueEs, 'a')).toBe(true);
+        expect(api.createFacetValue).not.toHaveBeenCalled();
+        api.createFacetValue.mockResolvedValue(ok(value(44, 'Única')));
+        write(p.quickValueEs, 'Única');
+        write(p.quickValueEn, 'One size');
+        enter(p.quickValueEn);
+        await screen.findByText(fill(p.quickAdded, { name: 'Única' }));
+        expect(api.createFacetValue).toHaveBeenCalledWith(4, {
+          code: 'unica',
+          valueEs: 'Única',
+          valueEn: 'One size',
+          sortOrder: 44,
+        });
+        expect(api.updateProduct).not.toHaveBeenCalled();
+      });
+
+      it('keeps what was typed when it is refused, and closes without adding', async () => {
+        await editOne();
+        open();
+        api.createFacetValue.mockResolvedValue(no('CAT_CONFLICT'));
+        // Neither letters nor digits: its code is its place in the list.
+        write(p.quickValueEs, '½');
+        press(p.quickAddSave);
+        expect(await screen.findByText(t.errors.CAT_CONFLICT)).toBeTruthy();
+        expect(api.createFacetValue.mock.calls[0][1].code).toBe('valor-4');
+        expect(field(p.quickValueEs).value).toBe('½');
+        press(p.quickAddCancel);
+        expect(screen.queryByLabelText(p.quickValueEs)).toBeNull();
+      });
+    });
+
+    it('says why the form could not load when the types do not come', async () => {
+      api.listFacets.mockResolvedValue(ok([]));
+      api.listProductTypes.mockResolvedValue(no('CAT_FORBIDDEN'));
+      render(
+        <ProductForm
+          texts={t}
+          product={null}
+          onSaved={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      expect(await screen.findByText(t.errors.CAT_FORBIDDEN)).toBeTruthy();
+    });
   });
 
   describe('«Destacar aquí» (FC 144 T2.5)', () => {

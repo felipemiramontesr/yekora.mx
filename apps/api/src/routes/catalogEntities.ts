@@ -1,8 +1,8 @@
 /**
- * Brands and facets of the catalog backoffice (FC 029 F2b). Reads list everything, active or
+ * Brands, facets and product types of the catalog backoffice (FC 029 F2b, FC 147). Reads list everything, active or
  * not, for the console; writes go through routes/catalogMutation.ts (Idempotency-Key, payload,
- * once per key, audit in the same transaction). Retiring is `isActive: false` (T2.3c); the
- * system group Nivel is never retired and its values are not edited by hand (T2.1b, T2.6).
+ * once per key, audit in the same transaction). Retiring is `isActive: false` (T2.3c): nothing here
+ * is deleted.
  *
  * @module
  */
@@ -14,16 +14,21 @@ import {
   facetGroupPatch,
   facetValueCreate,
   facetValuePatch,
+  productTypeCreate,
+  productTypePatch,
 } from '../../../../lib/catalog/adminTypes';
 import {
   createBrand,
   createFacetGroup,
   createFacetValue,
+  createProductType,
   listBrands,
   listFacets,
+  listProductTypes,
   updateBrand,
   updateFacetGroup,
   updateFacetValue,
+  updateProductType,
 } from '../services/catalogAdmin';
 import {
   type CatalogAdminDeps,
@@ -32,7 +37,7 @@ import {
 } from './catalogMutation';
 
 /**
- * Registers the brand and facet routes.
+ * Registers the brand, facet and product type routes.
  *
  * @param app - Fastify instance.
  * @param deps - Database and clock.
@@ -43,6 +48,9 @@ export function registerCatalogEntityRoutes(
 ): void {
   app.get('/v1/admin/catalog/brands', async () => listBrands(deps.db));
   app.get('/v1/admin/catalog/facets', async () => listFacets(deps.db));
+  app.get('/v1/admin/catalog/product-types', async () =>
+    listProductTypes(deps.db)
+  );
 
   mutationRoute(app, deps, {
     method: 'POST',
@@ -89,5 +97,20 @@ export function registerCatalogEntityRoutes(
     params: idParams,
     body: facetValuePatch,
     run: (tx, { params, body }) => updateFacetValue(tx, params.id, body),
+  });
+  mutationRoute(app, deps, {
+    method: 'POST',
+    url: '/v1/admin/catalog/product-types',
+    entityType: 'product_types',
+    body: productTypeCreate,
+    run: (tx, { body }) => createProductType(tx, body),
+  });
+  mutationRoute(app, deps, {
+    method: 'PATCH',
+    url: '/v1/admin/catalog/product-types/:id',
+    entityType: 'product_types',
+    params: idParams,
+    body: productTypePatch,
+    run: (tx, { params, body }) => updateProductType(tx, params.id, body),
   });
 }

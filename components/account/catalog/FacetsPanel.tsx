@@ -19,16 +19,18 @@ import {
   updateFacetValue,
 } from '@/lib/api/catalogAdminClient';
 import { fill } from '@/lib/catalog/format';
+import { FACET_ROLES, type FacetRole } from '@/lib/catalog/productTypeRules';
 import {
   type NoticeAction,
   type NoticeState,
   NoticeSlot,
 } from '../../ui/ActionNotice';
 import { DataTable, EmptyList, useLocalSearch } from '../../ui/DataTable';
+import { Field } from '../../ui/Field';
 import { TextField } from '../../ui/TextField';
 import { type CatalogTexts, catalogFailureText } from './catalogTexts';
 import { EnglishDisclosure } from './EnglishDisclosure';
-import { textOf } from './formHelpers';
+import { FIELD, textOf } from './formHelpers';
 import { Button } from '../../ui/Button';
 
 /** `account.catalog.facets` texts, with the word that introduces an example. */
@@ -65,19 +67,29 @@ function PanelField({
   );
 }
 
+/** One value of a group. */
+type FacetValue = FacetGroup['values'][number];
+
 /** A write that either worked or says why not. */
-type Outcome = { ok: true } | { ok: false; reason: CatalogFailure };
+type Outcome =
+  { ok: true } | { ok: false; reason: CatalogFailure; productCount?: number };
 
 /** What a code of a group or a value looks like: lowercase, digits, hyphens and underscores. */
 const CODE_PATTERN = String.raw`[a-z0-9]+([\-_][a-z0-9]+)*`;
 
-/** The yes/no flags of a group: its field name, the text key that names it, and its default. */
+/**
+ * The yes/no flags of a group: its field name, the text key that names it, and its default. What is
+ * required is said by each product type (FC 147), not here.
+ */
 const FLAGS = [
-  ['isRequired', 'required', false],
   ['isOrdered', 'ordered', false],
   ['isFilterable', 'filterable', true],
   ['showOnLanding', 'landing', false],
 ] as const;
+
+/** The role a list says; anything else is descriptive, as the API takes it. */
+const roleOf = (value: string): FacetRole =>
+  value === 'variant_axis' ? value : 'descriptive';
 
 /** What a group form carries besides the code, read from its fields. */
 function groupFieldsOf(form: HTMLFormElement) {
@@ -86,10 +98,11 @@ function groupFieldsOf(form: HTMLFormElement) {
     nameEs: textOf(data, 'nameEs'),
     nameEn: textOf(data, 'nameEn'),
     sortOrder: Number(textOf(data, 'sortOrder')),
-    isRequired: data.has('isRequired'),
     isOrdered: data.has('isOrdered'),
     isFilterable: data.has('isFilterable'),
     showOnLanding: data.has('showOnLanding'),
+    role: roleOf(textOf(data, 'role')),
+    requiresDocument: data.has('requiresDocument'),
   };
 }
 
@@ -106,7 +119,8 @@ function valueFieldsOf(form: HTMLFormElement) {
 /**
  * Product properties of the catalog (FC 029 F2b, F3; FC 048): every group, active or retired, with
  * its values; a form to create a group; per group, editing its names, flags and order and
- * retiring or reactivating it; per value, relabelling it and adding new ones. The code of a group
+ * retiring or reactivating it; per value, relabelling it, retiring or reactivating it (FC 147) and
+ * adding new ones. The code of a group
  * or a value is fixed once created, because published pages may name it. No group is locked.
  *
  * @param texts - `account.catalog` texts.
@@ -132,6 +146,7 @@ export function FacetsPanel({
   const [note, setNote] = useState<NoticeState>(null);
   const [editingGroup, setEditingGroup] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState<number | null>(null);
+  const [created, setCreated] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -164,7 +179,7 @@ export function FacetsPanel({
     if (!result.ok) {
       setNote({
         tone: 'error',
-        text: catalogFailureText(texts, result.reason),
+        text: catalogFailureText(texts, result.reason, result.productCount),
       });
       return false;
     }
@@ -181,12 +196,14 @@ export function FacetsPanel({
     const form = event.currentTarget;
     const code = textOf(new FormData(form), 'code');
     const fields = groupFieldsOf(form);
-    const created = await run(
+    const done = await run(
       () => createFacetGroup({ code, ...fields }),
       { name: fields.nameEs },
       t.groupCreated
     );
-    if (created) form.reset();
+    if (!done) return;
+    form.reset();
+    setCreated((count) => count + 1);
   }
 
   return (
@@ -238,6 +255,14 @@ export function FacetsPanel({
               t.valueSaved
             );
           }}
+          onToggleValue={(value) => {
+            const isActive = value.isActive === false;
+            void run(
+              () => updateFacetValue(value.id, { isActive }),
+              { name: value.valueEs },
+              isActive ? t.valueReactivated : t.valueRetired
+            );
+          }}
           onAddValue={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -257,6 +282,7 @@ export function FacetsPanel({
         className="flex max-w-xl flex-col gap-3"
       >
         <h2 className="text-lg font-semibold">{t.newGroup}</h2>
+        <p className="text-sm">{t.sizeHelp}</p>
         <PanelField
           texts={t}
           id={`${base}-code`}
@@ -269,7 +295,7 @@ export function FacetsPanel({
             pattern: CODE_PATTERN,
           }}
         />
-        <GroupFields texts={t} idBase={`${base}-new`} />
+        <GroupFields key={created} texts={t} idBase={`${base}-new`} />
         <Button
           icon={Plus}
           type="submit"
@@ -340,15 +366,85 @@ function GroupFields({
       />
       <div className="flex flex-wrap gap-4">
         {FLAGS.map(([field, key, initial]) => (
-          <label key={field} className="flex items-center gap-2">
+          <label key={field} className="flex min-h-11 items-center gap-2">
             <input
               name={field}
               type="checkbox"
+              className="size-6"
               defaultChecked={group ? group[field] : initial}
             />
             {texts.flags[key]}
           </label>
         ))}
+      </div>
+      <RoleAndDocument texts={texts} group={group} idBase={idBase} />
+    </>
+  );
+}
+
+/**
+ * What a property is for and whether it needs a document (FC 147): a variant axis never needs one,
+ * so its box goes off and says why. Before asking for documents, it tells how many products would
+ * stop showing the property (P6).
+ */
+function RoleAndDocument({
+  texts,
+  group,
+  idBase,
+}: Readonly<{ texts: Texts; group?: FacetGroup; idBase: string }>) {
+  const [role, setRole] = useState<FacetRole>(group?.role ?? 'descriptive');
+  const [asks, setAsks] = useState(group?.requiresDocument ?? false);
+  const axis = role === 'variant_axis';
+  const hidden = group?.undocumentedProductCount ?? 0;
+  const warns = asks && !axis && !group?.requiresDocument && hidden > 0;
+  return (
+    <>
+      <Field
+        id={`${idBase}-role`}
+        label={texts.role}
+        {...texts.fields.role}
+        exampleLabel={texts.exampleLabel}
+      >
+        {(control) => (
+          <select
+            {...control}
+            name="role"
+            value={role}
+            onChange={(event) => setRole(roleOf(event.currentTarget.value))}
+            className={`${FIELD} w-full min-w-0`}
+          >
+            {FACET_ROLES.map((one) => (
+              <option key={one} value={one}>
+                {texts.roles[one]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-11 items-center gap-2">
+          <input
+            name="requiresDocument"
+            type="checkbox"
+            checked={asks && !axis}
+            disabled={axis}
+            onChange={(event) => setAsks(event.currentTarget.checked)}
+            aria-describedby={`${idBase}-document-hint`}
+            className="size-6"
+          />
+          {texts.requiresDocument}
+        </label>
+        <p id={`${idBase}-document-hint`} className="text-sm">
+          {axis ? texts.documentNotForAxis : texts.requiresDocumentHelp}
+        </p>
+        {/* Read aloud as it appears, but no result of the form: that is the notice's (FC 100). */}
+        <p aria-live="polite" className="text-sm font-medium">
+          {warns &&
+            fill(
+              hidden === 1 ? texts.undocumentedOne : texts.undocumentedNotice,
+              { n: String(hidden) }
+            )}
+        </p>
       </div>
     </>
   );
@@ -366,6 +462,7 @@ function GroupCard({
   onSaveGroup,
   onToggle,
   onSaveValue,
+  onToggleValue,
   onAddValue,
 }: Readonly<{
   texts: Texts;
@@ -378,12 +475,17 @@ function GroupCard({
   onSaveGroup: (event: SubmitEvent<HTMLFormElement>) => void;
   onToggle: () => void;
   onSaveValue: (event: SubmitEvent<HTMLFormElement>, id: number) => void;
+  onToggleValue: (value: FacetValue) => void;
   onAddValue: (event: SubmitEvent<HTMLFormElement>) => void;
 }>) {
   const base = useId();
-  const flags = FLAGS.filter(([field]) => group[field]).map(
-    ([, key]) => texts.flags[key]
-  );
+  const flags = [
+    ...FLAGS.filter(([field]) => group[field]).map(
+      ([, key]) => texts.flags[key]
+    ),
+    texts.roleShort[group.role ?? 'descriptive'],
+    ...(group.requiresDocument ? [texts.requiresDocument] : []),
+  ];
   return (
     <article
       aria-label={group.nameEs}
@@ -448,6 +550,7 @@ function GroupCard({
         editingValue={editingValue}
         onEditValue={onEditValue}
         onSaveValue={onSaveValue}
+        onToggleValue={onToggleValue}
       />
       <form
         onSubmit={onAddValue}
@@ -507,7 +610,7 @@ function GroupCard({
   );
 }
 
-/** The values of a group, each one editable. */
+/** The values of a group, each one editable and, never erased, retired or reactivated (FC 147). */
 function ValuesTable({
   texts,
   group,
@@ -515,6 +618,7 @@ function ValuesTable({
   editingValue,
   onEditValue,
   onSaveValue,
+  onToggleValue,
 }: Readonly<{
   texts: Texts;
   group: FacetGroup;
@@ -522,6 +626,7 @@ function ValuesTable({
   editingValue: number | null;
   onEditValue: (id: number | null) => void;
   onSaveValue: (event: SubmitEvent<HTMLFormElement>, id: number) => void;
+  onToggleValue: (value: FacetValue) => void;
 }>) {
   const base = useId();
   const search = useLocalSearch(texts.search);
@@ -613,22 +718,58 @@ function ValuesTable({
               key: value.id,
               cells: [
                 value.code,
-                value.valueEs,
+                value.isActive === false
+                  ? `${value.valueEs} · ${texts.retired}`
+                  : value.valueEs,
                 value.valueEn,
                 value.sortOrder,
-                <Button
-                  icon={Pencil}
-                  key="edit"
-                  type="button"
-                  aria-label={`${texts.edit}: ${value.valueEs}`}
-                  onClick={() => onEditValue(value.id)}
-                  variant="link"
-                >
-                  {texts.edit}
-                </Button>,
+                <span key="actions" className="flex flex-wrap gap-3">
+                  <Button
+                    icon={Pencil}
+                    type="button"
+                    aria-label={`${texts.edit}: ${value.valueEs}`}
+                    onClick={() => onEditValue(value.id)}
+                    variant="link"
+                  >
+                    {texts.edit}
+                  </Button>
+                  <ToggleValue
+                    texts={texts}
+                    value={value}
+                    busy={busy}
+                    onToggle={() => onToggleValue(value)}
+                  />
+                </span>,
               ],
             }
       )}
     />
+  );
+}
+
+/** Retires an active value, or brings a retired one back. */
+function ToggleValue({
+  texts,
+  value,
+  busy,
+  onToggle,
+}: Readonly<{
+  texts: Texts;
+  value: FacetValue;
+  busy: boolean;
+  onToggle: () => void;
+}>) {
+  const retired = value.isActive === false;
+  const word = retired ? texts.reactivate : texts.retire;
+  return (
+    <Button
+      icon={retired ? ArchiveRestore : Archive}
+      disabled={busy}
+      aria-label={`${word}: ${value.valueEs}`}
+      onClick={onToggle}
+      variant="link"
+    >
+      {word}
+    </Button>
   );
 }

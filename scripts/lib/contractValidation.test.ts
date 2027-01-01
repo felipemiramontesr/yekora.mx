@@ -5,6 +5,7 @@ import { buildApp } from '../../apps/api/src/app';
 import { loadConfig } from '../../apps/api/src/config';
 import { ROUTE_CONTRACTS } from '../../apps/api/src/contract';
 import {
+  countedProblemSchema,
   problemSchema,
   refundProblemSchema,
 } from '../../apps/api/src/lib/problem';
@@ -194,7 +195,11 @@ describe('buildOpenApi (FC 027 Q03)', () => {
       readFileSync('apps/api/openapi.json', 'utf8')
     ) as OpenApiDocument;
     expect(
-      buildOpenApi(ROUTE_CONTRACTS, [problemSchema, refundProblemSchema], INFO)
+      buildOpenApi(
+        ROUTE_CONTRACTS,
+        [problemSchema, refundProblemSchema, countedProblemSchema],
+        INFO
+      )
     ).toEqual(committed);
   });
 

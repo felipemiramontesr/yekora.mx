@@ -2619,6 +2619,99 @@ const CATALOG_PRODUCT = {
   gallery: [] as object[],
 };
 
+/** A property of the emulated catalog (FC 147), with what its case says of it. */
+const e2eGroup = (
+  id: number,
+  nameEs: string,
+  values: object[],
+  more: object
+) => ({
+  id,
+  code: `g-${id}`,
+  nameEs,
+  nameEn: nameEs,
+  isRequired: false,
+  isOrdered: false,
+  isFilterable: true,
+  showOnLanding: false,
+  isActive: true,
+  sortOrder: id,
+  role: 'descriptive',
+  requiresDocument: false,
+  undocumentedProductCount: 0,
+  values,
+  ...more,
+});
+
+/** A value of one of those properties. */
+const e2eValue = (id: number, words: string) => ({
+  id,
+  code: `v-${id}`,
+  valueEs: words,
+  valueEn: words,
+  sortOrder: id,
+  isActive: true,
+});
+
+/**
+ * The properties and the types of the emulated catalog (FC 147): a size, a certificate that needs
+ * its document, a material, and the type that asks for the first two.
+ */
+const typedCatalog = () => ({
+  groups: [
+    e2eGroup(1, 'Talla de calzado', [e2eValue(11, '26'), e2eValue(12, '27')], {
+      role: 'variant_axis',
+    }),
+    e2eGroup(2, 'Norma', [e2eValue(21, 'UIAA 105')], {
+      requiresDocument: true,
+    }),
+    e2eGroup(3, 'Material', [e2eValue(31, 'Nailon')], {
+      undocumentedProductCount: 2,
+    }),
+  ],
+  types: [
+    {
+      id: 1,
+      slug: 'calzado',
+      nameEs: 'Calzado',
+      nameEn: 'Footwear',
+      sortOrder: 0,
+      isActive: true,
+      facetGroups: [
+        { groupId: 1, isRequired: true, sortOrder: 0 },
+        { groupId: 2, isRequired: false, sortOrder: 1 },
+      ],
+    },
+  ] as object[],
+});
+
+/** Answers the brands, the properties and the types, and keeps the ones the panel adds; null when not theirs. */
+function answerTypes(
+  route: Route,
+  path: string,
+  { groups, types }: ReturnType<typeof typedCatalog>
+): Promise<void> | null {
+  const request = route.request();
+  // No brands: the product form offers none.
+  if (path.endsWith('/catalog/brands')) return json(route, 200, []);
+  if (path.endsWith('/catalog/facets')) return json(route, 200, groups);
+  if (path.endsWith('/catalog/product-types')) {
+    if (request.method() === 'GET') return json(route, 200, types);
+    const type = {
+      ...request.postDataJSON(),
+      id: types.length + 1,
+      isActive: true,
+    };
+    types.push(type);
+    return json(route, 201, type);
+  }
+  const [, id] = /\/facet-groups\/(\d+)\/values$/.exec(path) ?? [];
+  if (id === undefined) return null;
+  const value = { ...request.postDataJSON(), id: 100, isActive: true };
+  groups.find((group) => group.id === Number(id))?.values.push(value);
+  return json(route, 201, value);
+}
+
 /** The publication of the emulated catalog: how many saves wait, and when one started. */
 interface E2ePublication {
   pending: number;
@@ -2667,10 +2760,12 @@ function answerPublication(
  * asked for.
  *
  * @param page - The page under test.
+ * @param typed - With properties and product types (FC 147); none otherwise.
  * @returns A function that reads the uploads the page has sent so far, in order.
  */
 export async function mockCatalogApi(
-  page: Page
+  page: Page,
+  { typed = false }: { typed?: boolean } = {}
 ): Promise<() => Promise<Upload[]>> {
   await page.addInitScript(() => {
     const store: Upload[] = [];
@@ -2693,6 +2788,7 @@ export async function mockCatalogApi(
     };
   });
   const product = { ...CATALOG_PRODUCT };
+  const properties = typed ? typedCatalog() : { groups: [], types: [] };
   // FC 116: each save waits to be published, and a publication runs until the test ends.
   const publication: E2ePublication = { pending: 0, startedAt: null };
   await page.route(
@@ -2700,8 +2796,8 @@ export async function mockCatalogApi(
     withCors(async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      // No brands and no groups of properties: the product form offers none.
-      if (/\/catalog\/(brands|facets)$/.test(path)) return json(route, 200, []);
+      const answered = answerTypes(route, path, properties);
+      if (answered) return answered;
       if (path.endsWith('/products') && request.method() === 'GET') {
         return json(route, 200, {
           items: [product],

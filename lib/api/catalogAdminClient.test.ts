@@ -4,10 +4,12 @@ import {
   createFacetGroup,
   createFacetValue,
   createProduct,
+  createProductType,
   fetchSupplierMedia,
   listBrands,
   listFacets,
   listProducts,
+  listProductTypes,
   listSupplierPhotos,
   getPublishStatus,
   publishCatalog,
@@ -16,6 +18,7 @@ import {
   updateFacetGroup,
   updateFacetValue,
   updateProduct,
+  updateProductType,
   uploadMedia,
 } from './catalogAdminClient';
 import { onSessionExpired } from './http';
@@ -259,6 +262,80 @@ describe('facet console client (FC 029 F3b)', () => {
     expect(spy).toHaveBeenCalledTimes(5);
     spy.mockRestore();
   });
+});
+
+describe('product type console client (FC 147)', () => {
+  const TYPE = {
+    id: 1,
+    slug: 'calzado',
+    nameEs: 'Calzado',
+    nameEn: 'Footwear',
+    sortOrder: 0,
+    isActive: true,
+    facetGroups: [{ groupId: 2, isRequired: true, sortOrder: 0 }],
+  };
+  const API = 'https://apiv1.yekora.mx/v1/admin/catalog/product-types';
+
+  it('reads every type, and sends each write to its route', async () => {
+    const list = answering(200, [TYPE]);
+    await expect(listProductTypes(list)).resolves.toEqual({
+      ok: true,
+      data: [TYPE],
+    });
+    const { id, isActive, ...input } = TYPE;
+    const created = answering(201, TYPE);
+    await createProductType(input, created);
+    const edited = answering(200, TYPE);
+    await updateProductType(id, { isActive }, edited);
+    expect(
+      [list, created, edited].map(({ mock }) => [
+        mock.calls[0][1]?.method,
+        mock.calls[0][0],
+        mock.calls[0][1]?.body,
+      ])
+    ).toEqual([
+      ['GET', API, undefined],
+      ['POST', API, JSON.stringify(input)],
+      ['PATCH', `${API}/1`, '{"isActive":true}'],
+    ]);
+  });
+
+  it('uses the global fetch by default', async () => {
+    vi.stubGlobal('fetch', answering(500, {}));
+    const answers = await Promise.all([
+      listProductTypes(),
+      createProductType({ slug: 'x', nameEs: 'X', nameEn: 'X' }),
+      updateProductType(1, {}),
+    ]);
+    vi.unstubAllGlobals();
+    expect(answers.map((answer) => answer.ok)).toEqual([false, false, false]);
+  });
+
+  it.each([
+    ['a count', { productCount: 3 }, { productCount: 3 }],
+    ['none', {}, {}],
+    ['zero', { productCount: 0 }, {}],
+    ['half a product', { productCount: 1.5 }, {}],
+    ['words', { productCount: '3' }, {}],
+  ])(
+    'keeps how many products to correct only when the refusal says %s right',
+    async (_case, body, kept) => {
+      const refused = answering(409, {
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'CAT_FACET_GROUP_MULTI_VALUE',
+        ...body,
+      });
+      await expect(
+        updateFacetGroup(2, { role: 'variant_axis' }, refused)
+      ).resolves.toEqual({
+        ok: false,
+        reason: 'CAT_FACET_GROUP_MULTI_VALUE',
+        ...kept,
+      });
+    }
+  );
 });
 
 describe('product console client (FC 029 F3c)', () => {

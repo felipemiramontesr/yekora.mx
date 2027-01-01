@@ -1,20 +1,30 @@
 import type { Messages } from '@/app/i18n';
 import type { CatalogFailure } from '@/lib/api/catalogAdminClient';
+import { fill } from '@/lib/catalog/format';
 
 /** `account.catalog` texts. */
 export type CatalogTexts = Messages['account']['catalog'];
 
 /**
- * The message of a refusal: the console names each catalog code; anything else is generic.
+ * The message of a refusal: the console names each catalog code; anything else is generic. A property
+ * whose products have two active values says how many, when the API counted them (FC 147).
  *
  * @param texts - `account.catalog` texts.
  * @param reason - Why the API gave no answer.
+ * @param productCount - How many products to correct first, if the refusal said it.
  * @returns The sentence to show.
  */
 export function catalogFailureText(
   texts: CatalogTexts,
-  reason: CatalogFailure
+  reason: CatalogFailure,
+  productCount?: number
 ): string {
+  if (reason === 'CAT_FACET_GROUP_MULTI_VALUE' && productCount !== undefined) {
+    const { multiValueOne, multiValueCount } = texts.facets;
+    return fill(productCount === 1 ? multiValueOne : multiValueCount, {
+      n: String(productCount),
+    });
+  }
   return reason in texts.errors
     ? texts.errors[reason as keyof CatalogTexts['errors']]
     : texts.errors.unknown;

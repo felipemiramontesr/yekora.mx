@@ -219,6 +219,8 @@ const INVENTORY = [
   '│   └── /:id (PATCH)',
   '│       └── /values (POST)',
   '├── /v1/admin/catalog/facet-values/:id (PATCH)',
+  '├── /v1/admin/catalog/product-types (GET, HEAD, POST)',
+  '│   └── /:id (PATCH)',
   '├── /v1/admin/catalog/products (GET, HEAD, POST)',
   '│   └── /:id (GET, HEAD, PATCH)',
   '│       └── /media (PATCH)',
@@ -447,6 +449,7 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       '├── /v1/admin/catalog/facets (GET, HEAD)',
       '├── /v1/admin/catalog/facet-groups (POST)',
       '├── /v1/admin/catalog/facet-values/:id (PATCH)',
+      '├── /v1/admin/catalog/product-types (GET, HEAD, POST)',
       '├── /v1/admin/catalog/products (GET, HEAD, POST)',
       '├── /v1/admin/catalog/publish (POST)',
     ]);

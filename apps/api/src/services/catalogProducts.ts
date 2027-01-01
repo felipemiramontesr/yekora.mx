@@ -15,9 +15,12 @@
  * - A product may be featured on the home page in one of its disciplines, until a day or without
  *   an end (FC 144): `is_featured` and `featured_until` of that row of `product_categories`.
  *   Rewriting the disciplines deletes those rows, so every write settles what is featured after it.
- * - A product's properties are the values of the groups it is linked to; each must belong to an
- *   active group (CAT_REFERENCE_INVALID). There is no level (FC 048): it is not a field, nor a
- *   group of its own.
+ * - A product's properties are the values of the groups it is linked to. There is no level (FC 048):
+ *   it is not a field, nor a group of its own.
+ * - A product may have a type (FC 147), which says the properties it must have. T1.2 judges the
+ *   values when the product is created and when its type, its values or their documents change,
+ *   never for a change of price or name; a value retired since stays, out of sight, until someone
+ *   takes it away. A document nobody mentions is kept (O1).
  * - A product is born with its gallery (FC 049): 1 to 5 photos, already uploaded, in the same
  *   transaction as the product; one that is not in `media_blobs` refuses the whole creation.
  * - Each photo has up to three versions cut from one crop (FC 117 B1): `media_sha256` for the page
@@ -36,7 +39,8 @@ import {
   validateProductDisciplines,
 } from '../../../../lib/catalog/adminTypes';
 import { judgePinWrite } from '../../../../lib/catalog/featuredGates';
-import type { CatalogRefusal, Change } from './catalogAdmin';
+import { type CatalogRefusal, type Change, lockGroups } from './catalogAdmin';
+import { isProductFacetSelectionValid } from '../../../../lib/catalog/productTypeRules';
 import type { Db, TxQuery } from './db';
 import { pageOf } from '../lib/keyset';
 import { judgeSearch } from '../lib/likePattern';
@@ -49,6 +53,9 @@ export type ProductRefusal =
   | 'CAT_VALIDATION_ERROR'
   | 'CAT_REFERENCE_INVALID'
   | 'CAT_MEDIA_VARIANTS_REQUIRED'
+  | 'CAT_VARIANT_AXIS_SINGLE_VALUE'
+  | 'CAT_REQUIRED_ATTRIBUTE_MISSING'
+  | 'CAT_DOCUMENT_EVIDENCE_REQUIRED'
   | 'INV_DIRECT_STOCK_EDIT_FORBIDDEN';
 
 /** One image to place in a gallery: uploaded digests of its versions and its alt texts. */
@@ -72,6 +79,12 @@ interface GalleryImage {
   altEn: string | null;
   sortOrder: number;
   isPrimary: boolean;
+}
+
+/** The supporting document of one value of a product (FC 147); null takes it away. */
+interface FacetEvidence {
+  valueId: number;
+  evidenceUrl: string | null;
 }
 
 /** A product as the backoffice shows it. */
@@ -102,8 +115,12 @@ interface AdminProduct {
   allowsReturn: boolean;
   isActive: boolean;
   isTest: boolean;
+  /** Its type, or null without one (FC 147). */
+  productTypeId: number | null;
   /** Values of the product's properties. */
   facetValueIds: number[];
+  /** The documents its values have; internal, never in the public catalog. */
+  facetEvidences: { valueId: number; evidenceUrl: string }[];
   gallery: GalleryImage[];
 }
 
@@ -122,6 +139,7 @@ interface ProductFields {
   widthMm: number;
   heightMm: number;
   allowsReturn: boolean;
+  productTypeId: number | null;
 }
 
 /** The disciplines a write asks for (FC 114): the main one, all of them, both or neither. */
@@ -160,6 +178,7 @@ type ProductCreate = ProductFields &
     sku: string;
     slug: string;
     facetValueIds: number[];
+    facetEvidences: FacetEvidence[];
     images: readonly GalleryInput[];
   };
 
@@ -169,6 +188,7 @@ type ProductPatch = Partial<ProductFields> &
   AskedPin & {
     isActive?: boolean;
     facetValueIds?: number[];
+    facetEvidences?: FacetEvidence[];
   };
 
 interface ProductRow {
@@ -192,6 +212,13 @@ interface ProductRow {
   allows_return: number;
   is_active: number;
   is_test: number;
+  product_type_id: number | null;
+}
+
+/** A value linked to a product, with its document. */
+interface ValueLinkRow {
+  value_id: number;
+  evidence_url: string | null;
 }
 
 /** Where a product is featured by hand, whether or not that day has passed; the console shows both. */
@@ -208,7 +235,7 @@ function pinOf(
 const productOf = (
   row: ProductRow,
   linked: readonly LinkedRow[],
-  facetValueIds: number[],
+  values: readonly ValueLinkRow[],
   gallery: GalleryImage[]
 ): AdminProduct => ({
   id: Number(row.id),
@@ -236,7 +263,14 @@ const productOf = (
   allowsReturn: Number(row.allows_return) === 1,
   isActive: Number(row.is_active) === 1,
   isTest: Number(row.is_test) === 1,
-  facetValueIds,
+  productTypeId:
+    row.product_type_id === null ? null : Number(row.product_type_id),
+  facetValueIds: values.map((value) => Number(value.value_id)),
+  facetEvidences: values.flatMap((value) =>
+    value.evidence_url === null
+      ? []
+      : [{ valueId: Number(value.value_id), evidenceUrl: value.evidence_url }]
+  ),
   gallery,
 });
 
@@ -284,7 +318,7 @@ export async function listAdminProducts(
   const found = productSearchOf(search.q, search.lang);
   const pattern = found?.pattern ?? null;
   const rows = await db.query<ProductRow>(
-    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.slug LIKE ? ESCAPE '\\' OR c.slug IN (?) OR EXISTS (SELECT 1 FROM product_categories pc JOIN categories c2 ON c2.id = pc.category_id WHERE pc.product_id = p.id AND c2.slug IN (?)) OR CAST(p.is_active AS CHAR) IN (?)) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND p.id > ?)) ORDER BY p.name_es ASC, p.id ASC LIMIT ?`,
     [
       pattern,
       pattern,
@@ -314,7 +348,7 @@ async function productRow(
   id: number
 ): Promise<ProductRow | undefined> {
   const [row] = await tx.query<ProductRow>(
-    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?',
+    'SELECT p.id, p.sku, p.slug, p.name_es, p.name_en, p.description_es, p.description_en, p.price_mxn_cents, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, c.slug AS discipline, p.brand_id, s.slug AS shipping_class, p.weight_grams, p.length_mm, p.width_mm, p.height_mm, p.allows_return, p.is_active, p.is_test, p.product_type_id FROM products p JOIN categories c ON c.id = p.category_id JOIN shipping_classes s ON s.id = p.shipping_class_id LEFT JOIN location_stock ls ON ls.product_id = p.id AND ls.location_id = (SELECT id FROM store_locations WHERE is_web_fulfillment = 1 AND is_active = 1) WHERE p.id = ?',
     [id]
   );
   return row;
@@ -367,20 +401,15 @@ async function fullProduct(
     "SELECT c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = ? ORDER BY pc.sort_order ASC, c.id ASC",
     [row.id]
   );
-  const values = await tx.query<{ value_id: number }>(
-    'SELECT value_id FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC',
+  const values = await tx.query<ValueLinkRow>(
+    'SELECT value_id, evidence_url FROM product_facet_links WHERE product_id = ? ORDER BY value_id ASC',
     [row.id]
   );
   const images = await tx.query<ImageRow>(
     'SELECT m.media_sha256, m.thumb_sha256, m.zoom_sha256, COALESCE(z.width, b.width) AS width, COALESCE(z.height, b.height) AS height, m.alt_text_es, m.alt_text_en, m.sort_order, m.is_primary FROM product_media m JOIN media_blobs b ON b.sha256 = m.media_sha256 LEFT JOIN media_blobs z ON z.sha256 = m.zoom_sha256 WHERE m.product_id = ? AND m.is_active = 1 ORDER BY m.is_primary DESC, m.sort_order ASC, m.id ASC',
     [row.id]
   );
-  return productOf(
-    row,
-    linked,
-    values.map((value) => Number(value.value_id)),
-    galleryOf(images)
-  );
+  return productOf(row, linked, values, galleryOf(images));
 }
 
 /**
@@ -398,8 +427,8 @@ async function fullProducts(
       "SELECT pc.product_id, c.slug, pc.is_featured, DATE_FORMAT(pc.featured_until, '%Y-%m-%d') AS featured_until FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id IN (?) ORDER BY pc.sort_order ASC, c.id ASC",
       [ids]
     ),
-    db.query<{ product_id: number; value_id: number }>(
-      'SELECT product_id, value_id FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC',
+    db.query<ValueLinkRow & { product_id: number }>(
+      'SELECT product_id, value_id, evidence_url FROM product_facet_links WHERE product_id IN (?) ORDER BY value_id ASC',
       [ids]
     ),
     db.query<ImageRow & { product_id: number }>(
@@ -411,9 +440,7 @@ async function fullProducts(
     productOf(
       row,
       linked.filter((link) => Number(link.product_id) === Number(row.id)),
-      values
-        .filter((value) => Number(value.product_id) === Number(row.id))
-        .map((value) => Number(value.value_id)),
+      values.filter((value) => Number(value.product_id) === Number(row.id)),
       galleryOf(
         images.filter((image) => Number(image.product_id) === Number(row.id))
       )
@@ -596,41 +623,222 @@ async function repairMainDiscipline(
   );
 }
 
-/** The property values asked for, once each; every one must belong to an active group. */
-async function checkedFacets(
-  tx: TxQuery,
-  ids: readonly number[]
-): Promise<number[] | 'CAT_REFERENCE_INVALID'> {
-  const unique = [...new Set(ids)];
-  const found = await Promise.all(
-    unique.map(async (id) => {
-      const [value] = await tx.query<{ is_active: number }>(
-        'SELECT g.is_active FROM product_facet_values v JOIN product_facet_groups g ON g.id = v.group_id WHERE v.id = ?',
-        [id]
-      );
-      return value;
-    })
-  );
-  if (found.some((value) => !value || Number(value.is_active) !== 1))
-    return 'CAT_REFERENCE_INVALID';
-  return unique;
+/** The type, the values and the documents a write leaves a product with (FC 147). */
+interface Selection {
+  typeId: number | null;
+  valueIds: readonly number[];
+  /** The document of each value that has one. */
+  documents: ReadonlyMap<number, string>;
 }
 
-/** The product's property values are exactly `ids`. */
+/** What a new product has before it is written: nothing. */
+const NO_SELECTION: Selection = {
+  typeId: null,
+  valueIds: [],
+  documents: new Map(),
+};
+
+/** What a write says of the type, the values and the documents; nothing keeps what there is. */
+interface AskedSelection {
+  productTypeId?: number | null;
+  facetValueIds?: readonly number[];
+  facetEvidences?: readonly FacetEvidence[];
+}
+
+/**
+ * Where a write leaves the type, the values and the documents. A value that stays and nobody
+ * mentions keeps its document (FC 147 O1), so an old tab never erases one.
+ *
+ * @param before - What the product has.
+ * @param asked - What the request says.
+ * @returns The selection, whether it really changes, and whether a document names a value the
+ *   product would not have.
+ */
+function nextSelection(
+  before: Selection,
+  asked: AskedSelection
+): { next: Selection; changed: boolean; leftover: boolean } {
+  const valueIds = [...new Set(asked.facetValueIds ?? before.valueIds)];
+  const given = new Map(
+    (asked.facetEvidences ?? []).map((one) => [one.valueId, one.evidenceUrl])
+  );
+  const documentOf = (id: number) =>
+    given.has(id) ? given.get(id) : before.documents.get(id);
+  const documents = new Map(
+    valueIds.flatMap((id) => {
+      const url = documentOf(id);
+      return url ? [[id, url] as const] : [];
+    })
+  );
+  const next: Selection = {
+    typeId:
+      asked.productTypeId === undefined ? before.typeId : asked.productTypeId,
+    valueIds,
+    documents,
+  };
+  const sameValues =
+    valueIds.length === before.valueIds.length &&
+    valueIds.every((id) => before.valueIds.includes(id));
+  const sameDocuments = valueIds.every(
+    (id) => documents.get(id) === before.documents.get(id)
+  );
+  return {
+    next,
+    changed: next.typeId !== before.typeId || !sameValues || !sameDocuments,
+    leftover: [...given.keys()].some((id) => !valueIds.includes(id)),
+  };
+}
+
+/** Whether a type exists and is active; no type is not. */
+async function typeIsActive(tx: TxQuery, id: number | null): Promise<boolean> {
+  if (id === null) return false;
+  const [type] = await tx.query<{ is_active: number }>(
+    'SELECT is_active FROM product_types WHERE id = ?',
+    [id]
+  );
+  return type !== undefined && Number(type.is_active) === 1;
+}
+
+/** A value of a product as T1.2 reads it, with its property. */
+interface ValueFacts {
+  id: number;
+  groupId: number;
+  /** The property and the value are active. */
+  usable: boolean;
+  active: boolean;
+  axis: boolean;
+  needsDocument: boolean;
+}
+
+/**
+ * The values and the properties a type requires, read once the properties are locked in ascending
+ * order of id (FC 147 P2). A value that does not exist is left out.
+ */
+async function selectionFacts(
+  tx: TxQuery,
+  valueIds: readonly number[],
+  activeTypeId: number | null
+): Promise<{ values: ValueFacts[]; required: number[] }> {
+  // One connection runs these in order; Promise.all only stops waiting between them.
+  const owners = await Promise.all(
+    valueIds.map((id) =>
+      tx.query<{ group_id: number }>(
+        'SELECT group_id FROM product_facet_values WHERE id = ?',
+        [id]
+      )
+    )
+  );
+  const asked =
+    activeTypeId === null
+      ? []
+      : await tx.query<{ group_id: number }>(
+          'SELECT group_id FROM product_type_facet_groups WHERE product_type_id = ? AND is_required = 1',
+          [activeTypeId]
+        );
+  const groups = await lockGroups(tx, [
+    ...owners.flat().map((row) => Number(row.group_id)),
+    ...asked.map((row) => Number(row.group_id)),
+  ]);
+  const states = await Promise.all(
+    valueIds.map((id) =>
+      tx.query<{ id: number; group_id: number; is_active: number }>(
+        'SELECT id, group_id, is_active FROM product_facet_values WHERE id = ? LOCK IN SHARE MODE',
+        [id]
+      )
+    )
+  );
+  return {
+    values: states.flat().map((row) => {
+      const group = groups.get(Number(row.group_id));
+      const active = Number(row.is_active) === 1;
+      return {
+        id: Number(row.id),
+        groupId: Number(row.group_id),
+        usable: active && group?.isActive === true,
+        active,
+        axis: group?.role === 'variant_axis',
+        needsDocument: group?.requiresDocument === true,
+      };
+    }),
+    required: asked
+      .map((row) => Number(row.group_id))
+      .filter((id) => groups.get(id)?.isActive === true),
+  };
+}
+
+/**
+ * T1.2 of FC 147 over the selection a write leaves: every value added is usable (A), an axis has
+ * one active value at most (V), what an active type requires is there with an active value (R),
+ * and every value that needs a document has it (D).
+ *
+ * @param tx - The transaction of the request.
+ * @param before - What the product has, or {@link NO_SELECTION} for a new one.
+ * @param next - Where the write leaves it.
+ * @param leftover - A document names a value the product would not have.
+ * @returns Null when it is saved, else why not.
+ */
+async function selectionRefusal(
+  tx: TxQuery,
+  before: Selection,
+  next: Selection,
+  leftover: boolean
+): Promise<ProductRefusal | null> {
+  const active = await typeIsActive(tx, next.typeId);
+  // A type retired since stays in its products; only one chosen now has to be active.
+  const typeOk =
+    active || next.typeId === null || next.typeId === before.typeId;
+  const { values, required } = await selectionFacts(
+    tx,
+    next.valueIds,
+    active ? next.typeId : null
+  );
+  const added = next.valueIds.filter((id) => !before.valueIds.includes(id));
+  const usable = new Set(
+    values.filter((value) => value.usable).map(({ id }) => id)
+  );
+  const activeOf = (groupId: number) =>
+    values.filter((value) => value.active && value.groupId === groupId).length;
+  const addedActive = typeOk && added.every((id) => usable.has(id));
+  const singleAxis = values.every(
+    (value) => !value.axis || activeOf(value.groupId) <= 1
+  );
+  const requiredPresent = required.every((id) => activeOf(id) >= 1);
+  const documented =
+    !leftover &&
+    values.every(
+      (value) => !value.needsDocument || next.documents.has(value.id)
+    );
+  if (
+    isProductFacetSelectionValid(
+      addedActive,
+      singleAxis,
+      requiredPresent,
+      documented
+    )
+  )
+    return null;
+  if (!addedActive) return 'CAT_REFERENCE_INVALID';
+  if (!singleAxis) return 'CAT_VARIANT_AXIS_SINGLE_VALUE';
+  return requiredPresent
+    ? 'CAT_DOCUMENT_EVIDENCE_REQUIRED'
+    : 'CAT_REQUIRED_ATTRIBUTE_MISSING';
+}
+
+/** The product's property values, with their documents, are exactly those of the selection. */
 async function relinkFacets(
   tx: TxQuery,
   productId: number,
-  ids: readonly number[]
+  { valueIds, documents }: Selection
 ): Promise<void> {
   await tx.query('DELETE FROM product_facet_links WHERE product_id = ?', [
     productId,
   ]);
   // One connection runs these in order; Promise.all only stops waiting between them.
   await Promise.all(
-    ids.map((id) =>
+    valueIds.map((id) =>
       tx.query(
-        'INSERT INTO product_facet_links (product_id, value_id) VALUES (?, ?)',
-        [productId, id]
+        'INSERT INTO product_facet_links (product_id, value_id, evidence_url) VALUES (?, ?, ?)',
+        [productId, id, documents.get(id) ?? null]
       )
     )
   );
@@ -652,8 +860,9 @@ export async function createProduct(
   input: ProductCreate,
   userId: string
 ): Promise<Change<AdminProduct> | ProductRefusal> {
-  const facets = await checkedFacets(tx, input.facetValueIds);
-  if (facets === 'CAT_REFERENCE_INVALID') return facets;
+  const { next, leftover } = nextSelection(NO_SELECTION, input);
+  const selection = await selectionRefusal(tx, NO_SELECTION, next, leftover);
+  if (selection !== null) return selection;
   const disciplines = await chosenDisciplines(tx, input, []);
   if (typeof disciplines === 'string') return disciplines;
   const pin = await chosenPin(
@@ -668,7 +877,7 @@ export async function createProduct(
   const photos = await checkedGallery(tx, null, input.images);
   if (photos !== null) return photos;
   await tx.query(
-    'INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO products (sku, slug, category_id, brand_id, name_es, name_en, description_es, description_en, price_mxn_cents, weight_grams, length_mm, width_mm, height_mm, shipping_class_id, allows_return, product_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       input.sku,
       input.slug,
@@ -685,6 +894,7 @@ export async function createProduct(
       input.heightMm,
       refs.shipping,
       input.allowsReturn ? 1 : 0,
+      next.typeId,
     ]
   );
   const [{ id }] = await tx.query<{ id: number }>(
@@ -694,7 +904,7 @@ export async function createProduct(
   await recordInitialStock(tx, id, input.stock, userId);
   await relinkDisciplines(tx, id, disciplines);
   await featureProduct(tx, id, pin);
-  await relinkFacets(tx, id, facets);
+  await relinkFacets(tx, id, next);
   await Promise.all(
     input.images.map((image, index) => placeImage(tx, id, image, index))
   );
@@ -720,10 +930,17 @@ export async function updateProduct(
   const row = await lockedProduct(tx, id);
   if (!row) return 'CAT_NOT_FOUND';
   const before = await fullProduct(tx, row);
-  const facets = await checkedFacets(tx, patch.facetValueIds ?? []);
-  if (facets === 'CAT_REFERENCE_INVALID') return facets;
+  const had: Selection = {
+    typeId: before.productTypeId,
+    valueIds: before.facetValueIds,
+    documents: new Map(
+      before.facetEvidences.map((one) => [one.valueId, one.evidenceUrl])
+    ),
+  };
   const {
+    productTypeId,
     facetValueIds,
+    facetEvidences,
     isActive,
     discipline,
     disciplines,
@@ -731,6 +948,16 @@ export async function updateProduct(
     featuredUntil,
     ...fields
   } = patch;
+  const selection = nextSelection(had, {
+    productTypeId,
+    facetValueIds,
+    facetEvidences,
+  });
+  const judged = selection.changed || selection.leftover;
+  const refused = judged
+    ? await selectionRefusal(tx, had, selection.next, selection.leftover)
+    : null;
+  if (refused !== null) return refused;
   const next = {
     ...before,
     ...fields,
@@ -752,7 +979,7 @@ export async function updateProduct(
   const refs = await references(tx, next);
   if (refs === null) return 'CAT_REFERENCE_INVALID';
   await tx.query(
-    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+    'UPDATE products SET category_id = ?, brand_id = ?, name_es = ?, name_en = ?, description_es = ?, description_en = ?, price_mxn_cents = ?, weight_grams = ?, length_mm = ?, width_mm = ?, height_mm = ?, shipping_class_id = ?, allows_return = ?, is_active = ?, product_type_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     [
       chosen[0].id,
       next.brandId,
@@ -768,13 +995,14 @@ export async function updateProduct(
       refs.shipping,
       next.allowsReturn ? 1 : 0,
       next.isActive ? 1 : 0,
+      selection.next.typeId,
       id,
     ]
   );
   if (relinked) await relinkDisciplines(tx, id, chosen);
   else await repairMainDiscipline(tx, id);
   await featureProduct(tx, id, pin);
-  if (facetValueIds !== undefined) await relinkFacets(tx, id, facets);
+  if (selection.changed) await relinkFacets(tx, id, selection.next);
   const after = await fullProduct(tx, (await productRow(tx, id)) as ProductRow);
   return { before, after };
 }

@@ -75,6 +75,8 @@ const groupRow = (id: number, code: string) => ({
   show_on_landing: 0,
   is_active: 1,
   sort_order: id,
+  role: 'descriptive',
+  requires_document: 0,
 });
 
 type Handler = (params: readonly unknown[]) => unknown[];
@@ -184,16 +186,16 @@ const HANDLERS: [string, Handler][] = [
     },
   ],
   [
-    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE id',
+    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups WHERE id',
     (p) => tables.groups.filter((g) => g.id === p[0]),
   ],
   [
-    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups ORDER',
+    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups ORDER',
     () => tables.groups,
   ],
   ['INSERT INTO product_facet_values', () => []],
   [
-    'SELECT id, group_id, code, value_es, value_en, sort_order FROM product_facet_values WHERE group_id',
+    'SELECT id, group_id, code, value_es, value_en, sort_order, is_active FROM product_facet_values WHERE group_id',
     (p) => [
       {
         id: 40,
@@ -202,12 +204,38 @@ const HANDLERS: [string, Handler][] = [
         value_es: 'Leyenda',
         value_en: 'Legend',
         sort_order: 0,
+        is_active: 1,
       },
     ],
   ],
   [
-    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order FROM product_facet_groups WHERE code',
+    'SELECT id, code, name_es, name_en, is_required, is_ordered, is_filterable, show_on_landing, is_active, sort_order, role, requires_document FROM product_facet_groups WHERE code',
     (p) => [groupRow(3, p[0] as string)],
+  ],
+  // FC 147: the group «material» has three products with two values; one type exists.
+  [
+    'SELECT k.product_id FROM product_facet_links',
+    (p) => (p[0] === 2 ? [{}, {}, {}] : []),
+  ],
+  [
+    'SELECT id, slug, name_es, name_en, sort_order, is_active FROM product_types',
+    (p) =>
+      p[0] === 42
+        ? []
+        : [
+            {
+              id: 1,
+              slug: 'calzado',
+              name_es: 'Calzado',
+              name_en: 'Footwear',
+              sort_order: 0,
+              is_active: 1,
+            },
+          ],
+  ],
+  [
+    'SELECT product_type_id, group_id, is_required, sort_order FROM product_type_facet_groups',
+    () => [{ product_type_id: 1, group_id: 1, is_required: 1, sort_order: 0 }],
   ],
 ];
 
@@ -821,6 +849,91 @@ describe('brands and facets (FC 029 F2b, through the mutation pipeline)', () => 
       'color',
       'material',
     ]);
+  });
+
+  it('says how many products to correct before a property becomes an axis (409 with productCount, FC 147)', async () => {
+    const res = await write('PATCH', '/v1/admin/catalog/facet-groups/2', {
+      role: 'variant_axis',
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.json()).toMatchObject({
+      detail: 'CAT_FACET_GROUP_MULTI_VALUE',
+      productCount: 3,
+    });
+    const route = ROUTE_CONTRACTS.find(
+      (r) =>
+        r.method === 'PATCH' && r.path === '/v1/admin/catalog/facet-groups/:id'
+    );
+    expect(route?.responses[409].safeParse(res.json())).toMatchObject({
+      success: true,
+      data: { productCount: 3 },
+    });
+    expect(auditOf('facet_groups')).toHaveLength(0);
+    // Any other refusal counts nothing.
+    const missing = await write('PATCH', '/v1/admin/catalog/facet-groups/99', {
+      role: 'variant_axis',
+    });
+    expect(missing.json()).not.toHaveProperty('productCount');
+  });
+
+  it('creates, lists and retires a product type, audited (FC 147)', async () => {
+    const asked = { groupId: 1, isRequired: true, sortOrder: 0 };
+    const type = {
+      id: 1,
+      slug: 'calzado',
+      nameEs: 'Calzado',
+      nameEn: 'Footwear',
+      sortOrder: 0,
+      isActive: true,
+      facetGroups: [asked],
+    };
+    const created = await write('POST', '/v1/admin/catalog/product-types', {
+      slug: 'calzado',
+      nameEs: 'Calzado',
+      nameEn: 'Footwear',
+      facetGroups: [{ groupId: 1, isRequired: true }],
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual(type);
+    const list = await app.inject({
+      url: '/v1/admin/catalog/product-types',
+      headers: { cookie: session('e') },
+    });
+    expect(list.json()).toEqual([type]);
+    const retired = await write('PATCH', '/v1/admin/catalog/product-types/1', {
+      isActive: false,
+    });
+    expect(retired.json()).toEqual({ ...type, isActive: false });
+    expect(auditOf('product_types')).toHaveLength(2);
+  });
+
+  it('refuses a type that asks for an unknown property (422), twice for one (400), or that does not exist (404)', async () => {
+    const type = { slug: 'x', nameEs: 'X', nameEn: 'X' };
+    const post = (facetGroups: object[]) =>
+      write('POST', '/v1/admin/catalog/product-types', {
+        ...type,
+        facetGroups,
+      });
+    const unknown = await post([{ groupId: 99 }]);
+    expect([unknown.statusCode, unknown.json().detail]).toEqual([
+      422,
+      'CAT_REFERENCE_INVALID',
+    ]);
+    const twice = await post([{ groupId: 1 }, { groupId: 1 }]);
+    expect(twice.json()).toMatchObject({ detail: 'CAT_VALIDATION_ERROR' });
+    const gone = await write('PATCH', '/v1/admin/catalog/product-types/42', {
+      isActive: false,
+    });
+    expect(gone.statusCode).toBe(404);
+    const outsider = await write(
+      'POST',
+      '/v1/admin/catalog/product-types',
+      type,
+      { who: 'o' }
+    );
+    expect(outsider.json()).toMatchObject({ detail: 'CAT_FORBIDDEN' });
+    expect(auditOf('product_types')).toHaveLength(0);
   });
 
   it('T1.1 P: keeps the lists and writes to catalog:write', async () => {

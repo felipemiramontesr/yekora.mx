@@ -6,10 +6,10 @@ import {
   openAccountMenu,
 } from './support/accountApi';
 
-/** Goes to the list of products of the emulated catalog, as the owner does. */
-async function openProductList(page: Page): Promise<Locator> {
+/** Goes to the centre of the emulated catalog, as the owner does. */
+async function openCatalogCentre(page: Page, typed = false): Promise<Locator> {
   await mockAccountApi(page, { signedIn: 'owner' });
-  await mockCatalogApi(page);
+  await mockCatalogApi(page, { typed });
   await page.goto('/cuenta/');
   await openAccountMenu(page);
   await page
@@ -18,13 +18,19 @@ async function openProductList(page: Page): Promise<Locator> {
     .click();
   const main = page.getByRole('main');
   await main.getByRole('link', { name: /^Productos/ }).click();
+  return main;
+}
+
+/** Goes on to its list of products. */
+async function openProductList(page: Page, typed = false): Promise<Locator> {
+  const main = await openCatalogCentre(page, typed);
   await main.getByRole('link', { name: /^Catálogo de productos/ }).click();
   return main;
 }
 
 /** Opens the one product of that list in its form. */
-async function openProductForm(page: Page): Promise<Locator> {
-  const main = await openProductList(page);
+async function openProductForm(page: Page, typed = false): Promise<Locator> {
+  const main = await openProductList(page, typed);
   await main
     .getByRole('button', { name: /^Editar/ })
     .first()
@@ -230,4 +236,121 @@ test('a saved product waits in the bar and is published from the notice of its s
     page.getByText('déjalo retirado', { exact: false })
   ).toBeVisible();
   await expect(page.getByText('Publicando cambios…')).toBeVisible();
+});
+
+/** Nothing sticks out of a phone, and every control of a form can be tapped (44 px, or its label). */
+async function expectFitsPhone(page: Page, scope: Locator): Promise<void> {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  const small = await scope.evaluate((form) =>
+    [...form.querySelectorAll('button, select, input, summary')]
+      .map((control) => control.closest('label') ?? control)
+      .filter((target) => {
+        const { width, height } = target.getBoundingClientRect();
+        return width > 0 && (height < 43.5 || width < 43.5);
+      })
+      .map((target) => target.outerHTML.slice(0, 120))
+  );
+  expect(small).toEqual([]);
+}
+
+/**
+ * FC 147 F1 · The type of a product says what to ask for: one size, added on the spot when it is
+ * missing, and the document of a certificate. What was typed is never lost.
+ */
+test('a product takes its type, a size added on the spot and the document of its certificate (FC 147 T2.5)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const form = await openProductForm(page, true);
+  const save = form.getByRole('button', { name: 'Guardar', exact: true });
+  await form.getByLabel('Nombre en español').fill('Tenis con talla');
+  await form.getByLabel('Tipo de producto').selectOption('Calzado');
+  await expect(form.getByText('Falta elegir: Talla de calzado.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await form
+    .getByRole('button', { name: 'Agregar un valor a Talla de calzado' })
+    .click();
+  await form.getByLabel('Valor nuevo').fill('27.5');
+  await expectFitsPhone(page, form);
+  await form.getByLabel('Valor nuevo').press('Enter');
+  await expect(
+    page.getByText('Listo. 27.5 quedó agregado y elegido.')
+  ).toBeVisible();
+  await expect(
+    form.getByLabel('Talla de calzado', { exact: true })
+  ).toHaveValue('100');
+  await expect(form.getByLabel('Nombre en español')).toHaveValue(
+    'Tenis con talla'
+  );
+  await form.getByLabel('UIAA 105', { exact: true }).check();
+  const document = form.getByLabel('Enlace del documento de UIAA 105');
+  await document.fill('http://maker.example/a.pdf');
+  await save.click();
+  // The browser stops an address that is not https, and the form stays.
+  await expect(form).toBeVisible();
+  await document.fill('https://maker.example/a.pdf');
+  await expectFitsPhone(page, form);
+  const [request] = await Promise.all([
+    page.waitForRequest(
+      (one) => one.method() === 'PATCH' && /\/products\/7$/.test(one.url())
+    ),
+    save.click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({
+    nameEs: 'Tenis con talla',
+    productTypeId: 1,
+    facetValueIds: [100, 21],
+    facetEvidences: [
+      { valueId: 21, evidenceUrl: 'https://maker.example/a.pdf' },
+    ],
+  });
+});
+
+test('a product type is created with its properties in order, on a phone (FC 147 T2.5)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const main = await openCatalogCentre(page, true);
+  await main.getByRole('link', { name: /^Tipos de producto/ }).click();
+  await expect(page).toHaveURL(/\/cuenta\/catalogo\/tipos\/$/);
+  await expect(main.getByRole('article', { name: 'Calzado' })).toBeVisible();
+  const form = main.getByRole('form', { name: 'Nuevo tipo' });
+  await form.getByLabel('Identificador').fill('mochila');
+  await form.getByLabel('Nombre en español').fill('Mochila');
+  await form.getByText('Inglés (obligatorio)').click();
+  await form.getByLabel('Nombre en inglés').fill('Backpack');
+  await form.getByRole('button', { name: 'Agregar Norma' }).click();
+  await expect(form.getByLabel('Norma: obligatorio')).toBeDisabled();
+  await form.getByRole('button', { name: 'Agregar Material' }).click();
+  await form.getByLabel('Material: obligatorio').check();
+  await form.getByRole('button', { name: 'Subir Material' }).click();
+  await expectFitsPhone(page, form);
+  await form.getByRole('button', { name: 'Crear tipo' }).click();
+  await expect(
+    page.getByText('Listo. El tipo Mochila quedó creado.')
+  ).toBeVisible();
+  await expect(
+    main.getByRole('article', { name: 'Mochila' }).getByRole('listitem')
+  ).toHaveText(['Material · Obligatorio', 'Norma']);
+});
+
+test('a property tells how many products would stop showing it before it asks for a document (FC 147 P6)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const main = await openCatalogCentre(page, true);
+  await main.getByRole('link', { name: /^Propiedades de producto/ }).click();
+  await main.getByRole('button', { name: 'Editar: Material' }).click();
+  const form = main.getByRole('form', { name: 'Editar: Material' });
+  await expect(form.getByLabel('Obligatorio')).toHaveCount(0);
+  await form.getByLabel('Exige documento de respaldo').check();
+  await expect(form.getByText(/2 productos dejarán de mostrar/)).toBeVisible();
+  await expectFitsPhone(page, form);
+  await form.getByLabel('Para qué sirve').selectOption('variant_axis');
+  await expect(form.getByLabel('Exige documento de respaldo')).toBeDisabled();
 });

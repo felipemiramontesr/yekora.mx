@@ -30,6 +30,9 @@ const tent: ProductRow = {
   discipline_name_en: 'Mountaineering',
   brand: 'cumbre',
   brand_name: 'Cumbre',
+  product_type: 'refugio',
+  product_type_name_es: 'Refugio',
+  product_type_name_en: 'Shelter',
 };
 
 /** Db port that answers each statement from a queue and records what it received. */
@@ -228,6 +231,8 @@ describe('findProductProperties (FC 048 T0.2)', () => {
       group_name_es: 'Material',
       group_name_en: 'Material',
       is_filterable: 1,
+      role: 'descriptive',
+      is_ordered: 0,
       value_code: 'nylon',
       value_es: 'Nailon',
       value_en: 'Nylon',
@@ -242,6 +247,13 @@ describe('findProductProperties (FC 048 T0.2)', () => {
       'ORDER BY g.sort_order ASC, g.id ASC, v.sort_order ASC, v.id ASC'
     );
     expect(calls[0].sql).not.toContain('experience_levels');
+    // FC 147 T1.4: a retired value and a certificate without its document stay out, and the
+    // address of a document is read by no column.
+    expect(calls[0].sql).toContain('v.is_active = 1');
+    expect(calls[0].sql).toContain(
+      '(g.requires_document = 0 OR k.evidence_url IS NOT NULL)'
+    );
+    expect(calls[0].sql.split(' FROM ')[0]).not.toContain('evidence_url');
   });
 });
 

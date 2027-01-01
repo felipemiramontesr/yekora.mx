@@ -81,6 +81,8 @@ function presentProperties(
     valueCode: row.value_code,
     valueName: english ? row.value_en : row.value_es,
     isFilterable: Number(row.is_filterable) === 1,
+    role: row.role,
+    isOrdered: Number(row.is_ordered) === 1,
   }));
 }
 
@@ -169,6 +171,10 @@ function present(
     ...disciplinesOf(row, linked, english),
     brand: row.brand,
     brandName: row.brand_name,
+    productType: row.product_type,
+    productTypeName: english
+      ? row.product_type_name_en
+      : row.product_type_name_es,
     properties: presentProperties(properties, language),
     ...priceOf(row, fix),
     inStock: availability !== 'none',

@@ -37,6 +37,9 @@ const row = (index: number): ProductRow => ({
   discipline_name_en: 'Equitation',
   brand: null,
   brand_name: null,
+  product_type: null,
+  product_type_name_es: null,
+  product_type_name_en: null,
 });
 
 /** A database with these products; `retired` vanish between the listing and their detail. */

@@ -1214,6 +1214,7 @@
       "sectionsLabel": "Secciones del catálogo",
       "sections": {
         "brands": "Marcas",
+        "types": "Tipos de producto",
         "facets": "Propiedades de producto",
         "products": "Productos",
         "publish": "Publicar"
@@ -1269,7 +1270,6 @@
         "empty": "Aún no hay grupos de propiedades.",
         "retired": "Retirado",
         "flags": {
-          "required": "Obligatorio",
           "ordered": "Ordenado",
           "filterable": "Filtrable",
           "landing": "En la portada"
@@ -1328,6 +1328,10 @@
           "valueOrder": {
             "description": "Un número que ordena los valores del grupo: el menor va primero.",
             "example": "0"
+          },
+          "role": {
+            "description": "Elige «Eje de variante» si cada producto lleva un solo valor, como la talla. Elige «Descriptivo» para lo demás.",
+            "example": "Eje de variante"
           }
         },
         "groupSaved": "Listo. El grupo {name} quedó guardado.",
@@ -1340,6 +1344,77 @@
           "placeholder": "Código o valor en español o inglés",
           "clear": "Borrar la búsqueda",
           "noMatches": "No hay valores con esas palabras."
+        },
+        "sizeHelp": "Crea un grupo por cada sistema de tallas: «Talla de calzado», «Talla de ropa», «Talla de casco», «Largo de cuerda». Así no se mezclan un 27 de tenis y una M de playera.",
+        "multiValueCount": "Antes hay que corregir {n} productos: tienen más de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo.",
+        "multiValueOne": "Antes hay que corregir 1 producto: tiene más de un valor activo de esta propiedad. Deja uno y vuelve a intentarlo.",
+        "role": "Para qué sirve",
+        "roles": {
+          "variant_axis": "Eje de variante (talla, color, largo)",
+          "descriptive": "Descriptivo (material, capacidad, certificación)"
+        },
+        "roleShort": {
+          "variant_axis": "Eje de variante",
+          "descriptive": "Descriptivo"
+        },
+        "requiresDocument": "Exige documento de respaldo",
+        "requiresDocumentHelp": "Para certificaciones. Sin el enlace del documento, la tienda no muestra el dato.",
+        "documentNotForAxis": "Un eje de variante no puede exigir documento.",
+        "undocumentedNotice": "Al guardar, {n} productos dejarán de mostrar esta propiedad en la tienda hasta que tengan el enlace de su documento.",
+        "undocumentedOne": "Al guardar, 1 producto dejará de mostrar esta propiedad en la tienda hasta que tenga el enlace de su documento.",
+        "valueRetired": "Listo. El valor {name} quedó retirado. Los productos que lo tienen lo conservan, pero la tienda ya no lo muestra.",
+        "valueReactivated": "Listo. El valor {name} volvió a estar activo."
+      },
+      "types": {
+        "loading": "Cargando los tipos…",
+        "empty": "Aún no hay tipos de producto.",
+        "retired": "Retirado",
+        "new": "Nuevo tipo",
+        "create": "Crear tipo",
+        "creating": "Creando…",
+        "created": "Listo. El tipo {name} quedó creado.",
+        "saved": "Listo. El tipo {name} quedó guardado.",
+        "retiredDone": "Listo. El tipo {name} quedó retirado. Los productos que lo tienen lo conservan.",
+        "reactivatedDone": "Listo. El tipo {name} volvió a estar activo.",
+        "savingNotice": "Guardando el tipo {name}…",
+        "edit": "Editar",
+        "save": "Guardar",
+        "saving": "Guardando…",
+        "cancel": "Cancelar",
+        "retire": "Retirar",
+        "reactivate": "Reactivar",
+        "slug": "Identificador",
+        "nameEs": "Nombre en español",
+        "nameEn": "Nombre en inglés",
+        "order": "Orden",
+        "asks": "Datos que pide",
+        "asksNone": "No pide ningún dato todavía.",
+        "asksHelp": "Agrega las propiedades que lleva este tipo. Salen en el formulario del producto en este orden.",
+        "noGroups": "No hay más propiedades para agregar. Créalas en «Propiedades de producto».",
+        "add": "Agregar {name}",
+        "remove": "Quitar {name}",
+        "up": "Subir {name}",
+        "down": "Bajar {name}",
+        "required": "Obligatorio",
+        "requiredOf": "{name}: obligatorio",
+        "documentNote": "Exige documento, así que no puede ser obligatorio.",
+        "fields": {
+          "slug": {
+            "description": "Identificador del tipo: minúsculas, números y guiones. No cambia después.",
+            "example": "calzado"
+          },
+          "nameEs": {
+            "description": "El nombre del tipo en español.",
+            "example": "Calzado"
+          },
+          "nameEn": {
+            "description": "El nombre del tipo en inglés.",
+            "example": "Footwear"
+          },
+          "order": {
+            "description": "Un número que ordena los tipos: el menor va primero.",
+            "example": "0"
+          }
         }
       },
       "products": {
@@ -1465,6 +1540,26 @@
           "allowsReturn": {
             "description": "Quítala solo en productos de venta final por motivos de higiene, uso íntimo, primera capa térmica, limpieza, personalización o seguridad: arneses, anclajes, cascos, cintas, aseguradores, mosquetones, cuerdas, poleas y demás equipo de protección.",
             "example": "Marcada"
+          },
+          "productType": {
+            "description": "Elige qué es el producto. Según el tipo, abajo salen los datos que lleva. Si no encuentras el tuyo, deja «Sin tipo».",
+            "example": "Calzado"
+          },
+          "document": {
+            "description": "El enlace del certificado o la ficha del fabricante. Debe empezar con https://. Es interno: tus clientes no lo ven.",
+            "example": "https://fabricante.example/certificado.pdf"
+          },
+          "quickValueEs": {
+            "description": "Escríbelo como lo verá el cliente.",
+            "example": "27.5"
+          },
+          "quickValueEn": {
+            "description": "Déjalo vacío si se escribe igual.",
+            "example": "Red"
+          },
+          "axis": {
+            "description": "Cada producto lleva un solo valor. Si no está en la lista, agrégalo aquí abajo.",
+            "example": "27.5"
           }
         },
         "chooseDiscipline": "Elige al menos una disciplina.",
@@ -1504,7 +1599,24 @@
           "placeholder": "SKU, nombre, disciplina o estado",
           "clear": "Borrar la búsqueda",
           "noMatches": "No hay productos con esas palabras."
-        }
+        },
+        "productType": "Tipo de producto",
+        "noProductType": "Sin tipo",
+        "typeProperties": "Datos de este tipo",
+        "otherProperties": "Otras propiedades actuales",
+        "otherPropertiesNote": "Este producto las tiene, pero el tipo elegido no las pide. Se conservan hasta que las quites.",
+        "requiredMark": "obligatorio",
+        "noValue": "Sin elegir",
+        "missingRequired": "Falta elegir: {names}.",
+        "notShown": "La tienda no lo muestra.",
+        "document": "Enlace del documento de {name}",
+        "quickAdd": "Agregar un valor a {name}",
+        "quickAddSave": "Agregar y elegir",
+        "quickAdding": "Agregando…",
+        "quickAddCancel": "Cancelar",
+        "quickAdded": "Listo. {name} quedó agregado y elegido.",
+        "quickValueEs": "Valor nuevo",
+        "quickValueEn": "El mismo valor en inglés"
       },
       "media": {
         "title": "Galería de {name}",
@@ -1610,7 +1722,13 @@
         "MEDIA_SUPPLIER_URL_INVALID": "Ese enlace no es válido. Cópialo completo, empezando con https://.",
         "MEDIA_SUPPLIER_HOST_FORBIDDEN": "De ese enlace no se pueden traer fotos. Usa el de la página del proveedor.",
         "MEDIA_SUPPLIER_TOO_LARGE": "La foto de ese enlace pesa más de 10 MB. Elige otra.",
-        "MEDIA_SUPPLIER_FETCH_FAILED": "No se pudo traer nada de ese enlace. Revísalo, o copia la dirección de la imagen y pégala aquí."
+        "MEDIA_SUPPLIER_FETCH_FAILED": "No se pudo traer nada de ese enlace. Revísalo, o copia la dirección de la imagen y pégala aquí.",
+        "CAT_DOC_GROUP_CANNOT_BE_REQUIRED": "Una propiedad que exige documento no puede ser obligatoria. Quita una de las dos cosas.",
+        "CAT_DOC_GROUP_CANNOT_BE_VARIANT": "Una propiedad que exige documento no puede ser talla, color ni otro eje de variante.",
+        "CAT_VARIANT_AXIS_SINGLE_VALUE": "Cada producto lleva un solo valor de talla, color o largo. Deja uno.",
+        "CAT_REQUIRED_ATTRIBUTE_MISSING": "Falta un dato obligatorio de este tipo de producto. Elige un valor activo.",
+        "CAT_DOCUMENT_EVIDENCE_REQUIRED": "Falta el enlace del documento de una propiedad que lo exige.",
+        "CAT_FACET_GROUP_MULTI_VALUE": "Hay productos con más de un valor activo de esta propiedad. Deja uno en cada producto y vuelve a intentarlo."
       },
       "exampleLabel": "Ejemplo",
       "center": {
@@ -1618,6 +1736,11 @@
           "name": "Marcas",
           "description": "Las marcas de tus productos: nombre y sitio web.",
           "crumb": "Marcas"
+        },
+        "types": {
+          "name": "Tipos de producto",
+          "description": "Qué datos pide cada tipo: talla, color, material y más.",
+          "crumb": "Tipos"
         },
         "facets": {
           "name": "Propiedades de producto",
