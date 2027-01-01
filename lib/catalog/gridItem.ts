@@ -157,7 +157,7 @@ function listedFamily(
     // A family is as new as its last variant.
     createdAt: variants
       .map(({ createdAt }) => createdAt ?? '')
-      .reduce((a, b) => (a > b ? a : b)),
+      .reduce((a, b) => (a > b ? a : b), ''),
     featuredDiscipline: family?.featuredDiscipline ?? null,
     featuredUntil: family?.featuredUntil ?? null,
     variants,
