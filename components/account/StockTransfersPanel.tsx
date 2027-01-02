@@ -58,6 +58,7 @@ import {
   WriteNotice,
 } from './consoleParts';
 import type { ReachedStores } from './StorePicker';
+import { FoundProducts } from './VariantPicker';
 import { FIELD } from './usersShared';
 
 /** The words of the inventory (`account.inventory`), with those of the transfers inside. */
@@ -98,8 +99,19 @@ const nameOf = (
   locale: Locale
 ): string => (locale === 'en' ? product.nameEn : product.nameEs);
 
-/** The whole units typed, or null when they are not between two limits. */
-function unitsOf(typed: string, least: number, most: number): number | null {
+/**
+ * The whole units typed.
+ *
+ * @param typed - What was typed.
+ * @param least - The fewest allowed.
+ * @param most - The most allowed.
+ * @returns The units, or null when they are not between both limits.
+ */
+export function unitsOf(
+  typed: string,
+  least: number,
+  most: number
+): number | null {
   if (!/^\d{1,7}$/.test(typed)) return null;
   const units = Number(typed);
   return units >= least && units <= most ? units : null;
@@ -492,7 +504,8 @@ function StoreField({
 }
 
 /**
- * Finds the products to move by SKU or name. What each one has available is said only when the
+ * Finds the products to move by SKU, name or bar code; a family is one line that opens to choose the size
+ * and the color (FC 148 F4). What each one has available is said only when the
  * person works at the origin: the stock of another store is not theirs to see.
  */
 function ProductFinder({
@@ -542,12 +555,17 @@ function ProductFinder({
         <output className="block">{search.noMatches}</output>
       )}
       {found !== null && found.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {found.map((product) => (
-            <li
-              key={product.productId}
-              className="flex flex-wrap items-center justify-between gap-2"
-            >
+        <FoundProducts
+          products={found}
+          asked={query}
+          texts={texts.variants}
+          locale={locale}
+          unitsOf={(product) =>
+            showStock ? product.stock - product.reservedStock : undefined
+          }
+        >
+          {(product) => (
+            <>
               <WithThumb sku={product.sku}>
                 {[
                   product.sku,
@@ -568,9 +586,9 @@ function ProductFinder({
               >
                 {t.add}
               </Button>
-            </li>
-          ))}
-        </ul>
+            </>
+          )}
+        </FoundProducts>
       )}
     </div>
   );

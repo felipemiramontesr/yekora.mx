@@ -115,6 +115,8 @@ import {
   privacyPreferencesSchema,
 } from '../../../lib/account/privacyTypes';
 import {
+  batchReceivedSchema,
+  batchReceiveSchema,
   movementPageSchema,
   movementQuerySchema,
   movementRecordedSchema,
@@ -2084,6 +2086,21 @@ export const ROUTE_CONTRACTS: readonly RouteContract[] = [
     request: { headers: mutationHeaders, body: movementRequestSchema },
     responses: {
       201: movementRecordedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS,
+    },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/inventory/adjustments/batch',
+    summary:
+      'Receive the merchandise of a whole grid in one store, all of it or none (FC 148 T1.5, once per key, audited)',
+    permission: 'inventory:write',
+    request: { headers: mutationHeaders, body: batchReceiveSchema },
+    responses: {
+      201: batchReceivedSchema,
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,

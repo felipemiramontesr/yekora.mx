@@ -124,4 +124,51 @@ describe('PosSale (FC 146)', () => {
     expect(search.value).toBe('');
     expect(listCounterProducts).not.toHaveBeenCalled();
   });
+
+  it('lists a family in one line, sells the size chosen and takes a scanned box at once (FC 148 F4)', async () => {
+    const shoe = (size: string, valueId: number, available: number) => ({
+      ...PACK,
+      sku: `TENIS-${size}`,
+      nameEs: `Tenis — ${size}`,
+      nameEn: `Shoe — ${size}`,
+      available,
+      barcode: `750${valueId}`,
+      family: { id: 9, nameEs: 'Tenis', nameEn: 'Shoe' },
+      values: [
+        {
+          axisId: 1,
+          axisEs: 'Talla',
+          axisEn: 'Size',
+          valueId,
+          valueEs: size,
+          valueEn: size,
+          position: valueId,
+        },
+      ],
+    });
+    const SHOES = [shoe('25', 1, 2), shoe('26', 2, 0)];
+    vi.mocked(listCounterProducts).mockResolvedValue({
+      ok: true,
+      data: { items: SHOES },
+    });
+    render(<Holder from={EMPTY_SALE} />);
+    const search = (words: string) => {
+      fireEvent.change(screen.getByLabelText(t.search), {
+        target: { value: words },
+      });
+      fireEvent.submit(screen.getByRole('form', { name: t.searchTitle }));
+    };
+    search('tenis');
+    fireEvent.click(
+      await screen.findByRole('radio', { name: `26 ${t.variants.soldOut}` })
+    );
+    expect(button(`${t.add}: TENIS-26`).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: '25' }));
+    fireEvent.click(button(`${t.add}: TENIS-25`));
+    expect(screen.getByText(/1 × Tenis — 25/)).toBeTruthy();
+    search('7501');
+    await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
+    fireEvent.click(button(`${t.add}: TENIS-25`));
+    expect(screen.getByText(/2 × Tenis — 25/)).toBeTruthy();
+  });
 });

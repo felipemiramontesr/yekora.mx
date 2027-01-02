@@ -51,6 +51,11 @@ const store = {
   keys: new Map<string, Record<string, unknown>>(),
   stockRows: [] as Record<string, unknown>[],
   ledgerRows: [] as Record<string, unknown>[],
+  /** What tells a variant apart, and the totals of its family (FC 148). */
+  variantRows: [] as Record<string, unknown>[],
+  familyRows: [] as Record<string, unknown>[],
+  /** The products of a batch that exist, with what the store has of each. */
+  batch: new Map<number, { stock: number; reserved_stock: number }>(),
   lastList: [] as readonly unknown[],
   /** Times the back-in-stock alerts were looked at. */
   alertsRead: 0,
@@ -108,7 +113,33 @@ const HANDLERS: [string, Handler][] = [
       })),
   ],
   ['SELECT id FROM store_locations', () => [{ id: WEB }]],
+  [
+    'SELECT id FROM products WHERE id IN',
+    (p) =>
+      (p[0] as number[])
+        .filter((id) => store.batch.has(id))
+        .map((id) => ({ id })),
+  ],
   ['SELECT id FROM products', (p) => (p[0] === 1 ? [{ id: 1 }] : [])],
+  [
+    'SELECT product_id, stock, reserved_stock',
+    (p) =>
+      (p[1] as number[]).map((id) => ({
+        product_id: id,
+        ...store.batch.get(id),
+      })),
+  ],
+  [
+    'INSERT INTO location_stock (location_id, product_id, stock) VALUES ?',
+    (p) => {
+      for (const [, id, stock] of p[0] as number[][]) {
+        store.batch.set(id, { stock, reserved_stock: 0 });
+      }
+      return [];
+    },
+  ],
+  ['SELECT p.id AS product_id', () => store.variantRows],
+  ['SELECT p.family_id, COUNT', () => store.familyRows],
   [
     'SELECT stock, reserved_stock FROM location_stock',
     () => [{ ...store.product }],
@@ -200,6 +231,12 @@ beforeEach(() => {
   store.audit = [];
   store.keys.clear();
   store.stockRows = [];
+  store.variantRows = [];
+  store.familyRows = [];
+  store.batch = new Map([
+    [1, { stock: 2, reserved_stock: 2 }],
+    [3, { stock: 10, reserved_stock: 0 }],
+  ]);
   store.ledgerRows = [];
 });
 
@@ -368,6 +405,122 @@ describe('T1.2 balance of a manual movement (T2.3)', () => {
   });
 });
 
+describe('T1.5 the merchandise of a whole grid (FC 148 T2.6)', () => {
+  const ROW = (productId: number, quantityDelta = 5) => ({
+    productId,
+    quantityDelta,
+  });
+  const receive = (
+    patch: Record<string, unknown> = {},
+    options: { who?: string; key?: string } = {}
+  ) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/admin/inventory/adjustments/batch',
+      headers: {
+        cookie: session(options.who ?? 'w'),
+        'idempotency-key': options.key ?? nextKey(),
+      },
+      payload: {
+        items: [ROW(3), ROW(1, 4)],
+        reason: ' Factura F-104 ',
+        ...patch,
+      },
+    });
+  const batchesAudited = () =>
+    store.audit.filter((row) => row[1] === 'INVENTORY_BATCH_RECEIVE');
+
+  it('enters every row with its movement, one audit entry and the alerts of what was sold out', async () => {
+    const res = await receive();
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toEqual({
+      items: [
+        { productId: 3, quantityDelta: 5, stockBefore: 10, stockAfter: 15 },
+        { productId: 1, quantityDelta: 4, stockBefore: 2, stockAfter: 6 },
+      ],
+    });
+    expect(store.movements).toEqual([
+      [
+        [
+          [WEB, 3, 'STOCK_IN', 5, 10, 15, 'Factura F-104', OWNER, NOW],
+          [WEB, 1, 'STOCK_IN', 4, 2, 6, 'Factura F-104', OWNER, NOW],
+        ],
+      ],
+    ]);
+    expect(batchesAudited()).toHaveLength(1);
+    // Only product 1 had nothing available: its two units were held by orders.
+    expect(store.alertsRead).toBe(1);
+  });
+
+  it('answers the same key with the same batch, without receiving it twice', async () => {
+    const key = nextKey();
+    const first = await receive({}, { key });
+    const again = await receive({}, { key });
+    expect(again.json()).toEqual(first.json());
+    expect(store.movements).toHaveLength(1);
+  });
+
+  it('announces nothing when another store receives it', async () => {
+    store.locations = [WEB, NORTH];
+    const res = await receive({ locationId: NORTH });
+    expect(res.statusCode).toBe(201);
+    expect(store.alertsRead).toBe(0);
+  });
+
+  it.each([
+    ['N: no rows', { items: [] }, 400, 'INV_VALIDATION_ERROR'],
+    [
+      'N: more rows than a family has variants',
+      { items: Array.from({ length: 101 }, (_, n) => ROW(n + 1)) },
+      400,
+      'INV_VALIDATION_ERROR',
+    ],
+    [
+      'N: a product twice',
+      { items: [ROW(1), ROW(1)] },
+      400,
+      'INV_VALIDATION_ERROR',
+    ],
+    [
+      'N: units that do not add',
+      { items: [ROW(1, 0)] },
+      400,
+      'INV_VALIDATION_ERROR',
+    ],
+    ['N: no reason', { reason: 'ok' }, 400, 'INV_REASON_INVALID'],
+    [
+      'E: a product that does not exist',
+      { items: [ROW(1), ROW(8)] },
+      404,
+      'INV_PRODUCT_NOT_FOUND',
+    ],
+    [
+      'C: one row over the maximum',
+      { items: [ROW(1), ROW(3, 999_991)] },
+      400,
+      'INV_STOCK_CAP_EXCEEDED',
+    ],
+    [
+      'S: a store that does not exist',
+      { locationId: 99 },
+      404,
+      'LOCATION_NOT_FOUND',
+    ],
+  ])('refuses the whole of it · %s', async (_case, patch, status, code) => {
+    const res = await receive(patch);
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toMatchObject({ detail: code });
+    expect(store.movements).toEqual([]);
+    expect(batchesAudited()).toEqual([]);
+    expect(store.batch.get(1)).toEqual({ stock: 2, reserved_stock: 2 });
+  });
+
+  it('is only for who may record a movement', async () => {
+    expect((await receive({}, { who: 'r' })).statusCode).toBe(403);
+    expect(store.movements).toEqual([]);
+  });
+});
+
 describe('once per key (T2.4)', () => {
   it('replays the first answer, and refuses the key for another movement', async () => {
     const key = nextKey();
@@ -476,11 +629,15 @@ describe('the two lists by cursor (T2.6)', () => {
     // The wildcards and the backslash the person typed are searched as text.
     expect(store.lastList[0]).toEqual([WEB]);
     expect(store.lastList[1]).toBe('%100\\%\\_\\\\%');
-    expect(store.lastList[7]).toBe(1);
+    // The SKU, both names, the bar code and both names of the family (FC 148).
+    expect(new Set(store.lastList.slice(1, 8))).toEqual(
+      new Set(['%100\\%\\_\\\\%'])
+    );
+    expect(store.lastList[10]).toBe(1);
     await get(
       `/v1/admin/inventory/summary?cursor=${res.json().nextCursor as string}`
     );
-    expect(store.lastList.slice(9)).toEqual([
+    expect(store.lastList.slice(12)).toEqual([
       'Mochila 1',
       'Mochila 1',
       'Mochila 1',
@@ -489,6 +646,68 @@ describe('the two lists by cursor (T2.6)', () => {
       WEB,
       51,
     ]);
+  });
+
+  it('says the family, the values and the bar code of a variant, and the whole of its family (FC 148 F4)', async () => {
+    const value = (
+      product_id: number,
+      axis: string,
+      axis_id: number,
+      value: string,
+      value_id: number
+    ) => ({
+      product_id,
+      family_id: '9',
+      family_es: 'Bota',
+      family_en: 'Boot',
+      axis_id,
+      axis_es: axis,
+      axis_en: `${axis} en`,
+      value_id,
+      value_es: value,
+      value_en: `${value} en`,
+      position: '4',
+    });
+    store.stockRows = [{ ...product(1), barcode: '750' }, product(2)];
+    store.variantRows = [
+      value(1, 'Color', 3, 'Negro', 40),
+      value(1, 'Talla', 12, '26', 7),
+    ];
+    store.familyRows = [
+      {
+        family_id: '9',
+        variants: '6',
+        stock: '20',
+        reserved_stock: '1',
+        low: '2',
+      },
+    ];
+    const res = await get('/v1/admin/inventory/summary');
+    const [boot, loose] = (res.json() as { items: object[] }).items;
+    expect(boot).toMatchObject({
+      barcode: '750',
+      family: { id: 9, nameEs: 'Bota', nameEn: 'Boot' },
+      values: [
+        {
+          axisId: 3,
+          axisEs: 'Color',
+          axisEn: 'Color en',
+          valueId: 40,
+          valueEs: 'Negro',
+          valueEn: 'Negro en',
+          position: 4,
+        },
+        { axisId: 12, valueId: 7 },
+      ],
+      familyStock: { variants: 6, stock: 20, reservedStock: 1, low: 2 },
+    });
+    expect(loose).not.toHaveProperty('family');
+    expect(loose).not.toHaveProperty('familyStock');
+  });
+
+  it('answers an empty page when nothing matches', async () => {
+    const res = await get('/v1/admin/inventory/summary?q=nada');
+    expect(res.json()).toMatchObject({ items: [], hasMore: false });
   });
 
   it('pages the ledger newest first, with the order and the return it came from', async () => {

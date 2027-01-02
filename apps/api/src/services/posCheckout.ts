@@ -30,7 +30,7 @@ import {
   tokenHash,
 } from './checkoutCrypto';
 import type { TxQuery } from './db';
-import { recordSale } from './inventoryLedger';
+import { familyFieldsOf, recordSale } from './inventoryLedger';
 import { enqueueMail } from './outbox';
 import {
   decidePayment,
@@ -88,13 +88,15 @@ interface Line {
  *
  * @param db - Database port.
  * @param locationId - The store, already chosen for the actor.
- * @param search - Part of a SKU or a name, or undefined for all.
+ * @param search - Part of a SKU, a name, the name of a family or a bar code, or undefined for all.
+ * @param families - Whether to say the family, the values and the bar code of each one (FC 148 F4).
  * @returns Up to 100 active products by SKU.
  */
 export async function posProducts(
   db: TxQuery,
   locationId: number,
-  search: string | undefined
+  search: string | undefined,
+  families = false
 ): Promise<z.infer<typeof posProductsSchema>> {
   const escaped = (search ?? '').replaceAll(/[\\%_]/g, String.raw`\$&`);
   const like = `%${escaped}%`;
@@ -105,10 +107,19 @@ export async function posProducts(
     price_mxn_cents: number | string;
     available: number | string;
     allows_return: number;
+    id: number;
+    barcode: string | null;
   }>(
-    'SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100',
-    [locationId, like, like, like]
+    'SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return, id, barcode FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ? OR barcode LIKE ? OR EXISTS (SELECT 1 FROM product_families f WHERE f.id = products.family_id AND (f.name_es LIKE ? OR f.name_en LIKE ?))) ORDER BY sku LIMIT 100',
+    [locationId, like, like, like, like, like, like]
   );
+  const own =
+    families && rows.length > 0
+      ? await familyFieldsOf(
+          db,
+          rows.map((row) => Number(row.id))
+        )
+      : null;
   return {
     items: rows.map((row) => ({
       sku: row.sku,
@@ -117,6 +128,7 @@ export async function posProducts(
       priceMxnCents: Number(row.price_mxn_cents),
       available: Number(row.available),
       allowsReturn: Number(row.allows_return) === 1,
+      ...(own && { barcode: row.barcode, ...own.get(Number(row.id)) }),
     })),
   };
 }

@@ -8,6 +8,7 @@ import {
   canonicalVariantKeyByIds,
   compositeVariantName,
   familyPriceSummary,
+  isBatchStockReceiveAllowed,
   isFamilyMemberValid,
   isFamilySlugRedirectValid,
   isFamilyWishlistAllowed,
@@ -30,6 +31,7 @@ describe('the gates of a family, row by row (FC 148)', () => {
     ['T1.1 · FamilyMemberValid', isFamilyMemberValid, ALL],
     ['T1.2 · FamilySlugRedirectValid', isFamilySlugRedirectValid, ALL],
     ['T1.4 · VariantRetireAllowed', isVariantRetireAllowed, '1101010101010101'],
+    ['T1.5 · BatchStockReceiveAllowed', isBatchStockReceiveAllowed, ALL],
   ] as const)('%s', (_table, gate, expected) => {
     expect(ROWS.map((row) => (gate(...row) ? '1' : '0')).join('')).toBe(
       expected

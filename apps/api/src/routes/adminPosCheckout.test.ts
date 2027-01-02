@@ -90,6 +90,25 @@ function counter(options: { shift?: boolean } = {}) {
           price_mxn_cents: '116000',
           available: 3,
           allows_return: 1,
+          id: 3,
+          barcode: '750',
+        },
+      ].filter(() => p[1] !== '%nada%');
+    }
+    if (sql.startsWith('SELECT p.id AS product_id')) {
+      return [
+        {
+          product_id: 3,
+          family_id: 9,
+          family_es: 'Mochilas',
+          family_en: 'Packs',
+          axis_id: 2,
+          axis_es: 'Talla',
+          axis_en: 'Size',
+          value_id: 5,
+          value_es: 'M',
+          value_en: 'M',
+          position: 1,
         },
       ];
     }
@@ -180,6 +199,32 @@ describe('the counter (FC 076 F2)', { timeout: 30_000 }, () => {
     await app.inject('/v1/admin/pos/products?q=mo%25');
     const bad = await app.inject('/v1/admin/pos/products?q=');
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('says the family and the bar code only to a till that asks for them (FC 148 F4)', async () => {
+    const { app } = await setup();
+    const read = async (query: string) =>
+      (await app.inject(`/v1/admin/pos/products?${query}`)).json() as {
+        items: object[];
+      };
+    // A till opened before has a strict contract: a field it does not know would leave it empty.
+    for (const query of ['', 'families=false']) {
+      const [item] = (await read(query)).items;
+      expect(Object.keys(item)).toEqual([
+        'sku',
+        'nameEs',
+        'nameEn',
+        'priceMxnCents',
+        'available',
+        'allowsReturn',
+      ]);
+    }
+    expect((await read('families=true')).items[0]).toMatchObject({
+      barcode: '750',
+      family: { id: 9, nameEs: 'Mochilas' },
+      values: [{ axisId: 2, valueEs: 'M' }],
+    });
+    expect(await read('families=true&q=nada')).toEqual({ items: [] });
   });
 
   it('sells for cash: delivered at once, server prices and VAT, change, stock down, sealed buyer', async () => {

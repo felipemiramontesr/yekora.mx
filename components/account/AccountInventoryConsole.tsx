@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  ArrowLeft,
-  ArrowLeftRight,
-  Filter,
-  FilterX,
-  History,
-} from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Filter, FilterX } from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import {
   type InventoryFailure,
@@ -16,7 +10,6 @@ import {
 } from '@/lib/api/inventoryClient';
 import {
   acceptableMovementReason,
-  LOW_STOCK_BELOW,
   MANUAL_MOVEMENT_TYPES,
   type ManualMovementType,
   MAX_STOCK,
@@ -27,12 +20,20 @@ import {
   signFits,
   type StockRow,
 } from '@/lib/account/inventoryTypes';
-import type { LocationView } from '@/lib/account/locationTypes';
 import { fill } from '@/lib/catalog/format';
 import { ActionNotice, type NoticeState } from '../ui/ActionNotice';
 import { CursorPager, useCursorStack } from '../ui/CursorPager';
 import { Field } from '../ui/Field';
+import { BatchReceiveForm } from './BatchReceiveForm';
 import { ConsoleTabs, ListState, useListPage } from './consoleParts';
+import {
+  familyRows,
+  type StockFamily,
+  StockActions,
+  type StockWords as Words,
+  stateOf,
+  storeName,
+} from './InventoryFamilyRows';
 import { DataTable, useServerSearch } from '../ui/DataTable';
 import {
   failureText,
@@ -45,21 +46,12 @@ import {
   useReachedStores,
 } from './StorePicker';
 import { FIELD } from './usersShared';
+import { groupFamilies } from './VariantPicker';
 import { WithThumb } from '../catalog/ProductThumb';
 import { Button } from '../ui/Button';
 
 /** The words of the console (`account.inventory`). */
 type InventoryTexts = InventoryWords['texts'];
-
-/** What every part of the console reads: its words and the stores of the session (FC 131). */
-interface Words extends InventoryWords {
-  /** The active stores the session works in. */
-  stores: readonly LocationView[];
-}
-
-/** The name of the store of a row; its number while the stores are not known. */
-const storeName = (words: Words, id: number | undefined): string =>
-  words.stores.find((store) => store.id === id)?.name ?? `#${id}`;
 
 /** The cell of the store of a row, only for whoever works in several (FC 131). */
 const storeCell = (words: Words, id: number | undefined): string[] =>
@@ -317,14 +309,29 @@ function MovementForm({
   );
 }
 
-/** The word of the state of a product in the stock list. */
-function stateOf(texts: InventoryTexts, row: StockRow): string {
-  if (!row.isActive) return texts.summary.retired;
-  const available = row.stock - row.reservedStock;
-  if (available <= 0) return texts.summary.outOfStockBadge;
-  return available < LOW_STOCK_BELOW
-    ? texts.summary.lowStockBadge
-    : texts.summary.okBadge;
+/** The row of a product in a store. */
+function stockRow(
+  words: Words,
+  row: StockRow,
+  actions: Omit<Parameters<typeof StockActions>[0], 'texts' | 'row'>
+) {
+  const { texts, locale } = words;
+  return {
+    // A product has one row in each store.
+    key: `${row.productId}-${row.locationId}`,
+    cells: [
+      row.sku,
+      <WithThumb key="product" sku={row.sku}>
+        {locale === 'en' ? row.nameEn : row.nameEs}
+      </WithThumb>,
+      ...storeCell(words, row.locationId),
+      row.stock,
+      row.reservedStock,
+      row.stock - row.reservedStock,
+      stateOf(texts, row),
+      <StockActions key="actions" texts={texts} row={row} {...actions} />,
+    ],
+  };
 }
 
 /** The buttons that apply the filters of a list or clear them. */
@@ -355,14 +362,19 @@ function FilterButtons({
   );
 }
 
-/** «Existencias»: the stock of every product, and the way to its ledger and to a movement. */
+/**
+ * «Existencias»: the stock of every product, one row per family (FC 148 F4), and the way to its ledger,
+ * to a movement and to the merchandise of a whole family.
+ */
 function StockTab({
   words,
+  storeTexts,
   store,
   canWrite,
   onLedger,
 }: Readonly<{
   words: Words;
+  storeTexts: StorePickerTexts;
   store: number | undefined;
   canWrite: boolean;
   onLedger: (sku: string) => void;
@@ -370,6 +382,8 @@ function StockTab({
   const { texts, locale } = words;
   const [filters, setFilters] = useState({ lowStockOnly: false });
   const [chosen, setChosen] = useState<StockRow | null>(null);
+  const [receiving, setReceiving] = useState<StockFamily | null>(null);
+  const [open, setOpen] = useState<readonly number[]>([]);
   const [note, setNote] = useState<NoticeState>(null);
   const stack = useCursorStack();
   const { search, query } = useServerSearch(texts.summary.search, stack.reset);
@@ -401,20 +415,66 @@ function StockTab({
     show({ lowStockOnly: data.has('low') });
   }
 
+  /** A form ended: the list comes back and says what was saved. */
+  function saved(message: string) {
+    setChosen(null);
+    setReceiving(null);
+    setNote({ tone: 'success', text: message });
+    list.reload();
+  }
+
   if (chosen) {
     return (
       <MovementForm
         words={words}
         product={chosen}
         onBack={() => setChosen(null)}
-        onRecorded={(message) => {
-          setChosen(null);
-          setNote({ tone: 'success', text: message });
-          list.reload();
-        }}
+        onRecorded={saved}
       />
     );
   }
+  if (receiving) {
+    return (
+      <BatchReceiveForm
+        words={words}
+        storeTexts={storeTexts}
+        family={receiving}
+        store={store}
+        onBack={() => setReceiving(null)}
+        onReceived={saved}
+      />
+    );
+  }
+
+  const actions = {
+    canWrite,
+    onLedger,
+    onMove: (row: StockRow) => {
+      setNote(null);
+      setChosen(row);
+    },
+  };
+  const rowsOf = (
+    entry: ReturnType<typeof groupFamilies<StockRow>>[number]
+  ) => {
+    if ('product' in entry) return [stockRow(words, entry.product, actions)];
+    const { family, products } = entry;
+    const isOpen = open.includes(family.id);
+    return familyRows(family, products[0], {
+      ...actions,
+      words,
+      store,
+      open: isOpen,
+      onToggle: () =>
+        setOpen(
+          isOpen ? open.filter((id) => id !== family.id) : [...open, family.id]
+        ),
+      onReceive: () => {
+        setNote(null);
+        setReceiving(family);
+      },
+    });
+  };
 
   return (
     <section className="flex flex-col gap-4">
@@ -427,7 +487,7 @@ function StockTab({
         />
       )}
       <form onSubmit={apply} className="flex max-w-md flex-col gap-3">
-        <label className="flex items-center gap-2">
+        <label className="flex min-h-11 items-center gap-2">
           <input
             type="checkbox"
             name="low"
@@ -459,46 +519,7 @@ function StockTab({
             texts.summary.status,
             texts.summary.actions,
           ]}
-          rows={list.page.items.map((row) => ({
-            // A product has one row in each store.
-            key: `${row.productId}-${row.locationId}`,
-            cells: [
-              row.sku,
-              <WithThumb key="product" sku={row.sku}>
-                {locale === 'en' ? row.nameEn : row.nameEs}
-              </WithThumb>,
-              ...storeCell(words, row.locationId),
-              row.stock,
-              row.reservedStock,
-              row.stock - row.reservedStock,
-              stateOf(texts, row),
-              <span key="actions" className="flex flex-wrap gap-3">
-                <Button
-                  icon={History}
-                  type="button"
-                  onClick={() => onLedger(row.sku)}
-                  variant="link"
-                  className="self-start"
-                >
-                  {texts.summary.viewKardex}
-                </Button>
-                {canWrite && (
-                  <Button
-                    icon={ArrowLeftRight}
-                    type="button"
-                    onClick={() => {
-                      setNote(null);
-                      setChosen(row);
-                    }}
-                    variant="link"
-                    className="self-start"
-                  >
-                    {texts.summary.recordMovement}
-                  </Button>
-                )}
-              </span>,
-            ],
-          }))}
+          rows={groupFamilies(list.page.items, query).flatMap(rowsOf)}
         />
       )}
       <CursorPager
@@ -735,6 +756,7 @@ export function AccountInventoryConsole({
           <StockTab
             key={store}
             words={words}
+            storeTexts={storeTexts}
             store={store}
             canWrite={canWrite}
             onLedger={(sku) => setOpen({ tab: 'kardex', sku })}

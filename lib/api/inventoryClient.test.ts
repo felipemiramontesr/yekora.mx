@@ -3,7 +3,12 @@
  * the key of idempotency travels with a movement, and each refusal is named by its code.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { listMovements, listStock, recordMovement } from './inventoryClient';
+import {
+  listMovements,
+  listStock,
+  receiveBatch,
+  recordMovement,
+} from './inventoryClient';
 
 const answering = (status: number, body: unknown) =>
   vi.fn<typeof fetch>(
@@ -35,12 +40,12 @@ describe('the lists', () => {
     await expect(
       listStock({ q: '', lowStockOnly: false }, bare)
     ).resolves.toEqual({ ok: true, data: empty });
-    expect(addressOf(bare)).toBe('/v1/admin/inventory/summary');
+    expect(addressOf(bare)).toBe('/v1/admin/inventory/summary?limit=100');
 
     const full = answering(200, empty);
     await listStock({ q: 'moch', lowStockOnly: true, cursor: 'abc' }, full);
     expect(addressOf(full)).toBe(
-      '/v1/admin/inventory/summary?q=moch&lowStockOnly=true&cursor=abc'
+      '/v1/admin/inventory/summary?q=moch&lowStockOnly=true&limit=100&cursor=abc'
     );
   });
 
@@ -95,7 +100,9 @@ describe('one store (FC 131)', () => {
   it('names it in both lists, and not when it was not chosen', async () => {
     const asked = answering(200, empty);
     await listStock({ locationId: 7 }, asked);
-    expect(addressOf(asked)).toBe('/v1/admin/inventory/summary?locationId=7');
+    expect(addressOf(asked)).toBe(
+      '/v1/admin/inventory/summary?locationId=7&limit=100'
+    );
     const ledger = answering(200, empty);
     await listMovements({ locationId: 7 }, ledger);
     expect(addressOf(ledger)).toBe(
@@ -139,5 +146,42 @@ describe('recording a movement', () => {
     await expect(
       recordMovement(movement, 'k', answering(status, body))
     ).resolves.toEqual({ ok: false, reason });
+  });
+});
+
+describe('receiving a whole grid (FC 148 F4)', () => {
+  const batch = {
+    items: [{ productId: 1, quantityDelta: 5 }],
+    reason: 'Factura F-104',
+    locationId: 7,
+  };
+
+  it('sends every row under one key and reads what each one left', async () => {
+    const data = {
+      items: [
+        { productId: 1, quantityDelta: 5, stockBefore: 1, stockAfter: 6 },
+      ],
+    };
+    const sent = answering(201, data);
+    await expect(receiveBatch(batch, 'the-key', sent)).resolves.toEqual({
+      ok: true,
+      data,
+    });
+    expect(addressOf(sent)).toBe('/v1/admin/inventory/adjustments/batch');
+    expect(sent.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify(batch),
+      headers: { 'Idempotency-Key': 'the-key' },
+    });
+  });
+
+  it('names why none of it entered', async () => {
+    await expect(
+      receiveBatch(
+        batch,
+        'k',
+        answering(400, { detail: 'INV_STOCK_CAP_EXCEEDED' })
+      )
+    ).resolves.toEqual({ ok: false, reason: 'INV_STOCK_CAP_EXCEEDED' });
   });
 });

@@ -249,7 +249,12 @@ export function registerPosRoutes(app: FastifyInstance, deps: PosDeps): void {
       query.data.locationId
     );
     if (typeof store === 'string') return refuseReading(reply, store);
-    return posProducts(deps.db, store, query.data.q);
+    return posProducts(
+      deps.db,
+      store,
+      query.data.q,
+      query.data.families === 'true'
+    );
   });
 
   app.post('/v1/admin/pos/checkout', async (request, reply) => {

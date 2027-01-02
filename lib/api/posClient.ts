@@ -184,6 +184,7 @@ export function listCounterProducts(
 ) {
   const query = queryOf({
     q: search.trim(),
+    families: 'true',
     locationId: locationId?.toString(),
   });
   return request(`products${query}`, posProductsSchema, undefined, fetchImpl);

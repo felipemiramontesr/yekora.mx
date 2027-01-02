@@ -7,6 +7,7 @@
  * @module
  */
 import { z } from 'zod';
+import { variantFields } from './inventoryTypes';
 import { locationField, locationQueryField } from './locationTypes';
 
 const CENTS_MAX = 100_000_000;
@@ -76,6 +77,8 @@ export const closedShiftSchema = z.strictObject({
 /** Query of `GET /v1/admin/pos/products`. */
 export const posProductsQuery = z.strictObject({
   q: z.string().trim().min(1).max(64).optional(),
+  /** Asks for the family of each product too; a till opened before FC 148 would refuse it. */
+  families: z.enum(['true', 'false']).optional(),
   ...locationQueryField,
 });
 
@@ -90,6 +93,8 @@ export const posProductsSchema = z.strictObject({
       available: z.number().int(),
       /** False for a final sale; the till warns before mixing it on a terminal charge (FC 126). */
       allowsReturn: z.boolean().optional(),
+      /** Only with `families=true` (FC 148 F4). */
+      ...variantFields,
     })
   ),
 });

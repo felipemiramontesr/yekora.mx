@@ -14,6 +14,8 @@
  * @module
  */
 import {
+  type BatchReceive,
+  type BatchReceived,
   LOW_STOCK_BELOW,
   MAX_STOCK,
   type MovementRecorded,
@@ -21,7 +23,9 @@ import {
   type MovementRow,
   type MovementType,
   type StockRow,
+  type VariantFields,
 } from '../../../../lib/account/inventoryTypes';
+import { isBatchStockReceiveAllowed } from '../../../../lib/catalog/familyRules';
 import { pageOf } from '../lib/keyset';
 import { labelledSearchOf } from '../lib/searchLabels';
 import { recordAudit } from './audit';
@@ -378,12 +382,188 @@ export async function recordManualMovement(
   };
 }
 
+/**
+ * Receives the merchandise of a whole grid in one store (FC 148 T1.5), all of it or none: the products
+ * and then their stock are locked by id, every new balance is judged, and the stock, one movement per
+ * product and one audit entry are written together. As with a movement by hand, only the web warehouse
+ * answers the back-in-stock alerts.
+ *
+ * @param tx - The transaction of the request.
+ * @param locationId - The store, already chosen for the actor (T1.5 S).
+ * @param request - The units of each product and the reason, already validated (T1.5 N).
+ * @param actor - Who receives it, and when.
+ * @returns What it left of each product, or the first reason nothing entered.
+ */
+export async function receiveStockBatch(
+  tx: TxQuery,
+  locationId: number,
+  request: Omit<BatchReceive, 'locationId'>,
+  actor: Actor & { now: Date }
+): Promise<BatchReceived | MovementRefusal> {
+  const ids = request.items.map((item) => item.productId).sort((a, b) => a - b);
+  // Before their rows of stock are opened: one that does not exist cannot have any.
+  const found = await tx.query<{ id: number }>(
+    'SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE',
+    [ids]
+  );
+  const known = found.length === ids.length;
+  if (!known) return 'INV_PRODUCT_NOT_FOUND';
+  const held = await lockStoreStock(tx, locationId, ids, true);
+  const moves = request.items.map((item) => {
+    // Its row was just opened if it was missing.
+    const { stock, reserved } = held.get(item.productId) as HeldStock;
+    const stockAfter = stock + item.quantityDelta;
+    return { ...item, stockBefore: stock, stockAfter, reserved };
+  });
+  const withinCap = moves.every((move) => move.stockAfter <= MAX_STOCK);
+  // The route refused before, each with its own code, a malformed batch (N) and a store out of reach (S).
+  if (!isBatchStockReceiveAllowed(true, known, withinCap, true)) {
+    return 'INV_STOCK_CAP_EXCEEDED';
+  }
+  const reason = request.reason.trim();
+  await tx.query(
+    'INSERT INTO location_stock (location_id, product_id, stock) VALUES ? ON DUPLICATE KEY UPDATE stock = VALUES(stock)',
+    [moves.map((move) => [locationId, move.productId, move.stockAfter])]
+  );
+  await tx.query(
+    'INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES ?',
+    [
+      moves.map((move) => [
+        locationId,
+        move.productId,
+        'STOCK_IN',
+        move.quantityDelta,
+        move.stockBefore,
+        move.stockAfter,
+        reason,
+        actor.userId,
+        actor.now,
+      ]),
+    ]
+  );
+  if (locationId === (await webWarehouseId(tx))) {
+    await notifyStockAlertsIfRestocked(
+      tx,
+      moves.map((move) => ({
+        productId: move.productId,
+        previousStock: move.stockBefore - move.reserved,
+        nextStock: move.stockAfter - move.reserved,
+      }))
+    );
+  }
+  const items = moves.map((move) => ({
+    productId: move.productId,
+    quantityDelta: move.quantityDelta,
+    stockBefore: move.stockBefore,
+    stockAfter: move.stockAfter,
+  }));
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: 'INVENTORY_BATCH_RECEIVE',
+    entityType: 'inventory',
+    entityId: '*',
+    before: null,
+    after: { locationId, type: 'STOCK_IN', reason, items },
+    ip: actor.ip,
+  });
+  return { items };
+}
+
+/**
+ * What tells some products apart inside their families (FC 148 F4): the family and the value of each
+ * axis, in the order of the axes.
+ *
+ * @param db - Database port.
+ * @param productIds - The products, one at least.
+ * @returns The fields of each one that belongs to a family; a loose product is absent.
+ */
+export async function familyFieldsOf(
+  db: TxQuery,
+  productIds: readonly number[]
+): Promise<
+  ReadonlyMap<number, Required<Pick<VariantFields, 'family' | 'values'>>>
+> {
+  const rows = await db.query<{
+    product_id: number;
+    family_id: number;
+    family_es: string;
+    family_en: string;
+    axis_id: number;
+    axis_es: string;
+    axis_en: string;
+    value_id: number;
+    value_es: string;
+    value_en: string;
+    position: number;
+  }>(
+    'SELECT p.id AS product_id, f.id AS family_id, f.name_es AS family_es, f.name_en AS family_en, g.id AS axis_id, g.name_es AS axis_es, g.name_en AS axis_en, v.id AS value_id, v.value_es, v.value_en, v.sort_order AS position FROM products p JOIN product_families f ON f.id = p.family_id JOIN product_family_axes a ON a.family_id = f.id JOIN product_facet_groups g ON g.id = a.group_id JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id AND v.group_id = a.group_id WHERE p.id IN (?) ORDER BY p.id ASC, a.sort_order ASC, a.group_id ASC',
+    [productIds]
+  );
+  const fields = new Map<
+    number,
+    Required<Pick<VariantFields, 'family' | 'values'>>
+  >();
+  for (const row of rows) {
+    const id = Number(row.product_id);
+    const own = fields.get(id) ?? {
+      family: {
+        id: Number(row.family_id),
+        nameEs: row.family_es,
+        nameEn: row.family_en,
+      },
+      values: [],
+    };
+    own.values.push({
+      axisId: Number(row.axis_id),
+      axisEs: row.axis_es,
+      axisEn: row.axis_en,
+      valueId: Number(row.value_id),
+      valueEs: row.value_es,
+      valueEn: row.value_en,
+      position: Number(row.position),
+    });
+    fields.set(id, own);
+  }
+  return fields;
+}
+
+/** The whole of some families in some stores, whatever a page of the stock holds of them. */
+async function familyStockOf(
+  db: TxQuery,
+  familyIds: readonly number[],
+  locationIds: readonly number[]
+): Promise<ReadonlyMap<number, StockRow['familyStock']>> {
+  if (familyIds.length === 0) return new Map();
+  const rows = await db.query<{
+    family_id: number;
+    variants: number | string;
+    stock: number | string;
+    reserved_stock: number | string;
+    low: number | string;
+  }>(
+    'SELECT p.family_id, COUNT(DISTINCT IF(p.is_active = 1, p.id, NULL)) AS variants, SUM(COALESCE(ls.stock, 0)) AS stock, SUM(COALESCE(ls.reserved_stock, 0)) AS reserved_stock, SUM(IF(p.is_active = 1 AND COALESCE(ls.stock - ls.reserved_stock, 0) < ?, 1, 0)) AS low FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE p.family_id IN (?) GROUP BY p.family_id',
+    [LOW_STOCK_BELOW, locationIds, familyIds]
+  );
+  return new Map(
+    rows.map((row) => [
+      Number(row.family_id),
+      {
+        variants: Number(row.variants),
+        stock: Number(row.stock),
+        reservedStock: Number(row.reserved_stock),
+        low: Number(row.low),
+      },
+    ])
+  );
+}
+
 /** The language of a search. */
 type SearchLang = 'es-MX' | 'en';
 
 /**
  * One page of the stock of every product, active or retired, by Spanish name: one row per product
- * and store (FC 127 O4). A product a store never had shows at zero there.
+ * and store (FC 127 O4). A product a store never had shows at zero there. The search also finds the name
+ * of a family and a bar code, and a variant comes with its family and its values (FC 148 F4).
  *
  * @param db - Database port.
  * @param query - The stores, already chosen for the actor, filters, page size and where the previous page ended.
@@ -419,10 +599,14 @@ export async function listStock(
     reserved_stock: number;
     is_active: number;
     location_id: number;
+    barcode: string | null;
   }>(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id, p.barcode FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM product_families f WHERE f.id = p.family_id AND (f.name_es LIKE ? ESCAPE '\\' OR f.name_en LIKE ? ESCAPE '\\')) OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
     [
       query.locationIds,
+      like,
+      like,
+      like,
       like,
       like,
       like,
@@ -445,16 +629,30 @@ export async function listStock(
     i: Number(row.id),
     l: Number(row.location_id),
   }));
-  const items: StockRow[] = page.map((row) => ({
-    productId: Number(row.id),
-    sku: row.sku,
-    nameEs: row.name_es,
-    nameEn: row.name_en,
-    stock: Number(row.stock),
-    reservedStock: Number(row.reserved_stock),
-    isActive: Number(row.is_active) === 1,
-    locationId: Number(row.location_id),
-  }));
+  if (page.length === 0) return { items: [] as StockRow[], ...rest };
+  const fields = await familyFieldsOf(db, [
+    ...new Set(page.map((row) => Number(row.id))),
+  ]);
+  const totals = await familyStockOf(
+    db,
+    [...new Set([...fields.values()].map(({ family }) => family.id))],
+    query.locationIds
+  );
+  const items: StockRow[] = page.map((row) => {
+    const own = fields.get(Number(row.id));
+    return {
+      productId: Number(row.id),
+      sku: row.sku,
+      nameEs: row.name_es,
+      nameEn: row.name_en,
+      stock: Number(row.stock),
+      reservedStock: Number(row.reserved_stock),
+      isActive: Number(row.is_active) === 1,
+      locationId: Number(row.location_id),
+      barcode: row.barcode,
+      ...(own && { ...own, familyStock: totals.get(own.family.id) }),
+    };
+  });
   return { items, ...rest };
 }
 

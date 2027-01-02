@@ -174,6 +174,8 @@ const INVENTORY = [
   '├── /v1/admin/inventory/summary (GET, HEAD)',
   '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
   '│   └── /:id (PUT, PATCH, DELETE)',
+  // FC 148: the merchandise of a whole grid, all of it or none (inventory:write).
+  '├── /v1/admin/inventory/adjustments/batch (POST)',
   // FC 131: the transfers between stores; editing or erasing one is a 405.
   '├── /v1/admin/inventory/transfers (GET, HEAD, POST, PUT, PATCH, DELETE)',
   '│   └── /:id (GET, HEAD, PUT, PATCH, DELETE)',
@@ -441,6 +443,7 @@ describe('A01 signed-in surface behind the guard (FC 028)', () => {
       // FC 084: the stock and its append-only ledger.
       '├── /v1/admin/inventory/summary (GET, HEAD)',
       '├── /v1/admin/inventory/movements (GET, HEAD, POST, PUT, PATCH, DELETE)',
+      '├── /v1/admin/inventory/adjustments/batch (POST)',
       '├── /v1/admin/inventory/transfers (GET, HEAD, POST, PUT, PATCH, DELETE)',
       '├── /v1/admin/shipping (GET, HEAD)',
       '├── /v1/admin/locations (GET, HEAD, POST)',

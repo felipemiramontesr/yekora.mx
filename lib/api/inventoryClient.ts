@@ -12,6 +12,8 @@
  */
 import type { z } from 'zod';
 import {
+  type BatchReceive,
+  batchReceivedSchema,
   type MovementRequest,
   movementPageSchema,
   movementRecordedSchema,
@@ -24,6 +26,9 @@ import {
   sessionRequest,
   type TransportFailure,
 } from './http';
+
+/** The most rows the API gives in a page: a family of many sizes fits in few of them (FC 148). */
+const STOCK_PAGE = '100';
 
 /** Hostinger may wake the API from sleep; the first request pays its start-up. */
 const TIMEOUT_MS = 25_000;
@@ -85,6 +90,7 @@ export function listStock(
       lang: filters.q ? filters.lang : undefined,
       lowStockOnly: filters.lowStockOnly ? 'true' : undefined,
       locationId: filters.locationId?.toString(),
+      limit: STOCK_PAGE,
       cursor: filters.cursor,
     },
     stockPageSchema,
@@ -126,6 +132,54 @@ export function listMovements(
   );
 }
 
+/** One write of the inventory, under its key. */
+function write<T>(
+  path: string,
+  body: object,
+  idempotencyKey: string,
+  schema: z.ZodType<T>,
+  fetchImpl: typeof fetch
+) {
+  return sessionRequest(
+    fetchImpl,
+    path,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body,
+    },
+    TIMEOUT_MS,
+    schema,
+    refusal
+  );
+}
+
+/**
+ * Receives the merchandise of a whole grid in one store: all of it enters, or none (FC 148 T1.5).
+ *
+ * @param batch - The units of each product, the reason and the store.
+ * @param idempotencyKey - The same for a repeat of a request that got no answer.
+ * @param fetchImpl - `fetch`, injectable for tests.
+ * @returns What it left of each product, or why it was refused.
+ */
+export function receiveBatch(
+  batch: BatchReceive,
+  idempotencyKey: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  return write(
+    '/v1/admin/inventory/adjustments/batch',
+    batch,
+    idempotencyKey,
+    batchReceivedSchema,
+    fetchImpl
+  );
+}
+
 /**
  * Records a stock-in, shrinkage or adjustment.
  *
@@ -139,20 +193,11 @@ export function recordMovement(
   idempotencyKey: string = crypto.randomUUID(),
   fetchImpl: typeof fetch = fetch
 ) {
-  return sessionRequest(
-    fetchImpl,
+  return write(
     '/v1/admin/inventory/movements',
-    {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-      },
-      body: movement,
-    },
-    TIMEOUT_MS,
+    movement,
+    idempotencyKey,
     movementRecordedSchema,
-    refusal
+    fetchImpl
   );
 }

@@ -9,6 +9,7 @@
  * @module
  */
 import { z } from 'zod';
+import { MAX_BATCH_RECEIVE_ROWS } from '../catalog/familyRules';
 import { cursorFields, cursorPage, searchFields } from './cursorPage';
 import {
   locationField,
@@ -113,6 +114,80 @@ export const movementRecordedSchema = z.object({
 /** The answer of a recorded manual movement. */
 export type MovementRecorded = z.infer<typeof movementRecordedSchema>;
 
+/**
+ * Body of `POST /v1/admin/inventory/adjustments/batch` (FC 148 T1.5 N): the units of each product that
+ * enter one store, all for the same reason. The reason is judged apart, as that of one movement.
+ */
+export const batchReceiveSchema = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        productId: z.number().int().positive(),
+        quantityDelta: z.number().int().min(1).max(MAX_STOCK),
+      })
+    )
+    .min(1)
+    .max(MAX_BATCH_RECEIVE_ROWS)
+    .refine(
+      (items) =>
+        new Set(items.map((item) => item.productId)).size === items.length,
+      'A product appears twice'
+    ),
+  reason: z.string(),
+  ...locationField,
+});
+
+/** The merchandise of a grid as it is sent. */
+export type BatchReceive = z.infer<typeof batchReceiveSchema>;
+
+/** What the merchandise of a grid left of each product, in the order it was sent. */
+export const batchReceivedSchema = z.object({
+  items: z.array(
+    z.object({
+      productId: z.number().int().positive(),
+      quantityDelta: z.number().int().positive(),
+      stockBefore: z.number().int().nonnegative(),
+      stockAfter: z.number().int().nonnegative(),
+    })
+  ),
+});
+
+/** The answer of a received grid. */
+export type BatchReceived = z.infer<typeof batchReceivedSchema>;
+
+/**
+ * What tells a product apart inside its family (FC 148 F4): the family, its value of each axis in the
+ * order of the axes, and its bar code. A loose product has neither family nor values. All optional:
+ * the site and the API are published at once, and an older API does not send them.
+ */
+export const variantFields = {
+  family: z
+    .object({
+      id: z.number().int().positive(),
+      nameEs: z.string(),
+      nameEn: z.string(),
+    })
+    .optional(),
+  values: z
+    .array(
+      z.object({
+        axisId: z.number().int().positive(),
+        axisEs: z.string(),
+        axisEn: z.string(),
+        valueId: z.number().int().positive(),
+        valueEs: z.string(),
+        valueEn: z.string(),
+        /** Its place among the values of the axis: S before M before L. */
+        position: z.number().int(),
+      })
+    )
+    .optional(),
+  barcode: z.string().nullish(),
+};
+
+/** What tells a product apart inside its family. */
+export type VariantFields = z.infer<z.ZodObject<typeof variantFields>>;
+
 /** One product with its physical, reserved and available units. */
 const stockRowSchema = z.object({
   productId: z.number().int().positive(),
@@ -123,6 +198,19 @@ const stockRowSchema = z.object({
   reservedStock: z.number().int().nonnegative(),
   isActive: z.boolean(),
   ...locationRowField,
+  ...variantFields,
+  /**
+   * The whole family of the product in the stores of the list, whatever the page or its filters hold
+   * of it: its active variants, its units and how many of those variants run low in a store.
+   */
+  familyStock: z
+    .object({
+      variants: z.number().int().nonnegative(),
+      stock: z.number().int().nonnegative(),
+      reservedStock: z.number().int().nonnegative(),
+      low: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 /** One line of the stock list. */

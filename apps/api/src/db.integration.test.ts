@@ -9,6 +9,7 @@
 import {
   listMovements,
   listStock,
+  receiveStockBatch,
   recordManualMovement,
 } from './services/inventoryLedger';
 import { readFileSync } from 'node:fs';
@@ -9717,6 +9718,147 @@ describe('product families on real SQL (FC 148 F1, T1.1, T1.2, T1.4, T2.2)', () 
       ).toEqual({ refusal: 'CAT_VARIANT_RETIRE_CONFIRM_REQUIRED', ...now });
       saved(await editProduct(id, { isActive: false, confirmRetire: now }));
     }
+  });
+
+  /** The units of each variant on the shelves of a store, and what its movements add up to. */
+  const shelvesOf = async (locationId: number, ids: readonly number[]) => {
+    const rows = await db.query<{ stock: number; moved: string }>(
+      'SELECT ls.stock, (SELECT SUM(m.quantity_delta) FROM inventory_movements m WHERE m.location_id = ls.location_id AND m.product_id = ls.product_id) AS moved FROM location_stock ls WHERE ls.location_id = ? AND ls.product_id IN (?) ORDER BY ls.product_id',
+      [locationId, ids]
+    );
+    for (const row of rows) expect(Number(row.moved)).toBe(Number(row.stock));
+    return rows.map((row) => Number(row.stock));
+  };
+  const receiveGrid = (locationId: number, rows: readonly [number, number][]) =>
+    db.transaction((tx) =>
+      receiveStockBatch(
+        tx,
+        locationId,
+        {
+          items: rows.map(([productId, quantityDelta]) => ({
+            productId,
+            quantityDelta,
+          })),
+          reason: 'Factura de la suite 148',
+        },
+        { userId: sender, ip: null, now: new Date() }
+      )
+    );
+
+  it('T1.5: receives a whole grid in a store that never had it, or nothing of it (F4, T2.6)', async () => {
+    const family = await standard();
+    const ids = family.variants.map(({ id }) => id).sort((a, b) => a - b);
+    const [first, second, third] = ids;
+    await expect(
+      receiveGrid(north, [
+        [third, 7],
+        [first, 5],
+        [second, 6],
+      ])
+    ).resolves.toMatchObject({
+      items: [
+        { productId: third, stockBefore: 0, stockAfter: 7 },
+        { productId: first, stockAfter: 5 },
+        { productId: second, stockAfter: 6 },
+      ],
+    });
+    expect(await shelvesOf(north, ids)).toEqual([5, 6, 7]);
+    await expect(
+      receiveGrid(north, [
+        [first, 1],
+        [second, 999_995],
+      ])
+    ).resolves.toBe('INV_STOCK_CAP_EXCEEDED');
+    await expect(
+      receiveGrid(north, [
+        [first, 1],
+        [4_000_000_000, 1],
+      ])
+    ).resolves.toBe('INV_PRODUCT_NOT_FOUND');
+    expect(await shelvesOf(north, ids)).toEqual([5, 6, 7]);
+  });
+
+  it('receives two grids, one product, a retirement and a transfer at once: none is lost nor waits for ever (F4, T2.5, T2.6)', async () => {
+    const family = await standard();
+    const ids = family.variants.map(({ id }) => id).sort((a, b) => a - b);
+    const [first, second, third] = ids;
+    await receive(WEB, first, 10);
+    const before = (await shelvesOf(WEB, [first]))[0];
+    const transfer = await send(first, 3);
+    const outcomes = await Promise.all([
+      receiveGrid(north, [
+        [first, 1],
+        [second, 1],
+        [third, 1],
+      ]),
+      receiveGrid(north, [
+        [third, 10],
+        [second, 10],
+        [first, 10],
+      ]),
+      receive(north, second, 100),
+      arrive(transfer, first, 3),
+      edit(family.id, {
+        isActive: false,
+        confirmRetire: { reservedUnits: 0, stockUnits: 1, inTransitUnits: 3 },
+      }),
+      receiveGrid(WEB, [
+        [second, 2],
+        [first, 2],
+      ]),
+    ]);
+    expect(outcomes.filter((one) => typeof one === 'string')).toEqual([]);
+    expect(await shelvesOf(north, ids)).toEqual([14, 111, 11]);
+    expect(await shelvesOf(WEB, [first])).toEqual([before - 3 + 2]);
+  });
+
+  it('finds a variant by the name of its family or its bar code, with the whole family beside it (F4)', async () => {
+    const family = await standard();
+    const id = idOf(family, 'N26');
+    await receive(north, id, 9);
+    const find = async (q: string, lowStockOnly = false) =>
+      (
+        await listStock(db, {
+          locationIds: [WEB, north],
+          q,
+          lowStockOnly,
+          limit: 100,
+          cursor: null,
+        })
+      ).items;
+    expect(await find('Boot 148')).toHaveLength(6);
+    const scanned = await find('750148001');
+    expect(scanned).toHaveLength(2);
+    expect(scanned[0]).toMatchObject({
+      sku: 'ITEST-148-N26',
+      barcode: '750148001',
+      family: { id: family.id, nameEs: 'Bota 148', nameEn: 'Boot 148' },
+      values: [
+        { axisId: groups.color, valueId: values.negro, valueEs: 'negro' },
+        { axisId: groups.talla, valueId: values.t26, valueEs: 't26' },
+      ],
+      // 4 in the web warehouse and 9 in the other: only the second is not low.
+      familyStock: { variants: 3, stock: 13, reservedStock: 0, low: 5 },
+    });
+    // The filter leaves rows out, never units of the total.
+    const [low] = await find('750148001', true);
+    expect(low.familyStock).toMatchObject({ stock: 13 });
+
+    const till = await posProducts(db, north, 'bota 148', true);
+    expect(till.items.map(({ sku }) => sku)).toEqual([
+      'ITEST-148-N26',
+      'ITEST-148-N27',
+      'ITEST-148-R26',
+    ]);
+    expect(till.items[0]).toMatchObject({
+      available: 9,
+      barcode: '750148001',
+      family: { id: family.id },
+      values: [{ valueEs: 'negro' }, { valueEs: 't26' }],
+    });
+    const [code] = (await posProducts(db, north, '750148001')).items;
+    expect(code).not.toHaveProperty('family');
+    expect(code).not.toHaveProperty('barcode');
   });
 
   it('waits for a transfer being received, and then counts what it left', async () => {

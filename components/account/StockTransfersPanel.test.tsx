@@ -442,6 +442,45 @@ describe('asking for a transfer', () => {
     );
   });
 
+  it('lists a family in one line and adds the size chosen; only who works at the origin reads what is left (FC 148 F4)', async () => {
+    const boot = (productId: number, size: string) =>
+      product({
+        productId,
+        sku: `BOTA-${size}`,
+        nameEs: `Bota — ${size}`,
+        stock: 0,
+        reservedStock: 0,
+        family: { id: 9, nameEs: 'Bota', nameEn: 'Boot' },
+        values: [
+          {
+            axisId: 1,
+            axisEs: 'Talla',
+            axisEn: 'Size',
+            valueId: productId,
+            valueEs: size,
+            valueEn: size,
+            position: productId,
+          },
+        ],
+      });
+    stock.mockResolvedValue(page([boot(2, '26'), boot(3, '27')]));
+    for (const [mine, name] of [
+      [4, `27 ${texts.variants.soldOut}`],
+      [7, '27'],
+    ] as const) {
+      cleanup();
+      await open([mine]);
+      type(r.from, '4');
+      type(r.to, '7');
+      find('bota');
+      fireEvent.click(await screen.findByRole('radio', { name }));
+      press(`${r.add}: BOTA-27`);
+      expect(
+        screen.getByLabelText(fill(r.units, { sku: 'BOTA-27' }))
+      ).toBeTruthy();
+    }
+  });
+
   it('says when nothing matches or the search fails, and ignores a late answer', async () => {
     await open([4]);
     type(r.from, '4');

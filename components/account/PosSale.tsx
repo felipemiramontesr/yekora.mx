@@ -26,6 +26,7 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { TextField } from '../ui/TextField';
 import { PosReceipt, posFailureText } from './PosReceipt';
+import { FoundProducts } from './VariantPicker';
 
 /** `account.pos` texts. */
 export type PosTexts = Messages['account']['pos'];
@@ -174,6 +175,8 @@ function paymentOf(draft: PaymentDraft, total: number) {
 /** A sale being made: what was searched, what is in it, how it is paid and what came of it. */
 export interface SaleDraft {
   search: string;
+  /** What the products in sight were searched with. */
+  asked: string;
   products: Product[];
   cart: CartLine[];
   payment: PaymentDraft;
@@ -185,6 +188,7 @@ export interface SaleDraft {
 /** A sale not started. */
 export const EMPTY_SALE: SaleDraft = {
   search: '',
+  asked: '',
   products: [],
   cart: [],
   payment: EMPTY_PAYMENT,
@@ -221,7 +225,7 @@ export function PosSale({
   onSend: (work: () => Promise<void>) => void;
 }>) {
   const base = useId();
-  const { search, products, cart, payment, sold, note } = draft;
+  const { search, asked, products, cart, payment, sold, note } = draft;
   const change = (patch: Partial<SaleDraft>) =>
     onDraft((now) => ({ ...now, ...patch }));
   const total = cart.reduce(
@@ -246,7 +250,7 @@ export function PosSale({
       });
       return;
     }
-    change({ note: null, products: result.data.items });
+    change({ note: null, asked: search, products: result.data.items });
   }
 
   function add(product: Product) {
@@ -348,12 +352,15 @@ export function PosSale({
           {texts.searchButton}
         </Button>
       </form>
-      <ul className="flex flex-col gap-2">
-        {products.map((product) => (
-          <li
-            key={product.sku}
-            className="flex flex-wrap items-center justify-between gap-2"
-          >
+      <FoundProducts
+        products={products}
+        asked={asked}
+        texts={texts.variants}
+        locale={locale}
+        unitsOf={(product) => product.available}
+      >
+        {(product) => (
+          <>
             <WithThumb sku={product.sku}>
               {nameOf(product)} · {product.sku} · {money(product.priceMxnCents)}{' '}
               · {fill(texts.available, { n: product.available })}
@@ -369,9 +376,9 @@ export function PosSale({
             >
               {texts.add}
             </Button>
-          </li>
-        ))}
-      </ul>
+          </>
+        )}
+      </FoundProducts>
       <NoteLine
         note={note}
         texts={texts}

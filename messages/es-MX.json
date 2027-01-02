@@ -2931,7 +2931,7 @@
           "example": "Faltó cambio de una venta"
         },
         "search": {
-          "description": "Parte de la clave o del nombre. Vacío muestra todo.",
+          "description": "Parte de la clave o del nombre, o el código de barras. Vacío muestra todo.",
           "example": "mochila"
         },
         "method": {
@@ -2999,7 +2999,15 @@
       "moving": "Registrando el movimiento de {amount}…",
       "closing": "Cerrando el turno…",
       "chargingNotice": "Cobrando {total}…",
-      "chooseStore": "Elige la tienda para ver su caja."
+      "chooseStore": "Elige la tienda para ver su caja.",
+      "variants": {
+        "choose": "Elegir combinación",
+        "hide": "Ocultar combinaciones",
+        "count": "{n} combinaciones",
+        "waiting": "Elige {options}.",
+        "soldOut": "Agotado",
+        "notMade": "No existe"
+      }
     },
     "security": {
       "title": "Seguridad",
@@ -3526,7 +3534,7 @@
         "recordMovement": "Registrar movimiento",
         "search": {
           "label": "Buscar existencias",
-          "placeholder": "SKU, producto o estado (agotado, stock bajo…)",
+          "placeholder": "SKU, producto, código de barras o estado (agotado, stock bajo…)",
           "clear": "Borrar la búsqueda",
           "noMatches": "No hay productos con esas palabras."
         }
@@ -3701,10 +3709,46 @@
           "done": "Listo. Quedó pedido el traspaso #{id}. Falta que {from} envíe la mercancía.",
           "search": {
             "label": "Buscar producto",
-            "placeholder": "SKU o nombre",
+            "placeholder": "SKU, nombre o código de barras",
             "clear": "Borrar la búsqueda",
             "noMatches": "No hay productos con esas palabras."
           }
+        }
+      },
+      "variants": {
+        "choose": "Elegir combinación",
+        "hide": "Ocultar combinaciones",
+        "count": "{n} combinaciones",
+        "waiting": "Elige {options}.",
+        "soldOut": "Agotado",
+        "notMade": "No existe"
+      },
+      "families": {
+        "combinationOne": "1 combinación",
+        "combinations": "{n} combinaciones",
+        "everyStore": "Todas",
+        "show": "Ver combinaciones",
+        "hide": "Ocultar combinaciones",
+        "lowIn": "Stock bajo en {n}",
+        "grid": "{name}: piezas disponibles",
+        "gridIn": "{name} en {store}: piezas disponibles",
+        "cell": "{name}. Disponibles: {n} {state}",
+        "pick": "Elige una cifra para ver su SKU, su Kardex y registrar un movimiento.",
+        "barcode": "Código de barras",
+        "receive": {
+          "open": "Recibir mercancía",
+          "title": "Recibir mercancía de {name}",
+          "intro": "Escribe cuántas piezas llegaron de cada combinación y deja en blanco las que no llegaron. Se guarda todo junto: si algo falla, no entra nada.",
+          "grid": "{name}: piezas que llegaron",
+          "units": "Piezas que llegaron de {name}",
+          "unitsDescription": "Un número entero, de 1 en adelante. En blanco si no llegó.",
+          "unitsExample": "5",
+          "now": "hay {n}",
+          "total": "Entran {units} piezas en {n} combinaciones.",
+          "invalid": "Revisa las cifras: solo números enteros, de 1 a 1,000,000.",
+          "submit": "Recibir mercancía",
+          "working": "Recibiendo la mercancía de {name}…",
+          "done": "Listo. Entraron {units} piezas de {name}."
         }
       }
     },

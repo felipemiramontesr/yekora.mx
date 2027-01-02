@@ -2931,7 +2931,7 @@
           "example": "Change of one sale missing"
         },
         "search": {
-          "description": "Part of the SKU or name. Empty shows all.",
+          "description": "Part of the SKU or name, or the bar code. Empty shows all.",
           "example": "backpack"
         },
         "method": {
@@ -2999,7 +2999,15 @@
       "moving": "Recording the movement of {amount}…",
       "closing": "Closing the shift…",
       "chargingNotice": "Charging {total}…",
-      "chooseStore": "Choose the store to see its till."
+      "chooseStore": "Choose the store to see its till.",
+      "variants": {
+        "choose": "Choose combination",
+        "hide": "Hide combinations",
+        "count": "{n} combinations",
+        "waiting": "Choose {options}.",
+        "soldOut": "Sold out",
+        "notMade": "Not made"
+      }
     },
     "security": {
       "title": "Security",
@@ -3526,7 +3534,7 @@
         "recordMovement": "Record movement",
         "search": {
           "label": "Search stock",
-          "placeholder": "SKU, product or status (out of stock, low…)",
+          "placeholder": "SKU, product, bar code or status (out of stock, low…)",
           "clear": "Clear the search",
           "noMatches": "No product holds those words."
         }
@@ -3701,10 +3709,46 @@
           "done": "Done. Transfer #{id} was requested. {from} still has to send the merchandise.",
           "search": {
             "label": "Search for a product",
-            "placeholder": "SKU or name",
+            "placeholder": "SKU, name or bar code",
             "clear": "Clear the search",
             "noMatches": "No products match those words."
           }
+        }
+      },
+      "variants": {
+        "choose": "Choose combination",
+        "hide": "Hide combinations",
+        "count": "{n} combinations",
+        "waiting": "Choose {options}.",
+        "soldOut": "Sold out",
+        "notMade": "Not made"
+      },
+      "families": {
+        "combinationOne": "1 combination",
+        "combinations": "{n} combinations",
+        "everyStore": "All",
+        "show": "See combinations",
+        "hide": "Hide combinations",
+        "lowIn": "Low stock in {n}",
+        "grid": "{name}: units available",
+        "gridIn": "{name} at {store}: units available",
+        "cell": "{name}. Available: {n} {state}",
+        "pick": "Choose a figure to see its SKU and its ledger, and to record a movement.",
+        "barcode": "Bar code",
+        "receive": {
+          "open": "Receive merchandise",
+          "title": "Receive merchandise of {name}",
+          "intro": "Type how many units of each combination arrived and leave blank those that did not. It is saved all together: if anything fails, nothing enters.",
+          "grid": "{name}: units that arrived",
+          "units": "Units that arrived of {name}",
+          "unitsDescription": "A whole number, from 1 up. Blank if it did not arrive.",
+          "unitsExample": "5",
+          "now": "{n} in stock",
+          "total": "{units} units enter in {n} combinations.",
+          "invalid": "Check the figures: only whole numbers, from 1 to 1,000,000.",
+          "submit": "Receive merchandise",
+          "working": "Receiving the merchandise of {name}…",
+          "done": "Done. {units} units of {name} entered."
         }
       }
     },

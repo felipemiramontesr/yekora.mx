@@ -60,6 +60,12 @@ const MUTATING: Record<string, Pinned> = {
     why: 'loading and failure of a read, and a search that found nothing',
   },
   'components/account/AccountLocationsConsole.tsx': READ,
+  // FC 148: the read of the family, its failure and the units that are about to enter.
+  'components/account/BatchReceiveForm.tsx': {
+    output: 2,
+    alert: 1,
+    why: 'loading and failure of a read, and the live total before it is sent',
+  },
   'components/account/StockTransfersPanel.tsx': {
     output: 1,
     alert: 1,

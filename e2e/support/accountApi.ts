@@ -1112,6 +1112,8 @@ export async function mockAccountApi(
     stillOpen?: E2eStillOpen;
     /** Cash returns the open till still has to pay; none by default (FC 146). */
     pendingCashReturns?: number;
+    /** Two stores and a boot of several sizes and colors in both; neither by default (FC 148). */
+    families?: boolean;
   } = {}
 ): Promise<void> {
   let user: Persona | null = options.signedIn ?? null;
@@ -1132,7 +1134,7 @@ export async function mockAccountApi(
     options.orderStatus
   );
   const returns = newReturns(options.seedReturns === true);
-  const inventory = newInventory();
+  const inventory = newInventory(options.families === true);
   const pricing: Pricing = { coupons: [], answered: new Map() };
   const crm = newCrm();
   const campaigns: Campaigns = { rows: [], answered: new Map() };
@@ -1264,9 +1266,33 @@ export async function mockAccountApi(
           '/v1/admin/shipping',
           () => answerShipping(route, shippingStates, shippingConfig),
         ],
-        ['/v1/admin/pos/', () => answerPos(route, till)],
+        ['/v1/admin/pos/', () => answerPos(route, till, inventory)],
         ['/v1/admin/invoices/', () => answerInvoicing(route, invoicing)],
         ['/v1/admin/returns', () => answerReturns(route, returns, 'owner')],
+        ...(options.families === true
+          ? ([
+              [
+                '/v1/admin/locations/directory',
+                () =>
+                  json(route, 200, {
+                    items: E2E_STORES.map(({ id, code, name }) => ({
+                      id,
+                      code,
+                      name,
+                    })),
+                  }),
+              ],
+              [
+                '/v1/admin/locations',
+                () => json(route, 200, { items: E2E_STORES }),
+              ],
+              ['/v1/admin/inventory/transfers', () => answerTransfers(route)],
+              [
+                '/v1/admin/inventory/adjustments/batch',
+                () => answerBatch(route, inventory),
+              ],
+            ] as [string, () => unknown][])
+          : []),
         ['/v1/admin/inventory/', () => answerInventory(route, inventory)],
         ['/v1/admin/pricing/', () => answerPricing(route, pricing)],
         ['/v1/admin/crm/', () => answerCrm(route, crm)],
@@ -1697,6 +1723,77 @@ interface InventoryProduct {
   stock: number;
   reservedStock: number;
   isActive: boolean;
+  locationId?: number;
+  barcode?: string;
+  family?: { id: number; nameEs: string; nameEn: string };
+  values?: {
+    axisId: number;
+    axisEs: string;
+    axisEn: string;
+    valueId: number;
+    valueEs: string;
+    valueEn: string;
+    position: number;
+  }[];
+}
+
+/** The stores of the emulation with families (FC 148): the warehouse, which sells online, and a shop. */
+const E2E_STORES = [
+  {
+    id: 1,
+    code: 'BODEGA',
+    name: 'Bodega',
+    isWebFulfillment: true,
+    isActive: true,
+  },
+  {
+    id: 2,
+    code: 'CENTRO',
+    name: 'Centro',
+    isWebFulfillment: false,
+    isActive: true,
+  },
+];
+
+/** A boot of two colors in both stores: eight sizes in black, four in red. */
+function bootsOfStock(): InventoryProduct[] {
+  const made = [
+    ...[22, 23, 24, 25, 26, 27, 28, 29].map((size) => ['Negro', size] as const),
+    ...[24, 25, 26, 27].map((size) => ['Rojo', size] as const),
+  ];
+  const value = (
+    axisId: number,
+    axis: string,
+    valueId: number,
+    name: string
+  ) => ({
+    axisId,
+    axisEs: axis,
+    axisEn: axis,
+    valueId,
+    valueEs: name,
+    valueEn: name,
+    position: valueId,
+  });
+  return E2E_STORES.flatMap(({ id: locationId }) =>
+    made.map(([color, size], index) => ({
+      productId: 40 + index,
+      sku: `BOTA-${color.slice(0, 1)}-${size}`,
+      nameEs: `Bota E2E — ${color}, ${size}`,
+      nameEn: `E2E boot — ${color}, ${size}`,
+      // The sizes at the start run out; the shop never had any.
+      stock: locationId === 1 ? index * 2 : 0,
+      reservedStock: 0,
+      isActive: true,
+      locationId,
+      barcode: `7501480000${40 + index}`,
+      family: { id: 9, nameEs: 'Bota E2E', nameEn: 'E2E boot' },
+      values: [
+        value(4, 'Color', color === 'Negro' ? 401 : 402, color),
+        value(1, 'Talla', 100 + size, String(size)),
+      ],
+    }))
+  );
 }
 
 /** One line of the emulated ledger, newest last until it is read. */
@@ -1722,6 +1819,8 @@ interface Inventory {
   products: InventoryProduct[];
   movements: InventoryMovement[];
   answered: Map<string, unknown>;
+  /** Rows per page: the few of {@link E2E_INVENTORY_PAGE}, or as many as the API with families. */
+  page: number;
 }
 
 /** How many rows the emulated lists give at a time, so that the cursor has somewhere to go. */
@@ -1730,8 +1829,10 @@ export const E2E_INVENTORY_PAGE = 3;
 /**
  * The inventory of the emulation (FC 084): a backpack with units reserved by a pending order, one
  * product running low and one sold out, with the ledger that explains each of them.
+ *
+ * @param families - Whether there is also a boot of several sizes and colors, in two stores.
  */
-function newInventory(): Inventory {
+function newInventory(families: boolean): Inventory {
   const product = (
     productId: number,
     sku: string,
@@ -1780,7 +1881,12 @@ function newInventory(): Inventory {
     };
   };
   return {
-    products,
+    products: families
+      ? [
+          ...bootsOfStock(),
+          ...products.map((row) => ({ ...row, locationId: 1 })),
+        ]
+      : products,
     movements: [
       line(1, 1, 'INITIAL_STOCK', 10, 0),
       line(2, 2, 'INITIAL_STOCK', 3, 0),
@@ -1790,20 +1896,113 @@ function newInventory(): Inventory {
       line(6, 1, 'ONLINE_SALE', -2, 14, { orderNumber: E2E_ORDER }),
     ],
     answered: new Map(),
+    page: families ? 100 : E2E_INVENTORY_PAGE,
   };
 }
 
 /** The page of `rows` that a cursor (the offset of its first row, opaque to the page) points to. */
-function pageOfRows<Row>(rows: Row[], cursor: string | null) {
+function pageOfRows<Row>(
+  rows: Row[],
+  cursor: string | null,
+  size = E2E_INVENTORY_PAGE
+) {
   const start = cursor === null ? 0 : Number(atob(cursor));
-  const items = rows.slice(start, start + E2E_INVENTORY_PAGE);
+  const items = rows.slice(start, start + size);
   const end = start + items.length;
   return {
     items,
     nextCursor: end < rows.length ? btoa(String(end)) : null,
     hasMore: end < rows.length,
-    limit: E2E_INVENTORY_PAGE,
+    limit: size,
   };
+}
+
+/** The products a search finds in a store: by SKU, name or bar code. */
+const foundIn = (
+  inventory: Inventory,
+  search: string | null,
+  store: string | null
+) =>
+  inventory.products.filter(
+    (row) =>
+      (store === null || row.locationId === Number(store)) &&
+      `${row.sku} ${row.nameEs} ${row.barcode}`
+        .toLowerCase()
+        .includes((search ?? '').toLowerCase())
+  );
+
+/** A row of the stock, with the whole of its family in the stores asked for (FC 148). */
+function withFamily(
+  row: InventoryProduct,
+  inventory: Inventory,
+  store: string | null
+) {
+  if (row.family === undefined) return row;
+  const whole = foundIn(inventory, null, store).filter(
+    ({ family }) => family !== undefined
+  );
+  const sum = (figure: 'stock' | 'reservedStock') =>
+    whole.reduce((total, one) => total + one[figure], 0);
+  return {
+    ...row,
+    familyStock: {
+      variants: new Set(whole.map(({ productId }) => productId)).size,
+      stock: sum('stock'),
+      reservedStock: sum('reservedStock'),
+      low: whole.filter((one) => one.stock - one.reservedStock < 5).length,
+    },
+  };
+}
+
+/** Receives the merchandise of a grid (FC 148): every row enters its store. */
+function answerBatch(route: Route, inventory: Inventory) {
+  const request = route.request();
+  if (!request.headers()['idempotency-key']) {
+    return problem(route, 400, 'IDEMP_KEY_INVALID');
+  }
+  const body = request.postDataJSON() as {
+    items: { productId: number; quantityDelta: number }[];
+    locationId: number;
+  };
+  const items = body.items.map(({ productId, quantityDelta }) => {
+    const row = inventory.products.find(
+      (one) => one.productId === productId && one.locationId === body.locationId
+    ) as InventoryProduct;
+    const stockBefore = row.stock;
+    row.stock += quantityDelta;
+    return { productId, quantityDelta, stockBefore, stockAfter: row.stock };
+  });
+  return json(route, 201, { items });
+}
+
+/** Answers the transfers between the two stores (FC 148): none yet, and the one asked for. */
+function answerTransfers(route: Route) {
+  const request = route.request();
+  if (request.method() === 'GET') {
+    return json(route, 200, pageOfRows([], null));
+  }
+  const body = request.postDataJSON() as {
+    fromLocationId: number;
+    toLocationId: number;
+    reason: string;
+  };
+  const nameOf = (id: number) => E2E_STORES.find((one) => one.id === id)?.name;
+  return json(route, 201, {
+    id: 1,
+    fromLocationId: body.fromLocationId,
+    fromLocationName: nameOf(body.fromLocationId),
+    toLocationId: body.toLocationId,
+    toLocationName: nameOf(body.toLocationId),
+    status: 'REQUESTED',
+    reason: body.reason,
+    discrepancyNote: null,
+    createdAt: '2027-01-01T18:00:00.000Z',
+    dispatchedAt: null,
+    receivedAt: null,
+    cancelledAt: null,
+    dispatchedByYou: false,
+    items: [],
+  });
 }
 
 /**
@@ -1818,17 +2017,15 @@ function answerInventory(route: Route, inventory: Inventory) {
     const given = url.searchParams;
     const cursor = given.get('cursor');
     if (url.pathname.endsWith('/summary')) {
-      const search = (given.get('q') ?? '').toLowerCase();
-      const rows = inventory.products
-        .filter((row) =>
-          `${row.sku} ${row.nameEs}`.toLowerCase().includes(search)
-        )
+      const store = given.get('locationId');
+      const rows = foundIn(inventory, given.get('q'), store)
         .filter(
           (row) =>
             given.get('lowStockOnly') !== 'true' ||
             row.stock - row.reservedStock < 5
-        );
-      return json(route, 200, pageOfRows(rows, cursor));
+        )
+        .map((row) => withFamily(row, inventory, store));
+      return json(route, 200, pageOfRows(rows, cursor, inventory.page));
     }
     const rows = inventory.movements
       .filter((row) => !given.get('sku') || row.sku === given.get('sku'))
@@ -2526,11 +2723,30 @@ const COUNTER_PRODUCT = {
 };
 
 /** Answers `/v1/admin/pos/*`: the till and a cash sale, as the API does for the screen. */
-function answerPos(route: Route, till: Till) {
+function answerPos(route: Route, till: Till, inventory: Inventory) {
   const request = route.request();
   const path = new URL(request.url()).pathname.replace('/v1/admin/pos/', '');
   if (path === 'products') {
-    return json(route, 200, { items: [COUNTER_PRODUCT] });
+    const asked = new URL(request.url()).searchParams;
+    const boots = foundIn(inventory, asked.get('q'), '1').filter(
+      ({ family }) => family !== undefined
+    );
+    return json(route, 200, {
+      items: [
+        ...boots.map(({ sku, nameEs, nameEn, stock, barcode, ...row }) => ({
+          sku,
+          nameEs,
+          nameEn,
+          priceMxnCents: 250_000,
+          available: stock,
+          allowsReturn: true,
+          barcode,
+          family: row.family,
+          values: row.values,
+        })),
+        COUNTER_PRODUCT,
+      ],
+    });
   }
   if (path.endsWith('/receipt')) {
     return json(route, 200, {

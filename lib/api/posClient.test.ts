@@ -38,8 +38,8 @@ describe('client of the point of sale (FC 076 F4)', () => {
     await listCounterProducts('  mo chila ', undefined, products);
     await listCounterProducts('   ', undefined, products);
     expect(products.mock.calls.map(([u]) => u)).toEqual([
-      `${API}/products?q=mo%20chila`,
-      `${API}/products`,
+      `${API}/products?q=mo%20chila&families=true`,
+      `${API}/products?families=true`,
     ]);
     const receipt = answering(200, {
       orderNumber: 'YEK-2026-AAAA0001',
@@ -71,8 +71,8 @@ describe('client of the point of sale (FC 076 F4)', () => {
       [...shift.mock.calls, ...products.mock.calls].map(([url]) => url)
     ).toEqual([
       `${API}/shifts/current?locationId=7`,
-      `${API}/products?q=mochila&locationId=7`,
-      `${API}/products?locationId=7`,
+      `${API}/products?q=mochila&families=true&locationId=7`,
+      `${API}/products?families=true&locationId=7`,
     ]);
     expect(opened.mock.calls[0][1]?.body).toBe(
       '{"openingCashMxnCents":100,"locationId":7}'

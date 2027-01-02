@@ -2,15 +2,19 @@
  * The gates of product families (FC 148), each one a truth table of the contract and a definition of
  * its Lean proof: which SKU may belong to a family, which old address leads to the page of one, when
  * one may be saved for later and when a variant may be retired. With them, the key that tells two
- * variants apart, the name of a variant and the price a family shows. The API reads them before it
- * writes (apps/api/src/services/catalogFamilies.ts) and when it assembles the catalog of the site; the
- * store, when it draws a family.
+ * variants apart, the name of a variant and the price a family shows; and whether the merchandise of a
+ * whole grid is received. The API reads them before it writes
+ * (apps/api/src/services/catalogFamilies.ts, inventoryLedger.ts) and when it assembles the catalog of
+ * the site; the store, when it draws a family.
  *
  * @module
  */
 
 /** Most variants a family holds, and most that one request may add. */
 export const MAX_FAMILY_VARIANTS = 100;
+
+/** Most products one request receives: every variant of the largest family (T1.5 N). */
+export const MAX_BATCH_RECEIVE_ROWS = 100;
 
 /** Longest name of a product, in characters, as `products.name_es` and `name_en` hold it. */
 const MAX_PRODUCT_NAME = 200;
@@ -134,6 +138,26 @@ export function isVariantRetireAllowed(
   confirmed: boolean
 ): boolean {
   return (!reserved && !stocked && !inTransit) || confirmed;
+}
+
+/**
+ * T1.5 · BatchStockReceiveAllowed(N, E, C, S) ⟺ N ∧ E ∧ C ∧ S: whether the merchandise of a whole
+ * grid enters the stock. It enters complete or not at all.
+ *
+ * @param wellFormed - N: 1 to {@link MAX_BATCH_RECEIVE_ROWS} products, each one once and with units
+ *   to add, and a valid reason.
+ * @param known - E: every product exists, read under lock.
+ * @param withinCap - C: none goes over the most units a store may hold, read under lock.
+ * @param inScope - S: the store is active and whoever receives works in it.
+ * @returns Whether it is received.
+ */
+export function isBatchStockReceiveAllowed(
+  wellFormed: boolean,
+  known: boolean,
+  withinCap: boolean,
+  inScope: boolean
+): boolean {
+  return wellFormed && known && withinCap && inScope;
 }
 
 /** The value a variant has of one axis. */
