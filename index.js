@@ -101890,6 +101890,7 @@ function withoutSearch(url2) {
 
 // ../../lib/catalog/familyRules.ts
 var MAX_FAMILY_VARIANTS = 100;
+var MAX_BATCH_RECEIVE_ROWS = 100;
 var MAX_PRODUCT_NAME = 200;
 function isFamilyMemberValid(sameType, sameReturn, uniqueKey, oneActiveValue) {
   return sameType && sameReturn && uniqueKey && oneActiveValue;
@@ -101899,6 +101900,9 @@ function isFamilySlugRedirectValid(wellFormed, activeTarget, free, unchained) {
 }
 function isVariantRetireAllowed(reserved, stocked, inTransit, confirmed) {
   return !reserved && !stocked && !inTransit || confirmed;
+}
+function isBatchStockReceiveAllowed(wellFormed, known, withinCap, inScope) {
+  return wellFormed && known && withinCap && inScope;
 }
 function canonicalVariantKeyByIds(pairs) {
   return [...pairs].sort((a, b) => a.groupId - b.groupId).map(({ groupId, valueId }) => `${groupId}:${valueId}`).join("|");
@@ -103247,6 +103251,49 @@ var movementRecordedSchema = external_exports.object({
   stockBefore: external_exports.number().int().nonnegative(),
   stockAfter: external_exports.number().int().nonnegative()
 });
+var batchReceiveSchema = external_exports.strictObject({
+  items: external_exports.array(
+    external_exports.strictObject({
+      productId: external_exports.number().int().positive(),
+      quantityDelta: external_exports.number().int().min(1).max(MAX_STOCK)
+    })
+  ).min(1).max(MAX_BATCH_RECEIVE_ROWS).refine(
+    (items) => new Set(items.map((item) => item.productId)).size === items.length,
+    "A product appears twice"
+  ),
+  reason: external_exports.string(),
+  ...locationField
+});
+var batchReceivedSchema = external_exports.object({
+  items: external_exports.array(
+    external_exports.object({
+      productId: external_exports.number().int().positive(),
+      quantityDelta: external_exports.number().int().positive(),
+      stockBefore: external_exports.number().int().nonnegative(),
+      stockAfter: external_exports.number().int().nonnegative()
+    })
+  )
+});
+var variantFields = {
+  family: external_exports.object({
+    id: external_exports.number().int().positive(),
+    nameEs: external_exports.string(),
+    nameEn: external_exports.string()
+  }).optional(),
+  values: external_exports.array(
+    external_exports.object({
+      axisId: external_exports.number().int().positive(),
+      axisEs: external_exports.string(),
+      axisEn: external_exports.string(),
+      valueId: external_exports.number().int().positive(),
+      valueEs: external_exports.string(),
+      valueEn: external_exports.string(),
+      /** Its place among the values of the axis: S before M before L. */
+      position: external_exports.number().int()
+    })
+  ).optional(),
+  barcode: external_exports.string().nullish()
+};
 var stockRowSchema = external_exports.object({
   productId: external_exports.number().int().positive(),
   sku: external_exports.string(),
@@ -103255,7 +103302,18 @@ var stockRowSchema = external_exports.object({
   stock: external_exports.number().int().nonnegative(),
   reservedStock: external_exports.number().int().nonnegative(),
   isActive: external_exports.boolean(),
-  ...locationRowField
+  ...locationRowField,
+  ...variantFields,
+  /**
+   * The whole family of the product in the stores of the list, whatever the page or its filters hold
+   * of it: its active variants, its units and how many of those variants run low in a store.
+   */
+  familyStock: external_exports.object({
+    variants: external_exports.number().int().nonnegative(),
+    stock: external_exports.number().int().nonnegative(),
+    reservedStock: external_exports.number().int().nonnegative(),
+    low: external_exports.number().int().nonnegative()
+  }).optional()
 });
 var movementRowSchema = external_exports.object({
   id: external_exports.number().int().positive(),
@@ -104149,6 +104207,8 @@ var closedShiftSchema = external_exports.strictObject({
 });
 var posProductsQuery = external_exports.strictObject({
   q: external_exports.string().trim().min(1).max(64).optional(),
+  /** Asks for the family of each product too; a till opened before FC 148 would refuse it. */
+  families: external_exports.enum(["true", "false"]).optional(),
   ...locationQueryField
 });
 var posProductsSchema = external_exports.strictObject({
@@ -104160,7 +104220,9 @@ var posProductsSchema = external_exports.strictObject({
       priceMxnCents: external_exports.number().int().positive(),
       available: external_exports.number().int(),
       /** False for a final sale; the till warns before mixing it on a terminal charge (FC 126). */
-      allowsReturn: external_exports.boolean().optional()
+      allowsReturn: external_exports.boolean().optional(),
+      /** Only with `families=true` (FC 148 F4). */
+      ...variantFields
     })
   )
 });
@@ -108032,7 +108094,7 @@ var en_default2 = {
           example: "Change of one sale missing"
         },
         search: {
-          description: "Part of the SKU or name. Empty shows all.",
+          description: "Part of the SKU or name, or the bar code. Empty shows all.",
           example: "backpack"
         },
         method: {
@@ -108100,7 +108162,15 @@ var en_default2 = {
       moving: "Recording the movement of {amount}\u2026",
       closing: "Closing the shift\u2026",
       chargingNotice: "Charging {total}\u2026",
-      chooseStore: "Choose the store to see its till."
+      chooseStore: "Choose the store to see its till.",
+      variants: {
+        choose: "Choose combination",
+        hide: "Hide combinations",
+        count: "{n} combinations",
+        waiting: "Choose {options}.",
+        soldOut: "Sold out",
+        notMade: "Not made"
+      }
     },
     security: {
       title: "Security",
@@ -108627,7 +108697,7 @@ var en_default2 = {
         recordMovement: "Record movement",
         search: {
           label: "Search stock",
-          placeholder: "SKU, product or status (out of stock, low\u2026)",
+          placeholder: "SKU, product, bar code or status (out of stock, low\u2026)",
           clear: "Clear the search",
           noMatches: "No product holds those words."
         }
@@ -108802,10 +108872,46 @@ var en_default2 = {
           done: "Done. Transfer #{id} was requested. {from} still has to send the merchandise.",
           search: {
             label: "Search for a product",
-            placeholder: "SKU or name",
+            placeholder: "SKU, name or bar code",
             clear: "Clear the search",
             noMatches: "No products match those words."
           }
+        }
+      },
+      variants: {
+        choose: "Choose combination",
+        hide: "Hide combinations",
+        count: "{n} combinations",
+        waiting: "Choose {options}.",
+        soldOut: "Sold out",
+        notMade: "Not made"
+      },
+      families: {
+        combinationOne: "1 combination",
+        combinations: "{n} combinations",
+        everyStore: "All",
+        show: "See combinations",
+        hide: "Hide combinations",
+        lowIn: "Low stock in {n}",
+        grid: "{name}: units available",
+        gridIn: "{name} at {store}: units available",
+        cell: "{name}. Available: {n} {state}",
+        pick: "Choose a figure to see its SKU and its ledger, and to record a movement.",
+        barcode: "Bar code",
+        receive: {
+          open: "Receive merchandise",
+          title: "Receive merchandise of {name}",
+          intro: "Type how many units of each combination arrived and leave blank those that did not. It is saved all together: if anything fails, nothing enters.",
+          grid: "{name}: units that arrived",
+          units: "Units that arrived of {name}",
+          unitsDescription: "A whole number, from 1 up. Blank if it did not arrive.",
+          unitsExample: "5",
+          now: "{n} in stock",
+          total: "{units} units enter in {n} combinations.",
+          invalid: "Check the figures: only whole numbers, from 1 to 1,000,000.",
+          submit: "Receive merchandise",
+          working: "Receiving the merchandise of {name}\u2026",
+          done: "Done. {units} units of {name} entered."
         }
       }
     },
@@ -112819,7 +112925,7 @@ var es_MX_default = {
           example: "Falt\xF3 cambio de una venta"
         },
         search: {
-          description: "Parte de la clave o del nombre. Vac\xEDo muestra todo.",
+          description: "Parte de la clave o del nombre, o el c\xF3digo de barras. Vac\xEDo muestra todo.",
           example: "mochila"
         },
         method: {
@@ -112887,7 +112993,15 @@ var es_MX_default = {
       moving: "Registrando el movimiento de {amount}\u2026",
       closing: "Cerrando el turno\u2026",
       chargingNotice: "Cobrando {total}\u2026",
-      chooseStore: "Elige la tienda para ver su caja."
+      chooseStore: "Elige la tienda para ver su caja.",
+      variants: {
+        choose: "Elegir combinaci\xF3n",
+        hide: "Ocultar combinaciones",
+        count: "{n} combinaciones",
+        waiting: "Elige {options}.",
+        soldOut: "Agotado",
+        notMade: "No existe"
+      }
     },
     security: {
       title: "Seguridad",
@@ -113414,7 +113528,7 @@ var es_MX_default = {
         recordMovement: "Registrar movimiento",
         search: {
           label: "Buscar existencias",
-          placeholder: "SKU, producto o estado (agotado, stock bajo\u2026)",
+          placeholder: "SKU, producto, c\xF3digo de barras o estado (agotado, stock bajo\u2026)",
           clear: "Borrar la b\xFAsqueda",
           noMatches: "No hay productos con esas palabras."
         }
@@ -113589,10 +113703,46 @@ var es_MX_default = {
           done: "Listo. Qued\xF3 pedido el traspaso #{id}. Falta que {from} env\xEDe la mercanc\xEDa.",
           search: {
             label: "Buscar producto",
-            placeholder: "SKU o nombre",
+            placeholder: "SKU, nombre o c\xF3digo de barras",
             clear: "Borrar la b\xFAsqueda",
             noMatches: "No hay productos con esas palabras."
           }
+        }
+      },
+      variants: {
+        choose: "Elegir combinaci\xF3n",
+        hide: "Ocultar combinaciones",
+        count: "{n} combinaciones",
+        waiting: "Elige {options}.",
+        soldOut: "Agotado",
+        notMade: "No existe"
+      },
+      families: {
+        combinationOne: "1 combinaci\xF3n",
+        combinations: "{n} combinaciones",
+        everyStore: "Todas",
+        show: "Ver combinaciones",
+        hide: "Ocultar combinaciones",
+        lowIn: "Stock bajo en {n}",
+        grid: "{name}: piezas disponibles",
+        gridIn: "{name} en {store}: piezas disponibles",
+        cell: "{name}. Disponibles: {n} {state}",
+        pick: "Elige una cifra para ver su SKU, su Kardex y registrar un movimiento.",
+        barcode: "C\xF3digo de barras",
+        receive: {
+          open: "Recibir mercanc\xEDa",
+          title: "Recibir mercanc\xEDa de {name}",
+          intro: "Escribe cu\xE1ntas piezas llegaron de cada combinaci\xF3n y deja en blanco las que no llegaron. Se guarda todo junto: si algo falla, no entra nada.",
+          grid: "{name}: piezas que llegaron",
+          units: "Piezas que llegaron de {name}",
+          unitsDescription: "Un n\xFAmero entero, de 1 en adelante. En blanco si no lleg\xF3.",
+          unitsExample: "5",
+          now: "hay {n}",
+          total: "Entran {units} piezas en {n} combinaciones.",
+          invalid: "Revisa las cifras: solo n\xFAmeros enteros, de 1 a 1,000,000.",
+          submit: "Recibir mercanc\xEDa",
+          working: "Recibiendo la mercanc\xEDa de {name}\u2026",
+          done: "Listo. Entraron {units} piezas de {name}."
         }
       }
     },
@@ -117528,6 +117678,119 @@ async function recordManualMovement(tx, locationId2, request2, actor) {
     stockAfter
   };
 }
+async function receiveStockBatch(tx, locationId2, request2, actor) {
+  const ids = request2.items.map((item) => item.productId).sort((a, b) => a - b);
+  const found = await tx.query(
+    "SELECT id FROM products WHERE id IN (?) ORDER BY id LOCK IN SHARE MODE",
+    [ids]
+  );
+  const known = found.length === ids.length;
+  if (!known) return "INV_PRODUCT_NOT_FOUND";
+  const held = await lockStoreStock(tx, locationId2, ids, true);
+  const moves = request2.items.map((item) => {
+    const { stock, reserved } = held.get(item.productId);
+    const stockAfter = stock + item.quantityDelta;
+    return { ...item, stockBefore: stock, stockAfter, reserved };
+  });
+  const withinCap = moves.every((move) => move.stockAfter <= MAX_STOCK);
+  if (!isBatchStockReceiveAllowed(true, known, withinCap, true)) {
+    return "INV_STOCK_CAP_EXCEEDED";
+  }
+  const reason = request2.reason.trim();
+  await tx.query(
+    "INSERT INTO location_stock (location_id, product_id, stock) VALUES ? ON DUPLICATE KEY UPDATE stock = VALUES(stock)",
+    [moves.map((move) => [locationId2, move.productId, move.stockAfter])]
+  );
+  await tx.query(
+    "INSERT INTO inventory_movements (location_id, product_id, movement_type, quantity_delta, stock_before, stock_after, reason, actor_user_id, created_at) VALUES ?",
+    [
+      moves.map((move) => [
+        locationId2,
+        move.productId,
+        "STOCK_IN",
+        move.quantityDelta,
+        move.stockBefore,
+        move.stockAfter,
+        reason,
+        actor.userId,
+        actor.now
+      ])
+    ]
+  );
+  if (locationId2 === await webWarehouseId(tx)) {
+    await notifyStockAlertsIfRestocked(
+      tx,
+      moves.map((move) => ({
+        productId: move.productId,
+        previousStock: move.stockBefore - move.reserved,
+        nextStock: move.stockAfter - move.reserved
+      }))
+    );
+  }
+  const items = moves.map((move) => ({
+    productId: move.productId,
+    quantityDelta: move.quantityDelta,
+    stockBefore: move.stockBefore,
+    stockAfter: move.stockAfter
+  }));
+  await recordAudit(tx, {
+    userId: actor.userId,
+    action: "INVENTORY_BATCH_RECEIVE",
+    entityType: "inventory",
+    entityId: "*",
+    before: null,
+    after: { locationId: locationId2, type: "STOCK_IN", reason, items },
+    ip: actor.ip
+  });
+  return { items };
+}
+async function familyFieldsOf(db, productIds) {
+  const rows = await db.query(
+    "SELECT p.id AS product_id, f.id AS family_id, f.name_es AS family_es, f.name_en AS family_en, g.id AS axis_id, g.name_es AS axis_es, g.name_en AS axis_en, v.id AS value_id, v.value_es, v.value_en, v.sort_order AS position FROM products p JOIN product_families f ON f.id = p.family_id JOIN product_family_axes a ON a.family_id = f.id JOIN product_facet_groups g ON g.id = a.group_id JOIN product_facet_links k ON k.product_id = p.id JOIN product_facet_values v ON v.id = k.value_id AND v.group_id = a.group_id WHERE p.id IN (?) ORDER BY p.id ASC, a.sort_order ASC, a.group_id ASC",
+    [productIds]
+  );
+  const fields2 = /* @__PURE__ */ new Map();
+  for (const row5 of rows) {
+    const id2 = Number(row5.product_id);
+    const own2 = fields2.get(id2) ?? {
+      family: {
+        id: Number(row5.family_id),
+        nameEs: row5.family_es,
+        nameEn: row5.family_en
+      },
+      values: []
+    };
+    own2.values.push({
+      axisId: Number(row5.axis_id),
+      axisEs: row5.axis_es,
+      axisEn: row5.axis_en,
+      valueId: Number(row5.value_id),
+      valueEs: row5.value_es,
+      valueEn: row5.value_en,
+      position: Number(row5.position)
+    });
+    fields2.set(id2, own2);
+  }
+  return fields2;
+}
+async function familyStockOf(db, familyIds, locationIds) {
+  if (familyIds.length === 0) return /* @__PURE__ */ new Map();
+  const rows = await db.query(
+    "SELECT p.family_id, COUNT(DISTINCT IF(p.is_active = 1, p.id, NULL)) AS variants, SUM(COALESCE(ls.stock, 0)) AS stock, SUM(COALESCE(ls.reserved_stock, 0)) AS reserved_stock, SUM(IF(p.is_active = 1 AND COALESCE(ls.stock - ls.reserved_stock, 0) < ?, 1, 0)) AS low FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE p.family_id IN (?) GROUP BY p.family_id",
+    [LOW_STOCK_BELOW, locationIds, familyIds]
+  );
+  return new Map(
+    rows.map((row5) => [
+      Number(row5.family_id),
+      {
+        variants: Number(row5.variants),
+        stock: Number(row5.stock),
+        reservedStock: Number(row5.reserved_stock),
+        low: Number(row5.low)
+      }
+    ])
+  );
+}
 async function listStock(db, query) {
   const found = labelledSearchOf(query.q, query.lang, (words) => ({
     RETIRED: words.account.inventory.summary.retired,
@@ -117539,9 +117802,12 @@ async function listStock(db, query) {
   const name3 = query.cursor?.k ?? null;
   const id2 = query.cursor?.i ?? null;
   const rows = await db.query(
-    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
+    String.raw`SELECT p.id, p.sku, p.name_es, p.name_en, COALESCE(ls.stock, 0) AS stock, COALESCE(ls.reserved_stock, 0) AS reserved_stock, p.is_active, l.id AS location_id, p.barcode FROM products p JOIN store_locations l ON l.id IN (?) LEFT JOIN location_stock ls ON ls.location_id = l.id AND ls.product_id = p.id WHERE (? IS NULL OR p.sku LIKE ? ESCAPE '\\' OR p.name_es LIKE ? ESCAPE '\\' OR p.name_en LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM product_families f WHERE f.id = p.family_id AND (f.name_es LIKE ? ESCAPE '\\' OR f.name_en LIKE ? ESCAPE '\\')) OR (CASE WHEN p.is_active = 0 THEN 'RETIRED' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) <= 0 THEN 'OUT' WHEN COALESCE(ls.stock - ls.reserved_stock, 0) < ? THEN 'LOW' ELSE 'OK' END) IN (?)) AND (? = 0 OR COALESCE(ls.stock - ls.reserved_stock, 0) < ?) AND (? IS NULL OR p.name_es > ? OR (p.name_es = ? AND (p.id > ? OR (p.id = ? AND l.id > ?)))) ORDER BY p.name_es ASC, p.id ASC, l.id ASC LIMIT ?`,
     [
       query.locationIds,
+      like,
+      like,
+      like,
       like,
       like,
       like,
@@ -117564,16 +117830,30 @@ async function listStock(db, query) {
     i: Number(row5.id),
     l: Number(row5.location_id)
   }));
-  const items = page.map((row5) => ({
-    productId: Number(row5.id),
-    sku: row5.sku,
-    nameEs: row5.name_es,
-    nameEn: row5.name_en,
-    stock: Number(row5.stock),
-    reservedStock: Number(row5.reserved_stock),
-    isActive: Number(row5.is_active) === 1,
-    locationId: Number(row5.location_id)
-  }));
+  if (page.length === 0) return { items: [], ...rest };
+  const fields2 = await familyFieldsOf(db, [
+    ...new Set(page.map((row5) => Number(row5.id)))
+  ]);
+  const totals = await familyStockOf(
+    db,
+    [...new Set([...fields2.values()].map(({ family }) => family.id))],
+    query.locationIds
+  );
+  const items = page.map((row5) => {
+    const own2 = fields2.get(Number(row5.id));
+    return {
+      productId: Number(row5.id),
+      sku: row5.sku,
+      nameEs: row5.name_es,
+      nameEn: row5.name_en,
+      stock: Number(row5.stock),
+      reservedStock: Number(row5.reserved_stock),
+      isActive: Number(row5.is_active) === 1,
+      locationId: Number(row5.location_id),
+      barcode: row5.barcode,
+      ...own2 && { ...own2, familyStock: totals.get(own2.family.id) }
+    };
+  });
   return { items, ...rest };
 }
 async function listMovements(db, query) {
@@ -119880,6 +120160,20 @@ var ROUTE_CONTRACTS = [
     request: { headers: mutationHeaders, body: movementRequestSchema },
     responses: {
       201: movementRecordedSchema,
+      400: problemSchema,
+      404: problemSchema,
+      409: problemSchema,
+      ...SIGNED_IN_REFUSALS
+    }
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/inventory/adjustments/batch",
+    summary: "Receive the merchandise of a whole grid in one store, all of it or none (FC 148 T1.5, once per key, audited)",
+    permission: "inventory:write",
+    request: { headers: mutationHeaders, body: batchReceiveSchema },
+    responses: {
+      201: batchReceivedSchema,
       400: problemSchema,
       404: problemSchema,
       409: problemSchema,
@@ -128419,13 +128713,17 @@ var CARD_NUMBER = /\d(?:[ -]?\d){12,18}/;
 var AUTH_CODE = /^[A-Za-z0-9]{1,32}$/;
 var LAST_FOUR = /^\d{4}$/;
 var NONE2 = { stock: 0, reserved: 0 };
-async function posProducts(db, locationId2, search) {
+async function posProducts(db, locationId2, search, families = false) {
   const escaped = (search ?? "").replaceAll(/[\\%_]/g, String.raw`\$&`);
   const like = `%${escaped}%`;
   const rows = await db.query(
-    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ?) ORDER BY sku LIMIT 100",
-    [locationId2, like, like, like]
+    "SELECT sku, name_es, name_en, COALESCE((SELECT MIN(pp.promo_price_mxn_cents) FROM product_promotions pp WHERE pp.product_id = products.id AND pp.is_active = 1 AND pp.starts_at <= UTC_TIMESTAMP() AND pp.ends_at > UTC_TIMESTAMP() AND pp.promo_price_mxn_cents < products.price_mxn_cents), price_mxn_cents) AS price_mxn_cents, COALESCE(ls.stock - ls.reserved_stock, 0) AS available, allows_return, id, barcode FROM products LEFT JOIN location_stock ls ON ls.product_id = products.id AND ls.location_id = ? WHERE is_active = 1 AND (sku LIKE ? OR name_es LIKE ? OR name_en LIKE ? OR barcode LIKE ? OR EXISTS (SELECT 1 FROM product_families f WHERE f.id = products.family_id AND (f.name_es LIKE ? OR f.name_en LIKE ?))) ORDER BY sku LIMIT 100",
+    [locationId2, like, like, like, like, like, like]
   );
+  const own2 = families && rows.length > 0 ? await familyFieldsOf(
+    db,
+    rows.map((row5) => Number(row5.id))
+  ) : null;
   return {
     items: rows.map((row5) => ({
       sku: row5.sku,
@@ -128433,7 +128731,8 @@ async function posProducts(db, locationId2, search) {
       nameEn: row5.name_en,
       priceMxnCents: Number(row5.price_mxn_cents),
       available: Number(row5.available),
-      allowsReturn: Number(row5.allows_return) === 1
+      allowsReturn: Number(row5.allows_return) === 1,
+      ...own2 && { barcode: row5.barcode, ...own2.get(Number(row5.id)) }
     }))
   };
 }
@@ -129032,7 +129331,12 @@ function registerPosRoutes(app, deps) {
       query.data.locationId
     );
     if (typeof store === "string") return refuseReading(reply, store);
-    return posProducts(deps.db, store, query.data.q);
+    return posProducts(
+      deps.db,
+      store,
+      query.data.q,
+      query.data.families === "true"
+    );
   });
   app.post("/v1/admin/pos/checkout", async (request2, reply) => {
     const { checkout: secrets } = deps;
@@ -131864,6 +132168,35 @@ var IMMUTABLE_PATHS = [
   { url: "/v1/admin/inventory/movements/:id", allow: "OPTIONS" }
 ];
 var movementKey = external_exports.uuidv4();
+async function writeByHand(deps, request2, reply, schema2, work) {
+  const key = movementKey.safeParse(request2.headers["idempotency-key"]);
+  if (!key.success) {
+    return refuse(reply, 400, "Idempotency-Key required", "IDEMP_KEY_INVALID");
+  }
+  const body = schema2.safeParse(request2.body);
+  if (!body.success) {
+    return refuse(reply, 400, "Invalid request", "INV_VALIDATION_ERROR");
+  }
+  if (!acceptableMovementReason(body.data.reason)) {
+    return refuse(reply, 400, "Invalid reason", "INV_REASON_INVALID");
+  }
+  const { locationId: asked, ...asks } = body.data;
+  const locationId2 = await chooseLocation(
+    deps.db,
+    request2.user,
+    asked
+  );
+  if (typeof locationId2 === "string") {
+    return refuse(reply, ...REFUSALS10[locationId2], locationId2);
+  }
+  return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
+    const actor = { userId, ip: request2.ip };
+    const outcome = await work(tx, locationId2, asks, actor);
+    if (typeof outcome !== "string") return { status: 201, body: outcome };
+    const [status2, title] = REFUSALS10[outcome];
+    return { status: status2, body: problem(status2, title, outcome) };
+  });
+}
 function registerAdminInventoryRoutes(app, deps) {
   app.get("/v1/admin/inventory/summary", async (request2, reply) => {
     const query = judgeListQuery(request2.query, {
@@ -131917,42 +132250,26 @@ function registerAdminInventoryRoutes(app, deps) {
       cursor: query.cursor
     });
   });
-  app.post("/v1/admin/inventory/movements", async (request2, reply) => {
-    const key = movementKey.safeParse(request2.headers["idempotency-key"]);
-    if (!key.success) {
-      return refuse(
-        reply,
-        400,
-        "Idempotency-Key required",
-        "IDEMP_KEY_INVALID"
-      );
-    }
-    const body = movementRequestSchema.safeParse(request2.body);
-    if (!body.success) {
-      return refuse(reply, 400, "Invalid request", "INV_VALIDATION_ERROR");
-    }
-    if (!acceptableMovementReason(body.data.reason)) {
-      return refuse(reply, 400, "Invalid reason", "INV_REASON_INVALID");
-    }
-    const { locationId: asked, ...movement } = body.data;
-    const locationId2 = await chooseLocation(
-      deps.db,
-      request2.user,
-      asked
-    );
-    if (typeof locationId2 === "string") {
-      return refuse(reply, ...REFUSALS10[locationId2], locationId2);
-    }
-    return runOnce(deps, request2, reply, key.data, async (tx, userId) => {
-      const outcome = await recordManualMovement(tx, locationId2, movement, {
-        userId,
-        ip: request2.ip
-      });
-      if (typeof outcome !== "string") return { status: 201, body: outcome };
-      const [status2, title] = REFUSALS10[outcome];
-      return { status: status2, body: problem(status2, title, outcome) };
-    });
-  });
+  app.post(
+    "/v1/admin/inventory/movements",
+    async (request2, reply) => writeByHand(
+      deps,
+      request2,
+      reply,
+      movementRequestSchema,
+      recordManualMovement
+    )
+  );
+  app.post(
+    "/v1/admin/inventory/adjustments/batch",
+    async (request2, reply) => writeByHand(
+      deps,
+      request2,
+      reply,
+      batchReceiveSchema,
+      (tx, locationId2, batch, actor) => receiveStockBatch(tx, locationId2, batch, { ...actor, now: deps.now() })
+    )
+  );
   for (const { url: url2, allow } of IMMUTABLE_PATHS) {
     app.route({
       method: ["PUT", "PATCH", "DELETE"],
@@ -156013,7 +156330,7 @@ async function start(env2, makeDb = createDb, fetchImpl = fetch) {
 }
 
 // src/server.ts
-var sha = true ? "830a907e58fd18b992093017e3df2d66fe092763" : void 0;
+var sha = true ? "bc6642311e537dbd95cd106965240240ad7a8694" : void 0;
 var env = sha ? { ...process.env, GIT_SHA: sha } : process.env;
 function onStarted({ stop }) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
